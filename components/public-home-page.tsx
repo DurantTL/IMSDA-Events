@@ -1,13 +1,12 @@
 import { ExactValue } from "@/components/exact-value";
 import Link from "next/link";
-import { isCalendarPagePath } from "@/modules/calendar/calendar-href";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
 import { PublicExploreNav } from "@/components/public-explore-nav";
 import { HomepageMinistryIconView } from "@/components/homepage-ministry-icon";
 import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
-import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
+import { HubLink, isFullLoadPagePath, SiteNoticesView } from "@/components/site-notices-view";
 import { eventSlugFromHref, eventTransitionNames } from "@/modules/events/view-transition";
 import { EventPhotoCard, eventCardImage } from "@/components/event-photo-card";
 import { StartAClubCallout } from "@/components/start-a-club-callout";
@@ -288,7 +287,10 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
   );
 }
 
-/** A ministry tile's link: a full page load into the calendar (its map needs the calendar's own policy, #1212), else next/link. */
+/**
+ * A ministry tile's link: a full page load into the calendar (its map needs the calendar's own policy, #1212) or Find a
+ * club (Near me needs its own Permissions-Policy, #2056), else next/link.
+ */
 function PlaceLink({ href, className, children }: { href: string; className: string; children: React.ReactNode }) {
-  return isCalendarPagePath(href) ? <a className={className} href={href}>{children}</a> : <Link className={className} href={href}>{children}</Link>;
+  return isFullLoadPagePath(href) ? <a className={className} href={href}>{children}</a> : <Link className={className} href={href}>{children}</Link>;
 }
