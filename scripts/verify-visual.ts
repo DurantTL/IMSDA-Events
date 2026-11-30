@@ -316,6 +316,13 @@ async function main() {
         });
         // tsx compiles with esbuild's keepNames, which wraps functions in __name(); the page has no such helper.
         await context.addInitScript("window.__name = (target) => target;");
+        // The Home Screen install card (#1713, #1836) shows on Chrome builds that have the Web Install API (navigator.install)
+        // and not on older ones, so a runner image's Chrome update (157 to 158 in November 2026) changed three pages with no
+        // code change. Taking the API away keeps the pictures the same on any Chrome build; the card has its own tests.
+        // The older install prompt event is held back too, for the same reason.
+        await context.addInitScript(
+          "delete Navigator.prototype.install; window.addEventListener('beforeinstallprompt', (event) => event.stopImmediatePropagation(), true);",
+        );
         // The page's own clock stands still at the same moment as the server's.
         await context.clock.setFixedTime(new Date(VISUAL_FIXED_NOW));
         const cookie = cookies.get(role);
