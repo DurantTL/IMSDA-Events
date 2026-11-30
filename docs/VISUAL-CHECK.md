@@ -46,8 +46,8 @@ the "Compare the pages with the saved pictures" step sets in `.github/workflows/
 It starts the built app itself on port 3100 (set `VISUAL_BASE_URL` to use one that is already running with the same clock: `VISUAL_FIXED_NOW`, the preload and `VISUAL_CLOCK_FROZEN=1`).
 `npm run test:visual -- --only=club,area` runs the pages whose name contains one of those words.
 The browser version is written to `report.json` and the job summary, so a runner image update is easy to spot.
-The pages run without the browser's Web Install API (`navigator.install`), so the Home Screen install card on the account
-overview and staff Home looks the same on every Chrome build.
+The pages run without the browser's Web Install API (`navigator.install`) and its older install prompt event, so the
+Home Screen install card on the account overview and staff Home looks the same on every Chrome build.
 A failure writes `<name>@<width>-before.png`, `-after.png` and `-diff.png` and `report.json` to `VISUAL_OUT_DIR`
 (default: a temp folder), and a table to the job summary in CI.
 

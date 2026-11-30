@@ -160,6 +160,12 @@ describe("the visual check workflow", () => {
     expect(workflow).toMatch(/not a required check/i);
   });
 
+  it("hides the browser's install features, so a Chrome update can't change the install card in the pictures", () => {
+    const script = read("scripts/verify-visual.ts");
+    expect(script).toContain("delete Navigator.prototype.install;");
+    expect(script).toContain("'beforeinstallprompt', (event) => event.stopImmediatePropagation(), true");
+  });
+
   it("names the check in AGENTS.md and the site rules", () => {
     expect(read("AGENTS.md")).toContain("npm run test:visual");
     expect(read("docs/SITE-RULES.md")).toMatch(/\| C7 \|.*test:visual/);
