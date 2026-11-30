@@ -23,6 +23,13 @@
   font-size: var(--type-button-cta);
 }
 
+/* A busy button stays focusable (aria-disabled), so keyboard focus isn't dropped while it works; it looks like the
+   shared disabled buttons (L5, #1506). */
+.busyButton[aria-disabled="true"] {
+  cursor: var(--cursor-busy);
+  opacity: 0.58;
+}
+
 .placeForm {
   display: grid;
   gap: 4px;

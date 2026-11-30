@@ -12,7 +12,7 @@ type Place = { name: string; state: string; latitude: number; longitude: number 
 
 export type PlaceIndex = {
   zips: Map<string, Place>;
-  /** Normalized town name, then one entry per state the town is in. */
+  /** Town key (see townKey), then one entry per state the town is in. */
   towns: Map<string, Place[]>;
 };
 
@@ -25,18 +25,26 @@ export type PlaceLookupResult =
   | { status: "ambiguous"; town: string };
 
 const STATE_WORDS: Record<string, string> = { ia: "IA", iowa: "IA", mo: "MO", missouri: "MO" };
-const LEADING_ABBREVIATIONS: Record<string, string> = { st: "saint", ste: "sainte", ft: "fort", mt: "mount" };
+const ABBREVIATIONS: Record<string, string> = { st: "saint", ste: "sainte", ft: "fort", mt: "mount" };
 
-/** Lowercase, no punctuation, single spaces, and "St."/"Ft."/"Mt." spelled out, so "St. Louis" finds "Saint Louis". */
+/**
+ * Lowercase, no punctuation, single spaces, and "St."/"Ste."/"Ft."/"Mt." spelled out in any word, so "St. Louis" and
+ * "Lake St. Louis" find "Saint Louis" and "Lake Saint Louis".
+ */
 export function normalizeTownName(value: string) {
-  const words = value
+  return value
     .toLowerCase()
-    .replace(/[.'’]/g, "")
+    .replace(/[.'’]/g, " ")
     .replace(/[-,]/g, " ")
     .split(/\s+/)
-    .filter(Boolean);
-  if (words.length > 0 && LEADING_ABBREVIATIONS[words[0]]) words[0] = LEADING_ABBREVIATIONS[words[0]];
-  return words.join(" ");
+    .filter(Boolean)
+    .map((word) => ABBREVIATIONS[word] ?? word)
+    .join(" ");
+}
+
+/** The lookup key: the normalized name with no spaces, so "O'Fallon" finds "O Fallon" and "LeMars" finds "Le Mars". */
+export function townKey(value: string) {
+  return normalizeTownName(value).replace(/ /g, "");
 }
 
 export function buildPlaceIndex(rows: string): PlaceIndex {
@@ -48,7 +56,7 @@ export function buildPlaceIndex(rows: string): PlaceIndex {
     const longitude = Number(lng);
     if (!zip || !name || !state || !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
     zips.set(zip, { name, state, latitude, longitude });
-    const key = `${normalizeTownName(name)}|${state}`;
+    const key = `${townKey(name)}|${state}`;
     const sum = sums.get(key);
     if (sum) {
       sum.latitude += latitude;
@@ -67,12 +75,13 @@ export function buildPlaceIndex(rows: string): PlaceIndex {
   return { zips, towns };
 }
 
-/** "Ames", "Ames, IA", "ames iowa", "50010" or "50010-1234". */
+/** "Ames", "Ames, IA", "ames iowa", "50010", "50010-1234", "50010 1234" or "Ames, IA 50010" (the ZIP is used). */
 export function lookUpPlace(index: PlaceIndex, input: string): PlaceLookupResult {
   const query = input.trim().replace(/\s+/g, " ");
   if (!query) return { status: "empty" };
-  if (/^\d/.test(query)) {
-    const zip = /^(\d{5})(-\d{4})?$/.exec(query)?.[1];
+  const trailingZip = /^\D.*?[\s,](\d{5})(?:[- ]?\d{4})?$/.exec(query)?.[1];
+  if (/^\d/.test(query) || trailingZip) {
+    const zip = trailingZip ?? /^(\d{5})(?:[- ]?\d{4})?$/.exec(query)?.[1];
     if (!zip) return { status: "bad-zip" };
     const place = index.zips.get(zip);
     if (!place) return { status: "zip-not-found", zip };
@@ -86,7 +95,7 @@ export function lookUpPlace(index: PlaceIndex, input: string): PlaceLookupResult
     town = withState[1];
     state = STATE_WORDS[withState[2].toLowerCase()];
   }
-  const places = index.towns.get(normalizeTownName(town)) ?? [];
+  const places = index.towns.get(townKey(town)) ?? [];
   const matches = state ? places.filter((place) => place.state === state) : places;
   if (matches.length === 0) return { status: "not-found", query };
   if (matches.length > 1) return { status: "ambiguous", town: matches[0].name };
@@ -102,7 +111,7 @@ export function placeLookupMessage(result: Exclude<PlaceLookupResult, { status: 
     case "bad-zip":
       return "Enter a 5-digit ZIP code, like 50010.";
     case "zip-not-found":
-      return `ZIP ${result.zip} isn't in Iowa or Missouri. Try a nearby town in Iowa or Missouri.`;
+      return `We don't have ZIP ${result.zip} in our Iowa and Missouri list. Try a nearby town instead.`;
     case "not-found":
       return `We couldn't find “${result.query}” in Iowa or Missouri. Check the spelling or try a ZIP code.`;
     case "ambiguous":

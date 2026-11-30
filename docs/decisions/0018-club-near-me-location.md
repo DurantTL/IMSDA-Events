@@ -15,6 +15,9 @@ used only in the browser: not sent to the server, stored or logged.
 - **Near me** asks the browser for the location (`navigator.geolocation`, low accuracy). The
   site-wide `Permissions-Policy` keeps `geolocation=()`; only `/clubs` sends
   `geolocation=(self)` (`next.config.ts`), so no other page, and no embedded frame, can ask.
+  The browser keeps the policy of the page it fully loaded, so every link to `/clubs` is a
+  plain link (a full page load), never `next/link`; staff-written links follow the same rule
+  (`HubLink`), and a test checks it.
 - **Town or ZIP** is looked up in a table bundled with the page
   (`components/place-lookup-data.ts`: Iowa and Missouri ZIP codes and their towns, from the
   GeoNames postal code file, CC BY 4.0). It is loaded with a dynamic import only when someone

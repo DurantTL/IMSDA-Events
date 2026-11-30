@@ -125,10 +125,10 @@ describe("Near me on Find a club (#2056)", () => {
       setGeolocation({ getCurrentPosition: vi.fn() });
       await render();
       await act(async () => { nearMeButton().click(); });
-      expect(buttonByText(mounted.container, "Finding your location…")?.disabled).toBe(true);
+      expect(buttonByText(mounted.container, "Finding your location…")?.getAttribute("aria-disabled")).toBe("true");
       await act(async () => { vi.advanceTimersByTime(30_000); });
       expect(mounted.container.textContent).toContain("Your location could not be found");
-      expect(nearMeButton().disabled).toBe(false);
+      expect(nearMeButton().hasAttribute("aria-disabled")).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -152,10 +152,32 @@ describe("Near me on Find a club (#2056)", () => {
     await render();
     await lookUp("Columbia, MO");
     await act(async () => { nearMeButton().click(); });
-    expect(buttonByText(mounted.container, "Finding your location…")?.disabled).toBe(true);
+    expect(buttonByText(mounted.container, "Finding your location…")?.getAttribute("aria-disabled")).toBe("true");
     await act(async () => { buttonByText(mounted.container, "Show usual order")!.click(); });
-    expect(nearMeButton().disabled).toBe(false);
+    expect(nearMeButton().hasAttribute("aria-disabled")).toBe(false);
     expect(document.activeElement).toBe(nearMeButton());
+  });
+
+  it("keeps a busy Near me button focusable and ignores a second press", async () => {
+    const getCurrentPosition = vi.fn();
+    setGeolocation({ getCurrentPosition });
+    await render();
+    nearMeButton().focus();
+    await act(async () => { nearMeButton().click(); });
+    const busy = buttonByText(mounted.container, "Finding your location…")!;
+    expect(busy.disabled).toBe(false);
+    expect(document.activeElement).toBe(busy);
+    await act(async () => { busy.click(); });
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the list keeps its town sort when Near me then fails", async () => {
+    setGeolocation({ getCurrentPosition: vi.fn((_success: PositionCallback, failure: PositionErrorCallback) => failure({ code: 1 } as GeolocationPositionError)) });
+    await render();
+    await lookUp("Columbia, MO");
+    await act(async () => { nearMeButton().click(); });
+    expect(mounted.container.textContent).toContain("Location is off or blocked for this site, so the list stays sorted from Columbia, MO.");
+    expect(names()).toEqual(["Columbia Adventurers", "Ames Pathfinders", "Brookside Explorers"]);
   });
 
   it("frees the Sort button when Near me is pressed while the town table is still loading", async () => {
@@ -166,7 +188,7 @@ describe("Near me on Find a club (#2056)", () => {
       placeBox().form!.requestSubmit();
       nearMeButton().click();
     });
-    await vi.waitFor(() => expect(buttonByText(mounted.container, "Sort").disabled).toBe(false));
+    await vi.waitFor(() => expect(buttonByText(mounted.container, "Sort")!.hasAttribute("aria-disabled")).toBe(false));
     // The later answer (Near me) wins; the slower town lookup is ignored.
     expect(mounted.container.textContent).toContain("Sorted by distance from your location.");
     expect(names()[0]).toBe("Ames Pathfinders");

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { clubMiles, formatMiles, milesBetween, nearestPoints, sortByDistance, type DistanceOrigin } from "@/components/club-distance";
@@ -6,6 +7,7 @@ import { buildPlaceIndex, lookUpPlace, normalizeTownName, placeLookupMessage } f
 import { placeLookupRows } from "@/components/place-lookup-data";
 import { NEAR_ME_MAX_ZOOM } from "@/components/public-club-map";
 import { locationProblemMessage, problemFromErrorCode } from "@/components/public-club-near-me";
+import { HubLink, isFullLoadPagePath } from "@/components/site-notices-view";
 import nextConfig from "../next.config";
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -81,8 +83,24 @@ describe("town and ZIP lookup in the browser (#2056)", () => {
     expect(lookUpPlace(index, "90210")).toEqual({ status: "zip-not-found", zip: "90210" });
     expect(lookUpPlace(index, "Atlantis")).toEqual({ status: "not-found", query: "Atlantis" });
     expect(placeLookupMessage({ status: "ambiguous", town: "Clinton" })).toBe("There is a Clinton in Iowa and in Missouri. Add IA or MO, like “Clinton, IA”.");
-    expect(placeLookupMessage({ status: "zip-not-found", zip: "90210" })).toContain("isn't in Iowa or Missouri");
+    expect(placeLookupMessage({ status: "zip-not-found", zip: "90210" })).toBe("We don't have ZIP 90210 in our Iowa and Missouri list. Try a nearby town instead.");
     expect(normalizeTownName("  Ft. Madison ")).toBe("fort madison");
+  });
+
+  it("finds towns spelled with or without spaces, apostrophes and St. in any word", () => {
+    expect(lookUpPlace(index, "O'Fallon")).toMatchObject({ status: "found", origin: { label: "O Fallon, MO" } });
+    expect(lookUpPlace(index, "OFallon, MO")).toMatchObject({ status: "found", origin: { label: "O Fallon, MO" } });
+    expect(lookUpPlace(index, "Lake St. Louis")).toMatchObject({ status: "found", origin: { label: "Lake Saint Louis, MO" } });
+    expect(lookUpPlace(index, "LeMars")).toMatchObject({ status: "found", origin: { label: "Le Mars, IA" } });
+    expect(lookUpPlace(index, "DeSoto, MO")).toMatchObject({ status: "found", origin: { label: "De Soto, MO" } });
+    expect(normalizeTownName("Lake St.Louis")).toBe("lake saint louis");
+  });
+
+  it("takes a ZIP with a space before the extra four digits, or after the town", () => {
+    expect(lookUpPlace(index, "50010 1234")).toMatchObject({ status: "found", origin: { label: "ZIP 50010 (Ames, IA)" } });
+    expect(lookUpPlace(index, "500101234")).toMatchObject({ status: "found", origin: { label: "ZIP 50010 (Ames, IA)" } });
+    expect(lookUpPlace(index, "Ames, IA 50010")).toMatchObject({ status: "found", origin: { label: "ZIP 50010 (Ames, IA)" } });
+    expect(lookUpPlace(index, "50010-12")).toEqual({ status: "bad-zip" });
   });
 });
 
@@ -94,6 +112,7 @@ describe("location problems are said plainly (#2056, #1445)", () => {
     for (const problem of ["blocked", "unavailable", "unsupported"] as const) {
       expect(locationProblemMessage(problem)).toContain("the list stays in its usual order");
       expect(locationProblemMessage(problem)).toContain("enter a town or ZIP instead");
+      expect(locationProblemMessage(problem, "Ames, IA")).toContain("the list stays sorted from Ames, IA");
     }
   });
 });
@@ -138,5 +157,38 @@ describe("the location never leaves the browser (#2056)", () => {
     expect(policy("/clubs")).toBe("camera=(), microphone=(), geolocation=(self), browsing-topics=()");
     // The /clubs rule comes after the site-wide one, so it wins on /clubs and nowhere else.
     expect(rules.findIndex((rule) => rule.source === "/clubs")).toBeGreaterThan(rules.findIndex((rule) => rule.source === "/:path*"));
+  });
+});
+
+// The browser keeps the Permissions-Policy of the page it fully loaded, so Find a club must always be a full page load:
+// reached by an in-page move from another page, Near me would be blocked though the visitor never refused.
+describe("links to Find a club are full page loads (#2056)", () => {
+  it("a staff-written link to Find a club renders a plain anchor", () => {
+    expect(renderToStaticMarkup(HubLink({ href: "/clubs", children: "Find a club" }))).toBe('<a href="/clubs">Find a club</a>');
+    expect(renderToStaticMarkup(HubLink({ href: "/clubs?q=ames", children: "Ames clubs" }))).toBe('<a href="/clubs?q=ames">Ames clubs</a>');
+    expect(isFullLoadPagePath("/clubs")).toBe(true);
+    expect(isFullLoadPagePath("/clubs#map")).toBe(true);
+    expect(isFullLoadPagePath("/clubs/")).toBe(true);
+    expect(isFullLoadPagePath("/clubs/forms")).toBe(false);
+    expect(isFullLoadPagePath("/clubsandmore")).toBe(false);
+  });
+
+  it("staff-set link helpers (footer, notices, homepage tiles) decide by the same rule", () => {
+    expect(read("components/site-notices-view.tsx")).toMatch(/!isFullLoadPagePath\(href\)/);
+    expect(read("components/public-home-page.tsx")).toMatch(/function PlaceLink[\s\S]*?isFullLoadPagePath\(href\)/);
+  });
+
+  it("no page links to Find a club through next/link", () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".tsx") && /<(?:Link|NavigationLink)\b[^>]*href=\{?["'`]\/clubs(?:[?#][^"'`]*)?["'`]/.test(read(path.relative(process.cwd(), full)))) offenders.push(full);
+      }
+    };
+    walk(path.join(process.cwd(), "app"));
+    walk(path.join(process.cwd(), "components"));
+    expect(offenders).toEqual([]);
   });
 });

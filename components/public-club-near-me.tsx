@@ -8,15 +8,19 @@ import styles from "./public-club-near-me.module.css";
 
 export type LocationProblem = "blocked" | "unavailable" | "unsupported";
 
-/** The plain-words message for each way the browser can say no (#2056, #1445). */
-export function locationProblemMessage(problem: LocationProblem) {
+/**
+ * The plain-words message for each way the browser can say no (#2056, #1445). `sortedFrom` is the place the list is
+ * still sorted from, when an earlier town or ZIP sort is kept.
+ */
+export function locationProblemMessage(problem: LocationProblem, sortedFrom: string | null = null) {
+  const order = sortedFrom ? `the list stays sorted from ${sortedFrom}` : "the list stays in its usual order";
   switch (problem) {
     case "blocked":
-      return "Location is off or blocked for this site, so the list stays in its usual order. You can enter a town or ZIP instead.";
+      return `Location is off or blocked for this site, so ${order}. You can enter a town or ZIP instead.`;
     case "unavailable":
-      return "Your location could not be found, so the list stays in its usual order. You can enter a town or ZIP instead.";
+      return `Your location could not be found, so ${order}. You can enter a town or ZIP instead.`;
     case "unsupported":
-      return "This browser can't share a location here, so the list stays in its usual order. You can enter a town or ZIP instead.";
+      return `This browser can't share a location here, so ${order}. You can enter a town or ZIP instead.`;
   }
 }
 
@@ -66,7 +70,7 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
   }, []);
 
   useEffect(() => {
-    if (!focusNearMeRef.current || locating) return;
+    if (!focusNearMeRef.current) return;
     focusNearMeRef.current = false;
     nearMeButtonRef.current?.focus();
   });
@@ -79,6 +83,8 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
   }
 
   function locate() {
+    // While busy the button stays focusable (aria-disabled, not disabled), so a second press is ignored here.
+    if (locating) return;
     const request = ++requestRef.current;
     setPlaceError(null);
     setPlaceBusy(false);
@@ -121,6 +127,7 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
 
   async function lookUp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (placeBusy) return;
     const request = ++requestRef.current;
     stopWatchdog();
     setLocating(false);
@@ -153,8 +160,7 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
     setPlaceError(null);
     setPlaceBusy(false);
     onOriginChange(null);
-    // This button goes away with the sort, so keyboard focus returns to Near me
-    // once it has re-rendered (it may still be disabled from a location request).
+    // This button goes away with the sort, so keyboard focus returns to Near me once it has re-rendered.
     focusNearMeRef.current = true;
   }
 
@@ -163,14 +169,14 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
   const announcement = locating
     ? "Finding your location…"
     : problem
-      ? locationProblemMessage(problem)
+      ? locationProblemMessage(problem, origin?.label ?? null)
       : placeError ?? sortedNote;
 
   return (
     <section aria-labelledby={headingId} className={styles.nearMe}>
       <h3 className={styles.heading} id={headingId}>Sort by distance</h3>
       <div className={styles.controls}>
-        <button aria-busy={locating} className={`secondary-button ${styles.nearMeButton}`} disabled={locating} onClick={locate} ref={nearMeButtonRef} type="button">
+        <button aria-busy={locating} aria-disabled={locating || undefined} className={`secondary-button ${styles.nearMeButton} ${styles.busyButton}`} onClick={locate} ref={nearMeButtonRef} type="button">
           <LocateFixed aria-hidden="true" size={16} /> {locating ? "Finding your location…" : "Near me"}
         </button>
         <form aria-label="Distance from a town or ZIP" className={styles.placeForm} noValidate onSubmit={lookUp}>
@@ -189,12 +195,12 @@ export function PublicClubNearMe({ origin, onOriginChange }: { origin: DistanceO
               type="text"
               value={place}
             />
-            <button className="secondary-button" disabled={placeBusy} type="submit">{placeBusy ? "Finding…" : "Sort"}</button>
+            <button aria-busy={placeBusy} aria-disabled={placeBusy || undefined} className={`secondary-button ${styles.busyButton}`} type="submit">{placeBusy ? "Finding…" : "Sort"}</button>
           </div>
           {placeError && <small className="field-error-message" id={placeErrorId}>{placeError}</small>}
         </form>
       </div>
-      {problem && <p className={styles.problem}>{locationProblemMessage(problem)}</p>}
+      {problem && <p className={styles.problem}>{locationProblemMessage(problem, origin?.label ?? null)}</p>}
       {origin && (
         <p className={styles.sortedNote}>
           <span>{sortedNote}</span>

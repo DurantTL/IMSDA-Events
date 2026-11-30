@@ -8,10 +8,16 @@ const icons = { INFO: Info, URGENT: AlertTriangle, EMERGENCY: Siren } as const;
 
 /**
  * A staff-written link: a path on this site goes through next/link, an https address is a plain link. A link into the
- * calendar is a plain link too, so the calendar loads with its own Content-Security-Policy (map tiles, #1212).
+ * calendar is a plain link too, so the calendar loads with its own Content-Security-Policy (map tiles, #1212). So is a
+ * link to Find a club, which loads with its own Permissions-Policy so Near me can ask for location (#2056); the browser
+ * keeps the policy of the page it fully loaded, so an in-page move from another page would leave Near me blocked.
  */
+export function isFullLoadPagePath(href: string) {
+  return isCalendarPagePath(href) || /^\/clubs\/?(?:[?#]|$)/.test(href);
+}
+
 export function HubLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
-  return href.startsWith("/") && !isCalendarPagePath(href) ? <Link className={className} href={href}>{children}</Link> : <a className={className} href={href}>{children}</a>;
+  return href.startsWith("/") && !isFullLoadPagePath(href) ? <Link className={className} href={href}>{children}</Link> : <a className={className} href={href}>{children}</a>;
 }
 
 /** The notices as drawn: pure, so the preview and the tests render exactly what the pages do. Nothing when there are none. */
