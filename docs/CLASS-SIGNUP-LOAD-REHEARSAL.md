@@ -4,8 +4,8 @@ A repeatable practice run of the rush when Honors class sign-up opens: many
 club directors open their event page and pick classes at the same moment.
 It runs through the real app (production build) against a local test
 database with made-up clubs, people and classes, and removes them afterwards.
-It refuses to run if the database or the app is not on the same machine, so it
-can never touch production.
+It refuses to run unless the database and the app are both on this machine.
+Start the app against the same local test database.
 
 ## How to run it
 
@@ -17,7 +17,8 @@ npm run rehearse:class-signup-load     # in another terminal
 
 Each director signs in, opens the event page, places each youth in one class
 per session (trying the next class when one is full or at the club's limit,
-and saving again when the app says to), then opens the page again. Popular
+and saving again when the app says to), then opens the page again. Both page
+loads count toward the page times. Class waitlists are not part of the rush. Popular
 classes get about three times the interest of the rest, so a few fill early.
 
 Every size is a setting, so the same script can rehearse a bigger event such
@@ -38,6 +39,9 @@ as a union camporee:
 | `LOAD_SAVE_AGAIN_PERCENT` | 5 | Pass mark: "please save again" answers as a share of saves |
 | `LOAD_REPORT` | none | Also write the results to this JSON file |
 | `LOAD_KEEP` | off | `1` leaves the made-up data in place |
+| `LOAD_CLEANUP_ONLY` | off | `1` only removes data an earlier run left (after `LOAD_KEEP` or a crash) |
+
+Ctrl+C during a run also removes its made-up data.
 
 The defaults (50 directors, 10 youth each, two sessions) make about 1,000
 class picks. That comes from roughly 40 Missouri clubs plus visiting clubs and
@@ -51,6 +55,8 @@ Fixed, never adjustable:
   nobody is enrolled twice or in two classes in one session, and the database
   holds exactly what every director was told was saved.
 - No unexpected errors from the app.
+- The rush reached the limits: at least one class filled, and a club reached a
+  per-club limit when one is set (otherwise the run proved nothing).
 
 Proposed, for Caleb to confirm: event page loads 95% within 3 seconds, class
 saves 95% within 2 seconds, and "please save again" on at most 5% of saves.
@@ -61,12 +67,12 @@ One 4-core cloud test machine ran the app, the database and the rehearsal
 together, so times are slower than a dedicated server would give. Every run
 placed every youth.
 
-| Run | Picks | Limits held | Page loads (median / 95%) | Saves (median / 95%) | "Save again" | Result |
+| Run (settings beyond the defaults) | Picks | Limits held | Page loads (median / 95%) | Saves (median / 95%) | "Save again" | Result |
 |---|---|---|---|---|---|---|
-| 50 directors, all at once | 1,000 | Yes | 1.9 s / 3.6 s | 1.4 s / 2.2 s | 45% of saves | Fail |
-| 50 directors, over one minute | 1,000 | Yes | 2.0 s / 3.2 s | 1.4 s / 2.2 s | 45% | Fail |
-| 50 directors, over one minute, 3 s between saves | 1,000 | Yes | 0.2 s / 2.7 s | 0.3 s / 1.3 s | 17% | Fail (save again only) |
-| 100 directors, all at once | 2,000 | Yes | 3.5 s / 9.0 s | 3.0 s / 5.1 s | 43% | Fail |
+| 50 directors, all at once (none) | 1,000 | Yes | 1.9 s / 3.6 s | 1.4 s / 2.2 s | 45% of saves | Fail |
+| 50 directors, over one minute (`LOAD_START_SPREAD_MS=60000`) | 1,000 | Yes | 2.0 s / 3.2 s | 1.4 s / 2.2 s | 45% | Fail |
+| 50 directors, over one minute, 3 s between saves (`LOAD_START_SPREAD_MS=60000 LOAD_THINK_MS=3000`) | 1,000 | Yes | 0.2 s / 2.7 s | 0.3 s / 1.3 s | 17% | Fail (save again only) |
+| 100 directors, all at once (`LOAD_DIRECTORS=100`) | 2,000 | Yes | 3.5 s / 9.0 s | 3.0 s / 5.1 s | 43% | Fail |
 
 What this means:
 
@@ -77,6 +83,10 @@ What this means:
   classes get in each other's way, so the app gives up after four quiet tries
   and asks the director to save again. Nothing is lost, but it would be
   frustrating during the opening rush. Filed as #2071.
+- **Page loads at 50 directors** missed the 3-second mark slightly (3.2 to
+  3.6 s) when every director saved with no pause, and passed (2.7 s) with
+  realistic pauses. The saves above are what kept the machine busy, so this is
+  tracked with #2071 rather than separately.
 - **Speed at 100 directors** was slow on this shared test machine. Re-run the
   100-director rehearsal after #2071 is fixed, ideally on a copy of the
   production server, before relying on it for a union camporee.

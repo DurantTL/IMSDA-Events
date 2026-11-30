@@ -28,14 +28,13 @@
  *   LOAD_SAVE_AGAIN_PERCENT=5    pass mark for "please save again" answers, as a share of saves (default 5)
  *   LOAD_REPORT=path.json        also write the results as JSON
  *   LOAD_KEEP=1                  leave the made-up data in place for a look afterwards
+ *   LOAD_CLEANUP_ONLY=1          only remove data any earlier run left behind (after LOAD_KEEP or a crash), then stop
  */
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { assertLocalDatabase, assertLocalUrl } from "./support/local-only-guard";
-import { createAttendeeSession } from "../modules/attendee-accounts/session-store";
-import { attendeeSessionCookie } from "../modules/security/session-cookies";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase(process.env, "run the class sign-up load rehearsal");
@@ -172,6 +171,9 @@ async function createWorld() {
       });
       youth.push(attendee.id);
     }
+    // Loaded only after the local-only guard has passed (see local-only-guard.ts).
+    const { createAttendeeSession } = await import("../modules/attendee-accounts/session-store");
+    const { attendeeSessionCookie } = await import("../modules/security/session-cookies");
     const session = await createAttendeeSession(account.id, null, { secondFactorVerifiedAt: new Date() });
     clubs.push({ organizationId, accountId: account.id, cookie: `${attendeeSessionCookie.legacyName}=${session.token}`, youth });
   }
@@ -299,28 +301,36 @@ async function checkIntegrity(offerings: Offering[], outcomes: Outcome[]) {
   }
   const unexpectedRows = enrollments.filter((row) => !expected.has(row.registrationAttendeeId));
   if (unexpectedRows.length > 0) problems.push(`${unexpectedRows.length} class seats saved for youth whose save was refused`);
+  // Proof the run actually pressed on the limits, not just stayed under them.
+  const clubsAtLimit = offerings.filter((offering) => offering.perClubLimit !== null).reduce((sum, offering) => {
+    const perClub = new Map<string, number>();
+    for (const row of enrollments) if (row.offeringId === offering.id && row.consumesSeat && row.organizationId) perClub.set(row.organizationId, (perClub.get(row.organizationId) ?? 0) + 1);
+    return sum + [...perClub.values()].filter((count) => count === offering.perClubLimit).length;
+  }, 0);
   const fullClasses = offerings.filter((offering) => enrollments.filter((row) => row.offeringId === offering.id && row.consumesSeat).length === offering.capacity).length;
-  return { problems, seatsTaken: enrollments.filter((row) => row.consumesSeat).length, fullClasses };
+  return { problems, seatsTaken: enrollments.filter((row) => row.consumesSeat).length, fullClasses, clubsAtLimit };
 }
 
-async function cleanup() {
-  await prisma.honorClassChange.deleteMany({ where: { eventId } });
-  await prisma.honorClassWaitlistEntry.deleteMany({ where: { eventId } });
-  await prisma.honorEnrollment.deleteMany({ where: { eventId } });
-  await prisma.auditLog.deleteMany({ where: { eventId } });
-  await prisma.registrationAttendee.deleteMany({ where: { eventId } });
-  await prisma.clubEventRegistration.deleteMany({ where: { eventId } });
-  await prisma.registration.deleteMany({ where: { eventId } });
-  await prisma.honorOffering.deleteMany({ where: { eventId } });
-  await prisma.honorSession.deleteMany({ where: { eventId } });
-  await prisma.event.deleteMany({ where: { id: eventId } });
-  await prisma.honor.deleteMany({ where: { id: { startsWith: P } } });
-  await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: P } } });
-  await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: P } } });
-  await prisma.attendeeSession.deleteMany({ where: { accountId: { startsWith: P } } });
-  await prisma.attendeeAccount.deleteMany({ where: { id: { startsWith: P } } });
-  await prisma.person.deleteMany({ where: { id: { startsWith: P } } });
-  await prisma.organization.deleteMany({ where: { id: { startsWith: P } } });
+/** Removes one run's made-up data, or with `prefix = "loadrh_"` every run's. */
+async function cleanup(prefix = P) {
+  const events = { startsWith: prefix };
+  await prisma.honorClassChange.deleteMany({ where: { eventId: events } });
+  await prisma.honorClassWaitlistEntry.deleteMany({ where: { eventId: events } });
+  await prisma.honorEnrollment.deleteMany({ where: { eventId: events } });
+  await prisma.auditLog.deleteMany({ where: { eventId: events } });
+  await prisma.registrationAttendee.deleteMany({ where: { eventId: events } });
+  await prisma.clubEventRegistration.deleteMany({ where: { eventId: events } });
+  await prisma.registration.deleteMany({ where: { eventId: events } });
+  await prisma.honorOffering.deleteMany({ where: { eventId: events } });
+  await prisma.honorSession.deleteMany({ where: { eventId: events } });
+  await prisma.event.deleteMany({ where: { id: events } });
+  await prisma.honor.deleteMany({ where: { id: { startsWith: prefix } } });
+  await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: prefix } } });
+  await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: prefix } } });
+  await prisma.attendeeSession.deleteMany({ where: { accountId: { startsWith: prefix } } });
+  await prisma.attendeeAccount.deleteMany({ where: { id: { startsWith: prefix } } });
+  await prisma.person.deleteMany({ where: { id: { startsWith: prefix } } });
+  await prisma.organization.deleteMany({ where: { id: { startsWith: prefix } } });
 }
 
 async function main() {
@@ -349,6 +359,10 @@ async function main() {
 
   const checks = [
     { name: "No class over its limit, per-club limits held, nobody enrolled twice, database matches every confirmed save", pass: integrity.problems.length === 0 },
+    {
+      name: "The rush reached the limits (at least one class filled, and a club reached a per-club limit when one is set)",
+      pass: integrity.fullClasses > 0 && (config.perClubLimit === 0 || integrity.clubsAtLimit > 0),
+    },
     { name: "No unexpected errors from the app", pass: unexpected.length === 0 && page.serverErrors === 0 && save.serverErrors === 0 },
     { name: `Event page loads: 95% within ${config.pageP95Ms} ms`, pass: page.p95Ms <= config.pageP95Ms },
     { name: `Class saves: 95% within ${config.saveP95Ms} ms`, pass: save.p95Ms <= config.saveP95Ms },
@@ -358,7 +372,7 @@ async function main() {
     ranAt: new Date().toISOString(),
     settings: config,
     rush: { directors: config.directors, youth: config.directors * config.youthPerClub, picksWanted, classes: offerings.length, seatsPerClass: offerings[0]!.capacity, wallSeconds: Math.round(wallSeconds * 10) / 10 },
-    results: { youthPlaced: placed, youthNotPlaced: unplaced, picksSaved: placed * config.sessions, seatsTaken: integrity.seatsTaken, fullClasses: integrity.fullClasses, fullOrLimitAnswers: fullRetries, busyAnswers: busyRetries, saveAgainAnswers: conflictRetries, saveAgainPercent: Math.round(saveAgainShare * 1000) / 10 },
+    results: { youthPlaced: placed, youthNotPlaced: unplaced, picksSaved: placed * config.sessions, seatsTaken: integrity.seatsTaken, fullClasses: integrity.fullClasses, clubsAtPerClubLimit: integrity.clubsAtLimit, fullOrLimitAnswers: fullRetries, busyAnswers: busyRetries, saveAgainAnswers: conflictRetries, saveAgainPercent: Math.round(saveAgainShare * 1000) / 10 },
     page,
     save,
     problems: [...integrity.problems, ...unexpected],
@@ -378,12 +392,40 @@ async function main() {
   if (!report.passed) process.exitCode = 1;
 }
 
-main()
+async function cleanUpSafely() {
+  if (process.env.LOAD_KEEP === "1") {
+    console.log(`Made-up data kept (prefix ${P}). Remove it with LOAD_CLEANUP_ONLY=1.`);
+    return;
+  }
+  try {
+    await cleanup();
+  } catch (error) {
+    console.error("Cleanup failed; run again with LOAD_CLEANUP_ONLY=1 to remove the made-up data.", error);
+    process.exitCode = 1;
+  }
+}
+
+// Ctrl+C in the middle of a rush still removes the made-up data.
+let stopping = false;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    console.log("Stopping: removing the made-up data...");
+    void cleanUpSafely().finally(async () => {
+      await prisma.$disconnect();
+      process.exit(130);
+    });
+  });
+}
+
+const run = process.env.LOAD_CLEANUP_ONLY === "1"
+  ? cleanup("loadrh_").then(() => console.log("Removed data left by earlier rehearsals."))
+  : main().finally(cleanUpSafely);
+
+run
   .catch((error: unknown) => {
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(async () => {
-    if (process.env.LOAD_KEEP !== "1") await cleanup();
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());
