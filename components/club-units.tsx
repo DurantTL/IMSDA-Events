@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Plus, Printer, Trash2, UserMinus, UserPlus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -31,13 +32,17 @@ function AddUnitForm({ organizationId, atLimit }: { organizationId: string; atLi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [nameError, setNameError] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
   useUnsavedChangesGuard(name.trim() !== "", "You typed a unit name but have not added it. Leave this page and discard it?");
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setSaved("");
+    setNameError("");
     if (!normalizeUnitName(name)) {
-      setError(notSavedMessage("Enter a unit name."));
+      setNameError("Enter a unit name.");
+      nameInput.current?.focus();
       return;
     }
     setBusy(true);
@@ -58,11 +63,12 @@ function AddUnitForm({ organizationId, atLimit }: { organizationId: string; atLi
       <div className={styles.row}>
         <div className={`${styles.field} ${styles.grow}`}>
           <label htmlFor="unit-new-name">New unit name</label>
-          <input id="unit-new-name" maxLength={UNIT_NAME_MAX} onChange={(event) => setName(event.target.value)} value={name} />
+          <input id="unit-new-name" {...fieldErrorProps("unit-new-name-error", nameError)} maxLength={UNIT_NAME_MAX} onChange={(event) => { setName(event.target.value); setNameError(""); }} ref={nameInput} value={name} />
+          <FieldError id="unit-new-name-error">{nameError}</FieldError>
         </div>
         <SubmitButton icon={<Plus aria-hidden="true" size={16} />} label="Add unit" submitting={busy} submittingLabel="Adding…" />
       </div>
-      <FormMessage message={error || saved} tone={error ? "error" : "success"} />
+      <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
     </form>
   );
 }
@@ -89,11 +95,26 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [nameError, setNameError] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
+  // A refresh hands this card fresh unit data without remounting it (so messages and focus stay): take the saved name and roles as the form's values again.
+  const savedSignature = `${unit.name}|${UNIT_ROLES.map((role) => unit[role]?.id ?? "").join("|")}`;
+  const [signatureFrom, setSignatureFrom] = useState(savedSignature);
+  if (signatureFrom !== savedSignature) {
+    setSignatureFrom(savedSignature);
+    setName(unit.name);
+    setRoles({ counselor: unit.counselor?.id ?? "", captain: unit.captain?.id ?? "", scribe: unit.scribe?.id ?? "" });
+  }
   const hint = unitSizeHint(unit.members.length);
   const dirty = name !== unit.name || UNIT_ROLES.some((role) => roles[role] !== (unit[role]?.id ?? ""));
   useUnsavedChangesGuard(dirty, `You have unsaved changes to ${unit.name}. Leave this page and discard them?`);
 
-  async function run(work: () => Promise<void>, done: string) {
+  /** Puts focus on a heading that stays on the page, after the control that had it has gone. */
+  function focusLater(id: string) {
+    window.setTimeout(() => document.getElementById(id)?.focus(), 50);
+  }
+
+  async function run(work: () => Promise<void>, done: string, focusId?: string) {
     setBusy(true);
     setError("");
     setSaved("");
@@ -101,6 +122,7 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
       await work();
       setSaved(done);
       router.refresh();
+      if (focusId) focusLater(focusId);
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
@@ -110,8 +132,10 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
 
   function saveDetails(event: FormEvent) {
     event.preventDefault();
+    setNameError("");
     if (!normalizeUnitName(name)) {
-      setError(notSavedMessage("Enter a unit name."));
+      setNameError("Enter a unit name.");
+      nameInput.current?.focus();
       return;
     }
     const body: Record<string, string | null> = { name };
@@ -119,13 +143,13 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
     void run(() => request(`${base}/${encodeURIComponent(unit.id)}`, { method: "PATCH", body: JSON.stringify(body) }), savedMessage());
   }
 
-  const placeIn = (memberId: string, unitId: string | null, done: string) =>
-    run(() => request(`${base}/assign`, { method: "PUT", body: JSON.stringify({ memberId, unitId }) }), done);
-
   const idBase = `unit-${unit.id}`;
+  const placeIn = (memberId: string, unitId: string | null, done: string) =>
+    run(() => request(`${base}/assign`, { method: "PUT", body: JSON.stringify({ memberId, unitId }) }), done, `${idBase}-heading`);
+
   return (
     <li className={styles.card}>
-      <h4 className={styles.cardTitle}>{unit.name}</h4>
+      <h4 className={styles.cardTitle} id={`${idBase}-heading`} tabIndex={-1}>{unit.name}</h4>
       <p className={`${styles.hint} ${hint.level === "small" || hint.level === "large" ? styles.hintWarn : ""}`}>{hint.text}</p>
       <dl className={styles.roles}>
         {UNIT_ROLES.map((role) => (
@@ -166,7 +190,8 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
         <form className={styles.form} noValidate onSubmit={saveDetails}>
           <div className={styles.field}>
             <label htmlFor={`${idBase}-name`}>Unit name</label>
-            <input id={`${idBase}-name`} maxLength={UNIT_NAME_MAX} onChange={(event) => setName(event.target.value)} value={name} />
+            <input id={`${idBase}-name`} {...fieldErrorProps(`${idBase}-name-error`, nameError)} maxLength={UNIT_NAME_MAX} onChange={(event) => { setName(event.target.value); setNameError(""); }} ref={nameInput} value={name} />
+            <FieldError id={`${idBase}-name-error`}>{nameError}</FieldError>
           </div>
           {UNIT_ROLES.map((role) => (
             <PersonSelect id={`${idBase}-${role}`} key={role} label={unitRoleLabels[role]} onChange={(value) => setRoles((current) => ({ ...current, [role]: value }))} people={people} value={roles[role]} />
@@ -180,7 +205,7 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
           <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${unit.name}`}</span>
         </button>
       </div>
-      <FormMessage message={error || saved} tone={error ? "error" : "success"} />
+      <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
       <ConfirmDialog
         busy={busy}
         busyLabel="Deleting…"
@@ -188,7 +213,7 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
         destructive
         error={error}
         onCancel={() => setConfirming(false)}
-        onConfirm={() => void run(async () => { await request(`${base}/${encodeURIComponent(unit.id)}`, { method: "DELETE" }); setConfirming(false); }, "Deleted.")}
+        onConfirm={() => void run(async () => { await request(`${base}/${encodeURIComponent(unit.id)}`, { method: "DELETE" }); setConfirming(false); }, "Deleted.", "units-unplaced-heading")}
         open={confirming}
         title={`Delete ${unit.name}?`}
       >
@@ -210,12 +235,12 @@ export function ClubUnits({ organizationId, list }: { organizationId: string; li
             <button className="secondary-button" onClick={() => window.print()} type="button"><Printer aria-hidden="true" size={16} /> Print units</button>
           </p>
           <ul className={styles.list}>
-            {list.units.map((unit) => <UnitCard key={`${unit.id}|${unit.members.map((m) => m.id).join(",")}`} organizationId={organizationId} people={list.people} unit={unit} unplaced={list.unplaced} />)}
+            {list.units.map((unit) => <UnitCard key={unit.id} organizationId={organizationId} people={list.people} unit={unit} unplaced={list.unplaced} />)}
           </ul>
         </>
       )}
       <section aria-labelledby="units-unplaced-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="units-unplaced-heading">{`Not in a unit (${list.unplaced.length})`}</h3>
+        <h3 className={styles.sectionTitle} id="units-unplaced-heading" tabIndex={-1}>{`Not in a unit (${list.unplaced.length})`}</h3>
         {list.unplaced.length === 0
           ? <p className={styles.meta}>Everyone on this year&apos;s roster is in a unit.</p>
           : <ul className={styles.members}>{list.unplaced.map((person) => <li className={styles.member} key={person.id}><span className={styles.memberName}>{`${person.name} (${person.typeLabel})`}</span></li>)}</ul>}

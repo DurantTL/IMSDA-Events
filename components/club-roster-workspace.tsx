@@ -223,6 +223,8 @@ function ClubRosterWorkspaceInner({
   classHistoryBase,
   complianceFilter: initialComplianceFilter = null,
   initialQuery = "",
+  initialGrade = "",
+  initialUnit = "",
   detailsNeededFirst = false,
   headingActions,
   healthTab,
@@ -288,6 +290,9 @@ function ClubRosterWorkspaceInner({
   detailsNeededFirst?: boolean;
   /** `?q=`: open with the name search already typed, so a reload or shared link keeps it (#1456). */
   initialQuery?: string;
+  /** `?grade=` and `?unit=` (#1690): the filters a shared link or reload opens with; the page has already checked the unit. */
+  initialGrade?: string;
+  initialUnit?: string;
   /** Extra actions beside "Add to roster", such as "Request a transfer" (#489). */
   headingActions?: React.ReactNode;
   /**
@@ -348,10 +353,10 @@ function ClubRosterWorkspaceInner({
   const [showSchool, setShowSchool] = useState(false);
   const [showBaptized, setShowBaptized] = useState(false);
   /** The grade filter (#1664) lives in the address too (`?grade=`). */
-  const [gradeRaw, setGradeRaw] = useAddressParam("grade", "");
+  const [gradeRaw, setGradeRaw] = useAddressParam("grade", initialGrade);
   const gradeFilter = gradeRaw === ROSTER_NO_GRADE_FILTER || Object.hasOwn(clubSchoolGradeLabels, gradeRaw) ? gradeRaw : "";
   /** The unit filter (#1690) lives in the address too (`?unit=`); a value that is not one of this club's units is no filter. */
-  const [unitRaw, setUnitRaw] = useAddressParam("unit", "");
+  const [unitRaw, setUnitRaw] = useAddressParam("unit", initialUnit);
   const unitFilter = unitRaw === ROSTER_NO_UNIT_FILTER || units?.some((unit) => unit.id === unitRaw) ? unitRaw : "";
   const unitNameById = units ? Object.fromEntries(units.map((unit) => [unit.id, unit.name])) as Record<string, string> : {};
   const [saving, setSaving] = useState(false);

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   assignClubUnitMember: vi.fn(),
   loadClubUnits: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
+  rateLimit: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
@@ -41,6 +42,7 @@ vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSecondS
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: mocks.passkeysConfigured }));
 vi.mock("@/modules/attendee-accounts/return-redirect", () => ({ twoStepRedirectPath: vi.fn(async () => "/account/two-step") }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
+vi.mock("@/modules/rate-limit/service", () => ({ checkClubUnitsRateLimit: mocks.rateLimit }));
 vi.mock("@/modules/club-features/repository", () => ({ isClubFeatureEnabled: mocks.isClubFeatureEnabled }));
 vi.mock("@/modules/club-rosters/home-view", () => ({ yearLabel: (year: string) => year }));
 vi.mock("@/modules/club-units/repository", async () => {
@@ -101,6 +103,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-12T12:00:00.000Z"));
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
+  mocks.rateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.passkeysConfigured.mockResolvedValue(false);
   mocks.isClubFeatureEnabled.mockResolvedValue(true);
   mocks.createClubUnit.mockResolvedValue({ id: "unit-1", name: "Blue Hawks" });
@@ -164,6 +167,13 @@ describe.each(writes)("the %s route", (_name, call, repo) => {
     mocks.isClubFeatureEnabled.mockResolvedValue(false);
     expect((await call()).status).toBe(404);
     expect(mocks.isClubFeatureEnabled).toHaveBeenCalledWith("club-1", "club-units");
+    expect(repo()).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 when rate limited, before writing", async () => {
+    signedInAs("DIRECTOR");
+    mocks.rateLimit.mockResolvedValue({ allowed: false, decisions: [] });
+    expect((await call()).status).toBe(429);
     expect(repo()).not.toHaveBeenCalled();
   });
 

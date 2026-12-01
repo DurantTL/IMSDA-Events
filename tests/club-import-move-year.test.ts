@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 const client = {
   externalIdentity: { findUnique: mocks.identityFindUnique, findMany: mocks.identityFindMany, update: mocks.identityUpdate, updateMany: mocks.identityUpdateMany },
+  clubUnit: { updateMany: vi.fn(async () => ({ count: 0 })) },
   clubRosterMember: { findMany: mocks.rosterFindMany, updateMany: mocks.rosterUpdateMany, count: mocks.rosterCount },
   person: { create: mocks.personCreate, delete: mocks.personDelete, deleteMany: mocks.personDelete },
   $queryRaw: mocks.queryRaw,
@@ -133,7 +134,7 @@ describe("moving an import (#541)", () => {
     expect(moved).toMatchObject({ rowsMoved: 3, toYear: "2026-27" });
     expect(mocks.rosterUpdateMany).toHaveBeenCalledWith({
       where: { organizationId: "club-1", clubYear: "2025-26", source: "IMPORT" },
-      data: { clubYear: "2026-27" },
+      data: { clubYear: "2026-27", unitId: null },
     });
     expect(mocks.identityUpdateMany).toHaveBeenCalledWith({
       where: { id: "identity-1", providerScope: "form-89:2025-26" },

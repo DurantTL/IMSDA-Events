@@ -102,6 +102,17 @@ describe("reading units", () => {
     expect(result.people).toHaveLength(4);
   });
 
+  it("treats a link to another year's unit as unplaced, and lists no inactive person in a unit", async () => {
+    mocks.prisma.clubUnit.findMany.mockResolvedValue([{ id: "u1", name: "Blue Hawks", counselorMemberId: null, captainMemberId: null, scribeMemberId: null }]);
+    mocks.prisma.clubRosterMember.findMany.mockResolvedValue([
+      { id: "m1", attendeeType: "YOUTH", status: "ACTIVE", unitId: "last-years-unit", person: { firstName: "Ann", lastName: "Example" } },
+      { id: "m2", attendeeType: "YOUTH", status: "INACTIVE", unitId: "u1", person: { firstName: "Old", lastName: "Member" } },
+    ]);
+    const result = (await loadClubUnits("club-1", director, now))!;
+    expect(result.unplaced.map((person) => person.id)).toEqual(["m1"]);
+    expect(result.units[0]!.members).toEqual([]);
+  });
+
   it("gives unit names by member for an export", async () => {
     mocks.prisma.clubUnit.findMany.mockResolvedValue([{ name: "Blue Hawks", members: [{ id: "m1" }, { id: "m2" }] }]);
     expect(await unitNamesByMember("club-1", "2026-27")).toEqual({ m1: "Blue Hawks", m2: "Blue Hawks" });
@@ -169,6 +180,7 @@ describe("deleting a unit", () => {
   it("deletes only the unit, counts the members it unassigns, and never touches a roster member row", async () => {
     expect(await deleteClubUnit("club-1", "unit-1", actor, now)).toEqual({ unassigned: 3 });
     expect(mocks.prisma.clubUnit.deleteMany).toHaveBeenCalledWith({ where: { id: "unit-1", organizationId: "club-1" } });
+    expect(mocks.prisma.clubRosterMember.count).toHaveBeenCalledWith({ where: { organizationId: "club-1", unitId: "unit-1", status: "ACTIVE" } });
     expect(mocks.prisma.clubRosterMember.delete).not.toHaveBeenCalled();
     expect(mocks.prisma.clubRosterMember.deleteMany).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_UNIT_DELETED", metadata: { membersUnassigned: 3 } });
@@ -205,10 +217,16 @@ describe("placing a member", () => {
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
+  it("answers a unit deleted at the same moment with the unit's not found", async () => {
+    const { Prisma } = await import("@prisma/client");
+    mocks.prisma.clubRosterMember.updateMany.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("fk", { code: "P2003", clientVersion: "test" }));
+    await expect(assignClubUnitMember("club-1", "m1", "unit-1", actor, now)).rejects.toMatchObject({ code: "UNIT_NOT_FOUND" });
+  });
+
   it("refuses a person of another club or another year, a removed person and another club's unit", async () => {
     mocks.prisma.clubRosterMember.findFirst.mockResolvedValueOnce(null);
     await expect(assignClubUnitMember("club-1", "someone-else", "unit-1", actor, now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
-    expect(mocks.prisma.clubRosterMember.findFirst.mock.calls[0]![0].where).toEqual({ id: "someone-else", organizationId: "club-1", clubYear: "2026-27", status: { not: "REMOVED" } });
+    expect(mocks.prisma.clubRosterMember.findFirst.mock.calls[0]![0].where).toEqual({ id: "someone-else", organizationId: "club-1", clubYear: "2026-27", status: "ACTIVE" });
     mocks.prisma.clubUnit.findFirst.mockResolvedValueOnce(null);
     await expect(assignClubUnitMember("club-1", "m1", "unit-of-club-2", actor, now)).rejects.toMatchObject({ code: "UNIT_NOT_FOUND" });
     expect(mocks.prisma.clubRosterMember.updateMany).not.toHaveBeenCalled();

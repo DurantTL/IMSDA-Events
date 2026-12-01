@@ -505,11 +505,16 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
     where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
     data: { status: "REVOKED", revokedAt: now, tokenHash: null },
   });
+  // The person leaves any unit and any counselor, captain or scribe label (#1690).
+  await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });
+  await tx.clubUnit.updateMany({ where: { captainMemberId: memberId }, data: { captainMemberId: null } });
+  await tx.clubUnit.updateMany({ where: { scribeMemberId: memberId }, data: { scribeMemberId: null } });
   await tx.clubRosterMember.update({
     where: { id: memberId },
     data: {
       status: "REMOVED",
       removedAt: now,
+      unitId: null,
       sealedBirthDate: null,
       gender: null,
       role: "",

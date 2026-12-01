@@ -20,3 +20,8 @@ export async function requireClubUnitsAccess(organizationId: string, now = new D
     : attribution;
   return { access, actor };
 }
+
+/** Who a write is rate-limited as: the attendee account, or the staff user acting as director. */
+export function clubUnitsRateLimitKey(actor: ClubUnitActor) {
+  return "accountId" in actor ? `account:${actor.accountId}` : `user:${actor.userId}`;
+}

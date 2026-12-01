@@ -1,9 +1,11 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { readRosterJson } from "@/modules/club-rosters/api-errors";
-import { requireClubUnitsAccess } from "@/modules/club-units/access";
+import { clubUnitsRateLimitKey, requireClubUnitsAccess } from "@/modules/club-units/access";
 import { clubUnitApiError } from "@/modules/club-units/api-errors";
 import { deleteClubUnit, updateClubUnit } from "@/modules/club-units/repository";
 import { clubUnitUpdateSchema } from "@/modules/club-units/schemas";
+import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
+import { checkClubUnitsRateLimit } from "@/modules/rate-limit/service";
 import { withRequestContext } from "@/lib/request-context";
 
 type RouteContext = { params: Promise<{ organizationId: string; unitId: string }> };
@@ -15,9 +17,13 @@ async function patchHandler(request: Request, context: RouteContext) {
   try {
     const { organizationId, unitId } = await context.params;
     const { actor } = await requireClubUnitsAccess(organizationId);
+    const rateLimit = await checkClubUnitsRateLimit(request, clubUnitsRateLimitKey(actor), organizationId);
+    if (!rateLimit.allowed) {
+      return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many changes. Try again later." }, { status: 429 }), rateLimit);
+    }
     const input = clubUnitUpdateSchema.parse(await readRosterJson(request));
     await updateClubUnit(organizationId, unitId, input, actor);
-    return Response.json({ updated: true });
+    return applyRateLimitHeaders(Response.json({ updated: true }), rateLimit);
   } catch (error) {
     return clubUnitApiError(error, "Changing a club unit");
   }
@@ -30,8 +36,12 @@ async function deleteHandler(request: Request, context: RouteContext) {
   try {
     const { organizationId, unitId } = await context.params;
     const { actor } = await requireClubUnitsAccess(organizationId);
+    const rateLimit = await checkClubUnitsRateLimit(request, clubUnitsRateLimitKey(actor), organizationId);
+    if (!rateLimit.allowed) {
+      return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many changes. Try again later." }, { status: 429 }), rateLimit);
+    }
     const { unassigned } = await deleteClubUnit(organizationId, unitId, actor);
-    return Response.json({ deleted: true, unassigned });
+    return applyRateLimitHeaders(Response.json({ deleted: true, unassigned }), rateLimit);
   } catch (error) {
     return clubUnitApiError(error, "Deleting a club unit");
   }

@@ -39,4 +39,15 @@ describe("the roster's units", () => {
   it("has no filter to offer before the club has made a unit, though units are on", () => {
     expect(markup({ units: [] })).not.toContain("roster-unit-filter");
   });
+
+  it("opens already filtered when the address names a unit (a reload or shared link), and when it names no unit", () => {
+    const units = [{ id: "u1", name: "Blue Hawks" }, { id: "u2", name: "Red Hawks" }];
+    const filtered = markup({ units, initialUnit: "u1" });
+    expect(filtered).toContain("Pathfinder-a");
+    expect(filtered).not.toContain("Pathfinder-b");
+    expect(filtered).not.toContain("Pathfinder-c");
+    const none = markup({ units, initialUnit: "none" });
+    expect(none).toContain("Pathfinder-c");
+    expect(none).not.toContain("Pathfinder-a");
+  });
 });

@@ -1,9 +1,11 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { readRosterJson } from "@/modules/club-rosters/api-errors";
-import { requireClubUnitsAccess } from "@/modules/club-units/access";
+import { clubUnitsRateLimitKey, requireClubUnitsAccess } from "@/modules/club-units/access";
 import { clubUnitApiError } from "@/modules/club-units/api-errors";
 import { createClubUnit } from "@/modules/club-units/repository";
 import { clubUnitCreateSchema } from "@/modules/club-units/schemas";
+import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
+import { checkClubUnitsRateLimit } from "@/modules/rate-limit/service";
 import { withRequestContext } from "@/lib/request-context";
 
 /**
@@ -16,9 +18,13 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
   try {
     const { organizationId } = await context.params;
     const { actor } = await requireClubUnitsAccess(organizationId);
+    const rateLimit = await checkClubUnitsRateLimit(request, clubUnitsRateLimitKey(actor), organizationId);
+    if (!rateLimit.allowed) {
+      return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many changes. Try again later." }, { status: 429 }), rateLimit);
+    }
     const input = clubUnitCreateSchema.parse(await readRosterJson(request));
     const unit = await createClubUnit(organizationId, input, actor);
-    return Response.json({ unit }, { status: 201 });
+    return applyRateLimitHeaders(Response.json({ unit }, { status: 201 }), rateLimit);
   } catch (error) {
     return clubUnitApiError(error, "Adding a club unit");
   }

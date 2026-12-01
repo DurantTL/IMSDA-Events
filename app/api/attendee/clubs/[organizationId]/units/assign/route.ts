@@ -1,9 +1,11 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { readRosterJson } from "@/modules/club-rosters/api-errors";
-import { requireClubUnitsAccess } from "@/modules/club-units/access";
+import { clubUnitsRateLimitKey, requireClubUnitsAccess } from "@/modules/club-units/access";
 import { clubUnitApiError } from "@/modules/club-units/api-errors";
 import { assignClubUnitMember } from "@/modules/club-units/repository";
 import { clubUnitAssignSchema } from "@/modules/club-units/schemas";
+import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
+import { checkClubUnitsRateLimit } from "@/modules/rate-limit/service";
 import { withRequestContext } from "@/lib/request-context";
 
 /**
@@ -16,9 +18,13 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
   try {
     const { organizationId } = await context.params;
     const { actor } = await requireClubUnitsAccess(organizationId);
+    const rateLimit = await checkClubUnitsRateLimit(request, clubUnitsRateLimitKey(actor), organizationId);
+    if (!rateLimit.allowed) {
+      return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many changes. Try again later." }, { status: 429 }), rateLimit);
+    }
     const input = clubUnitAssignSchema.parse(await readRosterJson(request));
     await assignClubUnitMember(organizationId, input.memberId, input.unitId, actor);
-    return Response.json({ memberId: input.memberId, unitId: input.unitId });
+    return applyRateLimitHeaders(Response.json({ memberId: input.memberId, unitId: input.unitId }), rateLimit);
   } catch (error) {
     return clubUnitApiError(error, "Placing a member in a unit");
   }

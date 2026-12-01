@@ -76,7 +76,7 @@ export async function unitNamesByMember(organizationId: string, clubYear: string
   if (!(await isClubFeatureEnabled(organizationId, CLUB_UNITS_FEATURE_KEY))) return null;
   const rows = await getPrisma().clubUnit.findMany({
     where: { organizationId, clubYear },
-    select: { name: true, members: { where: { status: { not: "REMOVED" } }, select: { id: true } } },
+    select: { name: true, members: { where: { status: "ACTIVE" }, select: { id: true } } },
   });
   return Object.fromEntries(rows.flatMap((unit) => unit.members.map((member) => [member.id, unit.name] as const)));
 }
@@ -104,6 +104,8 @@ export async function loadClubUnits(organizationId: string, capabilities: Pick<C
   ]);
   const people = members.map((row) => ({ row, person: toPerson(row as PersonRow) })).sort((a, b) => byName(a.person, b.person));
   const personById = new Map(people.map(({ person }) => [person.id, person]));
+  // Only this year's units count: a leftover link to another year's unit reads as unplaced. Inactive people are in no list here.
+  const unitIds = new Set(units.map((unit) => unit.id));
   const placed = (unitId: string) => people.filter(({ row }) => row.unitId === unitId && row.status === "ACTIVE").map(({ person }) => person);
   const views: ClubUnitView[] = units
     .map((unit) => ({
@@ -118,7 +120,7 @@ export async function loadClubUnits(organizationId: string, capabilities: Pick<C
   return {
     clubYear,
     units: views,
-    unplaced: people.filter(({ row }) => row.status === "ACTIVE" && !row.unitId).map(({ person }) => person),
+    unplaced: people.filter(({ row }) => row.status === "ACTIVE" && !(row.unitId && unitIds.has(row.unitId))).map(({ person }) => person),
     people: people.map(({ person }) => person),
   };
 }
@@ -236,7 +238,7 @@ export async function deleteClubUnit(organizationId: string, unitId: string, act
   return getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
     const unit = await findUnit(tx, organizationId, unitId, clubYear);
-    const unassigned = await tx.clubRosterMember.count({ where: { organizationId, unitId: unit.id } });
+    const unassigned = await tx.clubRosterMember.count({ where: { organizationId, unitId: unit.id, status: "ACTIVE" } });
     const removed = await tx.clubUnit.deleteMany({ where: { id: unit.id, organizationId } });
     if (removed.count === 0) throw unitNotFound();
     await recordAudit(tx, actor, "CLUB_UNIT_DELETED", unit.id, "Deleted a unit of the club.", { organizationId, clubYear, membersUnassigned: unassigned });
@@ -246,13 +248,14 @@ export async function deleteClubUnit(organizationId: string, unitId: string, act
 
 /**
  * Places a member in a unit, or in none (`unitId` null). A member is in at most one unit, so placing one moves them. Both the
- * unit and the member must be this club's, for this club year; a removed member cannot be placed.
+ * unit and the member must be this club's, for this club year; only an active member can be placed.
  */
 export async function assignClubUnitMember(organizationId: string, memberId: string, unitId: string | null, actor: ClubUnitActor, now = new Date()): Promise<void> {
   const clubYear = clubYearFor(now);
+  try {
   await getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
-    const member = await tx.clubRosterMember.findFirst({ where: { id: memberId, organizationId, clubYear, status: { not: "REMOVED" } }, select: { id: true, unitId: true } });
+    const member = await tx.clubRosterMember.findFirst({ where: { id: memberId, organizationId, clubYear, status: "ACTIVE" }, select: { id: true, unitId: true } });
     if (!member) throw new ClubUnitError("MEMBER_NOT_FOUND", "That person isn't on this club's roster.");
     if (unitId !== null) await findUnit(tx, organizationId, unitId, clubYear);
     if (member.unitId === unitId) return;
@@ -261,4 +264,9 @@ export async function assignClubUnitMember(organizationId: string, memberId: str
       organizationId, clubYear, memberId: member.id, ...(member.unitId ? { fromUnitId: member.unitId } : {}),
     });
   });
+  } catch (error) {
+    // The unit was deleted between the check and the write: the same "not found" as a made-up unit.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") throw unitNotFound();
+    throw error;
+  }
 }
