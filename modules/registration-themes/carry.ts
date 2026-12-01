@@ -42,10 +42,11 @@ export function carriedLookFrom(input: { tokens: unknown; logoAssetId: string | 
 /** The sentence shown in the preview and on the new event's panel about the images that were not copied. */
 export const CARRIED_LOOK_IMAGE_NOTE = "Pick the logo and banner again: uploaded files are not copied to a new event.";
 
-export function carriedLookNotes(look: Pick<SourceRegistrationLook, "hadLogo" | "hadBanner">): string[] {
+export function carriedLookNotes(look: Pick<SourceRegistrationLook, "hadLogo" | "hadBanner" | "clubEmailsUseRegistrationLook">): string[] {
   return [
     "Colors, fonts and layout copied as a draft look. Read it and publish it on the new event; it is never published for you.",
     ...(look.hadLogo || look.hadBanner ? [CARRIED_LOOK_IMAGE_NOTE] : []),
+    ...(look.clubEmailsUseRegistrationLook ? ["Club emails will use this look once it is published."] : []),
   ];
 }
 

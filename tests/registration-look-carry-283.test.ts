@@ -59,6 +59,10 @@ describe("annual clone", () => {
     expect(domain.count).toBe(1);
     expect(domain.notes.join(" ")).toContain(CARRIED_LOOK_IMAGE_NOTE);
     expect(domain.notes.join(" ")).toMatch(/never published/);
+    expect(domain.notes.join(" ")).toContain("Club emails will use this look once it is published.");
+    const off = buildClonePlan(config(look({ clubEmailsUseRegistrationLook: false, logoAssetId: null, heroAssetId: null })), "fp").domains.find((entry) => entry.key === "registrationLook")!;
+    expect(off.notes.join(" ")).not.toContain("Club emails");
+    expect(off.notes.join(" ")).not.toContain(CARRIED_LOOK_IMAGE_NOTE);
   });
 
   it("copies nothing when the event has no published look", () => {

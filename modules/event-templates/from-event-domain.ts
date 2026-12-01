@@ -492,7 +492,7 @@ export function buildTemplateFromEvent(
   if ((existing?.reportSelections ?? []).length === 0) {
     exclude("reportSelections", "Report selections", "An event has no report configuration of its own.", null);
   }
-  if (original.registrationLook && (original.registrationLook.hadLogo || original.registrationLook.hadBanner)) exclude("registrationThemeImages", "Registration look logo and banner", "Uploaded files belong to one event and are not copied, so staff pick the logo and banner again on the new event.", original.registrationLook ? Number(original.registrationLook.hadLogo) + Number(original.registrationLook.hadBanner) : 0);
+  if (original.registrationLook && (original.registrationLook.hadLogo || original.registrationLook.hadBanner)) exclude("registrationThemeImages", "Registration look logo and banner", "Uploaded files belong to one event and are not copied, so staff pick the logo and banner again on the new event.", Number(original.registrationLook.hadLogo) + Number(original.registrationLook.hadBanner));
 
   // A new version of an existing template keeps the settings an event can never supply (#154).
   const kept: TemplateFromEventBuild["kept"] = [];

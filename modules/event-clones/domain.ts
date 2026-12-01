@@ -51,7 +51,7 @@ export const cloneDomainLabels: Record<CloneDomainKey, { label: string; descript
   },
   registrationLook: {
     label: "Registration look",
-    description: "The published look's colors, fonts and layout, copied as a draft look to read and publish. The logo and banner are not copied; pick them again.",
+    description: "The published look's colors, fonts and layout, copied as a draft look to read and publish, with whether club emails use the look.",
   },
   locations: {
     label: "Locations",

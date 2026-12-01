@@ -1,6 +1,5 @@
 "use client";
 
-import { CARRIED_LOOK_IMAGE_NOTE } from "@/modules/registration-themes/carry";
 import { useState } from "react";
 import Link from "next/link";
 import { Palette } from "lucide-react";
@@ -318,9 +317,6 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
 
           <fieldset className={styles.group}>
             <legend>Logo and banner</legend>
-            {!ids.logoAssetId && !ids.heroAssetId && state.draft && state.draft.versionNumber === 1 && !state.published && (
-              <small className={styles.help}>{CARRIED_LOOK_IMAGE_NOTE}</small>
-            )}
             <ImagePicker
               kind="logo"
               legend="Logo"
