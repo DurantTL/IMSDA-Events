@@ -27,6 +27,7 @@ async function request(url: string, init: RequestInit) {
 const roleColumn = { counselor: "counselorMemberId", captain: "captainMemberId", scribe: "scribeMemberId" } as const;
 
 function AddUnitForm({ organizationId, atLimit }: { organizationId: string; atLimit: boolean }) {
+  const messageRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +52,8 @@ function AddUnitForm({ organizationId, atLimit }: { organizationId: string; atLi
       setName("");
       setSaved(savedMessage());
       router.refresh();
+      // The button was disabled while saving, so focus fell to the page: put it on the confirmation.
+      window.setTimeout(() => messageRef.current?.focus(), 50);
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
@@ -68,7 +71,9 @@ function AddUnitForm({ organizationId, atLimit }: { organizationId: string; atLi
         </div>
         <SubmitButton icon={<Plus aria-hidden="true" size={16} />} label="Add unit" submitting={busy} submittingLabel="Adding…" />
       </div>
-      <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
+      <div ref={messageRef} tabIndex={-1}>
+        <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
+      </div>
     </form>
   );
 }
@@ -85,7 +90,7 @@ function PersonSelect({ id, label, people, value, onChange }: { id: string; labe
   );
 }
 
-function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: string; unit: ClubUnitView; people: ClubUnitPerson[]; unplaced: ClubUnitPerson[] }) {
+function UnitCard({ organizationId, unit, people, unplaced, onDeleted }: { organizationId: string; unit: ClubUnitView; people: ClubUnitPerson[]; unplaced: ClubUnitPerson[]; onDeleted: (name: string) => void }) {
   const router = useRouter();
   const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/units`;
   const [name, setName] = useState(unit.name);
@@ -213,7 +218,7 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
         destructive
         error={error}
         onCancel={() => setConfirming(false)}
-        onConfirm={() => void run(async () => { await request(`${base}/${encodeURIComponent(unit.id)}`, { method: "DELETE" }); setConfirming(false); }, "Deleted.", "units-unplaced-heading")}
+        onConfirm={() => void run(async () => { await request(`${base}/${encodeURIComponent(unit.id)}`, { method: "DELETE" }); setConfirming(false); onDeleted(unit.name); }, "Deleted.", "units-unplaced-heading")}
         open={confirming}
         title={`Delete ${unit.name}?`}
       >
@@ -224,6 +229,7 @@ function UnitCard({ organizationId, unit, people, unplaced }: { organizationId: 
 }
 
 export function ClubUnits({ organizationId, list }: { organizationId: string; list: ClubUnitList }) {
+  const [deleted, setDeleted] = useState("");
   return (
     <>
       <AddUnitForm atLimit={list.units.length >= UNITS_PER_CLUB_MAX} organizationId={organizationId} />
@@ -235,12 +241,14 @@ export function ClubUnits({ organizationId, list }: { organizationId: string; li
             <button className="secondary-button" onClick={() => window.print()} type="button"><Printer aria-hidden="true" size={16} /> Print units</button>
           </p>
           <ul className={styles.list}>
-            {list.units.map((unit) => <UnitCard key={unit.id} organizationId={organizationId} people={list.people} unit={unit} unplaced={list.unplaced} />)}
+            {list.units.map((unit) => <UnitCard key={unit.id} organizationId={organizationId} people={list.people} unit={unit} unplaced={list.unplaced} onDeleted={(name) => setDeleted(`Deleted ${name}.`)} />)}
           </ul>
         </>
       )}
       <section aria-labelledby="units-unplaced-heading" className={styles.section}>
         <h3 className={styles.sectionTitle} id="units-unplaced-heading" tabIndex={-1}>{`Not in a unit (${list.unplaced.length})`}</h3>
+        {/* Stays mounted when a deleted unit's card goes, so the confirmation is announced. */}
+        <FormMessage alwaysMounted message={deleted} tone="success" />
         {list.unplaced.length === 0
           ? <p className={styles.meta}>Everyone on this year&apos;s roster is in a unit.</p>
           : <ul className={styles.members}>{list.unplaced.map((person) => <li className={styles.member} key={person.id}><span className={styles.memberName}>{`${person.name} (${person.typeLabel})`}</span></li>)}</ul>}
