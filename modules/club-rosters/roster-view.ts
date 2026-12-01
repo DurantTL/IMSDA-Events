@@ -1,5 +1,6 @@
 import { rosterRowMissingFields } from "@/modules/club-rosters/domain";
 import { formatPersonName } from "@/lib/person-name";
+import { matchesUnitFilter } from "@/modules/club-units/domain";
 
 /**
  * The roster page's search, "Details needed" filter, columns and row actions (#1167). All pure: the workspace
@@ -175,21 +176,21 @@ function matchesGradeFilter(member: { schoolGrade?: string | null }, grade: stri
   return grade === ROSTER_NO_GRADE_FILTER ? !member.schoolGrade : member.schoolGrade === grade;
 }
 
-export function applyRosterFilters<T extends NamedMember & Parameters<typeof rosterRowMissingFields>[0]>(
+export function applyRosterFilters<T extends NamedMember & Parameters<typeof rosterRowMissingFields>[0] & { unitId?: string | null }>(
   population: readonly T[],
-  options: { query: string; detailsOnly: boolean; keepForCompliance: ((member: T) => boolean) | null; grade?: string },
+  options: { query: string; detailsOnly: boolean; keepForCompliance: ((member: T) => boolean) | null; grade?: string; unit?: string },
 ): { afterCompliance: T[]; visible: T[]; needDetailsCount: number } {
   const afterCompliance = options.keepForCompliance ? population.filter(options.keepForCompliance) : [...population];
   return {
     afterCompliance,
     needDetailsCount: afterCompliance.filter((member) => rosterDetailsNeeded(member)).length,
-    visible: afterCompliance.filter((member) => matchesRosterSearch(member, options.query) && (!options.detailsOnly || rosterDetailsNeeded(member)) && matchesGradeFilter(member, options.grade)),
+    visible: afterCompliance.filter((member) => matchesRosterSearch(member, options.query) && (!options.detailsOnly || rosterDetailsNeeded(member)) && matchesGradeFilter(member, options.grade) && matchesUnitFilter(member, options.unit)),
   };
 }
 
-/** What "Clear filters" resets: the search, Details needed, the grade filter and the `?compliance=` filter, together. */
+/** What "Clear filters" resets: the search, Details needed, the grade filter, the unit filter (#1690) and the `?compliance=` filter, together. */
 export function clearedRosterFilters() {
-  return { query: "", detailsOnly: false, complianceFilter: null, grade: "" } as const;
+  return { query: "", detailsOnly: false, complianceFilter: null, grade: "", unit: "" } as const;
 }
 
 /**

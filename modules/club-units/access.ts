@@ -1,0 +1,22 @@
+import "server-only";
+
+import { actorAttribution, requireRosterAccess, RosterAccessError } from "@/modules/club-rosters/access";
+import { clubUnitsAvailable, type ClubUnitActor } from "@/modules/club-units/repository";
+
+/**
+ * For the club units route handlers (#1690): the club's director or deputy (or staff acting as the club's director),
+ * through the roster's own gate and its two-step sign-in, and only while the club has units switched on. A club that has not
+ * gets 404, the same answer as another club, so a route never says whether the feature exists. Area Coordinators and staff
+ * without an act-as have no way in. Returns who is acting, for attribution.
+ */
+export async function requireClubUnitsAccess(organizationId: string, now = new Date()) {
+  const access = await requireRosterAccess(organizationId, now, "editProfile");
+  if (!(await clubUnitsAvailable(organizationId, access.capabilities))) {
+    throw new RosterAccessError("NOT_FOUND", 404, "That page could not be found.");
+  }
+  const attribution = actorAttribution(access.actor);
+  const actor: ClubUnitActor = access.actor.kind === "STAFF_ACTING" && access.actor.viaClubsAdministrator
+    ? { ...(attribution as { userId: string; actAsId: string }), viaClubsAdministrator: true }
+    : attribution;
+  return { access, actor };
+}

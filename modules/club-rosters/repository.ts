@@ -65,6 +65,7 @@ const memberSelect = {
   schoolType: true,
   churchMember: true,
   baptized: true,
+  unitId: true,
   reportedAge: true,
   gender: true,
   sealedBirthDate: true,
@@ -85,7 +86,7 @@ export function ageFrom(member: Pick<StoredMember, "sealedBirthDate">, onDate: s
 }
 
 /** `includeSchoolDetails` (#1668, #1758): school type and church membership go only to the club's leaders, system administrators, Clubs Administrators and Area Coordinators (the last two view only), never event managers. Left out, the keys are absent, not null. */
-function serializeMember(member: StoredMember, today: string, includeSchoolDetails = false) {
+function serializeMember(member: StoredMember, today: string, includeSchoolDetails = false, includeUnit = false) {
   return {
     id: member.id,
     /** Links a row to the member's class history (#791). */
@@ -102,6 +103,8 @@ function serializeMember(member: StoredMember, today: string, includeSchoolDetai
     ...(includeSchoolDetails ? { schoolType: member.schoolType, churchMember: member.churchMember } : {}),
     /** Baptized (#1852): any member type, and shown to every viewer of the roster. */
     baptized: member.baptized,
+    /** The member's unit (#1690): present only when the caller asked for it (the club has units on); the key is absent otherwise. */
+    ...(includeUnit ? { unitId: member.unitId ?? null } : {}),
     gender: member.gender,
     status: member.status,
     source: member.source,
@@ -114,7 +117,9 @@ function serializeMember(member: StoredMember, today: string, includeSchoolDetai
 }
 
 /** `personId` is optional so records built without it (fixtures, older callers) still fit; the class history link needs it. */
-export type RosterMemberRecord = Omit<ReturnType<typeof serializeMember>, "personId" | "isTlt" | "schoolGrade" | "schoolType" | "churchMember" | "baptized"> & {
+export type RosterMemberRecord = Omit<ReturnType<typeof serializeMember>, "personId" | "isTlt" | "schoolGrade" | "schoolType" | "churchMember" | "baptized" | "unitId"> & {
+  /** Present only where the caller asked for units (#1690). */
+  unitId?: string | null;
   personId?: string | null;
   /** Optional on the type so older fixtures still fit (#1851); `listRoster` always sets it. */
   isTlt?: boolean;
@@ -155,14 +160,14 @@ function nameKey(firstName: string, lastName: string) {
 }
 
 /** Everyone on the club's roster for the year except removed rows, sorted by name. */
-export async function listRoster(organizationId: string, clubYear: string, now = new Date(), options: { includeSchoolDetails?: boolean } = {}) {
+export async function listRoster(organizationId: string, clubYear: string, now = new Date(), options: { includeSchoolDetails?: boolean; includeUnits?: boolean } = {}) {
   const members = await getPrisma().clubRosterMember.findMany({
     where: { organizationId, clubYear, status: { not: "REMOVED" } },
     select: memberSelect,
   });
   const today = calendarDateOf(now);
   return members
-    .map((member) => serializeMember(member, today, options.includeSchoolDetails === true))
+    .map((member) => serializeMember(member, today, options.includeSchoolDetails === true, options.includeUnits === true))
     .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
 }
 

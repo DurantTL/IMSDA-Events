@@ -18,6 +18,7 @@ import type { RosterExportFormatInput, RosterExportRequest } from "@/modules/clu
 import { BIRTH_DATE_LOCKED_ACTION_MESSAGE, openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { contactsForExport, guardiansForExport } from "@/modules/club-rosters/guardians-repository";
 import { listRoster } from "@/modules/club-rosters/repository";
+import { unitNamesByMember } from "@/modules/club-units/repository";
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
@@ -179,13 +180,15 @@ export async function runRosterExport(
   }
 
   const allMembers = await listRoster(organizationId, clubYear);
+  // The Unit column (#1690) is filled only while the club has units on; otherwise it is blank.
+  const unitNames = request.columns.some((column) => column.key === "unit") ? await unitNamesByMember(organizationId, clubYear) : null;
   const columnKeys = request.columns.map((column) => column.key);
 
   if (request.mode === "csv") {
     const birthDates = needsBirthDate ? await revealBirthDatesForExport(organizationId, clubYear, null) : null;
     const guardians = needsEmergency ? await guardiansForExport(organizationId, clubYear, null) : null;
     const contacts = needsMemberContacts ? await contactsForExport(organizationId, clubYear, null) : null;
-    const table = buildRosterExportTable(allMembers, request.columns, birthDates, guardians, contacts);
+    const table = buildRosterExportTable(allMembers, request.columns, birthDates, guardians, contacts, unitNames);
     await writeAuditLog({
       ...("userId" in actor ? { actorUserId: actor.userId } : {}),
       action: "CLUB_ROSTER_EXPORTED",
@@ -215,7 +218,7 @@ export async function runRosterExport(
   const contacts = needsMemberContacts && shown.length > 0
     ? await contactsForExport(organizationId, clubYear, shown.map((member) => member.id))
     : null;
-  const table = buildRosterExportTable(shown, request.columns, birthDates, guardians, contacts);
+  const table = buildRosterExportTable(shown, request.columns, birthDates, guardians, contacts, unitNames);
   if (needsBirthDate || needsGuardianColumns) {
     await writeAuditLog({
       ...("userId" in actor ? { actorUserId: actor.userId } : {}),

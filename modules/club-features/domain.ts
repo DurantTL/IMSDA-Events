@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -36,6 +36,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-calendar": {
     title: "Club calendar",
     description: "Adds a Calendar page to your club where your director and deputy add meetings, outings and deadlines, shown next to the conference's events. Everyone with a role in your club can see it. Reminder emails are off until your director or deputy turns them on there.",
+  },
+  "club-units": {
+    title: "Units",
+    description: "Lets your director and deputy split the club into units for the club year: name each unit, pick a counselor, captain and scribe from your roster, and place members in one unit each. NAD suggests about 4 to 8 members per unit. Your roster then shows each person's unit and can be filtered by it. The counselor, captain and scribe are only labels: nobody gets a login or any new access. It adds a Units page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",

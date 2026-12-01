@@ -13,6 +13,7 @@ import { carryForwardOversightOpen } from "@/modules/club-rosters/carry-forward-
 import { rosterYearView } from "@/modules/club-rosters/domain";
 import { rosterContactsForAccess, rosterGuardiansForAccess, rosterParentsForAccess } from "@/modules/club-rosters/guardians-access";
 import { ROSTER_DETAILS_NEEDED_FILTER, rosterSectionsStartClosed } from "@/modules/club-rosters/roster-view";
+import { rosterUnitOptions } from "@/modules/club-units/repository";
 import { listRoster } from "@/modules/club-rosters/repository";
 import { isGuestClub, listTransferClubOptions } from "@/modules/club-transfers/repository";
 import { personIdsMovedToOtherClubs } from "@/modules/earned-awards/order-source";
@@ -53,9 +54,11 @@ export default async function ClubRosterPage({
   const canTransfer = access.capabilities.manageTeam && !readOnly && !(await isGuestClub(organizationId));
   // School type and church membership (#1668): not for a Clubs Administrator acting as director.
   const schoolDetails = rosterSchoolDetailsVisible(access);
+  // Optional units (#1690): the filter and each row's unit, only while the club has them on.
+  const units = await rosterUnitOptions(organizationId, clubYear);
   const [members, complianceStatuses, clubOptions, guardians, parents, contacts] = await Promise.all([
     // School type and church membership (#1668): this is the club's own roster (director, deputy, registrar).
-    listRoster(organizationId, clubYear, new Date(), { includeSchoolDetails: schoolDetails }),
+    listRoster(organizationId, clubYear, new Date(), { includeSchoolDetails: schoolDetails, ...(units ? { includeUnits: true } : {}) }),
     clubPortalComplianceStatuses(organizationId, clubYear, access.capabilities),
     canTransfer ? listTransferClubOptions(organizationId) : Promise.resolve([]),
     // Guardian contacts (#510): the club's director and deputy only, and only on the current and next year, where they can be edited (#959).
@@ -158,6 +161,7 @@ export default async function ClubRosterPage({
         sectionsStartClosed={rosterSectionsStartClosed(access.club.role)}
         schoolDetails={schoolDetails}
         tltDetails={tltDetails}
+        units={units ?? undefined}
       />
       {canTransfer && <ClubTransfersPanel organizationId={organizationId} />}
     </>
