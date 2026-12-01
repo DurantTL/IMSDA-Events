@@ -31,6 +31,13 @@ export const CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY = "CLUB_DRAFT_REMINDER";
  */
 export const CLUB_CALENDAR_REMINDER_TEMPLATE_KEY = "CLUB_CALENDAR_REMINDER";
 
+/**
+ * A message a club's director or deputy sent to the club's own people (#1691). Event-less mail like the calendar
+ * reminder: it honours an opt-out of ALL IMAdventist announcements, when the audience is counted and again at delivery.
+ * Not in `isOptOutEligibleTemplate`, for the same reason.
+ */
+export const CLUB_MESSAGE_TEMPLATE_KEY = "CLUB_MESSAGE";
+
 /** The deadline reminder (#910): event-less mail to club role holders and Area Coordinators. */
 export const DEADLINE_REMINDER_TEMPLATE_KEY = "DEADLINE_REMINDER";
 
@@ -107,6 +114,11 @@ export function clubDraftReminderOptOutSkipMessage(scope: AnnouncementOptOutScop
 /** Why a club calendar reminder was not sent, as recorded on the outbox row (#1700). */
 export function clubCalendarReminderOptOutSkipMessage(scope: AnnouncementOptOutScope) {
   return `${ANNOUNCEMENT_OPT_OUT_REASON[scope]}; the club calendar reminder was not sent.`;
+}
+
+/** Why a club message was not sent, as recorded on the outbox row (#1691). */
+export function clubMessageOptOutSkipMessage(scope: AnnouncementOptOutScope) {
+  return `${ANNOUNCEMENT_OPT_OUT_REASON[scope]}; the club message was not sent.`;
 }
 
 /** Why a message was not sent, as recorded on the outbox row. */

@@ -736,6 +736,8 @@ enum MessageTemplateKey {
   STAFF_REGISTRATION_DRAFT_LINK
   /// The reminder (#1700) to a club's director and deputy that a club calendar item is coming up, when the club turned reminders on. Names the club, the kind, title, date, time and place and links to the sign-in-protected calendar page; never carries the item's notes. No event slice.
   CLUB_CALENDAR_REMINDER
+  /// A message a club's director or deputy sent to the club's own parents or staff (#1691, optional feature `club-messages`). One per club per day. Text only, the sender's words; honours an opt-out of all announcements and address suppression. No event slice.
+  CLUB_MESSAGE
 }
 
 enum MessageTemplateStatus {
@@ -3448,6 +3450,7 @@ model Organization {
   clubOrderHonorLines ClubOrderHonorLine[]
   memberClassCompletions MemberClassCompletion[]
   clubCertificates ClubCertificate[]
+  clubMessages ClubMessage[]
   sponsoredPromoCodes PromoCode[] @relation("PromoCodeSponsor")
   clubFormSubmissions ClubFormSubmission[]
   billingContacts         OrganizationBillingContact[]
@@ -6124,6 +6127,7 @@ model MessageOutbox {
   files             MessageOutboxFile[]
   staffInvitations  StaffInvitation[]
   scheduledEmailRecipient ScheduledEmailRecipient?
+  clubMessageDelivery ClubMessageDelivery?
 
   @@index([status, availableAt, createdAt])
   @@index([eventId, createdAt])
@@ -7206,6 +7210,52 @@ model ClubCalendarReminderLog {
 
   @@unique([itemId, itemDate])
   @@index([organizationId])
+}
+
+/// One message a club's director or deputy sent to the club's own people (#1691, optional feature `club-messages`).
+/// `sentOn` is the conference-local (America/Chicago) calendar date, and the unique key on (club, sentOn) is the daily
+/// limit: a second send the same day cannot be written, even from two requests at once. `requestId` is the client's
+/// own id, unique per club, so a retry of the same send returns this row instead of sending again. The body is plain
+/// text, the sender's own words. Holds counts and the audience choice, never an address; the addresses live only on the
+/// outbox rows the message queued (see ClubMessageDelivery). Exactly one sender column is set: the attendee account of
+/// a director or deputy, or the staff user acting as the club's director (#442).
+model ClubMessage {
+  id              String           @id @default(cuid())
+  organizationId  String
+  sentOn          String           @db.VarChar(10)
+  requestId       String           @db.VarChar(64)
+  subject         String
+  bodyText        String
+  audienceParents Boolean          @default(false)
+  audienceStaff   Boolean          @default(false)
+  /// Class levels the parents were filtered by; empty means every class.
+  classLevels     ClubClassLevel[] @default([])
+  recipientCount  Int
+  /// People left out because they opted out of announcements, so the sender can see why a count is lower than the preview.
+  skippedCount    Int              @default(0)
+  sentByAccountId String?
+  sentByUserId    String?
+  createdAt       DateTime         @default(now())
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deliveries   ClubMessageDelivery[]
+
+  @@unique([organizationId, sentOn])
+  @@unique([organizationId, requestId])
+  @@index([organizationId, createdAt])
+}
+
+/// Which outbox rows one club message queued (#1691), so the history can summarise delivery (sent, failed, suppressed)
+/// from the outbox itself. The row goes when either side goes.
+model ClubMessageDelivery {
+  messageId       String
+  outboxMessageId String   @unique
+  createdAt       DateTime @default(now())
+
+  message       ClubMessage   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  outboxMessage MessageOutbox @relation(fields: [outboxMessageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, outboxMessageId])
 }
 
 /// One certification or workshop a club's director or deputy recorded for an adult on its roster (#1697, optional

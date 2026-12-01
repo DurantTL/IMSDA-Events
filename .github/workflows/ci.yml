@@ -180,6 +180,10 @@ jobs:
       # not-accepted instructors get none, the staff switch holds everything, a paused event's email is suppressed,
       # and no birth date reaches an email.
       - run: npm run test:honor-class-emails
+      # Real-database check of club messages (#1691): five sends at once from one club let exactly one through, a repeat of the
+      # same request id returns the first result and queues nothing more, another club and the next day are not limited, an
+      # opted-out and a suppressed address are left out, and the audit entry holds ids and counts only.
+      - run: npm run test:club-messages
       # Real-database check of honor watches (#1099): a watch matches by honor (including the second honor of a class that
       # teaches two) and by class, a join and a leave net out, nothing is sent on a quiet day, each summary is sent once
       # however many sweeps run at once, the staff switch and paused events stop or suppress it, retention never takes a row

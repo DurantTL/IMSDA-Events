@@ -337,6 +337,8 @@ const pages: PageSpec[] = [
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
   { ...club("calendar", "/calendar"), expectText: /Club calendar/ },
+  // Optional club messages (#1691): switched on for the club by this script's seed.
+  { ...club("messages", "/messages"), expectText: /Club messages/ },
   // Area Coordinator.
   { ...area("overview", "/account/area-clubs/overview"), flow: "portal-navigation" },
   area("clubs", "/account/area-clubs/clubs"),
@@ -2053,6 +2055,12 @@ async function seedSynthetic(prisma: PrismaClient) {
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-calendar" } },
     update: {},
     create: { organizationId: clubA, featureKey: "club-calendar" },
+  });
+  // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-messages" },
   });
   await prisma.clubCalendarItem.upsert({
     where: { id: `${P}_calendar_item` },

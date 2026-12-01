@@ -81,6 +81,7 @@
     "test:scheduled-emails": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-scheduled-emails.ts",
     "test:announcement-unsubscribe": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-announcement-unsubscribe.ts",
     "test:retry-failed": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-retry-failed-messages.ts",
+    "test:club-messages": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-messages.ts",
     "test:custom-message": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-custom-message.ts",
     "test:ses-delivery": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-ses-delivery.ts",
     "test:invoice-delivery": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-invoice-delivery.ts",

@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { BackLink } from "@/components/back-link";
+import { clubAccessClosed } from "@/components/club-access-closed";
+import { ClubMessages } from "@/components/club-messages";
+import { getClubRoleAccessForPage } from "@/modules/club-rosters/access";
+import { canSendClubMessages } from "@/modules/club-messages/domain";
+import { clubMessageSentToday, clubMessagesAvailable, listClubMessages } from "@/modules/club-messages/repository";
+
+export const metadata: Metadata = { title: "Club messages" };
+export const dynamic = "force-dynamic";
+
+/**
+ * The optional club messages page (#1691): the club's director and deputy write to the club's parents or staff, see how
+ * many people it reaches, send one message a day and read the history. Only while the club has switched it on in Club
+ * settings; every other role (registrar, reporter), another club's leader and a club that has not switched it on get
+ * "not found", so the page never says whether the feature exists.
+ */
+export default async function ClubMessagesPage({ params }: { params: Promise<{ organizationId: string }> }) {
+  const { organizationId } = await params;
+  const access = await getClubRoleAccessForPage(organizationId);
+  if (access.state !== "OK") return clubAccessClosed(access);
+  if (!canSendClubMessages(access.capabilities) || !(await clubMessagesAvailable(organizationId))) notFound();
+  const [history, sentToday] = await Promise.all([listClubMessages(organizationId, access.capabilities), clubMessageSentToday(organizationId)]);
+  const base = `/account/clubs/${organizationId}`;
+  return (
+    <>
+      <BackLink href={base}>Back to club home</BackLink>
+      <section aria-labelledby="club-messages-heading" className="public-manage-card">
+        <div className="public-manage-card-heading">
+          <p className="public-registration-eyebrow">{access.club.name}</p>
+          <h2 id="club-messages-heading">Club messages</h2>
+        </div>
+        <p className="quiet-copy">
+          Write to your club&apos;s parents or guardians and club staff. Your club can send one message a day. You see how many people it reaches, never their addresses.
+          People who opted out of announcements, or whose address can&apos;t receive email, are left out. Replies come to you.
+          {" "}You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; the history is kept.
+        </p>
+        <ClubMessages history={history} organizationId={organizationId} sentToday={sentToday} />
+      </section>
+    </>
+  );
+}

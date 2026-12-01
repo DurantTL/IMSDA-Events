@@ -1,0 +1,137 @@
+/**
+ * Optional club messages (#1691), pure. A club's director or deputy writes one plain-text message a day to the club's
+ * own people (parents or guardians, club staff), filtered by class or by staff type, sees only how many people it will
+ * reach, and sends it through the same outbox, address suppression and opt-out machinery as every other email.
+ *
+ * Owner decision (Caleb, Nov 12, 2026): the director and deputy may send, one message per club per day, history kept.
+ * An Area Coordinator cannot send (a later slice). Nothing is sent for a club that has not switched the feature on.
+ *
+ * The body is the sender's own words as plain text. It is never read as markup: the email layout escapes it, and
+ * nothing here builds HTML.
+ */
+
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { calendarDateIn } from "@/modules/calendar/domain";
+import { CLUB_MESSAGE_TEMPLATE_KEY } from "@/modules/communications/email-preferences";
+import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
+
+export const CLUB_MESSAGES_FEATURE_KEY = "club-messages";
+export const CLUB_MESSAGES_PATH = "messages";
+export { CLUB_MESSAGE_TEMPLATE_KEY };
+
+export const CLUB_MESSAGE_SUBJECT_MAX = 120;
+export const CLUB_MESSAGE_BODY_MAX = 5000;
+export const CLUB_MESSAGE_REQUEST_ID_MAX = 64;
+
+/** The class levels a parents message can be limited to, in the order the roster lists them. */
+export const CLUB_MESSAGE_CLASS_LEVELS = ["FRIEND", "COMPANION", "EXPLORER", "RANGER", "VOYAGER", "GUIDE", "TLT", "BASIC_STAFF_TRAINING", "MASTER_GUIDE"] as const;
+export type ClubMessageClassLevel = (typeof CLUB_MESSAGE_CLASS_LEVELS)[number];
+
+export const clubMessageClassLabels: Record<ClubMessageClassLevel, string> = {
+  FRIEND: "Friend",
+  COMPANION: "Companion",
+  EXPLORER: "Explorer",
+  RANGER: "Ranger",
+  VOYAGER: "Voyager",
+  GUIDE: "Guide",
+  TLT: "Teen Leadership Training",
+  BASIC_STAFF_TRAINING: "Basic Staff Training",
+  MASTER_GUIDE: "Master Guide",
+};
+
+/** Staff are roster adults of type STAFF; "other adults" are roster adults of type ADULT. */
+export const CLUB_MESSAGE_STAFF_TYPES = ["STAFF", "ADULT"] as const;
+export type ClubMessageStaffType = (typeof CLUB_MESSAGE_STAFF_TYPES)[number];
+
+export const clubMessageStaffTypeLabels: Record<ClubMessageStaffType, string> = {
+  STAFF: "Club staff",
+  ADULT: "Other adults on the roster",
+};
+
+/**
+ * Who a message goes to. At least one of `parents` and `staff` is on. `classLevels` limits the parents to those of
+ * members in the chosen classes, and `staffTypes` limits the staff group; empty means everyone in that group.
+ * `unitIds` is the hook for units (they do not exist yet): it must be empty today.
+ */
+export type ClubMessageAudience = {
+  parents: boolean;
+  staff: boolean;
+  classLevels: ClubMessageClassLevel[];
+  staffTypes: ClubMessageStaffType[];
+  unitIds: string[];
+};
+
+/** Who may send: the club's director and deputy, the same capability that edits the club profile on Club settings. */
+export function canSendClubMessages(capabilities: Pick<ClubCapabilities, "editProfile">): boolean {
+  return capabilities.editProfile;
+}
+
+/** The conference-local calendar date (YYYY-MM-DD) a message sent now counts for: the day of the daily limit. */
+export function clubMessageDay(now: Date): string {
+  return calendarDateIn(now, CONFERENCE_TIME_ZONE);
+}
+
+/** One outbox key per message and address, so a repeat of the same message cannot queue a second copy to anyone. */
+export function clubMessageIdempotencyKey(messageId: string, email: string) {
+  return `club-message:${messageId}:${email.trim().toLowerCase()}`;
+}
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+export function hasControlCharacters(value: string) {
+  return CONTROL_CHARS.test(value);
+}
+
+/** Normal line endings, trailing spaces trimmed from each line and no more than one blank line in a row. */
+export function normalizeClubMessageBody(value: string) {
+  return value
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+$/, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function normalizeClubMessageSubject(value: string) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/** A person in the audience, as the preview and send count them. Addresses never leave the server. */
+export type ClubMessageRecipient = { email: string; name: string };
+
+/**
+ * The words of one email: the club name in the subject so the recipient sees who it is from, the sender's text, and a
+ * plain footer that says who sent it and why. Text only; the layout escapes it when it builds the HTML part.
+ */
+export function clubMessageEmail(input: { subject: string; body: string; clubName: string; senderName: string; canReply: boolean }) {
+  const club = input.clubName.trim();
+  const sender = input.senderName.trim();
+  const footer = [
+    `Sent by ${sender || "your club's leader"} for ${club} through IMAdventist.`,
+    input.canReply ? "Reply to this email to answer the sender." : "",
+    "To stop getting club messages, ask your club director to take your address off the roster.",
+  ].filter(Boolean).join("\n");
+  return {
+    subject: `${club}: ${normalizeClubMessageSubject(input.subject)}`,
+    bodyText: `${normalizeClubMessageBody(input.body)}\n\n${footer}`,
+  };
+}
+
+/** What the delivery summary on the history says: counts by what happened to each queued email. */
+export type ClubMessageDeliverySummary = { queued: number; sent: number; failed: number; suppressed: number; cancelled: number };
+
+export const EMPTY_DELIVERY_SUMMARY: ClubMessageDeliverySummary = { queued: 0, sent: 0, failed: 0, suppressed: 0, cancelled: 0 };
+
+/** Groups outbox statuses into the five words the history shows. CAPTURED (local development delivery) counts as sent. */
+export function summarizeDeliveryStatuses(statuses: readonly string[]): ClubMessageDeliverySummary {
+  const summary = { ...EMPTY_DELIVERY_SUMMARY };
+  for (const status of statuses) {
+    if (status === "SENT" || status === "CAPTURED") summary.sent += 1;
+    else if (status === "FAILED") summary.failed += 1;
+    else if (status === "SUPPRESSED") summary.suppressed += 1;
+    else if (status === "CANCELLED") summary.cancelled += 1;
+    else summary.queued += 1;
+  }
+  return summary;
+}

@@ -147,6 +147,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | "Open certificates" in Club settings | Class and honor certificates, and the printed certificates with a Void button |
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Printable certificates, each with a verification number and QR code |
 | `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club settings | Roster charts and birthdays |
+| `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | "Open messages" in Club settings | Email the club's parents or staff, one message a day, and the history of sent messages |
 | `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
 | `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | "Open Master Guide tracking" in Club settings | Master Guide candidates and approvals |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |

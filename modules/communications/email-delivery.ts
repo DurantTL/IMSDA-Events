@@ -96,6 +96,8 @@ import {
   CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY,
   clubDraftReminderOptOutSkipMessage,
   CLUB_CALENDAR_REMINDER_TEMPLATE_KEY,
+  CLUB_MESSAGE_TEMPLATE_KEY,
+  clubMessageOptOutSkipMessage,
   clubCalendarReminderOptOutSkipMessage,
   unsubscribeApiPath,
   unsubscribeHeadersAllowed,
@@ -759,8 +761,10 @@ async function suppressIfAnnouncementOptedOut(
   // reminder skips this check; provider suppression is checked elsewhere. Announcements need their event as before.
   // A club calendar reminder (#1700) is event-less the same way, but it does honour an opt-out of ALL announcements.
   const calendarReminder = message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY;
+  // A club message (#1691) is event-less and honours an opt-out of ALL announcements the same way.
+  const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
   const reminder = message.templateKey === DEADLINE_REMINDER_TEMPLATE_KEY || calendarReminder;
-  if (!calendarReminder && (reminder ? !deadlineRemindersHonourAnnouncementOptOut() : (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId))) return false;
+  if (!calendarReminder && !clubMessage && (reminder ? !deadlineRemindersHonourAnnouncementOptOut() : (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId))) return false;
   const draftReminder = message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY;
   const optOutEventId = message.eventId ?? "";
   const failClosed = async (code: string, text: string, error?: unknown): Promise<OptOutCheckResult> => {
@@ -784,17 +788,19 @@ async function suppressIfAnnouncementOptedOut(
   if (!scope) return false;
   const updated = await prisma.messageOutbox.updateMany({
     where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
-    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: calendarReminder ? clubCalendarReminderOptOutSkipMessage(scope) : reminder ? reminderOptOutSkipMessage(scope) : draftReminder ? clubDraftReminderOptOutSkipMessage(scope) : announcementOptOutSkipMessage(scope) },
+    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: clubMessage ? clubMessageOptOutSkipMessage(scope) : calendarReminder ? clubCalendarReminderOptOutSkipMessage(scope) : reminder ? reminderOptOutSkipMessage(scope) : draftReminder ? clubDraftReminderOptOutSkipMessage(scope) : announcementOptOutSkipMessage(scope) },
   });
   if (updated.count !== 1) return "lost";
   await prisma.auditLog.create({
     data: {
       eventId: message.eventId ?? undefined,
-      action: calendarReminder ? "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT" : reminder ? "DEADLINE_REMINDER_SKIPPED_OPTED_OUT" : draftReminder ? "CLUB_DRAFT_REMINDER_SKIPPED_OPTED_OUT" : "EVENT_ANNOUNCEMENT_SKIPPED_OPTED_OUT",
+      action: clubMessage ? "CLUB_MESSAGE_SKIPPED_OPTED_OUT" : calendarReminder ? "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT" : reminder ? "DEADLINE_REMINDER_SKIPPED_OPTED_OUT" : draftReminder ? "CLUB_DRAFT_REMINDER_SKIPPED_OPTED_OUT" : "EVENT_ANNOUNCEMENT_SKIPPED_OPTED_OUT",
       entityType: "MessageOutbox",
       entityId: message.id,
       correlationId: randomUUID(),
-      summary: calendarReminder
+      summary: clubMessage
+        ? "Skipped a club message because the recipient opted out of announcements."
+        : calendarReminder
         ? "Skipped a club calendar reminder because the recipient opted out of announcements."
         : reminder
         ? "Skipped a deadline reminder because the recipient opted out of announcements."

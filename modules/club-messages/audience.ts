@@ -1,0 +1,94 @@
+import "server-only";
+
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { isEmail } from "@/lib/field-validation";
+import { clubYearFor } from "@/modules/club-rosters/domain";
+import { announcementOptOutFor, normalizeEmailAddress } from "@/modules/communications/email-preferences";
+import { loadAnnouncementOptOuts } from "@/modules/communications/email-preferences-repository";
+import { findActiveAddressSuppressions } from "@/modules/communications/effective-delivery";
+import type { ClubMessageAudience, ClubMessageRecipient, ClubMessageStaffType } from "@/modules/club-messages/domain";
+
+type Client = Pick<PrismaClient, "clubRosterMember" | "emailAnnouncementOptOut" | "emailAddressSuppression"> | Prisma.TransactionClient;
+
+export type ClubMessageAudienceResult = {
+  /** One entry per distinct address, in a stable order. Server side only: callers return the count, never this list. */
+  recipients: ClubMessageRecipient[];
+  /** Distinct valid addresses left out: an opt-out of all announcements, or an address that cannot receive email. */
+  skipped: number;
+};
+
+/** Only these roster member types have a parent or guardian to write to; the rest are adults. */
+const PARENT_MEMBER_TYPES = ["YOUTH", "UNDERAGE"] as const;
+
+function cleanEmail(value: string | null | undefined) {
+  const email = normalizeEmailAddress(value ?? "");
+  return email && isEmail(email) ? email : null;
+}
+
+/**
+ * Who a message reaches: the active roster of the club's current year. Parents or guardians come from the parent
+ * contacts on youth and under-age members (limited to the chosen classes when any are chosen); club staff come from the
+ * roster adults' own contact email, or the email on their person record. Each address appears once. People who opted out
+ * of all announcements, and addresses suppressed after a bounce or complaint, are left out and only counted.
+ *
+ * The roster is read for this club only, by its id; the caller has already checked that the actor leads this club.
+ * `audience.unitIds` is the hook for units, which do not exist yet: it is ignored.
+ */
+export async function resolveClubMessageAudience(
+  client: Client,
+  organizationId: string,
+  audience: ClubMessageAudience,
+  now: Date,
+): Promise<ClubMessageAudienceResult> {
+  const staffTypes: ClubMessageStaffType[] = audience.staffTypes.length > 0 ? audience.staffTypes : ["STAFF", "ADULT"];
+  const or: Prisma.ClubRosterMemberWhereInput[] = [];
+  if (audience.parents) {
+    or.push({
+      attendeeType: { in: [...PARENT_MEMBER_TYPES] },
+      ...(audience.classLevels.length > 0 ? { classLevel: { in: audience.classLevels } } : {}),
+      parents: { some: {} },
+    });
+  }
+  if (audience.staff) or.push({ attendeeType: { in: staffTypes } });
+  if (or.length === 0) return { recipients: [], skipped: 0 };
+
+  const members = await client.clubRosterMember.findMany({
+    where: { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", OR: or },
+    orderBy: { id: "asc" },
+    select: {
+      attendeeType: true,
+      person: { select: { firstName: true, lastName: true, normalizedEmail: true } },
+      contact: { select: { email: true } },
+      parents: { orderBy: { position: "asc" }, select: { name: true, email: true } },
+    },
+  });
+
+  const found = new Map<string, string>();
+  const add = (email: string | null, name: string) => {
+    if (email && !found.has(email)) found.set(email, name.trim());
+  };
+  for (const member of members) {
+    const isParentType = (PARENT_MEMBER_TYPES as readonly string[]).includes(member.attendeeType);
+    if (audience.parents && isParentType) {
+      for (const parent of member.parents) add(cleanEmail(parent.email), parent.name);
+    }
+    if (audience.staff && (staffTypes as readonly string[]).includes(member.attendeeType)) {
+      const name = member.person ? `${member.person.firstName} ${member.person.lastName}` : "";
+      add(cleanEmail(member.contact?.email) ?? cleanEmail(member.person?.normalizedEmail), name);
+    }
+  }
+  const emails = [...found.keys()].sort();
+  if (emails.length === 0) return { recipients: [], skipped: 0 };
+
+  // An event-less message honours an opt-out of ALL announcements (an event id no row carries cannot match an event one).
+  const [optOuts, suppressed] = await Promise.all([
+    loadAnnouncementOptOuts(client, emails, ""),
+    findActiveAddressSuppressions(client, emails),
+  ]);
+  const recipients: ClubMessageRecipient[] = [];
+  for (const email of emails) {
+    if (announcementOptOutFor(optOuts, email, "") !== null || suppressed.has(email)) continue;
+    recipients.push({ email, name: found.get(email) ?? "" });
+  }
+  return { recipients, skipped: emails.length - recipients.length };
+}
