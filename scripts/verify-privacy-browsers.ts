@@ -239,6 +239,12 @@ async function signInWithEmailCode({ browser, mode, tracker, browserName }: Para
     const page: Page = await context.newPage();
     watch(page, tracker);
     await page.goto(`${baseUrl}/sign-in`);
+    // A click before React has attached the form's submit handler does nothing (a slow WebKit run timed out here): wait
+    // until the form itself has hydrated, then sign in.
+    await page.waitForFunction(() => {
+      const form = document.getElementById("sign-in-password")?.closest("form");
+      return Boolean(form) && Object.keys(form as object).some((key) => key.startsWith("__reactProps$"));
+    }, undefined, { timeout: 20_000 });
     await page.getByLabel("Email address").fill(emails.code);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
