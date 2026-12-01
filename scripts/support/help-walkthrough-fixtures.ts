@@ -106,6 +106,11 @@ type AreaClubFixture = {
   people: readonly (readonly [string, string])[];
   /** Months of the club year (0 = the first) the club has filed. */
   filed: readonly number[];
+  /**
+   * Files every past-due month before the coordinator's overview month except the latest one, so the club always shows
+   * "Missing" and "Missing 1 earlier month" whatever the date. A fixed list stopped matching once a second month fell due.
+   */
+  oneEarlierMonthMissing?: true;
   phone: string;
 };
 
@@ -118,7 +123,7 @@ export const walkthroughAreaClubs: readonly AreaClubFixture[] = [
   {
     id: `${W}_club_ridge`, name: "Sample Ridge Explorers", church: "Sample Hillside Church",
     director: { id: `${W}_account_ridge_director`, email: `${W}.ridge@example.test`, name: "Sam Example", first: "Sam", last: "Example" },
-    people: [["Fay", "Mockup"], ["Gus", "Sampleton"], ["Hal", "Exampleson"], ["Ivy", "Demo"]], filed: [], phone: "(515) 555-0122",
+    people: [["Fay", "Mockup"], ["Gus", "Sampleton"], ["Hal", "Exampleson"], ["Ivy", "Demo"]], filed: [], oneEarlierMonthMissing: true, phone: "(515) 555-0122",
   },
   {
     id: `${W}_club_creek`, name: "Sample Creek Trailblazers", church: "Sample Lakeside Church",
@@ -360,8 +365,13 @@ export async function createWalkthroughFixtures(prisma: PrismaClient) {
   }
 
   // Monthly Records: one filed month, the rest of the ended months left to file.
-  const { pickedTotal, ON_TIME_POINTS, clubYearMonths } = await import("../../modules/club-reports/domain");
+  const { pickedTotal, ON_TIME_POINTS, clubYearMonths, isLockedForClub } = await import("../../modules/club-reports/domain");
+  const { overviewMonth } = await import("../../modules/club-reports/coordinator-overview-domain");
   const months = clubYearMonths(clubYear);
+  const pastDueBeforeOverview = months
+    .map((month, index) => ({ month, index }))
+    .filter(({ month }) => month < overviewMonth(clubYear, now) && isLockedForClub(month, now))
+    .map(({ index }) => index);
   const reportPoints = (extra: number) => ({ staffMeeting: 25, meetingsOutings: 50, ratio: 25, uniformMeetings: 20, uniformOutside: 40, devotions: 50, exercise: 0, outreach: 50 + extra, guest: 0, honors: 25, classLevel: 25, bonus: 0 });
   const fileReport = async (organizationId: string, signatureName: string, monthIndex: number, extra: number, attendance: number, meetingPlace: string) => {
     const reportMonth = months[monthIndex]!;
@@ -396,7 +406,8 @@ export async function createWalkthroughFixtures(prisma: PrismaClient) {
         data: { organizationId: club.id, clubYear, personId: person.id, attendeeType: "YOUTH", role: "Pathfinder", classLevel: levels[index % levels.length], reportedAge: 10 + (index % 5), schoolGrade: `GRADE_${5 + (index % 5)}` as ClubRosterSchoolGrade, gender: index % 2 === 0 ? "FEMALE" : "MALE", source: "DIRECTOR" },
       });
     }
-    for (const monthIndex of club.filed) await fileReport(club.id, club.director?.name ?? "Sample Director", monthIndex, 25, 10, "Fellowship hall");
+    const filed = club.oneEarlierMonthMissing ? pastDueBeforeOverview.slice(0, -1) : club.filed;
+    for (const monthIndex of filed) await fileReport(club.id, club.director?.name ?? "Sample Director", monthIndex, 25, 10, "Fellowship hall");
   }
 
   // The area coordinator: two-step sign-in is set up with an authenticator app whose secret only this script knows.
