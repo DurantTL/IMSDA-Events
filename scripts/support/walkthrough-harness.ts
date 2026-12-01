@@ -212,7 +212,8 @@ export async function runWalkthroughHarness(options: HarnessOptions): Promise<Ha
         let latestCode: string | null = null;
         page.on("response", async (response: { url: () => string; json: () => Promise<unknown> }) => {
           const url = response.url();
-          if (!/\/api\/attendee\/(sign-in|sign-in-code\/send)$/.test(new URL(url).pathname)) return;
+          // The one sign-in page posts to /api/sign-in (#554); the code page resends through the attendee route.
+          if (!/\/api\/(sign-in|attendee\/sign-in|attendee\/sign-in-code\/send)$/.test(new URL(url).pathname)) return;
           const body = (await response.json().catch(() => null)) as { signInCode?: { developmentCode?: string }; developmentCode?: string } | null;
           const code = body?.signInCode?.developmentCode ?? body?.developmentCode;
           if (code) latestCode = code;
