@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { EditorDialog } from "@/components/editor-dialog";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
@@ -25,13 +25,15 @@ const buttonLabels: Record<MerchandiseOrderActionValue, string> = { MARK_PAID: "
  * status allows, are shown; the server checks both again. Mark paid only records a payment already received: it never
  * charges a card.
  */
-export function MerchandiseOrderActions({ eventId, orderId, purchaserName, status, totalCents, permissions }: {
+export function MerchandiseOrderActions({ eventId, orderId, purchaserName, status, totalCents, permissions, children }: {
   eventId: string;
   orderId: string;
   purchaserName: string;
   status: MerchandiseOrderStatusValue;
   totalCents: number;
   permissions: MerchandiseOrderActionPermissions;
+  /** Extra buttons that sit with these ones (for example Change size). */
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState<MerchandiseOrderActionValue | null>(null);
@@ -44,7 +46,7 @@ export function MerchandiseOrderActions({ eventId, orderId, purchaserName, statu
   // One id per opened form, kept for a retry of the same submission so a second tap cannot apply it twice.
   const requestId = useRef("");
   const actions = availableMerchandiseOrderActions(status).filter((action) => merchandiseOrderActionAllowed(action, permissions));
-  if (actions.length === 0) return <span className={styles.note}>No actions</span>;
+  if (actions.length === 0 && !children) return <span className={styles.note}>No actions</span>;
 
   function openForm(action: MerchandiseOrderActionValue) {
     requestId.current = crypto.randomUUID();
@@ -83,6 +85,7 @@ export function MerchandiseOrderActions({ eventId, orderId, purchaserName, statu
     <>
       <div className={styles.actions}>
         {actions.map((action) => <button className="secondary-button" key={action} type="button" onClick={() => openForm(action)}>{buttonLabels[action]}<span className="sr-only"> for {purchaserName}</span></button>)}
+        {children}
       </div>
       {open && (
         <EditorDialog closeLabel="Close" eyebrow={purchaserName} onRequestClose={() => !submitting && setOpen(null)} title={titles[open]}>

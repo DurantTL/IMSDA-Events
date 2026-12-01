@@ -15,7 +15,7 @@ const countedStatuses = ["PENDING", "PAID", "COMPED"] as const;
 const activeRegistrationOrder = [{ registrationId: null }, { registration: { status: { not: "CANCELLED" as const } } }];
 
 /** Units on PENDING, PAID or COMPED orders, by variant id. */
-async function soldByVariant(client: Prisma.TransactionClient, variantIds: string[]) {
+export async function soldByVariant(client: Prisma.TransactionClient, variantIds: string[]) {
   const sold = new Map<string, number>();
   if (variantIds.length === 0) return sold;
   const rows = await client.merchandiseOrderLine.groupBy({
