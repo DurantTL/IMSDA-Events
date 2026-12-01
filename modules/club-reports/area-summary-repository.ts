@@ -115,7 +115,7 @@ export async function listAreaClubEvents(clubYear: string, options: { kinds: rea
         startsAt: true,
         timezone: true,
         clubRegistrations: {
-          select: { organizationId: true, registration: { select: { status: true, _count: { select: { attendees: true } } } } },
+          select: { organizationId: true, registration: { select: { status: true, _count: { select: { attendees: { where: { countsForEvent: true } } } } } } },
         },
         clubRegistrationDrafts: { select: { organizationId: true } },
       },

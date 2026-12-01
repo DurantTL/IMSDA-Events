@@ -10,6 +10,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { ageOn } from "@/modules/club-rosters/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
+import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { isAgeFieldKey } from "@/modules/forms/definition";
 import { formatPersonName } from "@/lib/person-name";
@@ -141,6 +142,12 @@ export async function enforceTeamRegistrationRules(
      * caller cannot forget it. False still flags the person; it only skips the email.
      */
     notifyApprovers: boolean;
+    /**
+     * Settle where each shared coach counts (#2080) once the rules pass. True by default. A caller that writes the
+     * registration's total after this call passes false and calls `reconcileSharedCoachSeats` itself once the total is written,
+     * so the coach's charge is not overwritten.
+     */
+    reconcileSharedCoaches?: boolean;
   },
 ): Promise<{ queuedMessageIds: string[] }> {
   const team = await tx.clubEventRegistration.findUnique({
@@ -267,6 +274,10 @@ export async function enforceTeamRegistrationRules(
   if (blocking.length > 0) {
     const messages = scope === "ANY" ? blocking.map((entry) => permissionDeclinedProblem(entry.name, entry.tlt)) : [permissionDeclinedGenericProblem];
     throw new ClubTeamError("TEAM_RULES", messages.join(" "), messages);
+  }
+  // A coach on several teams of the club counts and pays once, on the team registered first (#2080).
+  if (options.reconcileSharedCoaches !== false) {
+    await reconcileSharedCoachSeats(tx, { eventId: team.eventId, organizationId: team.organizationId, actorUserId: options.actorUserId, actorAccountId: options.actorAccountId });
   }
   return { queuedMessageIds: flags.queuedMessageIds };
 }

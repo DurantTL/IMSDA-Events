@@ -11,6 +11,7 @@ import {
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
 import { listRegistrations } from "@/modules/registrations/repository";
+import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { EmptyState } from "@/components/empty-state";
 
 export const metadata: Metadata = {
@@ -51,9 +52,10 @@ export default async function PrintableAttendeePassesPage({
     );
   }
 
-  const registrations = await listRegistrations(event.id, {
+  // A coach counted with another team of the club gets one pass, with that team (#2080).
+  const registrations = attendeesWhoCheckIn(await listRegistrations(event.id, {
     statuses: activeRegistrationStatuses,
-  });
+  }));
   const passes = registrations.flatMap((registration) => (
     registration.attendees.map((attendee) => ({
       attendeeId: attendee.id,

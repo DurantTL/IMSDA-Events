@@ -496,7 +496,7 @@ describe("registration moves (staff approve each one)", () => {
       await expect(approveRegistrationMove("move-1", "", staff, now)).rejects.toMatchObject({ code: "MOVE_BLOCKED", blocker: "LOCATION_FULL" });
       expect(raw("$queryRaw")).toHaveBeenCalledTimes(1);
       expect(raw("$executeRawUnsafe").mock.calls.map((call) => call[0])).toEqual(["SET LOCAL lock_timeout = '5s'", "SET LOCAL lock_timeout = 0"]);
-      expect(db.registrationAttendee.count).toHaveBeenCalledWith({ where: { registration: expect.objectContaining({ locationId: "loc-1", id: { not: "reg-b" } }) } });
+      expect(db.registrationAttendee.count).toHaveBeenCalledWith({ where: { registration: expect.objectContaining({ locationId: "loc-1", id: { not: "reg-b" } }), countsForEvent: true } });
       expect(db.registrationAttendee.update).not.toHaveBeenCalled();
     });
 

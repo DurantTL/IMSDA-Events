@@ -9,7 +9,8 @@ export type ClubTeamErrorCode =
   | "TEAM_NAME_INVALID"
   | "TEAM_RULES"
   | "RESULT_INVALID"
-  | "REGISTRATION_NOT_FOUND";
+  | "REGISTRATION_NOT_FOUND"
+  | "SHARED_COACH_PAID";
 
 /** Every refusal the club teams module can make (#809). Free of server-only imports so any layer can catch it. */
 export class ClubTeamError extends Error {

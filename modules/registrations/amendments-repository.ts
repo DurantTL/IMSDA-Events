@@ -5,6 +5,7 @@ import { ledgerActor, moneyOnlyPricingSnapshot, type LedgerActor } from "@/modul
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { partnerClubIssue, partnerClubProblem } from "@/modules/club-registrations/domain";
 import { enforceTeamRegistrationRules } from "@/modules/club-teams/registration-guard";
+import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { ROLE_FIELD_KEY, formAsksRole } from "@/modules/club-teams/rules";
 import { deliverPermissionMessages } from "@/modules/club-teams/permission-repository";
 import { checkLocationSeats } from "@/modules/event-locations/admission";
@@ -270,6 +271,8 @@ export class RegistrationAmendmentError extends Error {
 }
 
 const amendmentRegistrationInclude = {
+  // A club team's club (#2080): where a coach on several of its teams counts is settled after the amendment.
+  clubRegistration: { select: { organizationId: true } },
   event: {
     select: {
       id: true,
@@ -1328,9 +1331,17 @@ async function prepareAmendment(
     })),
     website: "",
   };
+  // A coach whose seat and charge are on another team of the club (#2080) keeps that on this save: their row stays unpriced
+  // and holds no seat. A person added here is priced; the shared-coach settlement after the save uncharges them if needed.
+  const unpricedAttendeeIndexes = new Set<number>();
+  input.attendees.forEach((attendee, index) => {
+    const current = attendee.attendeeId ? currentById.get(attendee.attendeeId) : undefined;
+    if (current && current.countsForEvent === false) unpricedAttendeeIndexes.add(index);
+  });
   const prepareOptions = {
     timeZone: registration.event.timezone,
     now: pricingInstant,
+    unpricedAttendeeIndexes,
     usage: choiceUsageFromReservations(definition, otherReservations),
     // A staff seminar override (with its reason) may clear someone's picks,
     // e.g. a Teen in the Teen program (WR26), even though the question is required.
@@ -1416,11 +1427,14 @@ async function prepareAmendment(
       eventId,
       registrationId: { not: registration.id },
       registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
+      countsForEvent: true,
     },
   });
+  // Seats this registration takes: everyone but a coach counted with another team (#2080).
+  const seatsRequested = prepared.attendees.length - unpricedAttendeeIndexes.size;
   if (
     registration.event.capacity !== null
-    && occupiedElsewhere + prepared.attendees.length > registration.event.capacity
+    && occupiedElsewhere + seatsRequested > registration.event.capacity
   ) {
     const available = Math.max(registration.event.capacity - occupiedElsewhere, 0);
     throw new RegistrationAmendmentError(
@@ -1445,7 +1459,7 @@ async function prepareAmendment(
     await checkLocationSeats(tx, {
       eventId,
       locationId: targetLocationId,
-      requestedSeats: prepared.attendees.length,
+      requestedSeats: seatsRequested,
       requirePick: locationChanged,
       excludeRegistrationId: registration.id,
       lock: lockLocation,
@@ -1940,6 +1954,8 @@ async function amendRegistrationInner(
             ...(actor.kind === "STAFF" ? { differentPersonAttendeeIds: differentPeople } : {}),
             ...(actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? { actorUserId: actor.id } : {}),
             ...(actor.kind === "CLUB_DIRECTOR" ? { actorAccountId: actor.attendeeAccountId } : {}),
+            // Settled below, once this registration's amended total is written (#2080).
+            reconcileSharedCoaches: false,
           })).queuedMessageIds);
         await tx.registration.update({
           where: { id: registrationId },
@@ -1948,6 +1964,17 @@ async function amendRegistrationInner(
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
+        // A coach on several teams of the club counts and pays once, on the team registered first (#2080): a coach added here
+        // who already counts on another team is uncounted and uncharged; one removed here moves their charge to their next team.
+        const sharedCoachTeam = prepared.registration.clubRegistration;
+        if (sharedCoachTeam) {
+          await reconcileSharedCoachSeats(tx, {
+            eventId,
+            organizationId: sharedCoachTeam.organizationId,
+            ...(actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? { actorUserId: actor.id } : {}),
+            ...(actor.kind === "CLUB_DIRECTOR" ? { actorAccountId: actor.attendeeAccountId } : {}),
+          });
+        }
         // Seats this change opened at the registration's old location go to
         // that location's waitlist (#599): people removed, or a club moved to
         // another location. Inside this transaction, under the location locks,

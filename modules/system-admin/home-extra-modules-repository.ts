@@ -239,7 +239,7 @@ async function readLiveCheckIn(userId: string, roles: AdminRoles, now: Date): Pr
   // The dashboards' rule: a check-in counts while it is not undone and its registration is active.
   const activeCheckIn = { undoneAt: null, attendee: { registration: activeRegistration } };
   const [attendees, checkIns, clubs, clubsIn] = await Promise.all([
-    prisma.registrationAttendee.groupBy({ by: ["eventId"], where: { eventId: { in: ids }, registration: activeRegistration }, _count: { _all: true } }),
+    prisma.registrationAttendee.groupBy({ by: ["eventId"], where: { eventId: { in: ids }, registration: activeRegistration, countsForEvent: true }, _count: { _all: true } }),
     prisma.checkIn.groupBy({ by: ["eventId"], where: { eventId: { in: ids }, ...activeCheckIn }, _count: { _all: true }, _max: { checkedInAt: true } }),
     prisma.clubEventRegistration.groupBy({ by: ["eventId"], where: { eventId: { in: ids }, registration: activeRegistration }, _count: { _all: true } }),
     // A club counts as checked in once at least one of its people is.

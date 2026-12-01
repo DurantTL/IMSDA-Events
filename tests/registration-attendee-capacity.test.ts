@@ -77,6 +77,7 @@ describe("staff registration attendee capacity", () => {
       where: {
         eventId: "event-1",
         registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
+        countsForEvent: true,
       },
     });
     expect(tx.registrationAttendee.create).toHaveBeenCalledWith({

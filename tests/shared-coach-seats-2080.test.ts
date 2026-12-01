@@ -1,0 +1,262 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+const mocks = vi.hoisted(() => ({
+  getTeamSettings: vi.fn(),
+  writeAuditLog: vi.fn(),
+  appendLedgerEntry: vi.fn(),
+  staffLedgerActor: vi.fn(),
+}));
+vi.mock("@/modules/club-teams/settings-repository", () => ({ getTeamSettings: mocks.getTeamSettings }));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/ledger/entries", () => ({ appendLedgerEntry: mocks.appendLedgerEntry, staffLedgerActor: mocks.staffLedgerActor }));
+
+import { decideSharedCoachSeats, sharedCoachSeatChanges, type SharedCoachRow } from "@/modules/club-teams/shared-coach-seats-domain";
+import { coachesCountedElsewhere, reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
+import { calculateRosterTotal, registrationFormDefinitionSchema } from "@/modules/forms/definition";
+import { preparePublicRegistration } from "@/modules/forms/public-domain";
+import { attendeesWhoCheckIn, projectCheckInArrivals } from "@/modules/checkin/arrival-view";
+
+// Synthetic people and teams only (#2080).
+
+const row = (rowId: string, personId: string, registrationId: string, submittedAt: string, extra: Partial<SharedCoachRow> = {}): SharedCoachRow => ({
+  rowId, personId, registrationId, submittedAt: new Date(submittedAt), coach: true, countsForEvent: true, ...extra,
+});
+
+describe("decideSharedCoachSeats (#2080)", () => {
+  it("counts a coach on the earliest-submitted team when no row counts yet", () => {
+    const decided = decideSharedCoachSeats([
+      row("later", "coach-1", "reg-2", "2026-11-02T10:00:00Z", { countsForEvent: false }),
+      row("first", "coach-1", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: false }),
+    ]);
+    expect(decided.get("first")).toBe(true);
+    expect(decided.get("later")).toBe(false);
+  });
+
+  it("keeps the one counted row where it is, even on a later team", () => {
+    const rows = [
+      row("first", "coach-1", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: false }),
+      row("later", "coach-1", "reg-2", "2026-11-02T10:00:00Z", { countsForEvent: true }),
+    ];
+    expect(sharedCoachSeatChanges(rows)).toEqual([]);
+  });
+
+  it("keeps only the earliest of several counted rows", () => {
+    const changes = sharedCoachSeatChanges([
+      row("b", "coach-1", "reg-2", "2026-11-02T10:00:00Z"),
+      row("a", "coach-1", "reg-1", "2026-11-01T10:00:00Z"),
+      row("c", "coach-1", "reg-3", "2026-11-03T10:00:00Z"),
+    ]);
+    expect(changes.map((change) => [change.row.rowId, change.countsForEvent])).toEqual([["b", false], ["c", false]]);
+  });
+
+  it("always counts a row that is not a coach's, and each coach separately", () => {
+    const decided = decideSharedCoachSeats([
+      row("member", "kid-1", "reg-1", "2026-11-01T10:00:00Z", { coach: false, countsForEvent: false }),
+      row("x1", "coach-1", "reg-1", "2026-11-01T10:00:00Z"),
+      row("y1", "coach-2", "reg-2", "2026-11-02T10:00:00Z"),
+      row("y2", "coach-2", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: false }),
+    ]);
+    expect(Object.fromEntries(decided)).toEqual({ member: true, x1: true, y1: true, y2: false });
+  });
+
+  it("breaks a tie in submission time by registration id, so the choice is stable", () => {
+    const decided = decideSharedCoachSeats([
+      row("on-b", "coach-1", "reg-b", "2026-11-01T10:00:00Z", { countsForEvent: false }),
+      row("on-a", "coach-1", "reg-a", "2026-11-01T10:00:00Z", { countsForEvent: false }),
+    ]);
+    expect(decided.get("on-a")).toBe(true);
+    expect(decided.get("on-b")).toBe(false);
+  });
+});
+
+const definition = registrationFormDefinitionSchema.parse({
+  title: "Synthetic team form",
+  description: "",
+  confirmationMessage: "Done",
+  attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 10, attendeeLabel: "Attendee", addButtonLabel: "Add another attendee" },
+  sections: [{
+    id: "s_main",
+    title: "Main",
+    description: "",
+    fields: [
+      { id: "f_first", key: "first_name", label: "First name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+      { id: "f_last", key: "last_name", label: "Last name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+      { id: "f_role", key: "attendee_type", label: "Role", helpText: "", type: "RADIO", scope: "ATTENDEE", required: true, options: ["Pathfinder", "Coach"], choicePricesCents: { Pathfinder: 1000, Coach: 1500 } },
+      { id: "f_sponsor", key: "meal_sponsorship_count", label: "People sponsored", helpText: "", type: "NUMBER", scope: "REGISTRATION", required: false, options: [], creditCentsPerUnit: -100, capUnitsAtAttendeeCount: true },
+    ],
+  }],
+});
+const people = [
+  { first_name: "Avery", last_name: "Example", attendee_type: "Pathfinder" },
+  { first_name: "Blair", last_name: "Example", attendee_type: "Pathfinder" },
+  { first_name: "Casey", last_name: "Sample", attendee_type: "Coach" },
+];
+
+describe("pricing a roster with unpriced people (#2080)", () => {
+  it("leaves an unpriced person out of the attendee lines and the attendee count, keeping the others' positions", () => {
+    const all = calculateRosterTotal(definition, { meal_sponsorship_count: 5 }, people, "2026-11-01");
+    const withoutCoach = calculateRosterTotal(definition, { meal_sponsorship_count: 5 }, people, "2026-11-01", new Set([2]));
+    // Three people: $35, less a sponsorship capped at three people. Without the coach: $20, capped at two.
+    expect(all.totalCents).toBe(3500 - 300);
+    expect(withoutCoach.totalCents).toBe(2000 - 200);
+    expect(withoutCoach.lineItems.filter((line) => line.attendeeIndex !== undefined).map((line) => line.attendeeIndex)).toEqual([0, 1]);
+  });
+
+  it("prices the same as before when no one is left out", () => {
+    expect(calculateRosterTotal(definition, {}, people, "2026-11-01", new Set()).totalCents).toBe(calculateRosterTotal(definition, {}, people, "2026-11-01").totalCents);
+  });
+
+  it("passes the unpriced people through preparePublicRegistration, and changes nothing else", () => {
+    const input = {
+      versionId: "version-1",
+      idempotencyKey: "synthetic-key-1",
+      responses: {},
+      attendees: people.map((responses, index) => ({ clientId: `c${index}`, responses })),
+      website: "" as const,
+    };
+    const plain = preparePublicRegistration(definition, input, { timeZone: "America/Chicago", now: new Date("2026-11-01T18:00:00Z") });
+    const unpriced = preparePublicRegistration(definition, input, { timeZone: "America/Chicago", now: new Date("2026-11-01T18:00:00Z"), unpricedAttendeeIndexes: new Set([2]) });
+    expect(plain.calculation.totalCents).toBe(3500);
+    expect(unpriced.calculation.totalCents).toBe(2000);
+    expect(unpriced.attendees).toHaveLength(3);
+    expect(unpriced.issues).toEqual(plain.issues);
+  });
+});
+
+type Attendee = { id: string; personId: string; teamRole: "COACH" | "MEMBER"; responses: Record<string, unknown>; countsForEvent: boolean; firstName?: string };
+type Team = { id: string; submittedAt: string; totalCents: number; paidCents?: number; attendees: Attendee[] };
+
+function teamRow(team: Team) {
+  return {
+    id: team.id,
+    confirmationCode: `CODE-${team.id}`,
+    totalAmount: team.totalCents / 100,
+    submittedAt: new Date(team.submittedAt),
+    createdAt: new Date(team.submittedAt),
+    payments: team.paidCents ? [{ amount: team.paidCents / 100, refunds: [] }] : [],
+    operations: [],
+    publicFormSubmission: { responses: {}, pricingSnapshot: { pricingDate: "2026-11-01" }, createdAt: new Date(team.submittedAt), formVersion: { definition } },
+    attendees: team.attendees.map((attendee) => ({
+      id: attendee.id,
+      personId: attendee.personId,
+      profileSnapshot: { firstName: attendee.firstName ?? "Sam", lastName: "Synthetic", teamRole: attendee.teamRole },
+      formResponses: attendee.responses,
+      countsForEvent: attendee.countsForEvent,
+    })),
+  };
+}
+
+function reconcileTx(teams: Team[]) {
+  return {
+    registration: { findMany: vi.fn().mockResolvedValue(teams.map(teamRow)), update: vi.fn() },
+    registrationAttendee: { update: vi.fn() },
+  };
+}
+
+const kid = (id: string): Attendee => ({ id, personId: `person-${id}`, teamRole: "MEMBER", responses: { attendee_type: "Pathfinder" }, countsForEvent: true });
+const coachOn = (id: string, countsForEvent: boolean): Attendee => ({ id, personId: "person-coach", teamRole: "COACH", responses: { attendee_type: "Coach" }, countsForEvent, firstName: "Casey" });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.getTeamSettings.mockResolvedValue({ allowMultipleTeams: true });
+  mocks.writeAuditLog.mockResolvedValue({ id: "audit-1" });
+  mocks.staffLedgerActor.mockResolvedValue({ type: "STAFF", id: "user-1", name: "Staff" });
+});
+
+describe("reconcileSharedCoachSeats (#2080)", () => {
+  it("does nothing on an event that does not let a club register several teams", async () => {
+    mocks.getTeamSettings.mockResolvedValue({ allowMultipleTeams: false });
+    const tx = reconcileTx([]);
+    expect(await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" })).toEqual({ changes: [], repriced: [] });
+    expect(tx.registration.findMany).not.toHaveBeenCalled();
+  });
+
+  it("counts and charges the coach on the later team once the first team is gone (cancelled, or the coach removed from it)", async () => {
+    // Only the later team is left active: its coach row was uncounted and uncharged ($20 for two team members).
+    const tx = reconcileTx([{ id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 2000, attendees: [kid("k3"), kid("k4"), coachOn("c2", false)] }]);
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", actorUserId: "user-1" });
+    expect(tx.registrationAttendee.update).toHaveBeenCalledWith({ where: { id: "c2" }, data: { countsForEvent: true } });
+    expect(tx.registration.update).toHaveBeenCalledWith({ where: { id: "reg-2" }, data: { totalAmount: 35 } });
+    expect(result.repriced).toEqual([{ registrationId: "reg-2", previousTotalCents: 2000, totalCents: 3500 }]);
+    expect(mocks.appendLedgerEntry).toHaveBeenCalledWith(tx, expect.objectContaining({
+      registrationId: "reg-2", kind: "CHARGE", amountCents: 1500, sourceType: "SHARED_COACH_SEAT", sourceId: "audit-1", origin: "LIVE",
+    }));
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "CLUB_TEAM_SHARED_COACH_SEAT", entityId: "reg-2", actorUserId: "user-1" }), tx);
+  });
+
+  it("uncounts and uncharges a coach just added to a later team, by exactly their price", async () => {
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", actorAccountId: "account-1" });
+    expect(result.changes).toEqual([{ registrationId: "reg-2", attendeeId: "c2", personId: "person-coach", countsForEvent: false }]);
+    expect(tx.registration.update).toHaveBeenCalledTimes(1);
+    expect(tx.registration.update).toHaveBeenCalledWith({ where: { id: "reg-2" }, data: { totalAmount: 20 } });
+    expect(mocks.appendLedgerEntry).toHaveBeenCalledWith(tx, expect.objectContaining({ kind: "CREDIT", amountCents: -1500, actor: { type: "ATTENDEE_ACCOUNT", id: "account-1", name: null } }));
+  });
+
+  it("refuses to lower a team's total below what it has paid, so the save that caused it rolls back", async () => {
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, paidCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    await expect(reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" })).rejects.toMatchObject({ code: "SHARED_COACH_PAID" });
+    expect(mocks.appendLedgerEntry).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when every coach already counts once", async () => {
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 2000, attendees: [kid("k3"), kid("k4"), coachOn("c2", false)] },
+    ]);
+    expect(await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" })).toEqual({ changes: [], repriced: [] });
+    expect(tx.registrationAttendee.update).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+});
+
+describe("coachesCountedElsewhere (#2080)", () => {
+  it("returns only people with a counted coach row on another active team of the club", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      { personId: "person-coach", profileSnapshot: { teamRole: "COACH" } },
+      { personId: "person-member", profileSnapshot: { teamRole: "MEMBER" } },
+    ]);
+    const found = await coachesCountedElsewhere({ registrationAttendee: { findMany } } as never, {
+      eventId: "event-1", organizationId: "club-1", personIds: ["person-coach", "person-member"], excludeRegistrationId: "reg-9",
+    });
+    expect([...found]).toEqual(["person-coach"]);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        countsForEvent: true,
+        registrationId: { not: "reg-9" },
+        registration: { status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { is: { organizationId: "club-1" } } },
+      }),
+    }));
+  });
+
+  it("reads nothing for no people", async () => {
+    const findMany = vi.fn();
+    expect((await coachesCountedElsewhere({ registrationAttendee: { findMany } } as never, { eventId: "e", organizationId: "c", personIds: [] })).size).toBe(0);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("check-in lists a shared coach once (#2080)", () => {
+  const arrival = (id: string, countsForEvent: boolean) => ({ id, firstName: "Casey", lastName: id, attendeeType: "Adult", checkedIn: false, checkedInAt: null, countsForEvent });
+  const registrations = [
+    { confirmationCode: "ONE", balanceCents: 0, attendees: [arrival("first-team", true)] },
+    { confirmationCode: "TWO", balanceCents: 0, attendees: [arrival("member", true), arrival("later-team", false)] },
+  ];
+
+  it("leaves the uncounted row out of the arrivals and the party size", () => {
+    const arrivals = projectCheckInArrivals(registrations, { showBalances: false });
+    expect(arrivals.map((entry) => entry.id)).toEqual(["first-team", "member"]);
+    expect(arrivals.find((entry) => entry.id === "member")?.partySize).toBe(1);
+  });
+
+  it("leaves the uncounted row off badges, passes and labels", () => {
+    expect(attendeesWhoCheckIn(registrations).flatMap((registration) => registration.attendees.map((attendee) => attendee.id))).toEqual(["first-team", "member"]);
+  });
+});

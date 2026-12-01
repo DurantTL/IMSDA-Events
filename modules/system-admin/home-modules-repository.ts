@@ -75,7 +75,7 @@ export async function loadHomeModules(roles: AdminRoles, shown: ReadonlySet<Home
         const today = calendarDateIn(now);
         const [registrations, people, trend, clubs] = await Promise.all([
           eventScope ? attempt("season registrations", () => prisma.registration.count({ where: { status: { in: [...ACTIVE_STATUSES] }, event: { ...eventScope, startsAt: { gte: from, lt: to } } } })) : null,
-          eventScope ? attempt("season people", () => prisma.registrationAttendee.count({ where: { registration: { status: { in: [...ACTIVE_STATUSES] } }, event: { ...eventScope, startsAt: { gte: from, lt: to } } } })) : null,
+          eventScope ? attempt("season people", () => prisma.registrationAttendee.count({ where: { countsForEvent: true, registration: { status: { in: [...ACTIVE_STATUSES] } }, event: { ...eventScope, startsAt: { gte: from, lt: to } } } })) : null,
           eventScope ? attempt("season trend", () => newRegistrationsByDay(prisma, eventIds, today)) : null,
           seesClubs ? attempt("season clubs", async () => (await summary()).length) : null,
         ]);

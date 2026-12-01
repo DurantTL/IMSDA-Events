@@ -76,6 +76,7 @@ function registration(
       checkedIn: false,
       checkInId: null,
       checkedInAt: null,
+      countsForEvent: true,
     }],
     attendeeType: "ATTENDEE",
     attendeeCount: 1,

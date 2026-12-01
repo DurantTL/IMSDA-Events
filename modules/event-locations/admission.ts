@@ -78,6 +78,8 @@ export async function countLocationSeats(tx: Tx, locationId: string, excludeRegi
         status: { in: [...activeRegistrationStatuses] },
         ...(excludeRegistrationId ? { id: { not: excludeRegistrationId } } : {}),
       },
+      // A coach counted with another team of the club takes no seat (#2080).
+      countsForEvent: true,
     },
   });
 }

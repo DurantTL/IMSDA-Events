@@ -428,6 +428,11 @@ export function preparePublicRegistration(
     ignoreAvailability?: boolean;
     ignoredFieldKeys?: readonly string[];
     optionalFieldKeys?: readonly string[];
+    /**
+     * Roster attendees (by index) who are not priced on this registration (#2080): a coach whose seat and charge are on
+     * another team of the same club. They add no attendee-scope line and are left out of the attendee count.
+     */
+    unpricedAttendeeIndexes?: ReadonlySet<number>;
   },
 ) {
   const roster = getAttendeeRosterConfig(definition);
@@ -586,6 +591,7 @@ export function preparePublicRegistration(
     normalizedRegistration.responses,
     attendees.map((attendee) => attendee.responses),
     pricingDate,
+    options.unpricedAttendeeIndexes,
   );
 
   return {

@@ -34,6 +34,8 @@ type ArrivalSource = {
     attendeeType: string;
     checkedIn: boolean;
     checkedInAt: string | null;
+    /** False for a coach counted with another team of the same club (#2080): they check in once, with that team. */
+    countsForEvent?: boolean;
   }>;
 };
 
@@ -43,7 +45,8 @@ export function projectCheckInArrivals(
 ): CheckInArrival[] {
   return registrations.flatMap((registration) => {
     const balanceCents = options.showBalances ? attendeeBalanceCents(registration) : 0;
-    return registration.attendees.map((attendee) => ({
+    const attendees = registration.attendees.filter((attendee) => attendee.countsForEvent !== false);
+    return attendees.map((attendee) => ({
       id: attendee.id,
       firstName: attendee.firstName,
       lastName: attendee.lastName,
@@ -52,7 +55,18 @@ export function projectCheckInArrivals(
       checkedInAt: attendee.checkedInAt,
       confirmationCode: registration.confirmationCode,
       balanceCents,
-      partySize: registration.attendees.length,
+      partySize: attendees.length,
     }));
   });
+}
+
+/**
+ * The registrations with only the people who check in with them (#2080): a coach counted with another team of the same
+ * club is left out here, so badges, passes and the badge-label export list them once, with the team that holds their seat.
+ */
+export function attendeesWhoCheckIn<T extends { attendees: ReadonlyArray<{ countsForEvent?: boolean }> }>(registrations: readonly T[]): T[] {
+  return registrations.map((registration) => ({
+    ...registration,
+    attendees: registration.attendees.filter((attendee) => attendee.countsForEvent !== false),
+  }) as T);
 }

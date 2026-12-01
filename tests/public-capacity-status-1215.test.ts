@@ -141,7 +141,7 @@ describe("one batched seat count for the calendar (#1215)", () => {
     expect(mocks.attendeeGroupBy).toHaveBeenCalledTimes(1);
     const args = mocks.attendeeGroupBy.mock.calls[0][0];
     expect(args.by).toEqual(["eventId"]);
-    expect(args.where).toEqual({ eventId: { in: ["e1", "e2"] }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } });
+    expect(args.where).toEqual({ eventId: { in: ["e1", "e2"] }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } }, countsForEvent: true });
   });
 
   it("skips the count when no open event has a capacity", async () => {

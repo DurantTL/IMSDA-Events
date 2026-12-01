@@ -31,6 +31,7 @@ import {
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
 import { listRegistrations } from "@/modules/registrations/repository";
+import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { eventCollectsShirtSizes } from "@/modules/merchandise/legacy-shirt-size-compat";
 import { EmptyState } from "@/components/empty-state";
 
@@ -87,9 +88,10 @@ export default async function PrintableNameBadgesPage({
   const showTitle = normalizeBadgeShowTitle(query.title);
   const showAttendeeType = normalizeBadgeShowAttendeeType(query.type);
   const textSize = normalizeBadgeTextSize(query.size);
-  const registrations = await listRegistrations(event.id, {
+  // A coach counted with another team of the club gets one badge, with that team (#2080).
+  const registrations = attendeesWhoCheckIn(await listRegistrations(event.id, {
     statuses: activeRegistrationStatuses,
-  });
+  }));
   const labels = buildBadgeLabels(registrations);
   const positionOptions = badgePositionOptions(registrations);
   const positionField = eligiblePositionField(registrations, query.positionField);

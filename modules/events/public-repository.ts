@@ -111,6 +111,7 @@ async function loadLanding(
     where: {
       eventId: event.id,
       registration: { status: { in: [...activeRegistrationStatuses] } },
+      countsForEvent: true,
     },
   });
   const schedule = formatPublicEventSchedule(

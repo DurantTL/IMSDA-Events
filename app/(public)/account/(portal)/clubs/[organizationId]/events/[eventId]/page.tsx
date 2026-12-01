@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { COUNTED_WITH_ANOTHER_TEAM_NOTE } from "@/modules/club-teams/shared-coach-seats-domain";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -301,6 +302,7 @@ export default async function ClubEventRegistrationPage({
                   {attendee.ageOnEventDate !== null && <small>Age {attendee.ageOnEventDate} at the event</small>}
                   {attendee.temporary && <small>Not on your roster · this event only{attendee.guestChild ? " · Child" : ""}{attendee.guestYouthNotPathfinder ? " · Youth guest (not a Pathfinder)" : ""}</small>}
                   {attendee.teamRole === "COACH" && <small>Coach</small>}
+                  {attendee.countsForEvent === false && <small>{COUNTED_WITH_ANOTHER_TEAM_NOTE}</small>}
                   {attendee.alternate && <small>Alternate</small>}
                 </span>
                 {attendee.temporary && workspace.roster.length > 0 && (

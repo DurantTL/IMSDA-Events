@@ -154,7 +154,7 @@ export async function listPublicCalendarItems(
   if (openWithCapacity.length > 0) {
     const rows = await prisma.registrationAttendee.groupBy({
       by: ["eventId"],
-      where: { eventId: { in: openWithCapacity }, registration: { status: { in: [...activeRegistrationStatuses] } } },
+      where: { eventId: { in: openWithCapacity }, registration: { status: { in: [...activeRegistrationStatuses] } }, countsForEvent: true },
       _count: { _all: true },
     });
     for (const row of rows) occupiedByEvent.set(row.eventId, row._count._all);

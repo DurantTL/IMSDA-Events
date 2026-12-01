@@ -325,6 +325,8 @@ function serializeRegistration(registration: RegistrationWithRelations, director
         checkedIn: Boolean(activeCheckIn),
         checkInId: activeCheckIn?.id ?? null,
         checkedInAt: activeCheckIn?.checkedInAt.toISOString() ?? null,
+        /** False for a coach counted with another team of the club (#2080): on this roster, but checked in with the other team. */
+        countsForEvent: attendee.countsForEvent,
       };
     }),
     attendeeType: firstAttendee?.attendeeType ?? "ATTENDEE",
@@ -688,6 +690,7 @@ export async function addRegistrationAttendee(
           where: {
             eventId,
             registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
+            countsForEvent: true,
           },
         });
         const decision = decideEventCapacity({

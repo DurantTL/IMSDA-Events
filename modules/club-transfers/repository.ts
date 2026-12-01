@@ -39,6 +39,7 @@ import {
 } from "@/modules/club-transfers/domain";
 import { ClubTeamError } from "@/modules/club-teams/errors";
 import { enforceTeamRegistrationRules } from "@/modules/club-teams/registration-guard";
+import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { transferNotificationKey, transferRequestKey } from "@/modules/club-transfers/keys";
 import type { RequestTransferInput } from "@/modules/club-transfers/schemas";
 import { lockRegistrationsForClassChange, seatHoldingEnrollment } from "@/modules/honors/enrollment-repository";
@@ -1192,7 +1193,8 @@ const destinationSelect = {
   ...registrationMoneySelect,
   confirmationCode: true,
   waitlistEntry: { select: { status: true } },
-  _count: { select: { attendees: true } },
+  // Seats the registration holds: a coach counted with another team of the club takes none (#2080).
+  _count: { select: { attendees: { where: { countsForEvent: true } } } },
 } satisfies Prisma.RegistrationSelect;
 
 const moveSelect = {
@@ -1582,8 +1584,9 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   // runs first so the person's permission flag leaves it before the receiving team flags them again. A refusal stops the move.
   const teamMessageIds: string[] = [];
   try {
-    teamMessageIds.push(...(await enforceTeamRegistrationRules(tx, fromRegistrationId, { actorUserId: actor.userId, declineScope: "CHANGED_ONLY", changedAttendeeIds: new Set([attendeeId]), notifyApprovers })).queuedMessageIds);
-    teamMessageIds.push(...(await enforceTeamRegistrationRules(tx, toRegistrationId, { actorUserId: actor.userId, declineScope: "CHANGED_ONLY", changedAttendeeIds: new Set([attendeeId]), notifyApprovers })).queuedMessageIds);
+    // Shared coaches are settled below, once both totals are written (#2080).
+    teamMessageIds.push(...(await enforceTeamRegistrationRules(tx, fromRegistrationId, { actorUserId: actor.userId, declineScope: "CHANGED_ONLY", changedAttendeeIds: new Set([attendeeId]), notifyApprovers, reconcileSharedCoaches: false })).queuedMessageIds);
+    teamMessageIds.push(...(await enforceTeamRegistrationRules(tx, toRegistrationId, { actorUserId: actor.userId, declineScope: "CHANGED_ONLY", changedAttendeeIds: new Set([attendeeId]), notifyApprovers, reconcileSharedCoaches: false })).queuedMessageIds);
   } catch (error) {
     if (error instanceof ClubTeamError) throw new MemberTransferError("MOVE_BLOCKED", `The event's team rules stop this move. ${error.message}`);
     throw error;
@@ -1597,6 +1600,16 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   // `updatedAt` moves on both, so an amendment review opened before this move is refused as stale.
   await tx.registration.update({ where: { id: fromRegistrationId }, data: { totalAmount: fromTotalAfter / 100, updatedAt: now } });
   await tx.registration.update({ where: { id: toRegistrationId }, data: { totalAmount: toTotalAfter / 100, updatedAt: now } });
+  // A coach on several teams counts and pays once per club (#2080): a coach who moved away from a team that held their seat
+  // is counted on their next team of the sending club, and one who arrives where they already count is not counted twice.
+  try {
+    for (const organizationId of new Set([move.transfer.fromOrganizationId, move.transfer.toOrganizationId])) {
+      await reconcileSharedCoachSeats(tx, { eventId: move.eventId, organizationId, actorUserId: actor.userId });
+    }
+  } catch (error) {
+    if (error instanceof ClubTeamError) throw new MemberTransferError("MOVE_BLOCKED", error.message);
+    throw error;
+  }
 
   await tx.memberTransferRegistrationMove.update({ where: { id: moveId }, data: { toRegistrationId } });
   // The seat this person held at the old registration's location opens up

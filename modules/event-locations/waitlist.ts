@@ -55,7 +55,7 @@ export async function recordLocationWaitlistChange(
       locationId: true,
       confirmationCode: true,
       location: { select: { name: true } },
-      _count: { select: { attendees: true } },
+      _count: { select: { attendees: { where: { countsForEvent: true } } } },
       clubRegistration: { select: { organization: { select: { name: true } } } },
     },
   });
