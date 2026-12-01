@@ -3,6 +3,7 @@ import type { ClubClassLevel } from "@/modules/club-rosters/domain";
 import { fieldPriceWindows, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { isEventMessageTemplateKey, validateMessageTemplate } from "@/modules/communications/templates";
 import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/events/schemas";
+import { carriedLookNotes, type SourceRegistrationLook } from "@/modules/registration-themes/carry";
 import { mealPriceCount, type MealDefinitions } from "@/modules/meals/clone-domain";
 import { isEventModuleKey, type EventModuleKey } from "@/modules/event-modules/catalog";
 import type { CreationFlagKey } from "@/modules/event-features/creation";
@@ -25,6 +26,7 @@ export const cloneDomainKeys = [
   "eventDetails",
   "locations",
   "meals",
+  "registrationLook",
   "moduleToggles",
   "contentSections",
   "registrationForms",
@@ -46,6 +48,10 @@ export const cloneDomainLabels: Record<CloneDomainKey, { label: string; descript
   meals: {
     label: "Meal services and plans",
     description: "Meal services with their dates moved by the same number of days as the event's start date, and the meal plans with who pays, which services each lists, and their prices as they are. Never meal orders, tickets, or anything used or served.",
+  },
+  registrationLook: {
+    label: "Registration look",
+    description: "The published look's colors, fonts and layout, copied as a draft look to read and publish, with whether club emails use the look.",
   },
   locations: {
     label: "Locations",
@@ -251,6 +257,8 @@ export type SourceConfiguration = {
   }>;
   /** Meal services and plans (#210), definitions only: never selections, orders or the ledger. Optional so older fixtures still type. */
   meals?: MealDefinitions;
+  /** The published registration look (#283), tokens only. Null when the event uses the platform look. Optional so older fixtures still type. */
+  registrationLook?: SourceRegistrationLook | null;
   /** Active locations of a multi-location event (#413); their dates move with the new event's start date. */
   locations: Array<{
     name: string;
@@ -784,6 +792,7 @@ export function buildClonePlan(
       ? ["Services keep their names, times, and capacity; their dates move with the event's start date. Plans keep who pays and their prices as they are: review them before publishing. Orders and tickets are never copied, and a cancelled service is left behind.",
         ...(typePrices > 0 ? [`${plural(typePrices, "price")} ${typePrices === 1 ? "is" : "are"} for an attendee type (including $0 complimentary roles): copied only when the new event has a type with the same code, so include attendee types too. The result says how many were left out.`] : [])]
       : [],
+    registrationLook: config.registrationLook ? carriedLookNotes(config.registrationLook) : [],
     locations: config.locations.length > 0
       ? ["Name, address, capacity, and order are copied. Dates move by the same number of days as the event's start date; review them on the new event."]
       : [],
@@ -802,10 +811,11 @@ export function buildClonePlan(
     honors: config.honorOfferings.length,
     locations: config.locations.length,
     meals: (config.meals?.services.length ?? 0) + (config.meals?.plans.length ?? 0),
+    registrationLook: config.registrationLook ? 1 : 0,
   };
   const skipped: Record<CloneDomainKey, ClonePlanDomain["skipped"]> = {
     eventDetails: [], moduleToggles: [], contentSections: [], registrationForms: skippedForms, attendeeTypes: [],
-    attendeeClassifications: [], messageTemplates: skippedMessages, tags: [], promoCodes: [], honors: [], locations: [], meals: [],
+    attendeeClassifications: [], messageTemplates: skippedMessages, tags: [], promoCodes: [], honors: [], locations: [], meals: [], registrationLook: [],
   };
 
   const supportCounts: Record<CloneUnsupportedKey, number> = {
@@ -879,7 +889,7 @@ export const previewEventCloneInputSchema = z.object({
 const includeShape = Object.fromEntries(cloneDomainKeys.map((key) => [
   key,
   // `locations` (#413) is newer than the confirm bodies already in flight, so an absent value means "not selected".
-  key === "locations" || key === "meals" ? z.boolean().default(false) : z.boolean(),
+  key === "locations" || key === "meals" || key === "registrationLook" ? z.boolean().default(false) : z.boolean(),
 ])) as Record<CloneDomainKey, z.ZodBoolean>;
 
 /**

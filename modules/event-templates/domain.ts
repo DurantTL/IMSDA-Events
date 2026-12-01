@@ -8,6 +8,7 @@ import { operationalReportKinds } from "@/modules/reporting/operational-reports"
 import { attendeeClassificationInputSchema, attendeeTypeInputSchema } from "@/modules/attendee-types/domain";
 import { teamSettingsInputSchema } from "@/modules/club-teams/domain";
 import { templateFeatureOverridesSchema } from "@/modules/event-features/creation";
+import { carriedLookSchema } from "@/modules/registration-themes/carry";
 import { templateMealsSchema } from "@/modules/meals/clone-domain";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { replacePolicyVersionAcknowledgments } from "@/modules/forms/form-template-library-domain";
@@ -162,6 +163,8 @@ export const eventTemplatePayloadSchema = z.object({
   locations: z.array(templateLocationSchema).max(20).optional(),
   /** Meal services and plans the new event starts with (#210), dated by day offsets from its first day. Definitions only. Optional, so no stored payload changes shape. */
   meals: templateMealsSchema.optional(),
+  /** The registration look's colors, fonts and layout (#283): the new event starts with it as a draft look, never published, with no images. Optional, so no stored payload changes shape. */
+  look: carriedLookSchema.optional(),
   /**
    * The event's registration deadline (#809), a calendar date, for a template made for one year's event such as the
    * Pathfinder Bible Experience. Optional: most templates leave the dates to staff.

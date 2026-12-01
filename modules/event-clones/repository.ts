@@ -31,6 +31,7 @@ import {
 import { classSlotConflict, normalizeHonorText } from "@/modules/honors/domain";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { loadMealDefinitions, createMealDefinitions } from "@/modules/meals/clone-repository";
+import { createDraftLookFromCarry, loadPublishedLookForCarry } from "@/modules/registration-themes/carry-repository";
 import { shiftMealDefinitions } from "@/modules/meals/clone-domain";
 import { calendarDayDifference, normalizeLocationName, shiftLocationsForClone } from "@/modules/event-locations/domain";
 import { activeCoordinatorAccountIds } from "@/modules/event-locations/coordinators";
@@ -199,6 +200,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       attendeeTypeCodes: promo.attendeeTypeCodes,
     })),
     meals: await loadMealDefinitions(db, eventId),
+    registrationLook: await loadPublishedLookForCarry(db, eventId),
     locations: locations.map((location) => ({
       name: location.name, address: location.address, capacity: location.capacity, sortOrder: location.sortOrder,
       firstDay: location.firstDay, lastDay: location.lastDay, registrationClosesOn: location.registrationClosesOn,
@@ -447,6 +449,12 @@ export async function cloneEvent(actorUserId: string, rawInput: unknown) {
         copied.meals = created.services + created.plans;
         // A price for an attendee type is copied only when the new event has a type with that code; say how many were not.
         if (created.skippedPrices > 0) skipped.mealPrices = created.skippedPrices;
+      }
+
+      // The published look's tokens become a draft look on the new event (#283); never published here, images never copied.
+      if (include.registrationLook && config.registrationLook) {
+        const made = await createDraftLookFromCarry(tx, event.id, config.registrationLook, actorUserId);
+        copied.registrationLook = made ? 1 : 0;
       }
 
       if (include.registrationForms) {

@@ -24,6 +24,7 @@ import {
 } from "@/modules/event-templates/domain";
 import { calendarDayDifference } from "@/modules/event-locations/domain";
 import { replacePolicyVersionAcknowledgments } from "@/modules/forms/form-template-library-domain";
+import { carriedLookNotes } from "@/modules/registration-themes/carry";
 import { templateMealsFromDefinitions } from "@/modules/meals/clone-domain";
 import { teamSettingsInputSchema } from "@/modules/club-teams/domain";
 
@@ -441,6 +442,12 @@ export function buildTemplateFromEvent(
       ...(choiceLimitCount > 0 ? [`${plural(choiceLimitCount, "choice limit")} copied with the forms; review them for the new event.`] : []),
     ],
   });
+  if (original.registrationLook) {
+    domains.push({
+      key: "registrationLook", label: "Registration look", count: 1, items: ["Colors, fonts and layout"],
+      notes: carriedLookNotes(original.registrationLook),
+    });
+  }
   domains.push({
     key: "reportSelections", label: "Report selections", count: 0, items: [],
     notes: ["An event has no report configuration of its own, so there is nothing to save here."],
@@ -485,7 +492,7 @@ export function buildTemplateFromEvent(
   if ((existing?.reportSelections ?? []).length === 0) {
     exclude("reportSelections", "Report selections", "An event has no report configuration of its own.", null);
   }
-  exclude("registrationThemes", "Registration themes and presentation blocks", "Not available yet.", null);
+  if (original.registrationLook && (original.registrationLook.hadLogo || original.registrationLook.hadBanner)) exclude("registrationThemeImages", "Registration look logo and banner", "Uploaded files belong to one event and are not copied, so staff pick the logo and banner again on the new event.", Number(original.registrationLook.hadLogo) + Number(original.registrationLook.hadBanner));
 
   // A new version of an existing template keeps the settings an event can never supply (#154).
   const kept: TemplateFromEventBuild["kept"] = [];
@@ -536,6 +543,7 @@ export function buildTemplateFromEvent(
     brandingDefaults: branding,
     ...(locations.length > 0 ? { locations } : {}),
     ...(mealResult.meals ? { meals: mealResult.meals } : {}),
+    ...(original.registrationLook ? { look: { tokens: original.registrationLook.tokens, clubEmailsUseRegistrationLook: original.registrationLook.clubEmailsUseRegistrationLook } } : {}),
     ...(teamSettings ? { teamSettings } : {}),
     ...(generalRegistrationLink ? { generalRegistrationLink } : {}),
     ...(registrationForms.length > 0 ? { registrationForms } : {}),
