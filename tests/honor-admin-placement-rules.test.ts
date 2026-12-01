@@ -49,6 +49,8 @@ beforeEach(() => {
   clubSeatRows = 0;
   Object.assign(mocks.tx, {
     $queryRaw: vi.fn(async () => []),
+    // The youth's registration is locked before the class (#2071).
+    $executeRaw: vi.fn(async () => 1),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },
     registrationAttendee: { findFirst: vi.fn(async () => ({ id: "att-1", registrationId: "reg-1" })) },
     honorOffering: { findFirst: vi.fn(async () => ({ id: "class-1" })) },
