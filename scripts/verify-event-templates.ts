@@ -630,7 +630,7 @@ async function verifyFromEvent() {
   // 1. Preview shows the copied configuration and the exclusions, and none of the private data.
   const preview = await previewTemplateFromEvent({ sourceEventId });
   assert(preview.domains.find((domain) => domain.key === "registrationForms")?.count === 1, "the preview lists the published form");
-  assert(preview.exclusions.some((entry) => entry.key === "unsupported.merchandise") && preview.exclusions.some((entry) => entry.key === "registrationThemes"), "the preview lists unsupported modules as exclusions");
+  assert(preview.exclusions.some((entry) => entry.key === "unsupported.merchandise"), "the preview lists unsupported modules as exclusions");
   const privateLinks = preview.exclusions.find((entry) => entry.key === "privateLinks");
   assert(privateLinks && privateLinks.count !== null && privateLinks.count >= 1, "the private link in the message is reported");
   const leakCheck = (text: string, where: string, allowSourceId = false) => {

@@ -13,6 +13,7 @@ import {
   type ApplyEventTemplateInput,
   type EventTemplatePayload,
 } from "@/modules/event-templates/domain";
+import { createDraftLookFromCarry } from "@/modules/registration-themes/carry-repository";
 import { createMealDefinitions } from "@/modules/meals/clone-repository";
 import { mealDefinitionsFromTemplate } from "@/modules/meals/clone-domain";
 import { activeCoordinatorAccountIds } from "@/modules/event-locations/coordinators";
@@ -516,6 +517,9 @@ export async function applyEventTemplate(
       if (payload.meals) {
         await createMealDefinitions(tx, event.id, mealDefinitionsFromTemplate(payload.meals, input.startsOn), actorUserId);
       }
+
+      // The template's look becomes a draft look on the new event (#283); a person publishes it.
+      if (payload.look) await createDraftLookFromCarry(tx, event.id, payload.look, actorUserId);
 
       // Only the one form that is the event's registration form takes the event's name (#1406); the rest keep their own.
       const copiedTitles = [

@@ -164,7 +164,8 @@ describe("buildTemplateFromEvent (#154)", () => {
     expect(byKey.formsWithoutPublishedVersion!.count).toBe(2);
     expect(byKey.messageTemplatesWithoutPublishedVersion!.count).toBe(1);
     expect(byKey.reportSelections).toBeDefined();
-    expect(byKey.registrationThemes!.reason).toBe("Not available yet.");
+    expect(byKey.registrationThemes).toBeUndefined();
+    expect(byKey.registrationThemeImages).toBeUndefined();
     expect(result.preview.neverCopied).toBe(cloneNeverCopied);
     expect(cloneNeverCopied.join(" ")).toMatch(/Registrations/);
     expect(cloneNeverCopied.join(" ")).toMatch(/Payments/);
