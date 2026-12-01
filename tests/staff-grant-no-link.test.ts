@@ -20,7 +20,6 @@ const client = {
     update: vi.fn(),
   },
   attendeeAccount: { findUnique: mocks.attendeeFindUnique, createMany: mocks.attendeeCreateMany },
-  platformSettings: { findUnique: vi.fn().mockResolvedValue({ unifiedSignInEnabled: true }) },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
 
@@ -32,7 +31,7 @@ import { addStaffMembership } from "@/modules/access/membership-repository";
 
 /**
  * #554 slice (b), security review N1: giving a staff role to an existing attendee links nothing
- * at grant time, even with the one-sign-in switch on. The link waits for first activation, after
+ * at grant time. The link waits for first activation, after
  * the invitee proves control of the inbox. Synthetic data only.
  */
 
@@ -46,7 +45,7 @@ beforeEach(() => {
   });
 });
 
-describe("addStaffMembership with the switch on", () => {
+describe("addStaffMembership", () => {
   it("creates the user without attendeeAccountId and writes no link audit row", async () => {
     await addStaffMembership("e1", "admin-1", {
       email: "Invitee@example.test", displayName: "Synthetic Invitee", role: "READ_ONLY_STAFF",

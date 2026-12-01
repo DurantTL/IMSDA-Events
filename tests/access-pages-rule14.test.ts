@@ -13,7 +13,6 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: mocks.headers }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.attendee }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: vi.fn() }));
 
 import { AccessRestricted } from "@/components/access-restricted";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -155,10 +154,10 @@ describe("a signed-in attendee on a staff page (rule 14, break 3)", () => {
   });
 
   it("the staff link on the access page carries the target, or the staff intent, and never loops (#1637)", () => {
-    expect(staffSignInLinkFor("/people")).toBe("/login?next=%2Fpeople");
-    expect(staffSignInLinkFor(null)).toBe("/login?staff=1");
-    expect(staffSignInLinkFor("//evil.com")).toBe("/login?staff=1");
-    expect(staffSignInLinkFor("/no-access?from=attendee")).toBe("/login?staff=1");
+    expect(staffSignInLinkFor("/people")).toBe("/sign-in?next=%2Fpeople");
+    expect(staffSignInLinkFor(null)).toBe("/sign-in?staff=1");
+    expect(staffSignInLinkFor("//evil.com")).toBe("/sign-in?staff=1");
+    expect(staffSignInLinkFor("/no-access?from=attendee")).toBe("/sign-in?staff=1");
     // /no-access link -> /login -> /sign-in keeps what it needs, so the form renders (no bounce to /account).
     expect(unifiedSignInPathFor({ next: "/people" })).toBe("/sign-in?next=%2Fpeople");
     expect(unifiedSignInPathFor({ staff: "1" })).toBe("/sign-in?staff=1");
@@ -167,11 +166,11 @@ describe("a signed-in attendee on a staff page (rule 14, break 3)", () => {
 
   it("keeps signed-out visitors, and staff acting through their attendee side, on the staff sign-in", async () => {
     mocks.attendee.mockResolvedValue({ account: null, via: null, sessionId: null });
-    expect(await staffLoginRedirectPath()).toMatch(/^\/login/);
+    expect(await staffLoginRedirectPath()).toMatch(/^\/sign-in/);
     mocks.attendee.mockResolvedValue({ account: { id: "acct", verifiedEmail: "staff@example.test" }, via: "staff", sessionId: null });
-    expect(await staffLoginRedirectPath()).toMatch(/^\/login/);
+    expect(await staffLoginRedirectPath()).toMatch(/^\/sign-in/);
     mocks.attendee.mockRejectedValue(new Error("database unreachable"));
-    expect(await staffLoginRedirectPath()).toMatch(/^\/login/);
+    expect(await staffLoginRedirectPath()).toMatch(/^\/sign-in/);
   });
 
   it("the access page cannot send an attendee back to the redirect that sent them there (no loop)", () => {

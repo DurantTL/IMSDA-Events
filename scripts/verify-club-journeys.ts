@@ -155,7 +155,7 @@ async function signInJourney(ctx: Ctx, page: J.Page, director: Director, options
 
   // The sign-in page. B7 does not apply to it: the only error it can show is one generic line (so the page never says
   // whether an address has an account), and its fields use the browser's own required/email checks.
-  await S.openPage(page, `/account/sign-in?next=${encodeURIComponent(club)}`);
+  await S.openPage(page, `/sign-in?next=${encodeURIComponent(club)}`);
   await visited(ctx, page, "Sign-in page", { rules: checks });
   if (checks) rec.record("Sign-in page", "B7", "errors at the top and by the field", "n/a", "a wrong password gets one generic line by design (no account lookup hint); fields use the browser's own checks");
 
@@ -234,7 +234,7 @@ async function recoveryJourney(ctx: Ctx) {
 
     // Lost device: password sign-in leaves the account at "Confirm it's you" (an authenticator is on).
     await S.submitPassword(page, { email: director.email, password: director.password, next: club });
-    await page.waitForURL((url: URL) => !/\/account\/sign-in/.test(url.pathname), { timeout: 20_000 });
+    await page.waitForURL((url: URL) => !/^\/(account\/)?sign-in(\/|$)/.test(url.pathname), { timeout: 20_000 });
     await S.openPage(page, `/account/two-step?next=${encodeURIComponent(club)}`);
     await S.expectHeading(page, /Confirm it.s you/);
     await visited(ctx, page, "Confirm it's you (authenticator on)");
@@ -277,7 +277,7 @@ async function recoveryJourney(ctx: Ctx) {
 
     // The other browser was signed out; this one was kept.
     await S.openPage(other.page, "/account/registrations");
-    assert(/\/account\/sign-in/.test(new URL(other.page.url()).pathname), `the other browser was not signed out by recovery (${other.page.url()})`);
+    assert(/^\/(account\/)?sign-in(\/|$)/.test(new URL(other.page.url()).pathname), `the other browser was not signed out by recovery (${other.page.url()})`);
 
     // Set up a new method, then the club opens.
     await S.openPage(page, club);
@@ -302,7 +302,7 @@ async function recoveryJourney(ctx: Ctx) {
       await page.locator(".confirm-dialog").getByRole("button", { name: S.exactly("Sign out everywhere else") }).click();
       await page.getByRole("status").filter({ hasText: /Signed out \d+ other device/ }).waitFor({ state: "visible", timeout: 20_000 });
       await S.openPage(third.page, "/account/registrations");
-      assert(/\/account\/sign-in/.test(new URL(third.page.url()).pathname), `the other browser was not signed out (${third.page.url()})`);
+      assert(/^\/(account\/)?sign-in(\/|$)/.test(new URL(third.page.url()).pathname), `the other browser was not signed out (${third.page.url()})`);
       await S.openPage(page, "/account/registrations");
       assert(new URL(page.url()).pathname === "/account/registrations", "this browser was signed out too");
     } finally {

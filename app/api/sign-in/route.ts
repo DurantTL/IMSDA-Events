@@ -9,7 +9,6 @@ import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { SESSION_LIFETIME_SECONDS } from "@/modules/access/session-store";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { unifiedPasswordSignIn } from "@/modules/account-merge/unified-sign-in";
 import { attendeeReturnDestination, signInCodePathFor } from "@/modules/attendee-accounts/return-destination";
 import { startSignInCodeIfRequired } from "@/modules/attendee-accounts/sign-in-code-issue";
@@ -30,8 +29,7 @@ import { staffSessionCookie, attendeeSessionCookie } from "@/modules/security/se
 
 /**
  * The single sign-in (#554, ADR 0013, slice (c)): one email, one password, one
- * submit, for staff and for registrants. Only available while the one-sign-in
- * switch is on; with it off this route does not exist as far as callers can tell.
+ * submit, for staff and for registrants.
  *
  * The answer never varies with what exists. An unknown address, a wrong
  * password, a locked credential and a disabled account all return the same
@@ -73,10 +71,6 @@ async function postHandler(request: Request) {
 
   let rateLimit: RateLimitOutcome | undefined;
   try {
-    if (!(await isUnifiedSignInEnabled())) {
-      return Response.json({ error: "NOT_FOUND", message: "Not found." }, { status: 404 });
-    }
-
     rateLimit = await checkLoginClientRateLimit(request);
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json(RATE_LIMITED_BODY, { status: 429 }), rateLimit);

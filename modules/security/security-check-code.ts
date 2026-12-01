@@ -3,7 +3,6 @@ import "server-only";
 import { after } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { checkSecurityCheckCodeSendRateLimit } from "@/modules/rate-limit/service";
 import type { RateLimitOutcome } from "@/modules/rate-limit/domain";
@@ -45,9 +44,9 @@ async function addressCanUseAction(action: SecurityCheckCodeAction, email: strin
   }));
   if (action === TURNSTILE_ACTIONS.attendeeSignIn) return attendee();
   if (action === TURNSTILE_ACTIONS.forgotPassword) return (await staff()) || (await attendee());
-  // Staff sign-in. The one sign-in page (/sign-in) uses the same action for staff and registrants while it is on.
+  // Staff sign-in. The one sign-in page (/sign-in) uses the same action for staff and registrants.
   if (await staff()) return true;
-  return (await isUnifiedSignInEnabled()) && attendee();
+  return attendee();
 }
 
 async function deliverAfterResponse(messageId: string) {

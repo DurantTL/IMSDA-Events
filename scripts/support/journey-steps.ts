@@ -36,7 +36,7 @@ export async function expectHeading(page: Page, name: string | RegExp, timeout =
  * this step stops after the click and returns when the password was sent, so the code can be looked up in the outbox.
  */
 export async function submitPassword(page: Page, input: { email: string; password: string; next?: string }) {
-  await openPage(page, `/account/sign-in${input.next ? `?next=${encodeURIComponent(input.next)}` : ""}`);
+  await openPage(page, `/sign-in${input.next ? `?next=${encodeURIComponent(input.next)}` : ""}`);
   await page.getByLabel("Email address").fill(input.email);
   await page.getByLabel("Password").first().fill(input.password);
   const sentAfter = Date.now() - 1_000;

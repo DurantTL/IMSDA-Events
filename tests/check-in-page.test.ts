@@ -111,7 +111,7 @@ describe("check-in entry routing (#470)", () => {
   it("sends a signed-out visitor to staff sign-in with a return path to check-in", async () => {
     dependencies.getCurrentSession.mockResolvedValue({ user: null });
 
-    await expect(CheckInPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirected:/login?next=/check-in");
+    await expect(CheckInPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("redirected:/sign-in?next=/check-in");
     expect(dependencies.listEventsForUser).not.toHaveBeenCalled();
   });
 
@@ -119,7 +119,7 @@ describe("check-in entry routing (#470)", () => {
     dependencies.getCurrentSession.mockResolvedValue({ user: null });
 
     await expect(CheckInPage({ searchParams: Promise.resolve({ event: "event_b" }) }))
-      .rejects.toThrow(`redirected:/login?next=${encodeURIComponent("/check-in?event=event_b")}`);
+      .rejects.toThrow(`redirected:/sign-in?next=${encodeURIComponent("/check-in?event=event_b")}`);
   });
 
   it("opens the event where the account has MANAGE_CHECK_IN, not simply the first event", async () => {

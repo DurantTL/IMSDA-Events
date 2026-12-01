@@ -431,8 +431,8 @@ export async function resetPassword(token: string, password: string) {
       data: { accountStatus: "ACTIVE", activatedAt: now },
     });
     // One account per person (#554, ADR 0013 decision 4): a staff member who just
-    // activated gets a verified, linked attendee account. Runs only when the
-    // one-sign-in switch is on, and only for a real activation (not a reset).
+    // activated gets a verified, linked attendee account. Runs only
+    // for a real activation (not a reset).
     if (activated.count === 1) await linkAttendeeSideAtActivation(tx, reset.userId, now);
     await tx.userSession.updateMany({
       where: { userId: reset.userId, revokedAt: null },

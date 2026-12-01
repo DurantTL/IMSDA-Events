@@ -31,9 +31,9 @@ export async function resolveProfileSessions() {
   // Only this browser's own attendee session counts as a registration
   // account; a staff session that merely matches an attendee email does not.
   const attendeeAccount = via === "attendee" ? account : null;
-  // One account per person (#554, ADR 0013): with the one-sign-in switch on, a staff
+  // One account per person (#554, ADR 0013): a staff
   // user's linked registration account (found by the link, never by email) is shown
-  // on the staff card. Switch off, or no link: null, and nothing changes.
+  // on the staff card. No link: null.
   const person = await resolvePersonFrom({ staff, attendee: { account, via, sessionId } });
   const linkedAttendee = person.staff && person.link && person.attendee?.id === person.link.attendeeAccountId
     ? { verifiedEmail: person.attendee.verifiedEmail }
@@ -63,7 +63,7 @@ export function profileHomeFor(
 ): string {
   if (sessions.staff) return `/profile${query}`;
   if (sessions.attendeeAccount) return `/account/profile${query}`;
-  return "/profile/sign-in";
+  return "/sign-in?next=%2Fprofile";
 }
 
 export async function loadProfileData(sessions: ProfileSessions, twoStep: string | string[] | undefined) {

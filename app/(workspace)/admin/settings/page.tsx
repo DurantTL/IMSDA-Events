@@ -3,8 +3,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PlatformSettingsWorkspace } from "@/components/platform-settings-workspace";
 import { getCurrentSession } from "@/modules/access/current-session";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
-import { getSignInLinkCheck } from "@/modules/account-merge/sign-in-switch";
 import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-ministries";
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
@@ -29,7 +27,6 @@ export default async function PlatformSettingsPage() {
         initialMinistries={await getHomepageMinistriesForAdmin()}
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
-        initialSignIn={{ enabled: await isUnifiedSignInEnabled(), linkCheck: await getSignInLinkCheck() }}
         environmentStatus={getEnvironmentStatusForViewer(user)}
       />
       </FormPage>

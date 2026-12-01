@@ -30,26 +30,8 @@ vi.mock("@/modules/calendar/repository", () => ({
   listPublicCalendarItems: async () => [],
 }));
 
-import AttendeeSignInPage, { metadata as signInMetadata } from "@/app/(public)/account/sign-in/page";
 import PublicCalendarPage from "@/app/(public)/calendar/page";
 import GroupRegistrationPage from "@/app/(public)/register/[eventSlug]/group/page";
-import ProfileSignInPage from "@/app/profile/sign-in/page";
-
-describe("sign-in wording", () => {
-  it("the account sign-in page is headed Account sign in, for registrations and clubs alike", async () => {
-    const markup = renderToStaticMarkup(await AttendeeSignInPage({ searchParams: Promise.resolve({}) }));
-    expect(markup).toContain("<h1>Account sign in</h1>");
-    expect(markup).not.toContain("Registrant");
-    expect(signInMetadata.title).toBe("Account sign in");
-  });
-
-  it("the profile chooser names both doors", async () => {
-    const markup = renderToStaticMarkup(await ProfileSignInPage());
-    expect(markup).toContain("Account sign in");
-    expect(markup).toContain('class="button-pair"');
-    expect(markup).toContain("Staff sign in");
-  });
-});
 
 describe("group registration not-available state", () => {
   it("renders the site header, the gutter card, and Group wording", async () => {

@@ -15,8 +15,7 @@ import {
  * Linking a person's staff `User` and `AttendeeAccount` by hand when their
  * emails differ (#554, ADR 0013, Caleb's Oct 15, 2026 decision). Slice (c).
  *
- * An admin tool, so it works with the one-sign-in switch off as well as on: it
- * only writes the nullable, unique `User.attendeeAccountId`. Rules:
+ * An admin tool: it only writes the nullable, unique `User.attendeeAccountId`. Rules:
  *
  * - SYSTEM ADMINISTRATOR only, checked here against the database as well as in
  *   the route (a caller cannot supply "I am an admin").

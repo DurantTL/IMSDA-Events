@@ -16,7 +16,7 @@ export function SignOutButton({ className = "text-button", label = "Sign out" }:
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      router.replace("/login");
+      router.replace("/sign-in");
       router.refresh();
     }
   }

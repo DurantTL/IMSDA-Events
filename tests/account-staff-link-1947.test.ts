@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({
   cookie: vi.fn(),
-  enabled: vi.fn(),
   staff: vi.fn(),
   attendee: vi.fn(),
   findSession: vi.fn(),
@@ -17,7 +16,6 @@ vi.mock("@/modules/security/session-cookies", () => ({ staffSessionCookie: { rea
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ userSession: { findUnique: m.findSession }, user: { findFirst: m.findUser } }) }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: m.staff }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: m.enabled }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: m.attendee }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), unstable_rethrow: () => {} }));
 
@@ -93,7 +91,6 @@ describe("staff sign-in ended notice (#1947)", () => {
 describe("staff sign-out marker (#1947)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    m.enabled.mockResolvedValue(true);
     m.staff.mockResolvedValue({ user: null });
     m.attendee.mockResolvedValue({ account: { id: "acct-1" }, via: "attendee" });
     m.cookie.mockReturnValue("synthetic-token");

@@ -66,17 +66,17 @@ page that replaced them.
 
 | Route | Who | In the menus | What it is for |
 | --- | --- | --- | --- |
-| `/sign-in` | Anyone signed out | Header: Sign in (when the single sign-in is on) | One sign-in for staff and attendees |
-| `/login` | Staff, signed out | Staff sign in; `/sign-in` is used instead when the single sign-in is on | Staff sign-in |
-| `/forgot-password` | Staff | The password reset link on staff sign-in | Ask for a staff password reset |
+| `/sign-in` | Anyone signed out | Header: Sign in | One sign-in for staff and attendees |
+| `/login` | Anyone with an old bookmark or return link | Not in a menu | Permanent redirect to `/sign-in`, keeping `next`, `error` and `staff=1` |
+| `/forgot-password` | Staff | The password reset link on sign-in | Ask for a staff password reset |
 | `/reset-password` | The person the email was sent to | Link in a password reset or account activation email | Choose a password |
 | `/no-access` | A signed-in person with no event to open | Sent here after sign-in | Explains that no event is assigned yet |
 | `/profile` | Staff | Staff account menu: Profile | Edit profile (staff and, when signed in, attendee) |
-| `/profile/sign-in` | Anyone signed out | Sent here from `/profile` | Choose how to sign in to edit a profile |
-| `/account/sign-in` | Attendees, signed out | Header: Sign in (when the single sign-in is off) | Attendee sign-in |
+| `/profile/sign-in` | Anyone with an old link | Not in a menu | Permanent redirect to `/sign-in?next=/profile` |
+| `/account/sign-in` | Anyone with an old bookmark or return link | Not in a menu | Permanent redirect to `/sign-in`, keeping `next`, `error` and `staff=1` |
 | `/account/sign-in/code` | Attendees during sign-in | A step of attendee sign-in | Sign in with an emailed code |
 | `/account/sign-up` | Anyone signed out | Account link on registration forms | Create an attendee account |
-| `/account/forgot-password` | Attendees, signed out | "Forgot password?" on attendee sign-in | Ask for an attendee password reset |
+| `/account/forgot-password` | Attendees, signed out | "Forgot password?" on sign-in | Ask for an attendee password reset |
 | `/account/two-step` | Attendees during sign-in | A step of attendee sign-in | Second sign-in step |
 | `/account/two-step/recover` | Attendees during sign-in | A link on the second sign-in step | Recover a lost second step with an emailed code |
 | `/account/verify-email` | The person the email was sent to | Link in an email | Confirm a changed email address |

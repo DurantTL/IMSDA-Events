@@ -1941,8 +1941,8 @@ model PlatformSettings {
   newClubApplicationEmail   String?
   /// Where a conference club order (patches and pins, #1688) is emailed. Blank uses the youth department address, youth@imsda.org.
   conferenceOrdersEmail     String?
-  /// The one-sign-in switch (#554, ADR 0013). OFF by default; nothing reads it yet.
-  /// Later slices put the unified sign-in and role-aware landing behind it.
+  /// Unused since #554 slice (e): one sign-in is always on and no code reads this column. Kept so an app
+  /// rollback stays safe; it can be dropped in a later migration.
   unifiedSignInEnabled      Boolean            @default(false)
   /// The leader directory switch (#1707). OFF by default. When on, club directors, deputies and Area Coordinators can see
   /// other clubs' leaders who have not opted out. Who switched it and when are kept here; each change is also audited.

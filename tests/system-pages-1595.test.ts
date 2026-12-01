@@ -28,8 +28,6 @@ vi.mock("@/modules/system-admin/area-pause", () => ({ listAreaPauses: mocks.list
 vi.mock("@/modules/system-admin/readiness-repository", () => ({ getSystemReadiness: mocks.getSystemReadiness }));
 vi.mock("@/modules/system-admin/platform-settings", () => ({ getPlatformSettings: mocks.getPlatformSettings }));
 vi.mock("@/modules/leader-directory/repository", () => ({ getLeaderDirectorySwitch: async () => ({ enabled: false, setAt: null }) }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => false }));
-vi.mock("@/modules/account-merge/sign-in-switch", () => ({ getSignInLinkCheck: async () => ({ unlinkedPairs: 0, linkedPairs: 0 }) }));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({ getHomepageMinistriesForAdmin: async () => ({ ministries: [], updatedAt: null, updatedByName: null }) }));
 vi.mock("@/modules/system-admin/environment-status", () => ({ getEnvironmentStatusForViewer: () => null }));
 vi.mock("@/modules/operations/discord-alert-settings", () => ({
@@ -286,17 +284,16 @@ describe("feature requests (#1595)", () => {
 describe("settings and email stay presentation-only, with no secret values (#1595)", () => {
   it("names who owns each group of settings and keeps the existing ownership lines", () => {
     const workspace = read("components/platform-settings-workspace.tsx");
-    for (const owner of ["Affects everyone", "Central value", "Owned by Email"]) expect(workspace).toContain(owner);
+    for (const owner of ["Central value", "Owned by Email"]) expect(workspace).toContain(owner);
     expect(workspace).not.toContain("settings-ownership-map");
     expect(workspace).toContain("data-owner-chip");
     expect(workspace).toContain("A template copy");
     expect(read(`${dir}/settings/page.tsx`)).toContain("<FormPage");
   });
 
-  it("keeps the save as the one filled button and the sign-in switch outlined", () => {
+  it("keeps the save as the one filled button", () => {
     const workspace = read("components/platform-settings-workspace.tsx");
     expect((workspace.match(/className="primary-button"/g) ?? []).length).toBe(1);
-    expect(workspace).toContain('<button className="secondary-button" type="button" disabled={signInBusy}');
   });
 
   it("renders no secret, key or token value on any of the changed pages", () => {

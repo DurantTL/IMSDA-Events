@@ -96,7 +96,7 @@ describe("profile (/account/profile)", () => {
 
 describe("sign-in (/login)", () => {
   it("lists an empty email and password, and a bad email", async () => {
-    mounted = await mount(createElement(LoginForm, { unified: true }));
+    mounted = await mount(createElement(LoginForm, {}));
     const { container } = mounted;
     expectNoValidate(container);
     await submitForm(container.querySelector("form")!);
@@ -111,7 +111,7 @@ describe("sign-in (/login)", () => {
 
 describe("a changed field drops its own message and summary item", () => {
   it("sign-in: items go one by one, the summary hides when empty, focus never moves", async () => {
-    mounted = await mount(createElement(LoginForm, { unified: true }));
+    mounted = await mount(createElement(LoginForm, {}));
     const { container } = mounted;
     await submitForm(container.querySelector("form")!);
     const summary = expectLinkedSummary(container, 2, /^2 things to fix before signing in$/).summary;

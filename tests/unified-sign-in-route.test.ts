@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * #554 slice (c): the single sign-in (`/api/sign-in`), switch on and off.
+ * #554 slice (c): the single sign-in (`/api/sign-in`).
  *
  * - The refusal is identical (status, headers, body) for an unknown address, a
  *   wrong password, a locked credential and a disabled account, and every one of
@@ -89,12 +89,11 @@ type StaffRow = {
 type AttendeeRow = { locked?: boolean; disabled?: boolean; unverified?: boolean };
 
 /** Builds the database stub: at most one staff row and one attendee row. */
-function database(options: { switchOn?: boolean; staff?: StaffRow | null; attendee?: AttendeeRow | null }) {
+function database(options: { staff?: StaffRow | null; attendee?: AttendeeRow | null }) {
   const created = { userSession: vi.fn(async () => ({})), attendeeSession: vi.fn(async () => ({})), attendeeSessionRevoke: vi.fn(async () => ({ count: 1 })) };
   const staff = options.staff;
   const attendee = options.attendee;
   const db = {
-    platformSettings: { findUnique: vi.fn(async () => ({ unifiedSignInEnabled: options.switchOn !== false })) },
     user: {
       findUnique: vi.fn(async (args: { select: Record<string, unknown> }) => {
         if (!staff) return null;
@@ -178,18 +177,7 @@ beforeEach(() => {
   passwordMatches({});
 });
 
-describe("the single sign-in, switch off", () => {
-  it("is not available and checks nothing", async () => {
-    database({ switchOn: false, staff: { }, attendee: {} });
-    passwordMatches({ staff: true, attendee: true });
-    const response = await POST(request());
-    expect(response.status).toBe(404);
-    expect(derivations()).toBe(0);
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
-  });
-});
-
-describe("one response for every failure (switch on)", () => {
+describe("one response for every failure", () => {
   const scenarios: Array<[string, { staff: StaffRow | null; attendee: AttendeeRow | null }]> = [
     ["an unknown address", { staff: null, attendee: null }],
     ["a wrong password for a staff and attendee pair", { staff: {}, attendee: {} }],
@@ -257,7 +245,7 @@ describe("one response for every failure (switch on)", () => {
   });
 });
 
-describe("what a correct password grants (switch on)", () => {
+describe("what a correct password grants", () => {
   it("a staff person gets the staff session and the linked attendee session", async () => {
     const created = database({ staff: { attendeeAccountId: "acct-1" }, attendee: null });
     passwordMatches({ staff: true });

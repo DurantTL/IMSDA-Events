@@ -238,7 +238,7 @@ async function signInWithEmailCode({ browser, mode, tracker, browserName }: Para
   try {
     const page: Page = await context.newPage();
     watch(page, tracker);
-    await page.goto(`${baseUrl}/account/sign-in`);
+    await page.goto(`${baseUrl}/sign-in`);
     await page.getByLabel("Email address").fill(emails.code);
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -591,7 +591,7 @@ const journeys: Journey[] = [
   { name: "public registration, price preview throws", run: publicRegistrationPreviewFails },
   { name: "public registration, tampered total with price preview throwing", run: publicRegistrationTamperedTotal },
   { name: "calendar embed on another site", run: calendarEmbed },
-  { name: "Security check blocked on sign-in", turnstile: true, run: (ctx) => securityCheckBlocked("/account/sign-in", ctx) },
+  { name: "Security check blocked on sign-in", turnstile: true, run: (ctx) => securityCheckBlocked("/sign-in", ctx) },
   { name: "Security check blocked on password reset", turnstile: true, run: (ctx) => securityCheckBlocked("/account/forgot-password", ctx) },
 ];
 

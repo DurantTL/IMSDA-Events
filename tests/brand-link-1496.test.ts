@@ -84,14 +84,11 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
   });
 });
 
-/** Every sign-in page file; the staff two-step challenge is a step of /login, so the page-level link covers it. */
+/** Every sign-in page file; the staff two-step challenge is a step of /sign-in, so the page-level link covers it. */
 const SIGN_IN_PAGES = [
-  "app/login/page.tsx",
   "app/sign-in/page.tsx",
   "app/forgot-password/page.tsx",
   "app/reset-password/page.tsx",
-  "app/profile/sign-in/page.tsx",
-  "app/(public)/account/sign-in/page.tsx",
   "app/(public)/account/sign-in/code/page.tsx",
   "app/(public)/account/sign-up/page.tsx",
   "app/(public)/account/forgot-password/page.tsx",

@@ -2,13 +2,12 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * #1092: with one sign-in on, either sign-out route ends both of this browser's
- * sessions; with it off each route behaves as before. A linked person whose staff
+ * #1092: either sign-out route ends both of this browser's
+ * sessions. A linked person whose staff
  * side timed out is detected from their own attendee session and its link.
  * Synthetic data only.
  */
 const mocks = vi.hoisted(() => ({
-  enabled: vi.fn(),
   getCurrentSession: vi.fn(),
   getCurrentAttendee: vi.fn(),
   cookies: new Map<string, string>(),
@@ -31,7 +30,6 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ user: { findFirst: mocks.us
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: <T,>(handler: T) => handler }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: mocks.enabled }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/access/session-store", () => ({
@@ -68,9 +66,7 @@ beforeEach(() => {
   mocks.revokeStaff.mockImplementation(async () => { mocks.order.push("revoke-staff"); });
 });
 
-describe("sign-out with one sign-in ON", () => {
-  beforeEach(() => { mocks.enabled.mockResolvedValue(true); });
-
+describe("sign-out ends both sessions", () => {
   it("staff sign-out revokes both sessions, clears both cookie sets, and ends act-as first", async () => {
     expect((await staffLogout(post("/api/auth/logout"))).status).toBe(200);
     expect(mocks.endActAs).toHaveBeenCalledWith("staff-session-1");
@@ -125,37 +121,8 @@ describe("sign-out with one sign-in ON", () => {
   });
 });
 
-describe("sign-out with one sign-in OFF", () => {
-  beforeEach(() => { mocks.enabled.mockResolvedValue(false); });
-
-  it("staff sign-out ends only the staff session", async () => {
-    await staffLogout(post("/api/auth/logout"));
-    expect(mocks.endActAs).toHaveBeenCalledWith("staff-session-1");
-    expect(mocks.revokeStaff).toHaveBeenCalledWith("staff-token");
-    expect(mocks.revokeAttendee).not.toHaveBeenCalled();
-    expect(clearedNames()).toEqual(STAFF_ONLY);
-  });
-
-  it("attendee sign-out ends only the attendee session", async () => {
-    await attendeeSignOut(post("/api/attendee/sign-out"));
-    expect(mocks.revokeAttendee).toHaveBeenCalledWith("attendee-token");
-    expect(mocks.revokeStaff).not.toHaveBeenCalled();
-    expect(mocks.endActAs).not.toHaveBeenCalled();
-    expect(mocks.getCurrentSession).not.toHaveBeenCalled();
-    expect(clearedNames()).toEqual(ATTENDEE_ONLY);
-  });
-
-  it("an unreadable switch counts as off", async () => {
-    mocks.enabled.mockRejectedValue(new Error("database unavailable"));
-    await attendeeSignOut(post("/api/attendee/sign-out"));
-    expect(mocks.revokeStaff).not.toHaveBeenCalled();
-    expect(mocks.revokeAttendee).toHaveBeenCalledWith("attendee-token");
-  });
-});
-
 describe("the timed-out staff side", () => {
   beforeEach(() => {
-    mocks.enabled.mockResolvedValue(true);
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct-1", verifiedEmail: "a@example.test", displayName: "A" }, via: "attendee", sessionId: "s1" });
     mocks.userFindFirst.mockResolvedValue({ id: "u1" });
@@ -177,13 +144,10 @@ describe("the timed-out staff side", () => {
     expect(await isStaffSessionTimedOutForLinkedAttendee()).toBe(false);
   });
 
-  it("is false while a staff session is alive, with the switch off, and on any failure", async () => {
+  it("is false while a staff session is alive, and on any failure", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1" } });
     expect(await isStaffSessionTimedOutForLinkedAttendee()).toBe(false);
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    mocks.enabled.mockResolvedValue(false);
-    expect(await isStaffSessionTimedOutForLinkedAttendee()).toBe(false);
-    mocks.enabled.mockResolvedValue(true);
     mocks.userFindFirst.mockRejectedValue(new Error("boom"));
     expect(await isStaffSessionTimedOutForLinkedAttendee()).toBe(false);
   });
@@ -209,25 +173,23 @@ describe("source pins", () => {
   });
 
   it("both routes use the shared helper", () => {
-    expect(readFileSync("app/api/auth/logout/route.ts", "utf8")).toContain('signOutThisBrowser("staff")');
-    expect(readFileSync("app/api/attendee/sign-out/route.ts", "utf8")).toContain('signOutThisBrowser("attendee")');
+    expect(readFileSync("app/api/auth/logout/route.ts", "utf8")).toContain('signOutThisBrowser()');
+    expect(readFileSync("app/api/attendee/sign-out/route.ts", "utf8")).toContain('signOutThisBrowser()');
   });
 });
 
 describe("sign-out in production (#1402)", () => {
   it("reads a legacy-only cookie to revoke it, and clears the new and the legacy names", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    mocks.enabled.mockResolvedValue(false);
     mocks.cookies = new Map([["imsda_session", "legacy-staff-token"]]);
     await staffLogout(post("/api/auth/logout"));
     expect(mocks.revokeStaff).toHaveBeenCalledWith("legacy-staff-token");
-    expect(clearedNames()).toEqual(STAFF_ONLY);
+    expect(clearedNames()).toEqual(BOTH_STAFF_AND_ATTENDEE);
     vi.unstubAllEnvs();
   });
 
   it("revokes __Host- tokens and clears both names for both sessions", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    mocks.enabled.mockResolvedValue(true);
     mocks.cookies = new Map([["__Host-imsda_session", "host-staff"], ["__Host-imsda_attendee_session", "host-attendee"]]);
     await staffLogout(post("/api/auth/logout"));
     expect(mocks.revokeStaff).toHaveBeenCalledWith("host-staff");

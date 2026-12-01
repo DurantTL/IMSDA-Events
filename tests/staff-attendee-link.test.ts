@@ -11,7 +11,7 @@ import { canReuseAttendeeAccount } from "@/modules/account-merge/link-rules";
 import { Prisma } from "@prisma/client";
 import { linkAttendeeSideAtActivation } from "@/modules/account-merge/staff-attendee-link";
 
-/** #554 slice (b): activation linking only (nothing links at grant time), switch both ways. Synthetic data only. */
+/** #554 slice (b): activation linking only (nothing links at grant time). Synthetic data only. */
 
 const now = new Date("2026-11-03T12:00:00Z");
 const verified = {
@@ -23,7 +23,7 @@ const verified = {
   linkedUser: null,
 };
 
-function tx(options: { enabled: boolean; user?: unknown; account?: unknown; created?: number; sessions?: number; enrollments?: number; passkeys?: number; printed?: number; updateError?: unknown }) {
+function tx(options: { user?: unknown; account?: unknown; created?: number; sessions?: number; enrollments?: number; passkeys?: number; printed?: number; updateError?: unknown }) {
   return {
     userSession: { count: vi.fn().mockResolvedValue(options.sessions ?? 0) },
     userMfaEnrollment: { count: vi.fn().mockResolvedValue(options.enrollments ?? 0) },
@@ -31,7 +31,6 @@ function tx(options: { enabled: boolean; user?: unknown; account?: unknown; crea
     auditLog: { count: vi.fn().mockResolvedValue(options.printed ?? 0) },
     $queryRaw: vi.fn().mockResolvedValue([]),
     $executeRawUnsafe: vi.fn().mockResolvedValue(0),
-    platformSettings: { findUnique: vi.fn().mockResolvedValue({ unifiedSignInEnabled: options.enabled }) },
     user: {
       findUnique: vi.fn().mockResolvedValue(options.user ?? { id: "usr_1", email: "New@Example.test", displayName: "New", attendeeAccountId: null }),
       update: options.updateError ? vi.fn().mockRejectedValue(options.updateError) : vi.fn().mockResolvedValue({}),
@@ -62,17 +61,8 @@ describe("canReuseAttendeeAccount", () => {
 });
 
 describe("linkAttendeeSideAtActivation", () => {
-  it("switch off: touches nothing", async () => {
-    const t = tx({ enabled: false });
-    await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("disabled");
-    expect(t.user.findUnique).not.toHaveBeenCalled();
-    expect(t.attendeeAccount.createMany).not.toHaveBeenCalled();
-    expect(t.user.update).not.toHaveBeenCalled();
-    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
-  });
-
-  it("switch on: creates a verified, active account for a new email and links it", async () => {
-    const t = tx({ enabled: true, created: 1, account: verified });
+  it("creates a verified, active account for a new email and links it", async () => {
+    const t = tx({ created: 1, account: verified });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("created");
     expect(t.attendeeAccount.createMany).toHaveBeenCalledWith({
       data: [{ email: "new@example.test", displayName: "New", status: "ACTIVE", emailVerifiedAt: now }],
@@ -82,8 +72,8 @@ describe("linkAttendeeSideAtActivation", () => {
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "STAFF_ATTENDEE_ACCOUNT_CREATED", metadata: { attendeeAccountId: "acc_1" } }), t);
   });
 
-  it("switch on: reuses an existing verified unlinked account", async () => {
-    const t = tx({ enabled: true, created: 0, account: verified });
+  it("reuses an existing verified unlinked account", async () => {
+    const t = tx({ created: 0, account: verified });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("linked_existing");
     expect(t.user.update).toHaveBeenCalledOnce();
   });
@@ -92,15 +82,15 @@ describe("linkAttendeeSideAtActivation", () => {
     ["unverified", { ...verified, emailVerifiedAt: null, status: "PENDING_VERIFICATION" }],
     ["disabled", { ...verified, disabledAt: now }],
     ["linked to someone else", { ...verified, linkedUser: { id: "usr_other" } }],
-  ])("switch on: does not link or verify an account that is %s", async (_label, account) => {
-    const t = tx({ enabled: true, created: 0, account });
+  ])("does not link or verify an account that is %s", async (_label, account) => {
+    const t = tx({ created: 0, account });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("needs_review");
     expect(t.user.update).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "STAFF_ATTENDEE_LINK_NEEDS_REVIEW" }), t);
   });
 
   it("leaves an already linked user alone", async () => {
-    const t = tx({ enabled: true, user: { id: "usr_1", email: "a@example.test", displayName: "A", attendeeAccountId: "acc_9" } });
+    const t = tx({ user: { id: "usr_1", email: "a@example.test", displayName: "A", attendeeAccountId: "acc_9" } });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("already_linked");
     expect(t.attendeeAccount.createMany).not.toHaveBeenCalled();
   });
@@ -112,7 +102,7 @@ describe("never links an existing person at activation (security review B1)", ()
     ["an authenticator enrolment", { enrollments: 1 }],
     ["a staff passkey", { passkeys: 1 }],
   ])("a previously active user with %s is flagged, not linked", async (_label, extra) => {
-    const t = tx({ enabled: true, account: verified, ...extra });
+    const t = tx({ account: verified, ...extra });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("needs_review");
     expect(t.attendeeAccount.createMany).not.toHaveBeenCalled();
     expect(t.user.update).not.toHaveBeenCalled();
@@ -123,7 +113,7 @@ describe("never links an existing person at activation (security review B1)", ()
   });
 
   it("an activation link printed by create-admin is flagged, not linked", async () => {
-    const t = tx({ enabled: true, account: verified, printed: 1 });
+    const t = tx({ account: verified, printed: 1 });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("needs_review");
     expect(t.user.update).not.toHaveBeenCalled();
     expect(t.attendeeAccount.createMany).not.toHaveBeenCalled();
@@ -135,7 +125,7 @@ describe("never links an existing person at activation (security review B1)", ()
 
   it("account email not configured: the link is handed over by hand, so nothing links", async () => {
     mocks.emailConfigured = false;
-    const t = tx({ enabled: true, account: verified });
+    const t = tx({ account: verified });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("needs_review");
     expect(t.user.update).not.toHaveBeenCalled();
     expect(t.attendeeAccount.createMany).not.toHaveBeenCalled();
@@ -146,7 +136,7 @@ describe("never links an existing person at activation (security review B1)", ()
   });
 
   it("PREVIOUSLY_ACTIVE wins over a printed URL", async () => {
-    const t = tx({ enabled: true, sessions: 1, printed: 1 });
+    const t = tx({ sessions: 1, printed: 1 });
     await linkAttendeeSideAtActivation(t as never, "usr_1", now);
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ metadata: { attendeeAccountId: null, reason: "PREVIOUSLY_ACTIVE" } }),
@@ -155,23 +145,17 @@ describe("never links an existing person at activation (security review B1)", ()
   });
 
   it("looks up the printed-URL audit row by actor and entity type (indexed)", async () => {
-    const t = tx({ enabled: true });
+    const t = tx({});
     await linkAttendeeSideAtActivation(t as never, "usr_1", now);
     expect(t.auditLog.count).toHaveBeenCalledWith({
       where: expect.objectContaining({ actorUserId: "usr_1", entityType: "User", entityId: "usr_1" }),
     });
   });
-
-  it("switch off: the history is not even read", async () => {
-    const t = tx({ enabled: false, sessions: 3 });
-    await linkAttendeeSideAtActivation(t as never, "usr_1", now);
-    expect(t.userSession.count).not.toHaveBeenCalled();
-  });
 });
 
 describe("a link conflict falls back to review instead of failing (security review N4)", () => {
   it("locks the account row before re-checking the reuse rule", async () => {
-    const t = tx({ enabled: true, created: 0, account: verified });
+    const t = tx({ created: 0, account: verified });
     await linkAttendeeSideAtActivation(t as never, "usr_1", now);
     const order = [t.attendeeAccount.createMany.mock.invocationCallOrder[0], t.$queryRaw.mock.invocationCallOrder[0], t.attendeeAccount.findUnique.mock.invocationCallOrder[0]];
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -180,7 +164,7 @@ describe("a link conflict falls back to review instead of failing (security revi
 
   it("a unique-index conflict on the link rolls back to the savepoint and records review", async () => {
     const conflict = new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "test" });
-    const t = tx({ enabled: true, created: 0, account: verified, updateError: conflict });
+    const t = tx({ created: 0, account: verified, updateError: conflict });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).resolves.toBe("needs_review");
     expect(t.$executeRawUnsafe).toHaveBeenCalledWith("ROLLBACK TO SAVEPOINT staff_attendee_link");
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(
@@ -190,7 +174,7 @@ describe("a link conflict falls back to review instead of failing (security revi
   });
 
   it("any other error still propagates", async () => {
-    const t = tx({ enabled: true, created: 0, account: verified, updateError: new Error("boom") });
+    const t = tx({ created: 0, account: verified, updateError: new Error("boom") });
     await expect(linkAttendeeSideAtActivation(t as never, "usr_1", now)).rejects.toThrow("boom");
   });
 });

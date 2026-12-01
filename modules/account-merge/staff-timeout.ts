@@ -7,7 +7,6 @@ import { cookies } from "next/headers";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { getCurrentSession } from "@/modules/access/current-session";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import { staffSessionCookie } from "@/modules/security/session-cookies";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -24,12 +23,11 @@ export const STAFF_TIMED_OUT_NOTICE =
  * It reads only this browser's own sessions, and the link from the attendee
  * account the session already proves (`User.attendeeAccountId`). It never looks
  * anything up by an email a visitor typed, so it cannot tell anyone whether an
- * address belongs to staff, and an anonymous visitor always gets false. With the
- * switch off, or on any failure, it is false.
+ * address belongs to staff, and an anonymous visitor always gets false. On any
+ * failure, it is false.
  */
 export const isStaffSessionTimedOutForLinkedAttendee = cache(async function isStaffSessionTimedOutForLinkedAttendee(): Promise<boolean> {
   try {
-    if (!(await isUnifiedSignInEnabled())) return false;
     const staff = await getCurrentSession();
     if (staff.user) return false;
     const attendee = await getCurrentAttendee();

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn((path: string) => {
     throw new Error(`REDIRECT:${path}`);
   }),
+  permanentRedirect: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -24,6 +25,10 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
+  permanentRedirect: (to: string) => {
+    mocks.permanentRedirect(to);
+    throw new Error(`PERMANENT_REDIRECT:${to}`);
+  },
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
@@ -120,9 +125,9 @@ describe("attendeeReturnDestination", () => {
   });
 
   it("builds sign-in and two-step paths that carry only a safe destination", () => {
-    expect(attendeeSignInPathFor(ROSTER)).toBe(`/account/sign-in?next=${ROSTER_NEXT}`);
+    expect(attendeeSignInPathFor(ROSTER)).toBe(`/sign-in?next=${ROSTER_NEXT}`);
     expect(twoStepPathFor(ROSTER)).toBe(`/account/two-step?next=${ROSTER_NEXT}`);
-    expect(attendeeSignInPathFor("https://evil.example/")).toBe("/account/sign-in");
+    expect(attendeeSignInPathFor("https://evil.example/")).toBe("/sign-in");
     expect(twoStepPathFor(null)).toBe("/account/two-step");
     expect(signInCodePathFor(ROSTER)).toBe(`/account/sign-in/code?next=${ROSTER_NEXT}`);
     expect(signInCodePathFor("https://evil.example/")).toBe("/account/sign-in/code");
@@ -134,7 +139,7 @@ describe("signed-out director on a club roster", () => {
     mocks.requestTarget = ROSTER;
     mocks.getRosterAccessStateForPage.mockResolvedValue({ state: "SIGN_IN" });
     await expect(ClubLayout({ children: null, params: Promise.resolve({ organizationId: "club-1" }) }))
-      .rejects.toThrow(`REDIRECT:/account/sign-in?next=${ROSTER_NEXT}`);
+      .rejects.toThrow(`REDIRECT:/sign-in?next=${ROSTER_NEXT}`);
   });
 
   it("after sign-in, a pending second step goes to the challenge carrying the roster", async () => {
@@ -150,9 +155,9 @@ describe("signed-out director on a club roster", () => {
     await expect(TwoStepPage({ searchParams: Promise.resolve({ next: ROSTER }) })).rejects.toThrow(`REDIRECT:${ROSTER}`);
   });
 
-  it("an already signed-in visitor to sign-in with next is sent on to it", async () => {
-    mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "a1" }, via: "attendee", sessionId: "s1" });
-    await expect(AttendeeSignInPage({ searchParams: Promise.resolve({ next: ROSTER }) })).rejects.toThrow(`REDIRECT:${ROSTER}`);
+  it("the old /account/sign-in address goes permanently to /sign-in, carrying the roster as next (#554 slice e)", async () => {
+    await expect(AttendeeSignInPage({ searchParams: Promise.resolve({ next: ROSTER }) }))
+      .rejects.toThrow(`PERMANENT_REDIRECT:/sign-in?next=${ROSTER_NEXT}`);
   });
 });
 
@@ -167,17 +172,13 @@ describe("an off-site destination is refused", () => {
     for (const [path] of mocks.redirect.mock.calls) expect(path).toBe("/account");
   });
 
-  it("the sign-in page falls back to /account", async () => {
-    mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "a1" }, via: "attendee", sessionId: "s1" });
-    await expect(AttendeeSignInPage({ searchParams: Promise.resolve({ next: "https://evil.example/" }) })).rejects.toThrow("REDIRECT:/account");
-  });
 
   it("a forged request-target header is not reflected into the sign-in URL", async () => {
     mocks.requestTarget = "https://evil.example/account";
     mocks.getRosterAccessStateForPage.mockResolvedValue({ state: "SIGN_IN" });
     await expect(ClubLayout({ children: null, params: Promise.resolve({ organizationId: "club-1" }) }))
-      .rejects.toThrow("REDIRECT:/account/sign-in");
-    expect(mocks.redirect).toHaveBeenLastCalledWith("/account/sign-in");
+      .rejects.toThrow("REDIRECT:/sign-in");
+    expect(mocks.redirect).toHaveBeenLastCalledWith("/sign-in");
   });
 });
 
@@ -185,7 +186,7 @@ describe("two-step page edge cases", () => {
   it("with no account redirects to sign-in carrying next", async () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
     await expect(TwoStepPage({ searchParams: Promise.resolve({ next: ROSTER }) }))
-      .rejects.toThrow(`REDIRECT:/account/sign-in?next=${ROSTER_NEXT}`);
+      .rejects.toThrow(`REDIRECT:/sign-in?next=${ROSTER_NEXT}`);
   });
 
   it("refuses a repeated (array) next and falls back to /account", async () => {
@@ -194,9 +195,10 @@ describe("two-step page edge cases", () => {
     await expect(TwoStepPage({ searchParams: Promise.resolve({ next: [ROSTER, "https://evil.example/"] }) }))
       .rejects.toThrow("REDIRECT:/account");
     expect(mocks.redirect).toHaveBeenLastCalledWith("/account");
+    // The old address carries only a single value; the /sign-in page then validates it again.
     await expect(AttendeeSignInPage({ searchParams: Promise.resolve({ next: [ROSTER, ROSTER] }) }))
-      .rejects.toThrow("REDIRECT:/account");
-    expect(mocks.redirect).toHaveBeenLastCalledWith("/account");
+      .rejects.toThrow("PERMANENT_REDIRECT:/sign-in");
+    expect(mocks.permanentRedirect).toHaveBeenLastCalledWith("/sign-in");
   });
 });
 
@@ -222,7 +224,7 @@ describe("second step still owed", () => {
   it("the event hub sends a signed-out visitor to sign-in carrying the hub", async () => {
     mocks.requestTarget = "/account/events/retreat";
     mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
-    await expect(EventHubPage(hubProps)).rejects.toThrow(`REDIRECT:/account/sign-in?next=${encodeURIComponent("/account/events/retreat")}`);
+    await expect(EventHubPage(hubProps)).rejects.toThrow(`REDIRECT:/sign-in?next=${encodeURIComponent("/account/events/retreat")}`);
   });
 
   it("the event hub still loads once the second step is passed", async () => {

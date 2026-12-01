@@ -94,7 +94,6 @@ vi.mock("@/modules/communications/account-email-dispatch", () => ({ sendStaffInv
 vi.mock("@/modules/access/auth-service", () => ({ issueAccountToken: mocks.issueAccountToken }));
 vi.mock("@/modules/communications/queued-invite-delivery", () => ({ deliverQueuedInviteEmailsAfterResponse: mocks.deliverAfter }));
 vi.mock("@/modules/account-merge/hand-link", () => ({ HandLinkError: class HandLinkError extends Error {}, requireSystemAdminActor: vi.fn() }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: vi.fn(async () => false) }));
 vi.mock("@/modules/access/session-store", () => ({ revokeAllUserSessions: vi.fn() }));
 vi.mock("@/modules/attendee-accounts/session-store", () => ({ revokeAllAttendeeSessions: vi.fn() }));
 vi.mock("@/modules/attendee-accounts/account-service", () => ({ beginAdminVerification: vi.fn() }));

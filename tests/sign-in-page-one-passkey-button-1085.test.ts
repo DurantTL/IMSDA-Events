@@ -2,7 +2,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  enabled: vi.fn(),
   staffPasskeys: vi.fn(),
   attendeePasskeys: vi.fn(),
   getCurrentSession: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock("@/integrations/oauth/google", () => ({ isGoogleSignInConfigured: () => 
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/passkeys", () => ({ passkeysConfigured: mocks.staffPasskeys }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: vi.fn() }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: mocks.enabled }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: mocks.attendeePasskeys }));
 
@@ -28,7 +26,6 @@ import SignInPage from "@/app/sign-in/page";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.enabled.mockResolvedValue(true);
   mocks.staffPasskeys.mockResolvedValue(true);
   mocks.attendeePasskeys.mockResolvedValue(true);
   mocks.getCurrentSession.mockResolvedValue({ user: null });

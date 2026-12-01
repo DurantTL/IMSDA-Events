@@ -6,7 +6,6 @@ import { getPrisma } from "@/lib/prisma";
 import { revokeAllUserSessions } from "@/modules/access/session-store";
 import { revokeAllAttendeeSessions } from "@/modules/attendee-accounts/session-store";
 import { attendeeTwoStepRemovalOperations } from "@/modules/attendee-accounts/two-step-reset";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { requireSystemAdminActor } from "@/modules/account-merge/hand-link";
 import { beginAdminVerification } from "@/modules/attendee-accounts/account-service";
@@ -44,7 +43,7 @@ export const changeEmailSchema = z.object({
  * in one transaction, or refused when either address is taken by someone else.
  * "The usual verification" is the one this tool has always had: a system
  * administrator makes the change, it is audited, and the person is signed out.
- * Nothing here runs unless the one-sign-in switch is on and the two are linked.
+ * Nothing here runs unless the two are linked.
  */
 async function changeLinkedEmailTogether(
   link: { userId: string; attendeeAccountId: string },
@@ -91,16 +90,14 @@ async function changeLinkedEmailTogether(
   await revokeAllAttendeeSessions(link.attendeeAccountId);
 }
 
-/** The link for this staff user, only while the one-sign-in switch is on. */
+/** The link for this staff user. */
 async function activeLinkForUser(userId: string) {
-  if (!(await isUnifiedSignInEnabled())) return null;
   const row = await getPrisma().user.findUnique({ where: { id: userId }, select: { id: true, attendeeAccountId: true } });
   return row?.attendeeAccountId ? { userId: row.id, attendeeAccountId: row.attendeeAccountId } : null;
 }
 
-/** The link for this attendee account, only while the one-sign-in switch is on. */
+/** The link for this attendee account. */
 async function activeLinkForAccount(accountId: string) {
-  if (!(await isUnifiedSignInEnabled())) return null;
   const row = await getPrisma().user.findUnique({ where: { attendeeAccountId: accountId }, select: { id: true, attendeeAccountId: true } });
   return row?.attendeeAccountId ? { userId: row.id, attendeeAccountId: row.attendeeAccountId } : null;
 }
@@ -358,7 +355,7 @@ export async function changeAttendeeEmail(accountId: string, email: string, acto
   if (taken) throw new UserAdminError("EMAIL_IN_USE", "Another account already uses that email.");
   // Registrations are claimed by VERIFIED email and an administrator typing an address verifies
   // nothing, so the verification is cleared (Caleb, Oct 15, 2026). This is an admin-tool safety
-  // fix and applies whether or not the one-sign-in switch is on. The person verifies the new
+  // fix and applies to every account. The person verifies the new
   // address again (a password reset code or Google sign-in for that address does it).
   // The write and the token spend are one transaction: every unused reset or verification code
   // was emailed to the OLD address and must not verify the new one.

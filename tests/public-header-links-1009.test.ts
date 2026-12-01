@@ -9,13 +9,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   getCurrentAttendee: vi.fn(),
-  isUnifiedSignInEnabled: vi.fn(),
   staffTimedOut: vi.fn(),
 }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/account-merge/staff-timeout", () => ({ isStaffSessionTimedOutForLinkedAttendee: mocks.staffTimedOut }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: mocks.isUnifiedSignInEnabled }));
 
 import { AccountHeaderActions } from "@/components/account-header-actions";
 import { PublicHeaderLinks } from "@/components/public-header-links";
@@ -27,22 +25,18 @@ import { postAccountSignOut } from "@/modules/attendee-accounts/sign-out-request
 const render = (props: Parameters<typeof PublicHeaderLinks>[0]) => renderToStaticMarkup(createElement(PublicHeaderLinks, props));
 
 describe("public header links (#1009)", () => {
-  it("signed out, switch off: Sign in goes to the attendee sign-in page", () => {
-    const html = render({ staffSignedIn: false, attendeeSignedIn: false, unifiedSignInEnabled: false });
-    expect(html).toContain('href="/account/sign-in"');
+  it("signed out: Sign in goes to /sign-in", () => {
+    const html = render({ staffSignedIn: false, attendeeSignedIn: false });
+    expect(html).toContain('href="/sign-in"');
     expect(html).toContain("Sign in");
+    expect(html).not.toContain('href="/login"');
+    expect(html).not.toContain('href="/account/sign-in"');
     expect(html).not.toContain("Staff workspace");
     expect(html).not.toContain("My account");
   });
 
-  it("signed out, switch on: Sign in goes to /sign-in", () => {
-    const html = render({ staffSignedIn: false, attendeeSignedIn: false, unifiedSignInEnabled: true });
-    expect(html).toContain('href="/sign-in"');
-    expect(html).not.toContain('href="/login"');
-  });
-
   it("attendee: My account, no Sign in", () => {
-    const html = render({ staffSignedIn: false, attendeeSignedIn: true, unifiedSignInEnabled: true });
+    const html = render({ staffSignedIn: false, attendeeSignedIn: true });
     expect(html).toContain('href="/account"');
     expect(html).toContain("My account");
     expect(html).not.toContain("Sign in");
@@ -50,7 +44,7 @@ describe("public header links (#1009)", () => {
   });
 
   it("staff: Staff workspace, no Sign in", () => {
-    const html = render({ staffSignedIn: true, attendeeSignedIn: false, unifiedSignInEnabled: false });
+    const html = render({ staffSignedIn: true, attendeeSignedIn: false });
     expect(html).toContain('href="/home"');
     expect(html).toContain("Staff workspace");
     expect(html).not.toContain("Sign in");
@@ -62,32 +56,23 @@ describe("PublicHeaderSessionLinks (#1009)", () => {
   beforeEach(() => {
     mocks.getCurrentSession.mockReset().mockResolvedValue({ user: null });
     mocks.getCurrentAttendee.mockReset().mockResolvedValue({ account: null, via: null, sessionId: null });
-    mocks.isUnifiedSignInEnabled.mockReset().mockResolvedValue(false);
     mocks.staffTimedOut.mockReset().mockResolvedValue(false);
   });
   const html = async () => renderToStaticMarkup(await PublicHeaderSessionLinks());
 
-  it("reads the switch: on goes to /sign-in", async () => {
-    mocks.isUnifiedSignInEnabled.mockResolvedValue(true);
+  it("a signed-out visitor's Sign in goes to /sign-in", async () => {
     expect(await html()).toContain('href="/sign-in"');
   });
 
-  it("a failure to read the switch counts as off", async () => {
-    mocks.isUnifiedSignInEnabled.mockRejectedValue(new Error("database down"));
-    expect(await html()).toContain('href="/account/sign-in"');
-  });
-
-  it("does not read the switch for a signed-in visitor", async () => {
+  it("a signed-in visitor sees My account", async () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct_1" }, via: "attendee", sessionId: "s1" });
-    const out = await html();
-    expect(out).toContain("My account");
-    expect(mocks.isUnifiedSignInEnabled).not.toHaveBeenCalled();
+    expect(await html()).toContain("My account");
   });
 
   it("any failure reading the sessions renders the signed-out header", async () => {
     mocks.getCurrentSession.mockRejectedValue(new Error("database down"));
     const out = await html();
-    expect(out).toContain('href="/account/sign-in"');
+    expect(out).toContain('href="/sign-in"');
     expect(out).toContain("Sign in");
   });
 

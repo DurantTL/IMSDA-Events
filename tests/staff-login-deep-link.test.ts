@@ -67,51 +67,51 @@ describe("signed-out workspace request", () => {
 
     const destination = await redirectedTo(() => loadWorkspaceEventContext());
 
-    expect(destination).toBe(`/login?next=${encodeURIComponent("/more/documents?event=evt_synthetic")}`);
+    expect(destination).toBe(`/sign-in?next=${encodeURIComponent("/more/documents?event=evt_synthetic")}`);
   });
 
   it("falls back to a plain /login without a recorded path or outside a request", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/login");
+    expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/sign-in");
 
     mocks.headersThrows = true;
-    expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/login");
+    expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/sign-in");
   });
 
   it("never reflects an unsafe recorded target", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     for (const bad of ["//evil.com", "https://evil.com", "/\\evil"]) {
       mocks.requestTarget = bad;
-      expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/login");
+      expect(await redirectedTo(() => loadWorkspaceEventContext())).toBe("/sign-in");
     }
   });
 });
 
 describe("staffLoginPathFor", () => {
   it("encodes a safe path and query", () => {
-    expect(staffLoginPathFor("/admin/team?tab=a&b=c")).toBe(`/login?next=${encodeURIComponent("/admin/team?tab=a&b=c")}`);
+    expect(staffLoginPathFor("/admin/team?tab=a&b=c")).toBe(`/sign-in?next=${encodeURIComponent("/admin/team?tab=a&b=c")}`);
   });
 
   it.each(["//evil.com", "https://evil.com", "/\\evil", "javascript:alert(1)", "/api/secret", "/%2F%2Fevil.com", "", null, undefined])(
     "uses a plain /login for %s",
     (value) => {
-      expect(staffLoginPathFor(value)).toBe("/login");
+      expect(staffLoginPathFor(value)).toBe("/sign-in");
     },
   );
 
   it("does not loop back into the sign-in page", () => {
-    expect(staffLoginPathFor("/login?next=/overview")).toBe("/login");
+    expect(staffLoginPathFor("/login?next=/overview")).toBe("/sign-in");
   });
 
   it.each(["/no-access", "/no-access?x=1", "/no-access/", "/select-event", "/select-event?unavailable=1", "/select-event#top"])(
     "never carries the role-routing destination %s",
     (value) => {
-      expect(staffLoginPathFor(value)).toBe("/login");
+      expect(staffLoginPathFor(value)).toBe("/sign-in");
     },
   );
 
   it("still carries paths that merely start like a refused one", () => {
-    expect(staffLoginPathFor("/no-access-notes")).toBe(`/login?next=${encodeURIComponent("/no-access-notes")}`);
+    expect(staffLoginPathFor("/no-access-notes")).toBe(`/sign-in?next=${encodeURIComponent("/no-access-notes")}`);
   });
 });
 

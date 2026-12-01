@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  enabled: false,
   userFindUnique: vi.fn(),
   userFindFirst: vi.fn(),
   userUpdate: vi.fn(),
@@ -20,7 +19,6 @@ const client = {
   attendeeAccount: { findUnique: mocks.accountFindUnique, findFirst: mocks.accountFindFirst, update: mocks.accountUpdate },
   attendeeAccountToken: { updateMany: mocks.tokenUpdateMany },
   passwordResetToken: { updateMany: mocks.resetTokenUpdateMany },
-  platformSettings: { findUnique: async () => ({ unifiedSignInEnabled: mocks.enabled }) },
   $transaction: async (work: unknown) => (typeof work === "function" ? (work as (c: unknown) => unknown)(client) : Promise.all(work as unknown[])),
 };
 
@@ -37,7 +35,7 @@ import { findSwitchableAttendeeAccountForStaff } from "@/modules/attendee-accoun
 import { isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
 import { changeAttendeeEmail, changeStaffEmail } from "@/modules/system-admin/user-admin";
 
-/** #554 slice (b): linked-person behaviour, switch both ways. Synthetic data only. */
+/** #554 slice (b): linked-person behaviour. Synthetic data only. */
 
 const verifiedAccount = {
   id: "acc_linked",
@@ -50,14 +48,12 @@ const verifiedAccount = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.enabled = false;
   mocks.userFindFirst.mockResolvedValue(null);
   mocks.accountFindFirst.mockResolvedValue(null);
 });
 
 describe("attendee mode uses the link", () => {
-  it("switch on and linked: returns the LINKED account, not the email match", async () => {
-    mocks.enabled = true;
+  it("linked: returns the LINKED account, not the email match", async () => {
     mocks.userFindUnique.mockResolvedValue({ attendeeAccount: verifiedAccount });
     mocks.accountFindUnique.mockResolvedValue({ ...verifiedAccount, id: "acc_lookalike" });
     await expect(findSwitchableAttendeeAccountForStaff("drifted@example.test", "usr_1")).resolves.toEqual({
@@ -66,60 +62,39 @@ describe("attendee mode uses the link", () => {
     expect(mocks.accountFindUnique).not.toHaveBeenCalled();
   });
 
-  it("switch on and linked to a disabled account: null, with no email fallback", async () => {
-    mocks.enabled = true;
+  it("linked to a disabled account: null, with no email fallback", async () => {
     mocks.userFindUnique.mockResolvedValue({ attendeeAccount: { ...verifiedAccount, disabledAt: new Date() } });
     await expect(findSwitchableAttendeeAccountForStaff("linked@example.test", "usr_1")).resolves.toBeNull();
     expect(mocks.accountFindUnique).not.toHaveBeenCalled();
   });
 
-  it("switch on but unlinked: the email rule as today", async () => {
-    mocks.enabled = true;
+  it("unlinked: the email rule as today", async () => {
     mocks.userFindUnique.mockResolvedValue({ attendeeAccount: null });
     mocks.accountFindUnique.mockResolvedValue(verifiedAccount);
     await expect(findSwitchableAttendeeAccountForStaff(" Linked@example.test", "usr_1")).resolves.toMatchObject({ id: "acc_linked" });
     expect(mocks.accountFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: "linked@example.test" } }));
   });
 
-  it("switch on, unlinked: refuses an email-matched account that is linked to a different user", async () => {
-    mocks.enabled = true;
+  it("unlinked: refuses an email-matched account that is linked to a different user", async () => {
     mocks.userFindUnique.mockResolvedValue({ attendeeAccount: null });
     mocks.accountFindUnique.mockResolvedValue({ ...verifiedAccount, linkedUser: { id: "usr_other" } });
     await expect(findSwitchableAttendeeAccountForStaff("linked@example.test", "usr_1")).resolves.toBeNull();
   });
 
-  it("switch off: an email-matched account linked to someone else is still returned, as today", async () => {
-    mocks.accountFindUnique.mockResolvedValue({ ...verifiedAccount, linkedUser: { id: "usr_other" } });
-    await expect(findSwitchableAttendeeAccountForStaff("linked@example.test", "usr_1")).resolves.toMatchObject({ id: "acc_linked" });
-  });
-
-  it("switch off: the email rule only, the link is never read", async () => {
-    mocks.userFindUnique.mockResolvedValue({ attendeeAccount: { ...verifiedAccount, id: "acc_linked" } });
-    mocks.accountFindUnique.mockResolvedValue({ ...verifiedAccount, id: "acc_by_email" });
-    await expect(findSwitchableAttendeeAccountForStaff("linked@example.test", "usr_1")).resolves.toMatchObject({ id: "acc_by_email" });
-    expect(mocks.userFindUnique).not.toHaveBeenCalled();
-  });
 });
 
 describe("act-as never reaches the acting person's linked attendee side", () => {
   const actor = { userId: "usr_1" };
-  it("switch on: the linked account's email counts as the acting admin's own, even if it drifted", async () => {
-    mocks.enabled = true;
+  it("the linked account's email counts as the acting admin's own, even if it drifted", async () => {
     mocks.userFindUnique.mockResolvedValue({ email: "staff@example.test", attendeeAccount: { email: "personal@example.test" } });
     await expect(isActingAdminsOwnEmail(actor, "Personal@example.test")).resolves.toBe(true);
     await expect(isActingAdminsOwnEmail(actor, "someone@example.test")).resolves.toBe(false);
   });
 
-  it("switch off: only the staff email counts, as before", async () => {
-    mocks.userFindUnique.mockResolvedValue({ email: "staff@example.test", attendeeAccount: { email: "personal@example.test" } });
-    await expect(isActingAdminsOwnEmail(actor, "personal@example.test")).resolves.toBe(false);
-    await expect(isActingAdminsOwnEmail(actor, "staff@example.test")).resolves.toBe(true);
-  });
 });
 
 describe("a linked person's email changes on both sides together (decision 3)", () => {
-  it("switch on, from the staff side: one transaction updates both and signs both sides out", async () => {
-    mocks.enabled = true;
+  it("from the staff side: one transaction updates both and signs both sides out", async () => {
     mocks.userFindUnique
       .mockResolvedValueOnce({ id: "usr_1", email: "old@example.test" }) // requireStaffUser
       .mockResolvedValueOnce({ id: "usr_1", attendeeAccountId: "acc_1" }); // link
@@ -133,8 +108,7 @@ describe("a linked person's email changes on both sides together (decision 3)", 
     expect(mocks.writeAuditLog).toHaveBeenCalledTimes(2);
   });
 
-  it("switch on, from the attendee side: updates the linked staff user too", async () => {
-    mocks.enabled = true;
+  it("from the attendee side: updates the linked staff user too", async () => {
     mocks.accountFindUnique.mockResolvedValue({ id: "acc_1" });
     mocks.userFindUnique.mockResolvedValue({ id: "usr_1", attendeeAccountId: "acc_1" });
     await changeAttendeeEmail("acc_1", "new@example.test", "admin-1");
@@ -144,7 +118,6 @@ describe("a linked person's email changes on both sides together (decision 3)", 
   });
 
   it("refuses, writing nothing, when either side's new address is taken", async () => {
-    mocks.enabled = true;
     mocks.userFindUnique
       .mockResolvedValueOnce({ id: "usr_1", email: "old@example.test" })
       .mockResolvedValueOnce({ id: "usr_1", attendeeAccountId: "acc_1" });
@@ -154,18 +127,7 @@ describe("a linked person's email changes on both sides together (decision 3)", 
     expect(mocks.accountUpdate).not.toHaveBeenCalled();
   });
 
-  it("switch off: only the staff side changes, exactly as before", async () => {
-    mocks.userFindUnique.mockResolvedValue({ id: "usr_1", email: "old@example.test", attendeeAccountId: "acc_1" });
-    await changeStaffEmail("usr_1", "new@example.test", "admin-1");
-    expect(mocks.userUpdate).toHaveBeenCalledWith({ where: { id: "usr_1" }, data: { email: "new@example.test" } });
-    expect(mocks.accountUpdate).not.toHaveBeenCalled();
-    expect(mocks.revokeAllAttendeeSessions).not.toHaveBeenCalled();
-    // The staff reset links emailed to the old address are spent with the change, even unlinked.
-    expect(mocks.resetTokenUpdateMany).toHaveBeenCalledWith({ where: { userId: "usr_1", usedAt: null }, data: { usedAt: expect.any(Date) } });
-  });
-
-  it("switch on, linked: the staff reset links are spent in the same transaction as both email writes", async () => {
-    mocks.enabled = true;
+  it("linked: the staff reset links are spent in the same transaction as both email writes", async () => {
     mocks.userFindUnique
       .mockResolvedValueOnce({ id: "usr_1", email: "old@example.test" })
       .mockResolvedValueOnce({ id: "usr_1", attendeeAccountId: "acc_1" });
@@ -180,7 +142,7 @@ describe("a linked person's email changes on both sides together (decision 3)", 
 });
 
 describe("an administrator's email change and outstanding codes (B1)", () => {
-  it("switch off, plain account: the update and the token spend are one transaction", async () => {
+  it("plain account: the update and the token spend are one transaction", async () => {
     mocks.accountFindUnique.mockResolvedValue({ id: "acc_1", email: "old@example.test" });
     const order: string[] = [];
     mocks.accountUpdate.mockImplementation(() => { order.push("update"); return Promise.resolve({}); });

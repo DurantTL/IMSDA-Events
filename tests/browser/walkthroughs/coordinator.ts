@@ -43,7 +43,7 @@ export const coordinatorWalkthroughActions: Record<string, WalkthroughActions> =
     start: "signed-out",
     steps: {
       "open-sign-in": async (ctx) => {
-        await open(ctx, "/account/sign-in");
+        await open(ctx, "/sign-in");
         return ctx.page.getByLabel("Email address");
       },
       "type-email": async (ctx) => {

@@ -59,7 +59,7 @@ export function inviteMinistries(values: readonly string[] | undefined): ClubKin
 export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string }) {
   const name = neutralizePlaceholders(rawInput.name.trim());
   const signUpUrl = clubInviteSignUpUrl(rawInput.email, "area");
-  const signInUrl = new URL("/account/sign-in", getServerEnv().APP_BASE_URL).toString();
+  const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   return {
     subject: "You're invited to be an Area Coordinator on IMAdventist",
     bodyText: [

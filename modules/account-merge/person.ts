@@ -7,7 +7,6 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import {
   getAccountLinkForAttendeeAccount,
   getAttendeeAccountLinkForUser,
-  isUnifiedSignInEnabled,
   type AccountLink,
 } from "@/modules/account-merge/account-link";
 import {
@@ -31,12 +30,10 @@ import {
  * - `attendee` is the attendee side. With a real attendee session it is that
  *   session's account (`via: "attendee"`). With only a staff session it is the
  *   staff user's attendee side (`via: "staff"`), found by the link when the
- *   one-sign-in switch is on and a link exists.
- * - With the switch OFF the result is exactly what the two session readers give
- *   today and the link is not consulted (`link` is null).
+ *   link, when one exists.
  */
 
-type PersonClient = Pick<PrismaClient, "user" | "platformSettings">;
+type PersonClient = Pick<PrismaClient, "user">;
 
 export type PersonStaffSide = AuthenticatedUser;
 
@@ -48,15 +45,13 @@ export type PersonAttendeeSide = {
 };
 
 export type ResolvedPerson = {
-  /** `PlatformSettings.unifiedSignInEnabled` at the time of the call. */
-  unified: boolean;
   /** The staff user, only from a valid staff session. */
   staff: PersonStaffSide | null;
   /** The attendee side, from the attendee session or (via the staff session) the link. */
   attendee: PersonAttendeeSide | null;
   /** The attendee session id, only when `attendee.via` is "attendee". */
   attendeeSessionId: string | null;
-  /** The stored link, when the switch is on and one exists for this person. */
+  /** The stored link, when one exists for this person. */
   link: AccountLink | null;
   /** The staff user linked to the attendee account, for display only. Never an authority. */
   linkedUserId: string | null;
@@ -88,19 +83,6 @@ export async function resolvePersonFrom(
     : null;
   const attendeeSessionId = attendeeSide?.via === "attendee" ? attendee.sessionId : null;
 
-  const unified = await isUnifiedSignInEnabled(client);
-  if (!unified) {
-    return {
-      unified: false,
-      staff,
-      attendee: attendeeSide,
-      attendeeSessionId,
-      link: null,
-      linkedUserId: null,
-      consistent: true,
-    };
-  }
-
   let link: AccountLink | null = null;
   let linkedUserId: string | null = null;
   if (staff) {
@@ -119,7 +101,7 @@ export async function resolvePersonFrom(
     && link.attendeeAccountId !== attendeeSide.id
   );
 
-  return { unified: true, staff, attendee: attendeeSide, attendeeSessionId, link, linkedUserId, consistent };
+  return { staff, attendee: attendeeSide, attendeeSessionId, link, linkedUserId, consistent };
 }
 
 /** The current request's person, from the staff and attendee session cookies. */

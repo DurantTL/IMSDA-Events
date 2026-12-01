@@ -2,15 +2,13 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { canReuseAttendeeAccount, normalizeLinkEmail } from "@/modules/account-merge/link-rules";
 
 /**
  * Creating the staff `User` <-> `AttendeeAccount` link for NEW staff (#554,
- * ADR 0013, slice (b)). It runs only when `PlatformSettings.unifiedSignInEnabled`
- * is true; with it false it returns "disabled" without touching a row, so
- * behaviour is exactly as before.
+ * ADR 0013, slice (b)). It always runs; "disabled" is returned only when the
+ * user row no longer exists.
  *
  * It links at a person's FIRST activation only, after the activation link proved
  * they control the inbox. It never links at grant time, never links someone who
@@ -83,8 +81,6 @@ export async function linkAttendeeSideAtActivation(
   userId: string,
   now: Date,
 ): Promise<ActivationLinkOutcome> {
-  if (!(await isUnifiedSignInEnabled(tx))) return "disabled";
-
   const user = await tx.user.findUnique({
     where: { id: userId },
     select: { id: true, email: true, displayName: true, attendeeAccountId: true },

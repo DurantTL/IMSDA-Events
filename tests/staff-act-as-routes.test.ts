@@ -39,6 +39,11 @@ vi.mock("@/modules/access/session-store", async (importOriginal) => ({
   revokeDatabaseSession: mocks.revokeDatabaseSession,
 }));
 
+vi.mock("@/modules/attendee-accounts/session-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/attendee-accounts/session-store")>()),
+  revokeAttendeeSession: vi.fn(),
+}));
+
 import { Prisma } from "@prisma/client";
 import { POST as startAreaCoordinator } from "@/app/api/admin/act-as/area-coordinator/route";
 import { POST as stopActing } from "@/app/api/admin/act-as/stop/route";

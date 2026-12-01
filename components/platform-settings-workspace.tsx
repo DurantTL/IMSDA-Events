@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useConfirm } from "@/components/use-confirm";
-import { Building2, CalendarPlus, FileText, KeyRound, Mail, Megaphone, Save, Wrench } from "lucide-react";
+import { Building2, CalendarPlus, FileText, Mail, Megaphone, Save, Wrench } from "lucide-react";
 import { PhoneInput } from "@/components/phone-input";
 import { inlinePhoneProblem } from "@/lib/field-validation";
 import { EmailHeaderPreview } from "@/components/email-header-preview";
@@ -32,7 +32,6 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 /** Who owns each group on this page, shown as a chip on the group's heading. */
 const settingOwnership = [
-  { id: "one-sign-in-heading", name: "One sign-in", owner: "Affects everyone" },
   { id: "platform-identity-heading", name: "Organization", owner: "Central value" },
   { id: "platform-defaults-heading", name: "New event defaults", owner: "A template copy" },
   { id: "platform-homepage-heading", name: "Homepage help contact", owner: "Central value" },
@@ -84,21 +83,14 @@ const serverCodeFields: Record<string, PlatformSettingsField> = {
 const fieldId = (key: PlatformSettingsField) => `platform-setting-${key}`;
 const errorId = (key: PlatformSettingsField) => `platform-setting-${key}-error`;
 
-export type SignInSwitchState = {
-  enabled: boolean;
-  linkCheck: { unlinkedPairs: number; linkedPairs: number };
-};
-
 export function PlatformSettingsWorkspace({
   initialSettings,
-  initialSignIn,
   initialLeaderDirectory,
   initialDiscordAlerts,
   initialMinistries,
   environmentStatus = null,
 }: {
   initialSettings: PlatformSettingsRecord;
-  initialSignIn: SignInSwitchState;
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
@@ -106,81 +98,6 @@ export function PlatformSettingsWorkspace({
   environmentStatus?: EnvironmentStatus | null;
 }) {
   const { confirm: askConfirm, confirmDialog } = useConfirm();
-  const [signIn, setSignIn] = useState(initialSignIn);
-  const [signInBusy, setSignInBusy] = useState(false);
-  const [signInError, setSignInError] = useState("");
-  const [signInNotice, setSignInNotice] = useState("");
-
-  async function changeSignIn(enabled: boolean) {
-    if (enabled) {
-      // Fresh counts, so the warning is not stale if someone linked people since the page loaded.
-      let counts = signIn.linkCheck;
-      try {
-        const fresh = await fetch("/api/admin/platform-settings/unified-sign-in", { cache: "no-store" });
-        const data = await fresh.json().catch(() => ({}));
-        if (fresh.ok && data.linkCheck) {
-          counts = data.linkCheck;
-          setSignIn((current) => ({ ...current, linkCheck: data.linkCheck }));
-        }
-      } catch {
-        // Fall back to the counts already on screen.
-      }
-      const unlinked = counts.unlinkedPairs;
-      const confirmed = await askConfirm({
-        title: "Turn on one sign-in",
-        confirmLabel: "Turn one sign-in on",
-        body: (
-          <>
-            {unlinked > 0 && (
-              <p>
-                {unlinked} {unlinked === 1 ? "person still has a separate account" : "people still have separate accounts"}; link
-                them on <Link className="text-button" href="/admin/people">People & access</Link> first.
-              </p>
-            )}
-            <p>
-              <code>/login</code> and <code>/account/sign-in</code> will send everyone to the single <code>/sign-in</code> page, and
-              staff get both their staff and attendee sides. You can turn it off again; sessions that already exist stay valid.
-            </p>
-          </>
-        ),
-      });
-      if (!confirmed) return;
-    } else {
-      const confirmed = await askConfirm({
-        title: "Turn off one sign-in",
-        confirmLabel: "Turn one sign-in off",
-        body: (
-          <p>
-            <code>/login</code> and <code>/account/sign-in</code> go back to their separate pages right away, and staff stop getting both
-            their staff and attendee sides from one sign-in. Linked accounts stay linked, and sessions that already exist stay valid.
-            You can turn it on again.
-          </p>
-        ),
-      });
-      if (!confirmed) return;
-    }
-    setSignInBusy(true);
-    setSignInError("");
-    setSignInNotice("");
-    try {
-      const response = await fetch("/api/admin/platform-settings/unified-sign-in", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || typeof result.enabled !== "boolean") {
-        throw new Error(result.message ?? "The switch could not be changed.");
-      }
-      setSignIn({ enabled: result.enabled, linkCheck: result.linkCheck ?? signIn.linkCheck });
-      setSignInNotice(result.enabled ? "One sign-in is on." : "One sign-in is off.");
-    } catch (caught) {
-      setSignInError(caught instanceof Error ? caught.message : "The switch could not be changed.");
-    } finally {
-      setSignInBusy(false);
-    }
-  }
-
   const [settings, setSettings] = useState(initialSettings);
   const [draft, setDraft] = useState(() => draftFrom(initialSettings));
   const [saving, setSaving] = useState(false);
@@ -389,39 +306,7 @@ export function PlatformSettingsWorkspace({
         <Link className="text-button" href="/profile">My profile and security</Link>.
       </p>
 
-      <section className="panel" aria-labelledby="one-sign-in-heading">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow"><KeyRound aria-hidden="true" size={14} /> One sign-in</p>
-            <h2 id="one-sign-in-heading">One sign-in for staff and attendees</h2><OwnerChip id="one-sign-in-heading" />
-          </div>
-        </div>
-        <p className="settings-ownership"><strong>Affects everyone.</strong> Turning it on or off changes every sign-in page right away.</p>
-        <p className="field-help">
-          Turning this on sends <code>/login</code> and <code>/account/sign-in</code> to the single <code>/sign-in</code> page, and
-          staff get both their staff and attendee sides. Turning it off restores the separate pages. Sessions that already exist
-          stay valid either way.
-        </p>
-        <p className="field-help">
-          One sign-in is currently <strong>{signIn.enabled ? "on" : "off"}</strong>.
-        </p>
-        <ul className="field-help">
-          <li>Staff with a matching attendee account, not linked yet: <strong>{signIn.linkCheck.unlinkedPairs}</strong></li>
-          <li>Linked pairs: <strong>{signIn.linkCheck.linkedPairs}</strong></li>
-        </ul>
-        <p className="field-help">
-          Link people by hand on <Link className="text-button" href="/admin/people">System management → People & access</Link>. You can
-          turn this on with unlinked pairs remaining; they keep separate accounts until linked.
-        </p>
-        {signInError && <p className="form-error" role="alert">{signInError}</p>}
-        {signInNotice && <p className="inline-notice" role="status">{signInNotice}</p>}
-        <div className="form-actions">
-          <button className="secondary-button" type="button" disabled={signInBusy} onClick={() => void changeSignIn(!signIn.enabled)}>
-            {signIn.enabled ? "Turn one sign-in off" : "Turn one sign-in on"}
-          </button>
-        </div>
-        {confirmDialog}
-      </section>
+      {confirmDialog}
 
       <LeaderDirectorySwitch initial={initialLeaderDirectory} />
 
