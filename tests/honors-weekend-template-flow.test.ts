@@ -33,6 +33,7 @@ import { getFormTemplate, registrationFormDefinitionSchema } from "@/modules/for
 import { publicRegistrationInputSchema } from "@/modules/forms/public-domain";
 import { submitPublicRegistration } from "@/modules/forms/public-repository";
 import { setClassSelections } from "@/modules/honors/enrollment-repository";
+import { classLockQuery } from "./support/class-lock-double";
 
 const definition = registrationFormDefinitionSchema.parse(getFormTemplate("honors_weekend")!.definition);
 
@@ -169,7 +170,7 @@ function fixture() {
       }),
       groupBy: vi.fn(async ({ where }: { where: { organizationId?: string } }) => seatRows(where)),
     },
-    $queryRaw: vi.fn().mockResolvedValue([]),
+    $queryRaw: classLockQuery((): unknown => db.honorOffering.findMany),
     $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (operation: (client: unknown) => unknown) => operation(db)),
   };

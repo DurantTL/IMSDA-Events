@@ -8,6 +8,7 @@ vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAudi
 
 import { ClassSelectionError, getClassSelectionWorkspace, setClassSelections } from "@/modules/honors/enrollment-repository";
 import { locationChangeBlock, sessionVisibleAtLocation, siteChangePatch } from "@/modules/honors/locations";
+import { classLockQuery } from "./support/class-lock-double";
 
 const now = new Date("2026-10-15T15:00:00.000Z");
 const event = {
@@ -67,7 +68,7 @@ function database(options: { registrationLocation: { id: string; name: string } 
       deleteMany: vi.fn(),
       createManyAndReturn: vi.fn(async ({ data }: { data: Array<{ offeringId: string }> }) => { created.push(...data); return data.map((_row, index) => ({ id: `e-new-${index}` })); }),
     },
-    $queryRaw: vi.fn().mockResolvedValue([]),
+    $queryRaw: classLockQuery((): unknown => db.honorOffering.findMany),
     $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };

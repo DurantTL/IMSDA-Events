@@ -348,8 +348,8 @@ export type ClassSelectionWorkspace = Awaited<ReturnType<typeof getClassSelectio
  */
 /**
  * Holds the registrations whose people a class change touches, before any class lock (#2071). A pick save runs at read
- * committed and changes the same row (see setOwnerClassSelections), so a serializable writer that locks it here, and
- * started before that save committed, is told to retry with fresh data instead of reading the save's people as they were.
+ * committed and changes the same row (see setOwnerClassSelections), so a serializable writer that locks it here, and whose
+ * snapshot was taken before that save committed, is told to retry with fresh data instead of reading the save's people as they were.
  * FOR NO KEY UPDATE, not FOR UPDATE: it still lets other transactions insert rows that point at the registration.
  */
 export async function lockRegistrationsForClassChange(tx: Prisma.TransactionClient, registrationIds: readonly string[]) {
@@ -442,9 +442,11 @@ async function setOwnerClassSelections(
         classChangesLogged = [];
         // One class change per registration at a time (#2071). The transaction runs at read committed, so this lock, not the
         // database's serializable check, keeps two changes for the same people from both passing the one-class-per-session
-        // rule. It is a write that changes nothing: every other writer of a person's classes locks this row first
-        // (lockRegistrationsForClassChange), and one still running at serializable from before this save commits is made to
-        // retry rather than act on the people as they were. Updating a non-key column still lets other rows point at it.
+        // rule. It is a write that changes nothing. Writers that add a class for these people or move one they hold (staff
+        // placement, waitlist join and accept, a registration move, a schedule-board move) lock this row first
+        // (lockRegistrationsForClassChange); one running at serializable whose snapshot is older than this save's commit is
+        // made to retry rather than act on the people as they were. Writers that only free a seat are kept in line by the
+        // class lock below. Updating a non-key column still lets other rows point at it.
         if (owner.kind === "club") {
           await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE id = (SELECT "registrationId" FROM "ClubEventRegistration" WHERE "eventId" = ${eventId} AND "organizationId" = ${owner.organizationId} AND "teamKey" = '')`;
         } else {
@@ -532,12 +534,20 @@ async function setOwnerClassSelections(
         // The limits are read under the lock, so a staff change to a class's size can't slip in between (#2071).
         const lockedLimits = new Map<string, { capacity: number; perClubLimit: number | null }>();
         if (lockIds.length > 0) {
-          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null; span: string; sessionId: string | null; isActive: boolean }>>`SELECT id, capacity, "perClubLimit", span::text AS span, "sessionId", "isActive" FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null; span: string; sessionId: string | null; isActive: boolean; siteId: string | null }>>`
+            SELECT o.id, o.capacity, o."perClubLimit", o.span::text AS span, o."sessionId", o."isActive",
+              CASE WHEN o.span = 'ALL_SESSIONS' THEN o."locationId" ELSE s."locationId" END AS "siteId"
+            FROM "HonorOffering" o LEFT JOIN "HonorSession" s ON s.id = o."sessionId"
+            WHERE o.id IN (${Prisma.join(lockIds)}) ORDER BY o.id FOR UPDATE OF o`;
+          // Staff deleted, moved, re-spanned, turned off or changed the site of a class this save checked before the lock:
+          // check again from the start rather than save against the class as it was.
+          if (locked.length !== lockIds.length) throw new ClassesChangedDuringSave();
           for (const row of locked) {
             lockedLimits.set(row.id, { capacity: row.capacity, perClubLimit: row.perClubLimit });
-            // Staff moved, re-spanned or turned off a class this save checked before the lock: check again from the start.
             const seen = offeringsById.get(row.id);
-            if (seen && (seen.span !== row.span || seen.sessionId !== row.sessionId || seen.isActive !== row.isActive)) throw new ClassesChangedDuringSave();
+            if (seen && (seen.span !== row.span || seen.sessionId !== row.sessionId || seen.isActive !== row.isActive || seen.siteId !== row.siteId)) {
+              throw new ClassesChangedDuringSave();
+            }
           }
           // Touching the locked classes makes any other seat change for them that runs at serializable, and started
           // before this save commits (a staff placement, a waitlist accept, restored seats), fail and retry with fresh
