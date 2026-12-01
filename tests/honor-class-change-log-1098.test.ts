@@ -25,6 +25,7 @@ import { removePickAsAdministrator } from "@/modules/honors/admin-placement";
 import { recordAttendeeClassChanges, recordClassChanges, recordRegistrationClassChanges } from "@/modules/honors/class-change-log";
 import { setClassSelections } from "@/modules/honors/enrollment-repository";
 import { restoreClassSeatsInTransaction } from "@/modules/honors/restore-seats";
+import { classLockQuery } from "./support/class-lock-double";
 
 const now = new Date("2026-10-15T15:00:00.000Z");
 
@@ -145,7 +146,8 @@ function pickSaveDatabase() {
       deleteMany: vi.fn(async () => { calls.push("delete"); return { count: 1 }; }),
       createManyAndReturn: vi.fn(async () => { calls.push("create"); return [{ id: "e-knots" }]; }),
     },
-    $queryRaw: vi.fn().mockResolvedValue([]),
+    $queryRaw: classLockQuery((): unknown => db.honorOffering.findMany),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };
   mocks.getPrisma.mockReturnValue(db);
@@ -216,6 +218,7 @@ describe("path: a system administrator removes a pick (#1098)", () => {
       honorWeekendCompletionLink: { findFirst: vi.fn().mockResolvedValue(null) },
       honorClassChange: { createManyAndReturn: vi.fn(async () => { calls.push("log"); return [{ id: "change-9" }]; }) },
       $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(0),
     };
     let committed = false;
     const db = {

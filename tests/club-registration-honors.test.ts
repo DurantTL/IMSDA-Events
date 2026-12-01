@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { classLockQuery } from "./support/class-lock-double";
 
 const mocks = vi.hoisted(() => ({ getPrisma: vi.fn(), writeAuditLog: vi.fn() }));
 
@@ -87,7 +88,8 @@ function database(options: { taken?: Array<[string, number]>; clubTaken?: Array<
       deleteMany: vi.fn(),
       createManyAndReturn: vi.fn(async ({ data }: { data: Array<{ offeringId: string; registrationAttendeeId: string }> }) => { created.push(...data); return data.map((_row, index) => ({ id: `e-new-${index}` })); }),
     },
-    $queryRaw: vi.fn().mockResolvedValue([]),
+    $queryRaw: classLockQuery((): unknown => db.honorOffering.findMany),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };
   mocks.getPrisma.mockReturnValue(db);

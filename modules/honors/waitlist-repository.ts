@@ -21,6 +21,7 @@ import {
   loadMemberRequirements,
   loadOfferings,
   loadRegistration,
+  lockRegistrationsForClassChange,
   seatHoldingEnrollment,
   type ClassSelectionActor,
   type Snapshot,
@@ -637,6 +638,8 @@ export async function joinClassWaitlist(organizationId: string, eventId: string,
   await runSerializable(async (tx) => {
     messageIds = [];
     const registration = await loadRegistration(tx, owner, eventId);
+    // The person's registration before the class, like a pick save (#2071).
+    await lockRegistrationsForClassChange(tx, [registration.registrationId]);
     const event = await tx.event.findUniqueOrThrow({ where: { id: eventId }, select: lifecycleEvent });
     const location = registration.location ? await tx.eventLocation.findUnique({ where: { id: registration.location.id }, select: locationDates }) : null;
     if (!classChangesOpen(event, location, now)) throw new ClassSelectionError("DEADLINE_PASSED", closedMessage(event, location, now));
@@ -714,9 +717,11 @@ export async function acceptClassWaitlistOffer(organizationId: string, eventId: 
     refusal = null;
     messageIds = [];
     classChangesLogged = [];
-    const found = await tx.honorClassWaitlistEntry.findFirst({ where: { id: entryId, eventId, organizationId }, select: { id: true, offeringId: true } });
+    const found = await tx.honorClassWaitlistEntry.findFirst({ where: { id: entryId, eventId, organizationId }, select: { id: true, offeringId: true, registrationId: true } });
     if (!found) throw new ClassSelectionError("OFFER_NOT_FOUND", "That waitlist place wasn't found.");
     offeringOfEntry = found.offeringId;
+    // The person's registration before the class, like a pick save (#2071).
+    await lockRegistrationsForClassChange(tx, [found.registrationId]);
     await lockOfferings(tx, [found.offeringId]);
     const entry = await tx.honorClassWaitlistEntry.findFirstOrThrow({
       where: { id: entryId },

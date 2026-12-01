@@ -18,6 +18,7 @@ import {
   isRetryableSeatConflict,
   loadOfferings,
   loadRegistration,
+  lockRegistrationsForClassChange,
   seatCounts,
   type SeatOwner,
 } from "@/modules/honors/enrollment-repository";
@@ -145,6 +146,8 @@ export async function placeYouthInClass(eventId: string, actorUserId: string, in
     const group = club ? null : await tx.groupEventRegistration.findFirst({ where: { eventId, registrationId: attendee.registrationId }, select: { registrationId: true } });
     if (!club && !group) throw new SeatOverrideError("ATTENDEE_NOT_FOUND", "That person isn't on a club or group registration for this event.");
     const owner: SeatOwner = club ? { kind: "club", organizationId: club.organizationId } : { kind: "group", registrationId: attendee.registrationId };
+    // The person's registration before any class, like a pick save (#2071).
+    await lockRegistrationsForClassChange(tx, [attendee.registrationId]);
 
     // The class rows first, in one fixed order like a pick save: this class and every class this registration waits on, so
     // passing on the youth's other offers below can't race another save.

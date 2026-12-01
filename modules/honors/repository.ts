@@ -392,7 +392,9 @@ export async function updateHonorSession(
   actorUserId: string,
 ) {
   try {
-    // Serializable, so a class pick saved at the same moment can't slip past the count below (#589).
+    // Serializable, and the session's classes are locked before the count below, so a class pick saved at the same moment
+    // can't slip past it (#589): a pick that committed after this edit began makes the lock fail and the edit retry, and a
+    // pick waiting on the lock sees the new site and starts over (#2071).
     await serializable(async (tx) => {
       const existing = await tx.honorSession.findFirst({ where: { id: sessionId, eventId }, select: { id: true, locationId: true } });
       if (!existing) throw new HonorConfigurationError("SESSION_NOT_FOUND", "That session could not be found.");
@@ -401,6 +403,8 @@ export async function updateHonorSession(
         if (!input.locationId && await eventHasActiveLocations(tx, eventId)) throw siteRequired("session");
         // Moving a session to another site would strand clubs that picked its
         // classes at the old one; nothing is removed silently (#589).
+        const classIds = (await tx.honorOffering.findMany({ where: { sessionId }, select: { id: true }, orderBy: { id: "asc" } })).map((row) => row.id);
+        if (classIds.length > 0) await tx.$executeRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(classIds)}) ORDER BY id FOR UPDATE`;
         const picks = await tx.honorEnrollment.count({ where: { offering: { sessionId } } });
         if (picks > 0) {
           throw new HonorConfigurationError(
@@ -910,8 +914,9 @@ export async function updateHonorOffering(
 
       // The seat limit can't be set below the seats the class holds plus the seats held for live waitlist offers (#880): the
       // picks stay, so the class would be over its limit, and an accepted offer would overfill it. Counted the way a pick save
-      // counts a class. Safety against a pick saved at the same moment comes from this transaction being SERIALIZABLE (the
-      // class lock only queues the two, and a lost conflict is retried by `serializable`). Re-saving an unchanged limit is fine.
+      // counts a class. Safety against a pick saved at the same moment: the pick locks and touches this class row, so this
+      // SERIALIZABLE edit either sees its seat or fails on the lock and is retried by `serializable` (#2071); a pick that
+      // waits on this lock reads the new limit. Re-saving an unchanged limit is fine.
       if (details.capacity !== undefined && details.capacity !== existing.capacity) {
         await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id = ${offeringId} FOR UPDATE`;
         const [seated, offered] = await Promise.all([

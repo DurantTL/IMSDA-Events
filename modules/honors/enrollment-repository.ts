@@ -257,13 +257,19 @@ export function liveWaitlistOffer(now: Date) {
   return { status: "OFFERED", offerExpiresAt: { gt: now }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.HonorClassWaitlistEntryWhereInput;
 }
 
-export async function seatCounts(client: Prisma.TransactionClient, eventId: string, owner: SeatOwner | null, now: Date) {
+/**
+ * Live seat counts per class. `offeringIds` narrows the count to those classes: a save passes the classes it locked, so it
+ * reads only their rows. Counting the whole event made every concurrent save read every other save's new seat, and the
+ * database's serializable check then cancelled saves for unrelated classes and asked directors to save again (#2071).
+ */
+export async function seatCounts(client: Prisma.TransactionClient, eventId: string, owner: SeatOwner | null, now: Date, offeringIds?: readonly string[]) {
+  const classes = offeringIds ? { offeringId: { in: [...offeringIds] } } : {};
   const [all, club, offers, clubOffers] = await Promise.all([
-    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...seatHoldingEnrollment }, _count: { _all: true } }),
-    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...ownerSeats(owner), ...seatHoldingEnrollment }, _count: { _all: true } }),
-    client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...liveWaitlistOffer(now) }, _count: { _all: true } }),
+    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...seatHoldingEnrollment }, _count: { _all: true } }),
+    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...ownerSeats(owner), ...seatHoldingEnrollment }, _count: { _all: true } }),
+    client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...liveWaitlistOffer(now) }, _count: { _all: true } }),
     owner?.kind === "club"
-      ? client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, organizationId: owner.organizationId, ...liveWaitlistOffer(now) }, _count: { _all: true } })
+      ? client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...classes, organizationId: owner.organizationId, ...liveWaitlistOffer(now) }, _count: { _all: true } })
       : Promise.resolve([]),
   ]);
   return {
@@ -340,8 +346,25 @@ export type ClassSelectionWorkspace = Awaited<ReturnType<typeof getClassSelectio
  * A lost conflict a retry resolves: a serialization failure or deadlock (the shared check also covers 40P01 and the raw-query
  * P2010 wrapping, #880), or the unique-index race of two saves creating the same seat (P2002).
  */
+/**
+ * Holds the registrations whose people a class change touches, before any class lock (#2071). A pick save runs at read
+ * committed and changes the same row (see setOwnerClassSelections), so a serializable writer that locks it here, and whose
+ * snapshot was taken before that save committed, is told to retry with fresh data instead of reading the save's people as they were.
+ * FOR NO KEY UPDATE, not FOR UPDATE: it still lets other transactions insert rows that point at the registration.
+ */
+export async function lockRegistrationsForClassChange(tx: Prisma.TransactionClient, registrationIds: readonly string[]) {
+  const ids = [...new Set(registrationIds)].sort();
+  if (ids.length === 0) return;
+  await tx.$executeRaw`SELECT id FROM "Registration" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR NO KEY UPDATE`;
+}
+
+/** A class a save had already checked changed before the save locked it (#2071): the save starts over with fresh classes. */
+class ClassesChangedDuringSave extends Error {}
+
 export function isRetryableSeatConflict(error: unknown) {
-  return isSerializationFailure(error) || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002");
+  return isSerializationFailure(error)
+    || error instanceof ClassesChangedDuringSave
+    || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002");
 }
 
 /**
@@ -417,6 +440,18 @@ async function setOwnerClassSelections(
       await prisma.$transaction(async (tx) => {
         waitlistMessageIds = [];
         classChangesLogged = [];
+        // One class change per registration at a time (#2071). The transaction runs at read committed, so this lock, not the
+        // database's serializable check, keeps two changes for the same people from both passing the one-class-per-session
+        // rule. It is a write that changes nothing. Writers that add a class for these people or move one they hold (staff
+        // placement, waitlist join and accept, a registration move, a schedule-board move) lock this row first
+        // (lockRegistrationsForClassChange); one running at serializable whose snapshot is older than this save's commit is
+        // made to retry rather than act on the people as they were. Writers that only free a seat are kept in line by the
+        // class lock below. Updating a non-key column still lets other rows point at it.
+        if (owner.kind === "club") {
+          await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE id = (SELECT "registrationId" FROM "ClubEventRegistration" WHERE "eventId" = ${eventId} AND "organizationId" = ${owner.organizationId} AND "teamKey" = '')`;
+        } else {
+          await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE id = ${owner.registrationId}`;
+        }
         const registration = await loadRegistration(tx, owner, eventId);
         // The site's own close when it has one, else the event's: the same deadline the class waitlist uses (#831).
         if (!classChangesOpen(registration.event, registration.location, now)) {
@@ -496,8 +531,28 @@ async function setOwnerClassSelections(
         // saves for the same class queue up instead of both reading "one left", and a waitlist offer can't be
         // made against a seat another save is taking.
         const lockIds = [...new Set([...gaining, ...freedOfferingIds, ...openEntries.map((entry) => entry.offeringId)])].sort();
+        // The limits are read under the lock, so a staff change to a class's size can't slip in between (#2071).
+        const lockedLimits = new Map<string, { capacity: number; perClubLimit: number | null }>();
         if (lockIds.length > 0) {
-          await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null; span: string; sessionId: string | null; isActive: boolean; siteId: string | null }>>`
+            SELECT o.id, o.capacity, o."perClubLimit", o.span::text AS span, o."sessionId", o."isActive",
+              CASE WHEN o.span = 'ALL_SESSIONS' THEN o."locationId" ELSE s."locationId" END AS "siteId"
+            FROM "HonorOffering" o LEFT JOIN "HonorSession" s ON s.id = o."sessionId"
+            WHERE o.id IN (${Prisma.join(lockIds)}) ORDER BY o.id FOR UPDATE OF o`;
+          // Staff deleted, moved, re-spanned, turned off or changed the site of a class this save checked before the lock:
+          // check again from the start rather than save against the class as it was.
+          if (locked.length !== lockIds.length) throw new ClassesChangedDuringSave();
+          for (const row of locked) {
+            lockedLimits.set(row.id, { capacity: row.capacity, perClubLimit: row.perClubLimit });
+            const seen = offeringsById.get(row.id);
+            if (seen && (seen.span !== row.span || seen.sessionId !== row.sessionId || seen.isActive !== row.isActive || seen.siteId !== row.siteId)) {
+              throw new ClassesChangedDuringSave();
+            }
+          }
+          // Touching the locked classes makes any other seat change for them that runs at serializable, and started
+          // before this save commits (a staff placement, a waitlist accept, restored seats), fail and retry with fresh
+          // counts instead of counting from before this save. Every one of them locks the class first, like this.
+          await tx.$executeRaw`UPDATE "HonorOffering" SET "updatedAt" = "updatedAt" WHERE id IN (${Prisma.join(lockIds)})`;
         }
         // A class with a line gives its free seats to the line first, so a direct pick never jumps ahead of it:
         // offers that ran out lapse and their seats go to the next youth (#831). The person's own live offer still holds its seat here.
@@ -547,9 +602,10 @@ async function setOwnerClassSelections(
         }
 
         // An offer held for someone else keeps its seat: it counts with the seats taken (#831).
-        const counts = await seatCounts(tx, eventId, owner, now);
+        // Only the classes this save gains are checked, and only they are counted (#2071): they are locked above.
+        const counts = await seatCounts(tx, eventId, owner, now, gaining);
         for (const offeringId of gaining) {
-          const offering = offeringsById.get(offeringId)!;
+          const offering = { ...offeringsById.get(offeringId)!, ...lockedLimits.get(offeringId) };
           if ((counts.taken.get(offeringId) ?? 0) + (counts.reserved.get(offeringId) ?? 0) > offering.capacity) {
             throw new ClassSelectionError("CLASS_FULL", `${offering.honorName} is full. Choose another class.`);
           }
@@ -617,7 +673,10 @@ async function setOwnerClassSelections(
             },
           }, tx);
         }
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        // Read committed (#2071): each statement sees seats other saves have committed, and the locks above keep two saves
+        // for the same class, or for the same registration, in line. At serializable, saves for different classes
+        // cancelled each other and directors were asked to save again on nearly half of saves during a rush.
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
       // The offer emails go out after the save commits, one to each director; a failure leaves them queued (#831).
       if (waitlistMessageIds.length > 0) await (await import("@/modules/honors/waitlist-repository")).deliverWaitlistOfferMessages(waitlistMessageIds);
       await (await import("@/modules/honors/class-change-emails")).kickClassChangeEmails(classChangesLogged);

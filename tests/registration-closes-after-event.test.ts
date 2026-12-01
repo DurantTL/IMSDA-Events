@@ -376,6 +376,8 @@ describe("server-side enforcement", () => {
 describe("other paths that follow the phase", () => {
   it("closes honors class picks after the last day, saying the event has closed", async () => {
     const tx = {
+      // The save first locks the club's registration (#2071).
+      $executeRaw: vi.fn().mockResolvedValue(1),
       clubEventRegistration: {
         findUnique: vi.fn().mockResolvedValue({
           event: {

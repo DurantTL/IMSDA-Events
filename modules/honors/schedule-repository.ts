@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { classSlotConflict, normalizeHonorText } from "@/modules/honors/domain";
+import { lockRegistrationsForClassChange } from "@/modules/honors/enrollment-repository";
 import { eventHasActiveLocations, offeringSiteId } from "@/modules/honors/locations";
 import { joinHonorNames, offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { HonorConfigurationError, assertRoomPlacement, getEventHonorSetup, serializable } from "@/modules/honors/repository";
@@ -185,7 +186,11 @@ export async function deleteHonorRoom(eventId: string, roomId: string, actorUser
 export async function moveHonorOffering(eventId: string, offeringId: string, input: HonorMoveInput, actorUserId: string) {
   try {
     await serializable(async (tx) => {
-      // Lock the class like a club's pick does, then read it.
+      // Lock the class like a club's pick does: first the registrations of the
+      // people in it (a pick for them in another class locks the same rows),
+      // then the class row, then read it.
+      const holders = await tx.honorEnrollment.findMany({ where: { offeringId, eventId }, select: { registrationId: true } });
+      await lockRegistrationsForClassChange(tx, holders.map((holder) => holder.registrationId));
       await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id = ${offeringId} AND "eventId" = ${eventId} FOR UPDATE`;
       const existing = await tx.honorOffering.findFirst({
         where: { id: offeringId, eventId },
