@@ -41,7 +41,7 @@ import { ClubTeamError } from "@/modules/club-teams/errors";
 import { enforceTeamRegistrationRules } from "@/modules/club-teams/registration-guard";
 import { transferNotificationKey, transferRequestKey } from "@/modules/club-transfers/keys";
 import type { RequestTransferInput } from "@/modules/club-transfers/schemas";
-import { seatHoldingEnrollment } from "@/modules/honors/enrollment-repository";
+import { lockRegistrationsForClassChange, seatHoldingEnrollment } from "@/modules/honors/enrollment-repository";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { formatPersonName } from "@/lib/person-name";
 
@@ -1470,6 +1470,25 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
       : new MemberTransferError("MOVE_NOT_FOUND", "That registration move could not be found.");
   }
   const move = await tx.memberTransferRegistrationMove.findUniqueOrThrow({ where: { id: moveId }, select: moveSelect });
+  // Like a class pick save (#2071): both clubs' registrations, then the person's classes, before anything is counted, so a
+  // pick save running at the same time can't take the receiving club's last per-club seat unseen, or add a class that
+  // would be left behind on the old registration.
+  const receivingRegistrations = await tx.clubEventRegistration.findMany({
+    where: { eventId: move.eventId, organizationId: move.transfer.toOrganizationId },
+    select: { registrationId: true },
+  });
+  await lockRegistrationsForClassChange(tx, [
+    ...(move.fromRegistrationId ? [move.fromRegistrationId] : []),
+    ...receivingRegistrations.map((row) => row.registrationId),
+  ]);
+  if (move.attendee) {
+    const [picks, places] = await Promise.all([
+      tx.honorEnrollment.findMany({ where: { registrationAttendeeId: move.attendee.id }, select: { offeringId: true } }),
+      tx.honorClassWaitlistEntry.findMany({ where: { registrationAttendeeId: move.attendee.id, status: { in: ["WAITING", "OFFERED"] } }, select: { offeringId: true } }),
+    ]);
+    const classIds = [...new Set([...picks, ...places].map((row) => row.offeringId))].sort();
+    if (classIds.length > 0) await tx.$executeRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(classIds)}) ORDER BY id FOR UPDATE`;
+  }
   // Described as still pending, so the same blocker rules the list shows apply here.
   const described = await describeMove(tx, { ...move, status: "PENDING" }, { lockLocation: true });
   if (described.blocker || !move.attendee || !described.toRegistration || !move.fromRegistration) {

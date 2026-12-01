@@ -346,8 +346,25 @@ export type ClassSelectionWorkspace = Awaited<ReturnType<typeof getClassSelectio
  * A lost conflict a retry resolves: a serialization failure or deadlock (the shared check also covers 40P01 and the raw-query
  * P2010 wrapping, #880), or the unique-index race of two saves creating the same seat (P2002).
  */
+/**
+ * Holds the registrations whose people a class change touches, before any class lock (#2071). A pick save runs at read
+ * committed and changes the same row (see setOwnerClassSelections), so a serializable writer that locks it here, and
+ * started before that save committed, is told to retry with fresh data instead of reading the save's people as they were.
+ * FOR NO KEY UPDATE, not FOR UPDATE: it still lets other transactions insert rows that point at the registration.
+ */
+export async function lockRegistrationsForClassChange(tx: Prisma.TransactionClient, registrationIds: readonly string[]) {
+  const ids = [...new Set(registrationIds)].sort();
+  if (ids.length === 0) return;
+  await tx.$executeRaw`SELECT id FROM "Registration" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR NO KEY UPDATE`;
+}
+
+/** A class a save had already checked changed before the save locked it (#2071): the save starts over with fresh classes. */
+class ClassesChangedDuringSave extends Error {}
+
 export function isRetryableSeatConflict(error: unknown) {
-  return isSerializationFailure(error) || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002");
+  return isSerializationFailure(error)
+    || error instanceof ClassesChangedDuringSave
+    || (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002");
 }
 
 /**
@@ -423,12 +440,15 @@ async function setOwnerClassSelections(
       await prisma.$transaction(async (tx) => {
         waitlistMessageIds = [];
         classChangesLogged = [];
-        // One save per registration at a time (#2071): the transaction runs at read committed, so this lock, not the
-        // database's serializable check, keeps two saves for the same people from both passing the one-class-per-session rule.
+        // One class change per registration at a time (#2071). The transaction runs at read committed, so this lock, not the
+        // database's serializable check, keeps two changes for the same people from both passing the one-class-per-session
+        // rule. It is a write that changes nothing: every other writer of a person's classes locks this row first
+        // (lockRegistrationsForClassChange), and one still running at serializable from before this save commits is made to
+        // retry rather than act on the people as they were. Updating a non-key column still lets other rows point at it.
         if (owner.kind === "club") {
-          await tx.$queryRaw`SELECT r.id FROM "Registration" r JOIN "ClubEventRegistration" c ON c."registrationId" = r.id WHERE c."eventId" = ${eventId} AND c."organizationId" = ${owner.organizationId} AND c."teamKey" = '' FOR UPDATE OF r`;
+          await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE id = (SELECT "registrationId" FROM "ClubEventRegistration" WHERE "eventId" = ${eventId} AND "organizationId" = ${owner.organizationId} AND "teamKey" = '')`;
         } else {
-          await tx.$queryRaw`SELECT id FROM "Registration" WHERE id = ${owner.registrationId} FOR UPDATE`;
+          await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE id = ${owner.registrationId}`;
         }
         const registration = await loadRegistration(tx, owner, eventId);
         // The site's own close when it has one, else the event's: the same deadline the class waitlist uses (#831).
@@ -512,8 +532,13 @@ async function setOwnerClassSelections(
         // The limits are read under the lock, so a staff change to a class's size can't slip in between (#2071).
         const lockedLimits = new Map<string, { capacity: number; perClubLimit: number | null }>();
         if (lockIds.length > 0) {
-          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null }>>`SELECT id, capacity, "perClubLimit" FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
-          for (const row of locked) lockedLimits.set(row.id, { capacity: row.capacity, perClubLimit: row.perClubLimit });
+          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null; span: string; sessionId: string | null; isActive: boolean }>>`SELECT id, capacity, "perClubLimit", span::text AS span, "sessionId", "isActive" FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+          for (const row of locked) {
+            lockedLimits.set(row.id, { capacity: row.capacity, perClubLimit: row.perClubLimit });
+            // Staff moved, re-spanned or turned off a class this save checked before the lock: check again from the start.
+            const seen = offeringsById.get(row.id);
+            if (seen && (seen.span !== row.span || seen.sessionId !== row.sessionId || seen.isActive !== row.isActive)) throw new ClassesChangedDuringSave();
+          }
           // Touching the locked classes makes any other seat change for them that runs at serializable, and started
           // before this save commits (a staff placement, a waitlist accept, restored seats), fail and retry with fresh
           // counts instead of counting from before this save. Every one of them locks the class first, like this.

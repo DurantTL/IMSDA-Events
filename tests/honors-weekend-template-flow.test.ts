@@ -170,6 +170,7 @@ function fixture() {
       groupBy: vi.fn(async ({ where }: { where: { organizationId?: string } }) => seatRows(where)),
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (operation: (client: unknown) => unknown) => operation(db)),
   };
   dependencies.getPrisma.mockReturnValue(db);

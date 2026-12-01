@@ -88,6 +88,7 @@ function database(options: { taken?: Array<[string, number]>; clubTaken?: Array<
       createManyAndReturn: vi.fn(async ({ data }: { data: Array<{ offeringId: string; registrationAttendeeId: string }> }) => { created.push(...data); return data.map((_row, index) => ({ id: `e-new-${index}` })); }),
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };
   mocks.getPrisma.mockReturnValue(db);

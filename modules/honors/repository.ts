@@ -910,8 +910,9 @@ export async function updateHonorOffering(
 
       // The seat limit can't be set below the seats the class holds plus the seats held for live waitlist offers (#880): the
       // picks stay, so the class would be over its limit, and an accepted offer would overfill it. Counted the way a pick save
-      // counts a class. Safety against a pick saved at the same moment comes from this transaction being SERIALIZABLE (the
-      // class lock only queues the two, and a lost conflict is retried by `serializable`). Re-saving an unchanged limit is fine.
+      // counts a class. Safety against a pick saved at the same moment: the pick locks and touches this class row, so this
+      // SERIALIZABLE edit either sees its seat or fails on the lock and is retried by `serializable` (#2071); a pick that
+      // waits on this lock reads the new limit. Re-saving an unchanged limit is fine.
       if (details.capacity !== undefined && details.capacity !== existing.capacity) {
         await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id = ${offeringId} FOR UPDATE`;
         const [seated, offered] = await Promise.all([

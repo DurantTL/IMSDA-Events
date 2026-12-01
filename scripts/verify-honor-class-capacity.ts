@@ -187,35 +187,33 @@ async function rushChecks(firstSessionId: string) {
   assert((await seatsIn(x)) === 3, "the class holds exactly its three seats");
   console.log("ok  six clubs raced for three seats: three won, three were told it is full");
 
-  // 8. One club saves twice at once for the same youth, two classes in one session: they hold one class, not both.
-  const sameClub = rushClubs[0]!;
-  const sameYouth = youth[0]![1]!;
+  // The three clubs that lost the race have a youth with no class yet on Sunday.
+  const losingClubs = race.map((result, index) => (result.status === "rejected" ? index : -1)).filter((index) => index >= 0);
+  const inSunday = (attendeeId: string) => prisma.honorEnrollment.count({ where: { registrationAttendeeId: attendeeId, offering: { sessionId: second.id } } });
+
+  // 8. One club saves twice at once for the same youth, two classes in one session: they end up in one class, not both.
+  const twice = losingClubs[0]!;
   await Promise.allSettled([
-    setClassSelections(sameClub, eventId, { accountId: "director-0" }, { [sameYouth]: [y] }, now),
-    setClassSelections(sameClub, eventId, { accountId: "director-0" }, { [sameYouth]: [z] }, now),
+    setClassSelections(rushClubs[twice]!, eventId, { accountId: `director-${twice}` }, { [youth[twice]![0]!]: [y] }, now),
+    setClassSelections(rushClubs[twice]!, eventId, { accountId: `director-${twice}` }, { [youth[twice]![0]!]: [z] }, now),
   ]);
-  const held = await prisma.honorEnrollment.count({ where: { registrationAttendeeId: sameYouth, offering: { sessionId: second.id } } });
-  assert(held === 1, `two saves at once left the youth in ${held} classes in one session`);
+  assert((await inSunday(youth[twice]![0]!)) === 1, "two saves at once for the same youth should leave exactly one Sunday class");
   assert(firstSessionId !== second.id, "two sessions");
   console.log("ok  two saves at once for the same youth left one class in the session");
 
-  // 9. A staff placement (serializable) and a director save race for the last seat: the class never holds more real seats than its limit.
+  // 9. Staff place a youth in the full class while their director saves them into another class in the same session:
+  // the staff placement runs at serializable and the save at read committed, and the youth still holds one Sunday class.
   await prisma.user.create({ data: { id: adminId, email: `${P}-admin@example.test`, displayName: "Seat Admin", globalRole: "SYSTEM_ADMIN" } });
-  await prisma.honorOffering.update({ where: { id: x }, data: { capacity: 4 } });
-  const losingClubs = race.map((result, index) => (result.status === "rejected" ? index : -1)).filter((index) => index >= 0);
-  const [staffPick, directorPick] = [losingClubs[0]!, losingClubs[1]!];
-  const lastSeat = await Promise.allSettled([
-    placeYouthInClass(eventId, adminId, { registrationAttendeeId: youth[staffPick]![0]!, offeringId: x, reason: "Synthetic: staff placement during a rush" }, now),
-    setClassSelections(rushClubs[directorPick]!, eventId, { accountId: `director-${directorPick}` }, { [youth[directorPick]![0]!]: [x] }, now),
+  const crossed = losingClubs[1]!;
+  const crossedYouth = youth[crossed]![0]!;
+  const both = await Promise.allSettled([
+    placeYouthInClass(eventId, adminId, { registrationAttendeeId: crossedYouth, offeringId: x, reason: "Synthetic: staff placement during a rush" }, now),
+    setClassSelections(rushClubs[crossed]!, eventId, { accountId: `director-${crossed}` }, { [crossedYouth]: [y] }, now),
   ]);
-  const realSeats = await seatsIn(x);
-  assert(realSeats <= 4, `the class holds ${realSeats} real seats over its limit of 4`);
-  // Staff place only into a full class, so either the director took the seat and staff placed over it, or staff found a
-  // seat still free and were told to pick it normally. Never both into one seat.
-  const outcomes = lastSeat.map((result) => (result.status === "fulfilled" ? "ok" : String(result.reason)));
-  assert(lastSeat[1]!.status === "fulfilled", `the director's save for the free seat should succeed (${outcomes.join("; ")})`);
-  assert(lastSeat[0]!.status === "fulfilled" || /still has a seat/.test(outcomes[0]!), `staff placement: ${outcomes[0]}`);
-  console.log("ok  a staff placement and a director save raced for the last seat without overfilling it");
+  const outcomes = both.map((result) => (result.status === "fulfilled" ? "ok" : String(result.reason)));
+  assert((await inSunday(crossedYouth)) === 1, `the youth should hold one Sunday class, not ${await inSunday(crossedYouth)} (${outcomes.join("; ")})`);
+  assert(both.some((result) => result.status === "fulfilled"), `one of the two should go through (${outcomes.join("; ")})`);
+  console.log("ok  a staff placement and a director save for the same youth and session left one class");
 }
 
 main()

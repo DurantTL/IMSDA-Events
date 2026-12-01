@@ -146,6 +146,7 @@ function pickSaveDatabase() {
       createManyAndReturn: vi.fn(async () => { calls.push("create"); return [{ id: "e-knots" }]; }),
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };
   mocks.getPrisma.mockReturnValue(db);
@@ -216,6 +217,7 @@ describe("path: a system administrator removes a pick (#1098)", () => {
       honorWeekendCompletionLink: { findFirst: vi.fn().mockResolvedValue(null) },
       honorClassChange: { createManyAndReturn: vi.fn(async () => { calls.push("log"); return [{ id: "change-9" }]; }) },
       $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(0),
     };
     let committed = false;
     const db = {
