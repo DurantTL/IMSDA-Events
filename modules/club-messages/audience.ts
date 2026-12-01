@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { isEmail } from "@/lib/field-validation";
+import { formatPersonName } from "@/lib/person-name";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { announcementOptOutFor, normalizeEmailAddress } from "@/modules/communications/email-preferences";
 import { loadAnnouncementOptOuts } from "@/modules/communications/email-preferences-repository";
@@ -73,7 +74,7 @@ export async function resolveClubMessageAudience(
       for (const parent of member.parents) add(cleanEmail(parent.email), parent.name);
     }
     if (audience.staff && (staffTypes as readonly string[]).includes(member.attendeeType)) {
-      const name = member.person ? `${member.person.firstName} ${member.person.lastName}` : "";
+      const name = member.person ? formatPersonName(member.person) : "";
       add(cleanEmail(member.contact?.email) ?? cleanEmail(member.person?.normalizedEmail), name);
     }
   }

@@ -17,7 +17,7 @@ import {
   clubMessageStaffTypeLabels,
   type ClubMessageClassLevel,
   type ClubMessageStaffType,
-} from "@/modules/club-messages/domain";
+} from "@/modules/club-messages/labels";
 import type { ClubMessageHistoryRow, ClubMessagePreview } from "@/modules/club-messages/repository";
 import styles from "./club-messages.module.css";
 
