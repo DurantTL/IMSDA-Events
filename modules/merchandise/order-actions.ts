@@ -7,8 +7,12 @@ import { buildMerchandiseReceiptBlock } from "@/modules/communications/message-b
 import { enqueueMerchandiseReceiptMessage } from "@/modules/communications/transactional-messages";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
 import { merchandiseOrderStatusWords, type MerchandiseOrderStatusValue } from "@/modules/merchandise/domain";
+import { soldByVariant } from "@/modules/merchandise/registration-orders";
 import {
   formatReceiptNumber,
+  planMerchandiseSizeChange,
+  sizeChangeHistoryText,
+  type MerchandiseSizeChangeInput,
   merchandisePaymentMethodLine,
   planMerchandiseOrderTransition,
   type MerchandiseOrderActionInput,
@@ -27,7 +31,7 @@ import {
  * same submission retried). A retry with the same `clientRequestId` returns the stored result and writes nothing new.
  */
 
-export type MerchandiseOrderActionErrorCode = "FINANCE_REQUIRED" | "ORDER_NOT_FOUND" | "ORDER_NOT_ACTIONABLE" | "PAID_ORDER_NEEDS_REFUND" | "IDEMPOTENCY_CONFLICT";
+export type MerchandiseOrderActionErrorCode = "FINANCE_REQUIRED" | "ORDER_NOT_FOUND" | "ORDER_NOT_ACTIONABLE" | "PAID_ORDER_NEEDS_REFUND" | "IDEMPOTENCY_CONFLICT" | "PAID_ORDER_NEEDS_EXCHANGE" | "LINE_NOT_FOUND" | "SIZE_NOT_AVAILABLE" | "SIZE_SOLD_OUT" | "SIZE_PRICE_DIFFERS" | "SIZE_UNCHANGED";
 
 export class MerchandiseOrderActionError extends Error {
   constructor(public readonly code: MerchandiseOrderActionErrorCode, message: string, public readonly status: 403 | 404 | 409) {
@@ -194,5 +198,84 @@ async function queueReceipt(
       lines: lines.map((line) => ({ productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
       feeCents: input.order.feeCents, taxCents: input.order.taxCents, totalCents: input.order.totalCents, methodLine, comped: input.updated.status === "COMPED",
     }),
+  });
+}
+
+export type MerchandiseSizeChangeResult = { replayed: boolean; line: { id: string; variantId: string; variantLabel: string } };
+
+/**
+ * Moves one line of an unpaid (pending) order to another size of the same product, at the same price, tax and fee
+ * terms, with a required reason. The order, then both size rows, are locked first, so a payment, a cancel or another
+ * order for the last unit cannot slip in between the checks and the write.
+ *
+ * Stock is not a stored counter: units held are counted from the lines of pending, paid and comped orders. Moving the
+ * line therefore releases the old size and takes the new one in the same write, and retrying the same submission
+ * (same `clientRequestId`) returns the stored result without moving anything again. A paid or comped order is refused:
+ * its line stays as it was sold. The caller (the route) checks who may do this.
+ */
+export async function changeMerchandiseOrderSize(
+  eventId: string,
+  orderId: string,
+  actorUserId: string,
+  input: MerchandiseSizeChangeInput,
+): Promise<MerchandiseSizeChangeResult> {
+  return getPrisma().$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "MerchandiseOrder" WHERE "id" = ${orderId} AND "eventId" = ${eventId} FOR UPDATE`;
+    if (locked.length === 0) throw new MerchandiseOrderActionError("ORDER_NOT_FOUND", "That merchandise order was not found.", 404);
+    const order = await tx.merchandiseOrder.findFirst({ where: { id: orderId, eventId }, select: { id: true, status: true, lines: { where: { eventId }, select: { id: true, productId: true, variantId: true, productNameSnapshot: true, variantLabelSnapshot: true, quantity: true, unitPriceCentsSnapshot: true, taxTreatmentSnapshot: true, feePolicySnapshot: true } } } });
+    if (!order) throw new MerchandiseOrderActionError("ORDER_NOT_FOUND", "That merchandise order was not found.", 404);
+    const line = order.lines.find((candidate) => candidate.id === input.lineId);
+
+    const existing = await tx.merchandiseOrderStatusChange.findFirst({ where: { orderId, clientRequestId: input.clientRequestId }, select: { action: true, reason: true } });
+    if (existing) {
+      if (existing.action !== "CHANGE_SIZE" || !existing.reason?.endsWith(`: ${input.reason}`) || !line || line.variantId !== input.variantId) {
+        throw new MerchandiseOrderActionError("IDEMPOTENCY_CONFLICT", "That request was already used for a different change. Reload the page and try again.", 409);
+      }
+      return { replayed: true, line: { id: line.id, variantId: input.variantId, variantLabel: line.variantLabelSnapshot } };
+    }
+
+    await assertEventOpenForMoney(tx, eventId, "staff");
+    const plan = planMerchandiseSizeChange(order.status);
+    if (!plan.ok) throw new MerchandiseOrderActionError(plan.code, plan.message, 409);
+    if (!line || !line.productId) throw new MerchandiseOrderActionError("LINE_NOT_FOUND", "That item is not on this order.", 404);
+    if (line.variantId === input.variantId) throw new MerchandiseOrderActionError("SIZE_UNCHANGED", "The order already has that size.", 409);
+    if (order.lines.some((other) => other.id !== line.id && other.variantId === input.variantId)) {
+      throw new MerchandiseOrderActionError("SIZE_NOT_AVAILABLE", "This order already has that size. Each size can be on an order once.", 409);
+    }
+
+    // Both size rows are locked in a fixed order, the same way registration orders lock them, so two changes cannot deadlock.
+    const lockIds = [...new Set([input.variantId, ...(line.variantId ? [line.variantId] : [])])].sort();
+    await tx.$queryRaw(Prisma.sql`SELECT v."id" FROM "MerchandiseProductVariant" v JOIN "MerchandiseProduct" p ON p."id" = v."productId" WHERE v."id" IN (${Prisma.join(lockIds)}) AND p."eventId" = ${eventId} ORDER BY v."id" FOR UPDATE OF v`);
+    const target = await tx.merchandiseProductVariant.findFirst({
+      where: { id: input.variantId, productId: line.productId, isEnabled: true, isArchived: false, product: { eventId, isEnabled: true, isArchived: false } },
+      select: { id: true, label: true, availability: { where: { isActive: true }, select: { id: true, priceCents: true, taxTreatment: true, feePolicy: true, inventoryPolicy: true, inventoryQuantity: true, minQuantity: true, maxQuantity: true } } },
+    });
+    const availability = target?.availability[0];
+    if (!target || !availability) throw new MerchandiseOrderActionError("SIZE_NOT_AVAILABLE", "That size is not offered for this product.", 409);
+    if (availability.priceCents !== line.unitPriceCentsSnapshot || availability.taxTreatment !== line.taxTreatmentSnapshot || availability.feePolicy !== line.feePolicySnapshot) {
+      throw new MerchandiseOrderActionError("SIZE_PRICE_DIFFERS", "That size is sold on different price terms, so it can't be swapped in here. Prices are changed separately.", 409);
+    }
+    if (line.quantity < availability.minQuantity || (availability.maxQuantity !== null && line.quantity > availability.maxQuantity)) {
+      throw new MerchandiseOrderActionError("SIZE_NOT_AVAILABLE", "That size can't be ordered in this quantity.", 409);
+    }
+    if (availability.inventoryPolicy === "TRACKED") {
+      const sold = (await soldByVariant(tx, [target.id])).get(target.id) ?? 0;
+      if ((availability.inventoryQuantity ?? 0) - sold < line.quantity) throw new MerchandiseOrderActionError("SIZE_SOLD_OUT", "There isn't enough of that size left.", 409);
+    }
+
+    await tx.merchandiseOrderLine.update({ where: { id: line.id }, data: { variantId: target.id, variantLabelSnapshot: target.label, availabilityId: availability.id } });
+    await tx.merchandiseOrderStatusChange.create({
+      data: {
+        orderId, eventId, fromStatus: order.status, toStatus: order.status, actorUserId, action: "CHANGE_SIZE", clientRequestId: input.clientRequestId,
+        reason: sizeChangeHistoryText({ productName: line.productNameSnapshot, from: line.variantLabelSnapshot, to: target.label, reason: input.reason }),
+      },
+    });
+    // Ids only: no purchaser details and no free-text reason (the reason is kept on the order history).
+    await writeAuditLog({
+      eventId, actorUserId, action: "MERCHANDISE_ORDER_SIZE_CHANGED", entityType: "MerchandiseOrder", entityId: orderId,
+      summary: "Changed the size on an unpaid merchandise order.",
+      metadata: { lineId: line.id, fromVariantId: line.variantId, toVariantId: target.id, quantity: line.quantity, status: order.status, reasonProvided: true },
+    }, tx);
+    return { replayed: false, line: { id: line.id, variantId: target.id, variantLabel: target.label } };
   });
 }

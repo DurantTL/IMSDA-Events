@@ -243,6 +243,8 @@ enum MerchandiseOrderAction {
   MARK_PAID
   COMP
   CANCEL
+  /// An unpaid order's line moved to another size of the same product (#148).
+  CHANGE_SIZE
 }
 
 enum MerchandiseInventoryPolicy {

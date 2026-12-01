@@ -63,7 +63,7 @@ export function planMerchandiseOrderTransition(action: MerchandiseOrderActionVal
 export function merchandiseOrderActionPermissions(permissions: ReadonlyArray<string>) {
   const canView = permissions.includes("CONFIGURE_EVENT") && (permissions.includes("MANAGE_REGISTRATION") || permissions.includes("MANAGE_FINANCE"));
   const finance = canView && permissions.includes("MANAGE_FINANCE");
-  return { canMarkPaid: finance, canComp: finance, canCancel: canView };
+  return { canMarkPaid: finance, canComp: finance, canCancel: canView, canChangeSize: canView };
 }
 export type MerchandiseOrderActionPermissions = ReturnType<typeof merchandiseOrderActionPermissions>;
 
@@ -81,6 +81,36 @@ export function merchandiseOrderActionAllowed(action: MerchandiseOrderActionValu
 /** Which actions can still be taken on an order in this status, ignoring who is asking. */
 export function availableMerchandiseOrderActions(status: MerchandiseOrderStatusValue): MerchandiseOrderActionValue[] {
   return (["MARK_PAID", "COMP", "CANCEL"] as const).filter((action) => ALLOWED_FROM[action].includes(status));
+}
+
+/**
+ * Changing a size (#148). Only an unpaid (pending) order's line is moved to another size of the same product, at the
+ * same price, tax and fee terms. A paid or comped order keeps its line as it was sold: moving it would rewrite a
+ * receipt that was already issued, so that is an exchange, handled in a later step with its own history.
+ */
+export type MerchandiseHistoryActionValue = MerchandiseOrderActionValue | "CHANGE_SIZE";
+
+export const merchandiseSizeChangeSchema = z.object({
+  clientRequestId,
+  lineId: z.string().trim().min(1, "Choose the item to change.").max(64),
+  variantId: z.string().trim().min(1, "Choose the new size.").max(64),
+  reason,
+});
+export type MerchandiseSizeChangeInput = z.infer<typeof merchandiseSizeChangeSchema>;
+
+export const PAID_ORDER_SIZE_MESSAGE = "A paid or comped order can't have its size changed here. It keeps the item as it was sold; an exchange is handled separately.";
+
+export function planMerchandiseSizeChange(status: MerchandiseOrderStatusValue):
+  | { ok: true }
+  | { ok: false; code: "PAID_ORDER_NEEDS_EXCHANGE" | "ORDER_NOT_ACTIONABLE"; message: string } {
+  if (status === "PENDING") return { ok: true };
+  if (status === "PAID" || status === "COMPED") return { ok: false, code: "PAID_ORDER_NEEDS_EXCHANGE", message: PAID_ORDER_SIZE_MESSAGE };
+  return { ok: false, code: "ORDER_NOT_ACTIONABLE", message: `This order is already marked "${merchandiseOrderStatusWords[status]}", so its size can't be changed. Reload the page to see its current state.` };
+}
+
+/** The history line for a size change. The reason is always the text after the last ": ". */
+export function sizeChangeHistoryText(input: { productName: string; from: string; to: string; reason: string }) {
+  return `${input.productName} ${input.from} to ${input.to}: ${input.reason}`;
 }
 
 export function formatReceiptNumber(sequence: number) {
@@ -103,4 +133,4 @@ export function merchandisePaymentMethodLine(input: { status: MerchandiseOrderSt
   return label;
 }
 
-export const merchandiseActionWords: Record<MerchandiseOrderActionValue, string> = { MARK_PAID: "Marked paid", COMP: "Comped", CANCEL: "Cancelled" };
+export const merchandiseActionWords: Record<MerchandiseHistoryActionValue, string> = { MARK_PAID: "Marked paid", COMP: "Comped", CANCEL: "Cancelled", CHANGE_SIZE: "Size changed" };

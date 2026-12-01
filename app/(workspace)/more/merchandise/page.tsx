@@ -53,7 +53,7 @@ export default async function MerchandisePage({
   return (
     <>
       <MerchandiseAdminWorkspace canApproveSales={canApproveSales} eventId={event.id} />
-      {orderList && <MerchandiseOrdersPanel eventId={event.id} permissions={merchandiseOrderActionPermissions(permissions)} pageHref={pageHref} slice={slice} sorting={sorting} totals={orderList.totals} />}
+      {orderList && <MerchandiseOrdersPanel eventId={event.id} permissions={merchandiseOrderActionPermissions(permissions)} pageHref={pageHref} slice={slice} sorting={sorting} sizeOptions={orderList.sizeOptions} totals={orderList.totals} />}
     </>
   );
 }

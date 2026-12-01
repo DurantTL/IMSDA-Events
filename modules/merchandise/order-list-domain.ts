@@ -1,5 +1,5 @@
 import { merchandiseOrderStatusWords, type MerchandiseOrderStatusValue } from "@/modules/merchandise/domain";
-import { merchandisePaymentMethodLine, type MerchandiseOrderActionValue } from "@/modules/merchandise/order-actions-domain";
+import { merchandisePaymentMethodLine, type MerchandiseHistoryActionValue } from "@/modules/merchandise/order-actions-domain";
 
 export type StaffMerchandiseOrder = {
   id: string;
@@ -16,14 +16,14 @@ export type StaffMerchandiseOrder = {
   /** "Cash", "Check #123", "Card (Square), ref …" or "Comped — no charge"; null while unpaid. */
   paymentLine: string | null;
   paidAt: string | null;
-  lines: Array<{ productName: string; variantLabel: string; quantity: number; lineTotalCents: number }>;
+  lines: Array<{ id: string; productId: string | null; productName: string; variantId: string | null; variantLabel: string; quantity: number; lineTotalCents: number }>;
   /** Staff actions, oldest first: who, when, what and the reason they gave. */
-  history: Array<{ id: string; action: MerchandiseOrderActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; actorName: string; createdAt: string; reason: string | null }>;
+  history: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; actorName: string; createdAt: string; reason: string | null }>;
 };
 
 export type MerchandiseTotalsRow = { productName: string; variantLabel: string; quantity: number };
 
-type OrderLike = Pick<StaffMerchandiseOrder, "status" | "lines"> & { registrationActive?: boolean };
+type OrderLike = Pick<StaffMerchandiseOrder, "status"> & { lines: ReadonlyArray<Pick<StaffMerchandiseOrder["lines"][number], "productName" | "variantLabel" | "quantity">>; registrationActive?: boolean };
 
 /** Units by product and size, leaving out cancelled and refunded orders and orders whose registration was cancelled. */
 export function merchandiseTotalsBySize(orders: ReadonlyArray<OrderLike>): MerchandiseTotalsRow[] {
@@ -57,8 +57,8 @@ export function staffOrderFromRecord(order: {
   paymentMethod?: string | null;
   paymentReference?: string | null;
   paidAt?: Date | null;
-  lines: Array<{ productNameSnapshot: string; variantLabelSnapshot: string; quantity: number; lineTotalCents: number }>;
-  statusChanges?: Array<{ id: string; action: MerchandiseOrderActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; reason: string | null; createdAt: Date; actor: { displayName: string } | null }>;
+  lines: Array<{ id?: string; productId?: string | null; variantId?: string | null; productNameSnapshot: string; variantLabelSnapshot: string; quantity: number; lineTotalCents: number }>;
+  statusChanges?: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; reason: string | null; createdAt: Date; actor: { displayName: string } | null }>;
 }): StaffMerchandiseOrder {
   return {
     id: order.id,
@@ -76,6 +76,6 @@ export function staffOrderFromRecord(order: {
     paymentLine: merchandisePaymentMethodLine({ status: order.status, method: order.paymentMethod ?? null, reference: order.paymentReference ?? null }),
     paidAt: order.paidAt?.toISOString() ?? null,
     history: (order.statusChanges ?? []).map((change) => ({ id: change.id, action: change.action, fromStatus: change.fromStatus, toStatus: change.toStatus, actorName: change.actor?.displayName ?? "Staff", createdAt: change.createdAt.toISOString(), reason: change.reason })),
-    lines: order.lines.map((line) => ({ productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
+    lines: order.lines.map((line) => ({ id: line.id ?? "", productId: line.productId ?? null, variantId: line.variantId ?? null, productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
   };
 }
