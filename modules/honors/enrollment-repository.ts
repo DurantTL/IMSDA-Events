@@ -257,13 +257,19 @@ export function liveWaitlistOffer(now: Date) {
   return { status: "OFFERED", offerExpiresAt: { gt: now }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.HonorClassWaitlistEntryWhereInput;
 }
 
-export async function seatCounts(client: Prisma.TransactionClient, eventId: string, owner: SeatOwner | null, now: Date) {
+/**
+ * Live seat counts per class. `offeringIds` narrows the count to those classes: a save passes the classes it locked, so it
+ * reads only their rows. Counting the whole event made every concurrent save read every other save's new seat, and the
+ * database's serializable check then cancelled saves for unrelated classes and asked directors to save again (#2071).
+ */
+export async function seatCounts(client: Prisma.TransactionClient, eventId: string, owner: SeatOwner | null, now: Date, offeringIds?: readonly string[]) {
+  const classes = offeringIds ? { offeringId: { in: [...offeringIds] } } : {};
   const [all, club, offers, clubOffers] = await Promise.all([
-    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...seatHoldingEnrollment }, _count: { _all: true } }),
-    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...ownerSeats(owner), ...seatHoldingEnrollment }, _count: { _all: true } }),
-    client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...liveWaitlistOffer(now) }, _count: { _all: true } }),
+    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...seatHoldingEnrollment }, _count: { _all: true } }),
+    client.honorEnrollment.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...ownerSeats(owner), ...seatHoldingEnrollment }, _count: { _all: true } }),
+    client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...classes, ...liveWaitlistOffer(now) }, _count: { _all: true } }),
     owner?.kind === "club"
-      ? client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, organizationId: owner.organizationId, ...liveWaitlistOffer(now) }, _count: { _all: true } })
+      ? client.honorClassWaitlistEntry.groupBy({ by: ["offeringId"], where: { eventId, ...classes, organizationId: owner.organizationId, ...liveWaitlistOffer(now) }, _count: { _all: true } })
       : Promise.resolve([]),
   ]);
   return {
@@ -417,6 +423,13 @@ async function setOwnerClassSelections(
       await prisma.$transaction(async (tx) => {
         waitlistMessageIds = [];
         classChangesLogged = [];
+        // One save per registration at a time (#2071): the transaction runs at read committed, so this lock, not the
+        // database's serializable check, keeps two saves for the same people from both passing the one-class-per-session rule.
+        if (owner.kind === "club") {
+          await tx.$queryRaw`SELECT r.id FROM "Registration" r JOIN "ClubEventRegistration" c ON c."registrationId" = r.id WHERE c."eventId" = ${eventId} AND c."organizationId" = ${owner.organizationId} AND c."teamKey" = '' FOR UPDATE OF r`;
+        } else {
+          await tx.$queryRaw`SELECT id FROM "Registration" WHERE id = ${owner.registrationId} FOR UPDATE`;
+        }
         const registration = await loadRegistration(tx, owner, eventId);
         // The site's own close when it has one, else the event's: the same deadline the class waitlist uses (#831).
         if (!classChangesOpen(registration.event, registration.location, now)) {
@@ -496,8 +509,15 @@ async function setOwnerClassSelections(
         // saves for the same class queue up instead of both reading "one left", and a waitlist offer can't be
         // made against a seat another save is taking.
         const lockIds = [...new Set([...gaining, ...freedOfferingIds, ...openEntries.map((entry) => entry.offeringId)])].sort();
+        // The limits are read under the lock, so a staff change to a class's size can't slip in between (#2071).
+        const lockedLimits = new Map<string, { capacity: number; perClubLimit: number | null }>();
         if (lockIds.length > 0) {
-          await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+          const locked = await tx.$queryRaw<Array<{ id: string; capacity: number; perClubLimit: number | null }>>`SELECT id, capacity, "perClubLimit" FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+          for (const row of locked) lockedLimits.set(row.id, { capacity: row.capacity, perClubLimit: row.perClubLimit });
+          // Touching the locked classes makes any other seat change for them that runs at serializable, and started
+          // before this save commits (a staff placement, a waitlist accept, restored seats), fail and retry with fresh
+          // counts instead of counting from before this save. Every one of them locks the class first, like this.
+          await tx.$executeRaw`UPDATE "HonorOffering" SET "updatedAt" = "updatedAt" WHERE id IN (${Prisma.join(lockIds)})`;
         }
         // A class with a line gives its free seats to the line first, so a direct pick never jumps ahead of it:
         // offers that ran out lapse and their seats go to the next youth (#831). The person's own live offer still holds its seat here.
@@ -547,9 +567,10 @@ async function setOwnerClassSelections(
         }
 
         // An offer held for someone else keeps its seat: it counts with the seats taken (#831).
-        const counts = await seatCounts(tx, eventId, owner, now);
+        // Only the classes this save gains are checked, and only they are counted (#2071): they are locked above.
+        const counts = await seatCounts(tx, eventId, owner, now, gaining);
         for (const offeringId of gaining) {
-          const offering = offeringsById.get(offeringId)!;
+          const offering = { ...offeringsById.get(offeringId)!, ...lockedLimits.get(offeringId) };
           if ((counts.taken.get(offeringId) ?? 0) + (counts.reserved.get(offeringId) ?? 0) > offering.capacity) {
             throw new ClassSelectionError("CLASS_FULL", `${offering.honorName} is full. Choose another class.`);
           }
@@ -617,7 +638,10 @@ async function setOwnerClassSelections(
             },
           }, tx);
         }
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        // Read committed (#2071): each statement sees seats other saves have committed, and the locks above keep two saves
+        // for the same class, or for the same registration, in line. At serializable, saves for different classes
+        // cancelled each other and directors were asked to save again on nearly half of saves during a rush.
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
       // The offer emails go out after the save commits, one to each director; a failure leaves them queued (#831).
       if (waitlistMessageIds.length > 0) await (await import("@/modules/honors/waitlist-repository")).deliverWaitlistOfferMessages(waitlistMessageIds);
       await (await import("@/modules/honors/class-change-emails")).kickClassChangeEmails(classChangesLogged);
