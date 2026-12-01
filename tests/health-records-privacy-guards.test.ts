@@ -165,6 +165,7 @@ describe("removing a roster member erases their Health Record", () => {
       clubMeetingAttendance: { deleteMany: vi.fn(async () => { calls.push("attendance"); }) },
       healthRecord: { deleteMany: vi.fn(async () => { calls.push("healthRecord"); }) },
       healthRecordLink: { updateMany: vi.fn(async () => { calls.push("healthRecordLink"); }) },
+      clubUnit: { updateMany: vi.fn(async () => ({ count: 0 })) },
       clubRosterMember: { findUnique: vi.fn(async () => row), update: vi.fn(async () => { calls.push("member"); }) },
     };
     vi.doMock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));

@@ -27,6 +27,8 @@ export const ROSTER_EXPORT_COLUMNS = {
   /** Baptized (#1852), any type; offered to everyone who may export the roster. */
   baptized: { header: "Baptized", sensitive: false },
   role: { header: "Role", sensitive: false },
+  /** The member's unit (#1690): offered only while the club has units on, and blank otherwise. */
+  unit: { header: "Unit", sensitive: false },
   guardian1Name: { header: "Emergency contact 1 name", sensitive: true, guardian: true },
   guardian1Relationship: { header: "Emergency contact 1 relationship", sensitive: true, guardian: true },
   guardian1Email: { header: "Emergency contact 1 email", sensitive: true, guardian: true },
@@ -67,9 +69,9 @@ export function isGuardianRosterExportColumn(key: RosterExportColumnKey) {
   return (ROSTER_EXPORT_COLUMNS[key] as RosterExportColumnDefinition).guardian === true;
 }
 
-/** The columns a person may be offered: guardian columns only when they may see guardians. */
-export function rosterExportColumnKeysFor(canSeeGuardians: boolean): RosterExportColumnKey[] {
-  return ROSTER_EXPORT_COLUMN_KEYS.filter((key) => canSeeGuardians || !isGuardianRosterExportColumn(key));
+/** The columns a person may be offered: guardian columns only when they may see guardians, and the unit column (#1690) only while the club has units on. */
+export function rosterExportColumnKeysFor(canSeeGuardians: boolean, unitsEnabled = false): RosterExportColumnKey[] {
+  return ROSTER_EXPORT_COLUMN_KEYS.filter((key) => (canSeeGuardians || !isGuardianRosterExportColumn(key)) && (unitsEnabled || key !== "unit"));
 }
 
 /** Parses a guardian column key into its slot (1 or 2) and field, or null for any other column. */

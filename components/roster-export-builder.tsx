@@ -54,6 +54,7 @@ export function RosterExportBuilder({
   organizationId = "",
   canSeeBirthDates = false,
   canSeeGuardians = false,
+  unitsEnabled = false,
   initialFormats = [],
   coordinator,
 }: {
@@ -62,6 +63,8 @@ export function RosterExportBuilder({
   canSeeBirthDates?: boolean;
   /** Directors and deputies only (#510): everyone else is never offered the guardian columns. */
   canSeeGuardians?: boolean;
+  /** The club has units on (#1690): offers the Unit column. */
+  unitsEnabled?: boolean;
   initialFormats?: RosterExportFormatRecord[];
   /** Set for an Area Coordinator (#1760): the same column builder over the coordinator's own column list. */
   coordinator?: CoordinatorExportSetup;
@@ -95,8 +98,8 @@ export function RosterExportBuilder({
 
   const chosenKeys = useMemo(() => new Set(columns.map((column) => column.key)), [columns]);
   const offeredKeys: string[] = useMemo(
-    () => (coordinator ? COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS : rosterExportColumnKeysFor(canSeeGuardians)),
-    [coordinator, canSeeGuardians],
+    () => (coordinator ? COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS : rosterExportColumnKeysFor(canSeeGuardians, unitsEnabled)),
+    [coordinator, canSeeGuardians, unitsEnabled],
   );
   const available = offeredKeys.filter((key) => !chosenKeys.has(key));
   // The coordinator list has nothing sensitive to confirm: those columns are simply never offered.
@@ -218,7 +221,7 @@ export function RosterExportBuilder({
     setError("");
     setNotice(`Loaded "${format.name}".`);
     // A format saved by someone who could see guardians never brings those columns in for someone who can't (#510).
-    const offered = format.columns.filter((column) => canSeeGuardians || !isGuardianRosterExportColumn(column.key));
+    const offered = format.columns.filter((column) => (canSeeGuardians || !isGuardianRosterExportColumn(column.key)) && (unitsEnabled || column.key !== "unit"));
     setColumns(offered);
     if (!sensitiveRosterExportColumns(offered).length) setConfirmSensitive(false);
   }

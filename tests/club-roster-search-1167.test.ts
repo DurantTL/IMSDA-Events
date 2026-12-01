@@ -422,7 +422,7 @@ describe("filters combine and reset together (#1167 review)", () => {
   });
 
   it("resets the search, Details needed, the grade and compliance filters together, in one history entry that takes all of them out of the address (rule B2, #1456)", () => {
-    expect(clearedRosterFilters()).toEqual({ query: "", detailsOnly: false, complianceFilter: null, grade: "" });
+    expect(clearedRosterFilters()).toEqual({ query: "", detailsOnly: false, complianceFilter: null, grade: "", unit: "" });
     const source = readFileSync(path.join(process.cwd(), "components/club-roster-workspace.tsx"), "utf8");
     const start = source.indexOf("function clearFilters()");
     const body = source.slice(start, source.indexOf("\n  }\n", start));
@@ -430,7 +430,8 @@ describe("filters combine and reset together (#1167 review)", () => {
     expect(body).toContain('setDetailsRaw("")');
     expect(body).toContain('setComplianceRaw("")');
     expect(body).toContain("setGradeRaw(cleared.grade)");
-    expect(body).toContain('writeAddressParams({ q: null, filter: null, compliance: null, grade: null }, "push")');
+    expect(body).toContain("setUnitRaw(cleared.unit)");
+    expect(body).toContain('writeAddressParams({ q: null, filter: null, compliance: null, grade: null, unit: null }, "push")');
     // The one address helper leaves every other param (?year=) alone.
     expect(source).not.toContain("dropFilterParams");
     expect(source).toContain('useAddressParam("filter"');

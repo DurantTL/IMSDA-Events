@@ -13,6 +13,8 @@ import { carryForwardOversightOpen } from "@/modules/club-rosters/carry-forward-
 import { rosterYearView } from "@/modules/club-rosters/domain";
 import { rosterContactsForAccess, rosterGuardiansForAccess, rosterParentsForAccess } from "@/modules/club-rosters/guardians-access";
 import { ROSTER_DETAILS_NEEDED_FILTER, rosterSectionsStartClosed } from "@/modules/club-rosters/roster-view";
+import { rosterUnitOptions } from "@/modules/club-units/repository";
+import { validUnitFilter } from "@/modules/club-units/domain";
 import { listRoster } from "@/modules/club-rosters/repository";
 import { isGuestClub, listTransferClubOptions } from "@/modules/club-transfers/repository";
 import { personIdsMovedToOtherClubs } from "@/modules/earned-awards/order-source";
@@ -38,9 +40,9 @@ export default async function ClubRosterPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ q?: string | string[]; compliance?: string; filter?: string | string[]; year?: string | string[]; returnTo?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; compliance?: string; filter?: string | string[]; grade?: string | string[]; unit?: string | string[]; year?: string | string[]; returnTo?: string | string[] }>;
 }) {
-  const [{ organizationId }, { q: qParam, compliance: complianceParam, filter: filterParam, year: yearParam, returnTo: returnToParam }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { q: qParam, compliance: complianceParam, filter: filterParam, grade: gradeParam, unit: unitParam, year: yearParam, returnTo: returnToParam }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   // The previous or next club year can be opened with ?year= (#541), read-only:
@@ -53,9 +55,11 @@ export default async function ClubRosterPage({
   const canTransfer = access.capabilities.manageTeam && !readOnly && !(await isGuestClub(organizationId));
   // School type and church membership (#1668): not for a Clubs Administrator acting as director.
   const schoolDetails = rosterSchoolDetailsVisible(access);
+  // Optional units (#1690): the filter and each row's unit, only while the club has them on.
+  const units = await rosterUnitOptions(organizationId, clubYear);
   const [members, complianceStatuses, clubOptions, guardians, parents, contacts] = await Promise.all([
     // School type and church membership (#1668): this is the club's own roster (director, deputy, registrar).
-    listRoster(organizationId, clubYear, new Date(), { includeSchoolDetails: schoolDetails }),
+    listRoster(organizationId, clubYear, new Date(), { includeSchoolDetails: schoolDetails, ...(units ? { includeUnits: true } : {}) }),
     clubPortalComplianceStatuses(organizationId, clubYear, access.capabilities),
     canTransfer ? listTransferClubOptions(organizationId) : Promise.resolve([]),
     // Guardian contacts (#510): the club's director and deputy only, and only on the current and next year, where they can be edited (#959).
@@ -65,7 +69,12 @@ export default async function ClubRosterPage({
   ]);
   // No class history link for someone who has moved to another club (#791); the page would 404 for them. One query for the whole roster.
   const movedAway = await personIdsMovedToOtherClubs(organizationId, members.flatMap((member) => (member.personId ? [member.personId] : [])));
-  const linkableMembers = members.map((member) => (member.personId && movedAway.has(member.personId) ? { ...member, personId: undefined } : member));
+  // A unit counts only for an active person in one of this year's units; a leftover link to another year's unit reads as no unit (#1690).
+  const unitIds = new Set((units ?? []).map((unit) => unit.id));
+  const linkableMembers = members.map((member) => {
+    const linked = member.personId && movedAway.has(member.personId) ? { ...member, personId: undefined } : member;
+    return units && linked.unitId && !(member.status === "ACTIVE" && unitIds.has(linked.unitId)) ? { ...linked, unitId: null } : linked;
+  });
   // The Health tab (#611): only with the feature on, for the current year, and
   // for the club's own director or deputy. Status and a plain flag, never text.
   // A club Registrar (#923) gets an entry link with the status only: no clinical-note flag, nothing to read.
@@ -141,6 +150,8 @@ export default async function ClubRosterPage({
         // The club Home "Review roster" task links to `?filter=details-needed` and counts with `rosterRowMissingFields` (through `rosterDetailsNeeded`),
         // so the roster opens on the same list that count describes. Any other value shows the whole roster (#1167).
         detailsNeededFirst={filterParam === ROSTER_DETAILS_NEEDED_FILTER}
+        initialGrade={(Array.isArray(gradeParam) ? gradeParam[0] : gradeParam) ?? ""}
+        initialUnit={units ? validUnitFilter((Array.isArray(unitParam) ? unitParam[0] : unitParam) ?? "", units) : ""}
         initialQuery={(Array.isArray(qParam) ? qParam[0] : qParam)?.trim().slice(0, 80) ?? ""}
         complianceStatuses={complianceStatuses}
         headingActions={canTransfer ? <RequestTransferButton clubOptions={clubOptions} organizationId={organizationId} /> : undefined}
@@ -158,6 +169,7 @@ export default async function ClubRosterPage({
         sectionsStartClosed={rosterSectionsStartClosed(access.club.role)}
         schoolDetails={schoolDetails}
         tltDetails={tltDetails}
+        units={units ?? undefined}
       />
       {canTransfer && <ClubTransfersPanel organizationId={organizationId} />}
     </>

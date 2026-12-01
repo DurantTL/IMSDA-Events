@@ -142,9 +142,16 @@ export async function moveImportYear(organizationId: string, fromYear: string, t
       if (preview.conflicts.length > 0) {
         throw new ImportYearMoveError("IMPORT_MOVE_CONFLICT", "Nothing was moved. Resolve the conflicts listed, then try again.", preview);
       }
+      // Units belong to one club year (#1690): a moved person leaves their unit and any unit label rather than carry a link across years.
+      const movingIds = (await tx.clubRosterMember.findMany({ where: { organizationId, clubYear: fromYear, source: "IMPORT" }, select: { id: true } })).map((row) => row.id);
+      if (movingIds.length > 0) {
+        await tx.clubUnit.updateMany({ where: { counselorMemberId: { in: movingIds } }, data: { counselorMemberId: null } });
+        await tx.clubUnit.updateMany({ where: { captainMemberId: { in: movingIds } }, data: { captainMemberId: null } });
+        await tx.clubUnit.updateMany({ where: { scribeMemberId: { in: movingIds } }, data: { scribeMemberId: null } });
+      }
       const moved = await tx.clubRosterMember.updateMany({
         where: { organizationId, clubYear: fromYear, source: "IMPORT" },
-        data: { clubYear: toYear },
+        data: { clubYear: toYear, unitId: null },
       });
       if (moved.count !== preview.rowsToMove) {
         throw new ImportYearMoveError("IMPORT_MOVE_CONFLICT", "Someone changed this club's roster at the same moment. Nothing was moved; preview again.");
