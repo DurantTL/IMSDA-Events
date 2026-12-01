@@ -25,7 +25,7 @@ describe("the phone audit's #996 rules", () => {
   });
 
   it("visits the pages it never had, including the invalid-link states", () => {
-    for (const route of ["/login", "/forgot-password", "/reset-password", "/profile/sign-in", "/recover-registration", "/calendar", "/clubs", "/select-event", "/archived-events"]) {
+    for (const route of ["/sign-in", "/forgot-password", "/reset-password", "/profile/sign-in", "/recover-registration", "/calendar", "/clubs", "/select-event", "/archived-events"]) {
       expect(script, route).toContain(`path: "${route}"`);
     }
     for (const prefix of ["/manage/", "/unsubscribe/", "/staff-invite/"]) expect(script, prefix).toContain(`path: \`${prefix}\${P}-invalid-link-token`);

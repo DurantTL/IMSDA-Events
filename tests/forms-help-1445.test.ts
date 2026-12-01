@@ -96,13 +96,12 @@ describe("Forms help placements", () => {
     expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR", formsHelpContact: contact }))).toContain("Forms help");
     expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR" }))).not.toContain("Forms help");
   });
-  it("is wired into the registration page, form, sign-in and login", () => {
+  it("is wired into the registration page, form, sign-in", () => {
     expect(readFileSync("app/(public)/register/[eventSlug]/[formSlug]/page.tsx", "utf8")).toContain("formsHelpContact={formsHelpContact}");
     expect(readFileSync("components/public-registration-form.tsx", "utf8").match(/<FormsHelpRow/g)).toHaveLength(2);
     // The link under Submit sits after the navy submit card, not inside it: navy text on navy is unreadable, and the card
     // hides its own direct-child buttons on phones (#1445 review).
     expect(readFileSync("components/public-registration-form.tsx", "utf8")).toMatch(/<\/section>\s*\{formsHelpContact && <FormsHelpRow contact=\{formsHelpContact\} \/>\}/);
     expect(readFileSync("app/sign-in/page.tsx", "utf8")).toContain("<FormsHelp");
-    expect(readFileSync("app/login/page.tsx", "utf8")).toContain("<FormsHelp");
   });
 });

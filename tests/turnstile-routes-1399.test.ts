@@ -46,7 +46,6 @@ vi.mock("@/modules/forms/public-repository", () => ({
   PublicRegistrationError: class extends Error {},
   submitPublicRegistration: mocks.submitPublicRegistration,
 }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => true }));
 vi.mock("@/modules/account-merge/unified-sign-in", () => ({ unifiedPasswordSignIn: mocks.unifiedPasswordSignIn }));
 vi.mock("@/modules/attendee-accounts/sign-in-code-issue", () => ({ startSignInCodeIfRequired: async () => ({ required: false }) }));
 vi.mock("@/modules/attendee-accounts/session-store", () => ({ ATTENDEE_SESSION_COOKIE_NAME: "a", ATTENDEE_SESSION_LIFETIME_SECONDS: 1 }));

@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Synthetic data only.
  */
 const mocks = vi.hoisted(() => ({
-  enabled: vi.fn(),
   getCurrentSession: vi.fn(),
   cookies: new Map<string, string>(),
   cookieSet: vi.fn(),
@@ -27,7 +26,6 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: <T,>(handler: T) => handler }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: mocks.enabled }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/session-store", () => ({ revokeDatabaseSession: mocks.revokeStaff }));
 vi.mock("@/modules/attendee-accounts/session-store", () => ({
@@ -56,7 +54,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.cookies.clear();
   mocks.cookies.set("imsda_session", "staff-token");
-  mocks.enabled.mockResolvedValue(false);
   mocks.getCurrentSession.mockResolvedValue({ sessionId: "session_1" });
   mocks.resolveStation.mockResolvedValue({ station: { id: "station_1", eventId: "event_1" } });
   mocks.revokeStaff.mockResolvedValue(undefined);
@@ -71,13 +68,11 @@ describe("Stop station signs the staff session out (#1577)", () => {
     expect(mocks.stopStation).toHaveBeenCalledTimes(1);
     expect(mocks.endActAs).toHaveBeenCalledWith("session_1");
     expect(mocks.revokeStaff).toHaveBeenCalledWith("staff-token");
-    expect(mocks.revokeAttendee).not.toHaveBeenCalled();
-    expect(clearedNames()).toEqual(["__Host-imsda_session", "imsda_check_in_station", "imsda_session"]);
-    expect(clearedNames()).toContain("imsda_check_in_station");
+    expect(mocks.revokeAttendee).toHaveBeenCalledTimes(1);
+    expect(clearedNames()).toEqual(expect.arrayContaining(["__Host-imsda_session", "imsda_check_in_station", "imsda_session"]));
   });
 
-  it("also ends the attendee session with one sign-in on", async () => {
-    mocks.enabled.mockResolvedValue(true);
+  it("also ends the attendee session", async () => {
     mocks.cookies.set("imsda_attendee_session", "attendee-token");
     await stopPost(post());
     expect(mocks.revokeAttendee).toHaveBeenCalledWith("attendee-token");
@@ -90,8 +85,7 @@ describe("Stop station signs the staff session out (#1577)", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ stopped: true, signedOut: false });
     expect(mocks.stopStation).toHaveBeenCalledTimes(1);
-    expect(clearedNames()).toEqual(["__Host-imsda_session", "imsda_check_in_station", "imsda_session"]);
-    expect(clearedNames()).toContain("imsda_check_in_station");
+    expect(clearedNames()).toEqual(expect.arrayContaining(["__Host-imsda_session", "imsda_check_in_station", "imsda_session"]));
   });
 
   it("signs nobody out when the station was already stopped (401)", async () => {

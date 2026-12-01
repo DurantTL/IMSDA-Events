@@ -24,7 +24,7 @@ async function fillSignIn(ctx: WalkthroughContext) {
 
 /** Signs in for real and stops on the page that asks for the emailed code. */
 async function signInToCodePage(ctx: WalkthroughContext) {
-  await open(ctx, "/account/sign-in");
+  await open(ctx, "/sign-in");
   await fillSignIn(ctx);
   await ctx.page.getByRole("button", { name: "Sign in", exact: true }).click();
   await ctx.page.waitForURL(/\/account\/sign-in\/code/, slow);
@@ -70,7 +70,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     start: "signed-out",
     steps: {
       "open-sign-in": async (ctx) => {
-        await open(ctx, "/account/sign-in");
+        await open(ctx, "/sign-in");
         return ctx.page.getByLabel("Email address");
       },
       "type-email": async (ctx) => {

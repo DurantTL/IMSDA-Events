@@ -5,7 +5,7 @@ open questions were answered by Caleb on Oct 15, 2026 (build slice by slice, eac
 PR, the new sign-in behind a switch that is off by default), including the questions left open after slice (b) (see ADR 0013, "Oct 15 decisions, latest"). The plan and the read-only dry run (`npm run accounts:dry-run`) shipped
 first. **Slice (a)** adds the link column and the switch with **no behaviour change**: no
 sign-in, session, permission or email changes, and no existing account is linked, created or
-merged. **Slice (b)** (the resolver, linking at activation, linked email changes, the staff-elevation rule) is built behind the switch, off by default; see "What slice (b) added" below. **Slice (c)** (the single sign-in page, the hand-link tool, the admin email-change fix) is built; see "What slice (c) added" below. Slices (d) to (e) follow, each its own PR.
+merged. **Slice (b)** (the resolver, linking at activation, linked email changes, the staff-elevation rule) is built behind the switch, off by default; see "What slice (b) added" below. **Slice (c)** (the single sign-in page, the hand-link tool, the admin email-change fix) is built; see "What slice (c) added" below. **Slice (d)** (link tooling) was not needed at the current scale (see section 3, step 6). **Slice (e)** (this cleanup) removed the switch and the old sign-in pages; see "What slice (e) did" below.
 
 Model in one line: **two tables stay (link, don't merge); a unique nullable
 `User.attendeeAccountId` links a staff `User` to the same person's `AttendeeAccount`.**
@@ -25,8 +25,8 @@ repoint; it is not planned.
   because the foreign key sits on the `User` side. An unlinked staff user is simply a staff
   user whose attendee side is missing, which later slices create again at activation.
 - `PlatformSettings.unifiedSignInEnabled BOOLEAN NOT NULL DEFAULT false`: the one-sign-in
-  switch, off by default. Nothing reads it to change behaviour yet, and there is no settings
-  screen for it yet.
+  switch, off by default. **Retired in slice (e):** one sign-in is always on, nothing reads
+  the column, and it stays in the table only so an app rollback stays safe.
 - `modules/account-merge/account-link.ts`: read-only helpers (the link by user or by
   attendee account, ids only, and the switch). Nothing in a user-facing path calls them.
 - `npm run test:user-attendee-link` (real database, also run in CI) proves the constraints.
@@ -284,9 +284,9 @@ runs only when `PlatformSettings.unifiedSignInEnabled` is true; the admin tools 
   attendee session; an attendee password never gives a staff session or a staff challenge; every failure is one
   identical 401. A staff second step appears only after the staff password is right, and when it is
   completed (or a staff passkey signs in) both sessions are issued. `/login` and `/account/sign-in`
-  redirect to it with the switch on.
+  redirect to it (permanently, since slice (e)).
 - **Admin email change** clears the attendee side's `emailVerifiedAt` and spends every unused attendee
-  token in the same transaction (switch on or off). "Send verification email" (system administrator only,
+  token in the same transaction "Send verification email" (system administrator only,
   rate-limited, ids-only audit) mails a code to the current address; the person enters it at
   `/account/verify-email`. A password reset code or a Google sign-in for the current address also verifies
   it again. There is no "mark verified" toggle.
@@ -309,6 +309,22 @@ Under the link model, **no row moves** in any slice. The only data written, in o
 | (d) | Per approved person: set `User.attendeeAccountId`; set `AttendeeCredential.disabledAt` when the person holds a staff role; one `AuditLog` row (`account.linked`, ids only). |
 | (e) | Drop the code paths, then (separately, optional) the retired attendee credentials of linked people. |
 
+### What slice (e) did
+
+- One sign-in is always on. The `isUnifiedSignInEnabled` helper, the System management → Platform
+  settings "One sign-in" section, its API route and `setUnifiedSignIn` are removed, and every branch
+  that read the switch now does what it did with the switch on. The read-only link check was only
+  used by that section, so it is removed too; hand-linking on System management → Accounts stays.
+- `/login` and `/account/sign-in` are permanent redirects to `/sign-in`, carrying `next`, `error`
+  and the staff-intent flag `staff=1`. Their old page bodies and the old registrant sign-in form are gone.
+  `/account/sign-in/code` (the club second step) stays, as do `POST /api/auth/login` and
+  `POST /api/attendee/sign-in`.
+- Kept on purpose: staff step-up and the staff second factor, act-as, guest registration, both
+  password resets, email verification and the hand-link tool. Staff and attendee sessions stay
+  separate: an attendee password, Google, an email link or an attendee passkey never gives a staff session.
+- No migration: the `PlatformSettings.unifiedSignInEnabled` column stays (unused) so an app rollback
+  is safe. It can be dropped in a later migration.
+
 ## 3. Order of operations
 
 1. **Before anything:** build now, slice by slice (Oct 15). The switch stays off by default
@@ -320,20 +336,18 @@ Under the link model, **no row moves** in any slice. The only data written, in o
    (it only reads). Review counts and conflicts with the director. Do not share full emails.
 4. Deploy slice (a)'s migration (human step). Verify with queries 6.1 and 6.2.
 5. Deploy slices (b) and (c) behind the switch, off. Turn the switch on for staff testers,
-   then for everyone, when Caleb says.
+   then for everyone, when Caleb says. (Done: Caleb confirmed the rollout on Nov 30, 2026.)
 6. **Link the pairs by hand, then turn the switch on (Oct 20 update).** The production dry run
    found only 2 staff/attendee pairs, both system administrators, both `needs-review` and none
    blocked, so the bulk apply tool (slice (d)) is **not needed at the current scale**. The two
    administrators link each other with the hand-link tool on System management → Accounts, one
-   person per transaction. Then a system administrator turns on **One sign-in** on System
-   management → Platform settings (#1083). The section shows a read-only link check (counts
-   only: staff with a matching attendee account who are not linked yet, and linked pairs); the
-   switch may be turned on with unlinked pairs remaining, and the confirmation warns about them.
-   Turning it off restores the separate pages; existing sessions stay valid either way. Any
+   person per transaction. Then a system administrator turned on **One sign-in** on System
+   management → Platform settings (#1083). That switch and its link check are gone since
+   slice (e); hand-linking stays on System management → Accounts. Any
    `blocked` pair still waits for its blocker to be resolved by hand. Slice (d) would be
    revisited only if many more pairs appear.
 7. Run section 6's queries after each batch. Keep the old sign-in pages for two weeks.
-8. Slice (e) only after the window, in its own PR.
+8. Slice (e) only after the window, in its own PR. Built on Dec 1, 2026 after Caleb confirmed on Nov 30 that the rollout is complete.
 
 ## 4. Backfill
 
@@ -431,9 +445,9 @@ the dry run itself changes nothing, using the same count, `updatedAt` and checks
 | --- | --- | --- |
 | (a) | Migrations are roll-forward here, so rollback is a **new** migration `ALTER TABLE "User" DROP COLUMN "attendeeAccountId"` (and `ALTER TABLE "PlatformSettings" DROP COLUMN "unifiedSignInEnabled"`). Safe because nothing reads either column. Revert the PR if it has not been deployed. | None. |
 | (b) | Turn the switch off. Links remain but nothing reads them. Attendee accounts created for new staff are ordinary verified accounts; list those with no registrations and no roles before deciding to delete any. | None. |
-| (c) | Turn the switch off: `/login` and `/account/sign-in` serve their own pages again. Sessions issued by the new page are normal rows and stay valid. | None. |
+| (c) | Until slice (e) was deployed: turn the switch off and `/login` and `/account/sign-in` served their own pages again. After slice (e) there is no switch: roll back by redeploying the previous release, which still reads the kept column (set it to false first). Sessions issued by the new page are normal rows and stay valid. | None. |
 | (d) | Per person: set `User.attendeeAccountId = NULL` and `AttendeeCredential.disabledAt = NULL`, in one audited transaction (the preview tool prints the exact statements). Because no row moved, this fully restores the pre-link state. Restore from the step-2 backup only if something unexpected was written. | None expected. |
-| (e) | Not reversible once the old code is deleted; do it only after two weeks without a rollback. Restore requires redeploying the previous release and the backup. | Retired attendee credentials. |
+| (e) | Redeploy the previous release. No migration ran and the `unifiedSignInEnabled` column was kept, so the previous release reads it as before (set it to the wanted value first). Dropping the column is a later migration, not part of slice (e). | None. |
 
 ## 8. Conflicts
 

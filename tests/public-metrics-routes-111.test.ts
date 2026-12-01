@@ -38,7 +38,6 @@ vi.mock("@/modules/access/mfa-service", () => {
   return { MfaError, issueMfaChallenge: mocks.issueMfaChallenge, completeMfaChallenge: mocks.completeMfaChallenge, beginEnrollmentFromChallenge: vi.fn(), describeMfaChallenge: vi.fn(async () => { throw new MfaError("MFA_CHALLENGE_INVALID", "No."); }) };
 });
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: async () => "/overview" }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => true }));
 vi.mock("@/modules/account-merge/unified-sign-in", () => ({ unifiedPasswordSignIn: mocks.unifiedPasswordSignIn, issueLinkedAttendeeSession: async () => null }));
 vi.mock("@/modules/access/passkeys", async (importOriginal) => ({ ...(await importOriginal<object>()), finishPasskeySignIn: mocks.finishPasskeySignIn }));
 vi.mock("@/modules/attendee-accounts/passkeys", async (importOriginal) => ({ ...(await importOriginal<object>()), finishPasskeySignIn: mocks.finishAttendeePasskeySignIn }));

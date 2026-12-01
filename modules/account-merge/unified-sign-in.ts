@@ -4,15 +4,13 @@ import type { GlobalRole } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { checkStaffPasswordNoCount } from "@/modules/access/auth-service";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { staffSessionAllowedFor } from "@/modules/account-merge/staff-elevation";
 import { checkAttendeePasswordNoCount } from "@/modules/attendee-accounts/account-service";
 import { findSwitchableAttendeeAccountForStaff } from "@/modules/attendee-accounts/current-attendee";
 import { createAttendeeSession } from "@/modules/attendee-accounts/session-store";
 
 /**
- * The single sign-in (#554, ADR 0013, slice (c)). Everything here runs only
- * while `PlatformSettings.unifiedSignInEnabled` is true; the routes check it.
+ * The single sign-in (#554, ADR 0013, slice (c)).
  *
  * One form, one submit. The email and password are checked against BOTH
  * credential tables, independently and always: the staff `AuthCredential` (with
@@ -97,7 +95,7 @@ export async function unifiedPasswordSignIn(
 
 /**
  * The attendee session for a staff person who just passed a staff-grade sign-in.
- * Only while the switch is on; null when there is no usable linked account
+ * Null when there is no usable linked account
  * (unlinked, disabled, unverified). Never throws: the staff session is already
  * issued and must not be lost to a failure on the attendee side.
  *
@@ -111,7 +109,6 @@ export async function issueLinkedAttendeeSession(
   options: { secondFactorVerified: boolean },
 ): Promise<{ accountId: string; session: { token: string; expiresAt: Date } } | null> {
   try {
-    if (!(await isUnifiedSignInEnabled())) return null;
     const user = await getPrisma().user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
     if (!user) return null;
     const account = await findSwitchableAttendeeAccountForStaff(user.email, user.id);

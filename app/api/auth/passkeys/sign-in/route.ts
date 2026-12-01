@@ -75,9 +75,9 @@ async function postHandler(request: Request) {
     });
     staffSessionCookie.set(cookieStore, result.session.token, { expires: result.session.expiresAt, maxAge: SESSION_LIFETIME_SECONDS });
     countPublicMetric(request, "LOGIN_SUCCESS", "staff-passkey");
-    // One account per person (#554): with the one-sign-in switch on, a staff person who just
+    // One account per person (#554): a staff person who just
     // passed the staff second factor also gets their linked attendee session, marked as having
-    // passed the second step. Does nothing (null) with the switch off or with no usable link.
+    // passed the second step. Does nothing (null) with no usable link.
     const attendeeSession = await issueLinkedAttendeeSession(result.userId, request.headers.get("user-agent"), { secondFactorVerified: true });
     if (attendeeSession) {
       attendeeSessionCookie.set(cookieStore, attendeeSession.session.token, { expires: attendeeSession.session.expiresAt, maxAge: ATTENDEE_SESSION_LIFETIME_SECONDS });

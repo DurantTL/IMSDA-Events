@@ -114,7 +114,6 @@ vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQ
 vi.mock("@/modules/attendee-accounts/attendee-email", () => ({
   spacedSignInCode: (code: string) => (code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code),
 }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => false }));
 vi.mock("@/modules/access/auth-service", () => ({ authenticateWithPassword: mocks.authenticateWithPassword }));
 vi.mock("@/modules/access/session-store", () => ({ SESSION_COOKIE_NAME: "imsda_session", SESSION_LIFETIME_SECONDS: 3600 }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: vi.fn(async () => "/overview") }));

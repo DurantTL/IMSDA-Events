@@ -11,7 +11,6 @@ import { isGoogleSignInConfigured } from "@/integrations/oauth/google";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { passkeysConfigured as staffPasskeysConfigured } from "@/modules/access/passkeys";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { isStaffSessionTimedOutForLinkedAttendee, STAFF_TIMED_OUT_NOTICE } from "@/modules/account-merge/staff-timeout";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { passkeysConfigured as attendeePasskeysConfigured } from "@/modules/attendee-accounts/passkeys";
@@ -31,23 +30,13 @@ export const metadata: Metadata = {
 /**
  * The single sign-in (#554, ADR 0013, slice (c)): one form for staff and
  * registrants. It never changes after the email is typed and never says whether
- * an address belongs to staff. With the one-sign-in switch off this page sends
- * visitors to the staff sign-in, as before.
+ * an address belongs to staff. `/login` and `/account/sign-in` redirect here (slice (e)).
  */
 export default async function SignInPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string | string[]; next?: string | string[]; staff?: string | string[] }>;
 }) {
-  // Fail closed: if the switch cannot be read, the old staff sign-in is the page.
-  let enabled = false;
-  try {
-    enabled = await isUnifiedSignInEnabled();
-  } catch {
-    enabled = false;
-  }
-  if (!enabled) redirect("/login");
-
   const { error, next: rawNext, staff } = await searchParams;
   // An unsafe `next` (off-site, `//host`, `/api/...`) is dropped here, before the redirects, the form or the buttons see it.
   const next = typeof rawNext === "string" ? safeReturnTo(rawNext, "") || undefined : undefined;
@@ -92,7 +81,7 @@ export default async function SignInPage({
             <p className="auth-divider"><span>or</span></p>
           </>
         )}
-        <LoginForm unified next={next} securityCheck={await securityCheckConfigForPage()} />
+        <LoginForm next={next} securityCheck={await securityCheckConfigForPage()} />
       </section>
     </main>
   );

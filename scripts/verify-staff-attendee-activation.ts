@@ -1,11 +1,10 @@
 /**
  * Proves slice (b) of one account per person (#554, ADR 0013) against a real
- * PostgreSQL database, with the one-sign-in switch both OFF and ON:
+ * PostgreSQL database (one sign-in is always on since slice (e)):
  *
- * - switch OFF: activating a new staff user creates and links nothing (behaviour as before);
- * - switch ON: activating a new staff user with no attendee account creates a VERIFIED, ACTIVE
+ * - activating a new staff user with no attendee account creates a VERIFIED, ACTIVE
  *   account linked to them, with an audit entry carrying ids only;
- * - switch ON: an existing account is reused only when verified, active, unlinked and with the same
+ * - an existing account is reused only when verified, active, unlinked and with the same
  *   email; an unverified account, or one linked to someone else, is NOT linked and NOT verified
  *   (a needs-review audit entry instead), and activation still succeeds;
  * - a previously active user (re-added, or promoted by create-admin with a printed URL) is flagged for review and never linked at activation;
@@ -13,7 +12,7 @@
  * - no attendee-grade method (attendee password, Google sign-in, email verification code) yields a
  *   staff session for a linked person, and the resolver never reports a staff side from an attendee session;
  * - an attendee passkey is never a staff second factor (the helper is retired).
- * Uses fictitious rows it creates and removes itself, and restores the switch afterwards.
+ * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:staff-attendee-activation
  */
@@ -42,22 +41,12 @@ const prisma = new PrismaClient();
 const P = `sau_${randomUUID().slice(0, 8)}`;
 const email = (key: string) => `${P}.${key}@example.test`;
 const PASSWORD = "synthetic-Passphrase-4-verify";
-const keys = ["off", "new", "reuse", "unverified", "taken", "reset", "readd", "promote", "bootstrap", "conflict", "grade"] as const;
+const keys = ["new", "reuse", "unverified", "taken", "reset", "readd", "promote", "bootstrap", "conflict", "grade"] as const;
 type Key = (typeof keys)[number];
 const userId = (k: Key) => `${P}_user_${k}`;
 
-let settingsBefore: { existed: boolean; enabled: boolean } = { existed: false, enabled: false };
-
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`FAILED: ${message}`);
-}
-
-async function setSwitch(enabled: boolean) {
-  await prisma.platformSettings.upsert({
-    where: { id: "platform" },
-    create: { id: "platform", unifiedSignInEnabled: enabled },
-    update: { unifiedSignInEnabled: enabled },
-  });
 }
 
 async function dropConflictTrigger() {
@@ -101,29 +90,13 @@ const accountsFor = (k: Key) => prisma.attendeeAccount.findMany({
 });
 
 async function main() {
-  const row = await prisma.platformSettings.findUnique({ where: { id: "platform" }, select: { unifiedSignInEnabled: true } });
-  settingsBefore = { existed: row !== null, enabled: row?.unifiedSignInEnabled === true };
   await cleanup();
-
-  // ---- Switch OFF: exactly as before. ----
-  await setSwitch(false);
-  await pendingStaff("off");
-  const off = await activate("off");
-  assert(off.attendeeAccountId === null, "switch off: activation links nothing");
-  assert((await accountsFor("off")).length === 0, "switch off: activation creates no attendee account");
-  assert(
-    (await prisma.auditLog.count({ where: { entityId: userId("off"), action: { startsWith: "STAFF_ATTENDEE" } } })) === 0,
-    "switch off: no link audit entry",
-  );
-
-  // ---- Switch ON. ----
-  await setSwitch(true);
 
   // A staff user with no attendee account gets a verified linked one.
   await pendingStaff("new");
   const created = await activate("new");
   const createdAccounts = await accountsFor("new");
-  assert(createdAccounts.length === 1, "switch on: exactly one attendee account exists for the new staff email");
+  assert(createdAccounts.length === 1, "exactly one attendee account exists for the new staff email");
   const account = createdAccounts[0];
   assert(account.emailVerifiedAt !== null && account.status === "ACTIVE" && account.disabledAt === null, "the created account is verified and ACTIVE");
   assert(created.attendeeAccountId === account.id, "the new staff user is linked to the created account");
@@ -261,19 +234,15 @@ async function main() {
       (await prisma.userSession.findUnique({ where: { tokenHash: hashOpaqueToken(token) } })) === null,
       `${method}: the attendee token is not a staff session token`,
     );
-    for (const enabled of [true, false]) {
-      await setSwitch(enabled);
-      const person = await resolvePersonFrom({
-        staff: null,
-        attendee: {
-          account: { id: gradeAccount.id, verifiedEmail: gradeAccount.email, displayName: gradeAccount.displayName },
-          via: "attendee",
-          sessionId: null,
-        },
-      }, prisma);
-      assert(person.staff === null, `${method}: the resolver reports no staff side from an attendee session (switch ${enabled ? "on" : "off"})`);
-    }
-    await setSwitch(true);
+    const person = await resolvePersonFrom({
+      staff: null,
+      attendee: {
+        account: { id: gradeAccount.id, verifiedEmail: gradeAccount.email, displayName: gradeAccount.displayName },
+        via: "attendee",
+        sessionId: null,
+      },
+    }, prisma);
+    assert(person.staff === null, `${method}: the resolver reports no staff side from an attendee session`);
   }
 
   const password = await authenticateAttendee(email("grade"), PASSWORD, null);
@@ -306,24 +275,17 @@ async function main() {
   assert(verified.outcome === "verified", "email verification code sign-in works");
   await assertNoStaffElevation("email verification code", verified.session.token);
 
-  // The resolver reports the link as a display hint only, and only with the switch on.
+  // The resolver reports the link as a display hint only.
   const hint = await resolvePersonFrom({
     staff: null,
     attendee: { account: { id: gradeAccount.id, verifiedEmail: gradeAccount.email, displayName: "x" }, via: "attendee", sessionId: null },
   }, prisma);
-  assert(hint.staff === null && hint.linkedUserId === gradeUser.id, "switch on: linkedUserId is a hint and staff stays null");
-  await setSwitch(false);
-  const noHint = await resolvePersonFrom({
-    staff: { id: gradeUser.id, email: gradeUser.email, displayName: "x", globalRole: null },
-    attendee: { account: null, via: null, sessionId: null },
-  }, prisma);
-  assert(noHint.link === null && noHint.linkedUserId === null, "switch off: the resolver does not read the link");
-  await setSwitch(true);
+  assert(hint.staff === null && hint.linkedUserId === gradeUser.id, "linkedUserId is a hint and staff stays null");
   const withLink = await resolvePersonFrom({
     staff: { id: gradeUser.id, email: gradeUser.email, displayName: "x", globalRole: null },
     attendee: { account: null, via: null, sessionId: null },
   }, prisma);
-  assert(withLink.link?.attendeeAccountId === gradeAccount.id, "switch on: a staff session resolves its linked account");
+  assert(withLink.link?.attendeeAccountId === gradeAccount.id, "a staff session resolves its linked account");
 
   // An attendee passkey is never a staff second factor (Caleb, Oct 15, 2026): the helper is retired.
   assert(!("attendeePasskeyCountsAsStaffSecondFactor" in staffElevation), "the attendee-passkey second-factor helper no longer exists");
@@ -339,7 +301,5 @@ main()
   })
   .finally(async () => {
     await cleanup().catch(() => undefined);
-    if (settingsBefore.existed) await setSwitch(settingsBefore.enabled).catch(() => undefined);
-    else await prisma.platformSettings.deleteMany({ where: { id: "platform", unifiedSignInEnabled: true } }).catch(() => undefined);
     await prisma.$disconnect();
   });

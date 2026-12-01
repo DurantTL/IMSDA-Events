@@ -155,7 +155,7 @@ async function signInJourney(ctx: Ctx, page: J.Page, director: Director, options
 
   // The sign-in page. B7 does not apply to it: the only error it can show is one generic line (so the page never says
   // whether an address has an account), and its fields use the browser's own required/email checks.
-  await S.openPage(page, `/account/sign-in?next=${encodeURIComponent(club)}`);
+  await S.openPage(page, `/sign-in?next=${encodeURIComponent(club)}`);
   await visited(ctx, page, "Sign-in page", { rules: checks });
   if (checks) rec.record("Sign-in page", "B7", "errors at the top and by the field", "n/a", "a wrong password gets one generic line by design (no account lookup hint); fields use the browser's own checks");
 

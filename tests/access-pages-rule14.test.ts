@@ -13,7 +13,6 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: mocks.headers }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.attendee }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: vi.fn() }));
 
 import { AccessRestricted } from "@/components/access-restricted";
 import { clubAccessClosed } from "@/components/club-access-closed";

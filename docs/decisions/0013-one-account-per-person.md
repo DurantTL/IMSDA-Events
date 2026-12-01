@@ -1,6 +1,6 @@
 # ADR 0013: One account and one sign-in per person
 
-Status: Accepted: every open question was answered by Caleb on Oct 15, 2026 (#554), including the three that were open after slice (b) (see "Oct 15 decisions, latest" below). The direction was set by the Communication Director on 2026-09-30 (see "Decisions on record"). It is built slice by slice, each slice its own PR, and the new sign-in stays behind a switch that is off by default and that only Caleb turns on. Slices (a) (the link column and the switch), (b) (the resolver, activation linking and the elevation rule) and (c) (the single sign-in page, the hand-link tool and the admin email-change fix) are built; **(d) link tooling and (e) cleanup follow.** The implementation plan and slices are at the end; table-by-table detail is in [docs/SINGLE-ACCOUNT-MIGRATION.md](../SINGLE-ACCOUNT-MIGRATION.md).
+Status: Accepted: every open question was answered by Caleb on Oct 15, 2026 (#554), including the three that were open after slice (b) (see "Oct 15 decisions, latest" below). The direction was set by the Communication Director on 2026-09-30 (see "Decisions on record"). It is built slice by slice, each slice its own PR, and the new sign-in stayed behind a switch that was off by default until Caleb turned it on. Slices (a) (the link column and the switch), (b) (the resolver, activation linking and the elevation rule) and (c) (the single sign-in page, the hand-link tool and the admin email-change fix) are built; **(d) link tooling was not needed at the current scale, and (e) cleanup is built (Dec 1, 2026): the switch is gone and one sign-in is always on.** The implementation plan and slices are at the end; table-by-table detail is in [docs/SINGLE-ACCOUNT-MIGRATION.md](../SINGLE-ACCOUNT-MIGRATION.md).
 Date: 2026-09-30 (accepted 2026-10-15)
 Supersedes: the "staff can switch to attendee mode" part of [ADR 0003](0003-attendee-accounts.md), and the "two separate accounts per person" outcome of its "attendee accounts live in their own table" part. Under the link model below the two tables are kept (one `User`, one `AttendeeAccount`, linked 1:1), so ADR 0003's table separation itself is not undone. Everything else in ADR 0003 stands, including the staff second-factor rule it set: only staff-side second factors count, and an attendee passkey never does (Oct 15, latest decision; it replaces decision 5).
 
@@ -482,15 +482,27 @@ human-gated and never run from CI.
   test; nothing applies automatically; the verification queries in the migration doc are
   clean after a run on a copy of production.
 
-**(e) Remove the old paths.**
-- Delete the redirect shims, the "switch to attendee mode" flow and the duplicated recovery
-  code, after the two-week rollback window.
-- Acceptance: no references to the removed routes; the switch is gone; full verify is green.
+**(e) Remove the old paths. Built (Dec 1, 2026), after Caleb confirmed on Nov 30, 2026 that the rollout is complete.**
+- Removed: the `unifiedSignInEnabled` switch in code (`isUnifiedSignInEnabled` and every branch that read
+  it), the Platform settings "One sign-in" section with its API route and `setUnifiedSignIn`, and the old
+  `/login` and `/account/sign-in` page bodies and the registrant sign-in form. `/login` and
+  `/account/sign-in` are now permanent redirects to `/sign-in` that carry `next`, `error` and `staff=1`,
+  so old bookmarks and return links keep working. The read-only link check was only used by the removed
+  section and is removed too; hand-linking on System management > Accounts stays.
+- Kept on purpose: staff step-up and the staff second factor, act-as (including
+  `/api/auth/switch-to-attendee`), guest registration, the club second step
+  (`/account/sign-in/code`), both password resets, email verification, the hand-link tool,
+  `POST /api/auth/login` and `POST /api/attendee/sign-in`, and separate staff and attendee sessions
+  (an attendee password, Google, an email link or an attendee passkey never gives a staff session).
+- **The column is kept.** No migration was added: `PlatformSettings.unifiedSignInEnabled` stays in
+  the schema, unused, so an app rollback is safe. It can be dropped in a later migration.
+- Acceptance: the switch is gone from code; `/login` and `/account/sign-in` redirect with their
+  parameters kept; a staff session still needs the staff second factor through `/sign-in`.
 
 ## Timing and gates
 
-- Build now, slice by slice (Oct 15). The new sign-in stays behind a switch that is off by
-  default; it stays off until Caleb turns it on. The target window is November, before
+- Build now, slice by slice (Oct 15). The new sign-in stayed behind a switch that was off by
+  default until Caleb turned it on (slice (e) later removed the switch). The target window is November, before
   Honors Weekend registration opens in December (Oct 8).
 - Cutover is slices (b) and (c) turned on, which is a human step.
 - **Production linking waits for Caleb's review of the dry-run preview and his approval.**
@@ -521,4 +533,4 @@ human-gated and never run from CI.
   review):** moot. An attendee passkey is never a staff second factor (Oct 15, latest decision,
   replacing decision 5), and the helper and its TODO are removed. Resolved.
 
-Slices (d) link tooling and (e) cleanup follow. The switch is turned on, if ever, by Caleb.
+Slice (d) link tooling was not needed at the current scale. Caleb turned the switch on and confirmed on Nov 30, 2026 that the rollout is complete; slice (e) (built Dec 1, 2026) removed the switch from code and kept the unused column for rollback safety. The earlier sections of this record describe the switch as it was while the rollout ran.

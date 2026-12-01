@@ -16,7 +16,7 @@ import { getPrisma } from "@/lib/prisma";
  * Only ids come back, never names, emails or credentials.
  */
 
-type LinkClient = Pick<PrismaClient, "user" | "platformSettings">;
+type LinkClient = Pick<PrismaClient, "user">;
 
 export type AccountLink = {
   userId: string;
@@ -48,17 +48,4 @@ export async function getAccountLinkForAttendeeAccount(
   });
   if (!row?.attendeeAccountId) return null;
   return { userId: row.id, attendeeAccountId: row.attendeeAccountId };
-}
-
-/**
- * The one-sign-in switch (#554). OFF unless the settings row exists and says
- * otherwise; a missing row is "off" and is not created by this read. Slice (a)
- * reads it nowhere that changes behaviour.
- */
-export async function isUnifiedSignInEnabled(client: LinkClient = getPrisma()): Promise<boolean> {
-  const row = await client.platformSettings.findUnique({
-    where: { id: "platform" },
-    select: { unifiedSignInEnabled: true },
-  });
-  return row?.unifiedSignInEnabled === true;
 }

@@ -1,8 +1,8 @@
 /**
  * Proves slice (c) of one account per person (#554, ADR 0013) against a real
- * PostgreSQL database, with the one-sign-in switch both ON and OFF:
+ * PostgreSQL database (one sign-in is always on since slice (e)):
  *
- * - switch ON, the single password sign-in (`unifiedPasswordSignIn`, the function behind /api/sign-in):
+ * - the single password sign-in (`unifiedPasswordSignIn`, the function behind /api/sign-in):
  *   a staff person gets the staff session and the linked attendee session; an attendee-only person gets
  *   one session; an attendee password never yields a staff session or a staff challenge (and a valid
  *   staff authenticator code cannot finish a sign-in that has no staff challenge); the staff and attendee
@@ -10,15 +10,14 @@
  *   and no session, and an attendee session earned by the same password is revoked;
  * - the refusal is the same for an unknown address, a wrong password, a locked credential and a disabled
  *   account, and takes about the same time (real scrypt, medians of three);
- * - switch OFF: no linked attendee session is issued, and the old staff and attendee sign-ins behave as before;
  * - a system administrator's attendee email change clears the account's email verification, with the
- *   switch on or off, for an unlinked account and for a linked pair; the person re-verifies through a
+ *   for an unlinked account and for a linked pair; the person re-verifies through a
  *   password reset code or Google sign-in for the new address;
  * - hand-linking and unlinking by a system administrator: reason required, refuses when either side is
- *   linked, audit entries carry ids only, no staff session is ever created, works with the switch off;
+ *   linked, audit entries carry ids only, no staff session is ever created;
  * - sign-up, password reset and Google sign-in answer the same for an existing, an unknown and a staff
  *   address, and none of them reads or creates anything on the staff side.
- * Uses fictitious rows it creates and removes itself, and restores the switch afterwards.
+ * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:unified-sign-in
  */
@@ -31,8 +30,7 @@ import { hashPassword } from "../modules/access/passwords";
 import { MfaError, beginMfaEnrollment, completeMfaChallenge, confirmMfaEnrollment } from "../modules/access/mfa-service";
 import { hashOpaqueToken } from "../modules/access/tokens";
 import { totpCode } from "../modules/access/totp";
-import { issueLinkedAttendeeSession, unifiedPasswordSignIn } from "../modules/account-merge/unified-sign-in";
-import { isUnifiedSignInEnabled } from "../modules/account-merge/account-link";
+import { unifiedPasswordSignIn } from "../modules/account-merge/unified-sign-in";
 import { HandLinkError, linkStaffAndAttendeeByHand, unlinkStaffAndAttendee } from "../modules/account-merge/hand-link";
 import {
   beginAttendeePasswordReset,
@@ -61,19 +59,10 @@ const PASSWORD = "synthetic-Passphrase-4-verify";
 const OTHER_PASSWORD = "another-Synthetic-Phrase-9-verify";
 const id = (key: string) => `${P}_${key}`;
 
-let settingsBefore: { existed: boolean; enabled: boolean } = { existed: false, enabled: false };
 const createdUserIds: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`FAILED: ${message}`);
-}
-
-async function setSwitch(enabled: boolean) {
-  await prisma.platformSettings.upsert({
-    where: { id: "platform" },
-    create: { id: "platform", unifiedSignInEnabled: enabled },
-    update: { unifiedSignInEnabled: enabled },
-  });
 }
 
 async function cleanup() {
@@ -124,11 +113,7 @@ async function median(times: number[]) {
 }
 
 async function main() {
-  const row = await prisma.platformSettings.findUnique({ where: { id: "platform" }, select: { unifiedSignInEnabled: true } });
-  settingsBefore = { existed: row !== null, enabled: row?.unifiedSignInEnabled === true };
   await cleanup();
-  await setSwitch(true);
-  assert(await isUnifiedSignInEnabled(), "switch is on for the sign-in checks");
 
   // ---- A staff person: staff session + linked attendee session. ----
   const linkedAccount = await attendee("both", { password: OTHER_PASSWORD });
@@ -238,19 +223,7 @@ async function main() {
   const slowest = Math.max(...medians);
   assert(slowest / fastest < 2.5, `refusal timing is equalised (medians ms: ${medians.map((value) => Math.round(value)).join(", ")})`);
 
-  // ---- Switch OFF: no linked attendee session; old sign-ins untouched. ----
-  await setSwitch(false);
-  assert(!(await isUnifiedSignInEnabled()), "switch is off");
-  assert((await issueLinkedAttendeeSession(both.id, null, { secondFactorVerified: true })) === null, "switch off: no linked attendee session");
-  const attendeesBefore = await attendeeSessions(linkedAccount.id);
-  const { authenticateWithPassword } = await import("../modules/access/auth-service");
-  const { authenticateAttendee } = await import("../modules/attendee-accounts/account-service");
-  const oldStaff = await authenticateWithPassword(email("both"), PASSWORD, null);
-  assert(oldStaff?.outcome === "session", "switch off: the staff sign-in still works as before");
-  assert((await attendeeSessions(linkedAccount.id)) === attendeesBefore, "switch off: the staff sign-in does not create an attendee session");
-  assert((await authenticateAttendee(email("solo"), PASSWORD, null)) !== null, "switch off: the attendee sign-in still works as before");
-
-  // ---- Admin email change clears verification: switch off, then on. ----
+  // ---- Admin email change clears verification. ----
   const adminUser = await staffUser("admin", { globalRole: "SYSTEM_ADMIN" });
   const plain = await attendee("plain");
   assert((await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: plain.id }, select: { email: true, emailVerifiedAt: true } })).emailVerifiedAt !== null, "starts verified");
@@ -272,7 +245,7 @@ async function main() {
   assert(lateReset.outcome === "rejected", "a reset code sent to the old address is rejected after the change");
   assert((await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: plain.id }, select: { email: true, emailVerifiedAt: true } })).emailVerifiedAt === null, "and it verified nothing");
   const plainAfter = await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: plain.id }, select: { email: true, emailVerifiedAt: true } });
-  assert(plainAfter.email === email("plain-new") && plainAfter.emailVerifiedAt === null, "switch off: an admin email change clears the verification");
+  assert(plainAfter.email === email("plain-new") && plainAfter.emailVerifiedAt === null, "an admin email change clears the verification");
 
   // Re-verification: a password reset code for the new address.
   const pendingToken = `${P}-reset-pending`;
@@ -321,7 +294,6 @@ async function main() {
   try { await sendAttendeeVerificationByAdmin(plain.id, adminUser.id); } catch (error) { sentAgain = error; }
   assert(sentAgain instanceof Error && (sentAgain as { code?: string }).code === "ALREADY_VERIFIED", "an already verified account is refused");
 
-  await setSwitch(true);
   const pairAccount = await attendee("pair");
   const pairUser = await staffUser("pair", { attendeeAccountId: pairAccount.id });
   await prisma.attendeeAccountToken.create({
@@ -337,13 +309,11 @@ async function main() {
   assert((await prisma.attendeeAccountToken.count({ where: { accountId: pairAccount.id, usedAt: null } })) === 0, "linked pair: the email change spends every unused attendee token");
   assert((await prisma.passwordResetToken.count({ where: { userId: pairUser.id, usedAt: null } })) === 0, "linked pair: the email change spends the staff reset links too");
   const pairAfter = await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: pairAccount.id }, select: { email: true, emailVerifiedAt: true } });
-  assert(pairAfter.email === email("pair-new") && pairAfter.emailVerifiedAt === null, "switch on, linked pair: both emails change and the attendee verification is cleared");
-  assert((await prisma.user.findUniqueOrThrow({ where: { id: pairUser.id } })).email === email("pair-new"), "switch on, linked pair: the staff email changed with it");
+  assert(pairAfter.email === email("pair-new") && pairAfter.emailVerifiedAt === null, "linked pair: both emails change and the attendee verification is cleared");
+  assert((await prisma.user.findUniqueOrThrow({ where: { id: pairUser.id } })).email === email("pair-new"), "linked pair: the staff email changed with it");
 
-  // ---- Hand-linking different emails (an admin tool: works with the switch off too). ----
-  for (const enabled of [false, true]) {
-    await setSwitch(enabled);
-    const key = enabled ? "hl-on" : "hl-off";
+  // ---- Hand-linking different emails (an admin tool). ----
+  for (const key of ["hl"]) {
     const person = await staffUser(`${key}-staff`);
     const personal = await attendee(`${key}-attendee`);
     const noAdmin = await staffUser(`${key}-notadmin`);
@@ -353,7 +323,7 @@ async function main() {
     for (const [who, actorId] of [["a non-admin", noAdmin.id], ["a missing actor", id("nobody")]] as const) {
       let refused: unknown = null;
       try { await linkStaffAndAttendeeByHand(input, actorId); } catch (error) { refused = error; }
-      assert(refused instanceof HandLinkError && refused.code === "NOT_SYSTEM_ADMIN", `${who} cannot link (switch ${enabled ? "on" : "off"})`);
+      assert(refused instanceof HandLinkError && refused.code === "NOT_SYSTEM_ADMIN", `${who} cannot link`);
     }
     let noReason: unknown = null;
     try { await linkStaffAndAttendeeByHand({ ...input, reason: { code: "OTHER" } }, adminUser.id); } catch (error) { noReason = error; }
@@ -361,7 +331,7 @@ async function main() {
     assert((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).attendeeAccountId === null, "nothing linked yet");
 
     await linkStaffAndAttendeeByHand(input, adminUser.id);
-    assert((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).attendeeAccountId === personal.id, `linked by hand with different emails (switch ${enabled ? "on" : "off"})`);
+    assert((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).attendeeAccountId === personal.id, `linked by hand with different emails`);
     assert((await staffSessions(person.id)) === sessionRows, "linking never creates a staff session");
 
     const audits = await prisma.auditLog.findMany({ where: { action: "STAFF_ATTENDEE_HAND_LINKED", entityId: { in: [person.id, personal.id] } } });
@@ -383,10 +353,8 @@ async function main() {
     assert(accountLinked instanceof HandLinkError && accountLinked.code === "ACCOUNT_ALREADY_LINKED", "a linked attendee account is refused");
 
     // The link grants nothing by itself: a sign-in with the attendee password is still attendee-only.
-    if (enabled) {
-      const viaAttendeePassword = await unifiedPasswordSignIn(email(`${key}-attendee`), PASSWORD, null);
-      assert(viaAttendeePassword.kind === "signed_in" && viaAttendeePassword.staff === null, "a hand-linked person still gets no staff session from the attendee password");
-    }
+    const viaAttendeePassword = await unifiedPasswordSignIn(email(`${key}-attendee`), PASSWORD, null);
+    assert(viaAttendeePassword.kind === "signed_in" && viaAttendeePassword.staff === null, "a hand-linked person still gets no staff session from the attendee password");
 
     // An attendee session opened through the link must not outlive it (B2).
     await prisma.attendeeSession.create({ data: { accountId: personal.id, tokenHash: `${P}-${key}-link-session`, expiresAt: new Date(Date.now() + 3_600_000) } });
@@ -403,7 +371,6 @@ async function main() {
   }
 
   // ---- No account enumeration at the service level. ----
-  await setSwitch(true);
   const existingAccount = await attendee("enum-existing");
   const enumStaff = await staffUser("enum-staff");
   const shape = (value: object) => Object.keys(value).sort().join(",");
@@ -437,7 +404,5 @@ main()
   })
   .finally(async () => {
     await cleanup().catch((error) => console.error("cleanup failed", error));
-    if (settingsBefore.existed) await setSwitch(settingsBefore.enabled).catch(() => undefined);
-    else await prisma.platformSettings.deleteMany({ where: { id: "platform", unifiedSignInEnabled: true } }).catch(() => undefined);
     await prisma.$disconnect();
   });

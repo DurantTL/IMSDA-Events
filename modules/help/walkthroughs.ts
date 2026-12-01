@@ -48,9 +48,9 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     destinationIds: ["portal-overview", "portal-security"],
     keywords: ["sign in", "first sign-in", "log in", "login", "emailed code", "six-digit code", "code", "password", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [
-      "app/(public)/account/sign-in/page.tsx",
+      "app/sign-in/page.tsx",
       "app/(public)/account/sign-in/code/page.tsx",
-      "components/attendee-sign-in-form.tsx",
+      "components/login-form.tsx",
       "components/sign-in-code-form.tsx",
       "app/(public)/account/(portal)/page.tsx", "components/account-section-nav.tsx", "components/one-time-code-input.tsx", "components/passkey-sign-in-button.tsx", "components/sign-in-code-form.module.css"],
     steps: [
@@ -287,9 +287,9 @@ export const coordinatorWalkthroughs: readonly WalkthroughDefinition[] = [
     destinationIds: ["portal-overview", "portal-security"],
     keywords: ["sign in", "log in", "login", "coordinator", "area coordinator", "two-step", "authenticator code", "passkey", "confirm it's you", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [
-      "app/(public)/account/sign-in/page.tsx",
+      "app/sign-in/page.tsx",
       "app/(public)/account/two-step/page.tsx",
-      "components/attendee-sign-in-form.tsx",
+      "components/login-form.tsx",
       "components/roster-unlock-form.tsx",
       "components/passkey-unlock-button.tsx", "components/one-time-code-input.tsx", "components/account-section-nav.tsx", "components/area-coordinator-card.tsx", "app/(public)/account/(portal)/page.tsx"],
     steps: [

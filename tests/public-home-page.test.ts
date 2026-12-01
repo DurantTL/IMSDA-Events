@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentAttendee: vi.fn(),
   ministries: vi.fn(),
   help: vi.fn(),
-  headerState: { staffSignedIn: false, attendeeSignedIn: false, unifiedSignInEnabled: false },
+  headerState: { staffSignedIn: false, attendeeSignedIn: false },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -60,7 +60,7 @@ beforeEach(() => {
   mocks.help.mockResolvedValue({ phone: null, email: null });
   mocks.getCurrentSession.mockResolvedValue({ user: null });
   mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
-  mocks.headerState = { staffSignedIn: false, attendeeSignedIn: false, unifiedSignInEnabled: false };
+  mocks.headerState = { staffSignedIn: false, attendeeSignedIn: false };
 });
 
 describe("public front page (#373)", () => {
@@ -76,13 +76,10 @@ describe("public front page (#373)", () => {
     expect(html).toContain("Nothing scheduled yet.");
   });
 
-  it("shows a Sign in link to a signed-out visitor, to /sign-in only when single sign-in is on (#1009)", async () => {
-    const off = await render();
-    expect(off).toContain('href="/account/sign-in"');
-    expect(off).not.toContain('href="/sign-in"');
-    mocks.headerState = { ...mocks.headerState, unifiedSignInEnabled: true };
-    const on = await render();
-    expect(on).toContain('href="/sign-in"');
+  it("shows a Sign in link to a signed-out visitor, to /sign-in (#1009)", async () => {
+    const html = await render();
+    expect(html).toContain('href="/sign-in"');
+    expect(html).not.toContain('href="/account/sign-in"');
   });
 
   it("reads the calendar from today for a year and offers the full calendar and the full year (#1251)", async () => {
@@ -198,7 +195,7 @@ describe("public front page (#373)", () => {
 
   it("offers the staff workspace to a signed-in staff member", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "user-1" } });
-    mocks.headerState = { staffSignedIn: true, attendeeSignedIn: false, unifiedSignInEnabled: false };
+    mocks.headerState = { staffSignedIn: true, attendeeSignedIn: false };
     const html = await render();
     expect(html).toContain('href="/home"');
     expect(html).not.toContain('href="/login"');

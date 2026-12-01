@@ -298,7 +298,7 @@ async function emailCodeSamenessJourney(ctx: Ctx, page: J.Page) {
   const { rec, mail } = ctx;
   const existing = await seedExistingAccount(ctx.prisma, ctx.world);
   const stranger = emailFor(ctx.world, "nobody-has-this");
-  await S.openPage(page, `${turnstileBase}/account/sign-in`);
+  await S.openPage(page, `${turnstileBase}/sign-in`);
   const group = page.getByTestId("security-check");
   await group.getByTestId("security-check-retry").waitFor({ state: "visible", timeout: 25_000 });
   await visited(ctx, page, "Sign-in (Security check blocked)");

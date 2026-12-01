@@ -1,7 +1,6 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 
 /**
  * Staff and attendee accounts stay separate (#442 decision): a system
@@ -15,11 +14,10 @@ export const ACT_AS_OWN_ACCOUNT_MESSAGE =
 /**
  * True when `actor` is a staff act-as and `email` is that staff member's own email.
  *
- * With the one-sign-in switch on (#554, ADR 0013) the staff member's linked
+ * With one sign-in (#554, ADR 0013) the staff member's linked
  * attendee account counts as their own too: its email is refused as well, so an
  * act-as can never hand a club role to the acting person's own attendee side
- * even if the two emails have drifted apart. With the switch off this is the
- * email check alone, as before.
+ * even if the two emails have drifted apart.
  */
 export async function isActingAdminsOwnEmail(
   actor: { accountId: string } | { userId: string; actAsId?: string },
@@ -33,6 +31,6 @@ export async function isActingAdminsOwnEmail(
   const normalized = email.trim().toLowerCase();
   if (user && user.email.trim().toLowerCase() === normalized) return true;
   const linkedEmail = user?.attendeeAccount?.email;
-  if (linkedEmail && linkedEmail.trim().toLowerCase() === normalized) return isUnifiedSignInEnabled();
+  if (linkedEmail && linkedEmail.trim().toLowerCase() === normalized) return true;
   return false;
 }

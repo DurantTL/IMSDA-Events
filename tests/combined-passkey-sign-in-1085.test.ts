@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Row = Record<string, unknown>;
 
 const state = vi.hoisted(() => ({
-  enabled: true,
   staffChallenges: [] as Row[],
   attendeeChallenges: [] as Row[],
   staffPasskeys: [] as Row[],
@@ -97,7 +96,6 @@ vi.mock("@/modules/attendee-accounts/session-store", async () => {
   return { ...actual, createAttendeeSession: mocks.createAttendeeSession };
 });
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => state.enabled }));
 vi.mock("@/modules/account-merge/unified-sign-in", () => ({ issueLinkedAttendeeSession: mocks.issueLinkedAttendeeSession }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: mocks.resolvePostLoginDestination }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -139,7 +137,6 @@ const spent = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.enabled = true;
   state.staffChallenges.length = 0;
   state.attendeeChallenges.length = 0;
   state.staffPasskeys.splice(0, state.staffPasskeys.length, { ...staffPasskey });
@@ -180,14 +177,6 @@ describe("combined passkey sign-in (#1085): begin", () => {
 
     mocks.attendeeRateLimit.mockResolvedValue(denied);
     expect((await OPTIONS(post("/api/sign-in/passkey/options"))).status).toBe(429);
-  });
-
-  it("does not exist with one sign-in off", async () => {
-    state.enabled = false;
-    const response = await OPTIONS(post("/api/sign-in/passkey/options"));
-    expect(response.status).toBe(409);
-    expect(state.staffChallenges).toHaveLength(0);
-    expect(state.attendeeChallenges).toHaveLength(0);
   });
 });
 
@@ -300,15 +289,6 @@ describe("combined passkey sign-in (#1085): finish", () => {
     mocks.rejectCrossOriginRequest.mockReturnValue(null);
     mocks.staffRateLimit.mockResolvedValue(denied);
     expect((await FINISH(post("/api/sign-in/passkey", answer("attendee-cred")))).status).toBe(429);
-  });
-
-  it("refuses with one sign-in off and still spends the prompts", async () => {
-    await begin();
-    state.enabled = false;
-    const response = await FINISH(post("/api/sign-in/passkey", answer("staff-cred")));
-    expect(response.status).toBe(409);
-    expect(mocks.createDatabaseSession).not.toHaveBeenCalled();
-    expect(spent()).toEqual({ staff: true, attendee: true });
   });
 
   it("answers a stale handle the same for a known and an unknown credential", async () => {

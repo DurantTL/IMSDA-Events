@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * #554 slice (c): a staff person who passes the staff second step (or a
- * user-verified staff passkey) also gets the linked attendee session, only with
- * the one-sign-in switch on, and the attendee session is marked as having passed
+ * user-verified staff passkey) also gets the linked attendee session, and the attendee session is marked as having passed
  * the second step. Synthetic data only.
  */
 
@@ -30,12 +29,11 @@ vi.mock("@/modules/access/mfa-service", async (importOriginal) => ({
 import { POST as MFA_CHALLENGE } from "@/app/api/auth/mfa/challenge/route";
 import { issueLinkedAttendeeSession } from "@/modules/account-merge/unified-sign-in";
 
-type Setup = { switchOn: boolean; linkedAccount: boolean; accountUsable?: boolean };
+type Setup = { linkedAccount: boolean; accountUsable?: boolean };
 
-function database({ switchOn, linkedAccount, accountUsable = true }: Setup) {
+function database({ linkedAccount, accountUsable = true }: Setup) {
   const create = vi.fn(async () => ({}));
   mocks.getPrisma.mockReturnValue({
-    platformSettings: { findUnique: vi.fn(async () => ({ unifiedSignInEnabled: switchOn })) },
     user: {
       findUnique: vi.fn(async (args: { select: Record<string, unknown> }) => {
         if ("attendeeAccount" in args.select) {
@@ -69,14 +67,8 @@ beforeEach(() => {
 });
 
 describe("issueLinkedAttendeeSession", () => {
-  it("switch off: no attendee session, and the link is not read", async () => {
-    const create = database({ switchOn: false, linkedAccount: true });
-    expect(await issueLinkedAttendeeSession("user-1", null, { secondFactorVerified: true })).toBeNull();
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it("switch on, linked: issues the attendee session, marked second-step verified only when asked", async () => {
-    const create = database({ switchOn: true, linkedAccount: true });
+  it("linked: issues the attendee session, marked second-step verified only when asked", async () => {
+    const create = database({ linkedAccount: true });
     const verified = await issueLinkedAttendeeSession("user-1", null, { secondFactorVerified: true });
     expect(verified?.accountId).toBe("acct-1");
     expect(JSON.stringify(create.mock.calls[0])).toContain("secondFactorVerifiedAt");
@@ -85,10 +77,10 @@ describe("issueLinkedAttendeeSession", () => {
     expect(JSON.stringify(create.mock.calls[0])).not.toContain("secondFactorVerifiedAt");
   });
 
-  it("switch on, but no usable linked account: none", async () => {
-    const create = database({ switchOn: true, linkedAccount: false });
+  it("no usable linked account: none", async () => {
+    const create = database({ linkedAccount: false });
     expect(await issueLinkedAttendeeSession("user-1", null, { secondFactorVerified: true })).toBeNull();
-    database({ switchOn: true, linkedAccount: true, accountUsable: false });
+    database({ linkedAccount: true, accountUsable: false });
     expect(await issueLinkedAttendeeSession("user-1", null, { secondFactorVerified: true })).toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
@@ -108,21 +100,15 @@ describe("the staff second step route", () => {
     }));
   }
 
-  it("switch off: the staff session only, exactly as before", async () => {
-    database({ switchOn: false, linkedAccount: true });
-    expect((await challenge()).status).toBe(200);
-    expect(mocks.cookieSet.mock.calls.map((call) => call[0])).toEqual(["imsda_session"]);
-  });
-
-  it("switch on: the staff session and the linked attendee session", async () => {
-    const create = database({ switchOn: true, linkedAccount: true });
+  it("the staff session and the linked attendee session", async () => {
+    const create = database({ linkedAccount: true });
     expect((await challenge()).status).toBe(200);
     expect(mocks.cookieSet.mock.calls.map((call) => call[0]).sort()).toEqual(["imsda_attendee_session", "imsda_session"]);
     expect(JSON.stringify(create.mock.calls[0])).toContain("secondFactorVerifiedAt");
   });
 
-  it("switch on, no linked account: the staff session only", async () => {
-    database({ switchOn: true, linkedAccount: false });
+  it("no linked account: the staff session only", async () => {
+    database({ linkedAccount: false });
     expect((await challenge()).status).toBe(200);
     expect(mocks.cookieSet.mock.calls.map((call) => call[0])).toEqual(["imsda_session"]);
   });

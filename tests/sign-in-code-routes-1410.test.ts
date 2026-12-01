@@ -40,7 +40,6 @@ vi.mock("@/modules/rate-limit/service", () => ({
   checkLoginAccountRateLimit: async () => ({ allowed: true, decisions: [] }),
 }));
 vi.mock("@/modules/attendee-accounts/account-service", () => ({ authenticateAttendee: mocks.authenticateAttendee }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: async () => true }));
 vi.mock("@/modules/account-merge/unified-sign-in", () => ({ unifiedPasswordSignIn: mocks.unifiedPasswordSignIn }));
 vi.mock("@/modules/public-metrics/record", () => ({ countPublicMetric: vi.fn() }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: async () => "/" }));

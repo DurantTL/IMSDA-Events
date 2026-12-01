@@ -19,7 +19,6 @@ const allowlist: Record<string, string> = {
   "app/(workspace)/more/reports/clubs/check-in-book/page.tsx": "search or filter",
   "components/attendee-pass-grid.tsx": "action button only, no typed fields",
   "components/attendee-password-reset-form.tsx": "sign-in",
-  "components/attendee-sign-in-form.tsx": "sign-in",
   "components/attendee-sign-up-form.tsx": "sign-in",
   "components/attendee-verify-by-address-form.tsx": "sign-in",
   "components/background-check-review-panel.tsx": "action button only, no typed fields",

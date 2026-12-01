@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** #1092: the /sign-in page's timed-out staff notice. Synthetic data only. */
 const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
-  enabled: vi.fn(),
   getCurrentSession: vi.fn(),
   getCurrentAttendee: vi.fn(),
   timedOut: vi.fn(),
@@ -28,7 +27,6 @@ vi.mock("@/integrations/oauth/google", () => ({ isGoogleSignInConfigured: () => 
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/passkeys", () => ({ passkeysConfigured: async () => false }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: async () => "/admin" }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: mocks.enabled }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: async () => false }));
 vi.mock("@/modules/account-merge/staff-timeout", () => ({
@@ -53,7 +51,6 @@ async function visit(next?: string, staff?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.enabled.mockResolvedValue(true);
   mocks.getCurrentSession.mockResolvedValue({ user: null });
   mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct-1" }, via: "attendee", sessionId: "s1" });
   mocks.timedOut.mockResolvedValue(true);
@@ -142,12 +139,6 @@ describe("/sign-in with a linked attendee whose staff side ended", () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1" } });
     expect(await visit(undefined, "1")).toBeNull();
     expect(mocks.redirect).toHaveBeenCalledWith("/admin");
-  });
-
-  it("with the switch off it goes to /login whatever else is asked", async () => {
-    mocks.enabled.mockResolvedValue(false);
-    expect(await visit("/overview", "1")).toBeNull();
-    expect(mocks.redirect).toHaveBeenCalledWith("/login");
   });
 
   it("an anonymous visitor sees no notice", async () => {

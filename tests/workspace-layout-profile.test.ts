@@ -22,7 +22,7 @@ vi.mock("@/modules/access/site-content-editor", () => ({ canManageSiteContent: a
 vi.mock("@/modules/account-merge/person", () => ({
   // The one-sign-in switch is off here (#554): no link is ever resolved.
   resolvePersonFrom: async ({ staff, attendee }: { staff: unknown; attendee: { account: unknown } }) => ({
-    unified: false, staff, attendee: attendee.account, attendeeSessionId: null, link: null, linkedUserId: null, consistent: true,
+    staff, attendee: attendee.account, attendeeSessionId: null, link: null, linkedUserId: null, consistent: true,
   }),
 }));
 vi.mock("next/headers", () => ({

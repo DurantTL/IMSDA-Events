@@ -68,37 +68,30 @@ type MfaStep = {
 const DEFAULT_DESTINATION = "/overview";
 
 /**
- * `demoCredentials` is passed only by a non-production render, from a server-only module. A production
- * sign-in page must never prefill or display a shared credential.
- *
  * `next` is an unvalidated deep-link target carried in from `/login`'s own
  * query string (#108 queue 1); it is resent with every sign-in request and
  * the server decides — via `resolvePostLoginDestination` — whether it, or
  * role-based routing, decides where sign-in lands.
  *
- * `unified` is the single sign-in page (#554, ADR 0013, slice (c)): the same one form and
+ * This is the single sign-in form (#554, ADR 0013): one form and
  * one submit, posted to `/api/sign-in`, which checks the staff and the attendee credential
  * and says the same thing for every failure. Nothing on this form changes after the
  * email is typed; the staff second step appears only after the password was right.
  */
 export function LoginForm({
-  demoCredentials,
   next,
-  unified = false,
   securityCheck = null,
 }: {
-  demoCredentials?: { email: string; password: string };
   next?: string;
-  unified?: boolean;
   /** From `securityCheckConfigForPage()`; null while Turnstile is off (#1399). Only the password step carries it. */
   securityCheck?: SecurityCheckConfig;
 }) {
   const check = useRef<SecurityCheckHandle>(null);
-  const [email, setEmail] = useState(demoCredentials?.email ?? "");
+  const [email, setEmail] = useState("");
   useEffect(() => {
     // The post-registration offer links here with the address and return path in the fragment,
     // which keeps them out of server logs. Same handling as the attendee form it replaces.
-    if (!unified || !window.location.hash) return;
+    if (!window.location.hash) return;
     attendeeAuthReturnPathFromHash(window.location.hash);
     const fragment = new URLSearchParams(window.location.hash.slice(1));
     const prefill = attendeeSignUpEmailPrefill(fragment.get("email") ?? undefined);
@@ -109,7 +102,7 @@ export function LoginForm({
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
     removeAttendeeAuthFragment();
-  }, [unified]);
+  }, []);
   const router = useRouter();
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; code?: string }>({});
@@ -170,7 +163,7 @@ export function LoginForm({
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(unified ? "/api/sign-in" : "/api/auth/login", {
+      const response = await fetch("/api/sign-in", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...check.current?.headers() },
         body: JSON.stringify({ email: form.get("email"), password: form.get("password"), next }),
@@ -211,7 +204,7 @@ export function LoginForm({
       const landing: string = result.redirectTo ?? DEFAULT_DESTINATION;
       // Registrants return to where they came from (the account area), staff to their workspace.
       // Not while the emailed sign-in code is owed (#1410): `landing` is already the code page, which carries the way back.
-      const attendeeReturn = unified && !result.signInCode?.required && (landing === "/account" || landing.startsWith("/account/")) ? takeAttendeeAuthReturnPath() : null;
+      const attendeeReturn = !result.signInCode?.required && (landing === "/account" || landing.startsWith("/account/")) ? takeAttendeeAuthReturnPath() : null;
       router.replace(attendeeReturn ?? landing);
       router.refresh();
     } catch (caught) {
@@ -338,21 +331,19 @@ export function LoginForm({
     <form className="auth-form" noValidate onChange={fieldChanged} onSubmit={submit}>
       {summaryItems.length > 0 && <FormErrorSummary action="signing in" items={summaryItems} ref={summaryRef} />}
       <label>Email address<EmailInput autoComplete="username" error={fieldErrors.email} errorId="sign-in-email_error" id="sign-in-email" label="Email address" maxLength={254} name="email" onValueChange={setEmail} required value={email} /></label>
-      <label>Password<span className="password-field"><input id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required defaultValue={demoCredentials?.password} {...fieldErrorProps("sign-in-password_error", fieldErrors.password)} /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><FieldError id="sign-in-password_error">{fieldErrors.password}</FieldError></label>
-      <div className="auth-form-row"><label className="checkbox-label"><input type="checkbox" name="remember" /> Keep email on this device</label>{unified ? <Link href="/account/forgot-password">Forgot password?</Link> : <Link href="/forgot-password">Forgot password?</Link>}</div>
-      {unified && <p className="field-help">Team member who cannot sign in? <Link href="/forgot-password">Reset a team password</Link>.</p>}
+      <label>Password<span className="password-field"><input id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required {...fieldErrorProps("sign-in-password_error", fieldErrors.password)} /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><FieldError id="sign-in-password_error">{fieldErrors.password}</FieldError></label>
+      <div className="auth-form-row"><label className="checkbox-label"><input type="checkbox" name="remember" /> Keep email on this device</label><Link href="/account/forgot-password">Forgot password?</Link></div>
+      <p className="field-help">Team member who cannot sign in? <Link href="/forgot-password">Reset a team password</Link>.</p>
       <SecurityCheck config={securityCheck} action="staff-sign-in" handleRef={check} emailCode={{ getEmail: () => email }} />
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button full-button" type="submit" disabled={busy}><LogIn aria-hidden="true" size={17} /> {busy ? "Signing in…" : "Sign in"}</button>
-      {unified && (
-        <div className="auth-alternate">
-          <strong>New to IMAdventist?</strong>
-          <span>Want one place to manage future registrations? Create an optional account. Registration itself never requires one.</span>
-          <AccountComingSoonNotice />
-          <Link className="secondary-button full-button" href="/account/sign-up">Create an account</Link>
-          <p className="field-help"><Link href="/recover-registration">Manage my registration without an account</Link>.</p>
-        </div>
-      )}
+      <div className="auth-alternate">
+        <strong>New to IMAdventist?</strong>
+        <span>Want one place to manage future registrations? Create an optional account. Registration itself never requires one.</span>
+        <AccountComingSoonNotice />
+        <Link className="secondary-button full-button" href="/account/sign-up">Create an account</Link>
+        <p className="field-help"><Link href="/recover-registration">Manage my registration without an account</Link>.</p>
+      </div>
     </form>
   );
 }

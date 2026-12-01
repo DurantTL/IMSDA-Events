@@ -2,7 +2,6 @@ import "server-only";
 
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { getPrisma } from "@/lib/prisma";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import {
   PasskeyError,
   beginPasskeySignIn as beginStaffPasskeySignIn,
@@ -54,17 +53,6 @@ export function decodeHandle(handle: string | null | undefined): { staff: string
   return { staff: parts[0], attendee: parts[1] };
 }
 
-/** Only the one-sign-in page offers this; with the switch off (or unreadable) it does not exist. */
-async function requireUnifiedSignIn() {
-  let enabled = false;
-  try {
-    enabled = await isUnifiedSignInEnabled();
-  } catch {
-    enabled = false;
-  }
-  if (!enabled) throw new PasskeyError("PASSKEYS_NOT_AVAILABLE", PASSKEYS_UNAVAILABLE);
-}
-
 /** The attendee module has its own error class; the route maps one class, so re-throw as that one. */
 function toStaffError(error: unknown) {
   if (error instanceof AttendeePasskeyError) {
@@ -96,7 +84,6 @@ async function bothPromptsOpen(ids: { staff: string; attendee: string }, now: Da
 }
 
 export async function beginCombinedPasskeySignIn(requestOrigin: string | null, now = new Date()) {
-  await requireUnifiedSignIn();
   const { options, challengeId: staffChallengeId } = await beginStaffPasskeySignIn(requestOrigin, now);
   try {
     const attendeeChallengeId = await storeAttendeeChallenge(requestOrigin, options.challenge, now);
@@ -116,8 +103,7 @@ export async function finishCombinedPasskeySignIn(
 ): Promise<CombinedPasskeySignInResult> {
   const ids = decodeHandle(handle);
   try {
-    await requireUnifiedSignIn();
-    if (!ids) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);
+      if (!ids) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);
 
     // A stale, spent or invented handle answers the same whatever the credential is.
     if (!(await bothPromptsOpen(ids, now))) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);

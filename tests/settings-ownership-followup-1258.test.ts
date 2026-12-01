@@ -356,9 +356,7 @@ describe("Platform settings task grouping and Advanced section (#1258)", () => {
 });
 
 describe("risky one-click settings actions confirm first (#1258)", () => {
-  it("asks before turning one sign-in off, and before the general registration link changes either way", () => {
-    const platform = read("components/platform-settings-workspace.tsx");
-    expect(platform).toContain('title: "Turn off one sign-in"');
+  it("asks before the general registration link changes either way", () => {
     const link = read("components/event-general-link-panel.tsx");
     expect(link).toContain("await askConfirm(");
     expect(link.indexOf("await askConfirm(")).toBeLessThan(link.indexOf("setBusy(true)"));

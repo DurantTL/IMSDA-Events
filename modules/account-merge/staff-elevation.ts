@@ -13,7 +13,7 @@
  *   methods, exactly as today.
  * - Attendee password, Google, email link, and an attendee passkey on its own
  *   are attendee-grade. They NEVER yield a staff session, whatever follows,
- *   and whether or not the switch is on and the person is linked.
+ *   and whether or not the person is linked.
  * - An attendee passkey NEVER counts as a staff second factor (Caleb, Oct 15,
  *   2026, latest decision, replacing decision 5). Only the staff side's own
  *   second factors count: an ACTIVE `UserMfaEnrollment` code or recovery code,

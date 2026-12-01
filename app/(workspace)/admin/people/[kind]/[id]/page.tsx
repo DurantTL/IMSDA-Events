@@ -12,7 +12,6 @@ import { listPendingInvites } from "@/modules/system-admin/pending-invites";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import styles from "@/components/people-directory.module.css";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { PersonCommunicationsSection } from "@/components/person-communications";
 import { loadPersonCommunications } from "@/modules/system-admin/person-communications";
 import { getPersonDetail, listClubOptions, listEventOptions } from "@/modules/system-admin/people-directory";
@@ -39,10 +38,9 @@ export default async function PersonAccessPage({
   const person = await getPersonDetail(kind, id, viewer.scope);
   if (!person) notFound();
   const full = viewer.scope === "full";
-  const [eventOptions, clubOptions, linkedEmailChangesTogether, pending] = await Promise.all([
+  const [eventOptions, clubOptions, pending] = await Promise.all([
     full ? listEventOptions() : [],
     listClubOptions(),
-    full ? isUnifiedSignInEnabled() : false,
     // Invites addressed to this person's staff or website email (a Clubs Administrator never sees staff logins).
     listPendingInvites({ emails: [person.staffEmail, person.accountEmail].filter((email): email is string => Boolean(email)), scope: viewer.scope }),
   ]);
@@ -96,7 +94,7 @@ export default async function PersonAccessPage({
         <PersonAccess
           clubOptions={clubOptions}
           eventOptions={eventOptions}
-          linkedEmailChangesTogether={linkedEmailChangesTogether}
+          linkedEmailChangesTogether={full}
           person={person}
           scope={viewer.scope}
           viewerUserId={viewer.user.id}

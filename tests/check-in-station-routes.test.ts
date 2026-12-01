@@ -303,7 +303,7 @@ describe("check-in station API: payments (#892)", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ stopped: true, signedOut: true });
     expect(mocks.stopStation).toHaveBeenCalledWith(station);
-    expect(mocks.signOutThisBrowser).toHaveBeenCalledWith("staff");
+    expect(mocks.signOutThisBrowser).toHaveBeenCalledWith();
     expect(mocks.cookieSet).toHaveBeenCalledWith("imsda_check_in_station", "", expect.objectContaining({ maxAge: 0, path: "/" }));
   });
 

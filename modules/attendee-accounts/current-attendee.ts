@@ -3,7 +3,6 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { getPrisma } from "@/lib/prisma";
-import { isUnifiedSignInEnabled } from "@/modules/account-merge/account-link";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import {
@@ -83,18 +82,18 @@ function switchableFrom(account: SwitchableRow | null): SwitchableAttendeeAccoun
  * another attendee.
  *
  * Today that account is the one carrying the same normalized, verified email.
- * When `staffUserId` is given, the one-sign-in switch is on (#554, ADR 0013) and
+ * When `staffUserId` is given (#554, ADR 0013) and
  * the user is linked (`User.attendeeAccountId`), the LINKED account is the answer
  * instead, and the email match is not consulted: a linked person's attendee side
  * is the link, never a lookalike address. A linked account that is disabled or
- * unverified yields null rather than falling back to the email match. With the
- * switch off, or an unlinked user, the email rule above applies unchanged.
+ * unverified yields null rather than falling back to the email match. With
+ * no `staffUserId`, or an unlinked user, the email rule above applies unchanged.
  */
 export async function findSwitchableAttendeeAccountForStaff(
   staffEmail: string,
   staffUserId?: string,
 ): Promise<SwitchableAttendeeAccount | null> {
-  const unified = Boolean(staffUserId) && (await isUnifiedSignInEnabled());
+  const unified = Boolean(staffUserId);
   if (unified) {
     const linked = await getPrisma().user.findUnique({
       where: { id: staffUserId },
@@ -107,7 +106,7 @@ export async function findSwitchableAttendeeAccountForStaff(
       where: { email: staffEmail.trim().toLowerCase() },
       select: unified ? { ...switchableAccountSelect, linkedUser: { select: { id: true } } } : switchableAccountSelect,
     });
-  // With the switch on, an account already linked to a DIFFERENT staff user is
+  // An account already linked to a DIFFERENT staff user is
   // someone else's attendee side, whatever its email says.
   if (unified && account?.linkedUser && account.linkedUser.id !== staffUserId) {
     return null;

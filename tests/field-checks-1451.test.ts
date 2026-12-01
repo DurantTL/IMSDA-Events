@@ -53,7 +53,6 @@ describe("email inputs", () => {
     "components/attendee-password-reset-form.tsx": NOT_YET,
     "components/password-reset-request-form.tsx": NOT_YET,
     "components/attendee-verify-by-address-form.tsx": NOT_YET,
-    "components/attendee-sign-in-form.tsx": NOT_YET,
     "components/public-registration-recovery-form.tsx": NOT_YET,
     "components/club-directors-workspace.tsx": NOT_YET,
     "components/club-team-workspace.tsx": NOT_YET,

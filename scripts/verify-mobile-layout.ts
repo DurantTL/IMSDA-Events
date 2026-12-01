@@ -225,7 +225,7 @@ const pages: PageSpec[] = [
   { name: "public-register-new-club", path: "/clubs/register", role: "visitor" },
   { name: "public-register-new-club-invited", path: `/clubs/register/${applicationLinkToken}`, role: "visitor" },
   // Pages the audit had never visited (#996): sign-in, recovery, calendar, club directory, and the invalid-link states.
-  { name: "public-login", path: "/login", role: "visitor", signInPage: true },
+  { name: "public-sign-in", path: "/sign-in", role: "visitor", signInPage: true },
   { name: "public-forgot-password", path: "/forgot-password", role: "visitor", signInPage: true },
   { name: "public-reset-password", path: "/reset-password", role: "visitor", signInPage: true },
   { name: "public-profile-sign-in", path: "/profile/sign-in", role: "visitor", signInPage: true },

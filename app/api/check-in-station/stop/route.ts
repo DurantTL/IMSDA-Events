@@ -14,7 +14,7 @@ export const POST = stationPostHandler({}, async ({ station }) => {
   await stopStation(station);
   let signedOut = false;
   try {
-    signedOut = await signOutThisBrowser("staff");
+    signedOut = await signOutThisBrowser();
   } catch (error) {
     logError("Signing out at station stop failed", error);
   }

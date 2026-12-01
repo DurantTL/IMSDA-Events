@@ -34,7 +34,6 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: mocks.staffLoginRedirectPath }));
-vi.mock("@/modules/account-merge/account-link", () => ({ isUnifiedSignInEnabled: vi.fn(async () => false) }));
 
 import PeopleAccessPage from "@/app/(workspace)/admin/people/page";
 import { PersonAccess } from "@/components/person-access";

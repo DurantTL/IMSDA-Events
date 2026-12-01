@@ -8,7 +8,7 @@
  * - ON DELETE SET NULL: deleting the attendee account unlinks the user and keeps the user;
  *   deleting the user leaves the attendee account alone;
  * - the read helpers return ids for a link and null for none;
- * - the one-sign-in switch defaults to off, in the column and in the seeded settings row.
+ * - the retired `PlatformSettings.unifiedSignInEnabled` column is still there (kept so an app rollback stays safe).
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:user-attendee-link
@@ -20,7 +20,6 @@ import { assertLocalDatabase } from "./support/local-only-guard";
 import {
   getAccountLinkForAttendeeAccount,
   getAttendeeAccountLinkForUser,
-  isUnifiedSignInEnabled,
 } from "../modules/account-merge/account-link";
 
 loadEnvConfig(process.cwd());
@@ -125,18 +124,13 @@ async function main() {
   assert(account !== null, "deleting the staff user keeps the attendee account");
   assert((await getAccountLinkForAttendeeAccount(accountIds[0], prisma)) === null, "the account is free to link again");
 
-  // The one-sign-in switch is off by default.
+  // The retired switch column stays in the table (no migration in #554 slice (e)); nothing reads it.
   const settingsColumn = await prisma.$queryRaw<Array<{ column_default: string | null; is_nullable: string }>>`
     SELECT column_default, is_nullable FROM information_schema.columns
     WHERE table_name = 'PlatformSettings' AND column_name = 'unifiedSignInEnabled'`;
   assert(
     settingsColumn.length === 1 && settingsColumn[0].column_default === "false" && settingsColumn[0].is_nullable === "NO",
     "PlatformSettings.unifiedSignInEnabled is NOT NULL DEFAULT false",
-  );
-  // CLEAN-DATABASE CHECK: reads the real settings row, so it holds only before anyone turns the switch on.
-  assert(
-    (await isUnifiedSignInEnabled(prisma)) === false,
-    "clean-database check: the one-sign-in switch should read off on a freshly seeded database (was it turned on here?)",
   );
 
   console.log("User/attendee link verification passed.");

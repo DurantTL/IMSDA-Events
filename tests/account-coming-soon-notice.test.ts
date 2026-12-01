@@ -15,7 +15,6 @@ describe("account coming-soon notice", () => {
   it("is shown everywhere an account is offered", () => {
     for (const file of [
       "app/(public)/account/sign-up/page.tsx",
-      "components/attendee-sign-in-form.tsx",
       "components/public-registration-form.tsx",
       "components/registration-account-prompt.tsx",
       "components/login-form.tsx",

@@ -6,6 +6,8 @@ const dependencies = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
+// The attendee-side link at activation (#554) has its own tests; this file is about the staff account.
+vi.mock("@/modules/account-merge/staff-attendee-link", () => ({ linkAttendeeSideAtActivation: vi.fn(async () => "created") }));
 
 import {
   authenticateWithPassword,
@@ -34,8 +36,6 @@ function prismaFixture(overrides: {
     checkInStation: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     userPasskey: { updateMany: vi.fn().mockResolvedValue({ count: overrides.activePasskeys ?? 0 }) },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
-    // The one-sign-in switch (#554): no settings row means off.
-    platformSettings: { findUnique: vi.fn().mockResolvedValue(null) },
   };
   const prisma = {
     user: {
