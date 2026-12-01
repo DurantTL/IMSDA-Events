@@ -9,13 +9,16 @@ import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/commu
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { normalizeEmailAddress } from "@/modules/communications/email-preferences";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { resolveClubMessageAudience } from "@/modules/club-messages/audience";
 import {
   CLUB_MESSAGES_FEATURE_KEY,
   CLUB_MESSAGE_TEMPLATE_KEY,
   canSendClubMessages,
+  clubMessageContentHash,
   clubMessageDay,
+  displayLeftOutCount,
   clubMessageEmail,
   clubMessageIdempotencyKey,
   summarizeDeliveryStatuses,
@@ -40,7 +43,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 export type ClubMessageActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
 export class ClubMessageError extends Error {
-  constructor(public readonly code: "FEATURE_OFF" | "NOT_ALLOWED" | "DAILY_LIMIT" | "NO_RECIPIENTS" | "EMAIL_NOT_CONFIGURED", message: string) {
+  constructor(public readonly code: "FEATURE_OFF" | "NOT_ALLOWED" | "DAILY_LIMIT" | "NO_RECIPIENTS" | "EMAIL_NOT_CONFIGURED" | "REQUEST_CONFLICT", message: string) {
     super(message);
     this.name = "ClubMessageError";
   }
@@ -81,8 +84,8 @@ async function guard(tx: Pick<Tx, "organization" | "clubOptionalFeature">, organ
 export type ClubMessagePreview = {
   /** People the message will reach. A count only: no address or name is returned. */
   recipientCount: number;
-  /** People in the audience left out because they opted out of announcements or their address cannot receive email. */
-  skippedCount: number;
+  /** People in the audience left out (opted out, or an address that cannot receive email): shown only from 3 up, else 0, so a small number cannot point at one person. */
+  leftOutCount: number;
   /** Whether the club already sent its message today (conference time), so a send now would be refused. */
   alreadySentToday: boolean;
   /** The subject and text exactly as the recipients will get them. */
@@ -106,7 +109,7 @@ export async function previewClubMessage(
   ]);
   return {
     recipientCount: audience.recipients.length,
-    skippedCount: audience.skipped,
+    leftOutCount: displayLeftOutCount(audience.skipped),
     alreadySentToday: sentToday !== null,
     email: clubMessageEmail({ subject: input.subject, body: input.body, clubName, senderName: sender.name, canReply: sender.replyTo !== null }),
   };
@@ -121,7 +124,8 @@ export async function clubMessageSentToday(organizationId: string, now = new Dat
 export type ClubMessageSendResult = {
   messageId: string;
   recipientCount: number;
-  skippedCount: number;
+  /** Shown only from 3 up, else 0 (see `ClubMessagePreview.leftOutCount`). */
+  leftOutCount: number;
   /** True when this request id had already been sent: nothing new was queued. */
   replayed: boolean;
 };
@@ -151,15 +155,21 @@ export async function sendClubMessage(
   const accountSender = getAccountEmailSender();
   const prisma = getPrisma();
   const sentOn = clubMessageDay(now);
+  const contentHash = clubMessageContentHash(input);
+  // A repeat of a request id answers with the first result only when it says the same thing; otherwise it is refused.
+  const replayOf = (row: { id: string; recipientCount: number; skippedCount: number; contentHash: string }) => {
+    if (row.contentHash !== contentHash) throw new ClubMessageError("REQUEST_CONFLICT", "That request was already used for a different message. Reload the page and try again.");
+    return { id: row.id, recipientCount: row.recipientCount, skippedCount: row.skippedCount, messageIds: [] as string[], replayed: true };
+  };
 
   const outcome = await prisma.$transaction(async (tx) => {
     const { clubName } = await guard(tx, organizationId, capabilities);
     // A retry of the same send: the first result, nothing queued.
     const earlier = await tx.clubMessage.findUnique({
       where: { organizationId_requestId: { organizationId, requestId: input.requestId } },
-      select: { id: true, recipientCount: true, skippedCount: true },
+      select: { id: true, recipientCount: true, skippedCount: true, contentHash: true },
     });
-    if (earlier) return { ...earlier, messageIds: [] as string[], replayed: true };
+    if (earlier) return replayOf(earlier);
 
     const audience = await resolveClubMessageAudience(tx, organizationId, input.audience, now);
     if (audience.recipients.length === 0) {
@@ -176,6 +186,7 @@ export async function sendClubMessage(
         organizationId,
         sentOn,
         requestId: input.requestId,
+        contentHash,
         subject: input.subject,
         bodyText: input.body,
         audienceParents: input.audience.parents,
@@ -191,9 +202,9 @@ export async function sendClubMessage(
     if (claimed.count === 0) {
       const same = await tx.clubMessage.findUnique({
         where: { organizationId_requestId: { organizationId, requestId: input.requestId } },
-        select: { id: true, recipientCount: true, skippedCount: true },
+        select: { id: true, recipientCount: true, skippedCount: true, contentHash: true },
       });
-      if (same) return { ...same, messageIds: [] as string[], replayed: true };
+      if (same) return replayOf(same);
       throw new ClubMessageError("DAILY_LIMIT", "Your club has already sent its message today. Try again tomorrow (Central time).");
     }
 
@@ -208,7 +219,7 @@ export async function sendClubMessage(
           recipientKind: "ACCOUNT",
           recipientEmail: recipient.email,
           recipientName: recipient.name.trim() || null,
-          senderNameSnapshot: `${clubName} via ${accountSender.name}`,
+          senderNameSnapshot: accountSender.name,
           senderEmailSnapshot: accountSender.address,
           replyToEmailSnapshot: sender.replyTo ?? accountSender.replyTo,
           subjectSnapshot: content.subject,
@@ -252,18 +263,19 @@ export async function sendClubMessage(
       logError("A club message was queued but could not be delivered immediately", error, { organizationId, messageId: outcome.id });
     }
   }
-  return { messageId: outcome.id, recipientCount: outcome.recipientCount, skippedCount: outcome.skippedCount, replayed: outcome.replayed };
+  return { messageId: outcome.id, recipientCount: outcome.recipientCount, leftOutCount: displayLeftOutCount(outcome.skippedCount), replayed: outcome.replayed };
 }
 
 export type ClubMessageHistoryRow = {
   id: string;
-  sentAt: string;
+  /** Conference time with its label, formatted on the server. */
+  sentAtLabel: string;
   sentBy: string;
   subject: string;
   bodyText: string;
   audience: { parents: boolean; staff: boolean; classLevels: string[] };
   recipientCount: number;
-  skippedCount: number;
+  leftOutCount: number;
   delivery: ClubMessageDeliverySummary;
 };
 
@@ -298,13 +310,14 @@ export async function listClubMessages(
   for (const delivery of deliveries) (statuses.get(delivery.messageId) ?? statuses.set(delivery.messageId, []).get(delivery.messageId)!).push(delivery.outboxMessage.status);
   return rows.map((row) => ({
     id: row.id,
-    sentAt: row.createdAt.toISOString(),
+    sentAtLabel: formatInConferenceTime(row.createdAt, { dateStyle: "medium", timeStyle: "short" }),
     sentBy: names.get(row.sentByAccountId ?? row.sentByUserId ?? "") ?? "A club leader",
     subject: row.subject,
     bodyText: row.bodyText,
     audience: { parents: row.audienceParents, staff: row.audienceStaff, classLevels: row.classLevels },
     recipientCount: row.recipientCount,
-    skippedCount: row.skippedCount,
-    delivery: summarizeDeliveryStatuses(statuses.get(row.id) ?? []),
+    leftOutCount: displayLeftOutCount(row.skippedCount),
+    // Small "not sent" counts are not shown, like the left-out count, so they cannot point at one address.
+    delivery: (() => { const summary = summarizeDeliveryStatuses(statuses.get(row.id) ?? []); return { ...summary, suppressed: displayLeftOutCount(summary.suppressed) }; })(),
   }));
 }

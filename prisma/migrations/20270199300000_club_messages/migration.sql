@@ -1,10 +1,14 @@
 -- Optional club messages (#1691). Additive: one outbox template key, a table of messages a club's director or deputy
--- sent to the club's own people (unique per club and conference-local day, which is the daily limit), and a table
--- linking each message to the outbox rows it queued. Nothing is stored or sent for a club that never switches the
--- feature on. Applying it in production is a human step.
+-- sent to the club's own people (unique per club and conference-local day, which is the daily limit), a table linking
+-- each message to the outbox rows it queued, and an unsubscribe link that is not tied to an event (its event column
+-- may now be empty). Nothing is stored or sent for a club that never switches the feature on. Applying it in
+-- production is a human step.
 
 -- AlterEnum
 ALTER TYPE "MessageTemplateKey" ADD VALUE 'CLUB_MESSAGE';
+
+-- AlterTable
+ALTER TABLE "EmailUnsubscribeToken" ALTER COLUMN "eventId" DROP NOT NULL;
 
 -- CreateTable
 CREATE TABLE "ClubMessage" (
@@ -12,6 +16,7 @@ CREATE TABLE "ClubMessage" (
     "organizationId" TEXT NOT NULL,
     "sentOn" VARCHAR(10) NOT NULL,
     "requestId" VARCHAR(64) NOT NULL,
+    "contentHash" VARCHAR(64) NOT NULL,
     "subject" TEXT NOT NULL,
     "bodyText" TEXT NOT NULL,
     "audienceParents" BOOLEAN NOT NULL DEFAULT false,

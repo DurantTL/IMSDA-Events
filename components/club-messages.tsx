@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { Eye, Send } from "lucide-react";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -27,12 +29,11 @@ import styles from "./club-messages.module.css";
 
 const newRequestId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `r-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
 
-const sentAtLabel = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" });
 const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
 
 async function post(url: string, body: unknown) {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const result = await response.json().catch(() => ({})) as { message?: string; preview?: ClubMessagePreview; result?: { recipientCount: number; skippedCount: number; replayed: boolean } };
+  const result = await response.json().catch(() => ({})) as { message?: string; preview?: ClubMessagePreview; result?: { recipientCount: number; leftOutCount: number; replayed: boolean } };
   if (!response.ok) throw new Error(result.message ?? "That could not be done.");
   return result;
 }
@@ -53,19 +54,37 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
   const [preview, setPreview] = useState<ClubMessagePreview | null>(null);
   const [busy, setBusy] = useState<"" | "preview" | "send">("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<"audience" | "subject" | "body", string>>>({});
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   const [done, setDone] = useState("");
   const [dirty, setDirty] = useState(false);
   const requestId = useRef(newRequestId());
   useUnsavedChangesGuard(dirty, "You have an unsent message. Leave this page and discard it?");
 
   const payload = () => ({ audience: { parents, staff, classLevels, staffTypes, unitIds: [] }, subject, body });
-  const edited = () => { setDirty(true); setPreview(null); setDone(""); setError(""); };
+  const edited = (field?: "audience" | "subject" | "body") => {
+    setDirty(true); setPreview(null); setDone(""); setError("");
+    if (field) { setFieldErrors((current) => ({ ...current, [field]: undefined })); clearSummaryField(`club-message-${field}`); }
+  };
+
+  /** Empty fields are shown next to the field and in the shared summary, like the other club forms. */
+  function validate() {
+    const found: Partial<Record<"audience" | "subject" | "body", string>> = {};
+    if (!parents && !staff) found.audience = "Choose parents or guardians, club staff, or both.";
+    if (!subject.trim()) found.subject = "Enter a subject.";
+    if (!body.trim()) found.body = "Write a message.";
+    setFieldErrors(found);
+    const labels = { audience: "Send to", subject: "Subject", body: "Message" } as const;
+    showSummary((Object.keys(found) as Array<keyof typeof found>).map((key) => ({ targetId: `club-message-${key}`, message: summaryMessage(labels[key], found[key]!) })));
+    return Object.keys(found).length === 0;
+  }
 
   async function runPreview(event: FormEvent) {
     event.preventDefault();
     setError("");
     setDone("");
-    if (!parents && !staff) { setError("Choose parents or guardians, club staff, or both."); return; }
+    clearSummary();
+    if (!validate()) return;
     setBusy("preview");
     try {
       const result = await post(`${base}/preview`, payload());
@@ -79,7 +98,7 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
 
   async function send() {
     setError("");
-    if (!subject.trim() || !body.trim()) { setError("Enter a subject and write a message."); return; }
+    if (!validate()) return;
     setBusy("send");
     try {
       const result = await post(base, { ...payload(), requestId: requestId.current });
@@ -103,12 +122,14 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
     <>
       {blocked ? <p className="inline-notice">Your club has already sent its message today. You can write the next one tomorrow (Central time).</p> : null}
       <form className={styles.form} noValidate onSubmit={(event) => void runPreview(event)}>
-        <fieldset className={styles.group}>
+        {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
+        <fieldset className={styles.group} id="club-message-audience">
           <legend className={styles.legend}>Send to</legend>
           <div className={styles.checks}>
-            <label className={styles.check}><input checked={parents} onChange={(event) => { setParents(event.target.checked); edited(); }} type="checkbox" /> Parents or guardians</label>
-            <label className={styles.check}><input checked={staff} onChange={(event) => { setStaff(event.target.checked); edited(); }} type="checkbox" /> Club staff</label>
+            <label className={styles.check}><input checked={parents} onChange={(event) => { setParents(event.target.checked); edited("audience"); }} type="checkbox" /> Parents or guardians</label>
+            <label className={styles.check}><input checked={staff} onChange={(event) => { setStaff(event.target.checked); edited("audience"); }} type="checkbox" /> Club staff</label>
           </div>
+          <FieldError id="club-message-audience-error">{fieldErrors.audience}</FieldError>
         </fieldset>
         {parents ? (
           <fieldset className={styles.group}>
@@ -140,11 +161,13 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
         ) : null}
         <div className={styles.field}>
           <label htmlFor="club-message-subject">Subject</label>
-          <input id="club-message-subject" maxLength={CLUB_MESSAGE_SUBJECT_MAX} onChange={(event) => { setSubject(event.target.value); edited(); }} value={subject} />
+          <input {...fieldErrorProps("club-message-subject-error", fieldErrors.subject)} id="club-message-subject" maxLength={CLUB_MESSAGE_SUBJECT_MAX} onChange={(event) => { setSubject(event.target.value); edited("subject"); }} value={subject} />
+          <FieldError id="club-message-subject-error">{fieldErrors.subject}</FieldError>
         </div>
         <div className={styles.field}>
           <label htmlFor="club-message-body">Message</label>
-          <textarea aria-describedby="club-message-body-help" id="club-message-body" maxLength={CLUB_MESSAGE_BODY_MAX} onChange={(event) => { setBody(event.target.value); edited(); }} value={body} />
+          <textarea {...fieldErrorProps("club-message-body-error", fieldErrors.body, "club-message-body-help")} id="club-message-body" maxLength={CLUB_MESSAGE_BODY_MAX} onChange={(event) => { setBody(event.target.value); edited("body"); }} value={body} />
+          <FieldError id="club-message-body-error">{fieldErrors.body}</FieldError>
           <small className={styles.help} id="club-message-body-help">Plain text. Blank lines start a new paragraph. Anything you type is sent as written, never as formatting code. Up to {CLUB_MESSAGE_BODY_MAX} characters.</small>
         </div>
         <div className={styles.actions}>
@@ -158,7 +181,7 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
           <h3 className={styles.previewHeading} id="club-message-preview-heading">Preview</h3>
           <p aria-live="polite">
             This will reach <strong>{people(preview.recipientCount)}</strong>.
-            {preview.skippedCount > 0 ? ` ${people(preview.skippedCount)} in this choice will not get it (they opted out of announcements, or their address can't receive email).` : ""}
+            {preview.leftOutCount > 0 ? ` Some addresses in this choice (${preview.leftOutCount}) will be left out: they opted out of announcements, or can't receive email.` : ""}
             {" "}You won&apos;t see anyone&apos;s address.
           </p>
           <p className={styles.meta}>Subject: {preview.email.subject}</p>
@@ -177,12 +200,12 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
           {history.map((row) => (
             <li className={styles.entry} key={row.id}>
               <p className={styles.entryTitle}>{row.subject}</p>
-              <p className={styles.meta}>{sentAtLabel(row.sentAt)} by {row.sentBy}</p>
+              <p className={styles.meta}>{row.sentAtLabel} by {row.sentBy}</p>
               <p className={styles.meta}>
                 {[row.audience.parents ? "Parents or guardians" : "", row.audience.staff ? "Club staff" : ""].filter(Boolean).join(" and ")}
                 {row.audience.classLevels.length > 0 ? ` (classes: ${row.audience.classLevels.map((level) => clubMessageClassLabels[level as ClubMessageClassLevel] ?? level).join(", ")})` : ""}
                 {`. ${people(row.recipientCount)}`}
-                {row.skippedCount > 0 ? `, ${row.skippedCount} left out.` : "."}
+                {row.leftOutCount > 0 ? `, ${row.leftOutCount} addresses left out.` : "."}
               </p>
               <p className={styles.meta}>
                 Delivery: {row.delivery.sent} sent{row.delivery.queued ? `, ${row.delivery.queued} queued` : ""}{row.delivery.failed ? `, ${row.delivery.failed} failed` : ""}{row.delivery.suppressed ? `, ${row.delivery.suppressed} not sent (opted out or address can't receive email)` : ""}{row.delivery.cancelled ? `, ${row.delivery.cancelled} cancelled` : ""}.

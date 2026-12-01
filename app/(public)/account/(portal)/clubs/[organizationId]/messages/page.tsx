@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubMessages } from "@/components/club-messages";
-import { getClubRoleAccessForPage } from "@/modules/club-rosters/access";
+import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
 import { clubMessageSentToday, clubMessagesAvailable, listClubMessages } from "@/modules/club-messages/repository";
 
@@ -18,9 +18,11 @@ export const dynamic = "force-dynamic";
  */
 export default async function ClubMessagesPage({ params }: { params: Promise<{ organizationId: string }> }) {
   const { organizationId } = await params;
-  const access = await getClubRoleAccessForPage(organizationId);
-  if (access.state !== "OK") return clubAccessClosed(access);
-  if (!canSendClubMessages(access.capabilities) || !(await clubMessagesAvailable(organizationId))) notFound();
+  // The same unlock as the roster's contacts: sending draws on them, so a leader without the authenticator check sees the gate.
+  const access = await getRosterAccessStateForPage(organizationId);
+  if (access.state === "NO_ROSTER") notFound();
+  if (access.state !== "OPEN") return clubAccessClosed(access);
+  if (!access.capabilities.guardians || !canSendClubMessages(access.capabilities) || !(await clubMessagesAvailable(organizationId))) notFound();
   const [history, sentToday] = await Promise.all([listClubMessages(organizationId, access.capabilities), clubMessageSentToday(organizationId)]);
   const base = `/account/clubs/${organizationId}`;
   return (

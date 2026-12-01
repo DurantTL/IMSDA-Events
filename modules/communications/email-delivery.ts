@@ -871,14 +871,17 @@ async function suppressIfAddressSuppressed(
  */
 async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: AnnouncementPolicy) {
   if (isRegistrationRequestMessage(message.metadata)) return null;
-  if (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId || !message.recipientEmail.trim()) return null;
+  // A club message (#1691) has no event: its link is not tied to one and opts the address out of all announcements.
+  const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
+  if (!message.recipientEmail.trim()) return null;
+  if (!clubMessage && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
   // Any failure here is transient and says nothing a person could act on: a typed, retryable error with a generic
   // message, so no raw error text is stored on the message.
   let token: string;
   let base: string;
   try {
     if (!policy.issueToken) throw new Error("no token issuer");
-    token = await policy.issueToken(message.recipientEmail, message.eventId);
+    token = await policy.issueToken(message.recipientEmail, message.eventId ?? "");
     base = getServerEnv().APP_BASE_URL;
   } catch (error) {
     logError("Unable to prepare an unsubscribe link; the message will be retried.", error);
@@ -1617,7 +1620,7 @@ async function runDeliveryLoop(
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
         (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting club messages and other IMAdventist announcements" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
         { separator: !unsubscribe },

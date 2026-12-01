@@ -26,9 +26,15 @@ export const clubMessageAudienceSchema = z.object({
 
 export const clubMessagePreviewSchema = z.object({
   audience: clubMessageAudienceSchema,
-  subject: z.string().default(""),
-  body: z.string().default(""),
-}).strict();
+  subject: z.string().max(CLUB_MESSAGE_SUBJECT_MAX * 4, `The subject can be at most ${CLUB_MESSAGE_SUBJECT_MAX} characters.`).default(""),
+  body: z.string().max(CLUB_MESSAGE_BODY_MAX * 2, `The message can be at most ${CLUB_MESSAGE_BODY_MAX} characters.`).default(""),
+}).strict().superRefine((value, ctx) => {
+  // The same limits as a send, after the same tidying, so a preview never accepts what the send would refuse.
+  if (normalizeClubMessageSubject(value.subject).length > CLUB_MESSAGE_SUBJECT_MAX) ctx.addIssue({ code: "custom", path: ["subject"], message: `The subject can be at most ${CLUB_MESSAGE_SUBJECT_MAX} characters.` });
+  if (normalizeClubMessageBody(value.body).length > CLUB_MESSAGE_BODY_MAX) ctx.addIssue({ code: "custom", path: ["body"], message: `The message can be at most ${CLUB_MESSAGE_BODY_MAX} characters.` });
+  if (hasControlCharacters(value.subject)) ctx.addIssue({ code: "custom", path: ["subject"], message: "The subject can't hold line breaks or control characters." });
+  if (hasControlCharacters(value.body)) ctx.addIssue({ code: "custom", path: ["body"], message: "The message can't hold control characters." });
+});
 
 export const clubMessageSendSchema = z.object({
   /** The client's own id for this send; a repeat of the same id returns the first result instead of sending again. */

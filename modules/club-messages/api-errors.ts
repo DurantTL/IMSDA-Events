@@ -7,6 +7,7 @@ const STATUS: Record<ClubMessageError["code"], number> = {
   DAILY_LIMIT: 429,
   NO_RECIPIENTS: 422,
   EMAIL_NOT_CONFIGURED: 503,
+  REQUEST_CONFLICT: 409,
 };
 
 /** Route errors for club messages (#1691): its own refusals with their own status, everything else through the roster's mapping. */

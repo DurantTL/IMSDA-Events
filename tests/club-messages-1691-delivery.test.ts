@@ -19,6 +19,7 @@ const configuration = { apiKey: "re_test_only", apiUrl: "https://api.resend.test
 const now = () => new Date("2026-11-10T15:00:00.000Z");
 
 const suppressedNow = { value: false };
+const issueUnsubscribeToken = vi.fn(async (...args: [string, string]) => (void args, "club-token-abcdefghijklmnopqrstuvwxyz0123456789"));
 
 type Row = Record<string, unknown> & { id: string; status: string };
 
@@ -89,6 +90,7 @@ function run(state: ReturnType<typeof store>, options: Options = {}) {
     expect(eventId).toBe("");
     return options.optOut === "ALL" ? "ALL" as const : null;
   });
+  issueUnsubscribeToken.mockClear();
   const done = processExternalEmailQueue("event-1", {
     dependencies: {
       configuration,
@@ -97,7 +99,7 @@ function run(state: ReturnType<typeof store>, options: Options = {}) {
       sendEmail: sendEmail as never,
       findAnnouncementOptOut,
       isAnnouncementEssential: vi.fn(async () => false),
-      issueUnsubscribeToken: vi.fn(async () => { throw new Error("an event-less reminder has no event-scoped unsubscribe link"); }),
+      issueUnsubscribeToken,
       prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: vi.fn(async () => undefined) }),
     },
   });
@@ -116,6 +118,19 @@ describe("club messages at delivery (#1691)", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
     // Event-less, so the opt-out is looked up with an empty event id: only the global opt-out can match it.
     expect(findAnnouncementOptOut).toHaveBeenCalledWith("parent@example.test", "");
+  });
+
+  it("carries an unsubscribe link and the one-click headers that are not tied to an event", async () => {
+    const state = store();
+    const { sendEmail, done } = run(state);
+    await done;
+    expect(issueUnsubscribeToken).toHaveBeenCalledWith("parent@example.test", "");
+    const sent = sendEmail.mock.calls[0]![0] as { listUnsubscribe: { url: string } | null; bodyText: string; bodyHtml: string };
+    expect(sent.listUnsubscribe?.url).toMatch(/\/api\/public\/unsubscribe\/club-token-/);
+    expect(sent.bodyText).toContain("To stop getting club messages and other IMAdventist announcements: ");
+    expect(sent.bodyText).toMatch(/\/unsubscribe\/club-token-/);
+    expect(sent.bodyText).not.toMatch(/off the roster/i);
+    expect(sent.bodyHtml).toContain("Unsubscribe or change your email preferences");
   });
 
   it("does not send to an address that opted out of ALL announcements, with its own audit action and note", async () => {

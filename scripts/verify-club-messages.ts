@@ -31,6 +31,7 @@ async function cleanup() {
   await prisma.clubMessage.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.clubOptionalFeature.deleteMany({ where: { organizationId: { startsWith: P } } });
+  await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.emailAddressSuppression.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.organization.deleteMany({ where: { id: { startsWith: P } } });
@@ -67,7 +68,7 @@ async function main() {
 
   // The preview counts people, leaves out the opted-out and suppressed addresses, and writes nothing.
   const preview = await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, now);
-  assert(preview.recipientCount === 2 && preview.skippedCount === 2 && !preview.alreadySentToday, "the preview counts 2 people and 2 left out");
+  assert(preview.recipientCount === 2 && preview.leftOutCount === 0 && !preview.alreadySentToday, "the preview counts 2 people (a left-out count under 3 is not shown)");
   assert((await prisma.clubMessage.count({ where: { organizationId: clubA } })) === 0, "a preview writes nothing");
   console.log("ok  the preview counts people and leaves out an opted-out and a suppressed address");
 
@@ -106,6 +107,25 @@ async function main() {
   const audits = await prisma.auditLog.findMany({ where: { action: "CLUB_MESSAGE_SENT", metadata: { path: ["organizationId"], equals: clubA } }, select: { metadata: true } });
   assert(audits.length === 2 && !JSON.stringify(audits).match(/Meeting moved|We meet|example\.test/), "the audit entries name ids and counts, never the text or an address");
   console.log("ok  the audit entries hold ids and counts only");
+
+  // The unsubscribe link is not tied to an event: it opts the address out of all announcements, and the next message skips it.
+  const { issueUnsubscribeToken, resolveUnsubscribeToken, recordAnnouncementOptOut } = await import("../modules/communications/email-preferences-repository");
+  const clubToken = await issueUnsubscribeToken(prisma, { email: email("one"), eventId: "" });
+  const resolved = await resolveUnsubscribeToken(clubToken);
+  assert(resolved?.eventId === "" && resolved.email === email("one"), "a club token resolves to the address with no event");
+  assert((await prisma.emailUnsubscribeToken.findFirstOrThrow({ where: { normalizedEmail: email("one") } })).eventId === null, "and is stored with no event");
+  await recordAnnouncementOptOut({ email: resolved.email, eventId: "", scope: "ALL", source: "ONE_CLICK" });
+  const afterOptOut = await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow);
+  assert(afterOptOut.recipientCount === 1, "an address that used the club link is left out of the next message");
+  await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: email("one") } });
+  console.log("ok  the club unsubscribe link opts the address out of all announcements");
+
+  // A repeat of a request id with a different message is refused.
+  const hashRequest = `${P}-hash-request-abcdef`;
+  await sendClubMessage(clubB, input({ requestId: hashRequest }), capabilities, actor, new Date(tomorrow.getTime() + 24 * 60 * 60 * 1000));
+  const conflict = await sendClubMessage(clubB, input({ requestId: hashRequest, body: "Something else." }), capabilities, actor, new Date(tomorrow.getTime() + 24 * 60 * 60 * 1000)).catch((error: { code?: string }) => error.code);
+  assert(conflict === "REQUEST_CONFLICT", "the same request id with different words is refused");
+  console.log("ok  a reused request id with a different message is refused");
 
   // Deleting an outbox row removes its link only, not the message.
   await prisma.messageOutbox.delete({ where: { id: outbox[0]!.id } });

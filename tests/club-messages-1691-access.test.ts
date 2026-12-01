@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
     accountNeedsSecondStep: vi.fn(),
     rateLimit: vi.fn(),
     isAccountEmailConfigured: vi.fn(),
+    passkeysConfigured: vi.fn(),
     processAccountEmailQueue: vi.fn(),
     writeAuditLog: vi.fn(),
     redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
@@ -51,6 +52,7 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAtten
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSecondStep: mocks.accountNeedsSecondStep }));
 vi.mock("@/modules/attendee-accounts/return-redirect", () => ({ twoStepRedirectPath: vi.fn(async () => "/account/two-step") }));
+vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: mocks.passkeysConfigured }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubMessagesRateLimit: mocks.rateLimit }));
@@ -137,13 +139,17 @@ beforeEach(() => {
   ];
   mocks.rateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.isAccountEmailConfigured.mockReturnValue(true);
+  mocks.passkeysConfigured.mockResolvedValue(false);
   mocks.processAccountEmailQueue.mockResolvedValue({ sentIds: [], rescheduledIds: [] });
 
   // An in-memory stand-in for the tables this feature touches. Each method does its check and write without awaiting in
   // between, like one statement in the database, so two requests at once see the unique keys the way PostgreSQL does.
   Object.assign(mocks.prisma, {
     $transaction: async (work: (tx: unknown) => unknown) => work(mocks.prisma),
-    organization: { findUnique: vi.fn(async () => ({ type: "CLUB", isActive: true, name: "Test Pathfinders" })) },
+    organization: { findUnique: vi.fn(async () => ({ type: "CLUB", isActive: true, name: "Test Pathfinders", clubKind: "PATHFINDER", parentOrganization: null })) },
+    attendeeMfaEnrollment: { findUnique: vi.fn(async () => ({ status: "ACTIVE" })) },
+    attendeePasskey: { count: vi.fn(async () => 0) },
+    attendeeSession: { findUnique: vi.fn(async () => ({ secondFactorVerifiedAt: new Date() })) },
     clubOptionalFeature: { findUnique: vi.fn(async () => ({ id: "feature-1" })) },
     attendeeAccount: { findUnique: vi.fn(async () => ({ displayName: "Pat Director", email: "Pat.Director@example.test" })), findMany: vi.fn(async () => [{ id: "account-1", displayName: "Pat Director" }]) },
     user: { findUnique: vi.fn(async () => ({ displayName: "Sam Staff" })), findMany: vi.fn(async () => [{ id: "staff-1", displayName: "Sam Staff" }]) },
@@ -203,6 +209,7 @@ describe("the page", () => {
     expect(html).toContain("Pat Director");
     expect(html).toContain("2 people");
     expect(html).toContain("2 sent");
+    expect(html).toContain("Nov 12, 2026, 12:00 PM CST");
     expect(html).not.toMatch(/example\.test/);
   });
 
@@ -319,12 +326,12 @@ describe("the preview", () => {
     signedInAs("DIRECTOR");
     const response = await PREVIEW(preview({ audience: { parents: true, staff: true } }), params);
     const text = await response.text();
-    const body = JSON.parse(text) as { preview: { recipientCount: number; skippedCount: number; alreadySentToday: boolean; email: { subject: string; bodyText: string } } };
+    const body = JSON.parse(text) as { preview: { recipientCount: number; leftOutCount: number; alreadySentToday: boolean; email: { subject: string; bodyText: string } } };
     expect(body.preview.recipientCount).toBe(4);
-    expect(body.preview.skippedCount).toBe(0);
+    expect(body.preview.leftOutCount).toBe(0);
     expect(body.preview.alreadySentToday).toBe(false);
     expect(body.preview.email.subject).toBe("Test Pathfinders: Meeting moved");
-    expect(Object.keys(body.preview).sort()).toEqual(["alreadySentToday", "email", "recipientCount", "skippedCount"]);
+    expect(Object.keys(body.preview).sort()).toEqual(["alreadySentToday", "email", "leftOutCount", "recipientCount"]);
     expect(text).not.toMatch(/example\.test|Parent y1|Kid/);
     nothingQueued();
   });
@@ -357,8 +364,8 @@ describe("the preview", () => {
     signedInAs("DIRECTOR");
     db.optOuts = [{ normalizedEmail: "parent.one@example.test", scope: "ALL", eventId: null }];
     db.suppressed = [{ normalizedEmail: "staff.one@example.test", reason: "BOUNCE", suppressedAt: new Date() }];
-    const body = await (await PREVIEW(preview({ audience: { parents: true, staff: true } }), params)).json() as { preview: { recipientCount: number; skippedCount: number } };
-    expect(body.preview).toMatchObject({ recipientCount: 2, skippedCount: 2 });
+    const body = await (await PREVIEW(preview({ audience: { parents: true, staff: true } }), params)).json() as { preview: { recipientCount: number; leftOutCount: number } };
+    expect(body.preview).toMatchObject({ recipientCount: 2, leftOutCount: 0 });
   });
 
   it("says when the club already sent today", async () => {
@@ -374,7 +381,7 @@ describe("sending", () => {
     signedInAs("DIRECTOR");
     const response = await SEND(send({ audience: { parents: true, staff: true } }), params);
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ result: { recipientCount: 4, skippedCount: 0, replayed: false } });
+    expect(await response.json()).toMatchObject({ result: { recipientCount: 4, leftOutCount: 0, replayed: false } });
     expect(db.outbox).toHaveLength(4);
     expect(new Set(db.outbox.map((row) => row.recipientEmail)).size).toBe(4);
     expect(db.outbox[0]).toMatchObject({
@@ -383,7 +390,7 @@ describe("sending", () => {
       recipientKind: "ACCOUNT",
       status: "PENDING",
       subjectSnapshot: "Test Pathfinders: Meeting moved",
-      senderNameSnapshot: "Test Pathfinders via IMAdventist",
+      senderNameSnapshot: "IMAdventist",
       senderEmailSnapshot: "events@example.test",
       replyToEmailSnapshot: "pat.director@example.test",
     });
@@ -497,5 +504,71 @@ describe("sending", () => {
     mocks.processAccountEmailQueue.mockRejectedValue(new Error("provider down"));
     expect((await SEND(send(), params)).status).toBe(201);
     expect(db.outbox).toHaveLength(2);
+  });
+});
+
+describe("the authenticator unlock", () => {
+  const attempts: Array<[string, () => Promise<Response>]> = [
+    ["preview", () => PREVIEW(preview(), params)],
+    ["send", () => SEND(send(), params)],
+  ];
+
+  it.each(["DIRECTOR", "DEPUTY"] as const)("sends a %s with no authenticator set up to set one up: the routes refuse and the page shows the gate", async (role) => {
+    signedInAs(role);
+    mocks.prisma.attendeeMfaEnrollment.findUnique.mockResolvedValue(null);
+    for (const [, attempt] of attempts) {
+      const response = await attempt();
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "MFA_SETUP_REQUIRED" });
+    }
+    expect(await ClubMessagesPage(params)).toBeNull();
+    nothingQueued();
+    expect(mocks.prisma.clubRosterMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it("asks a deputy whose authenticator check has lapsed to confirm it again", async () => {
+    signedInAs("DEPUTY");
+    mocks.prisma.attendeeSession.findUnique.mockResolvedValue({ secondFactorVerifiedAt: null });
+    for (const [, attempt] of attempts) {
+      const response = await attempt();
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: "MFA_UNLOCK_REQUIRED" });
+    }
+    expect(await ClubMessagesPage(params)).toBeNull();
+    nothingQueued();
+  });
+});
+
+describe("what the sender can learn and what a retry may change", () => {
+  it("shows a left-out count only when it is 3 or more", async () => {
+    signedInAs("DIRECTOR");
+    db.optOuts = [{ normalizedEmail: "parent.one@example.test", scope: "ALL", eventId: null }];
+    const small = await (await PREVIEW(preview(), params)).json() as { preview: { leftOutCount: number } };
+    expect(small.preview.leftOutCount).toBe(0);
+    db.members = [youth("y1", "RANGER", ["a1@example.test", "a2@example.test", "a3@example.test", "keep@example.test"])];
+    db.optOuts = ["a1", "a2", "a3"].map((name) => ({ normalizedEmail: `${name}@example.test`, scope: "ALL", eventId: null }));
+    const big = await (await PREVIEW(preview(), params)).json() as { preview: { recipientCount: number; leftOutCount: number } };
+    expect(big.preview).toMatchObject({ recipientCount: 1, leftOutCount: 3 });
+    const sent = await (await SEND(send(), params)).json() as { result: { leftOutCount: number } };
+    expect(sent.result.leftOutCount).toBe(3);
+  });
+
+  it("refuses a repeat of a request id that carries a different message, and keeps the first", async () => {
+    signedInAs("DIRECTOR");
+    expect((await SEND(send({ requestId: "reused-request-id" }), params)).status).toBe(201);
+    const changed = await SEND(send({ requestId: "reused-request-id", body: "A different message." }), params);
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ error: "REQUEST_CONFLICT" });
+    const otherAudience = await SEND(send({ requestId: "reused-request-id", audience: { parents: true, staff: true } }), params);
+    expect(otherAudience.status).toBe(409);
+    expect(db.messages).toHaveLength(1);
+    expect(db.outbox).toHaveLength(2);
+  });
+
+  it("applies the same length limits to a preview as to a send", async () => {
+    signedInAs("DIRECTOR");
+    expect((await PREVIEW(preview({ body: "x".repeat(5001) }), params)).status).toBe(400);
+    expect((await PREVIEW(preview({ subject: "s".repeat(121) }), params)).status).toBe(400);
+    expect((await PREVIEW(preview({ body: "x".repeat(5000), subject: "s".repeat(120) }), params)).status).toBe(200);
   });
 });

@@ -68,6 +68,29 @@ describe("public unsubscribe endpoint (#838)", () => {
     expect(response.headers.get("cache-control")).toMatch(/no-store/);
   });
 
+  describe("a link not tied to an event (club messages)", () => {
+    const clubToken = deriveUnsubscribeToken({ email: "avery@example.test", eventId: "" });
+
+    beforeEach(() => {
+      mocks.resolveUnsubscribeToken.mockImplementation(async (value: string) => (value === clubToken ? { email: "avery@example.test", eventId: "" } : null));
+    });
+
+    it("is a different token from any event's token for the same address", () => {
+      expect(clubToken).not.toBe(token);
+      expect(clubToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    });
+
+    it("opts the address out of all announcements on the one-click POST, never an event", async () => {
+      expect((await post("List-Unsubscribe=One-Click", clubToken)).status).toBe(200);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", scope: "ALL", source: "ONE_CLICK" });
+    });
+
+    it("treats an event choice from the page as all announcements", async () => {
+      expect((await post("action=event", clubToken)).status).toBe(303);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith(expect.objectContaining({ scope: "ALL", source: "UNSUBSCRIBE_PAGE" }));
+    });
+  });
+
   it("accepts the one-click POST as multipart/form-data too, as RFC 8058 allows", async () => {
     const form = new FormData();
     form.set("List-Unsubscribe", "One-Click");

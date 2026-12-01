@@ -4,6 +4,7 @@ import {
   EmailProviderConfigurationError,
   EmailProviderRequestError,
   cleanHeaderText,
+  formatMailbox,
   listUnsubscribeHeaders,
   type EmailDeliveryInput,
   type EmailDeliveryResult,
@@ -71,7 +72,7 @@ export async function sendEmailWithResend(
         "Idempotency-Key": input.idempotencyKey,
       },
       body: JSON.stringify({
-        from: `${cleanHeaderText(input.fromName)} <${input.fromEmail.trim().toLowerCase()}>`,
+        from: formatMailbox(input.fromName, input.fromEmail.trim().toLowerCase()),
         to: [input.toEmail.trim().toLowerCase()],
         subject: cleanHeaderText(input.subject),
         text: input.bodyText,

@@ -10,6 +10,7 @@
  * nothing here builds HTML.
  */
 
+import { createHash } from "node:crypto";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { CLUB_MESSAGE_TEMPLATE_KEY } from "@/modules/communications/email-preferences";
@@ -71,6 +72,25 @@ export function clubMessageDay(now: Date): string {
   return calendarDateIn(now, CONFERENCE_TIME_ZONE);
 }
 
+/** A count of people left out is shown only from this many up, so a small number cannot point at one person. */
+export const LEFT_OUT_DISPLAY_MINIMUM = 3;
+
+export function displayLeftOutCount(skipped: number): number {
+  return skipped >= LEFT_OUT_DISPLAY_MINIMUM ? skipped : 0;
+}
+
+/** A fingerprint of what a send says and who it is for, so a retry with the same request id but other content is told apart. */
+export function clubMessageContentHash(input: { subject: string; body: string; audience: Pick<ClubMessageAudience, "parents" | "staff" | "classLevels" | "staffTypes"> }) {
+  return createHash("sha256").update(JSON.stringify([
+    normalizeClubMessageSubject(input.subject),
+    normalizeClubMessageBody(input.body),
+    input.audience.parents,
+    input.audience.staff,
+    [...input.audience.classLevels].sort(),
+    [...input.audience.staffTypes].sort(),
+  ])).digest("hex");
+}
+
 /** One outbox key per message and address, so a repeat of the same message cannot queue a second copy to anyone. */
 export function clubMessageIdempotencyKey(messageId: string, email: string) {
   return `club-message:${messageId}:${email.trim().toLowerCase()}`;
@@ -110,7 +130,7 @@ export function clubMessageEmail(input: { subject: string; body: string; clubNam
   const footer = [
     `Sent by ${sender || "your club's leader"} for ${club} through IMAdventist.`,
     input.canReply ? "Reply to this email to answer the sender." : "",
-    "To stop getting club messages, ask your club director to take your address off the roster.",
+    "To stop getting club messages, use the unsubscribe link at the end of this email.",
   ].filter(Boolean).join("\n");
   return {
     subject: `${club}: ${normalizeClubMessageSubject(input.subject)}`,
