@@ -32,16 +32,6 @@ vi.mock("@/modules/calendar/repository", () => ({
 
 import PublicCalendarPage from "@/app/(public)/calendar/page";
 import GroupRegistrationPage from "@/app/(public)/register/[eventSlug]/group/page";
-import ProfileSignInPage from "@/app/profile/sign-in/page";
-
-describe("sign-in wording", () => {
-  it("the profile chooser names both doors", async () => {
-    const markup = renderToStaticMarkup(await ProfileSignInPage());
-    expect(markup).toContain("Account sign in");
-    expect(markup).toContain('class="button-pair"');
-    expect(markup).toContain("Staff sign in");
-  });
-});
 
 describe("group registration not-available state", () => {
   it("renders the site header, the gutter card, and Group wording", async () => {

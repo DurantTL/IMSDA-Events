@@ -286,7 +286,7 @@ runs only when `PlatformSettings.unifiedSignInEnabled` is true; the admin tools 
   completed (or a staff passkey signs in) both sessions are issued. `/login` and `/account/sign-in`
   redirect to it (permanently, since slice (e)).
 - **Admin email change** clears the attendee side's `emailVerifiedAt` and spends every unused attendee
-  token in the same transaction "Send verification email" (system administrator only,
+  token in the same transaction. "Send verification email" (system administrator only,
   rate-limited, ids-only audit) mails a code to the current address; the person enters it at
   `/account/verify-email`. A password reset code or a Google sign-in for the current address also verifies
   it again. There is no "mark verified" toggle.

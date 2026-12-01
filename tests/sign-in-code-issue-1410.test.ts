@@ -131,7 +131,7 @@ describe("the code page", () => {
 
   it("sends a signed-out visitor to sign-in", async () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
-    await expect(page()).rejects.toThrow("REDIRECT:/account/sign-in");
+    await expect(page()).rejects.toThrow("REDIRECT:/sign-in");
   });
 
   it("sends a session that owes nothing on to where it was going, and one with two-step to confirm it", async () => {

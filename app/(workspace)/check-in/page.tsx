@@ -33,8 +33,8 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
   const { user } = await getCurrentSession();
   if (!user) {
     redirect(requested
-      ? `/login?next=${encodeURIComponent(`/check-in?event=${encodeURIComponent(requested)}`)}`
-      : "/login?next=/check-in");
+      ? `/sign-in?next=${encodeURIComponent(`/check-in?event=${encodeURIComponent(requested)}`)}`
+      : "/sign-in?next=/check-in");
   }
   // #470: a bare /check-in opens an event this account can check people in
   // at, rather than whichever event happens to sort first.

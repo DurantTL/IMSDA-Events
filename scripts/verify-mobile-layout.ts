@@ -228,7 +228,6 @@ const pages: PageSpec[] = [
   { name: "public-sign-in", path: "/sign-in", role: "visitor", signInPage: true },
   { name: "public-forgot-password", path: "/forgot-password", role: "visitor", signInPage: true },
   { name: "public-reset-password", path: "/reset-password", role: "visitor", signInPage: true },
-  { name: "public-profile-sign-in", path: "/profile/sign-in", role: "visitor", signInPage: true },
   { name: "public-recover-registration", path: "/recover-registration", role: "visitor" },
   { name: "public-calendar", path: "/calendar", role: "visitor" },
   { name: "public-calendar-upcoming", path: "/calendar?view=list", role: "visitor" },

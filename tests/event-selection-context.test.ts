@@ -247,7 +247,7 @@ describe("loadWorkspaceEventContext — the workspace layout never redirects for
 
   it("still sends a signed-out request to /login and an account with no events to /no-access", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    await expectRedirect("/login", () => loadWorkspaceEventContext());
+    await expectRedirect("/sign-in", () => loadWorkspaceEventContext());
 
     mocks.getCurrentSession.mockResolvedValue({ user: staff });
     mocks.listEventsForUser.mockResolvedValue([]);

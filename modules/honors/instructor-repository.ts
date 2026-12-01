@@ -105,7 +105,7 @@ async function assertOfferingsInEvent(tx: Prisma.TransactionClient, eventId: str
 
 function eventInviteLinks(email: string) {
   // The sign-up link prefills the invited address, as a club invite's does.
-  return { signUpUrl: clubInviteSignUpUrl(email), signInUrl: new URL("/account/sign-in", getServerEnv().APP_BASE_URL).toString() };
+  return { signUpUrl: clubInviteSignUpUrl(email), signInUrl: new URL("/sign-in", getServerEnv().APP_BASE_URL).toString() };
 }
 
 /**

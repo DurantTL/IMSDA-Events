@@ -489,10 +489,12 @@ human-gated and never run from CI.
   `/account/sign-in` are now permanent redirects to `/sign-in` that carry `next`, `error` and `staff=1`,
   so old bookmarks and return links keep working. The read-only link check was only used by the removed
   section and is removed too; hand-linking on System management > Accounts stays.
-- Kept on purpose: staff step-up and the staff second factor, act-as (including
-  `/api/auth/switch-to-attendee`), guest registration, the club second step
+- Kept on purpose: staff step-up and the staff second factor, act-as, guest registration, the club second step
   (`/account/sign-in/code`), both password resets, email verification, the hand-link tool,
-  `POST /api/auth/login` and `POST /api/attendee/sign-in`, and separate staff and attendee sessions
+  `POST /api/auth/login` and `POST /api/attendee/sign-in`, `/api/auth/switch-to-attendee` (the staff
+  "switch to my own attendee account" action in the pass grid and work-context menu: it opens the
+  person's attendee session from a live staff session without a second password, so it stays for staff
+  who are not linked or whose attendee session ended), and separate staff and attendee sessions
   (an attendee password, Google, an email link or an attendee passkey never gives a staff session).
 - **The column is kept.** No migration was added: `PlatformSettings.unifiedSignInEnabled` stays in
   the schema, unused, so an app rollback is safe. It can be dropped in a later migration.

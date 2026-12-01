@@ -84,7 +84,9 @@ export function resolveLoginDestination(input: LoginRoutingInput): string {
   return EVENT_PICKER_PATH;
 }
 
-export const STAFF_LOGIN_PATH = "/login";
+export const STAFF_LOGIN_PATH = "/sign-in";
+/** The old staff sign-in address; it redirects to `/sign-in`, so it is never a return target either. */
+const OLD_STAFF_LOGIN_PATH = "/login";
 /** Role-routing destinations that are never a sign-in return target. */
 const NON_RETURNABLE_PATHS = [NO_EVENTS_PATH, EVENT_PICKER_PATH] as const;
 /**
@@ -98,7 +100,7 @@ export const REQUEST_TARGET_HEADER = "x-imsda-request-target";
  * The staff sign-in URL that returns to `target` afterwards (#108). `target`
  * must pass `safeReturnTo` (single-slash relative path, no scheme, no
  * backslash, no API route); anything else, including a missing value,
- * yields a plain `/login`, so arbitrary input is never reflected.
+ * yields a plain `/sign-in`, so arbitrary input is never reflected.
  */
 export function staffLoginPathFor(target: string | null | undefined): string {
   const safe = safeReturnTo(target, "");
@@ -110,6 +112,8 @@ export function staffLoginPathFor(target: string | null | undefined): string {
   if (
     pathname === STAFF_LOGIN_PATH ||
     pathname.startsWith(`${STAFF_LOGIN_PATH}/`) ||
+    pathname === OLD_STAFF_LOGIN_PATH ||
+    pathname.startsWith(`${OLD_STAFF_LOGIN_PATH}/`) ||
     (NON_RETURNABLE_PATHS as readonly string[]).includes(pathname)
   ) {
     return STAFF_LOGIN_PATH;

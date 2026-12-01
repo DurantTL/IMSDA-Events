@@ -108,7 +108,7 @@ describe("the link's page can be reached through sign-in (#835)", () => {
     const path = visitingClubInvitePath("abc_DEF-123");
     expect(path).toBe("/account/visiting-club/abc_DEF-123");
     expect(attendeeReturnDestination(path, "/account")).toBe(path);
-    expect(attendeeSignInPathFor(path)).toBe(`/account/sign-in?next=${encodeURIComponent(path)}`);
+    expect(attendeeSignInPathFor(path)).toBe(`/sign-in?next=${encodeURIComponent(path)}`);
   });
 
   it("still refuses a path that climbs out of /account", () => {

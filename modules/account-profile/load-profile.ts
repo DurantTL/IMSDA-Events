@@ -63,7 +63,7 @@ export function profileHomeFor(
 ): string {
   if (sessions.staff) return `/profile${query}`;
   if (sessions.attendeeAccount) return `/account/profile${query}`;
-  return "/profile/sign-in";
+  return "/sign-in?next=%2Fprofile";
 }
 
 export async function loadProfileData(sessions: ProfileSessions, twoStep: string | string[] | undefined) {

@@ -89,7 +89,6 @@ const SIGN_IN_PAGES = [
   "app/sign-in/page.tsx",
   "app/forgot-password/page.tsx",
   "app/reset-password/page.tsx",
-  "app/profile/sign-in/page.tsx",
   "app/(public)/account/sign-in/code/page.tsx",
   "app/(public)/account/sign-up/page.tsx",
   "app/(public)/account/forgot-password/page.tsx",

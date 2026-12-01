@@ -174,7 +174,7 @@ export function clubInviteEmailContent(rawInput: {
     ? { ...rawInput, name: neutralizePlaceholders(rawInput.name), clubName: neutralizePlaceholders(rawInput.clubName) }
     : rawInput;
   const signUpUrl = clubInviteSignUpUrl(input.email, "club");
-  const signInUrl = new URL("/account/sign-in", getServerEnv().APP_BASE_URL).toString();
+  const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   const role = clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US");
   const invitedBy = input.source === "CLUB"
     ? `${input.clubName}'s director or deputy has invited you as the club's ${role} on IMAdventist.`

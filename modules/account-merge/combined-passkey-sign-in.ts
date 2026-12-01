@@ -103,7 +103,7 @@ export async function finishCombinedPasskeySignIn(
 ): Promise<CombinedPasskeySignInResult> {
   const ids = decodeHandle(handle);
   try {
-      if (!ids) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);
+    if (!ids) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);
 
     // A stale, spent or invented handle answers the same whatever the credential is.
     if (!(await bothPromptsOpen(ids, now))) throw new PasskeyError("CHALLENGE_EXPIRED", PROMPT_EXPIRED);

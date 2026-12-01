@@ -10,7 +10,7 @@
  *   and no session, and an attendee session earned by the same password is revoked;
  * - the refusal is the same for an unknown address, a wrong password, a locked credential and a disabled
  *   account, and takes about the same time (real scrypt, medians of three);
- * - a system administrator's attendee email change clears the account's email verification, with the
+ * - a system administrator's attendee email change clears the account's email verification,
  *   for an unlinked account and for a linked pair; the person re-verifies through a
  *   password reset code or Google sign-in for the new address;
  * - hand-linking and unlinking by a system administrator: reason required, refuses when either side is
@@ -313,7 +313,8 @@ async function main() {
   assert((await prisma.user.findUniqueOrThrow({ where: { id: pairUser.id } })).email === email("pair-new"), "linked pair: the staff email changed with it");
 
   // ---- Hand-linking different emails (an admin tool). ----
-  for (const key of ["hl"]) {
+  {
+    const key = "hl";
     const person = await staffUser(`${key}-staff`);
     const personal = await attendee(`${key}-attendee`);
     const noAdmin = await staffUser(`${key}-notadmin`);

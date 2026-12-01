@@ -33,7 +33,10 @@ vi.mock("@/modules/account-merge/person", () => ({
     staff, attendee: attendee.account, attendeeSessionId: null, link: null, linkedUserId: null, consistent: true,
   }),
 }));
-vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("next/navigation", () => ({
+  redirect: mocks.redirect,
+  permanentRedirect: (to: string) => { throw new Error(`PERMANENT_REDIRECT ${to}`); },
+}));
 vi.mock("next/headers", () => ({
   headers: mocks.headers,
   cookies: async () => ({ get: (name: string) => (name === "imsda_session" ? { value: "token-1" } : undefined) }),
@@ -237,7 +240,7 @@ describe("/profile (staff, inside the workspace layout)", () => {
 
   it("sends a browser with neither session to the sign-in chooser", async () => {
     signedIn({});
-    await expect(render()).rejects.toThrow("REDIRECT /profile/sign-in");
+    await expect(render()).rejects.toThrow("REDIRECT /sign-in?next=%2Fprofile");
     expect(mocks.getMfaStatus).not.toHaveBeenCalled();
   });
 });
@@ -341,16 +344,8 @@ describe("workspace layout and /profile with no events (#623, #646)", () => {
 });
 
 describe("/profile/sign-in", () => {
-  it("offers both sign-ins to a signed-out visitor and reveals nothing about accounts", async () => {
-    signedIn({});
-    const markup = renderToStaticMarkup(await ProfileSignInPage());
-    expect(markup).toContain('href="/account/sign-in"');
-    expect(markup).toContain('href="/login?next=%2Fprofile"');
-  });
-
-  it("sends anyone already signed in to /profile", async () => {
-    signedIn({ staff });
-    await expect(ProfileSignInPage()).rejects.toThrow("REDIRECT /profile");
+  it("is a permanent redirect to /sign-in that comes back to /profile (#554 slice e)", async () => {
+    await expect(ProfileSignInPage()).rejects.toThrow("PERMANENT_REDIRECT /sign-in?next=%2Fprofile");
   });
 });
 

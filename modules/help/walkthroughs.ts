@@ -54,7 +54,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
       "components/sign-in-code-form.tsx",
       "app/(public)/account/(portal)/page.tsx", "components/account-section-nav.tsx", "components/one-time-code-input.tsx", "components/passkey-sign-in-button.tsx", "components/sign-in-code-form.module.css"],
     steps: [
-      { id: "open-sign-in", text: "Open the account sign-in page.", alt: "The Account sign in page, with the Email address box marked." },
+      { id: "open-sign-in", text: "Open the sign-in page.", alt: "The Sign in page, with the Email address box marked." },
       { id: "type-email", text: "Type your email address in the Email address box.", alt: "The sign-in form with an email address typed in the Email address box, which is marked." },
       { id: "type-password", text: "Type your password in the Password box.", alt: "The sign-in form with the Password box marked and filled with dots." },
       { id: "sign-in", text: "Choose Sign in.", alt: "The sign-in form filled in, with the Sign in button marked." },
@@ -293,7 +293,7 @@ export const coordinatorWalkthroughs: readonly WalkthroughDefinition[] = [
       "components/roster-unlock-form.tsx",
       "components/passkey-unlock-button.tsx", "components/one-time-code-input.tsx", "components/account-section-nav.tsx", "components/area-coordinator-card.tsx", "app/(public)/account/(portal)/page.tsx"],
     steps: [
-      { id: "open-sign-in", text: "Open the account sign-in page.", alt: "The Account sign in page, with the Email address box marked." },
+      { id: "open-sign-in", text: "Open the sign-in page.", alt: "The Sign in page, with the Email address box marked." },
       { id: "type-email", text: "Type your email address in the Email address box.", alt: "The sign-in form with an email address typed in the Email address box, which is marked." },
       { id: "type-password", text: "Type your password in the Password box.", alt: "The sign-in form with the Password box marked and filled with dots." },
       { id: "sign-in", text: "Choose Sign in.", alt: "The sign-in form filled in, with the Sign in button marked." },

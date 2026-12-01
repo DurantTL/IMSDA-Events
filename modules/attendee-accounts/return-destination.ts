@@ -1,6 +1,6 @@
 import { safeReturnTo } from "@/lib/return-to";
 
-export const ATTENDEE_SIGN_IN_PATH = "/account/sign-in";
+export const ATTENDEE_SIGN_IN_PATH = "/sign-in";
 export const TWO_STEP_PATH = "/account/two-step";
 /** The lost-device recovery page (#221), reached from the two-step page and from account settings. */
 export const TWO_STEP_RECOVERY_PATH = "/account/two-step/recover";
@@ -12,6 +12,8 @@ export const ATTENDEE_OAUTH_NEXT_COOKIE_NAME = "imsda_attendee_oauth_next";
 /** Sign-in and recovery screens are never a place to return to. */
 const NON_RETURNABLE_PATHS = [
   ATTENDEE_SIGN_IN_PATH,
+  "/account/sign-in",
+  "/login",
   "/account/sign-up",
   "/account/forgot-password",
   TWO_STEP_PATH,
@@ -54,7 +56,7 @@ function pathWithNext(base: string, target: string | null | undefined): string {
   return safe ? `${base}?next=${encodeURIComponent(safe)}` : base;
 }
 
-/** `/account/sign-in`, carrying `target` as `?next=` only when it is a safe destination. */
+/** `/sign-in`, carrying `target` as `?next=` only when it is a safe destination. */
 export function attendeeSignInPathFor(target: string | null | undefined): string {
   return pathWithNext(ATTENDEE_SIGN_IN_PATH, target);
 }

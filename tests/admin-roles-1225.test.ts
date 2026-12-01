@@ -195,7 +195,7 @@ describe("the switch link (GET /admin-role/<role>)", () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     const response = await get("CLUBS_ADMIN");
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("/login");
+    expect(response.headers.get("location")).toBe("/sign-in");
     expect(mocks.cookieSet).not.toHaveBeenCalled();
   });
 

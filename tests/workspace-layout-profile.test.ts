@@ -100,14 +100,14 @@ describe("(workspace) layout for /profile without a staff session", () => {
   it("sends a signed-out browser to the sign-in chooser, not the staff login", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     mocks.getCurrentAttendee.mockResolvedValue(nobody);
-    expect(await redirectedTo("/profile")).toBe("/profile/sign-in");
+    expect(await redirectedTo("/profile")).toBe("/sign-in?next=%2Fprofile");
     expect(mocks.listEventsForUser).not.toHaveBeenCalled();
   });
 
   it("sends a signed-out request for any other workspace page to the staff login, and a signed-in attendee to the access page (rule 14)", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     mocks.getCurrentAttendee.mockResolvedValue(nobody);
-    expect(await redirectedTo("/overview")).toBe("/login?next=%2Foverview");
+    expect(await redirectedTo("/overview")).toBe("/sign-in?next=%2Foverview");
     mocks.getCurrentAttendee.mockResolvedValue(attendeeOnly);
     expect(await redirectedTo("/overview")).toBe("/no-access?from=attendee&next=%2Foverview");
   });
@@ -133,8 +133,8 @@ describe("(workspace) layout for /profile without a staff session", () => {
     expect(await redirectedTo("/helpful")).toBe("/no-access");
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     mocks.getCurrentAttendee.mockResolvedValue(nobody);
-    expect(await redirectedTo("/help")).toBe("/login?next=%2Fhelp");
-    expect(await redirectedTo("/help/invite-staff")).toBe("/login?next=%2Fhelp%2Finvite-staff");
+    expect(await redirectedTo("/help")).toBe("/sign-in?next=%2Fhelp");
+    expect(await redirectedTo("/help/invite-staff")).toBe("/sign-in?next=%2Fhelp%2Finvite-staff");
     // A signed-in attendee is told the page is for staff, not asked to sign in as if signed out.
     mocks.getCurrentAttendee.mockResolvedValue(attendeeOnly);
     expect(await redirectedTo("/help")).toBe("/no-access?from=attendee&next=%2Fhelp");
@@ -150,7 +150,7 @@ describe("(workspace) layout for /profile without a staff session", () => {
     }
     expect(await redirectedTo("/homework")).toBe("/no-access");
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    expect(await redirectedTo("/home")).toBe("/login?next=%2Fhome");
+    expect(await redirectedTo("/home")).toBe("/sign-in?next=%2Fhome");
   });
 
   it("lets staff with no events through to Homepage & site content (#111), and nothing that only starts with it", async () => {
