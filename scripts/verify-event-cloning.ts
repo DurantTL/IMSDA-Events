@@ -21,6 +21,7 @@ import { cloneEvent, EventCloneOperationError, previewEventClone } from "../modu
 import { EventCloneReviewError, cloneDomainKeys, type CloneDomainKey, type ClonePlan } from "../modules/event-clones/domain";
 import { selectEventProperty } from "../modules/lodging/service";
 import { syncLodgingTemplates } from "../modules/lodging/sync";
+import { PLATFORM_DEFAULT_THEME } from "../modules/registration-themes/tokens";
 import { eventSettingsInputSchema } from "../modules/events/schemas";
 import { registrationFormDefinitionSchema } from "../modules/forms/definition";
 import { createRegistrationFormFromTemplateInTransaction } from "../modules/forms/repository";
@@ -49,7 +50,11 @@ async function cleanup() {
   await prisma.messageOutbox.deleteMany({ where: events });
   await prisma.honorOffering.deleteMany({ where: events });
   await prisma.eventContentLink.deleteMany({ where: { section: events } });
-  await prisma.event.deleteMany({ where: { slug: { startsWith: `${P}-` } } });
+  // A published registration look is history: it goes only with its event, in a transaction that says so.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`;
+    await tx.event.deleteMany({ where: { slug: { startsWith: `${P}-` } } });
+  });
   await prisma.organization.deleteMany({ where: { id: `${P}-sponsor-church` } });
   await prisma.person.deleteMany({ where: { lastName: `${P}-person` } });
   await prisma.honor.deleteMany({ where: { code: { startsWith: `${P}-` } } });
@@ -278,6 +283,22 @@ async function run() {
   const sourceHistory = await historyCounts(sourceId);
   assert(sourceHistory.registrations === 1 && sourceHistory.payments === 1 && sourceHistory.checkIns === 1 && sourceHistory.outbox === 1 && sourceHistory.notes === 1, "the source is populated with history");
 
+  // The source has a published registration look with a logo and banner, an unpublished newer draft, and the club-email
+  // switch on (#283). Only the published look's tokens may reach a clone, as a draft with no images.
+  const lookAssets = await Promise.all(["logo", "banner"].map((name) => prisma.eventAsset.create({
+    data: { eventId: sourceId, displayName: `Synthetic ${name}`, contentType: "image/png", byteSize: 2048, checksum: `${P}-${name}`, storageKey: `${P}-${name}-key` },
+  })));
+  const publishedLookTokens = { ...PLATFORM_DEFAULT_THEME, primary: "#0a3d62", headingFont: "classic-serif", logoAlt: "Synthetic logo", heroAlt: "Synthetic banner", heroFocus: "bottom" };
+  await prisma.registrationThemeVersion.create({
+    data: {
+      eventId: sourceId, versionNumber: 1, status: "PUBLISHED", tokens: publishedLookTokens, logoAssetId: lookAssets[0]!.id, heroAssetId: lookAssets[1]!.id,
+      createdByUserId: adminId, publishedByUserId: adminId, publishedAt: new Date(),
+    },
+  });
+  await prisma.registrationThemeVersion.create({ data: { eventId: sourceId, versionNumber: 2, status: "DRAFT", tokens: { ...PLATFORM_DEFAULT_THEME, primary: "#111111" }, createdByUserId: adminId } });
+  await prisma.event.update({ where: { id: sourceId }, data: { clubEmailsUseRegistrationLook: true } });
+  const sourceLooksBefore = JSON.stringify(await prisma.registrationThemeVersion.findMany({ where: { eventId: sourceId }, orderBy: { versionNumber: "asc" } }));
+
   // 1. Preview: domain-by-domain, counts, fingerprint, review items, audited.
   const plan = await previewEventClone(adminId, { sourceEventId: sourceId });
   const domain = (key: CloneDomainKey) => plan.domains.find((entry) => entry.key === key)!;
@@ -446,6 +467,16 @@ async function run() {
   const resave = eventSettingsInputSchema.safeParse({ ...cloned.event, approvedPaymentInstructions: cloned.event.approvedPaymentInstructions ?? null });
   assert(resave.success, `the clone re-saves in event settings: ${resave.success ? "" : JSON.stringify(resave.error.issues)}`);
   assert(before === await sourceDump(sourceId), "cloning did not change the source event");
+  const lookDomain = plan.domains.find((entry) => entry.key === "registrationLook")!;
+  assert(lookDomain.count === 1 && lookDomain.notes.some((note) => note.includes("Pick the logo and banner again")) && lookDomain.notes.some((note) => note.includes("Club emails will use this look")), "the preview lists the look, the images that are not copied and the club-email switch");
+  const clonedLooks = await prisma.registrationThemeVersion.findMany({ where: { eventId: cloneId } });
+  assert(clonedLooks.length === 1 && clonedLooks[0]!.status === "DRAFT" && clonedLooks[0]!.versionNumber === 1 && clonedLooks[0]!.publishedAt === null && clonedLooks[0]!.publishedByUserId === null, "the clone has one draft look and nothing published");
+  assert(clonedLooks[0]!.logoAssetId === null && clonedLooks[0]!.heroAssetId === null && !JSON.stringify(clonedLooks[0]!.tokens).includes("Alt"), "the copied look has no image ids and no image descriptions");
+  const clonedTokens = clonedLooks[0]!.tokens as { primary: string; headingFont: string; heroFocus?: string };
+  assert(clonedTokens.primary === "#0a3d62" && clonedTokens.headingFont === "classic-serif" && clonedTokens.heroFocus === "bottom", "the published look's colors, fonts and banner crop point are copied, not the newer unpublished draft's");
+  assert(cloneRow.clubEmailsUseRegistrationLook === true, "the club-email switch is carried");
+  assert(await prisma.eventAsset.count({ where: { eventId: cloneId } }) === 0, "no uploaded image was copied");
+  assert(sourceLooksBefore === JSON.stringify(await prisma.registrationThemeVersion.findMany({ where: { eventId: sourceId }, orderBy: { versionNumber: "asc" } })), "the source's looks are unchanged by the clone");
   console.log("ok  the full clone copies reviewed configuration as a draft and none of the registrations, payments, check-ins, outbox, notes, staff access, or audit history");
 
   // 4. Editing the clone never reaches the source; the clone is an editable draft.
@@ -459,6 +490,7 @@ async function run() {
   assert(retry.alreadyCloned && retry.event.id === cloneId, "a retry returns the event the first attempt created");
   assert(retry.summary?.skipped.privateLinks === 5 && retry.summary.pricingMessage === cloned.summary?.pricingMessage, "a retry shows the same result summary");
   await prisma.eventContentSection.update({ where: { id: source.sectionId }, data: { title: "Welcome (edited)" } });
+  assert(await prisma.registrationThemeVersion.count({ where: { eventId: cloneId } }) === 1, "a retry does not make a second look");
   const retryAfterEdit = await cloneEvent(adminId, fullBody);
   assert(retryAfterEdit.alreadyCloned && retryAfterEdit.event.id === cloneId, "a retry after the source changed still returns the existing clone, not SOURCE_CHANGED");
   assert(await prisma.event.count({ where: { slug: `${P}-clone-2028` } }) === 1 && await prisma.eventCloneRecord.count({ where: { sourceEventId: sourceId } }) === 1, "retries created no duplicate");

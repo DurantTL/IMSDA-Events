@@ -7,7 +7,7 @@
  *   too, and two clubs racing for one name give exactly one winner (the partial unique index);
  * - team size: 1 and 8 refused, 2 and 7 accepted, coaches never counted, a second alternate refused;
  * - a member who is 20 on 2026-01-01 is refused by name, one who is 19 on that date is accepted though older at the event;
- * - a person is on one team of a club only (a team member and a coach alike), and two racing submits of one person give one;
+ * - a team member or alternate is on one team of a club only (a coach may lead several), and two racing submits of one person give one;
  * - a director edit keeps every rule;
  * - the settings can't be changed under registered teams, nor while drafts or classes would be stranded, and a settings
  *   save racing a team submit never leaves a named team on an event without teams;
@@ -301,10 +301,12 @@ async function main() {
   assert(jointRoles.join() === "COACH,MEMBER,MEMBER", `the 20-year-old extra person is a coach, the 19-year-old a team member, got ${jointRoles.join()}`);
   console.log("ok  the age limit counts on 2026-01-01: 20 is a coach, 19 a team member, extra people the same");
 
-  // 6. A person is on one team of a club only: team members and coaches alike.
+  // 6. A team member or alternate is on one team of a club only; a coach may lead several.
   await expectCode(submit("a", "Twice", [person("a", "y1"), person("a", "y6")]), "TEAM_RULES", "a team member already on another team is refused", ["PbeAlex Aa1 is already on another team from your club"]);
-  await expectCode(submit("a", "Coach Twice", [person("a", "y6"), person("a", "y7"), coach("a", "coach1")]), "TEAM_RULES", "a coach already on another team is refused", ["PbeCoach One is already on another team from your club"]);
-  console.log("ok  a team member, or a coach, already on another team of the club is refused, naming them");
+  // A coach may lead more than one team of the club: coach1 coaches Bible Bees and this team, so both register.
+  await submit("a", "Coach Twice", [person("a", "y6"), person("a", "y7"), coach("a", "coach1")]);
+  assert(await prisma.clubEventRegistration.count({ where: { eventId, organizationId: clubOf("a"), teamName: "Coach Twice" } }) === 1, "a coach who leads another team of the club can lead this one too");
+  console.log("ok  a team member already on another team is refused, naming them; a coach may lead more than one team");
 
   // 7. Racing submits that share one person (or one coach) give one registration, never two.
   const personRace = await Promise.allSettled([
@@ -318,9 +320,10 @@ async function main() {
     submit("a", "Coach Race One", [person("a", "y11"), person("a", "y12"), coach("a", "coach2")]),
     submit("a", "Coach Race Two", [person("a", "y13"), person("a", "y14"), coach("a", "coach2")]),
   ]);
-  assert(coachRace.filter((result) => result.status === "fulfilled").length === 1, "exactly one of two submits sharing a coach wins");
-  assert(await prisma.registrationAttendee.count({ where: { personId: personOf.get("a:coach2")!, registration: { eventId } } }) === 1, "the shared coach is on one team only");
-  console.log("ok  racing submits that share a person or a coach: exactly one won each");
+  // A coach may lead more than one team, so two racing teams that share a coach both register; a shared team member still gives one.
+  assert(coachRace.filter((result) => result.status === "fulfilled").length === 2, "two submits sharing a coach both win, since a coach may lead several teams");
+  assert(await prisma.registrationAttendee.count({ where: { personId: personOf.get("a:coach2")!, registration: { eventId } } }) === 2, "the shared coach leads both teams");
+  console.log("ok  racing submits that share a team member: exactly one wins; sharing a coach: both win");
 
   // 8. The names race: two clubs submitting one name at once give exactly one winner (the partial unique index).
   const nameRace = await Promise.allSettled([
@@ -422,7 +425,8 @@ async function main() {
   const report = await listTeamResults(eventId);
   const swordReport = report.find((row) => row.teamName === "Sword Drill")!;
   assert(swordReport.results.AREA?.qualified === true && swordReport.results.CONFERENCE?.placementRank === 5 && swordReport.results.UNION === null, "the report shows each level");
-  assert(report.length === 9, `every registered team is in the report, got ${report.length}`);
+  // Nine before coaches could lead several teams, plus "Coach Twice" and the second coach race team, which now both register.
+  assert(report.length === 11, `every registered team is in the report, got ${report.length}`);
   const csv = teamResultsCsvRows(report);
   assert(csv[0]!.length === 15 && csv.some((row) => row[0] === "Sword Drill" && row[6] === "2nd" && row[7] === "Yes"), "the CSV has the columns and the row");
   const directorView = await club.getClubEventWorkspace(clubOf("a"), eventId, now, { teamKey: "sword drill" });

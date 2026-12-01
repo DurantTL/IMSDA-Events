@@ -233,7 +233,7 @@ describe("enforceTeamRegistrationRules (#809)", () => {
 describe("peopleOnOtherTeams (#809)", () => {
   it("asks for the club's other active registrations only, leaving out the one being changed", async () => {
     const tx = transaction({ attendees: [], others: [{ personId: "p-1", name: "Alex One" }] });
-    const { conflicts } = await peopleOnOtherTeams(tx, { eventId: "event-1", organizationId: "club-1", people: [{ personId: "p-1", name: "Alex One", onRoster: true }, { personId: "p-2", name: "Blake Two", onRoster: true }], excludeRegistrationId: "reg-1" });
+    const { conflicts } = await peopleOnOtherTeams(tx, { eventId: "event-1", organizationId: "club-1", people: [{ personId: "p-1", name: "Alex One", onRoster: true, role: "MEMBER" }, { personId: "p-2", name: "Blake Two", onRoster: true, role: "MEMBER" }], excludeRegistrationId: "reg-1" });
     expect(conflicts).toEqual([{ name: "Alex One", kind: "PERSON" }]);
     expect(tx.registrationAttendee.findMany.mock.calls[0]![0].where.registration).toEqual({
       status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] },

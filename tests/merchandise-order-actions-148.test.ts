@@ -106,9 +106,9 @@ describe("transition rules", () => {
   });
 
   it("maps button visibility from permissions", () => {
-    expect(merchandiseOrderActionPermissions(["CONFIGURE_EVENT", "MANAGE_FINANCE"])).toEqual({ canMarkPaid: true, canComp: true, canCancel: true });
-    expect(merchandiseOrderActionPermissions(["CONFIGURE_EVENT", "MANAGE_REGISTRATION"])).toEqual({ canMarkPaid: false, canComp: false, canCancel: true });
-    expect(merchandiseOrderActionPermissions(["MANAGE_FINANCE"])).toEqual({ canMarkPaid: false, canComp: false, canCancel: false });
+    expect(merchandiseOrderActionPermissions(["CONFIGURE_EVENT", "MANAGE_FINANCE"])).toEqual({ canMarkPaid: true, canComp: true, canCancel: true, canChangeSize: true });
+    expect(merchandiseOrderActionPermissions(["CONFIGURE_EVENT", "MANAGE_REGISTRATION"])).toEqual({ canMarkPaid: false, canComp: false, canCancel: true, canChangeSize: true });
+    expect(merchandiseOrderActionPermissions(["MANAGE_FINANCE"])).toEqual({ canMarkPaid: false, canComp: false, canCancel: false, canChangeSize: false });
   });
 });
 

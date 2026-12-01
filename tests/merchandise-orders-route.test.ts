@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 const dependencies = vi.hoisted(() => ({ findActiveMembership: vi.fn(), getCurrentSession: vi.fn(), findMany: vi.fn() }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: dependencies.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: dependencies.findActiveMembership }));
-vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ merchandiseOrder: { findMany: dependencies.findMany } }) }));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ merchandiseOrder: { findMany: dependencies.findMany }, merchandiseProductVariant: { findMany: vi.fn().mockResolvedValue([{ id: "var_l", label: "Large", productId: "prod_1", availability: [{ priceCents: 2500, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT" }] }]) } }) }));
 
 import { GET } from "@/app/api/events/[eventId]/merchandise/orders/route";
 import { canViewMerchandiseOrders } from "@/modules/merchandise/order-list";
@@ -55,6 +55,7 @@ describe("GET merchandise orders", () => {
     const body = await response.json();
     expect(body.orders[0]).toMatchObject({ confirmationCode: "REG-ABC", purchaserName: "Avery Guest", statusWord: "Pending payment", totalCents: 5000, registrationActive: true });
     expect(body.totals).toEqual([{ productName: "Camp Shirt", variantLabel: "Medium", quantity: 2 }]);
+    expect(body.sizeOptions).toEqual({ prod_1: [{ id: "var_l", label: "Large", priceCents: 2500, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT" }] });
     expect(dependencies.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { eventId } }));
     expect(JSON.stringify(body)).not.toContain("guest@example.test");
   });

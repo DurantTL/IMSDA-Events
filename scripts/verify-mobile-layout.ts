@@ -333,6 +333,8 @@ const pages: PageSpec[] = [
   // Optional class and honor certificates (#1696): switched on for the club by this script's seed.
   { ...club("certificates", "/certificates"), expectText: /Class and honor certificates/ },
   club("certificates-print", "/certificates/print"),
+  // Optional units (#1690): switched on for the club by this script's seed.
+  { ...club("units", "/units"), expectText: /Units/ },
   // Optional roster charts and birthdays (#1704): switched on for the club by this script's seed.
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
@@ -1752,6 +1754,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.platformSettings.updateMany({ where: { id: "platform" }, data: { leaderDirectoryEnabled: false } }).catch((error: Error) => console.error(`Could not switch the synthetic leader directory off: ${error.message}`));
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
+  await prisma.clubUnit.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
   await prisma.clubOptionalFeature.deleteMany({ where: orgs });
@@ -2056,6 +2059,19 @@ async function seedSynthetic(prisma: PrismaClient) {
     update: {},
     create: { organizationId: clubA, featureKey: "club-calendar" },
   });
+  // #1690: units are switched on for the audit club with one synthetic unit holding two people (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-units" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-units" },
+  });
+  const unitPeople = await prisma.clubRosterMember.findMany({ where: { organizationId: clubA, clubYear, status: "ACTIVE" }, orderBy: { id: "asc" }, take: 2, select: { id: true } });
+  const unit = await prisma.clubUnit.upsert({
+    where: { id: `${P}_unit` },
+    update: {},
+    create: { id: `${P}_unit`, organizationId: clubA, clubYear, name: "Blue Hawks", captainMemberId: unitPeople[0]?.id ?? null },
+  });
+  await prisma.clubRosterMember.updateMany({ where: { id: { in: unitPeople.map((member) => member.id) } }, data: { unitId: unit.id } });
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },

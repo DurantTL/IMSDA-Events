@@ -34,7 +34,7 @@ const youth = {
 
 function fakeDatabase() {
   let sequence = 0;
-  const db = { requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[] };
+  const db = { requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], unitClears: [] as unknown[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[] };
   const matches = (row: Row, where: Record<string, unknown> = {}) => Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
     if (value && typeof value === "object" && "not" in value) return row[key] !== (value as { not: unknown }).not;
@@ -171,6 +171,7 @@ function fakeDatabase() {
         return { count: before - db.honorEntries.length };
       },
     },
+    clubUnit: { updateMany: async (args: unknown) => { db.unitClears.push(args); return { count: 0 }; } },
     clubRosterMember: {
       create: async ({ data }: { data: Row }) => { const row = { status: "ACTIVE", ...data, id: `member-${++sequence}` }; db.members.push(row); return row; },
       update: async ({ where, data }: { where: Row; data: Row }) => { db.calls.push("erase-row"); return Object.assign(db.members.find((member) => member.id === where.id)!, data); },
@@ -641,6 +642,13 @@ describe("club roster storage", () => {
       expect(member).toMatchObject({ status: "REMOVED", sealedBirthDate: null, personId: null, gender: null, role: "", removedAt: now });
     }
     expect(db.people.map((person) => person.firstName)).toEqual(["Other"]);
+    // Each erased person leaves their unit and every unit label (#1690).
+    for (const id of [lone, registered]) {
+      for (const [field, data] of [["counselorMemberId", { counselorMemberId: null }], ["captainMemberId", { captainMemberId: null }], ["scribeMemberId", { scribeMemberId: null }]] as const) {
+        expect(db.unitClears).toContainEqual({ where: { [field]: id }, data });
+      }
+    }
+    expect(db.members.every((member) => member.unitId === null)).toBe(true);
     // Meeting attendance (#653) names the member by roster row, so it goes with them.
     expect(db.attendanceErased).toEqual([lone, registered]);
     // Contact fields are registration data (claiming, dedupe, matching): a registered person keeps them.

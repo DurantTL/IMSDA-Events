@@ -1,6 +1,7 @@
 import { ColumnHeader } from "@/components/column-header";
 import { Money, CodeValue } from "@/components/exact-value";
 import { MerchandiseOrderActions } from "@/components/merchandise-order-actions";
+import { MerchandiseOrderSizeChange } from "@/components/merchandise-order-size-change";
 import { ListPager } from "@/components/list-pager";
 import { SortOrderNote } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
@@ -8,18 +9,19 @@ import type { ServerSort } from "@/lib/list-sort";
 import { sortLine, type MERCHANDISE_ORDERS_SORT_COLUMNS } from "@/lib/staff-sort-columns";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { merchandiseActionWords, type MerchandiseOrderActionPermissions } from "@/modules/merchandise/order-actions-domain";
-import type { MerchandiseTotalsRow, StaffMerchandiseOrder } from "@/modules/merchandise/order-list-domain";
+import type { MerchandiseSizeOption, MerchandiseTotalsRow, StaffMerchandiseOrder } from "@/modules/merchandise/order-list-domain";
 import type { PageSlice } from "@/lib/pagination";
 import styles from "./merchandise-orders-panel.module.css";
 
 type OrderColumn = (typeof MERCHANDISE_ORDERS_SORT_COLUMNS)[number];
 
 /** The staff merchandise order list (#146): totals by product and size, then each order, sortable and paged. Read-only. */
-export function MerchandiseOrdersPanel({ eventId, permissions, slice, totals, sorting, pageHref }: {
+export function MerchandiseOrdersPanel({ eventId, permissions, slice, totals, sizeOptions, sorting, pageHref }: {
   eventId: string;
   permissions: MerchandiseOrderActionPermissions;
   slice: PageSlice<StaffMerchandiseOrder>;
   totals: MerchandiseTotalsRow[];
+  sizeOptions: Record<string, MerchandiseSizeOption[]>;
   sorting: ServerSort<OrderColumn>;
   pageHref: (page: number) => string;
 }) {
@@ -70,7 +72,7 @@ export function MerchandiseOrdersPanel({ eventId, permissions, slice, totals, so
                         </details>
                       )}
                     </td>
-                    <td {...cardCell("Actions")}><MerchandiseOrderActions eventId={eventId} orderId={order.id} permissions={permissions} purchaserName={order.purchaserName} status={order.status} totalCents={order.totalCents} /></td>
+                    <td {...cardCell("Actions")}><MerchandiseOrderActions eventId={eventId} orderId={order.id} permissions={permissions} purchaserName={order.purchaserName} status={order.status} totalCents={order.totalCents}>{permissions.canChangeSize && order.status === "PENDING" && <MerchandiseOrderSizeChange eventId={eventId} lines={order.lines} orderId={order.id} purchaserName={order.purchaserName} sizeOptions={sizeOptions} />}</MerchandiseOrderActions></td>
                   </tr>
                 ))}
               </tbody>

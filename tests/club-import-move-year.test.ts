@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   rosterFindMany: vi.fn(),
   rosterUpdateMany: vi.fn(),
   rosterCount: vi.fn(),
+  unitUpdateMany: vi.fn(async () => ({ count: 0 })),
   personCreate: vi.fn(),
   personDelete: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 
 const client = {
   externalIdentity: { findUnique: mocks.identityFindUnique, findMany: mocks.identityFindMany, update: mocks.identityUpdate, updateMany: mocks.identityUpdateMany },
+  clubUnit: { updateMany: mocks.unitUpdateMany },
   clubRosterMember: { findMany: mocks.rosterFindMany, updateMany: mocks.rosterUpdateMany, count: mocks.rosterCount },
   person: { create: mocks.personCreate, delete: mocks.personDelete, deleteMany: mocks.personDelete },
   $queryRaw: mocks.queryRaw,
@@ -133,8 +135,13 @@ describe("moving an import (#541)", () => {
     expect(moved).toMatchObject({ rowsMoved: 3, toYear: "2026-27" });
     expect(mocks.rosterUpdateMany).toHaveBeenCalledWith({
       where: { organizationId: "club-1", clubYear: "2025-26", source: "IMPORT" },
-      data: { clubYear: "2026-27" },
+      data: { clubYear: "2026-27", unitId: null },
     });
+    // The moved people leave any unit label too (#1690).
+    const movedIds = expect.any(Array);
+    for (const field of ["counselorMemberId", "captainMemberId", "scribeMemberId"]) {
+      expect(mocks.unitUpdateMany).toHaveBeenCalledWith({ where: { [field]: { in: movedIds } }, data: { [field]: null } });
+    }
     expect(mocks.identityUpdateMany).toHaveBeenCalledWith({
       where: { id: "identity-1", providerScope: "form-89:2025-26" },
       data: { providerScope: "form-89:2026-27", displayLabel: "Yearly club registration, 2026-27" },

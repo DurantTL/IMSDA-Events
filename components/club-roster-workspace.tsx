@@ -75,6 +75,7 @@ import {
   rosterSectionOpen,
   rosterSectionStorageKey,
 } from "@/modules/club-rosters/roster-view";
+import { ROSTER_NO_UNIT_FILTER } from "@/modules/club-units/domain";
 import type { RosterMemberRecord } from "@/modules/club-rosters/repository";
 import styles from "@/components/club-roster-sections.module.css";
 import tableStyles from "@/components/club-roster-table.module.css";
@@ -222,6 +223,8 @@ function ClubRosterWorkspaceInner({
   classHistoryBase,
   complianceFilter: initialComplianceFilter = null,
   initialQuery = "",
+  initialGrade = "",
+  initialUnit = "",
   detailsNeededFirst = false,
   headingActions,
   healthTab,
@@ -235,7 +238,10 @@ function ClubRosterWorkspaceInner({
   schoolDetails = false,
   clubKind,
   tltDetails,
+  units,
 }: {
+  /** The club's units for the year (#1690), passed only while the club has units on: adds a Unit filter and each row's unit. Members then carry `unitId`. */
+  units?: Array<{ id: string; name: string }>;
   /** Pathfinder or Adventurer: the member wording (#1517). Pathfinder when omitted. */
   clubKind?: string | null;
   /** Each TLT's year and help-area tags by roster member id (#1686): read-only, passed only to the club's director and deputy. */
@@ -284,6 +290,9 @@ function ClubRosterWorkspaceInner({
   detailsNeededFirst?: boolean;
   /** `?q=`: open with the name search already typed, so a reload or shared link keeps it (#1456). */
   initialQuery?: string;
+  /** `?grade=` and `?unit=` (#1690): the filters a shared link or reload opens with; the page has already checked the unit. */
+  initialGrade?: string;
+  initialUnit?: string;
   /** Extra actions beside "Add to roster", such as "Request a transfer" (#489). */
   headingActions?: React.ReactNode;
   /**
@@ -344,8 +353,12 @@ function ClubRosterWorkspaceInner({
   const [showSchool, setShowSchool] = useState(false);
   const [showBaptized, setShowBaptized] = useState(false);
   /** The grade filter (#1664) lives in the address too (`?grade=`). */
-  const [gradeRaw, setGradeRaw] = useAddressParam("grade", "");
+  const [gradeRaw, setGradeRaw] = useAddressParam("grade", initialGrade);
   const gradeFilter = gradeRaw === ROSTER_NO_GRADE_FILTER || Object.hasOwn(clubSchoolGradeLabels, gradeRaw) ? gradeRaw : "";
+  /** The unit filter (#1690) lives in the address too (`?unit=`); a value that is not one of this club's units is no filter. */
+  const [unitRaw, setUnitRaw] = useAddressParam("unit", initialUnit);
+  const unitFilter = unitRaw === ROSTER_NO_UNIT_FILTER || units?.some((unit) => unit.id === unitRaw) ? unitRaw : "";
+  const unitNameById = units ? Object.fromEntries(units.map((unit) => [unit.id, unit.name])) as Record<string, string> : {};
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   /** The request never reached the server (blocked, offline): the list on screen may be out of date, so offer Reload (#1445). */
@@ -524,23 +537,26 @@ function ClubRosterWorkspaceInner({
     query,
     detailsOnly,
     grade: gradeFilter,
+    unit: unitFilter,
     keepForCompliance: complianceFilter && complianceStatuses
       ? (member) => complianceStatuses[member.id]?.state === complianceFilterState[complianceFilter]
       : null,
   });
-  const filtersActive = query.trim() !== "" || detailsOnly || complianceFilterOn || gradeFilter !== "";
+  const filtersActive = query.trim() !== "" || detailsOnly || complianceFilterOn || gradeFilter !== "" || unitFilter !== "";
   // The shared count wording (rule B1, #1458); the filters in force follow it.
   const countText = pagerText({ from: visible.length ? 1 : 0, to: visible.length, total: population.length }, "people", "person");
   const gradeFilterText = gradeFilter === ROSTER_NO_GRADE_FILTER ? "No grade given" : gradeFilter ? clubSchoolGradeLabels[gradeFilter as keyof typeof clubSchoolGradeLabels] : "";
-  const resultText = `${countText}${detailsOnly ? ", Details needed" : ""}${gradeFilterText ? `, ${gradeFilterText}` : ""}${query.trim() ? `, name contains ${query.trim()}` : ""}`;
+  const unitFilterText = unitFilter === ROSTER_NO_UNIT_FILTER ? "No unit" : unitFilter ? `Unit ${unitNameById[unitFilter] ?? ""}` : "";
+  const resultText = `${countText}${detailsOnly ? ", Details needed" : ""}${gradeFilterText ? `, ${gradeFilterText}` : ""}${unitFilterText ? `, ${unitFilterText}` : ""}${query.trim() ? `, name contains ${query.trim()}` : ""}`;
   function clearFilters() {
     const cleared = clearedRosterFilters();
     // One history entry for the whole clearing, so Back brings every filter back; the address no longer says what the page is not showing.
-    writeAddressParams({ q: null, filter: null, compliance: null, grade: null }, "push");
+    writeAddressParams({ q: null, filter: null, compliance: null, grade: null, unit: null }, "push");
     search.setValue(cleared.query);
     setDetailsRaw("");
     setComplianceRaw("");
     setGradeRaw(cleared.grade);
+    setUnitRaw(cleared.unit);
   }
   /** Each person's accessible name: just the name, or the name with what tells two people of that name apart. */
   const personLabels = rosterPersonLabels(members, {
@@ -591,7 +607,7 @@ function ClubRosterWorkspaceInner({
     returnFocus: () => sheetTrigger.current,
   });
   const sheetCount = [
-    query.trim() !== "", detailsOnly, complianceFilterOn, gradeFilter !== "", showInactive, showGender,
+    query.trim() !== "", detailsOnly, complianceFilterOn, gradeFilter !== "", unitFilter !== "", showInactive, showGender,
     schoolDetails && showSchool, showBaptized, Boolean(birthDates),
   ].filter(Boolean).length;
   const sortMenuColumns = columns.filter((column): column is RosterSortColumn => (ROSTER_SORT_COLUMNS as readonly string[]).includes(column));
@@ -614,7 +630,7 @@ function ClubRosterWorkspaceInner({
   savedChoices.split("|").forEach((value, index) => {
     if (value === "open" || value === "closed") remembered[index === 0 ? "STAFF" : "MEMBERS"] = value === "open";
   });
-  const filterSignature = `${query}|${detailsOnly}|${complianceFilter ?? ""}|${gradeFilter}`;
+  const filterSignature = `${query}|${detailsOnly}|${complianceFilter ?? ""}|${gradeFilter}|${unitFilter}`;
   const [filterChoice, setFilterChoice] = useState<{ signature: string; open: Partial<Record<SectionKey, boolean>> }>({ signature: "", open: {} });
   const [hashOpen, setHashOpen] = useState<SectionKey[]>([]);
   const sectionOfPerson = useRef(new Map<string, SectionKey>());
@@ -713,7 +729,7 @@ function ClubRosterWorkspaceInner({
     const stillShown = Boolean(next)
       && (showInactive || next!.status === "ACTIVE")
       && (!complianceFilter || !complianceStatuses || complianceStatuses[member.id]?.state === complianceFilterState[complianceFilter])
-      && applyRosterFilters([next!], { query, detailsOnly, grade: gradeFilter, keepForCompliance: null }).visible.length === 1;
+      && applyRosterFilters([next!], { query, detailsOnly, grade: gradeFilter, unit: unitFilter, keepForCompliance: null }).visible.length === 1;
     if (stillShown) return;
     focusRequest.current = { id: member.id, order: renderedOrder };
     setFocusTick((tick) => tick + 1);
@@ -747,7 +763,11 @@ function ClubRosterWorkspaceInner({
       if (!response.ok) {
         throw new Error(result.message ?? result.issues?.[0]?.message ?? "The roster could not be updated.");
       }
-      if (result.members) setMembers(result.members);
+      if (result.members) {
+        const next = result.members;
+        // Roster saves answer without units (#1690): keep each person's unit, and a new person has none.
+        setMembers((current) => (units ? next.map((member) => ({ ...member, unitId: member.unitId ?? current.find((existing) => existing.id === member.id)?.unitId ?? null })) : next));
+      }
       if (result.guardians) setGuardianMap(result.guardians);
       if (result.parents) setParentMap(result.parents);
       if (result.contacts) setContactMap(result.contacts);
@@ -1105,6 +1125,16 @@ function ClubRosterWorkspaceInner({
               <option value={ROSTER_NO_GRADE_FILTER}>No grade given</option>
             </select>
           </div>
+          {units && units.length > 0 && (
+            <div className={styles.rosterGradeFilter}>
+              <label htmlFor="roster-unit-filter">Unit</label>
+              <select id="roster-unit-filter" onChange={(event) => setUnitRaw(event.target.value)} value={unitFilter}>
+                <option value="">All units</option>
+                {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+                <option value={ROSTER_NO_UNIT_FILTER}>No unit</option>
+              </select>
+            </div>
+          )}
           <div className={styles.rosterResultLine}>
             <p id={isPhone ? undefined : "roster-result-text"} tabIndex={isPhone ? undefined : -1}>
               {countText}
@@ -1142,7 +1172,7 @@ function ClubRosterWorkspaceInner({
               <RosterCsvImport
                 base={base}
                 onImported={(updated, message) => {
-                  setMembers(updated);
+                  setMembers((current) => (units ? updated.map((member) => ({ ...member, unitId: member.unitId ?? current.find((existing) => existing.id === member.id)?.unitId ?? null })) : updated));
                   setBirthDates(null);
                   setNotice(message);
                 }}
@@ -1283,6 +1313,7 @@ function ClubRosterWorkspaceInner({
                                   <th className="roster-card-name" key={column} role="rowheader" scope="row">
                                     <strong className={styles.rosterMemberName} translate="no">{member.lastName}, {member.firstName}</strong>
                                     {member.role && <span className={styles.rosterMemberRole}>{`Role: ${displayRosterRole(member.role, clubKind, member.attendeeType)}`}</span>}
+                                    {member.unitId && unitNameById[member.unitId] && <span className={styles.rosterMemberRole}>{`Unit: ${unitNameById[member.unitId]}`}</span>}
                                     {classHistoryBase && member.personId && (
                                       <Link className="text-button roster-class-history-link" href={`${classHistoryBase}/${encodeURIComponent(member.personId)}`}>
                                         Class history<span className="sr-only">{` for ${label}`}</span>

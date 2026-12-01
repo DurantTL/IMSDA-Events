@@ -43,6 +43,7 @@ import {
 } from "../modules/event-templates/repository";
 import { eventTemplateApiError } from "../modules/event-templates/api-errors";
 import { previewTemplateFromEvent, saveTemplateFromEvent } from "../modules/event-templates/from-event-repository";
+import { PLATFORM_DEFAULT_THEME } from "../modules/registration-themes/tokens";
 import { eventSettingsInputSchema } from "../modules/events/schemas";
 import { getEventSettings } from "../modules/events/repository";
 
@@ -620,6 +621,18 @@ async function verifyFromEvent() {
     where: { template: { eventId: sourceEventId } },
     data: { bodyTemplate: `Hello {{recipient_name}}. Your private page: /manage/${fromEventSecret} Other site: https://other.example.test/page?token=${otherSecret} Photos: /${sourceSlug}/photos` },
   });
+  // A published registration look with a logo and banner, plus a newer unpublished draft (#283).
+  const lookAssets = await Promise.all(["logo", "banner"].map((name) => prisma.eventAsset.create({
+    data: { eventId: sourceEventId, displayName: `Synthetic ${name}`, contentType: "image/png", byteSize: 2048, checksum: `${P}-${name}`, storageKey: `${P}-${name}-key` },
+  })));
+  await prisma.registrationThemeVersion.create({
+    data: {
+      eventId: sourceEventId, versionNumber: 1, status: "PUBLISHED", logoAssetId: lookAssets[0]!.id, heroAssetId: lookAssets[1]!.id, createdByUserId: adminId, publishedByUserId: adminId, publishedAt: new Date(),
+      tokens: { ...PLATFORM_DEFAULT_THEME, primary: "#0a3d62", logoAlt: "Synthetic logo", heroAlt: "Synthetic banner", heroFocus: "bottom" },
+    },
+  });
+  await prisma.registrationThemeVersion.create({ data: { eventId: sourceEventId, versionNumber: 2, status: "DRAFT", tokens: { ...PLATFORM_DEFAULT_THEME, primary: "#111111" }, createdByUserId: adminId } });
+  const sourceLooksBefore = JSON.stringify(await prisma.registrationThemeVersion.findMany({ where: { eventId: sourceEventId }, orderBy: { versionNumber: "asc" } }));
   const person = await prisma.person.create({ data: { firstName: "Evttpl", lastName: "Zzsynthetic", normalizedEmail: `${P}-attendee@example.test`, phone: "(515) 555-0100" } });
   const registration = await prisma.registration.create({
     data: { eventId: sourceEventId, accountHolderPersonId: person.id, confirmationCode: "EVTTPL-CONF-1", status: "CONFIRMED", totalAmount: "50.00", submittedAt: new Date() },
@@ -630,7 +643,8 @@ async function verifyFromEvent() {
   // 1. Preview shows the copied configuration and the exclusions, and none of the private data.
   const preview = await previewTemplateFromEvent({ sourceEventId });
   assert(preview.domains.find((domain) => domain.key === "registrationForms")?.count === 1, "the preview lists the published form");
-  assert(preview.exclusions.some((entry) => entry.key === "unsupported.merchandise") && preview.exclusions.some((entry) => entry.key === "registrationThemes"), "the preview lists unsupported modules as exclusions");
+  assert(preview.exclusions.some((entry) => entry.key === "unsupported.merchandise"), "the preview lists unsupported modules as exclusions");
+  assert(preview.domains.find((domain) => domain.key === "registrationLook")?.count === 1 && preview.exclusions.some((entry) => entry.key === "registrationThemeImages" && entry.count === 2), "the preview lists the look and the two images that are not copied");
   const privateLinks = preview.exclusions.find((entry) => entry.key === "privateLinks");
   assert(privateLinks && privateLinks.count !== null && privateLinks.count >= 1, "the private link in the message is reported");
   const leakCheck = (text: string, where: string, allowSourceId = false) => {
@@ -655,7 +669,7 @@ async function verifyFromEvent() {
   leakCheck(JSON.stringify(savedVersion.payload), "the saved payload");
   leakCheck(JSON.stringify(savedVersion.source!.exclusions), "the stored exclusions");
   assert(!JSON.stringify(savedVersion.source!.exclusions).includes("Evttpl"), "the stored exclusions hold no copied names");
-  assert(JSON.stringify(Object.keys(savedVersion.payload as object).sort()) === JSON.stringify(["attendeeClassifications", "attendeeTypes", "audience", "billingMode", "brandingDefaults", "formTemplateKeys", "messageTemplateDefaults", "moduleEnablement", "registrationForms", "reportSelections"]), "the payload has exactly the allow-listed keys");
+  assert(JSON.stringify(Object.keys(savedVersion.payload as object).sort()) === JSON.stringify(["attendeeClassifications", "attendeeTypes", "audience", "billingMode", "brandingDefaults", "formTemplateKeys", "look", "messageTemplateDefaults", "moduleEnablement", "registrationForms", "reportSelections"]), "the payload has exactly the allow-listed keys");
   assert(!JSON.stringify(savedVersion.payload).includes("/manage/"), "the private link was removed from the copied message");
   const audit = await prisma.auditLog.findFirstOrThrow({ where: { action: "EVENT_TEMPLATE_SAVED_FROM_EVENT", entityId: first.template.id } });
   leakCheck(JSON.stringify(audit), "the audit entry", true);
@@ -686,6 +700,15 @@ async function verifyFromEvent() {
   assert(await prisma.registrationForm.count({ where: { eventId: applied.event.id } }) === 1, "applying the saved version creates its form as a draft from registrationForms");
   const appliedForm = await prisma.registrationForm.findFirstOrThrow({ where: { eventId: applied.event.id }, include: { versions: true } });
   assert(appliedForm.versions.length === 1 && appliedForm.versions[0]!.status === "DRAFT", "the applied form is a draft");
+  // The look arrives as a draft with no images or descriptions; the source's looks are untouched; a retry makes no second one (#283).
+  const appliedLooks = await prisma.registrationThemeVersion.findMany({ where: { eventId: applied.event.id } });
+  assert(appliedLooks.length === 1 && appliedLooks[0]!.status === "DRAFT" && appliedLooks[0]!.versionNumber === 1 && appliedLooks[0]!.publishedAt === null, "applying the template makes one draft look and publishes nothing");
+  assert(appliedLooks[0]!.logoAssetId === null && appliedLooks[0]!.heroAssetId === null && !JSON.stringify(appliedLooks[0]!.tokens).includes("Alt"), "the applied look has no image ids and no image descriptions");
+  const appliedTokens = appliedLooks[0]!.tokens as { primary: string; heroFocus?: string };
+  assert(appliedTokens.primary === "#0a3d62" && appliedTokens.heroFocus === "bottom", "the published look's tokens are applied, not the newer draft's");
+  assert(sourceLooksBefore === JSON.stringify(await prisma.registrationThemeVersion.findMany({ where: { eventId: sourceEventId }, orderBy: { versionNumber: "asc" } })), "saving and applying left the source's looks unchanged");
+  await applyEventTemplate(first.template.id, adminId, { name: "Evttpl Applied 2028", slug: `${P}-applied-2028`, startsOn: "2028-05-03", endsOn: "2028-05-05", requestKey: `${P}-key-apply-saved` });
+  assert(await prisma.registrationThemeVersion.count({ where: { eventId: applied.event.id } }) === 1, "a repeated apply makes no second look");
   const v1Before = await prisma.eventTemplateVersion.findUniqueOrThrow({ where: { id: first.versionId } });
   const applicationBefore = await prisma.eventTemplateApplication.findFirstOrThrow({ where: { eventId: applied.event.id } });
   const preview2 = await previewTemplateFromEvent({ sourceEventId });

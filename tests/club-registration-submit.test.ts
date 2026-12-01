@@ -1223,18 +1223,18 @@ describe("team rules on submit (#809)", () => {
     expect(tx.registrationAttendee.create.mock.calls[0]![0].data.profileSnapshot).not.toHaveProperty("teamRole");
   });
 
-  it("refuses anyone already on another team of the club, by name: a team member and a coach alike", async () => {
+  it("refuses a team member already on another team of the club, by name, and a coach who was a team member there", async () => {
     const tx = fixture();
     rules(tx, { minTeamMembers: 1, maxMemberAge: null });
     tx.registrationAttendee.findMany.mockResolvedValue([{ personId: "person-m1" }]);
     const refused = await submit(people("member:m1"), clubTeam("Second Team")).catch((error: unknown) => error);
-    expect((refused as Error).message).toBe("Alex Sample is already on another team from your club for this event. Everyone is on one team only: remove them here, or from the other team.");
+    expect((refused as Error).message).toBe("Alex Sample is already on another team from your club for this event. A team member or alternate is on one team only: remove them here, or from the other team.");
     expect(tx.registrationAttendee.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] }, clubRegistration: { is: { organizationId: "club-1" } } } }),
     }));
     expect(tx.registration.create).not.toHaveBeenCalled();
 
-    // m2 is staff: a coach. A coach on another team is refused the same way.
+    // m2 is staff: a coach. A team member on another team is still refused when they come as a coach here.
     tx.registrationAttendee.findMany.mockResolvedValue([{ personId: "person-m2" }]);
     const coachRefused = await submit(people("member:m1", "member:m2"), clubTeam("Second Team")).catch((error: unknown) => error);
     expect((coachRefused as Error).message).toContain("Jordan Example is already on another team from your club");
@@ -1244,5 +1244,22 @@ describe("team rules on submit (#809)", () => {
     tx.registrationAttendee.findMany.mockResolvedValue([]);
     await submit(people("member:m1", "member:m2"), clubTeam("Second Team"));
     expect(tx.registration.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a coach lead more than one team of the club; a team member on one team is still refused on another", async () => {
+    const tx = fixture();
+    rules(tx, { minTeamMembers: 1, maxMemberAge: null });
+    // m2 is a coach on the other team too: a coach may lead several teams, so this registers.
+    tx.registrationAttendee.findMany.mockResolvedValue([{ personId: "person-m2", profileSnapshot: { teamRole: "COACH" } }]);
+    await submit(people("member:m1", "member:m2"), clubTeam("Second Team"));
+    expect(tx.registration.create).toHaveBeenCalledTimes(1);
+
+    // m1 is a team member here, and a coach on the other team: a member on either team is still on one team only.
+    const tx2 = fixture();
+    rules(tx2, { minTeamMembers: 1, maxMemberAge: null });
+    tx2.registrationAttendee.findMany.mockResolvedValue([{ personId: "person-m1", profileSnapshot: { teamRole: "COACH" } }]);
+    const memberAsCoachRefused = await submit(people("member:m1"), clubTeam("Second Team")).catch((error: unknown) => error);
+    expect((memberAsCoachRefused as Error).message).toContain("Alex Sample is already on another team from your club");
+    expect(tx2.registration.create).not.toHaveBeenCalled();
   });
 });

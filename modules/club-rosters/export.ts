@@ -15,6 +15,7 @@ import type { RosterMemberRecord } from "@/modules/club-rosters/repository";
  * throwing, since a roster row can genuinely have no birth date on file yet.
  * `guardians` (#510) is likewise only passed by `runRosterExport` after it has
  * confirmed the actor may see guardians; without it guardian cells are empty. `contacts` (#2060) is passed the same way.
+ * `unitNames` (#1690) is the unit name by member id, passed only while the club has units on; without it the Unit cell is empty.
  */
 export function buildRosterExportTable(
   members: RosterMemberRecord[],
@@ -22,9 +23,10 @@ export function buildRosterExportTable(
   birthDates: Record<string, string> | null = null,
   guardians: Record<string, GuardianRecord[]> | null = null,
   contacts: Record<string, ContactValues> | null = null,
+  unitNames: Record<string, string> | null = null,
 ) {
   const headers = columns.map((column) => column.header);
-  const rows = members.map((member) => columns.map((column) => rosterExportCell(member, column.key, birthDates, guardians, contacts)));
+  const rows = members.map((member) => columns.map((column) => rosterExportCell(member, column.key, birthDates, guardians, contacts, unitNames)));
   return { headers, rows };
 }
 
@@ -34,6 +36,7 @@ function rosterExportCell(
   birthDates: Record<string, string> | null,
   guardians: Record<string, GuardianRecord[]> | null,
   contacts: Record<string, ContactValues> | null,
+  unitNames: Record<string, string> | null,
 ): string {
   const guardianPart = guardianColumnParts(key);
   if (guardianPart) {
@@ -62,6 +65,8 @@ function rosterExportCell(
       return member.baptized ? clubBaptizedLabels[member.baptized] : "";
     case "role":
       return member.role || "";
+    case "unit":
+      return unitNames?.[member.id] ?? "";
     default:
       return "";
   }

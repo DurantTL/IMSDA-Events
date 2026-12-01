@@ -36,7 +36,7 @@ describe("roster export columns (#490)", () => {
   it("defaults to names only, and offers no emergency contact or medical field", () => {
     expect(DEFAULT_ROSTER_EXPORT_COLUMNS.map((column) => column.key)).toEqual(["firstName", "lastName"]);
     expect(ROSTER_EXPORT_COLUMN_KEYS).toEqual([
-      "firstName", "lastName", "birthDate", "age", "gender", "classLevel", "isTlt", "schoolGrade", "baptized", "role",
+      "firstName", "lastName", "birthDate", "age", "gender", "classLevel", "isTlt", "schoolGrade", "baptized", "role", "unit",
       "guardian1Name", "guardian1Relationship", "guardian1Email", "guardian1Phone",
       "guardian2Name", "guardian2Relationship", "guardian2Email", "guardian2Phone",
       "contactEmail", "contactPhone", "contactAddressLine1", "contactAddressLine2", "contactCity", "contactState", "contactPostalCode",

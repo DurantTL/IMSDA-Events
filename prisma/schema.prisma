@@ -243,6 +243,8 @@ enum MerchandiseOrderAction {
   MARK_PAID
   COMP
   CANCEL
+  /// An unpaid order's line moved to another size of the same product (#148).
+  CHANGE_SIZE
 }
 
 enum MerchandiseInventoryPolicy {
@@ -3367,6 +3369,7 @@ model Organization {
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
   clubLetterTemplates  ClubLetterTemplate[]
+  clubUnits            ClubUnit[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -5144,6 +5147,10 @@ model MerchandiseOrderStatusChange {
   amountCents      Int?
   /// One per staff submission, reused on every retry of it, so a retry changes nothing twice.
   clientRequestId  String?
+  /// A size change (#148): the order line moved, and the sizes it moved from and to. Plain ids, so history survives a deleted size.
+  lineId        String?
+  fromVariantId String?
+  toVariantId   String?
   createdAt   DateTime               @default(now())
 
   order MerchandiseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -7060,10 +7067,45 @@ model ClubRosterMember {
   parents             ClubRosterParent[]
   /// The member's own optional contact details (#2060): email, phone and mailing address, apart from emergency contacts and parents. Deleted with the member's removal.
   contact             ClubRosterMemberContact?
+  /// The member's unit this club year (#1690, optional feature `club-units`); at most one. Cleared when the unit is deleted, the member is kept.
+  unitId              String?
+  unit                ClubUnit?            @relation("ClubUnitMembers", fields: [unitId], references: [id], onDelete: SetNull)
+  unitsAsCounselor    ClubUnit[]           @relation("ClubUnitCounselor")
+  unitsAsCaptain      ClubUnit[]           @relation("ClubUnitCaptain")
+  unitsAsScribe       ClubUnit[]           @relation("ClubUnitScribe")
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
   @@index([personId])
+  @@index([unitId])
+}
+
+/// A unit of a club for one club year (#1690, optional feature `club-units`): a name, and a counselor, captain and scribe
+/// chosen from the club's roster as plain labels (they are roster members, not accounts, and carry no access). Members are
+/// placed with `ClubRosterMember.unitId`, so a member is in at most one unit. Deleting a unit unassigns its members and
+/// clears the three roles; it never deletes a roster member. Exactly one creator column is set: the attendee account of a
+/// director or deputy, or the staff user acting as the club's director (#442).
+model ClubUnit {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  clubYear           String
+  name               String
+  counselorMemberId  String?
+  captainMemberId    String?
+  scribeMemberId     String?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  counselor    ClubRosterMember?  @relation("ClubUnitCounselor", fields: [counselorMemberId], references: [id], onDelete: SetNull)
+  captain      ClubRosterMember?  @relation("ClubUnitCaptain", fields: [captainMemberId], references: [id], onDelete: SetNull)
+  scribe       ClubRosterMember?  @relation("ClubUnitScribe", fields: [scribeMemberId], references: [id], onDelete: SetNull)
+  members      ClubRosterMember[] @relation("ClubUnitMembers")
+
+  @@unique([organizationId, clubYear, name])
+  @@index([organizationId, clubYear])
 }
 
 /// A guardian contact for a roster member (#510): slot 1 or 2, every field

@@ -162,7 +162,7 @@ export function typedInAttendeePreparer(options: {
       throwIfOnOtherTeams((await peopleOnOtherTeams(tx, {
         eventId: event.id,
         organizationId: options.organizationId,
-        people: team.people.map((person) => ({ personId: null, name: formatPersonName(person), onRoster: false })),
+        people: team.people.map((person) => ({ personId: null, name: formatPersonName(person), onRoster: false, role: person.role })),
       })).conflicts);
     }
     const resolved: Awaited<ReturnType<ClubSubmissionContext["prepareAttendees"]>>["attendees"] = new Map();
@@ -509,7 +509,7 @@ async function validateGeneralLinkRequest(
     locationId: string | null;
     team: { name: string; key: string } | null;
     attendeeCount: number;
-    people: Array<{ firstName: string; lastName: string }>;
+    people: Array<{ firstName: string; lastName: string; role: "MEMBER" | "COACH" }>;
     pickedOrganizationId: string | null;
     allowMultipleTeams: boolean;
     now: Date;
@@ -597,7 +597,7 @@ async function validateGeneralLinkRequest(
       throwIfOnOtherTeams((await peopleOnOtherTeams(db, {
         eventId: input.event.id,
         organizationId: input.pickedOrganizationId,
-        people: input.people.map((person) => ({ personId: null, name: formatPersonName(person), onRoster: false })),
+        people: input.people.map((person) => ({ personId: null, name: formatPersonName(person), onRoster: false, role: person.role })),
       })).conflicts);
     }
   }
@@ -822,7 +822,7 @@ async function createPending(input: {
   clubNameAsEntered: string;
   suggestedOrganizationId: string | null;
   attendeeNames: string[];
-  typedPeople: Array<{ firstName: string; lastName: string }>;
+  typedPeople: Array<{ firstName: string; lastName: string; role: "MEMBER" | "COACH" }>;
   allowMultipleTeams: boolean;
 }): Promise<GeneralLinkConfirmation> {
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.

@@ -95,6 +95,9 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
             {key === "club-calendar" && saved.includes(key) && (
               <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/calendar`}>Open calendar</Link></p>
             )}
+            {key === "club-units" && saved.includes(key) && (
+              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/units`}>Open units</Link></p>
+            )}
             {key === "club-messages" && saved.includes(key) && (
               <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/messages`}>Open messages</Link></p>
             )}
