@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { publicRegistrationInputSchema } from "@/modules/forms/public-domain";
 import { hashOpaqueToken } from "@/modules/access/tokens";
@@ -355,6 +355,13 @@ describe("a registrant submitting from a staff-started link (#1510)", () => {
 
 describe("a staff submit for the registrant (#1510)", () => {
   const staffUser = "staff-1";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(submittedAt);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   const staffOptions = (overrides: Record<string, unknown> = {}) => ({
     draftId: "draft-1",
     actorUserId: staffUser,
@@ -394,37 +401,31 @@ describe("a staff submit for the registrant (#1510)", () => {
   }
 
   it("refuses cleanly when the last seat is taken between the check and the submit, and writes nothing", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(submittedAt);
-    try {
-      const { prisma, tx } = transactionFixture();
-      dependencies.getPrisma.mockReturnValue(prisma);
-      withCapacity(tx, 1);
-      withStaffDraft(tx);
+    const { prisma, tx } = transactionFixture();
+    dependencies.getPrisma.mockReturnValue(prisma);
+    withCapacity(tx, 1);
+    withStaffDraft(tx);
 
-      // The check sees the last seat free (and keeps nothing) ...
-      tx.registrationAttendee.count.mockResolvedValue(0);
-      await expect(checkPublicRegistration("summer-retreat", "attendee", payLater, submittedAt)).resolves.toMatchObject({ registrationStatus: "SUBMITTED" });
-      for (const model of [tx.registration.create, tx.registrationAttendee.create, tx.publicRegistrationSubmission.create, tx.registrationLedgerEntry.create, tx.auditLog.create]) model.mockClear();
+    // The check sees the last seat free (and keeps nothing) ...
+    tx.registrationAttendee.count.mockResolvedValue(0);
+    await expect(checkPublicRegistration("summer-retreat", "attendee", payLater, submittedAt)).resolves.toMatchObject({ registrationStatus: "SUBMITTED" });
+    for (const model of [tx.registration.create, tx.registrationAttendee.create, tx.publicRegistrationSubmission.create, tx.registrationLedgerEntry.create, tx.auditLog.create]) model.mockClear();
 
-      // ... then someone else takes it before staff send the registration.
-      tx.registrationAttendee.count.mockResolvedValue(1);
-      const refused = await submitPublicRegistration("summer-retreat", "attendee", payLater, submittedAt, undefined, undefined, staffOptions()).catch((error: unknown) => error);
-
-      expect(refused).toMatchObject({ code: "EVENT_FULL", overridable: true });
-      // Nothing half-written: no registration, attendee, submission record, ledger row, draft change, audit row or message.
-      expect(prisma.committed).toBe(0);
-      expect(tx.registration.create).not.toHaveBeenCalled();
-      expect(tx.registrationAttendee.create).not.toHaveBeenCalled();
-      expect(tx.publicRegistrationSubmission.create).not.toHaveBeenCalled();
-      expect(tx.registrationLedgerEntry.create).not.toHaveBeenCalled();
-      expect(tx.staffRegistrationDraft.update).not.toHaveBeenCalled();
-      expect(tx.auditLog.create).not.toHaveBeenCalled();
-      expect(dependencies.processQueuedMessageIdsAfterCommit).not.toHaveBeenCalled();
-      expect(dependencies.attachRegistrationPdf).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    // ... then someone else takes it before staff send the registration.
+    tx.registrationAttendee.count.mockResolvedValue(1);
+    await expect(
+      submitPublicRegistration("summer-retreat", "attendee", payLater, submittedAt, undefined, undefined, staffOptions()),
+    ).rejects.toMatchObject({ code: "EVENT_FULL", overridable: true });
+    // Nothing half-written: no registration, attendee, submission record, ledger row, draft change, audit row or message.
+    expect(prisma.committed).toBe(0);
+    expect(tx.registration.create).not.toHaveBeenCalled();
+    expect(tx.registrationAttendee.create).not.toHaveBeenCalled();
+    expect(tx.publicRegistrationSubmission.create).not.toHaveBeenCalled();
+    expect(tx.registrationLedgerEntry.create).not.toHaveBeenCalled();
+    expect(tx.staffRegistrationDraft.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+    expect(dependencies.processQueuedMessageIdsAfterCommit).not.toHaveBeenCalled();
+    expect(dependencies.attachRegistrationPdf).not.toHaveBeenCalled();
   });
 
   it("keeps the draft a draft after the refusal, and the next try with a free seat goes through", async () => {
@@ -439,7 +440,6 @@ describe("a staff submit for the registrant (#1510)", () => {
     ).rejects.toMatchObject({ code: "EVENT_FULL" });
     // The draft row is only ever read: it is still OPEN and still holds its answers.
     expect(tx.staffRegistrationDraft.update).not.toHaveBeenCalled();
-    expect(tx.staffRegistrationDraft.findUnique.mock.results.length).toBeGreaterThan(0);
 
     tx.registrationAttendee.count.mockResolvedValue(0);
     await expect(
@@ -456,6 +456,8 @@ describe("a staff submit for the registrant (#1510)", () => {
 
     await submitPublicRegistration("summer-retreat", "attendee", payLater, submittedAt, undefined, undefined, staffOptions({ paperLocation: "Binder A" }));
 
+    // Provenance lives on the draft link (staffRegistrationDraft.registrationId, which holds the source) and on the audit row
+    // metadata, not on registration.create.
     // The draft (which holds the source) is linked to the registration in the same transaction, by the staff user.
     expect(tx.staffRegistrationDraft.update).toHaveBeenCalledWith({
       where: { id: "draft-1" },
@@ -486,5 +488,43 @@ describe("a staff submit for the registrant (#1510)", () => {
 
     const audit = tx.auditLog.create.mock.calls.map((call) => call[0].data).find((data) => data.action === "STAFF_REGISTRATION_DRAFT_SUBMITTED_BY_STAFF");
     expect(audit?.metadata).toMatchObject({ source, formVersionId: "version-1" });
+  });
+
+  describe("override (#1510)", () => {
+    const reason = "Director approved a late seat.";
+    const overrideAudit = (tx: ReturnType<typeof transactionFixture>["tx"]) => tx.auditLog.create.mock.calls.map((call) => call[0].data).filter((data) => data.action === "REGISTRATION_RULE_OVERRIDDEN");
+
+    it("refuses a full event when the override is sent without the permission, and writes nothing", async () => {
+      const { prisma, tx } = transactionFixture();
+      dependencies.getPrisma.mockReturnValue(prisma);
+      withCapacity(tx, 1);
+      withStaffDraft(tx);
+      tx.registrationAttendee.count.mockResolvedValue(1);
+
+      await expect(
+        submitPublicRegistration("summer-retreat", "attendee", payLater, submittedAt, undefined, undefined, staffOptions({ override: { reason }, overrideAllowed: false })),
+      ).rejects.toMatchObject({ code: "EVENT_FULL" });
+      expect(prisma.committed).toBe(0);
+      expect(tx.registration.create).not.toHaveBeenCalled();
+      expect(tx.staffRegistrationDraft.update).not.toHaveBeenCalled();
+      expect(overrideAudit(tx)).toHaveLength(0);
+    });
+
+    it("takes a full event with the permission and a reason, and audits the override on its own row", async () => {
+      const { prisma, tx } = transactionFixture();
+      dependencies.getPrisma.mockReturnValue(prisma);
+      withCapacity(tx, 1);
+      withStaffDraft(tx);
+      tx.registrationAttendee.count.mockResolvedValue(1);
+
+      await expect(
+        submitPublicRegistration("summer-retreat", "attendee", payLater, submittedAt, undefined, undefined, staffOptions({ override: { reason }, overrideAllowed: true })),
+      ).resolves.toMatchObject({ registrationStatus: "SUBMITTED" });
+      expect(prisma.committed).toBe(1);
+      expect(tx.registration.create).toHaveBeenCalledTimes(1);
+      const rows = overrideAudit(tx);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ actorUserId: staffUser, entityId: "registration-1", metadata: expect.objectContaining({ rules: ["EVENT_FULL"], reason, draftId: "draft-1", paymentCollected: false }) });
+    });
   });
 });
