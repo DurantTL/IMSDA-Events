@@ -1244,7 +1244,7 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
     const teamSettings = await getTeamSettings(event.id, tx);
     const ageDate = teamAgeDate(teamSettings, eventDate);
     const teamPeople: TeamPerson[] = [];
-    const teamMemberPersons: Array<{ personId: string | null; name: string; onRoster: boolean }> = [];
+    const teamMemberPersons: Array<{ personId: string | null; name: string; onRoster: boolean; role: "MEMBER" | "COACH" }> = [];
     // The club directory field (#482) is locked to this club's own
     // `Organization` record, read inside the transaction — never from
     // anything the client sent, whatever the client's UI let through. The
@@ -1280,7 +1280,7 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
           guest: { email: guest.email, attendeeType: guestAttendeeType(guest), guestId: guest.id, ...(guestIsYouthNotPathfinder(guest) ? { notPathfinder: true } : {}) },
         });
         const person = { firstName: guest.firstName, lastName: guest.lastName, ageOnEventDate: guest.age, gender: null };
-        teamMemberPersons.push({ personId: null, name: formatPersonName(guest), onRoster: false });
+        teamMemberPersons.push({ personId: null, name: formatPersonName(guest), onRoster: false, role });
         teamPeople.push({
           name: formatPersonName(guest),
           role,
@@ -1317,7 +1317,7 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
       const person = effectiveAge === undefined ? rosterOnly : { ...rosterOnly, ageOnEventDate: effectiveAge };
       if (typedAge !== undefined && typedAge !== (member.reportedAge ?? undefined) && actor && !teamSettings?.ageAsOf && !saveOff.has(member.id)) saveBack.push({ memberId: member.id, age: typedAge });
       const memberRole = teamRoleFor({ responses: attendee.responses, rosterAttendeeType: member.attendeeType, rosterIsTlt: member.isTlt, maxMemberAge: teamSettings?.maxMemberAge ?? null, formAsksRole: formAsksRole(definition), age: person.ageOnEventDate });
-      teamMemberPersons.push({ personId: member.personId, name: formatPersonName(person), onRoster: true });
+      teamMemberPersons.push({ personId: member.personId, name: formatPersonName(person), onRoster: true, role: memberRole });
       resolved.set(attendee.clientId, { personId: member.personId, rosterMemberId: member.id, ageOnEventDate: person.ageOnEventDate, ...(teamSettings ? { teamRole: memberRole } : {}) });
       teamPeople.push({
         name: formatPersonName(person),

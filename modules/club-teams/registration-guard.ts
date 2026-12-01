@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { ClubTeamError } from "@/modules/club-teams/errors";
 import { normalizeTeamName } from "@/modules/club-teams/domain";
-import { ALTERNATE_FIELD_KEY, ROLE_FIELD_KEY, isAlternateAnswer, formAsksRole, teamAgeDate, teamRoleFor, teamRuleProblems, type TeamPerson } from "@/modules/club-teams/rules";
+import { ALTERNATE_FIELD_KEY, ROLE_FIELD_KEY, isAlternateAnswer, formAsksRole, teamAgeDate, teamRoleFor, teamRuleProblems, type TeamPerson, type TeamRole } from "@/modules/club-teams/rules";
 import { syncTeamMemberPermissions } from "@/modules/club-teams/permission-repository";
 import { permissionDeclinedGenericProblem, permissionDeclinedProblem } from "@/modules/club-teams/permission-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -20,7 +20,7 @@ const ACTIVE_STATUSES = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as const;
 
 /** The sentence for a person who is already on another team of the club (#809), the same wherever it is raised. */
 export const onOtherTeamMessage = (name: string) =>
-  `${name || "Someone"} is already on another team from your club for this event. Everyone is on one team only: remove them here, or from the other team.`;
+  `${name || "Someone"} is already on another team from your club for this event. A team member or alternate is on one team only: remove them here, or from the other team.`;
 
 const personKey = (name: string) => normalizeTeamName(name);
 
@@ -35,20 +35,30 @@ const nameOnOtherTeamMessage = (name: string) =>
   `Someone named ${name || "this person"} is already on another team from your club. If this is a different person, contact the event team.`;
 
 /**
+ * Whether the same person may be on two teams of one club in these roles. A team member or alternate is on one team only.
+ * A coach (an adult who comes with the team) may lead several teams, so two coach roles never conflict. Someone who is a
+ * team member on one team and a coach on another still conflicts. A row with no recorded role counts as a team member,
+ * the stricter reading.
+ */
+function rolesConflict(a: TeamRole, b: TeamRole): boolean {
+  return a === "MEMBER" || b === "MEMBER";
+}
+
+/**
  * The people (team members, the alternate, coaches, extra people) who are already on another team of the same club for
- * this event. A person is matched by their person record first. Beyond that, by normalized first and last name: an extra
- * person (or anyone not on the club roster) against everyone on the club's other active registrations, and a roster
- * person against the extra people there, so the check is the same whichever team was saved first. A name-only match
- * can be confirmed as a different person by staff (`skipNameMatch`); those are returned as `confirmed` so they can be
- * audited. A person-record match can never be skipped. Run inside the caller's Serializable transaction so two saves
- * that share a person cannot both land.
+ * this event, where their roles conflict (see `rolesConflict`: a coach may lead several teams). A person is matched by
+ * their person record first. Beyond that, by normalized first and last name: an extra person (or anyone not on the club
+ * roster) against everyone on the club's other active registrations, and a roster person against the extra people there,
+ * so the check is the same whichever team was saved first. A name-only match can be confirmed as a different person by
+ * staff (`skipNameMatch`); those are returned as `confirmed` so they can be audited. A person-record match can never be
+ * skipped. Run inside the caller's Serializable transaction so two saves that share a person cannot both land.
  */
 export async function peopleOnOtherTeams(
   client: Pick<Tx, "registrationAttendee">,
   input: {
     eventId: string;
     organizationId: string;
-    people: ReadonlyArray<{ personId: string | null; name: string; onRoster: boolean; skipNameMatch?: boolean; confirmedNow?: boolean }>;
+    people: ReadonlyArray<{ personId: string | null; name: string; onRoster: boolean; role: TeamRole; skipNameMatch?: boolean; confirmedNow?: boolean }>;
     excludeRegistrationId?: string;
   },
 ): Promise<{ conflicts: TeamConflict[]; confirmed: string[] }> {
@@ -65,23 +75,30 @@ export async function peopleOnOtherTeams(
     },
     select: { personId: true, profileSnapshot: true },
   });
-  const personIds = new Set(rows.map((row) => row.personId));
+  const rolesByPerson = new Map<string, TeamRole[]>();
+  for (const row of rows) {
+    const roles = rolesByPerson.get(row.personId) ?? [];
+    roles.push(record(row.profileSnapshot).teamRole === "COACH" ? "COACH" : "MEMBER");
+    rolesByPerson.set(row.personId, roles);
+  }
   const others = rows.map((row) => {
     const snapshot = record(row.profileSnapshot);
     return {
       key: personKey(formatPersonName({ firstName: typeof snapshot.firstName === "string" ? snapshot.firstName : "", lastName: typeof snapshot.lastName === "string" ? snapshot.lastName : "" })),
       extra: snapshot.temporary === true,
+      role: (snapshot.teamRole === "COACH" ? "COACH" : "MEMBER") as TeamRole,
     };
   });
   const conflicts: TeamConflict[] = [];
   const confirmed: string[] = [];
   for (const person of input.people) {
-    if (person.personId && personIds.has(person.personId)) {
+    const role = person.role;
+    if (person.personId && (rolesByPerson.get(person.personId) ?? []).some((other) => rolesConflict(role, other))) {
       conflicts.push({ name: person.name, kind: "PERSON" });
       continue;
     }
     const key = personKey(person.name);
-    if (!key || !others.some((other) => other.key === key && (!person.onRoster || other.extra))) continue;
+    if (!key || !others.some((other) => other.key === key && (!person.onRoster || other.extra) && rolesConflict(role, other.role))) continue;
     // Only a confirmation made in this save is reported for the audit; a kept one was audited when staff made it.
     if (person.skipNameMatch) {
       if (person.confirmedNow) confirmed.push(person.name);
@@ -155,7 +172,7 @@ export async function enforceTeamRegistrationRules(
   const ageDate = teamAgeDate(settings, eventDate);
   const people: TeamPerson[] = [];
   const flagCandidates: Array<{ attendeeId: string; personId: string; name: string; age: number | null; role: "MEMBER" | "COACH"; tlt: boolean }> = [];
-  const checked: Array<{ personId: string; name: string; onRoster: boolean; skipNameMatch: boolean; confirmedNow: boolean }> = [];
+  const checked: Array<{ personId: string; name: string; onRoster: boolean; role: TeamRole; skipNameMatch: boolean; confirmedNow: boolean }> = [];
   for (const attendee of attendees) {
     const snapshot = record(attendee.profileSnapshot);
     const responses = record(attendee.formResponses);
@@ -203,6 +220,7 @@ export async function enforceTeamRegistrationRules(
       personId: attendee.personId,
       name,
       onRoster: snapshot.temporary !== true && rosterByPerson.has(attendee.personId),
+      role,
       // Staff's confirmation of a different person lasts (it is kept on the attendee), so a later edit by anyone does not ask again.
       skipNameMatch: stillConfirmed || staffConfirmsNow,
       confirmedNow: staffConfirmsNow,
