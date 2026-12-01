@@ -58,8 +58,9 @@ Fixed, never adjustable:
 - The rush reached the limits: at least one class filled, and a club reached a
   per-club limit when one is set (otherwise the run proved nothing).
 
-Proposed, for Caleb to confirm: event page loads 95% within 3 seconds, class
-saves 95% within 2 seconds, and "please save again" on at most 5% of saves.
+Agreed by Caleb on December 1, 2026: event page loads 95% within 3 seconds,
+class saves 95% within 2 seconds, and "please save again" on at most 5% of
+saves. These are the script's defaults.
 
 ## Results, November 30, 2026
 
