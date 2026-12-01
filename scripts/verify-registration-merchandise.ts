@@ -19,8 +19,8 @@ import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { getPublicRegistrationExperience, PublicRegistrationError, submitPublicRegistration } from "@/modules/forms/public-repository";
 import type { PublicRegistrationInput } from "@/modules/forms/public-domain";
 import { listMerchandiseOrders } from "@/modules/merchandise/order-list";
-import { applyMerchandiseOrderAction, MerchandiseOrderActionError } from "@/modules/merchandise/order-actions";
-import { merchandiseOrderActionSchema } from "@/modules/merchandise/order-actions-domain";
+import { applyMerchandiseOrderAction, changeMerchandiseOrderSize, MerchandiseOrderActionError } from "@/modules/merchandise/order-actions";
+import { merchandiseOrderActionSchema, merchandiseSizeChangeSchema } from "@/modules/merchandise/order-actions-domain";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase(process.env, "run this verification");
@@ -217,6 +217,37 @@ async function main() {
   await act(main.eventId, compedOrder.id, { action: "CANCEL", reason: "Gift withdrawn" });
   assert(await prisma.merchandiseOrder.findUniqueOrThrow({ where: { id: compedOrder.id } }).then((row) => row.status) === "CANCELLED", "a comped order can be cancelled");
   assert(await prisma.merchandiseOrderStatusChange.findFirst({ where: { orderId: compedOrder.id, action: "CANCEL" } }).then((row) => row?.fromStatus === "COMPED" && row.reason === "Gift withdrawn"), "undoing a comp keeps its reason");
+
+  // Size change (#148): an unpaid order's line moves to another size at the same price; history, audit and stock follow.
+  await prisma.merchandiseProductVariant.create({ data: { id: `${main.eventId}_vxl`, productId: `${main.eventId}_p1`, label: "X-Large", position: 2, availability: { create: { versionNumber: 1, priceCents: 3000, taxTreatment: "TAXABLE", feePolicy: "PASSED_TO_BUYER", inventoryPolicy: "TRACKED", inventoryQuantity: 1, createdByUserId: userId, maxQuantity: 5 } } } });
+  const xl = `${main.eventId}_vxl`;
+  const sizeBody = (orderRow: { id: string; lines: Array<{ id: string }> }, variantId: string, clientRequestId: string = randomUUID()) => ({ orderId: orderRow.id, input: merchandiseSizeChangeSchema.parse({ clientRequestId, lineId: orderRow.lines[0]!.id, variantId, reason: "Asked for a bigger size" }) });
+  const resize = (orderRow: { id: string; lines: Array<{ id: string }> }, variantId: string, clientRequestId?: string) => { const { orderId, input } = sizeBody(orderRow, variantId, clientRequestId); return changeMerchandiseOrderSize(main.eventId, orderId, userId, input); };
+  const withLines = (id: string) => prisma.merchandiseOrder.findUniqueOrThrow({ where: { id }, include: { lines: true } });
+  const sizeA = await withLines((await staffOrder(main.eventId, "sa", main.variants.large)).id);
+  const sizeKey = randomUUID();
+  const moved = await resize(sizeA, xl, sizeKey);
+  assert(!moved.replayed && moved.line.variantLabel === "X-Large", "a size change moves the line");
+  const movedLine = await prisma.merchandiseOrderLine.findUniqueOrThrow({ where: { id: sizeA.lines[0]!.id } });
+  assert(movedLine.variantId === xl && movedLine.variantLabelSnapshot === "X-Large" && movedLine.lineTotalCents === 3000, "the line has the new size and the same price");
+  const sizeHistory = await prisma.merchandiseOrderStatusChange.findMany({ where: { orderId: sizeA.id } });
+  assert(sizeHistory.length === 1 && sizeHistory[0]!.action === "CHANGE_SIZE" && sizeHistory[0]!.actorUserId === userId && sizeHistory[0]!.fromStatus === "PENDING" && sizeHistory[0]!.toStatus === "PENDING" && sizeHistory[0]!.toVariantId === xl && sizeHistory[0]!.fromVariantId === main.variants.large && sizeHistory[0]!.reason?.includes("Asked for a bigger size") === true, "the size change is in the order history with who, what and why");
+  const sizeAudit = await prisma.auditLog.findMany({ where: { eventId: main.eventId, entityId: sizeA.id, action: "MERCHANDISE_ORDER_SIZE_CHANGED" } });
+  assert(sizeAudit.length === 1 && !JSON.stringify(sizeAudit[0]).includes("bigger size"), "one audit entry, with no free text");
+  const sizeRetry = await resize(sizeA, xl, sizeKey);
+  assert(sizeRetry.replayed && await prisma.merchandiseOrderStatusChange.count({ where: { orderId: sizeA.id } }) === 1 && await prisma.auditLog.count({ where: { eventId: main.eventId, entityId: sizeA.id, action: "MERCHANDISE_ORDER_SIZE_CHANGED" } }) === 1, "a retry of the size change changes nothing twice");
+  const sizeConflict = await caught(resize(sizeA, main.variants.medium, sizeKey));
+  assert(sizeConflict instanceof MerchandiseOrderActionError && sizeConflict.code === "IDEMPOTENCY_CONFLICT", "the same id for another size is a conflict");
+  const sizeB = await withLines((await staffOrder(main.eventId, "sb", main.variants.large)).id);
+  const xlSoldOut = await caught(resize(sizeB, xl));
+  assert(xlSoldOut instanceof MerchandiseOrderActionError && xlSoldOut.code === "SIZE_SOLD_OUT", "a tracked size with no stock left is refused");
+  const otherPrice = await caught(resize(sizeB, main.variants.medium));
+  assert(otherPrice instanceof MerchandiseOrderActionError && otherPrice.code === "SIZE_PRICE_DIFFERS", "a size on other price terms is refused");
+  await act(main.eventId, sizeA.id, { action: "CANCEL", reason: "Not needed" });
+  assert((await resize(sizeB, xl)).line.variantLabel === "X-Large", "cancelling the first order frees the size for the next one");
+  const paidSize = await caught(resize(await withLines(order.id), xl));
+  assert(paidSize instanceof MerchandiseOrderActionError && paidSize.code === "PAID_ORDER_NEEDS_EXCHANGE", "a paid order's size cannot be changed");
+  assert(await prisma.merchandiseOrderLine.findFirstOrThrow({ where: { orderId: order.id, variantId: main.variants.large } }).then((row) => row.variantLabelSnapshot === "Large"), "the paid order keeps its line as sold");
 
   const wrongEvent = await caught(act(waitEvent.eventId, racerA.id, { action: "CANCEL", reason: "Wrong event" }));
   assert(wrongEvent instanceof MerchandiseOrderActionError && wrongEvent.status === 404, "an order id from another event is not found");

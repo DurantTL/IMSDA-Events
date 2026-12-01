@@ -16,10 +16,13 @@ export type StaffMerchandiseOrder = {
   /** "Cash", "Check #123", "Card (Square), ref …" or "Comped — no charge"; null while unpaid. */
   paymentLine: string | null;
   paidAt: string | null;
-  lines: Array<{ id: string; productId: string | null; productName: string; variantId: string | null; variantLabel: string; quantity: number; lineTotalCents: number }>;
+  lines: Array<{ id: string; productId: string | null; productName: string; variantId: string | null; variantLabel: string; quantity: number; unitPriceCents: number; taxTreatment: string; feePolicy: string; lineTotalCents: number }>;
   /** Staff actions, oldest first: who, when, what and the reason they gave. */
   history: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; actorName: string; createdAt: string; reason: string | null }>;
 };
+
+/** A size staff may move an order to, with its price terms: only a size with the line's terms is offered. */
+export type MerchandiseSizeOption = { id: string; label: string; priceCents: number; taxTreatment: string; feePolicy: string };
 
 export type MerchandiseTotalsRow = { productName: string; variantLabel: string; quantity: number };
 
@@ -57,7 +60,7 @@ export function staffOrderFromRecord(order: {
   paymentMethod?: string | null;
   paymentReference?: string | null;
   paidAt?: Date | null;
-  lines: Array<{ id?: string; productId?: string | null; variantId?: string | null; productNameSnapshot: string; variantLabelSnapshot: string; quantity: number; lineTotalCents: number }>;
+  lines: Array<{ id?: string; productId?: string | null; variantId?: string | null; productNameSnapshot: string; variantLabelSnapshot: string; quantity: number; lineTotalCents: number; unitPriceCentsSnapshot?: number; taxTreatmentSnapshot?: string; feePolicySnapshot?: string }>;
   statusChanges?: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; reason: string | null; createdAt: Date; actor: { displayName: string } | null }>;
 }): StaffMerchandiseOrder {
   return {
@@ -76,6 +79,6 @@ export function staffOrderFromRecord(order: {
     paymentLine: merchandisePaymentMethodLine({ status: order.status, method: order.paymentMethod ?? null, reference: order.paymentReference ?? null }),
     paidAt: order.paidAt?.toISOString() ?? null,
     history: (order.statusChanges ?? []).map((change) => ({ id: change.id, action: change.action, fromStatus: change.fromStatus, toStatus: change.toStatus, actorName: change.actor?.displayName ?? "Staff", createdAt: change.createdAt.toISOString(), reason: change.reason })),
-    lines: order.lines.map((line) => ({ id: line.id ?? "", productId: line.productId ?? null, variantId: line.variantId ?? null, productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
+    lines: order.lines.map((line) => ({ id: line.id ?? "", productId: line.productId ?? null, variantId: line.variantId ?? null, unitPriceCents: line.unitPriceCentsSnapshot ?? 0, taxTreatment: line.taxTreatmentSnapshot ?? "", feePolicy: line.feePolicySnapshot ?? "", productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
   };
 }

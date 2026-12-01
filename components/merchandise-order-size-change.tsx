@@ -7,11 +7,11 @@ import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { merchandiseEndpoint } from "@/components/merchandise-admin-ui";
-import type { StaffMerchandiseOrder } from "@/modules/merchandise/order-list-domain";
+import type { MerchandiseSizeOption, StaffMerchandiseOrder } from "@/modules/merchandise/order-list-domain";
 import styles from "./merchandise-orders-panel.module.css";
 
 /**
- * Change one item's size on an unpaid order (#148). Shown only for a pending order to staff who may act on orders;
+ * Change one item's size on an unpaid order (#148). Rendered inside the order's action buttons so it lines up with them. Shown only for a pending order to staff who may act on orders;
  * the server checks the order's status, the access and the stock again. The reason is required and kept in the order history.
  */
 export function MerchandiseOrderSizeChange({ eventId, orderId, purchaserName, lines, sizeOptions }: {
@@ -19,10 +19,14 @@ export function MerchandiseOrderSizeChange({ eventId, orderId, purchaserName, li
   orderId: string;
   purchaserName: string;
   lines: StaffMerchandiseOrder["lines"];
-  sizeOptions: Record<string, Array<{ id: string; label: string }>>;
+  sizeOptions: Record<string, MerchandiseSizeOption[]>;
 }) {
   const router = useRouter();
-  const changeable = lines.filter((line) => line.productId && (sizeOptions[line.productId] ?? []).some((option) => option.id !== line.variantId));
+  // Only sizes the server will take: same product, same price terms, and not already on the order.
+  const offered = (line: StaffMerchandiseOrder["lines"][number]) => (sizeOptions[line.productId ?? ""] ?? []).filter((option) =>
+    option.id !== line.variantId && !lines.some((other) => other.variantId === option.id)
+    && option.priceCents === line.unitPriceCents && option.taxTreatment === line.taxTreatment && option.feePolicy === line.feePolicy);
+  const changeable = lines.filter((line) => line.productId && offered(line).length > 0);
   const [open, setOpen] = useState(false);
   const [lineId, setLineId] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -33,7 +37,7 @@ export function MerchandiseOrderSizeChange({ eventId, orderId, purchaserName, li
   const requestId = useRef("");
   if (changeable.length === 0) return null;
   const line = changeable.find((candidate) => candidate.id === lineId) ?? changeable[0]!;
-  const options = (sizeOptions[line.productId ?? ""] ?? []).filter((option) => option.id !== line.variantId);
+  const options = offered(line);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,9 +64,7 @@ export function MerchandiseOrderSizeChange({ eventId, orderId, purchaserName, li
 
   return (
     <>
-      <div className={styles.actions}>
-        <button className="secondary-button" type="button" onClick={() => { requestId.current = crypto.randomUUID(); setLineId(""); setError(""); setDirty(false); setOpen(true); }}>Change size<span className="sr-only"> for {purchaserName}</span></button>
-      </div>
+      <button className="secondary-button" type="button" onClick={() => { requestId.current = crypto.randomUUID(); setLineId(""); setError(""); setDirty(false); setOpen(true); }}>Change size<span className="sr-only"> for {purchaserName}</span></button>
       {open && (
         <EditorDialog closeLabel="Close" eyebrow={purchaserName} onRequestClose={() => !submitting && setOpen(false)} title="Change size">
           <form className="form-stack" onInput={() => setDirty(true)} onSubmit={submit}>

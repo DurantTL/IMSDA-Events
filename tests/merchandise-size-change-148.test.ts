@@ -22,12 +22,12 @@ type Overrides = {
 };
 
 function makeDb(o: Overrides = {}) {
-  const line = { id: "line_1", productId: "prod_1", variantId: "var_m", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Medium", quantity: 2, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "NONE" };
-  const availability = { id: "avail_l", priceCents: 2000, taxTreatment: "TAXABLE", feePolicy: "NONE", inventoryPolicy: "UNLIMITED", inventoryQuantity: null, minQuantity: 1, maxQuantity: null };
+  const line = { id: "line_1", productId: "prod_1", variantId: "var_m", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Medium", quantity: 2, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "ABSORBED_BY_EVENT" };
+  const availability = { id: "avail_l", priceCents: 2000, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT", inventoryPolicy: "UNLIMITED", inventoryQuantity: null, minQuantity: 1, maxQuantity: null };
   const tx = {
     merchandiseOrder: { findFirst: vi.fn().mockResolvedValue(o.order === false ? null : { id: orderId, status: o.status ?? "PENDING", lines: o.lines ?? [line] }) },
     merchandiseOrderLine: { update: vi.fn().mockResolvedValue({}) },
-    merchandiseProductVariant: { findFirst: vi.fn().mockResolvedValue(o.target === undefined ? { id: "var_l", label: "Large", availability: [availability] } : o.target) },
+    merchandiseProductVariant: { findUnique: vi.fn().mockResolvedValue({ label: "Large" }), findFirst: vi.fn().mockResolvedValue(o.target === undefined ? { id: "var_l", label: "Large", availability: [availability] } : o.target) },
     merchandiseOrderStatusChange: { findFirst: vi.fn().mockResolvedValue(o.existing ?? null), create: vi.fn().mockResolvedValue({}) },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     $queryRaw: vi.fn().mockImplementation((strings: TemplateStringsArray | { strings?: string[] }) => {
@@ -72,7 +72,7 @@ describe("changeMerchandiseOrderSize", () => {
     expect(result).toEqual({ replayed: false, line: { id: "line_1", variantId: "var_l", variantLabel: "Large" } });
     expect(tx.merchandiseOrderLine.update).toHaveBeenCalledWith({ where: { id: "line_1" }, data: { variantId: "var_l", variantLabelSnapshot: "Large", availabilityId: "avail_l" } });
     expect(tx.merchandiseOrderStatusChange.create.mock.calls[0][0].data).toMatchObject({
-      orderId, eventId, fromStatus: "PENDING", toStatus: "PENDING", actorUserId: "usr_1", action: "CHANGE_SIZE", clientRequestId: requestId,
+      orderId, eventId, fromStatus: "PENDING", toStatus: "PENDING", actorUserId: "usr_1", action: "CHANGE_SIZE", clientRequestId: requestId, lineId: "line_1", fromVariantId: "var_m", toVariantId: "var_l",
       reason: sizeChangeHistoryText({ productName: "Camp Shirt", from: "Medium", to: "Large", reason: "Asked for a larger size" }),
     });
     const audit = tx.auditLog.create.mock.calls[0][0].data;
@@ -95,8 +95,8 @@ describe("changeMerchandiseOrderSize", () => {
 
   it("answers a retry of the same submission with the stored result and changes nothing twice", async () => {
     const tx = makeDb({
-      lines: [{ id: "line_1", productId: "prod_1", variantId: "var_l", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Large", quantity: 2, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "NONE" }],
-      existing: { action: "CHANGE_SIZE", reason: "Camp Shirt Medium to Large: Asked for a larger size" },
+      lines: [{ id: "line_1", productId: "prod_1", variantId: "var_l", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Large", quantity: 2, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "ABSORBED_BY_EVENT" }],
+      existing: { action: "CHANGE_SIZE", lineId: "line_1", toVariantId: "var_l" },
     });
     const result = await changeMerchandiseOrderSize(eventId, orderId, "usr_1", body());
     expect(result.replayed).toBe(true);
@@ -106,8 +106,18 @@ describe("changeMerchandiseOrderSize", () => {
     expect(mocks.soldByVariant).not.toHaveBeenCalled();
   });
 
+  it("still replays a retry after the line has since moved on, matching the stored line and size", async () => {
+    const tx = makeDb({ existing: { action: "CHANGE_SIZE", lineId: "line_1", toVariantId: "var_l" } });
+    await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).resolves.toEqual({ replayed: true, line: { id: "line_1", variantId: "var_l", variantLabel: "Large" } });
+    expect(tx.merchandiseOrderLine.update).not.toHaveBeenCalled();
+  });
+
   it("refuses a request id reused for a different change", async () => {
-    makeDb({ existing: { action: "COMP", reason: "x" } });
+    makeDb({ existing: { action: "COMP", lineId: null, toVariantId: null } });
+    await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    makeDb({ existing: { action: "CHANGE_SIZE", lineId: "line_2", toVariantId: "var_l" } });
+    await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    makeDb({ existing: { action: "CHANGE_SIZE", lineId: "line_1", toVariantId: "var_xl" } });
     await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
   });
 
@@ -119,8 +129,8 @@ describe("changeMerchandiseOrderSize", () => {
     makeDb();
     await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body({ variantId: "var_m" }))).rejects.toMatchObject({ code: "SIZE_UNCHANGED" });
     makeDb({ lines: [
-      { id: "line_1", productId: "prod_1", variantId: "var_m", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Medium", quantity: 1, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "NONE" },
-      { id: "line_2", productId: "prod_1", variantId: "var_l", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Large", quantity: 1, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "NONE" },
+      { id: "line_1", productId: "prod_1", variantId: "var_m", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Medium", quantity: 1, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "ABSORBED_BY_EVENT" },
+      { id: "line_2", productId: "prod_1", variantId: "var_l", productNameSnapshot: "Camp Shirt", variantLabelSnapshot: "Large", quantity: 1, unitPriceCentsSnapshot: 2000, taxTreatmentSnapshot: "TAXABLE", feePolicySnapshot: "ABSORBED_BY_EVENT" },
     ] });
     await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "SIZE_NOT_AVAILABLE" });
   });
@@ -133,13 +143,13 @@ describe("changeMerchandiseOrderSize", () => {
   });
 
   it("refuses a size on different price terms: this never changes a price", async () => {
-    const tx = makeDb({ target: { id: "var_l", label: "Large", availability: [{ id: "a", priceCents: 2500, taxTreatment: "TAXABLE", feePolicy: "NONE", inventoryPolicy: "UNLIMITED", inventoryQuantity: null, minQuantity: 1, maxQuantity: null }] } });
+    const tx = makeDb({ target: { id: "var_l", label: "Large", availability: [{ id: "a", priceCents: 2500, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT", inventoryPolicy: "UNLIMITED", inventoryQuantity: null, minQuantity: 1, maxQuantity: null }] } });
     await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "SIZE_PRICE_DIFFERS" });
     expect(tx.merchandiseOrderLine.update).not.toHaveBeenCalled();
   });
 
   it("checks stock for a tracked size: the line's units must fit what is left", async () => {
-    const tracked = (quantity: number) => ({ id: "var_l", label: "Large", availability: [{ id: "avail_l", priceCents: 2000, taxTreatment: "TAXABLE", feePolicy: "NONE", inventoryPolicy: "TRACKED", inventoryQuantity: quantity, minQuantity: 1, maxQuantity: null }] });
+    const tracked = (quantity: number) => ({ id: "var_l", label: "Large", availability: [{ id: "avail_l", priceCents: 2000, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT", inventoryPolicy: "TRACKED", inventoryQuantity: quantity, minQuantity: 1, maxQuantity: null }] });
     mocks.soldByVariant.mockResolvedValue(new Map([["var_l", 4]]));
     makeDb({ target: tracked(5) });
     await expect(changeMerchandiseOrderSize(eventId, orderId, "usr_1", body())).rejects.toMatchObject({ code: "SIZE_SOLD_OUT" });

@@ -226,12 +226,13 @@ export async function changeMerchandiseOrderSize(
     if (!order) throw new MerchandiseOrderActionError("ORDER_NOT_FOUND", "That merchandise order was not found.", 404);
     const line = order.lines.find((candidate) => candidate.id === input.lineId);
 
-    const existing = await tx.merchandiseOrderStatusChange.findFirst({ where: { orderId, clientRequestId: input.clientRequestId }, select: { action: true, reason: true } });
+    const existing = await tx.merchandiseOrderStatusChange.findFirst({ where: { orderId, clientRequestId: input.clientRequestId }, select: { action: true, lineId: true, toVariantId: true } });
     if (existing) {
-      if (existing.action !== "CHANGE_SIZE" || !existing.reason?.endsWith(`: ${input.reason}`) || !line || line.variantId !== input.variantId) {
+      if (existing.action !== "CHANGE_SIZE" || existing.lineId !== input.lineId || existing.toVariantId !== input.variantId) {
         throw new MerchandiseOrderActionError("IDEMPOTENCY_CONFLICT", "That request was already used for a different change. Reload the page and try again.", 409);
       }
-      return { replayed: true, line: { id: line.id, variantId: input.variantId, variantLabel: line.variantLabelSnapshot } };
+      const done = await tx.merchandiseProductVariant.findUnique({ where: { id: input.variantId }, select: { label: true } });
+      return { replayed: true, line: { id: input.lineId, variantId: input.variantId, variantLabel: done?.label ?? "" } };
     }
 
     await assertEventOpenForMoney(tx, eventId, "staff");
@@ -266,7 +267,7 @@ export async function changeMerchandiseOrderSize(
     await tx.merchandiseOrderLine.update({ where: { id: line.id }, data: { variantId: target.id, variantLabelSnapshot: target.label, availabilityId: availability.id } });
     await tx.merchandiseOrderStatusChange.create({
       data: {
-        orderId, eventId, fromStatus: order.status, toStatus: order.status, actorUserId, action: "CHANGE_SIZE", clientRequestId: input.clientRequestId,
+        orderId, eventId, fromStatus: order.status, toStatus: order.status, actorUserId, action: "CHANGE_SIZE", clientRequestId: input.clientRequestId, lineId: line.id, fromVariantId: line.variantId, toVariantId: target.id,
         reason: sizeChangeHistoryText({ productName: line.productNameSnapshot, from: line.variantLabelSnapshot, to: target.label, reason: input.reason }),
       },
     });
