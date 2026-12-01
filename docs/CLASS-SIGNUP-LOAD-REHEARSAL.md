@@ -1,0 +1,93 @@
+# Honors class sign-up load rehearsal (#1791)
+
+A repeatable practice run of the rush when Honors class sign-up opens: many
+club directors open their event page and pick classes at the same moment.
+It runs through the real app (production build) against a local test
+database with made-up clubs, people and classes, and removes them afterwards.
+It refuses to run unless the database and the app are both on this machine.
+Start the app against the same local test database.
+
+## How to run it
+
+```bash
+npm run build
+npm run start                          # with the CI placeholder secrets, see .github/workflows/ci.yml
+npm run rehearse:class-signup-load     # in another terminal
+```
+
+Each director signs in, opens the event page, places each youth in one class
+per session (trying the next class when one is full or at the club's limit,
+and saving again when the app says to), then opens the page again. Both page
+loads count toward the page times. Class waitlists are not part of the rush. Popular
+classes get about three times the interest of the rest, so a few fill early.
+
+Every size is a setting, so the same script can rehearse a bigger event such
+as a union camporee:
+
+| Setting | Default | What it means |
+|---|---|---|
+| `LOAD_DIRECTORS` | 50 | Directors signing in at once |
+| `LOAD_YOUTH_PER_CLUB` | 10 | Youth each director places |
+| `LOAD_SESSIONS` | 2 | Class sessions; each youth gets one class per session |
+| `LOAD_CLASSES_PER_SESSION` | 12 | Classes in each session |
+| `LOAD_SEAT_RATIO` | 1.1 | Seats per session divided by youth |
+| `LOAD_PER_CLUB_LIMIT` | 3 | Per-club limit on the popular classes (0 for none) |
+| `LOAD_START_SPREAD_MS` | 5000 | Directors start at random within this window |
+| `LOAD_THINK_MS` | 0 | Pause between one director's saves (0 is harsher than real life) |
+| `LOAD_PAGE_P95_MS` | 3000 | Pass mark: 95% of event page loads within this |
+| `LOAD_SAVE_P95_MS` | 2000 | Pass mark: 95% of class saves within this |
+| `LOAD_SAVE_AGAIN_PERCENT` | 5 | Pass mark: "please save again" answers as a share of saves |
+| `LOAD_REPORT` | none | Also write the results to this JSON file |
+| `LOAD_KEEP` | off | `1` leaves the made-up data in place |
+| `LOAD_CLEANUP_ONLY` | off | `1` only removes data an earlier run left (after `LOAD_KEEP` or a crash) |
+
+Ctrl+C during a run also removes its made-up data.
+
+The defaults (50 directors, 10 youth each, two sessions) make about 1,000
+class picks. That comes from roughly 40 Missouri clubs plus visiting clubs and
+about 430 Pathfinders taking two honors each.
+
+## Pass marks
+
+Fixed, never adjustable:
+
+- No class goes over its limit, no club goes over a class's per-club limit,
+  nobody is enrolled twice or in two classes in one session, and the database
+  holds exactly what every director was told was saved.
+- No unexpected errors from the app.
+- The rush reached the limits: at least one class filled, and a club reached a
+  per-club limit when one is set (otherwise the run proved nothing).
+
+Agreed by Caleb on December 1, 2026: event page loads 95% within 3 seconds,
+class saves 95% within 2 seconds, and "please save again" on at most 5% of
+saves. These are the script's defaults.
+
+## Results, November 30, 2026
+
+One 4-core cloud test machine ran the app, the database and the rehearsal
+together, so times are slower than a dedicated server would give. Every run
+placed every youth.
+
+| Run (settings beyond the defaults) | Picks | Limits held | Page loads (median / 95%) | Saves (median / 95%) | "Save again" | Result |
+|---|---|---|---|---|---|---|
+| 50 directors, all at once (none) | 1,000 | Yes | 1.9 s / 3.6 s | 1.4 s / 2.2 s | 45% of saves | Fail |
+| 50 directors, over one minute (`LOAD_START_SPREAD_MS=60000`) | 1,000 | Yes | 2.0 s / 3.2 s | 1.4 s / 2.2 s | 45% | Fail |
+| 50 directors, over one minute, 3 s between saves (`LOAD_START_SPREAD_MS=60000 LOAD_THINK_MS=3000`) | 1,000 | Yes | 0.2 s / 2.7 s | 0.3 s / 1.3 s | 17% | Fail (save again only) |
+| 100 directors, all at once (`LOAD_DIRECTORS=100`) | 2,000 | Yes | 3.5 s / 9.0 s | 3.0 s / 5.1 s | 43% | Fail |
+
+What this means:
+
+- **Class limits are safe.** In 2,000 picks under the heaviest load, no class
+  went over its limit, no club passed a per-club limit, nobody was enrolled
+  twice, and the app never returned an unexpected error.
+- **Directors would often be asked to save again.** Saves for different
+  classes get in each other's way, so the app gives up after four quiet tries
+  and asks the director to save again. Nothing is lost, but it would be
+  frustrating during the opening rush. Filed as #2071.
+- **Page loads at 50 directors** missed the 3-second mark slightly (3.2 to
+  3.6 s) when every director saved with no pause, and passed (2.7 s) with
+  realistic pauses. The saves above are what kept the machine busy, so this is
+  tracked with #2071 rather than separately.
+- **Speed at 100 directors** was slow on this shared test machine. Re-run the
+  100-director rehearsal after #2071 is fixed, ideally on a copy of the
+  production server, before relying on it for a union camporee.

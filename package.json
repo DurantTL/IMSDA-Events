@@ -14,6 +14,7 @@
     "test:public-messaging": "tsx scripts/verify-public-registration-messaging.ts",
     "test:public-roster": "tsx scripts/verify-public-registration-roster.ts",
     "test:honor-capacity": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-class-capacity.ts",
+    "rehearse:class-signup-load": "tsx --require ./scripts/support/allow-server-only.cjs scripts/rehearse-class-signup-load.ts",
     "audit:production": "node scripts/audit-production-dependencies.mjs",
     "test:staff-act-as": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-staff-act-as.ts",
     "test:people-club-scope": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-people-club-scope.ts",
