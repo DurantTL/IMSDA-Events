@@ -28,7 +28,7 @@ export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
     if (!parseClubAwardName(data.get("award"))) problems.push({ targetId: "club-award-name", message: `Award name: enter a name of up to ${CLUB_AWARD_NAME_MAX} characters.` });
     if (!isCalendarDate(data.get("date"))) problems.push({ targetId: "club-award-date", message: "Award date: pick a date." });
     if (picked.length === 0) problems.push({ targetId: clubs[0] ? `club-award-club-${clubs[0].id}` : null, message: "Clubs: pick at least one club." });
-    if (picked.length > CLUB_AWARDS_PRINT_MAX) problems.push({ targetId: null, message: `Clubs: choose at most ${CLUB_AWARDS_PRINT_MAX} at a time.` });
+    if (picked.length > CLUB_AWARDS_PRINT_MAX) problems.push({ targetId: clubs[0] ? `club-award-club-${clubs[0].id}` : null, message: `Clubs: choose at most ${CLUB_AWARDS_PRINT_MAX} at a time.` });
     if (problems.length > 0) {
       event.preventDefault();
       showSummary(problems);
@@ -76,7 +76,7 @@ export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
           })}
         </ul>
       </fieldset>
-      {tooMany && <p className="inline-notice" role="alert">{`Choose at most ${CLUB_AWARDS_PRINT_MAX} clubs at a time.`}</p>}
+      {tooMany && summaryItems.length === 0 && <p className="inline-notice" role="alert">{`Choose at most ${CLUB_AWARDS_PRINT_MAX} clubs at a time.`}</p>}
       <div className={styles.actions}>
         <button className="primary-button" type="submit"><Printer aria-hidden="true" size={16} /> Print certificates</button>
       </div>
