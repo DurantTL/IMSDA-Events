@@ -80,15 +80,16 @@ function store() {
   return { prisma, message, auditRows };
 }
 
-type Options = { optOut?: "EVENT" | "ALL" | null; suppressed?: boolean };
+type Options = { optOut?: "EVENT" | "ALL" | "CLUB" | null; suppressed?: boolean };
 
 function run(state: ReturnType<typeof store>, options: Options = {}) {
   suppressedNow.value = options.suppressed === true;
   const sendEmail = vi.fn(async (...args: [Record<string, unknown>]) => (void args, { provider: "RESEND" as const, providerMessageId: "provider-1" }));
-  const findAnnouncementOptOut = vi.fn(async (_email: string, eventId: string) => {
-    // An event-less message asks with an empty event id, so only a global opt-out can match it.
+  const findAnnouncementOptOut = vi.fn(async (_email: string, eventId: string, organizationId?: string) => {
+    // An event-less message asks with an empty event id and its own club, so only ALL or that club's opt-out can match it.
     expect(eventId).toBe("");
-    return options.optOut === "ALL" ? "ALL" as const : null;
+    expect(organizationId).toBe("club-1");
+    return options.optOut === "ALL" ? "ALL" as const : options.optOut === "CLUB" ? "CLUB" as const : null;
   });
   issueUnsubscribeToken.mockClear();
   const done = processExternalEmailQueue("event-1", {
@@ -116,18 +117,18 @@ describe("club messages at delivery (#1691)", () => {
     const { sendEmail, findAnnouncementOptOut, done } = run(state);
     expect((await done).sentIds).toEqual(["message-1"]);
     expect(sendEmail).toHaveBeenCalledTimes(1);
-    // Event-less, so the opt-out is looked up with an empty event id: only the global opt-out can match it.
-    expect(findAnnouncementOptOut).toHaveBeenCalledWith("parent@example.test", "");
+    // Event-less, so the opt-out is looked up with an empty event id and the message's own club.
+    expect(findAnnouncementOptOut).toHaveBeenCalledWith("parent@example.test", "", "club-1");
   });
 
   it("carries an unsubscribe link and the one-click headers that are not tied to an event", async () => {
     const state = store();
     const { sendEmail, done } = run(state);
     await done;
-    expect(issueUnsubscribeToken).toHaveBeenCalledWith("parent@example.test", "");
+    expect(issueUnsubscribeToken).toHaveBeenCalledWith("parent@example.test", "", "club-1");
     const sent = sendEmail.mock.calls[0]![0] as { listUnsubscribe: { url: string } | null; bodyText: string; bodyHtml: string };
     expect(sent.listUnsubscribe?.url).toMatch(/\/api\/public\/unsubscribe\/club-token-/);
-    expect(sent.bodyText).toContain("To stop getting club messages and other IMAdventist announcements: ");
+    expect(sent.bodyText).toContain("To stop getting messages from this club, or change what you get: ");
     expect(sent.bodyText).toMatch(/\/unsubscribe\/club-token-/);
     expect(sent.bodyText).not.toMatch(/off the roster/i);
     expect(sent.bodyHtml).toContain("Unsubscribe or change your email preferences");
@@ -142,6 +143,16 @@ describe("club messages at delivery (#1691)", () => {
     expect(String(state.message.lastError)).toMatch(/opted out of all IMAdventist announcements.*club message was not sent/i);
     expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "ALL" } })]);
     expect(JSON.stringify(state.auditRows)).not.toContain("parent@example.test");
+  });
+
+  it("does not send to an address that opted out of this club's messages, with the club note", async () => {
+    const state = store();
+    const { sendEmail, done } = run(state, { optOut: "CLUB" });
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("SUPPRESSED");
+    expect(String(state.message.lastError)).toMatch(/opted out of this club's messages.*club message was not sent/i);
+    expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "CLUB" } })]);
   });
 
   it("is not stopped by an opt-out of some event's announcements: only the global opt-out applies", async () => {

@@ -416,6 +416,8 @@ enum AnnouncementPriority {
 enum EmailAnnouncementOptOutScope {
   EVENT
   ALL
+  /// One club's messages (#2085): `organizationId` says which club.
+  CLUB
 }
 
 enum CommunityPostStatus {
@@ -3357,6 +3359,8 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  announcementOptOuts EmailAnnouncementOptOut[]
+  unsubscribeTokens EmailUnsubscribeToken[]
   monthlyRecordReminders MonthlyRecordReminderLog[]
   clubEventTeachers ClubEventTeacher[]
   activityScores    ActivityScore[]
@@ -5245,15 +5249,19 @@ model EmailAnnouncementOptOut {
   normalizedEmail String
   scope           EmailAnnouncementOptOutScope
   eventId         String?
+  /// Set for a CLUB opt-out (#2085): the club whose messages stop. Null for EVENT and ALL.
+  organizationId  String?
   scopeKey        String
   /// How it was recorded: the unsubscribe page, or the one-click POST a mail client sends.
   source          String
   createdAt       DateTime                     @default(now())
 
-  event Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event        Event?        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([normalizedEmail, scopeKey])
   @@index([eventId, createdAt])
+  @@index([organizationId])
   @@index([normalizedEmail])
 }
 
@@ -5265,13 +5273,18 @@ model EmailUnsubscribeToken {
   id              String   @id @default(cuid())
   tokenHash       String   @unique
   normalizedEmail String
-  /// Null for a link not tied to an event (#1691, club messages): it can only opt the address out of all announcements.
+  /// Null for a link not tied to an event (#1691, club messages). With no club either (a link sent before #2085) it can
+  /// only opt the address out of all announcements.
   eventId         String?
+  /// Set on a club message's link (#2085): the page then offers to stop that club's messages.
+  organizationId  String?
   createdAt       DateTime @default(now())
 
-  event Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event        Event?        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([eventId])
+  @@index([organizationId])
 }
 
 /// Event-level controls keep attendee discussion off until staff publish the

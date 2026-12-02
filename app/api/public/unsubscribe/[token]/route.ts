@@ -11,9 +11,9 @@ import { unsubscribePagePath } from "@/modules/communications/email-preferences"
  *
  * - RFC 8058 one-click: a mail client POSTs `List-Unsubscribe=One-Click` to the URL in the `List-Unsubscribe`
  *   header. There is no login, no cookie and no CSRF token, so the only thing that authorises it is the signed token
- *   in the URL, which names exactly one address and one event. It opts that address out of that event's
- *   announcements and nothing else.
- * - The confirmation page's buttons POST `action=event|all|resubscribe`, then are sent back to the page.
+ *   in the URL, which names exactly one address and one event (or, from a club message, one club). It opts that
+ *   address out of that event's announcements, or that club's messages, and nothing else.
+ * - The confirmation page's buttons POST `action=event|club|all|resubscribe`, then are sent back to the page.
  *
  * A GET never changes anything (link scanners and previews fetch URLs): it checks the token and sends a person on to the
  * page. The token is opaque and looked up (it holds no address); an unknown or altered one is a 404 with no detail, so
@@ -64,11 +64,32 @@ async function postHandler(request: Request, context: Context) {
     if (form.get("List-Unsubscribe") !== "One-Click") {
       return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
     }
-    // A link not tied to an event (club messages) can only opt out of all announcements.
-    await recordAnnouncementOptOut({ email: subject.email, eventId: subject.eventId, scope: subject.eventId ? "EVENT" : "ALL", source: "ONE_CLICK" });
+    // A club message's link stops that club's messages. A link with neither event nor club (sent before club opt-outs
+    // existed) can only opt out of all announcements.
+    await recordAnnouncementOptOut({
+      email: subject.email,
+      eventId: subject.eventId,
+      organizationId: subject.organizationId,
+      scope: subject.eventId ? "EVENT" : subject.organizationId ? "CLUB" : "ALL",
+      source: "ONE_CLICK",
+    });
     return new Response("Unsubscribed", { status: 200, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
   }
 
+  if (action === "club") {
+    // Only a club message's link names a club; any other link has nothing to stop at club level.
+    if (!subject.organizationId) {
+      return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
+    }
+    await recordAnnouncementOptOut({
+      email: subject.email,
+      eventId: "",
+      organizationId: subject.organizationId,
+      scope: "CLUB",
+      source: "UNSUBSCRIBE_PAGE",
+    });
+    return redirectToPage(token, "club");
+  }
   if (action === "event" || action === "all") {
     await recordAnnouncementOptOut({
       email: subject.email,
@@ -79,7 +100,7 @@ async function postHandler(request: Request, context: Context) {
     return redirectToPage(token, action);
   }
   if (action === "resubscribe") {
-    await removeAnnouncementOptOuts({ email: subject.email, eventId: subject.eventId });
+    await removeAnnouncementOptOuts({ email: subject.email, eventId: subject.eventId, organizationId: subject.organizationId });
     return redirectToPage(token, "resubscribed");
   }
   return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });

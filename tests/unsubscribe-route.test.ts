@@ -91,6 +91,41 @@ describe("public unsubscribe endpoint (#838)", () => {
     });
   });
 
+  describe("a club message's link (#2085)", () => {
+    const clubToken = deriveUnsubscribeToken({ email: "avery@example.test", eventId: "", organizationId: "club-1" });
+
+    beforeEach(() => {
+      mocks.resolveUnsubscribeToken.mockImplementation(async (value: string) => (
+        value === clubToken ? { email: "avery@example.test", eventId: "", organizationId: "club-1" } : null
+      ));
+    });
+
+    it("opts out of that club only on the one-click POST", async () => {
+      expect((await post("List-Unsubscribe=One-Click", clubToken)).status).toBe(200);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", scope: "CLUB", source: "ONE_CLICK" });
+    });
+
+    it("opts out of that club from the page, and of everything when asked", async () => {
+      const club = await post("action=club", clubToken);
+      expect(club.headers.get("location")).toBe(`/unsubscribe/${clubToken}?done=club`);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenLastCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", scope: "CLUB", source: "UNSUBSCRIBE_PAGE" });
+      await post("action=all", clubToken);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "ALL", source: "UNSUBSCRIBE_PAGE" }));
+    });
+
+    it("re-subscribes that club and any global opt-out", async () => {
+      await post("action=resubscribe", clubToken);
+      expect(mocks.removeAnnouncementOptOuts).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1" });
+    });
+
+    it("refuses a club choice on a link that names no club", async () => {
+      expect((await post("action=club", token)).status).toBe(404);
+      mocks.resolveUnsubscribeToken.mockResolvedValue({ email: "avery@example.test", eventId: "event-1" });
+      expect((await post("action=club", token)).status).toBe(400);
+      expect(mocks.recordAnnouncementOptOut).not.toHaveBeenCalled();
+    });
+  });
+
   it("accepts the one-click POST as multipart/form-data too, as RFC 8058 allows", async () => {
     const form = new FormData();
     form.set("List-Unsubscribe", "One-Click");

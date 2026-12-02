@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
  * reminders and safety or schedule-change notices always go, so nothing here applies to any other template.
  *
  * The preference lives on the normalised email address, so it follows the address across registrations and events.
- * An opt-out covers either one event's announcements or all IMAdventist announcements.
+ * An opt-out covers one event's announcements, one club's messages (#2085), or all IMAdventist announcements.
  *
  * The unsubscribe link carries an opaque token: 32 bytes of HMAC-SHA256 output (keyed from the same secret as private
  * registration links, under its own domain prefix) and nothing readable. It holds no address, event, registration id or
@@ -16,7 +16,7 @@ import { createHash, createHmac } from "node:crypto";
  * keeps working after the signing secret is rotated. The page shows the address masked.
  */
 
-export type AnnouncementOptOutScope = "EVENT" | "ALL";
+export type AnnouncementOptOutScope = "EVENT" | "ALL" | "CLUB";
 
 export const ANNOUNCEMENT_OPT_OUT_TEMPLATE_KEY = "EVENT_ANNOUNCEMENT";
 
@@ -67,31 +67,37 @@ export function maskEmailAddress(email: string) {
   return `${visible}***@${domain}`;
 }
 
-export function optOutScopeKey(scope: AnnouncementOptOutScope, eventId: string) {
-  return scope === "ALL" ? "ALL" : eventId;
+export function optOutScopeKey(scope: AnnouncementOptOutScope, eventId: string, organizationId = "") {
+  if (scope === "ALL") return "ALL";
+  if (scope === "CLUB") return `club:${organizationId}`;
+  return eventId;
 }
 
 export type AnnouncementOptOutRow = {
   normalizedEmail: string;
   scope: AnnouncementOptOutScope;
   eventId: string | null;
+  organizationId?: string | null;
 };
 
 /**
- * The opt-out that applies to an address for one event's announcement, if any. A global opt-out is reported in
- * preference to an event one because it is the wider choice.
+ * The opt-out that applies to an address for one message, if any. A global opt-out is reported in preference to a
+ * narrower one because it is the wider choice. An event announcement passes its event id and is never stopped by a club
+ * opt-out; a club message passes its club's id (and no event) and is stopped only by ALL or that club's own opt-out.
  */
 export function announcementOptOutFor(
   rows: readonly AnnouncementOptOutRow[],
   email: string,
   eventId: string,
+  organizationId = "",
 ): AnnouncementOptOutScope | null {
   const normalized = normalizeEmailAddress(email);
   let match: AnnouncementOptOutScope | null = null;
   for (const row of rows) {
     if (row.normalizedEmail !== normalized) continue;
     if (row.scope === "ALL") return "ALL";
-    if (row.scope === "EVENT" && row.eventId === eventId) match = "EVENT";
+    if (row.scope === "EVENT" && eventId && row.eventId === eventId) match = "EVENT";
+    if (row.scope === "CLUB" && organizationId && !eventId && row.organizationId === organizationId) match = "CLUB";
   }
   return match;
 }
@@ -99,6 +105,7 @@ export function announcementOptOutFor(
 export const ANNOUNCEMENT_OPT_OUT_REASON = {
   EVENT: "Opted out of this event's announcements",
   ALL: "Opted out of all IMAdventist announcements",
+  CLUB: "Opted out of this club's messages",
 } as const satisfies Record<AnnouncementOptOutScope, string>;
 
 /** Why a deadline reminder was not sent, as recorded on the outbox row. */
@@ -142,16 +149,20 @@ export function unsubscribeSigningSecret(env: Record<string, string | undefined>
   return "imsda-events-local-registration-link-secret-2026";
 }
 
-export type UnsubscribeTokenSubject = { email: string; eventId: string };
+/** `organizationId` is set only on a club message's link (#2085); an event link and an older club link have none. */
+export type UnsubscribeTokenSubject = { email: string; eventId: string; organizationId?: string };
 
 /**
  * The token for an address and an event: the same inputs always give the same token (so a retried delivery reuses its
  * row), and it cannot be computed without the secret. It is opaque; see `EmailUnsubscribeToken` for what it means.
  */
 export function deriveUnsubscribeToken(subject: UnsubscribeTokenSubject, secret = unsubscribeSigningSecret()) {
-  return createHmac("sha256", secret)
-    .update(`imsda:announcement-unsubscribe:v2:${normalizeEmailAddress(subject.email)}\u0000${subject.eventId}`)
-    .digest("base64url");
+  const email = normalizeEmailAddress(subject.email);
+  // A club link is a different token from the address's event-less link, so the two never share a row.
+  const material = subject.organizationId
+    ? `imsda:announcement-unsubscribe:v3:club:${email}\u0000${subject.organizationId}`
+    : `imsda:announcement-unsubscribe:v2:${email}\u0000${subject.eventId}`;
+  return createHmac("sha256", secret).update(material).digest("base64url");
 }
 
 export function isWellFormedUnsubscribeToken(token: unknown): token is string {

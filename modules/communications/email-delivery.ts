@@ -150,11 +150,11 @@ export type ExternalEmailDeliveryDependencies = {
    * The opt-out that applies to an announcement's recipient right now (#838). The default reads the database, and a
    * run whose `prisma` has no opt-out table (a test double for another path) checks nothing.
    */
-  findAnnouncementOptOut?: (email: string, eventId: string) => Promise<AnnouncementOptOutScope | null>;
+  findAnnouncementOptOut?: (email: string, eventId: string, organizationId?: string) => Promise<AnnouncementOptOutScope | null>;
   /** Whether the announcement a message came from is marked essential right now (#838); the default reads the database. */
   isAnnouncementEssential?: (announcementId: string, eventId: string) => Promise<boolean>;
   /** The opaque unsubscribe token for an announcement's recipient (#838); the default records it in the database. */
-  issueUnsubscribeToken?: (email: string, eventId: string) => Promise<string>;
+  issueUnsubscribeToken?: (email: string, eventId: string, organizationId?: string) => Promise<string>;
   prepareBodyText?: (input: EmailBodyPreparationInput) => Promise<PreparedEmailBody>;
   /** The header names and footer help contact (#1443). The default reads Platform settings once per run. */
   emailLayoutSettings?: EmailLayoutSettings;
@@ -725,10 +725,22 @@ function isRegistrationRequestMessage(metadata: unknown) {
 }
 
 type AnnouncementPolicy = {
-  lookupOptOut: ((email: string, eventId: string) => Promise<AnnouncementOptOutScope | null>) | null;
+  lookupOptOut: ((email: string, eventId: string, organizationId?: string) => Promise<AnnouncementOptOutScope | null>) | null;
   isEssential: ((announcementId: string, eventId: string) => Promise<boolean>) | null;
-  issueToken: ((email: string, eventId: string) => Promise<string>) | null;
+  issueToken: ((email: string, eventId: string, organizationId?: string) => Promise<string>) | null;
 };
+
+/**
+ * The club a club message was queued for (#2085), from the metadata the server stamped on the row when it queued it.
+ * Null for any other message, and for a club message that carries none (then only an opt-out of ALL applies).
+ */
+function clubMessageOrganizationId(message: { templateKey: string; metadata?: unknown }) {
+  if (message.templateKey !== CLUB_MESSAGE_TEMPLATE_KEY) return null;
+  const metadata = message.metadata;
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const id = (metadata as Record<string, unknown>).organizationId;
+  return typeof id === "string" && id.trim() ? id : null;
+}
 
 /**
  * An event announcement is not sent to an address that opted out of it (#838), whenever the opt-out was recorded:
@@ -777,7 +789,10 @@ async function suppressIfAnnouncementOptedOut(
   }
   let scope: AnnouncementOptOutScope | null;
   try {
-    scope = await policy.lookupOptOut(message.recipientEmail, optOutEventId);
+    const clubId = clubMessageOrganizationId(message);
+    scope = clubId
+      ? await policy.lookupOptOut(message.recipientEmail, optOutEventId, clubId)
+      : await policy.lookupOptOut(message.recipientEmail, optOutEventId);
     if (scope && !reminder) {
       const announcementId = announcementIdOf(message.metadata);
       if (announcementId && policy.isEssential && await policy.isEssential(announcementId, optOutEventId)) return false;
@@ -871,7 +886,7 @@ async function suppressIfAddressSuppressed(
  */
 async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: AnnouncementPolicy) {
   if (isRegistrationRequestMessage(message.metadata)) return null;
-  // A club message (#1691) has no event: its link is not tied to one and opts the address out of all announcements.
+  // A club message (#1691) has no event: its link is tied to its club (#2085) and offers to stop that club's messages.
   const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
   if (!message.recipientEmail.trim()) return null;
   if (!clubMessage && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
@@ -881,7 +896,10 @@ async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: Ann
   let base: string;
   try {
     if (!policy.issueToken) throw new Error("no token issuer");
-    token = await policy.issueToken(message.recipientEmail, message.eventId ?? "");
+    const clubId = clubMessageOrganizationId(message);
+    token = clubId
+      ? await policy.issueToken(message.recipientEmail, message.eventId ?? "", clubId)
+      : await policy.issueToken(message.recipientEmail, message.eventId ?? "");
     base = getServerEnv().APP_BASE_URL;
   } catch (error) {
     logError("Unable to prepare an unsubscribe link; the message will be retried.", error);
@@ -1434,7 +1452,7 @@ async function runDeliveryLoop(
   const announcementPolicy: AnnouncementPolicy = {
     lookupOptOut: dependencies.findAnnouncementOptOut
       ?? (optOutTable
-        ? (email: string, eventId: string) => findAnnouncementOptOut({ emailAnnouncementOptOut: optOutTable }, email, eventId)
+        ? (email: string, eventId: string, organizationId?: string) => findAnnouncementOptOut({ emailAnnouncementOptOut: optOutTable }, email, eventId, organizationId)
         : null),
     isEssential: dependencies.isAnnouncementEssential
       ?? (announcementTable
@@ -1443,7 +1461,7 @@ async function runDeliveryLoop(
         : null),
     issueToken: dependencies.issueUnsubscribeToken
       ?? (tokenTable
-        ? (email: string, eventId: string) => issueUnsubscribeToken({ emailUnsubscribeToken: tokenTable }, { email, eventId })
+        ? (email: string, eventId: string, organizationId?: string) => issueUnsubscribeToken({ emailUnsubscribeToken: tokenTable }, { email, eventId, organizationId })
         : null),
   };
   const fileCache = new BoundedFileCache();
@@ -1620,7 +1638,7 @@ async function runDeliveryLoop(
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
         (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting club messages and other IMAdventist announcements" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
         { separator: !unsubscribe },

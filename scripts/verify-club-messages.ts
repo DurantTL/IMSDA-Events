@@ -2,7 +2,7 @@
  * Proves the club message daily limit (#1691) against a real PostgreSQL database, with the real send path: several
  * sends at the same moment from one club let exactly one through; a repeat of the same request id returns the first
  * result and queues nothing more; another club is not limited by this one; an opted-out and a suppressed address are
- * left out; the queued rows are ordinary outbox rows with no event; and a deleted outbox row takes its link with it.
+ * left out; a parent who stops one club's messages is left out of that club only; the queued rows are ordinary outbox rows with no event; and a deleted outbox row takes its link with it.
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:club-messages
@@ -108,17 +108,51 @@ async function main() {
   assert(audits.length === 2 && !JSON.stringify(audits).match(/Meeting moved|We meet|example\.test/), "the audit entries name ids and counts, never the text or an address");
   console.log("ok  the audit entries hold ids and counts only");
 
-  // The unsubscribe link is not tied to an event: it opts the address out of all announcements, and the next message skips it.
-  const { issueUnsubscribeToken, resolveUnsubscribeToken, recordAnnouncementOptOut } = await import("../modules/communications/email-preferences-repository");
-  const clubToken = await issueUnsubscribeToken(prisma, { email: email("one"), eventId: "" });
+  // A club message's unsubscribe link names its club (#2085): stopping it opts the address out of that club only.
+  const { issueUnsubscribeToken, resolveUnsubscribeToken, recordAnnouncementOptOut, removeAnnouncementOptOuts, loadAnnouncementOptOuts } = await import("../modules/communications/email-preferences-repository");
+  const { announcementOptOutFor } = await import("../modules/communications/email-preferences");
+  const clubToken = await issueUnsubscribeToken(prisma, { email: email("one"), eventId: "", organizationId: clubA });
   const resolved = await resolveUnsubscribeToken(clubToken);
-  assert(resolved?.eventId === "" && resolved.email === email("one"), "a club token resolves to the address with no event");
-  assert((await prisma.emailUnsubscribeToken.findFirstOrThrow({ where: { normalizedEmail: email("one") } })).eventId === null, "and is stored with no event");
-  await recordAnnouncementOptOut({ email: resolved.email, eventId: "", scope: "ALL", source: "ONE_CLICK" });
+  assert(resolved?.eventId === "" && resolved.organizationId === clubA && resolved.email === email("one"), "a club token resolves to the address and its club, with no event");
+  const storedToken = await prisma.emailUnsubscribeToken.findFirstOrThrow({ where: { normalizedEmail: email("one") } });
+  assert(storedToken.eventId === null && storedToken.organizationId === clubA, "and is stored with its club and no event");
+  // The same address is also a parent in club B, so the one-club opt-out can be told apart from an opt-out of everything.
+  const memberB2 = await prisma.clubRosterMember.create({ data: { organizationId: clubB, clubYear, attendeeType: "YOUTH", classLevel: "FRIEND", source: "DIRECTOR", status: "ACTIVE" } });
+  await prisma.clubRosterParent.create({ data: { rosterMemberId: memberB2.id, position: 1, name: "Parent one in B", email: email("one") } });
+  const previewB = () => previewClubMessage(clubB, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow);
+  assert((await previewB()).recipientCount === 2, "before the opt-out, club B reaches its own parent and the shared address");
+  await recordAnnouncementOptOut({ email: resolved.email, eventId: "", organizationId: resolved.organizationId, scope: "CLUB", source: "ONE_CLICK" });
+  const stored = await prisma.emailAnnouncementOptOut.findFirstOrThrow({ where: { normalizedEmail: email("one") } });
+  assert(stored.scope === "CLUB" && stored.organizationId === clubA && stored.scopeKey === `club:${clubA}`, "the opt-out is stored for that club only");
   const afterOptOut = await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow);
-  assert(afterOptOut.recipientCount === 1, "an address that used the club link is left out of the next message");
-  await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: email("one") } });
-  console.log("ok  the club unsubscribe link opts the address out of all announcements");
+  assert(afterOptOut.recipientCount === 1, "an address that stopped this club's messages is left out of the club's next message");
+  assert((await previewB()).recipientCount === 2, "another club still reaches the address");
+  const eventRows = await loadAnnouncementOptOuts(prisma, [email("one")], "some-event");
+  assert(eventRows.length === 0 && announcementOptOutFor(eventRows, email("one"), "some-event") === null, "event announcements never see the club opt-out");
+  const clubRows = await loadAnnouncementOptOuts(prisma, [email("one")], "", clubB);
+  assert(announcementOptOutFor(clubRows, email("one"), "", clubB) === null, "a lookup for another club does not match it");
+  console.log("ok  the club unsubscribe link opts the address out of that club only");
+
+  // Resubscribing from the same page removes that club's opt-out (and an opt-out of all, when that is what was recorded).
+  await removeAnnouncementOptOuts({ email: resolved.email, eventId: "", organizationId: resolved.organizationId });
+  assert((await prisma.emailAnnouncementOptOut.count({ where: { normalizedEmail: email("one") } })) === 0, "resubscribing removes the club opt-out");
+  assert((await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow)).recipientCount === 2, "and the club reaches the address again");
+  await recordAnnouncementOptOut({ email: email("one"), eventId: "", scope: "ALL", source: "UNSUBSCRIBE_PAGE" });
+  assert((await previewB()).recipientCount === 1, "an opt-out of all announcements stops every club");
+  await removeAnnouncementOptOuts({ email: email("one"), eventId: "", organizationId: clubA });
+  assert((await prisma.emailAnnouncementOptOut.count({ where: { normalizedEmail: email("one") } })) === 0, "and resubscribing from the club page removes it too");
+  console.log("ok  resubscribing removes the club's opt-out and an opt-out of all");
+
+  // A link sent before club opt-outs existed names no club: it still stops everything, as it did.
+  const legacyToken = await issueUnsubscribeToken(prisma, { email: email("two"), eventId: "" });
+  const legacy = await resolveUnsubscribeToken(legacyToken);
+  assert(legacy?.eventId === "" && legacy.organizationId === undefined, "an older club link resolves with no club");
+  assert(legacyToken !== (await issueUnsubscribeToken(prisma, { email: email("two"), eventId: "", organizationId: clubA })), "and is a different token from the club one");
+  await recordAnnouncementOptOut({ email: legacy.email, eventId: "", scope: "ALL", source: "ONE_CLICK" });
+  assert((await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow)).recipientCount === 1, "an older link still opts the address out of everything");
+  await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: email("two") } });
+  await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: { in: [email("one"), email("two")] } } });
+  console.log("ok  links sent before the change keep working as they did");
 
   // A repeat of a request id with a different message is refused.
   const hashRequest = `${P}-hash-request-abcdef`;

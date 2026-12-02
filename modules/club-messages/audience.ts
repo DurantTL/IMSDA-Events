@@ -14,7 +14,7 @@ type Client = Pick<PrismaClient, "clubRosterMember" | "emailAnnouncementOptOut" 
 export type ClubMessageAudienceResult = {
   /** One entry per distinct address, in a stable order. Server side only: callers return the count, never this list. */
   recipients: ClubMessageRecipient[];
-  /** Distinct valid addresses left out: an opt-out of all announcements, or an address that cannot receive email. */
+  /** Distinct valid addresses left out: an opt-out of all announcements or of this club's messages, or an address that cannot receive email. */
   skipped: number;
 };
 
@@ -30,7 +30,7 @@ function cleanEmail(value: string | null | undefined) {
  * Who a message reaches: the active roster of the club's current year. Parents or guardians come from the parent
  * contacts on youth and under-age members (limited to the chosen classes when any are chosen); club staff come from the
  * roster adults' own contact email, or the email on their person record. Each address appears once. People who opted out
- * of all announcements, and addresses suppressed after a bounce or complaint, are left out and only counted.
+ * of all announcements or of this club's messages, and addresses suppressed after a bounce or complaint, are left out and only counted.
  *
  * The roster is read for this club only, by its id; the caller has already checked that the actor leads this club.
  * `audience.unitIds` is the hook for units, which do not exist yet: it is ignored.
@@ -81,14 +81,14 @@ export async function resolveClubMessageAudience(
   const emails = [...found.keys()].sort();
   if (emails.length === 0) return { recipients: [], skipped: 0 };
 
-  // An event-less message honours an opt-out of ALL announcements (an event id no row carries cannot match an event one).
+  // An event-less message honours an opt-out of ALL announcements and this club's own (#2085), nothing else.
   const [optOuts, suppressed] = await Promise.all([
-    loadAnnouncementOptOuts(client, emails, ""),
+    loadAnnouncementOptOuts(client, emails, "", organizationId),
     findActiveAddressSuppressions(client, emails),
   ]);
   const recipients: ClubMessageRecipient[] = [];
   for (const email of emails) {
-    if (announcementOptOutFor(optOuts, email, "") !== null || suppressed.has(email)) continue;
+    if (announcementOptOutFor(optOuts, email, "", organizationId) !== null || suppressed.has(email)) continue;
     recipients.push({ email, name: found.get(email) ?? "" });
   }
   return { recipients, skipped: emails.length - recipients.length };
