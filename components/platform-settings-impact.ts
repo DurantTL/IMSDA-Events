@@ -2,6 +2,11 @@
 export type PlatformSettingsDraft = {
   organizationName: string;
   logoUrl: string;
+  shortName: string;
+  productName: string;
+  productDescriptor: string;
+  regionLine: string;
+  clubHelpEmail: string;
   publicWebsiteUrl: string;
   defaultTimezone: string;
   defaultAttendeeEditPolicy: "TIERED" | "VERIFY_EVERY_EDIT";
@@ -20,6 +25,7 @@ export type PlatformSettingsDraft = {
 
 export type PlatformSettingsField = keyof PlatformSettingsDraft;
 
+const brandingEffect = "Saved now; pages and emails start using it in a later update.";
 const identityEffect = "Shown everywhere the organization appears, right away.";
 const newEventEffect = "Newly created events start from this; existing events and already sent messages keep their own values.";
 const homepageEffect = "Shown on the public front page right away.";
@@ -29,6 +35,11 @@ const invoiceEffect = "Applies to invoice PDFs made after saving; earlier PDFs k
 export const platformSettingsFieldInfo: Record<PlatformSettingsField, { label: string; effect: string }> = {
   organizationName: { label: "Organization name", effect: identityEffect },
   logoUrl: { label: "Logo URL", effect: identityEffect },
+  shortName: { label: "Short name", effect: brandingEffect },
+  productName: { label: "Product name", effect: brandingEffect },
+  productDescriptor: { label: "Product descriptor", effect: brandingEffect },
+  regionLine: { label: "Region line", effect: brandingEffect },
+  clubHelpEmail: { label: "Club help email", effect: brandingEffect },
   publicWebsiteUrl: { label: "Public website", effect: identityEffect },
   defaultTimezone: { label: "Default timezone", effect: newEventEffect },
   defaultAttendeeEditPolicy: { label: "Default attendee edit verification", effect: newEventEffect },
@@ -68,7 +79,7 @@ export type PlatformSettingsChange = {
 /** Surrounding spaces are not a change (the server trims), and the passkey domain and help email are lower-cased there too. */
 export function normalizePlatformSettingValue(field: PlatformSettingsField, value: string) {
   const trimmed = value.trim();
-  return field === "passkeyRpId" || field === "publicHelpEmail" || field === "emailHelpEmail" ? trimmed.toLowerCase() : trimmed;
+  return field === "passkeyRpId" || field === "publicHelpEmail" || field === "emailHelpEmail" || field === "clubHelpEmail" ? trimmed.toLowerCase() : trimmed;
 }
 
 /** Every field whose draft value differs from the saved one, in form order, with its plain-language effect. */

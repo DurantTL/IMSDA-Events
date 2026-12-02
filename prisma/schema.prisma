@@ -1911,12 +1911,22 @@ model HomepageMinistry {
 /// their confirmation.
 model PlatformSettings {
   id                        String             @id @default("platform")
-  organizationName          String             @default("IMSDA Events")
+  organizationName          String             @default("Events")
   logoUrl                   String?
+  /// Branding (#2026). Read through `modules/system-admin/branding.ts`, never directly. The short name falls back to
+  /// `organizationName`; the product name falls back to `organizationName`; the descriptor, region line and club help
+  /// address are hidden when blank. No fallback names a specific organization.
+  shortName                 String?
+  productName               String?
+  productDescriptor         String?
+  /// For example "Iowa and Missouri".
+  regionLine                String?
+  /// The help address on club pages and club email. Blank uses the general help address.
+  clubHelpEmail             String?
   supportContact            String?
   publicWebsiteUrl          String?
   defaultTimezone           String             @default("America/Chicago")
-  defaultSenderName         String             @default("IMSDA Events")
+  defaultSenderName         String             @default("Events")
   defaultSenderEmail        String?
   defaultReplyToEmail       String?
   defaultAttendeeEditPolicy AttendeeEditPolicy @default(VERIFY_EVERY_EDIT)
@@ -1938,8 +1948,8 @@ model PlatformSettings {
   publicHelpPhone           String?
   publicHelpEmail           String?
   /// The header name in every email (#1443): one for event and general email, one for club email. Never blank.
-  emailHeaderName           String             @default("IMSDA Events")
-  emailClubHeaderName       String             @default("IMSDA Events")
+  emailHeaderName           String             @default("Events")
+  emailClubHeaderName       String             @default("Events")
   /// The footer help contact of system and club email (#1443). Defaults are the conference office; cleared (null) leaves the help part out.
   emailHelpEmail            String?            @default("support@imsda.org")
   emailHelpPhone            String?            @default("(515) 223-1197")
