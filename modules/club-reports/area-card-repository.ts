@@ -86,7 +86,7 @@ export async function getAreaCoordinatorCard(account: { id: string }, now = new 
         registrationClosesOn: true,
         clubRegistrations: {
           where: { organization: { isActive: true, clubKind: { in: [...kinds] } } },
-          select: { organizationId: true, registration: { select: { status: true, _count: { select: { attendees: true } } } } },
+          select: { organizationId: true, registration: { select: { status: true, _count: { select: { attendees: { where: { countsForEvent: true } } } } } } },
         },
       },
     }),
@@ -96,7 +96,7 @@ export async function getAreaCoordinatorCard(account: { id: string }, now = new 
   const locationIds = locations.map((location) => location.id);
   const locationRegistrations = locationIds.length === 0 ? [] : await prisma.registration.findMany({
     where: { locationId: { in: locationIds }, status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { organization: { isActive: true } } },
-    select: { locationId: true, clubRegistration: { select: { organizationId: true } }, _count: { select: { attendees: true } } },
+    select: { locationId: true, clubRegistration: { select: { organizationId: true } }, _count: { select: { attendees: { where: { countsForEvent: true } } } } },
   });
 
   return {

@@ -2142,9 +2142,15 @@ export function calculateRosterLineItems(
   registrationResponses: Record<string, unknown>,
   attendeeResponses: Array<Record<string, unknown>>,
   pricingDate = localCalendarDate(),
+  /**
+   * Attendees (by index) who are on the roster but not priced here (#2080): a coach counted and charged with another team
+   * of the same club. They add no attendee line and are left out of the attendee count; indexes of the others are kept.
+   */
+  unpricedAttendeeIndexes?: ReadonlySet<number>,
 ): FormCalculation["lineItems"] {
   const fields = definition.sections.flatMap((section) => section.fields);
-  const registrationContext = { attendeeCount: attendeeResponses.length };
+  const unpricedCount = unpricedAttendeeIndexes ? attendeeResponses.filter((_, index) => unpricedAttendeeIndexes.has(index)).length : 0;
+  const registrationContext = { attendeeCount: attendeeResponses.length - unpricedCount };
   const typeKey = attendeeTypeSelectorKey(definition);
   const lineItems: FormCalculation["lineItems"] = fields
     .filter((field) => field.scope === "REGISTRATION")
@@ -2152,6 +2158,7 @@ export function calculateRosterLineItems(
     .filter((item): item is NonNullable<typeof item> => item !== null);
   const roster = getAttendeeRosterConfig(definition);
   attendeeResponses.forEach((responses, index) => {
+    if (unpricedAttendeeIndexes?.has(index)) return;
     const mergedResponses = { ...registrationResponses, ...responses };
     const label = attendeeDisplayName(responses, index, roster.attendeeLabel);
     for (const field of fields) {
@@ -2168,11 +2175,12 @@ export function calculateRosterTotal(
   registrationResponses: Record<string, unknown>,
   attendeeResponses: Array<Record<string, unknown>>,
   pricingDate = localCalendarDate(),
+  unpricedAttendeeIndexes?: ReadonlySet<number>,
 ): FormCalculation {
   return finalizeCalculation(
     definition,
     registrationResponses,
-    calculateRosterLineItems(definition, registrationResponses, attendeeResponses, pricingDate),
+    calculateRosterLineItems(definition, registrationResponses, attendeeResponses, pricingDate, unpricedAttendeeIndexes),
   );
 }
 

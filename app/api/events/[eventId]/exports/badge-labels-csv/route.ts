@@ -6,6 +6,7 @@ import { normalizeBadgeShowAttendeeType } from "@/modules/checkin/badge-labels";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { findActiveMembership, findEventSlug } from "@/modules/events/repository";
 import { listRegistrations } from "@/modules/registrations/repository";
+import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { toCsv } from "@/modules/reporting/csv";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
@@ -32,7 +33,8 @@ async function getHandler(
     if (!slug) {
       return Response.json({ error: "EVENT_NOT_FOUND" }, { status: 404 });
     }
-    const registrations = await listRegistrations(eventId, { statuses: activeRegistrationStatuses });
+    // A coach counted with another team of the club gets one label, with that team (#2080).
+    const registrations = attendeesWhoCheckIn(await listRegistrations(eventId, { statuses: activeRegistrationStatuses }));
     // Position is an explicit choice from the eligible list; nothing is guessed.
     const searchParams = new URL(request.url).searchParams;
     const requested = searchParams.get("positionField") || undefined;

@@ -375,6 +375,11 @@ export type PublicRegistrationFormProps = {
     teamName?: string | null;
     /** The event is a team event with nothing to pay (#809): the price notice says "No cost." */
     noCost?: boolean;
+    /**
+     * People priced at nothing, by client id (#2080): a coach counted and charged with another team of the club. The server
+     * prices them the same way, so the total shown here matches what is saved.
+     */
+    unpricedClientIds?: readonly string[];
     draftKey?: string | null;
     /** Classes picked under each person's details (#618, #650), by attendee client id; saved by the server after the registration. */
     honorSelections?: Record<string, string[]>;
@@ -917,14 +922,18 @@ export function PublicRegistrationForm({
     ])),
     [issues],
   );
+  // A stable key, so a new array with the same people doesn't reprice.
+  const unpricedClientKey = (club?.unpricedClientIds ?? []).join("\n");
   const baseCalculation = useMemo<DisplayedCalculation>(
     () => {
       try {
+        const unpricedClientIds = new Set(unpricedClientKey ? unpricedClientKey.split("\n") : []);
+        const unpricedAttendeeIndexes = new Set(attendees.flatMap((attendee, index) => (unpricedClientIds.has(attendee.clientId) ? [index] : [])));
         // A church-billed registrant is never shown a total, so the browser prices the lines only (#621).
         if (deferredOrganizationBilling) {
           return {
             lineItems: rosterEnabled
-              ? calculateRosterLineItems(definition, registrationResponses, attendees.map((attendee) => attendee.responses), pricingDate)
+              ? calculateRosterLineItems(definition, registrationResponses, attendees.map((attendee) => attendee.responses), pricingDate, unpricedAttendeeIndexes)
               : calculateFormLineItems(definition, responses, pricingDate),
           };
         }
@@ -934,6 +943,7 @@ export function PublicRegistrationForm({
             registrationResponses,
             attendees.map((attendee) => attendee.responses),
             pricingDate,
+            unpricedAttendeeIndexes,
           )
           : calculateFormTotal(definition, responses, pricingDate);
         // The lodging charge is its own line of the total, ahead of promo codes and fees (#199).
@@ -946,7 +956,7 @@ export function PublicRegistrationForm({
         return { lineItems: [], previewFailed: true };
       }
     },
-    [attendees, definition, deferredOrganizationBilling, lodgingLine, pricingDate, registrationResponses, responses, rosterEnabled],
+    [attendees, definition, deferredOrganizationBilling, lodgingLine, pricingDate, registrationResponses, responses, rosterEnabled, unpricedClientKey],
   );
   // An applied code survives answers that don't change the price (checking the
   // acknowledgment, picking pay later); a price change re-checks it below.

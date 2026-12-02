@@ -18,11 +18,14 @@ export class CheckInOperationError extends Error {
       | "REGISTRATION_NOT_ELIGIBLE"
       | "STERLING_CHECK_NEEDED"
       | "IDEMPOTENCY_KEY_REUSED"
-      | "CHECK_IN_OPERATION_CONFLICT",
+      | "CHECK_IN_OPERATION_CONFLICT"
+      | "COUNTED_WITH_OTHER_TEAM",
   ) {
     super(
       code === "REGISTRATION_NOT_ELIGIBLE"
         ? "Only submitted or confirmed registrations can be checked in."
+        : code === "COUNTED_WITH_OTHER_TEAM"
+          ? "This coach is counted with another team from their club. Check them in with that team."
         : code === "STERLING_CHECK_NEEDED"
           ? "Sterling Volunteers check needed before check-in."
           : code === "IDEMPOTENCY_KEY_REUSED"
@@ -145,6 +148,10 @@ export async function checkInAttendee(
         }
         if (!activeRegistrationStatusSet.has(attendee.registration.status)) {
           throw new CheckInOperationError("REGISTRATION_NOT_ELIGIBLE");
+        }
+        // A coach on several teams of one club checks in once, on the team that holds their seat (#2080).
+        if (attendee.countsForEvent === false) {
+          throw new CheckInOperationError("COUNTED_WITH_OTHER_TEAM");
         }
         if (attendee.checkIns[0]) {
           return {

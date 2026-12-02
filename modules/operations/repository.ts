@@ -185,6 +185,7 @@ async function loadCapacitySource(eventId: string) {
       where: {
         eventId,
         registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
+        countsForEvent: true,
       },
     }),
     prisma.registrationForm.findMany({

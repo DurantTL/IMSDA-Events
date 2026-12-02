@@ -83,7 +83,7 @@ export type EventLocationRecord = ReturnType<typeof serialize>;
 async function usageByLocation(db: Db | ReturnType<typeof getPrisma>, eventId: string) {
   const rows = await db.registration.findMany({
     where: { eventId, locationId: { not: null } },
-    select: { locationId: true, status: true, _count: { select: { attendees: true } } },
+    select: { locationId: true, status: true, _count: { select: { attendees: { where: { countsForEvent: true } } } } },
   });
   const usage = new Map<string, { occupied: number; registrations: number }>();
   for (const row of rows) {

@@ -76,6 +76,7 @@ function registration(): RegistrationRecord {
       checkedIn: false,
       checkInId: null,
       checkedInAt: null,
+      countsForEvent: true,
     }],
     attendeeType: "Adult",
     attendeeCount: 1,

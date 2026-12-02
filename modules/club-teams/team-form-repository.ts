@@ -7,6 +7,7 @@ import { teamLabel } from "@/modules/club-teams/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { ALTERNATE_FIELD_KEY, isAlternateAnswer } from "@/modules/club-teams/rules";
 import { buildTeamForm, type TeamFormFilled, type TeamFormModel } from "@/modules/club-teams/team-form";
+import { COUNTED_WITH_ANOTHER_TEAM_NOTE } from "@/modules/club-teams/shared-coach-seats-domain";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { currentRegistrationAnswers } from "@/modules/registrations/amendments-repository";
 import { formatPersonName } from "@/lib/person-name";
@@ -87,7 +88,7 @@ export async function loadFilledTeamForm(which: Which, options: { registeredOnly
           confirmationCode: true,
           status: true,
           location: { select: { name: true } },
-          attendees: { orderBy: { position: "asc" }, select: { profileSnapshot: true, formResponses: true, teamPermission: { select: { status: true } } } },
+          attendees: { orderBy: { position: "asc" }, select: { profileSnapshot: true, formResponses: true, countsForEvent: true, teamPermission: { select: { status: true } } } },
         },
       },
     },
@@ -105,7 +106,8 @@ export async function loadFilledTeamForm(which: Which, options: { registeredOnly
     const snapshot = (attendee.profileSnapshot ?? {}) as Record<string, unknown>;
     const name = formatPersonName({ firstName: text(snapshot.firstName), lastName: text(snapshot.lastName) });
     if (!name) continue;
-    if (snapshot.teamRole === "COACH") { coaches.push(name); continue; }
+    // A coach on several teams (#2080) is listed on each, with a note on the teams where they are not counted or charged.
+    if (snapshot.teamRole === "COACH") { coaches.push(attendee.countsForEvent !== false ? name : `${name} · ${COUNTED_WITH_ANOTHER_TEAM_NOTE}`); continue; }
     // A team member of 18 or older shows where the Area Coordinator's permission stands (#809).
     const shown = attendee.teamPermission ? `${name} (${permissionShortLabel(attendee.teamPermission.status)})` : name;
     const flagged = isAlternateAnswer(((attendee.formResponses ?? {}) as Record<string, unknown>)[ALTERNATE_FIELD_KEY]);

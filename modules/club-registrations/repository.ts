@@ -100,6 +100,7 @@ import { formHasPrices } from "@/modules/club-registrations/per-person-price";
 import { permissionNotice, type PermissionStatus } from "@/modules/club-teams/permission-domain";
 import { permissionNoticesForRegistration, permissionsForRegistration } from "@/modules/club-teams/permission-repository";
 import { peopleOnOtherTeams, throwIfOnOtherTeams } from "@/modules/club-teams/registration-guard";
+import { coachesCountedElsewhere } from "@/modules/club-teams/shared-coach-seats";
 import { confirmationEmailStatusFromMessages, describeClubConfirmationEmail } from "@/modules/forms/confirmation-email-status";
 
 // The registrant messages that confirm a club registration (or its waitlist spot).
@@ -267,7 +268,7 @@ function pickDays(event: ClubEvent, location: LocationDateSource) {
   return { firstDay, lastDay };
 }
 
-/** People registered at each of the event's locations, counted like the event capacity. */
+/** People registered at each of the event's locations, counted like the event capacity (a coach counted with another team takes no seat, #2080). */
 export async function locationSeatCounts(client: Pick<Prisma.TransactionClient, "registration">, eventId: string, excludeRegistrationId?: string) {
   const rows = await client.registration.findMany({
     where: {
@@ -276,7 +277,7 @@ export async function locationSeatCounts(client: Pick<Prisma.TransactionClient, 
       status: { in: [...activeRegistrationStatuses] },
       ...(excludeRegistrationId ? { id: { not: excludeRegistrationId } } : {}),
     },
-    select: { locationId: true, _count: { select: { attendees: true } } },
+    select: { locationId: true, _count: { select: { attendees: { where: { countsForEvent: true } } } } },
   });
   const counts = new Map<string, number>();
   for (const row of rows) {
@@ -310,7 +311,7 @@ export async function listClubEvents(organizationId: string, now = new Date()) {
             select: {
               confirmationCode: true,
               status: true,
-              _count: { select: { attendees: true } },
+              _count: { select: { attendees: { where: { countsForEvent: true } } } },
               location: { select: clubLocationSelect },
             },
           },
@@ -420,7 +421,7 @@ export async function listChurchAmountsOwed(eventId: string, options: { location
           status: true,
           totalAmount: true,
           location: { select: { name: true } },
-          _count: { select: { attendees: true } },
+          _count: { select: { attendees: { where: { countsForEvent: true } } } },
         },
       },
     },
@@ -462,7 +463,7 @@ export async function listChurchAmountsOwed(eventId: string, options: { location
             location: { select: { name: true } },
             accountHolderPerson: { select: { firstName: true, lastName: true, normalizedEmail: true } },
             contactSnapshot: true,
-            _count: { select: { attendees: true } },
+            _count: { select: { attendees: { where: { countsForEvent: true } } } },
           },
         },
       },
@@ -501,7 +502,7 @@ export async function listChurchAmountsOwed(eventId: string, options: { location
       publicFormSubmission: { select: { responses: true } },
       // The latest amendment's snapshot wins over the original answers, as in the amendment engine.
       operations: { where: { type: "AMENDMENT" }, orderBy: { createdAt: "desc" }, take: 1, select: { afterSnapshot: true } },
-      _count: { select: { attendees: true } },
+      _count: { select: { attendees: { where: { countsForEvent: true } } } },
     },
   });
   return sortChurchAmountsOwed([...clubRows, ...individualOwedRows(individuals.map((registration) => ({
@@ -790,7 +791,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
             // The latest amendment's pricing wins over the original submission's (#621).
             operations: { where: { type: "AMENDMENT" }, orderBy: { createdAt: "desc" }, take: 1, select: { afterSnapshot: true } },
             location: { select: clubLocationSelect },
-            attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true, formResponses: true } },
+            attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true, formResponses: true, countsForEvent: true } },
             // The real delivery state of the confirmation email (#642).
             messages: {
               where: { recipientKind: "REGISTRANT", templateKey: { in: [...confirmationTemplateKeys] } },
@@ -816,7 +817,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
       ? getPrisma().clubEventRegistration.findMany({
         where: { eventId, organizationId },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { teamName: true, teamKey: true, registration: { select: { confirmationCode: true, status: true, _count: { select: { attendees: true } }, location: { select: { name: true } } } } },
+        select: { teamName: true, teamKey: true, registration: { select: { confirmationCode: true, status: true, _count: { select: { attendees: { where: { countsForEvent: true } } } }, location: { select: { name: true } } } } },
       })
       : Promise.resolve([]),
     multipleTeams
@@ -855,12 +856,24 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
   const registrationAnswers = clubRegistration
     ? await currentRegistrationAnswers(eventId, clubRegistration.registrationId)
     : null;
+  // Coaches already counted and charged with another seated team of the club (#2080): the form prices them at nothing here,
+  // as the server does when this team is saved.
+  const countedElsewhere = multipleTeams
+    ? await coachesCountedElsewhere(getPrisma(), {
+      eventId,
+      organizationId,
+      personIds: members.flatMap((member) => (member.personId ? [member.personId] : [])),
+      ...(clubRegistration ? { excludeRegistrationId: clubRegistration.registrationId } : {}),
+    })
+    : new Set<string>();
   const roster = members
     .map((member) => {
       const person = rosterPerson(member, ageDate);
       return {
         memberId: member.id,
         clientId: clubAttendeeClientId(member.id),
+        /** A coach counted and charged with another team of the club (#2080): no seat and no charge on this one. */
+        countedWithAnotherTeam: member.personId ? countedElsewhere.has(member.personId) : false,
         firstName: person.firstName,
         lastName: person.lastName,
         ageOnEventDate: person.ageOnEventDate,
@@ -989,7 +1002,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         // edit can evaluate attendee questions that depend on them. The
         // edit never changes these.
         registrationResponses: registrationAnswers?.responses ?? {},
-        attendees: clubRegistration.registration.attendees.map(({ id, profileSnapshot, formResponses }) => {
+        attendees: clubRegistration.registration.attendees.map(({ id, profileSnapshot, formResponses, countsForEvent }) => {
           const snapshot = profileSnapshot as {
             firstName?: string;
             lastName?: string;
@@ -1015,6 +1028,8 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
             // On a team (#809): a coach, and whether the person is the alternate; null/false on any other event.
             teamRole: snapshot.teamRole === "COACH" || snapshot.teamRole === "MEMBER" ? snapshot.teamRole : null,
             alternate: isAlternateAnswer(recordFromJson(formResponses)[ALTERNATE_FIELD_KEY]),
+            // False for a coach counted (and charged) with another team of the club (#2080): on this roster, no seat or charge.
+            countsForEvent,
             permission: permissions.get(id) ?? null,
             temporary,
             // A child who isn't a Pathfinder (#1666), added for the event only.
@@ -1332,6 +1347,12 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
     if (teamProblems.length > 0) throw new ClubTeamError("TEAM_RULES", teamProblems.join(" "), teamProblems);
     if (teamSettings?.allowMultipleTeams) {
       throwIfOnOtherTeams((await peopleOnOtherTeams(tx, { eventId: event.id, organizationId, people: teamMemberPersons })).conflicts);
+      // A coach already counted on another team of the club (#2080) is on this team's roster with no seat and no charge.
+      const coachPersonIds = teamMemberPersons.flatMap((person) => (person.role === "COACH" && person.personId ? [person.personId] : []));
+      const countedElsewhere = await coachesCountedElsewhere(tx, { eventId: event.id, organizationId, personIds: coachPersonIds });
+      for (const [clientId, entry] of resolved) {
+        if (entry.personId && entry.teamRole === "COACH" && countedElsewhere.has(entry.personId)) resolved.set(clientId, { ...entry, countsForEvent: false });
+      }
     }
     // Part of the submit transaction: a failed submit saves nothing back (#639).
     if (actor && saveBack.length > 0) await saveRosterAgesBack(tx, organizationId, clubYearFor(event.startsAt), actor, saveBack);

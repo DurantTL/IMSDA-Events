@@ -549,7 +549,7 @@ async function validateGeneralLinkRequest(
   if (!admitted) assertOpen(input.event, null, input.now);
   const lifecycle = admitted ? locationLifecycleSource(input.event, admitted) : input.event;
   const occupied = await db.registrationAttendee.count({
-    where: { eventId: input.event.id, registration: { status: { in: [...activeRegistrationStatuses] } } },
+    where: { eventId: input.event.id, registration: { status: { in: [...activeRegistrationStatuses] } }, countsForEvent: true },
   });
   const capacity = (await db.event.findUnique({ where: { id: input.event.id }, select: { capacity: true } }))?.capacity ?? null;
   const admission = evaluateEventRegistrationAdmission({ ...lifecycle, capacity }, { occupied, requested: input.attendeeCount }, input.now);

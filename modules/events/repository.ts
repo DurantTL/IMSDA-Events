@@ -726,6 +726,7 @@ export async function getEventOverview(eventId: string) {
       where: {
         eventId,
         registration: { status: { in: [...activeRegistrationStatuses] } },
+        countsForEvent: true,
       },
     }),
     prisma.checkIn.count({
@@ -820,6 +821,7 @@ export async function getEventLifecycle(eventId: string, now = new Date()) {
       where: {
         eventId,
         registration: { status: { in: [...activeRegistrationStatuses] } },
+        countsForEvent: true,
       },
     }),
     prisma.registrationWaitlistEntry.count({ where: { eventId, status: "WAITING" } }),

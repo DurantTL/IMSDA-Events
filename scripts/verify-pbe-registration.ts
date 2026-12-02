@@ -15,7 +15,11 @@
  * - results entry, audit, the director's read-only view, the staff report and CSV;
  * - the printed form, filled and blank, renders;
  * - billing and church views list each team on its own and group a club's teams together;
- * - an event without team rules behaves exactly as a club event always has.
+ * - an event without team rules behaves exactly as a club event always has;
+ * - a coach on two teams of one club counts and pays once, on the team registered first (#2080): one seat, one charge, the
+ *   later team's row kept on its roster and printed form, check-in lists them once, an edit keeps it, and cancelling the
+ *   first team moves the seat and the charge to the second, where they stay when the first is reinstated, a coach added to
+ *   the earlier team is not charged there, and a team promoted from the waitlist gives way to the seat another team holds.
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:pbe-registration
@@ -119,7 +123,7 @@ async function main() {
   await cleanup();
   await prisma.user.create({ data: { id: staffUserId, email: `${P}-staff@example.test`, displayName: "PBE Check Staff", globalRole: "SYSTEM_ADMIN" } });
   await prisma.organization.create({ data: { id: churchId, type: "CHURCH", name: `Pbe Church ${P}`, normalizedName: `pbe church ${P}` } });
-  const clubKeys = ["a", "b", "c", "d", "e", "f", "g"] as const;
+  const clubKeys = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
   await prisma.organization.createMany({
     data: clubKeys.map((key) => ({ id: clubOf(key), type: "CLUB" as const, name: `Pbe Club ${key} ${P}`, normalizedName: `pbe club ${key} ${P}`, parentOrganizationId: churchId })),
   });
@@ -912,6 +916,102 @@ async function main() {
   const adultRow = (await prisma.registrationAttendee.findMany({ where: { registrationId: oldRow.registrationId } })).find((attendee) => attendee.personId === personOf.get("g:oldadult"))!;
   assert((adultRow.profileSnapshot as { teamRole?: string }).teamRole === "COACH", "a new person over the age limit is still a coach on an old-form team");
   console.log("ok  a person added to a team on the older form gets the member answer and counts as a member; the age rule still applies");
+
+  // 19. A coach on two teams of one club counts and pays once, on the team registered first (#2080). The form is priced here
+  // (Pathfinder $10, Coach $15) so the charge can be seen: team one is $35 and team two $20, never $35 twice.
+  const { cancelRegistration, reactivateRegistration, moveRegistrationToWaitlist, promoteRegistrationFromWaitlist } = await import("../modules/registrations/lifecycle-repository");
+  const { listRegistrations } = await import("../modules/registrations/repository");
+  const { projectCheckInArrivals } = await import("../modules/checkin/arrival-view");
+  const { COUNTED_WITH_ANOTHER_TEAM_NOTE } = await import("../modules/club-teams/shared-coach-seats-domain");
+  // The version with the role question is the published one again, and the role answer prices it.
+  await prisma.registrationFormVersion.update({ where: { id: `${P}_norolever` }, data: { status: RegistrationFormStatus.ARCHIVED } });
+  await prisma.registrationFormVersion.update({ where: { id: versionId }, data: { status: RegistrationFormStatus.PUBLISHED } });
+  let pricedVersions = 0;
+  for (const version of await prisma.registrationFormVersion.findMany({ where: { form: { eventId } } })) {
+    const definition = JSON.parse(JSON.stringify(version.definition)) as { sections: Array<{ fields: Array<Record<string, unknown>> }> };
+    const role = definition.sections.flatMap((section) => section.fields).find((field) => field.key === "attendee_type");
+    if (!role) continue;
+    role.choicePricesCents = { Pathfinder: 1000, TLT: 1000, Coach: 1500 };
+    await prisma.registrationFormVersion.update({ where: { id: version.id }, data: { definition: definition as never } });
+    pricedVersions += 1;
+  }
+  assert(pricedVersions > 0, "a form version asks the role question");
+  for (let index = 1; index <= 4; index += 1) await addMember("h", `y${index}`, "youth", "YOUTH", "PbeHana", `Hh${index}`);
+  await addMember("h", "coach1", "adult", "STAFF", "PbeCoach", "Shared");
+  const sharedCoach = personOf.get("h:coach1")!;
+  const seatsOfClub = () => prisma.registrationAttendee.count({ where: { eventId, countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { organizationId: clubOf("h") } } } });
+  const sharedState = async () => {
+    const one = await rowOf("h", "Shared One");
+    const two = await rowOf("h", "Shared Two");
+    const coachRow = (row: typeof one) => row.registration.attendees.find((attendee) => attendee.personId === sharedCoach)!;
+    return { one, two, oneCoach: coachRow(one), twoCoach: coachRow(two), oneTotal: Number(one.registration.totalAmount), twoTotal: Number(two.registration.totalAmount) };
+  };
+  await submit("h", "Shared One", [person("h", "y1"), person("h", "y2"), coach("h", "coach1")]);
+  await submit("h", "Shared Two", [person("h", "y3"), person("h", "y4"), coach("h", "coach1")], iowa!.id);
+  let shared = await sharedState();
+  assert(shared.oneCoach.countsForEvent && !shared.twoCoach.countsForEvent, "the coach counts on the team registered first only");
+  assert(shared.oneTotal === 35 && shared.twoTotal === 20, `the coach is charged once, on the first team: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "two teams sharing a coach take five seats, not six");
+  const iowaSeats = (await club.locationSeatCounts(prisma, eventId)).get(iowa!.id);
+  assert(iowaSeats !== undefined && (await prisma.registrationAttendee.count({ where: { registrationId: shared.two.registrationId } })) === 3, "the second team keeps the coach on its roster");
+  const iowaRows = await prisma.registrationAttendee.count({ where: { countsForEvent: true, registration: { locationId: iowa!.id, status: { in: ["SUBMITTED", "CONFIRMED"] } } } });
+  assert(iowaSeats === iowaRows, "the second team's site counts the people who take a seat there, without the coach");
+  const arrivals = projectCheckInArrivals(await listRegistrations(eventId, { statuses: ["SUBMITTED", "CONFIRMED"] }), { showBalances: false });
+  assert(arrivals.filter((arrival) => arrival.lastName === "Shared").length === 1, "check-in lists the shared coach once");
+  const sharedForm = await loadFilledTeamForm({ eventId, organizationId: clubOf("h"), teamKey: "shared two" });
+  assert(sharedForm?.model.filled?.coaches.some((name) => name.includes(COUNTED_WITH_ANOTHER_TEAM_NOTE)), "the second team's printed form lists the coach with the note");
+  // A director edit of the second team keeps the coach uncounted and uncharged.
+  const editShared = (row: typeof shared.two, selected: string[], teamKey = "shared two") => ({
+    clientRequestId: randomUUID(), expectedUpdatedAt: row.registration.updatedAt.toISOString(), selectedMemberIds: selected.map((key) => members.get(`h:${key}`)!),
+    keptGuestIds: [] as string[], keptOffRosterAttendeeIds: [] as string[], newGuests: [] as never[],
+    attendeeResponses: Object.fromEntries(selected.map((key) => [clientId("h", key), { attendee_type: key.startsWith("coach") ? "Coach" : "Pathfinder" }])),
+    teamKey,
+  });
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.two, ["y3", "y4", "coach1"]), now);
+  shared = await sharedState();
+  assert(!shared.twoCoach.countsForEvent && shared.twoTotal === 20 && shared.oneTotal === 35, `an edit of the second team keeps the coach uncharged there: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  // Taking the coach off the second team and putting them back: they come back uncounted, at no charge.
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.two, ["y3", "y4"]), now);
+  shared = await sharedState();
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.two, ["y3", "y4", "coach1"]), now);
+  shared = await sharedState();
+  assert(!shared.twoCoach.countsForEvent && shared.twoTotal === 20, `a coach added again to the second team is not charged there: got ${shared.twoTotal}`);
+  // Cancelling the first team moves the coach's seat and charge to the second.
+  await cancelRegistration(eventId, shared.one.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(shared.twoCoach.countsForEvent && shared.twoTotal === 35, `with the first team cancelled the second team counts and charges the coach: got ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 3, "with the first team cancelled the club holds three seats");
+  const moved = await prisma.registrationLedgerEntry.findFirst({ where: { registrationId: shared.two.registrationId, sourceType: "SHARED_COACH_SEAT" }, orderBy: { createdAt: "desc" } });
+  assert(moved?.kind === "CHARGE" && moved.amountCents === 1500, "the coach's charge on the second team is in its ledger");
+  const twoLedger = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.two.registrationId }, _sum: { amountCents: true } });
+  assert(twoLedger._sum.amountCents === 3500, `the second team's ledger adds up to its total: got ${twoLedger._sum.amountCents}`);
+  // Reinstating the first team leaves the seat and the charge with the second, which already holds them.
+  await reactivateRegistration(eventId, shared.one.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(!shared.oneCoach.countsForEvent && shared.twoCoach.countsForEvent && shared.oneTotal === 20 && shared.twoTotal === 35, `the reinstated first team does not take the coach back: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "the reinstated club holds five seats again");
+  // An edit adding the coach to the earlier team: they come back uncounted and uncharged there, and the second team keeps them.
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.one, ["y1", "y2"], "shared one"), now);
+  shared = await sharedState();
+  assert(shared.oneTotal === 20 && shared.twoTotal === 35, `taking the uncounted coach off the first team changes no total: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.one, ["y1", "y2", "coach1"], "shared one"), now);
+  shared = await sharedState();
+  assert(!shared.oneCoach.countsForEvent && shared.twoCoach.countsForEvent && shared.oneTotal === 20 && shared.twoTotal === 35, `a coach added to the earlier team is not charged there: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "a coach added to the earlier team takes no second seat");
+  // A team promoted from the waitlist gives way to the seat another team holds.
+  await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: true, autoPromoteWaitlist: false } });
+  await moveRegistrationToWaitlist(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(shared.oneCoach.countsForEvent && shared.oneTotal === 35, `with the second team waitlisted the first counts and charges the coach: got ${shared.oneTotal}`);
+  await promoteRegistrationFromWaitlist(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(shared.oneCoach.countsForEvent && !shared.twoCoach.countsForEvent && shared.oneTotal === 35 && shared.twoTotal === 20, `the promoted second team gives way to the first: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "the promoted club holds five seats");
+  const oneLedger = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.one.registrationId }, _sum: { amountCents: true } });
+  const twoLedgerAfter = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.two.registrationId }, _sum: { amountCents: true } });
+  assert(oneLedger._sum.amountCents === 3500 && twoLedgerAfter._sum.amountCents === 2000, `each team's ledger adds up to its total: got ${oneLedger._sum.amountCents} and ${twoLedgerAfter._sum.amountCents}`);
+  await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: false } });
+  console.log("ok  a coach on two teams counts and pays once; an edit keeps it; a cancel moves it; a reinstated, added-to or promoted team gives way");
 }
 
 main()

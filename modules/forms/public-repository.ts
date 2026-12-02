@@ -203,6 +203,11 @@ export type ClubSubmissionContext = {
       ageOnEventDate: number | null;
       /** Team member or coach (#809), set only for an event with team rules; kept on the attendee's profile snapshot. */
       teamRole?: "MEMBER" | "COACH";
+      /**
+       * False for a coach whose seat and charge are already on another team of the same club for this event (#2080): the row
+       * is created on this team's roster but takes no seat and adds no charge. Absent means counted.
+       */
+      countsForEvent?: false;
       // `guestId` is the club module's own guest identifier (#388), kept on
       // the created attendee's profileSnapshot as `clubGuestId` so a later
       // reopen-and-amend (H3b, #366) can match this attendee back to the
@@ -730,6 +735,7 @@ export async function getPublicRegistrationExperience(eventSlug: string, formSlu
       where: {
         eventId: form.eventId,
         registration: { status: { in: [...activeRegistrationStatuses] } },
+        countsForEvent: true,
       },
     }),
     prisma.registrationWaitlistEntry.count({
@@ -969,6 +975,14 @@ async function createPublicRegistrationTransaction(
     input = bulkPrepared.input;
     clubAttendees = bulkPrepared.attendees;
   }
+  // Coaches counted with another team of the club (#2080), by roster position: no seat and no charge on this registration.
+  const unpricedAttendeeIndexes = new Set<number>();
+  if (clubAttendees) {
+    const resolvedClub = clubAttendees;
+    (input.attendees ?? []).forEach((attendee, index) => {
+      if (resolvedClub.get(attendee.clientId)?.countsForEvent === false) unpricedAttendeeIndexes.add(index);
+    });
+  }
   const requestHash = submissionHash(input);
   const replay = await findExistingConfirmation(tx, version.id, input.idempotencyKey, requestHash, definition, churchBilledDisplay);
   if (replay) return replay;
@@ -1156,7 +1170,7 @@ async function createPublicRegistrationTransaction(
       eventId: form.eventId,
       event: form.event,
       locationId: bulk.locationId,
-      requestedSeats: clubRoster.enabled ? input.attendees?.length ?? 0 : 1,
+      requestedSeats: clubRoster.enabled ? (input.attendees?.length ?? 0) - unpricedAttendeeIndexes.size : 1,
       requirePick: true,
       // A full location joins its own waitlist when the event has one (#599).
       waitlistIfFull: form.event.waitlistEnabled,
@@ -1184,11 +1198,12 @@ async function createPublicRegistrationTransaction(
   }
 
   const roster = getAttendeeRosterConfig(definition);
-  const requestedAttendees = roster.enabled ? input.attendees?.length ?? 0 : 1;
+  const requestedAttendees = roster.enabled ? (input.attendees?.length ?? 0) - unpricedAttendeeIndexes.size : 1;
   const occupied = await tx.registrationAttendee.count({
     where: {
       eventId: form.eventId,
       registration: { status: { in: [...activeRegistrationStatuses] } },
+      countsForEvent: true,
     },
   });
   const admission = evaluateEventRegistrationAdmission(
@@ -1298,6 +1313,7 @@ async function createPublicRegistrationTransaction(
       ? [deferredPaymentFieldKey]
       : undefined,
     optionalFieldKeys: optionalKeys.size > 0 ? [...optionalKeys] : undefined,
+    ...(unpricedAttendeeIndexes.size > 0 ? { unpricedAttendeeIndexes } : {}),
   });
   if (!prepared.isValid || !prepared.identity) {
     const capacityIssue = prepared.issues.some((issue) => issue.message.includes("reached its limit"));
@@ -1650,6 +1666,7 @@ async function createPublicRegistrationTransaction(
           } : {}),
         },
         formResponses: attendee.responses as Prisma.InputJsonValue,
+        ...(clubAttendee?.countsForEvent === false ? { countsForEvent: false } : {}),
       },
     });
     createdAttendees.push({
@@ -2017,7 +2034,7 @@ async function createPublicRegistrationTransaction(
     }
     // The team's rules once more on what was just saved, and the flag for any team member of 18 or older (#809). Nothing
     // for an event without team rules.
-    teamPermissionMessageIds = (await enforceTeamRegistrationRules(tx, registration.id, { actorUserId: club.submittedByUserId, actorAccountId: club.submittedByAccountId, notifyApprovers: notifications.notifyApprovers })).queuedMessageIds;
+    teamPermissionMessageIds = (await enforceTeamRegistrationRules(tx, registration.id, { actorUserId: club.submittedByUserId, actorAccountId: club.submittedByAccountId, notifyApprovers: notifications.notifyApprovers, sharedCoachIncoming: { registrationIds: [registration.id] } })).queuedMessageIds;
   }
   if (group) {
     // The contact is the billing party; no club, church, or roster is involved (#650).

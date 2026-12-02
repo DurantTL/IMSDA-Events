@@ -869,7 +869,8 @@ export async function substituteRegistrationAttendee(
       },
     });
     // The same team rules as any other change to the team, inside this transaction, so a refused one saves nothing.
-    if (onTeamEvent) permissionMessageIds.push(...(await enforceTeamRegistrationRules(tx, registrationId, { actorUserId: actor.id, notifyApprovers })).queuedMessageIds);
+    // The replacement's row gives way to a seat they already hold on another team of the club (#2080).
+    if (onTeamEvent) permissionMessageIds.push(...(await enforceTeamRegistrationRules(tx, registrationId, { actorUserId: actor.id, notifyApprovers, sharedCoachIncoming: { attendeeIds: [attendeeId] } })).queuedMessageIds);
 
     const priorName = formatPersonName(prior);
     const replacementName = formatPersonName(input);

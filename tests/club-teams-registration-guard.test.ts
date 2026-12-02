@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const mocks = vi.hoisted(() => ({ getTeamSettings: vi.fn(), writeAuditLog: vi.fn(), syncTeamMemberPermissions: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getTeamSettings: vi.fn(), writeAuditLog: vi.fn(), syncTeamMemberPermissions: vi.fn(), reconcileSharedCoachSeats: vi.fn() }));
+// Where a shared coach counts (#2080) is settled by its own module, tested in shared-coach-seats-2080.test.ts.
+vi.mock("@/modules/club-teams/shared-coach-seats", () => ({ reconcileSharedCoachSeats: mocks.reconcileSharedCoachSeats }));
 vi.mock("@/modules/club-teams/permission-repository", () => ({ syncTeamMemberPermissions: mocks.syncTeamMemberPermissions }));
 vi.mock("@/modules/club-rosters/birth-dates", () => ({
   openBirthDate: (value: string) => value.replace("sealed:", ""),
@@ -72,6 +74,27 @@ describe("enforceTeamRegistrationRules (#809)", () => {
     await expect(enforceTeamRegistrationRules(tx, "reg-1", { notifyApprovers: true })).rejects.toMatchObject({ code: "TEAM_RULES", message: expect.stringContaining("at least 2 team members") });
     const okTx = transaction({ attendees: [attendee("a", "Alex One", { age: 14 }), attendee("b", "Blake Two", { age: 15 })], others: [{ personId: "person-a", name: "Alex One" }], roster: rosterOf("a", "b") });
     await enforceTeamRegistrationRules(okTx, "reg-1", { notifyApprovers: true });
+  });
+
+  it("settles where a shared coach counts once the rules pass, unless the caller settles it after writing the total (#2080)", async () => {
+    const people = [attendee("a", "Alex One", { age: 14 }), attendee("b", "Blake Two", { age: 15 })];
+    const tx = transaction({ attendees: people, roster: rosterOf("a", "b") });
+    await enforceTeamRegistrationRules(tx, "reg-1", { notifyApprovers: true, actorAccountId: "account-1" });
+    expect(mocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(tx, { eventId: "event-1", organizationId: "club-1", actorUserId: undefined, actorAccountId: "account-1" });
+    mocks.reconcileSharedCoachSeats.mockClear();
+    await enforceTeamRegistrationRules(transaction({ attendees: people, roster: rosterOf("a", "b") }), "reg-1", { notifyApprovers: true, reconcileSharedCoaches: false });
+    expect(mocks.reconcileSharedCoachSeats).not.toHaveBeenCalled();
+    await expect(enforceTeamRegistrationRules(transaction({ attendees: [people[0]], roster: rosterOf("a") }), "reg-1", { notifyApprovers: true })).rejects.toMatchObject({ code: "TEAM_RULES" });
+    expect(mocks.reconcileSharedCoachSeats).not.toHaveBeenCalled();
+  });
+
+  it("passes a substituted or newly submitted row on as incoming, so it gives way to a seat already held (#2080)", async () => {
+    const people = [attendee("a", "Alex One", { age: 14 }), attendee("b", "Blake Two", { age: 15 })];
+    const tx = transaction({ attendees: people, roster: rosterOf("a", "b") });
+    await enforceTeamRegistrationRules(tx, "reg-1", { notifyApprovers: true, actorUserId: "user-1", sharedCoachIncoming: { attendeeIds: ["att-a"] } });
+    expect(mocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(tx, {
+      eventId: "event-1", organizationId: "club-1", actorUserId: "user-1", actorAccountId: undefined, incoming: { attendeeIds: ["att-a"] },
+    });
   });
 
   it("reads the settings inside the transaction it was given, and passes a team that keeps the rules", async () => {

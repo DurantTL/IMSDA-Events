@@ -132,7 +132,8 @@ describe("attendee pass repository", () => {
     );
 
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { registrationId: "registration_club_1" },
+      // A coach counted with another team of the club checks in with that team (#2080).
+      where: { registrationId: "registration_club_1", countsForEvent: true },
     }));
     expect(resolution.source).toBe("QR_PASS");
     expect(resolution.confirmationCode).toBe("REG-CLUB123");

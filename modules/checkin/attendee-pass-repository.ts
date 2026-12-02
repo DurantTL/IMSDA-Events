@@ -109,6 +109,8 @@ function tokenError(error: AttendeePassTokenError) {
  * pass roster is serialized identically to an attendee pass roster.
  */
 export const registrationAttendeesSelect = {
+  // A coach counted with another team of the club checks in with that team, so is not listed here (#2080).
+  where: { countsForEvent: true },
   orderBy: [{ position: "asc" as const }, { createdAt: "asc" as const }],
   select: {
     id: true,
@@ -196,8 +198,8 @@ async function resolveSignedPass(
   }
   if (attendee.registration.clubRegistration) {
     const roster = await getPrisma().registrationAttendee.findMany({
-      where: { registrationId: attendee.registration.id },
       ...registrationAttendeesSelect,
+      where: { registrationId: attendee.registration.id, countsForEvent: true },
     });
     return {
       source: "QR_PASS",

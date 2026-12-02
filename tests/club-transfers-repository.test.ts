@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/modules/notifications/settings", () => ({ isNotificationEnabled: mocks.isNotificationEnabled }));
+// Where a shared coach counts (#2080) is settled by its own module (shared-coach-seats-2080.test.ts); here only how a move calls it.
+const sharedCoachMocks = vi.hoisted(() => ({ reconcileSharedCoachSeats: vi.fn(async () => ({ changes: [], repriced: [] })) }));
+vi.mock("@/modules/club-teams/shared-coach-seats", () => sharedCoachMocks);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
@@ -384,6 +387,15 @@ describe("registration moves (staff approve each one)", () => {
     }
   });
 
+  it("settles a moved coach's seat in both clubs without moving their charge, so they are charged once (#2080)", async () => {
+    await approveRegistrationMove("move-1", "ok", staff, now);
+    for (const organizationId of ["club-a", "club-b"]) {
+      expect(sharedCoachMocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(expect.anything(), {
+        eventId: "event-1", organizationId, actorUserId: staff.userId, incoming: { attendeeIds: ["att-1"] }, unrepricedPersonIds: ["person-ada"],
+      });
+    }
+  });
+
   it("moves the attendee and every dependent row, shifting totals only by the person's own adjustment lines", async () => {
     const result = await approveRegistrationMove("move-1", "ok", staff, now);
     expect(db.registrationAttendee.update).toHaveBeenCalledWith({
@@ -496,7 +508,7 @@ describe("registration moves (staff approve each one)", () => {
       await expect(approveRegistrationMove("move-1", "", staff, now)).rejects.toMatchObject({ code: "MOVE_BLOCKED", blocker: "LOCATION_FULL" });
       expect(raw("$queryRaw")).toHaveBeenCalledTimes(1);
       expect(raw("$executeRawUnsafe").mock.calls.map((call) => call[0])).toEqual(["SET LOCAL lock_timeout = '5s'", "SET LOCAL lock_timeout = 0"]);
-      expect(db.registrationAttendee.count).toHaveBeenCalledWith({ where: { registration: expect.objectContaining({ locationId: "loc-1", id: { not: "reg-b" } }) } });
+      expect(db.registrationAttendee.count).toHaveBeenCalledWith({ where: { registration: expect.objectContaining({ locationId: "loc-1", id: { not: "reg-b" } }), countsForEvent: true } });
       expect(db.registrationAttendee.update).not.toHaveBeenCalled();
     });
 

@@ -379,7 +379,7 @@ export async function checkInStationFamily(
           attendeeId: item.attendeeId,
           status: error.code === "STERLING_CHECK_NEEDED"
             ? "NEEDS_DESK_REVIEW"
-            : error.code === "REGISTRATION_NOT_ELIGIBLE" || error.code === "ATTENDEE_NOT_FOUND"
+            : error.code === "REGISTRATION_NOT_ELIGIBLE" || error.code === "ATTENDEE_NOT_FOUND" || error.code === "COUNTED_WITH_OTHER_TEAM"
               ? "SEND_TO_DESK"
               : "FAILED",
         });

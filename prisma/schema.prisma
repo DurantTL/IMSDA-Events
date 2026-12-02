@@ -4400,6 +4400,10 @@ model RegistrationAttendee {
   position        Int      @default(0)
   profileSnapshot Json
   formResponses   Json     @default("{}")
+  /// False only for a coach whose seat and charge are on another team of the
+  /// same club for this event (#2080): the row stays on this team's roster and
+  /// printed form but adds no seat, no charge and no check-in entry.
+  countsForEvent  Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -12434,6 +12438,8 @@ enum RegistrationLedgerSourceType {
   PROMO_REDEMPTION
   /// A staff price override for one person (#1509); the source id is the adjustment line (or its reversal).
   STAFF_PRICE_OVERRIDE
+  /// A coach's seat and charge moving to or from this team of the same club (#2080); the source id is the audit row.
+  SHARED_COACH_SEAT
 }
 
 enum RegistrationLedgerOrigin {
