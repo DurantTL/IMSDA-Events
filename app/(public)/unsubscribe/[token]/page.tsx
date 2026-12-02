@@ -74,7 +74,7 @@ export default async function UnsubscribePage({
         {done && <p className="inline-notice success" role="status">{done}</p>}
         <p role="status">
           {state.all
-            ? (club ? `You are not getting club ${clubThing} or IMAdventist announcements.` : "You are not getting announcements or reminders for any IMSDA event.")
+            ? (club ? "You are not getting club messages, calendar reminders or IMAdventist announcements." : "You are not getting announcements or reminders for any IMSDA event.")
             : state.event
               ? "You are not getting announcements or reminders for this event."
               : state.club && club
@@ -106,7 +106,7 @@ export default async function UnsubscribePage({
         {optedOut && (
           <form method="post" action={action}>
             <input type="hidden" name="action" value="resubscribe" />
-            <button className="secondary-button" type="submit">{club ? `Start getting ${clubThing} from ${club.name} again` : "Start getting announcements and reminders again"}</button>
+            <button className="secondary-button" type="submit">{club && !state.all ? `Start getting ${clubThing} from ${club.name} again` : "Start getting announcements and reminders again"}</button>
           </form>
         )}
         <p className="quiet-copy">
