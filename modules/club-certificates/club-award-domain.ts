@@ -23,15 +23,12 @@ export function parseClubAwardName(value: unknown): string | null {
   return name.length === 0 || name.length > CLUB_AWARD_NAME_MAX ? null : name;
 }
 
-/** A stable key for an award name: the same award typed with other capitals, spacing or punctuation gets the same key. */
+/**
+ * A stable key for an award name: spaces squeezed and capitals folded, nothing else. Punctuation and non-Latin letters are
+ * kept, so two different names never share a key and the key is never empty (the name is required).
+ */
 export function clubAwardRefId(name: string): string {
-  return name
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, CLUB_AWARD_NAME_MAX);
+  return name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 /** The unique key that allows one valid certificate per club, award and date; the record drops it when withdrawn. */

@@ -24,9 +24,16 @@ describe("award name", () => {
 });
 
 describe("one valid certificate per club, award and date", () => {
-  it("gives the same key for the same award typed another way", () => {
-    expect(clubAwardRefId("Best Drill Team!")).toBe(clubAwardRefId("best  drill team"));
-    expect(clubAwardRefId("Best Drill Team")).toBe("best-drill-team");
+  it("gives the same key for spacing and capitals only", () => {
+    expect(clubAwardRefId("Best  Drill Team ")).toBe(clubAwardRefId("best drill team"));
+    expect(clubAwardRefId("Best Drill Team")).toBe("best drill team");
+  });
+  it("keeps punctuation and non-Latin letters, so different names never merge and the key is never empty", () => {
+    expect(clubAwardRefId("Best Drill Team!")).not.toBe(clubAwardRefId("Best Drill Team"));
+    expect(clubAwardRefId("Mejor club")).not.toBe(clubAwardRefId("Mejor Club!"));
+    expect(clubAwardRefId("最優秀")).toBe("最優秀");
+    expect(clubAwardRefId("最優秀")).not.toBe(clubAwardRefId("最高"));
+    expect(clubAwardRefId("!!!")).not.toBe("");
   });
   it("changes the key with the club, the award or the date, and never collides with a person's certificate", () => {
     const base = { organizationId: "club-1", awardName: "Best Drill Team", awardDate: "2026-11-14" };
@@ -63,8 +70,13 @@ describe("check view", () => {
     expect(certificateKindLabels.CLUB_AWARD).toBe("Club award");
   });
   it("shows nothing for a withdrawn or unknown one", () => {
-    expect(certificateCheckView({ ...record, voidedAt: new Date("2026-11-20T00:00:00Z") })).toEqual({ status: "WITHDRAWN" });
+    expect(certificateCheckView({ ...record, voidedAt: new Date("2026-11-20T00:00:00Z") })).toMatchObject({ status: "WITHDRAWN" });
     expect(certificateCheckView(null)).toEqual({ status: "NOT_FOUND" });
+  });
+  it("says the conference withdrew a withdrawn award, and nothing extra for a club's own certificate", () => {
+    const withdrawn = { ...record, voidedAt: new Date("2026-11-20T00:00:00Z") };
+    expect(certificateCheckView(withdrawn)).toEqual({ status: "WITHDRAWN", issuedByConference: true });
+    expect(certificateCheckView({ ...withdrawn, kind: "CLASS" })).toEqual({ status: "WITHDRAWN" });
   });
   it("leaves the conference flag off a club's own certificates", () => {
     expect(certificateCheckView({ ...record, kind: "HONOR" })).not.toHaveProperty("issuedByConference");

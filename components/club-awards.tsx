@@ -1,14 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Ban, Printer } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CodeValue, ExactValue } from "@/components/exact-value";
 import { notSavedMessage } from "@/components/form-message";
 import { conferenceDateFormat } from "@/modules/calendar/conference-format";
-import { CLUB_AWARDS_PRINT_MAX, CLUB_AWARD_NAME_MAX, type ClubAwardClubOption, type IssuedClubAwardRow } from "@/modules/club-certificates/club-award-domain";
-import { formatCertificateCode, formatCompletionDate } from "@/modules/club-certificates/domain";
+import { FormErrorSummary, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
+import { CLUB_AWARDS_PRINT_MAX, CLUB_AWARD_NAME_MAX, parseClubAwardName, type ClubAwardClubOption, type IssuedClubAwardRow } from "@/modules/club-certificates/club-award-domain";
+import { formatCertificateCode, formatCompletionDate, isCalendarDate } from "@/modules/club-certificates/domain";
 import styles from "@/components/club-certificates.module.css";
 
 /**
@@ -19,9 +20,24 @@ import styles from "@/components/club-certificates.module.css";
 export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
   const [picked, setPicked] = useState<string[]>([]);
   const tooMany = picked.length > CLUB_AWARDS_PRINT_MAX;
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary } = useFormErrorSummary();
+  /** The shared summary instead of the browser's bubbles: each missing answer links to its control. A valid form goes on to the print page. */
+  function check(event: FormEvent<HTMLFormElement>) {
+    const data = new FormData(event.currentTarget);
+    const problems: ErrorSummaryItem[] = [];
+    if (!parseClubAwardName(data.get("award"))) problems.push({ targetId: "club-award-name", message: `Award name: enter a name of up to ${CLUB_AWARD_NAME_MAX} characters.` });
+    if (!isCalendarDate(data.get("date"))) problems.push({ targetId: "club-award-date", message: "Award date: pick a date." });
+    if (picked.length === 0) problems.push({ targetId: clubs[0] ? `club-award-club-${clubs[0].id}` : null, message: "Clubs: pick at least one club." });
+    if (picked.length > CLUB_AWARDS_PRINT_MAX) problems.push({ targetId: null, message: `Clubs: choose at most ${CLUB_AWARDS_PRINT_MAX} at a time.` });
+    if (problems.length > 0) {
+      event.preventDefault();
+      showSummary(problems);
+    } else clearSummary();
+  }
   if (clubs.length === 0) return <p className="inline-notice">There are no active clubs to pick from yet.</p>;
   return (
-    <form action="/account/area-clubs/club-awards/print" className={styles.fieldset} method="get">
+    <form action="/account/area-clubs/club-awards/print" className={styles.fieldset} method="get" noValidate onSubmit={check}>
+      {summaryItems.length > 0 && <FormErrorSummary action="printing" items={summaryItems} ref={summaryRef} />}
       <div className={styles.filters}>
         <div className={styles.field}>
           <label htmlFor="club-award-name">Award name</label>
@@ -62,7 +78,7 @@ export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
       </fieldset>
       {tooMany && <p className="inline-notice" role="alert">{`Choose at most ${CLUB_AWARDS_PRINT_MAX} clubs at a time.`}</p>}
       <div className={styles.actions}>
-        <button className="primary-button" disabled={picked.length === 0 || tooMany} type="submit"><Printer aria-hidden="true" size={16} /> Print certificates</button>
+        <button className="primary-button" type="submit"><Printer aria-hidden="true" size={16} /> Print certificates</button>
       </div>
     </form>
   );

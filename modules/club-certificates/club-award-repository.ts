@@ -58,8 +58,9 @@ export async function loadClubAwardPage(staff: ClubAwardStaff | null | undefined
   };
 }
 
-export type ClubAwardSheet = { organizationId: string; clubName: string; code: string };
-export type ClubAwardSheets = { conferenceName: string; awardName: string; awardDate: string; sheets: ClubAwardSheet[] };
+/** What is recorded for the certificate: a reprint shows the stored award name and club name, so the paper and the check page agree. */
+export type ClubAwardSheet = { organizationId: string; clubName: string; awardName: string; code: string };
+export type ClubAwardSheets = { conferenceName: string; awardDate: string; sheets: ClubAwardSheet[] };
 
 /**
  * The certificates to print: each picked club that is an active conference club, recorded with a verification number, or
@@ -77,13 +78,16 @@ export async function loadClubAwardSheets(staff: ClubAwardStaff | null | undefin
   const byId = new Map(found.map((club) => [club.id, club]));
   const clubs = input.clubIds.flatMap((id) => { const club = byId.get(id); return club ? [club] : []; });
   const keyOf = (organizationId: string) => clubAwardActiveKey({ organizationId, awardName: input.awardName, awardDate: input.awardDate });
-  const existing = clubs.length === 0 ? [] : await prisma.clubCertificate.findMany({ where: { activeKey: { in: clubs.map((club) => keyOf(club.id)) } }, select: { activeKey: true, code: true } });
-  const codeByKey = new Map(existing.flatMap((row) => (row.activeKey ? [[row.activeKey, row.code] as const] : [])));
+  const existing = clubs.length === 0 ? [] : await prisma.clubCertificate.findMany({ where: { activeKey: { in: clubs.map((club) => keyOf(club.id)) } }, select: { activeKey: true, code: true, title: true, clubName: true } });
+  const recordByKey = new Map(existing.flatMap((row) => (row.activeKey ? [[row.activeKey, row] as const] : [])));
   const createdIds: string[] = [];
   const sheets: ClubAwardSheet[] = [];
   for (const club of clubs) {
     const activeKey = keyOf(club.id);
-    let code = codeByKey.get(activeKey);
+    const recorded = recordByKey.get(activeKey);
+    let code = recorded?.code;
+    let awardName = recorded?.title ?? input.awardName;
+    let clubName = recorded?.clubName ?? club.name;
     for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
       try {
         const created = await prisma.clubCertificate.create({
@@ -106,12 +110,12 @@ export async function loadClubAwardSheets(staff: ClubAwardStaff | null | undefin
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
         // Either another print made this certificate first (use theirs) or the number collided (draw another).
-        const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true } });
-        if (winner) code = winner.code;
+        const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true, title: true, clubName: true } });
+        if (winner) { code = winner.code; awardName = winner.title ?? awardName; clubName = winner.clubName ?? clubName; }
       }
     }
     if (!code) throw new Error("A certificate number could not be made. Try printing again.");
-    sheets.push({ organizationId: club.id, clubName: club.name, code });
+    sheets.push({ organizationId: club.id, clubName, awardName, code });
   }
   if (createdIds.length > 0) {
     await writeAuditLog({
@@ -124,7 +128,7 @@ export async function loadClubAwardSheets(staff: ClubAwardStaff | null | undefin
     });
   }
   const settings = await getPlatformSettings();
-  return { conferenceName: settings.organizationName, awardName: input.awardName, awardDate: input.awardDate, sheets };
+  return { conferenceName: settings.organizationName, awardDate: input.awardDate, sheets };
 }
 
 /**

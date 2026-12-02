@@ -207,17 +207,18 @@ export function certificateRefId(candidate: Pick<CertificateCandidate, "key">): 
 export type CertificateCheckRecord = { kind: StoredCertificateKind; title: string; completedOn: string; clubName: string; voidedAt: Date | null };
 
 export const CERTIFICATE_NOT_FOUND_MESSAGE = "We couldn't find a certificate with that number. Check the number on the certificate and try again.";
+export const CLUB_AWARD_VOIDED_MESSAGE = "The conference withdrew this certificate, so it is no longer valid.";
 export const CERTIFICATE_VOIDED_MESSAGE = "The club withdrew this certificate, so it is no longer valid.";
 
 export type CertificateCheckView =
   | { status: "GENUINE"; kindLabel: string; title: string; completedOn: string; clubName: string; /** Set only for a whole-club award, which the conference issues (#2052). */ issuedByConference?: true }
-  | { status: "WITHDRAWN" }
+  | { status: "WITHDRAWN"; /** Set only for a whole-club award, which the conference withdraws (#2052). */ issuedByConference?: true }
   | { status: "NOT_FOUND" };
 
 /** The check page's whole content for a lookup result. Unknown and malformed numbers are the same answer; a withdrawn one shows no details. */
 export function certificateCheckView(record: CertificateCheckRecord | null): CertificateCheckView {
   if (!record) return { status: "NOT_FOUND" };
-  if (record.voidedAt) return { status: "WITHDRAWN" };
+  if (record.voidedAt) return record.kind === "CLUB_AWARD" ? { status: "WITHDRAWN", issuedByConference: true } : { status: "WITHDRAWN" };
   return {
     status: "GENUINE",
     kindLabel: certificateKindLabels[record.kind],

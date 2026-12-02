@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BrandLink } from "@/components/brand-link";
 import { CertificateCheckForm } from "@/components/certificate-check-form";
 import { ExactValue } from "@/components/exact-value";
-import { CERTIFICATE_NOT_FOUND_MESSAGE, CERTIFICATE_VOIDED_MESSAGE, certificateCheckView } from "@/modules/club-certificates/domain";
+import { CERTIFICATE_NOT_FOUND_MESSAGE, CLUB_AWARD_VOIDED_MESSAGE, CERTIFICATE_VOIDED_MESSAGE, certificateCheckView } from "@/modules/club-certificates/domain";
 import { findCertificateForCheck } from "@/modules/club-certificates/repository";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +45,7 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
             <p><strong>Club:</strong> <ExactValue>{view.clubName}</ExactValue></p>
           </div>
         )}
-        {view.status === "WITHDRAWN" && <p className="inline-notice" role="status">{CERTIFICATE_VOIDED_MESSAGE}</p>}
+        {view.status === "WITHDRAWN" && <p className="inline-notice" role="status">{view.issuedByConference ? CLUB_AWARD_VOIDED_MESSAGE : CERTIFICATE_VOIDED_MESSAGE}</p>}
         {view.status === "NOT_FOUND" && (
           <>
             <p className="inline-notice" role="status">{CERTIFICATE_NOT_FOUND_MESSAGE}</p>

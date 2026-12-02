@@ -95,6 +95,7 @@ async function listIssuedCertificates(organizationId: string): Promise<{ total: 
   ]);
   return {
     total,
+    // The query already leaves awards out; this narrows the type for the row.
     rows: rows.flatMap((row) => row.kind === "CLUB_AWARD" ? [] : [{
       id: row.id,
       code: row.code,

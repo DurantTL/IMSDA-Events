@@ -49,6 +49,7 @@ vi.mock("@/modules/club-certificates/qr", () => ({
 
 import ClubAwardsPage from "@/app/(public)/account/(portal)/area-clubs/club-awards/page";
 import ClubAwardPrintPage from "@/app/(public)/account/(portal)/area-clubs/club-awards/print/page";
+import VerifyResultPage from "@/app/(public)/verify/[code]/page";
 import { POST } from "@/app/api/admin/club-award-certificates/[certificateId]/void/route";
 import { loadClubAwardSheets, voidClubAwardCertificate } from "@/modules/club-certificates/club-award-repository";
 import { voidClubCertificate } from "@/modules/club-certificates/repository";
@@ -82,6 +83,8 @@ describe("the page and the print page", () => {
     expect(html).toContain("Test Pathfinders");
     expect(html).toContain("Sample Adventurers");
     expect(html).toContain('action="/account/area-clubs/club-awards/print"');
+    expect(html).toContain("issued in the conference&#x27;s name");
+    expect(html).toMatch(/novalidate/i);
   });
 
   it.each(refused)("answers not found for %s, on the page and the print page", async (who) => {
@@ -130,28 +133,50 @@ describe("the page and the print page", () => {
   });
 });
 
+describe("the public check page", () => {
+  const render = async () => renderToStaticMarkup((await VerifyResultPage({ params: Promise.resolve({ code: "ABCD2345" }) })) as ReactElement);
+  const row = { kind: "CLUB_AWARD", title: "Best Drill Team", completedOn: "2026-11-14", clubName: "Test Pathfinders", voidedAt: null };
+  it("says the conference issued a genuine award", async () => {
+    mocks.prisma.clubCertificate.findUnique.mockResolvedValue(row);
+    const html = await render();
+    expect(html).toContain("issued by the conference");
+    expect(html).toContain("Club award:");
+    expect(html).toContain("Awarded:");
+  });
+  it("says the conference withdrew a withdrawn award", async () => {
+    mocks.prisma.clubCertificate.findUnique.mockResolvedValue({ ...row, voidedAt: new Date("2026-11-20T00:00:00Z") });
+    const html = await render();
+    expect(html).toContain("The conference withdrew this certificate, so it is no longer valid.");
+    expect(html).not.toContain("Test Pathfinders");
+  });
+  it("keeps the club wording for a club's own withdrawn certificate", async () => {
+    mocks.prisma.clubCertificate.findUnique.mockResolvedValue({ ...row, kind: "HONOR", voidedAt: new Date("2026-11-20T00:00:00Z") });
+    expect(await render()).toContain("The club withdrew this certificate");
+  });
+});
+
 describe("recording", () => {
   it("records one certificate per club with no person, by the staff user, and audits ids only", async () => {
     const result = await loadClubAwardSheets(users.clubsAdmin, input);
     expect(result?.sheets.map((sheet) => sheet.organizationId)).toEqual(["club-1", "club-2"]);
     const created = mocks.prisma.clubCertificate.create.mock.calls.map((call) => call[0].data);
-    expect(created[0]).toMatchObject({ organizationId: "club-1", personId: null, kind: "CLUB_AWARD", refId: "best-drill-team", title: "Best Drill Team", completedOn: "2026-11-14", clubName: "Test Pathfinders", issuedByUserId: "u-clubs", activeKey: "club-1||CLUB_AWARD|best-drill-team|2026-11-14" });
+    expect(created[0]).toMatchObject({ organizationId: "club-1", personId: null, kind: "CLUB_AWARD", refId: "best drill team", title: "Best Drill Team", completedOn: "2026-11-14", clubName: "Test Pathfinders", issuedByUserId: "u-clubs", activeKey: "club-1||CLUB_AWARD|best drill team|2026-11-14" });
     expect(created[0].code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
     const entry = mocks.writeAuditLog.mock.calls[0]![0];
     expect(entry).toMatchObject({ action: "CLUB_AWARD_CERTIFICATES_ISSUED", actorUserId: "u-clubs", metadata: { count: 2, certificateIds: ["cert-1", "cert-2"] } });
   });
 
-  it("reuses the number for the same club, award and date, and audits nothing new", async () => {
-    mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: "club-1||CLUB_AWARD|best-drill-team|2026-11-14", code: "ABCD2345" }]);
-    const result = await loadClubAwardSheets(users.admin, { ...input, clubIds: ["club-1"] });
-    expect(result?.sheets).toEqual([{ organizationId: "club-1", clubName: "Test Pathfinders", code: "ABCD2345" }]);
+  it("reuses the number for the same club, award and date, and prints what is recorded, not what was just typed", async () => {
+    mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: "club-1||CLUB_AWARD|best drill team|2026-11-14", code: "ABCD2345", title: "Best Drill Team", clubName: "Old Club Name" }]);
+    const result = await loadClubAwardSheets(users.admin, { ...input, awardName: "BEST  drill team", clubIds: ["club-1"] });
+    expect(result?.sheets).toEqual([{ organizationId: "club-1", clubName: "Old Club Name", awardName: "Best Drill Team", code: "ABCD2345" }]);
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
   it("uses the winner's number when two prints race, and draws another when a number collides", async () => {
     mocks.prisma.clubCertificate.create.mockRejectedValueOnce(uniqueError());
-    mocks.prisma.clubCertificate.findUnique.mockResolvedValueOnce({ code: "WXYZ6789" });
+    mocks.prisma.clubCertificate.findUnique.mockResolvedValueOnce({ code: "WXYZ6789", title: "Best Drill Team", clubName: "Test Pathfinders" });
     const raced = await loadClubAwardSheets(users.admin, { ...input, clubIds: ["club-1"] });
     expect(raced?.sheets[0]?.code).toBe("WXYZ6789");
     mocks.prisma.clubCertificate.create.mockRejectedValueOnce(uniqueError());

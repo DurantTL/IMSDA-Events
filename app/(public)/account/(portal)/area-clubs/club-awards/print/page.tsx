@@ -77,7 +77,7 @@ export default async function ClubAwardPrintPage({
               {pages.map((page) => (
                 <div className={styles.page} key={page[0]!.code}>
                   {page.map((sheet) => (
-                    <section aria-label={`Certificate for ${sheet.clubName}: ${result.awardName}`} className={styles.certificate} key={sheet.code}>
+                    <section aria-label={`Certificate for ${sheet.clubName}: ${sheet.awardName}`} className={styles.certificate} key={sheet.code}>
                       <div className={styles.head}>
                         <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
                         <h2 className={styles.heading}>Certificate of recognition</h2>
@@ -86,7 +86,7 @@ export default async function ClubAwardPrintPage({
                         <p className={styles.lead}>presented to</p>
                         <p className={styles.name}>{sheet.clubName}</p>
                         <p className={styles.lead}>for</p>
-                        <p className={styles.what}>{result.awardName}</p>
+                        <p className={styles.what}>{sheet.awardName}</p>
                         <p className={styles.when}>{formatCompletionDate(result.awardDate)}</p>
                         <p className={styles.club}>{result.conferenceName}</p>
                       </div>

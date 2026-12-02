@@ -22,6 +22,7 @@ export default async function ClubAwardsPage() {
     <section className="page-stack">
       <div className="public-manage-card">
         <CoordinatorSectionHeading eyebrow="Club coordination" title="Club award certificates" />
+        <p className="inline-notice">These certificates are issued in the conference&apos;s name, and printing one records it.</p>
         <p className="field-help">
           Print a certificate of recognition for a whole club, such as a conference award. Name the award, pick its date and the
           clubs, then print or save as a PDF from your browser. Each certificate gets a verification number and a QR code anyone
