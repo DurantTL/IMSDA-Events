@@ -160,6 +160,12 @@ async function main() {
   const rowOne = outbox.find((row) => row.recipientEmail === email("one"));
   assert(rowTwo && rowOne, "the first message queued rows for both parents");
   await recordAnnouncementOptOut({ email: email("two"), eventId: "", organizationId: clubA, scope: "CLUB", source: "ONE_CLICK" });
+  // The send right after queuing went to the fictitious provider and may have failed or be waiting for a retry,
+  // depending on the environment: put both rows back in the queue so this run decides them.
+  await prisma.messageOutbox.updateMany({
+    where: { id: { in: [rowTwo.id, rowOne.id] } },
+    data: { status: "PENDING", availableAt: new Date(), attemptCount: 0, lastError: null, lockedAt: null, lockToken: null, sentAt: null },
+  });
   const sentTo: string[] = [];
   const stubSend = async (input: { toEmail: string }) => {
     sentTo.push(input.toEmail);
@@ -170,8 +176,6 @@ async function main() {
     dependencies: {
       sendEmail: stubSend as never,
       configuration: { apiKey: "synthetic-key-not-a-secret", apiUrl: "https://email.invalid" },
-      // The send right after queuing failed against the fictitious provider, so these rows wait for a retry: run later.
-      now: () => new Date(Date.now() + 2 * 60 * 60 * 1000),
       preflight: async () => undefined,
       prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: async () => undefined }),
     },
