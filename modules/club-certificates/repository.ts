@@ -111,7 +111,7 @@ async function listIssuedCertificates(organizationId: string): Promise<{ total: 
 }
 
 export type CertificateSheet = CertificateCandidate & { code: string };
-export type ClubCertificateSheets = { clubName: string; sheets: CertificateSheet[] };
+export type ClubCertificateSheets = { clubName: string; clubKind: string | null; sheets: CertificateSheet[] };
 
 export const CODE_ATTEMPTS = 6;
 
@@ -191,7 +191,7 @@ export async function loadCertificateSheets(
 ): Promise<ClubCertificateSheets | null> {
   if (!(await clubCertificatesAvailable(organizationId, capabilities))) return null;
   const keys = parseCertificateItems(items);
-  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true } });
+  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true, clubKind: true } });
   const clubName = club?.name ?? "";
   const chosen = keys.length === 0 ? [] : selectCertificates(keys, await loadCandidates(organizationId, now));
   const { sheets, createdIds } = await issueSheets(organizationId, clubName, chosen, actor);
@@ -205,7 +205,7 @@ export async function loadCertificateSheets(
       metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
     });
   }
-  return { clubName, sheets };
+  return { clubName, clubKind: club?.clubKind ?? null, sheets };
 }
 
 /**

@@ -129,6 +129,25 @@ describe("the page and the print page", () => {
     expect(html).toMatch(/href="\/admin\/clubs\/awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=4"/);
   });
 
+  it("prints each club's own logo by default, and the chosen logo on all of them", async () => {
+    signIn("admin");
+    mocks.prisma.organization.findMany.mockResolvedValue([{ id: "club-1", name: "Test Pathfinders", clubKind: "PATHFINDER" }, { id: "club-2", name: "Sample Adventurers", clubKind: "ADVENTURER" }]);
+    const base = { award: "Best Drill Team", date: "2026-11-14", club: ["club-1", "club-2"] };
+    const own = decodeURIComponent(renderToStaticMarkup((await ClubAwardPrintPage({ searchParams: Promise.resolve({ ...base, layout: "2" }) })) as ReactElement));
+    expect(own).toContain("/club-logos/pathfinder.png");
+    expect(own).toContain("/club-logos/adventurer.png");
+    expect(own).toContain("Each club&#x27;s own");
+    expect(own).toMatch(/aria-current="true"[^>]*>Each club/);
+    const chosen = renderToStaticMarkup((await ClubAwardPrintPage({ searchParams: Promise.resolve({ ...base, layout: "2", logo: "tlt" }) })) as ReactElement);
+    const text = decodeURIComponent(chosen);
+    expect(text).toContain("/club-logos/tlt.png");
+    expect(text).not.toContain("/club-logos/pathfinder.png");
+    expect(text).not.toContain("/club-logos/adventurer.png");
+    expect(chosen).toMatch(/href="\/admin\/clubs\/awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=4&amp;logo=tlt"/);
+    expect(chosen).toMatch(/href="\/admin\/clubs\/awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=2&amp;logo=adventurer"/);
+    expect(chosen).toMatch(/href="\/admin\/clubs\/awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=2"[^>]*>Each club/);
+  });
+
   it("explains a bad query to staff who may print, without recording anything", async () => {
     signIn("admin");
     const html = renderToStaticMarkup((await ClubAwardPrintPage({ searchParams: Promise.resolve({ award: "Line\nBreak", date: "2026-11-14", club: "club-1" }) })) as ReactElement);
@@ -173,7 +192,7 @@ describe("recording", () => {
   it("reuses the number for the same club, award and date, and prints what is recorded, not what was just typed", async () => {
     mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: "club-1||CLUB_AWARD|best drill team|2026-11-14", code: "ABCD2345", title: "Best Drill Team", clubName: "Old Club Name" }]);
     const result = await loadClubAwardSheets(users.admin, { ...input, awardName: "BEST  drill team", clubIds: ["club-1"] });
-    expect(result?.sheets).toEqual([{ organizationId: "club-1", clubName: "Old Club Name", awardName: "Best Drill Team", code: "ABCD2345" }]);
+    expect(result?.sheets).toEqual([{ organizationId: "club-1", clubName: "Old Club Name", clubKind: null, awardName: "Best Drill Team", code: "ABCD2345" }]);
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });

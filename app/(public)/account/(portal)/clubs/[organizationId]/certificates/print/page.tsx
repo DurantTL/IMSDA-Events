@@ -7,12 +7,12 @@ import { clubAccessClosed } from "@/components/club-access-closed";
 import { VerifyCorner } from "@/components/certificate-verify-corner";
 import { PrintReportButton } from "@/components/print-report-button";
 import styles from "@/components/club-certificates.module.css";
-import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 import { formatPersonName } from "@/lib/person-name";
 import { certificateActor } from "@/modules/club-certificates/actor";
 import { formatCompletionDate } from "@/modules/club-certificates/domain";
 import { certificateVerifyHost } from "@/modules/club-certificates/qr";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
+import { CERTIFICATE_LOGOS, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
 import { loadCertificateSheets } from "@/modules/club-certificates/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 
@@ -30,9 +30,9 @@ export default async function ClubCertificatePrintPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ items?: string | string[]; layout?: string | string[] }>;
+  searchParams: Promise<{ items?: string | string[]; layout?: string | string[]; logo?: string | string[] }>;
 }) {
-  const [{ organizationId }, { items, layout: layoutParam }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { items, layout: layoutParam, logo: logoParam }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   const result = await loadCertificateSheets(organizationId, access.capabilities, items, certificateActor(access.actor));
@@ -40,13 +40,19 @@ export default async function ClubCertificatePrintPage({
   const host = certificateVerifyHost();
   const layout = parseCertificateLayout(layoutParam);
   const pages = groupIntoPrintSheets(result.sheets, layout);
-  const layoutHref = (value: CertificateLayout) => {
+  const logoChoice = parseCertificateLogo(logoParam);
+  const logo = resolveCertificateLogo(logoChoice, result.clubKind);
+  // The links keep the picked completions, and the layout and logo that were chosen (no logo is added until one is picked).
+  const printHref = (nextLayout: CertificateLayout, nextLogo: CertificateLogo | null) => {
     const query = new URLSearchParams();
     for (const item of Array.isArray(items) ? items : items ? [items] : []) query.append("items", item);
-    if (value !== "1") query.set("layout", value);
+    if (nextLayout !== "1") query.set("layout", nextLayout);
+    if (nextLogo) query.set("logo", nextLogo);
     const text = query.toString();
     return `/account/clubs/${organizationId}/certificates/print${text ? `?${text}` : ""}`;
   };
+  const layoutHref = (value: CertificateLayout) => printHref(value, logoChoice);
+  const logoHref = (value: CertificateLogo) => printHref(layout, value);
   return (
     <>
       <div className={styles.printTools}>
@@ -56,6 +62,14 @@ export default async function ClubCertificatePrintPage({
             <span className={styles.layoutLabel}>Layout</span>
             {CERTIFICATE_LAYOUTS.map((entry) => (
               <Link aria-current={entry.value === layout ? "true" : undefined} className={styles.layoutOption} href={layoutHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
+            ))}
+          </nav>
+        )}
+        {result.sheets.length > 0 && (
+          <nav aria-label="Logo" className={styles.layoutChoice}>
+            <span className={styles.layoutLabel}>Logo</span>
+            {CERTIFICATE_LOGOS.map((entry) => (
+              <Link aria-current={entry.value === logo.value ? "true" : undefined} className={styles.layoutOption} href={logoHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
             ))}
           </nav>
         )}
@@ -72,7 +86,7 @@ export default async function ClubCertificatePrintPage({
                   {page.map((sheet) => (
                     <section aria-label={`Certificate for ${formatPersonName(sheet)}: ${sheet.title}`} className={styles.certificate} key={sheet.key}>
                       <div className={styles.head}>
-                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={logo.path} width={72} />
                         <h2 className={styles.heading}>Certificate of completion</h2>
                       </div>
                       <div className={styles.body}>
