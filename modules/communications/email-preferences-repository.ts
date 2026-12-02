@@ -64,7 +64,8 @@ export async function issueUnsubscribeToken(
   await client.emailUnsubscribeToken.upsert({
     where: { tokenHash },
     update: {},
-    create: { tokenHash, normalizedEmail, eventId: subject.eventId },
+    // An empty event id is a link not tied to an event (club messages): stored as no event.
+    create: { tokenHash, normalizedEmail, eventId: subject.eventId || null },
   });
   return token;
 }
@@ -76,7 +77,7 @@ export async function resolveUnsubscribeToken(token: string): Promise<Unsubscrib
     where: { tokenHash: hashUnsubscribeToken(token) },
     select: { normalizedEmail: true, eventId: true },
   });
-  return row ? { email: row.normalizedEmail, eventId: row.eventId } : null;
+  return row ? { email: row.normalizedEmail, eventId: row.eventId ?? "" } : null;
 }
 
 export type OptOutSource = "UNSUBSCRIBE_PAGE" | "ONE_CLICK";
@@ -132,7 +133,7 @@ async function recordOptOutOnce(
     });
     await tx.auditLog.create({
       data: {
-        eventId: input.eventId,
+        eventId: input.eventId || undefined,
         action: "EMAIL_ANNOUNCEMENT_OPT_OUT_RECORDED",
         entityType: "EmailAnnouncementOptOut",
         entityId: row.id,
@@ -157,7 +158,7 @@ export async function removeAnnouncementOptOuts(input: { email: string; eventId:
     if (removed.count > 0) {
       await tx.auditLog.create({
         data: {
-          eventId: input.eventId,
+          eventId: input.eventId || undefined,
           action: "EMAIL_ANNOUNCEMENT_OPT_OUT_REMOVED",
           entityType: "EmailAnnouncementOptOut",
           correlationId: randomUUID(),

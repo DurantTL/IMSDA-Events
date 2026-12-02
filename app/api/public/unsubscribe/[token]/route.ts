@@ -64,7 +64,8 @@ async function postHandler(request: Request, context: Context) {
     if (form.get("List-Unsubscribe") !== "One-Click") {
       return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
     }
-    await recordAnnouncementOptOut({ email: subject.email, eventId: subject.eventId, scope: "EVENT", source: "ONE_CLICK" });
+    // A link not tied to an event (club messages) can only opt out of all announcements.
+    await recordAnnouncementOptOut({ email: subject.email, eventId: subject.eventId, scope: subject.eventId ? "EVENT" : "ALL", source: "ONE_CLICK" });
     return new Response("Unsubscribed", { status: 200, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
   }
 
@@ -72,7 +73,7 @@ async function postHandler(request: Request, context: Context) {
     await recordAnnouncementOptOut({
       email: subject.email,
       eventId: subject.eventId,
-      scope: action === "all" ? "ALL" : "EVENT",
+      scope: action === "all" || !subject.eventId ? "ALL" : "EVENT",
       source: "UNSUBSCRIBE_PAGE",
     });
     return redirectToPage(token, action);

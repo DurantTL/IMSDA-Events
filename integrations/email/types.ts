@@ -78,6 +78,18 @@ export function cleanHeaderText(value: string) {
 }
 
 /**
+ * A mailbox for a `From` header: the display name as an RFC 5322 quoted-string (control characters removed, backslash
+ * and double quote escaped) followed by the address in angle brackets, so any name stays one mailbox.
+ */
+export function formatMailbox(displayName: string, address: string) {
+  const name = displayName.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().replace(/[\\"]/g, "\\$&");
+  if (!name) return `<${address}>`;
+  // Plain words need no quoting; anything else (a comma, quote, angle bracket, dot or other special) is quoted.
+  if (/^[A-Za-z0-9 !#$%&'*+\-/=?^_`{|}~]+$/.test(name)) return `${name} <${address}>`;
+  return `"${name}" <${address}>`;
+}
+
+/**
  * RFC 2369 and RFC 8058 unsubscribe headers (#838), the same for both providers. `List-Unsubscribe-Post` is what
  * makes the mail client's own Unsubscribe button a one-click POST to the URL, with no page and no login. The URL
  * must be a plain http(s) address: anything with whitespace, angle brackets or a line break could not sit safely

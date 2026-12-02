@@ -19,6 +19,21 @@ const input = {
 };
 
 describe("Resend email adapter", () => {
+  it.each([
+    ["IMAdventist", "IMAdventist <registration@imsda.org>"],
+    ["Pathfinders, Inc. <evil@example.test>", '"Pathfinders, Inc. <evil@example.test>" <registration@imsda.org>'],
+    ['Say "hi" \\ there', '"Say \\"hi\\" \\\\ there" <registration@imsda.org>'],
+    ["Line\r\nBcc: x@example.test", '"Line Bcc: x@example.test" <registration@imsda.org>'],
+  ])("sends the display name %j as one mailbox", async (fromName, expected) => {
+    const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ id: "email_1" }), { status: 200, headers: { "content-type": "application/json" } }));
+    await sendEmailWithResend({ ...input, fromName }, { apiKey: "re_test_only", apiUrl: "https://api.resend.test" }, request);
+    const from = (JSON.parse(String(request.mock.calls[0][1]?.body)) as { from: string }).from;
+    expect(from).toBe(expected);
+    expect(from).not.toMatch(/[\r\n]/);
+    // One address only: the part after the last "<" is the real address and nothing else is outside quotes.
+    expect(from.endsWith(" <registration@imsda.org>")).toBe(true);
+  });
+
   it("time-boxes the request and reports a timeout as a retryable network error", async () => {
     const request = vi.fn<typeof fetch>(async () => {
       throw new DOMException("The operation timed out.", "TimeoutError");
