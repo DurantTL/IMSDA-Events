@@ -291,7 +291,6 @@ export const commonTaskHrefs: ReadonlyArray<{ href: string; heading: string; lab
   { href: "/admin/clubs/summary", heading: "Clubs" },
   { href: "/admin/clubs/applications", heading: "Clubs" },
   { href: "/admin/clubs/transfers", heading: "Clubs" },
-  { href: "/admin/clubs/awards", heading: "Clubs" },
   { href: "/admin/forms", heading: "Forms" },
   { href: "/admin/club-forms", heading: "Forms" },
   { href: "/admin/form-templates", heading: "Forms" },
