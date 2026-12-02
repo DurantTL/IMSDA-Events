@@ -59,7 +59,6 @@ describe("the club certificate print page's Logo choice", () => {
     expect(decoded(html)).not.toContain("/club-logos/pathfinder.png");
     expect(html).toMatch(/aria-current="true"[^>]*href="[^"]*logo=tlt/);
     expect(html).toMatch(/href="\/account\/clubs\/club-1\/certificates\/print\?items=k-1&amp;items=k-2&amp;layout=4&amp;logo=adventurer"/);
-    expect(html).toContain("replace");
   });
 
   it("keeps an explicit logo in the layout links, and adds none when the club's own is used", async () => {

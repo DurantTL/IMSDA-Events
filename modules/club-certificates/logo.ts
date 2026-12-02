@@ -1,15 +1,15 @@
-import { BRAND_SYMBOL_PATH, PRODUCT_NAME } from "@/lib/brand";
+import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 
-/** Logos a club certificate can print in its head (#2052). The choice lives in the URL; nothing is stored. */
+/** Logos a club certificate can print in its head (#2052). The choice lives in the URL; nothing is stored. The printed image is decorative (alt=""), since the club name is printed beside it. */
 export type CertificateLogo = "imadventist" | "pathfinder" | "adventurer" | "tlt";
 
-export type CertificateLogoChoice = { value: CertificateLogo; label: string; path: string; alt: string };
+export type CertificateLogoChoice = { value: CertificateLogo; label: string; path: string };
 
 export const CERTIFICATE_LOGOS: readonly CertificateLogoChoice[] = [
-  { value: "imadventist", label: "IMAdventist", path: BRAND_SYMBOL_PATH, alt: `${PRODUCT_NAME} symbol` },
-  { value: "pathfinder", label: "Pathfinder", path: "/club-logos/pathfinder.png", alt: "Pathfinder logo" },
-  { value: "adventurer", label: "Adventurer", path: "/club-logos/adventurer.png", alt: "Adventurer logo" },
-  { value: "tlt", label: "Teen Leadership Training", path: "/club-logos/tlt.png", alt: "Teen Leadership Training logo" },
+  { value: "imadventist", label: "IMAdventist", path: BRAND_SYMBOL_PATH },
+  { value: "pathfinder", label: "Pathfinder", path: "/club-logos/pathfinder.png" },
+  { value: "adventurer", label: "Adventurer", path: "/club-logos/adventurer.png" },
+  { value: "tlt", label: "Teen Leadership Training", path: "/club-logos/tlt.png" },
 ];
 
 const DEFAULT_LOGO: CertificateLogo = "imadventist";

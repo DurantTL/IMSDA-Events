@@ -3,13 +3,12 @@ import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 import { CERTIFICATE_LOGOS, defaultCertificateLogo, parseCertificateLogo, resolveCertificateLogo } from "@/modules/club-certificates/logo";
 
 describe("certificate logos (#2052)", () => {
-  it("offers the four logos with a path, label and alt text each", () => {
+  it("offers the four logos with a path and label each", () => {
     expect(CERTIFICATE_LOGOS.map((entry) => entry.value)).toEqual(["imadventist", "pathfinder", "adventurer", "tlt"]);
     expect(CERTIFICATE_LOGOS.find((entry) => entry.value === "tlt")?.label).toBe("Teen Leadership Training");
     expect(CERTIFICATE_LOGOS.find((entry) => entry.value === "imadventist")?.path).toBe(BRAND_SYMBOL_PATH);
     for (const entry of CERTIFICATE_LOGOS) {
       expect(entry.label).not.toBe("");
-      expect(entry.alt).not.toBe("");
       expect(entry.path.startsWith("/")).toBe(true);
     }
   });

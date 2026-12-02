@@ -42,7 +42,7 @@ export default async function ClubCertificatePrintPage({
   const pages = groupIntoPrintSheets(result.sheets, layout);
   const logoChoice = parseCertificateLogo(logoParam);
   const logo = resolveCertificateLogo(logoChoice, result.clubKind);
-  // The links keep the picked completions, and the layout and logo that were chosen (the club's own logo stays implicit).
+  // The links keep the picked completions, and the layout and logo that were chosen (no logo is added until one is picked).
   const printHref = (nextLayout: CertificateLayout, nextLogo: CertificateLogo | null) => {
     const query = new URLSearchParams();
     for (const item of Array.isArray(items) ? items : items ? [items] : []) query.append("items", item);
