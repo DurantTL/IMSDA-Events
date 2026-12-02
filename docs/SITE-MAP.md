@@ -187,6 +187,8 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/kitchen/[eventId]` | Area Coordinators | Club events: Kitchen report | Kitchen counts for an event (`docs/MEALS.md`) |
 | `/account/area-clubs/team-permissions` | Area Coordinators | Coordinator tabs: Team approvals | Team approval rules |
 | `/account/area-clubs/applications` | Area Coordinators (and conference club staff) | Coordinator tabs: New clubs | New club applications, view only |
+| `/account/area-clubs/club-awards` | Clubs Administrators and system administrators | Coordinator tabs: Club awards | Club award certificates: pick a club, an award and a date, and the issued ones with a Withdraw button |
+| `/account/area-clubs/club-awards/print` | Clubs Administrators and system administrators | "Print certificates" on Club awards | Printable club award certificates, each with a verification number and QR code |
 | `/account/waitlists` | Area Coordinators | Coordinator tabs: Waitlists | Clubs waitlisted per location (`docs/LOCATION-WAITLISTS.md`) |
 | `/account/area-clubs/master-guide` | Area Coordinators | Coordinator tabs: Master Guide approvals | Master Guide approvals |
 | `/account/area-clubs/tlt` | TLT director | Coordinator tabs: TLT directory | TLT directory |

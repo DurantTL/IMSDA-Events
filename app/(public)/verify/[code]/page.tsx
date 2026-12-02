@@ -32,7 +32,7 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
           {view.status === "GENUINE" && (
             <>
               <h1>This certificate is genuine</h1>
-              <p>It was issued by the club named below.</p>
+              <p>{view.issuedByConference ? "It was issued by the conference to the club named below." : "It was issued by the club named below."}</p>
             </>
           )}
           {view.status === "WITHDRAWN" && <h1>This certificate is no longer valid</h1>}
@@ -41,7 +41,7 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
         {view.status === "GENUINE" && (
           <div role="status">
             <p><strong>{view.kindLabel}:</strong> <ExactValue>{view.title}</ExactValue></p>
-            <p><strong>Completed:</strong> {view.completedOn}</p>
+            <p><strong>{view.issuedByConference ? "Awarded:" : "Completed:"}</strong> {view.completedOn}</p>
             <p><strong>Club:</strong> <ExactValue>{view.clubName}</ExactValue></p>
           </div>
         )}

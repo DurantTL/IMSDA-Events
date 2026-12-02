@@ -4,36 +4,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
-import { ExactValue } from "@/components/exact-value";
+import { VerifyCorner } from "@/components/certificate-verify-corner";
 import { PrintReportButton } from "@/components/print-report-button";
 import styles from "@/components/club-certificates.module.css";
 import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 import { formatPersonName } from "@/lib/person-name";
 import { certificateActor } from "@/modules/club-certificates/actor";
-import { formatCertificateCode, formatCompletionDate } from "@/modules/club-certificates/domain";
-import { certificateQr, certificateVerifyHost, certificateVerifyUrl } from "@/modules/club-certificates/qr";
+import { formatCompletionDate } from "@/modules/club-certificates/domain";
+import { certificateVerifyHost } from "@/modules/club-certificates/qr";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
 import { loadCertificateSheets } from "@/modules/club-certificates/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 
 export const metadata: Metadata = { title: "Print certificates" };
 export const dynamic = "force-dynamic";
-
-/** The small check corner of a certificate (#2052): a QR code to the public check page, the number, and where to check it by hand. */
-function VerifyCorner({ code, host }: { code: string; host: string }) {
-  const qr = certificateQr(certificateVerifyUrl(code));
-  return (
-    <div className={styles.verify}>
-      <svg aria-label="QR code that opens the page to check this certificate" className={styles.verifyQr} role="img" shapeRendering="crispEdges" viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`}>
-        <path d={qr.path} fill="currentColor" />
-      </svg>
-      <span className={styles.verifyText}>
-        <span>{"Verification number "}<ExactValue>{formatCertificateCode(code)}</ExactValue></span>
-        <span>{"Check it at "}<ExactValue>{`${host}/verify`}</ExactValue></span>
-      </span>
-    </div>
-  );
-}
 
 /**
  * One landscape certificate per printed page (#1696), for the `items` in the query. The server keeps only items that are

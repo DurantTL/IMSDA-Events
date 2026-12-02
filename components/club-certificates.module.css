@@ -106,6 +106,7 @@
   .layout4 { page: certificatefour; }
   :global(.club-shell):has(.sheets) > :not(:global(.club-roster-layout)) { display: none !important; }
   :global(.club-roster-layout):has(.sheets) { margin: 0; padding: 0; }
+  :global(.account-portal):has(.sheets) :global(.coordinator-shell) { display: none !important; }
   .printTools { display: none !important; }
   .sheets { display: block; }
   .page { break-after: page; break-inside: avoid; }

@@ -1,5 +1,7 @@
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
 import { AreaCoordinatorSearch } from "@/components/club-portal-search";
+import { hasClubsAdministration } from "@/modules/access/admin-roles";
+import { getCurrentSession } from "@/modules/access/current-session";
 import { currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import { accountIsTltDirector } from "@/modules/tlt-directory/access";
@@ -11,9 +13,10 @@ import { accountIsTltDirector } from "@/modules/tlt-directory/access";
  * the tabs do not. It is chrome: the route and every page check access themselves.
  */
 export async function CoordinatorBannerSearch() {
-  const [coordinator, acting] = await Promise.all([currentAreaCoordinator(), currentStaffActingContext()]);
+  const [coordinator, acting, { user }] = await Promise.all([currentAreaCoordinator(), currentStaffActingContext(), getCurrentSession()]);
   const own = Boolean(coordinator) && !acting;
   const showTlt = own && coordinator ? await accountIsTltDirector(coordinator.id) : false;
-  const items = coordinatorNavItems({ showWaitlists: own, showTlt });
+  const showClubAwards = Boolean(user && (await hasClubsAdministration(user)));
+  const items = coordinatorNavItems({ showWaitlists: own, showTlt, showClubAwards });
   return <AreaCoordinatorSearch pages={items.map(({ href, label }) => ({ href, label }))} />;
 }
