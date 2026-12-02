@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -11,6 +12,7 @@ import { formatPersonName } from "@/lib/person-name";
 import { certificateActor } from "@/modules/club-certificates/actor";
 import { formatCertificateCode, formatCompletionDate } from "@/modules/club-certificates/domain";
 import { certificateQr, certificateVerifyHost, certificateVerifyUrl } from "@/modules/club-certificates/qr";
+import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
 import { loadCertificateSheets } from "@/modules/club-certificates/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 
@@ -44,42 +46,69 @@ export default async function ClubCertificatePrintPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ items?: string | string[] }>;
+  searchParams: Promise<{ items?: string | string[]; layout?: string | string[] }>;
 }) {
-  const [{ organizationId }, { items }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { items, layout: layoutParam }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   const result = await loadCertificateSheets(organizationId, access.capabilities, items, certificateActor(access.actor));
   if (!result) notFound();
   const host = certificateVerifyHost();
+  const layout = parseCertificateLayout(layoutParam);
+  const pages = groupIntoPrintSheets(result.sheets, layout);
+  const layoutHref = (value: CertificateLayout) => {
+    const query = new URLSearchParams();
+    for (const item of Array.isArray(items) ? items : items ? [items] : []) query.append("items", item);
+    if (value !== "1") query.set("layout", value);
+    const text = query.toString();
+    return `/account/clubs/${organizationId}/certificates/print${text ? `?${text}` : ""}`;
+  };
   return (
     <>
       <div className={styles.printTools}>
         <BackLink href={`/account/clubs/${organizationId}/certificates`}>Back to certificates</BackLink>
+        {result.sheets.length > 0 && (
+          <nav aria-label="Layout" className={styles.layoutChoice}>
+            <span className={styles.layoutLabel}>Layout</span>
+            {CERTIFICATE_LAYOUTS.map((entry) => (
+              <Link aria-current={entry.value === layout ? "true" : undefined} className={styles.layoutOption} href={layoutHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
+            ))}
+          </nav>
+        )}
         {result.sheets.length > 0 && <PrintReportButton label="Print" primary />}
       </div>
       {result.sheets.length === 0
         ? <p className="inline-notice">Nothing to print. Go back and pick the completions to print.</p>
         : (
           <>
-            <p className={`${styles.meta} ${styles.printTools}`}>{`${result.sheets.length} ${result.sheets.length === 1 ? "certificate" : "certificates"}, one per page. In the print window, choose Save as PDF to keep a file.`}</p>
-            <div className={styles.sheets}>
-              {result.sheets.map((sheet) => (
-                <section aria-label={`Certificate for ${formatPersonName(sheet)}: ${sheet.title}`} className={styles.certificate} key={sheet.key}>
-                  <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
-                  <h2 className={styles.heading}>Certificate of completion</h2>
-                  <p className={styles.lead}>This certifies that</p>
-                  <p className={styles.name}>{formatPersonName(sheet)}</p>
-                  <p className={styles.lead}>has completed</p>
-                  <p className={styles.what}>{sheet.title}</p>
-                  <p className={styles.when}>{formatCompletionDate(sheet.completedOn)}</p>
-                  <p className={styles.club}>{result.clubName}</p>
-                  <div className={styles.signatures}>
-                    <span className={styles.signature}>Director</span>
-                    <span className={styles.signature}>Date</span>
-                  </div>
-                  <VerifyCorner code={sheet.code} host={host} />
-                </section>
+            <p className={`${styles.meta} ${styles.printTools}`}>{`${describePrintLayout(result.sheets.length, layout)}. In the print window, choose Save as PDF to keep a file.`}</p>
+            <div {...(layout === "1" ? {} : { "aria-label": "Preview of the printed sheets", role: "region", tabIndex: 0 })} className={`${styles.sheets} ${styles[`layout${layout}`]}`}>
+              {pages.map((page) => (
+                <div className={styles.page} key={page[0]!.key}>
+                  {page.map((sheet) => (
+                    <section aria-label={`Certificate for ${formatPersonName(sheet)}: ${sheet.title}`} className={styles.certificate} key={sheet.key}>
+                      <div className={styles.head}>
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
+                        <h2 className={styles.heading}>Certificate of completion</h2>
+                      </div>
+                      <div className={styles.body}>
+                        <p className={styles.lead}>This certifies that</p>
+                        <p className={styles.name}>{formatPersonName(sheet)}</p>
+                        <p className={styles.lead}>has completed</p>
+                        <p className={styles.what}>{sheet.title}</p>
+                        <p className={styles.when}>{formatCompletionDate(sheet.completedOn)}</p>
+                        <p className={styles.club}>{result.clubName}</p>
+                      </div>
+                      <div className={styles.foot}>
+                        <div className={styles.signatures}>
+                          <span className={styles.signature}>Director</span>
+                          <span className={styles.signature}>Date</span>
+                        </div>
+                        <VerifyCorner code={sheet.code} host={host} />
+                      </div>
+                    </section>
+                  ))}
+                </div>
               ))}
             </div>
           </>
