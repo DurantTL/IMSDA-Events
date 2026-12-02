@@ -335,10 +335,23 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
     ...existingGuests.map((guest) => [clubGuestClientId(guest.guestId!), guest.responses as FormResponses] as const),
   ]), [workspace.roster, registeredByMemberId, offRoster, existingGuests]);
 
+  // People priced at nothing (#2080), as the server prices them: a kept coach whose seat and charge are on another team, and
+  // a roster coach being added who is already counted with another team of the club.
+  const unpricedClientIds = useMemo(() => [
+    ...workspace.roster.flatMap((person) => {
+      const current = registeredByMemberId.get(person.memberId);
+      const uncounted = current ? current.countsForEvent === false : person.countedWithAnotherTeam;
+      return uncounted ? [clubAttendeeClientId(person.memberId)] : [];
+    }),
+    ...offRoster.flatMap((attendee) => (attendee.countsForEvent === false ? [clubExistingAttendeeClientId(attendee.attendeeId)] : [])),
+    ...existingGuests.flatMap((guest) => (guest.countsForEvent === false ? [clubGuestClientId(guest.guestId!)] : [])),
+  ], [workspace.roster, registeredByMemberId, offRoster, existingGuests]);
+
   const club = useMemo(() => ({
     initialAttendees,
     previousResponses,
     lockedAttendeeFieldKeys: workspace.lockedAttendeeFieldKeys,
+    unpricedClientIds,
     submitUrl: "",
     onDraftChange,
     submitEdit,
@@ -350,7 +363,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
       setStep("who");
       router.refresh();
     },
-  }), [initialAttendees, previousResponses, workspace.lockedAttendeeFieldKeys, onDraftChange, submitEdit, router, allowNextNavigation]);
+  }), [initialAttendees, previousResponses, workspace.lockedAttendeeFieldKeys, unpricedClientIds, onDraftChange, submitEdit, router, allowNextNavigation]);
 
   // Reopening confirms itself: scroll to and highlight the roster section (#571 F-23).
   useEffect(() => {

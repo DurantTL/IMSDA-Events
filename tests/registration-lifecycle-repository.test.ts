@@ -25,6 +25,10 @@ const lodgingMocks = vi.hoisted(() => ({ noteLodgingOnAdmission: vi.fn() }));
 vi.mock("@/modules/lodging/registration-form", () => lodgingMocks);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
+// Settling shared coaches (#2080) is proved against a real database (scripts/verify-pbe-registration.ts); here only how the
+// lifecycle calls it and what it does when it refuses.
+const sharedCoachMocks = vi.hoisted(() => ({ reconcileSharedCoachSeats: vi.fn() }));
+vi.mock("@/modules/club-teams/shared-coach-seats", () => sharedCoachMocks);
 vi.mock("@/modules/registrations/repository", () => ({
   getRegistrationById: dependencies.getRegistrationById,
 }));
@@ -116,6 +120,7 @@ function transactionFixture() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sharedCoachMocks.reconcileSharedCoachSeats.mockResolvedValue({ changes: [], repriced: [] });
   lodgingMocks.noteLodgingOnAdmission.mockResolvedValue({ hasRequest: false });
   dependencies.restoreClassSeats.mockResolvedValue({ dropped: { report: [], items: [] }, droppedCount: 0, keptOverCount: 0, pendingMessageIds: [] });
   const queued = {
@@ -1086,5 +1091,56 @@ describe("location waitlists (#599)", () => {
         metadata: expect.objectContaining({ reason: trigger.reason }),
       }) });
     });
+  });
+});
+
+describe("a club team's shared coaches on promotion (#2080)", () => {
+  it("settles a promoted team as incoming, so a seat another team holds stays there", async () => {
+    const { prisma, tx } = transactionFixture();
+    const team = registration({
+      id: "waitlist-team", status: "WAITLISTED", clubRegistration: { organizationId: "org-1" },
+      waitlistEntry: { id: "entry-team", status: "WAITING", position: 1 },
+    });
+    tx.registration.findFirst.mockResolvedValue(team);
+    dependencies.getPrisma.mockReturnValue(prisma);
+    await promoteRegistrationFromWaitlist(event.id, team.id, "user-1", "A place opened.", new Date("2026-08-12T12:00:00.000Z"));
+    expect(sharedCoachMocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(tx, {
+      eventId: event.id, organizationId: "org-1", actorUserId: "user-1", incoming: { registrationIds: [team.id] },
+    });
+  });
+
+  it("skips a team whose settlement refuses on an automatic promotion, and promotes the next", async () => {
+    const { ClubTeamError } = await import("@/modules/club-teams/errors");
+    const { prisma, tx } = transactionFixture();
+    const statements: string[] = [];
+    Object.assign(tx, { $executeRawUnsafe: vi.fn(async (sql: string) => { statements.push(sql); return 0; }) });
+    const cancelled = registration({ id: "cancelled-registration", confirmationCode: "REG-CANCEL" });
+    const team = registration({
+      id: "waitlist-team", confirmationCode: "REG-TEAM", status: "WAITLISTED", clubRegistration: { organizationId: "org-1" },
+      waitlistEntry: { id: "entry-team", status: "WAITING", position: 1 },
+    });
+    const fitting = registration({
+      id: "waitlist-fit", confirmationCode: "REG-FIT", status: "WAITLISTED",
+      waitlistEntry: { id: "entry-fit", status: "WAITING", position: 2 },
+    });
+    tx.registration.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) => (
+      [cancelled, team, fitting].find((candidate) => candidate.id === where.id) ?? null
+    ));
+    tx.registrationWaitlistEntry.findMany.mockResolvedValue([
+      { id: "entry-team", registrationId: team.id, position: 1 },
+      { id: "entry-fit", registrationId: fitting.id, position: 2 },
+    ]);
+    sharedCoachMocks.reconcileSharedCoachSeats.mockRejectedValue(new ClubTeamError("SHARED_COACH_PAID", "Team REG-TEAM has already paid more than its new total."));
+    dependencies.getPrisma.mockReturnValue(prisma);
+
+    await cancelRegistration(event.id, cancelled.id, "user-1", "Cancelled.", new Date("2026-08-12T12:00:00.000Z"));
+
+    expect(statements).toEqual(["SAVEPOINT auto_promote_team", "ROLLBACK TO SAVEPOINT auto_promote_team"]);
+    expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({
+      where: { id: "entry-team" },
+      data: { lastBlockedReason: expect.stringContaining("already paid more") },
+    });
+    expect(tx.registration.update).toHaveBeenCalledWith({ where: { id: cancelled.id }, data: expect.objectContaining({ status: "CANCELLED" }) });
+    expect(tx.registration.update).toHaveBeenCalledWith({ where: { id: fitting.id }, data: { status: "SUBMITTED", cancelledAt: null } });
   });
 });

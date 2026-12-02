@@ -148,6 +148,8 @@ export async function enforceTeamRegistrationRules(
      * so the coach's charge is not overwritten.
      */
     reconcileSharedCoaches?: boolean;
+    /** Rows that just joined the club's seated teams (a new registration, a substituted person): they give way (#2080). */
+    sharedCoachIncoming?: { registrationIds?: Iterable<string>; attendeeIds?: Iterable<string> };
   },
 ): Promise<{ queuedMessageIds: string[] }> {
   const team = await tx.clubEventRegistration.findUnique({
@@ -275,9 +277,15 @@ export async function enforceTeamRegistrationRules(
     const messages = scope === "ANY" ? blocking.map((entry) => permissionDeclinedProblem(entry.name, entry.tlt)) : [permissionDeclinedGenericProblem];
     throw new ClubTeamError("TEAM_RULES", messages.join(" "), messages);
   }
-  // A coach on several teams of the club counts and pays once, on the team registered first (#2080).
+  // A coach on several teams of the club counts and pays once (#2080), where their seat is already held.
   if (options.reconcileSharedCoaches !== false) {
-    await reconcileSharedCoachSeats(tx, { eventId: team.eventId, organizationId: team.organizationId, actorUserId: options.actorUserId, actorAccountId: options.actorAccountId });
+    await reconcileSharedCoachSeats(tx, {
+      eventId: team.eventId,
+      organizationId: team.organizationId,
+      actorUserId: options.actorUserId,
+      actorAccountId: options.actorAccountId,
+      ...(options.sharedCoachIncoming ? { incoming: options.sharedCoachIncoming } : {}),
+    });
   }
   return { queuedMessageIds: flags.queuedMessageIds };
 }

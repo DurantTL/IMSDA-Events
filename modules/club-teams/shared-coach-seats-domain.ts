@@ -1,8 +1,9 @@
 /**
  * A coach on several teams of one club counts once per event (#2080). Pure rules: no database, no clock.
  *
- * The person counts and pays once, on the team registered first. Their row on a later team stays on that team's roster and
- * printed form but adds no seat, no charge and no check-in entry (`RegistrationAttendee.countsForEvent` false).
+ * The person counts and pays once, on the team registered first, and a seat and charge a seated team holds never move to a
+ * team that comes back or a row just added. Their other rows stay on those teams' rosters and printed forms but add no seat,
+ * no charge and no check-in entry (`RegistrationAttendee.countsForEvent` false).
  */
 
 export type SharedCoachRow = {
@@ -14,6 +15,11 @@ export type SharedCoachRow = {
   /** Whether the row is a coach's. Only a coach may be on several teams of one club. */
   coach: boolean;
   countsForEvent: boolean;
+  /**
+   * The row has just joined the club's seated teams: its team was just promoted from the waitlist or reinstated, or the row
+   * was just added or given to a new person. Its flag says nothing about where the seat is settled, so it gives way.
+   */
+  incoming?: boolean;
 };
 
 /** Earliest registration first; the registration id breaks a tie so the choice is always the same. */
@@ -24,10 +30,12 @@ function earlier(a: SharedCoachRow, b: SharedCoachRow) {
 }
 
 /**
- * Which rows count for the event, given the rows of one club's active (submitted or confirmed) registrations for one event.
- * A row that is not a coach's always counts. For each coach: when exactly one of their rows counts it keeps counting (a later
- * save never moves a seat that is already settled); when none counts, the row on the earliest-submitted registration counts;
- * when several count, only the earliest-submitted of those keeps counting. Returns every row's decided flag, by row id.
+ * Which rows count for the event, given the rows of one club's seated (submitted or confirmed) registrations for one event.
+ * A row that is not a coach's always counts. A coach's seat and charge, once held by a seated team, never move: when one of
+ * their settled rows (not incoming) counts, it keeps counting and every other row of theirs does not (with several, the
+ * earliest-submitted keeps it). A team that becomes seated by promotion or reinstatement, or a row just added, gives way to
+ * that row. Only when no settled row counts does the row on the earliest-submitted seated team take the seat. Returns every
+ * row's decided flag, by row id.
  */
 export function decideSharedCoachSeats(rows: readonly SharedCoachRow[]): Map<string, boolean> {
   const decided = new Map<string, boolean>();
@@ -43,8 +51,8 @@ export function decideSharedCoachSeats(rows: readonly SharedCoachRow[]): Map<str
   }
   for (const personRows of coachRowsByPerson.values()) {
     const ordered = [...personRows].sort(earlier);
-    const counted = ordered.filter((row) => row.countsForEvent);
-    const keep = counted.length >= 1 ? counted[0]! : ordered[0]!;
+    const settled = ordered.find((row) => row.countsForEvent && !row.incoming);
+    const keep = settled ?? ordered[0]!;
     for (const row of ordered) decided.set(row.rowId, row.rowId === keep.rowId);
   }
   return decided;

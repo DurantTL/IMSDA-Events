@@ -60,6 +60,33 @@ describe("decideSharedCoachSeats (#2080)", () => {
     expect(Object.fromEntries(decided)).toEqual({ member: true, x1: true, y1: true, y2: false });
   });
 
+  it("keeps a seat a seated team holds when an earlier team comes back (promoted or reinstated)", () => {
+    // The first team was cancelled, so the second took the seat; reinstating the first leaves it there.
+    const decided = decideSharedCoachSeats([
+      row("reinstated", "coach-1", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: true, incoming: true }),
+      row("held", "coach-1", "reg-2", "2026-11-02T10:00:00Z", { countsForEvent: true }),
+    ]);
+    expect(decided.get("reinstated")).toBe(false);
+    expect(decided.get("held")).toBe(true);
+  });
+
+  it("gives a just-added row way to the coach's counted row, wherever it is", () => {
+    const changes = sharedCoachSeatChanges([
+      row("added-to-first", "coach-1", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: true, incoming: true }),
+      row("held", "coach-1", "reg-2", "2026-11-02T10:00:00Z", { countsForEvent: true }),
+    ]);
+    expect(changes.map((change) => [change.row.rowId, change.countsForEvent])).toEqual([["added-to-first", false]]);
+  });
+
+  it("counts the earliest row, incoming or not, when no seated row counts", () => {
+    const decided = decideSharedCoachSeats([
+      row("promoted", "coach-1", "reg-1", "2026-11-01T10:00:00Z", { countsForEvent: false, incoming: true }),
+      row("later", "coach-1", "reg-2", "2026-11-02T10:00:00Z", { countsForEvent: false }),
+    ]);
+    expect(decided.get("promoted")).toBe(true);
+    expect(decided.get("later")).toBe(false);
+  });
+
   it("breaks a tie in submission time by registration id, so the choice is stable", () => {
     const decided = decideSharedCoachSeats([
       row("on-b", "coach-1", "reg-b", "2026-11-01T10:00:00Z", { countsForEvent: false }),
@@ -204,6 +231,73 @@ describe("reconcileSharedCoachSeats (#2080)", () => {
     ]);
     await expect(reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" })).rejects.toMatchObject({ code: "SHARED_COACH_PAID" });
     expect(mocks.appendLedgerEntry).not.toHaveBeenCalled();
+  });
+
+  it("uncounts and credits a promoted earlier team's coach, leaving the seated team's charge where it is", async () => {
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", incoming: { registrationIds: ["reg-1"] } });
+    expect(result.changes).toEqual([{ registrationId: "reg-1", attendeeId: "c1", personId: "person-coach", countsForEvent: false }]);
+    expect(tx.registration.update).toHaveBeenCalledTimes(1);
+    expect(tx.registration.update).toHaveBeenCalledWith({ where: { id: "reg-1" }, data: { totalAmount: 20 } });
+  });
+
+  it("leaves a coach added to the earlier team uncounted when a later team holds their seat", async () => {
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 2000, attendees: [kid("k1"), kid("k2"), coachOn("c1", false)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    expect(await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", incoming: { attendeeIds: ["c1"] } })).toEqual({ changes: [], repriced: [] });
+  });
+
+  it("gives a substituted-in coach's row way to the seat they hold elsewhere, and charges their old seat's next team", async () => {
+    // Row c1 on reg-1 held another coach's seat; that coach is replaced by person-coach, who already counts on reg-2.
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", incoming: { attendeeIds: ["c1"] } });
+    expect(result.changes).toEqual([{ registrationId: "reg-1", attendeeId: "c1", personId: "person-coach", countsForEvent: false }]);
+    expect(result.repriced).toEqual([{ registrationId: "reg-1", previousTotalCents: 3500, totalCents: 2000 }]);
+  });
+
+  it("moves a transferred coach's seat without adding or removing a charge anywhere", async () => {
+    // The moved row (counted on the old club's first team) left; the old club's second team now seats the coach, at no charge.
+    const tx = reconcileTx([{ id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 2000, attendees: [kid("k3"), kid("k4"), coachOn("c2", false)] }]);
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", incoming: { attendeeIds: ["c1"] }, unrepricedPersonIds: ["person-coach"] });
+    expect(tx.registrationAttendee.update).toHaveBeenCalledWith({ where: { id: "c2" }, data: { countsForEvent: true } });
+    expect(result.repriced).toEqual([]);
+    expect(tx.registration.update).not.toHaveBeenCalled();
+    expect(mocks.appendLedgerEntry).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ chargeLeftInPlace: true }) }), tx);
+  });
+
+  it("prices on the answers being saved, not the last stored ones", async () => {
+    // Five people sponsored at $1 each, capped at the people counted: taking the coach out also takes $1 of sponsorship off.
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3200, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    const result = await reconcileSharedCoachSeats(tx as never, {
+      eventId: "event-1", organizationId: "club-1", incoming: { attendeeIds: ["c2"] },
+      registrationAnswers: { registrationId: "reg-2", responses: { meal_sponsorship_count: 5 }, pricingDate: "2026-11-01" },
+    });
+    expect(result.repriced).toEqual([{ registrationId: "reg-2", previousTotalCents: 3200, totalCents: 1800 }]);
+  });
+
+  it("checks every team against what it paid before writing anything", async () => {
+    // A second coach is charged on reg-1 first in order, but reg-2's refusal stops the whole settlement before any write.
+    const otherCoach = (id: string, countsForEvent: boolean): Attendee => ({ ...coachOn(id, countsForEvent), personId: "person-coach-2" });
+    const tx = reconcileTx([
+      { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), coachOn("c1", true), otherCoach("d1", false)] },
+      { id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 3500, paidCents: 3500, attendees: [kid("k3"), kid("k4"), coachOn("c2", true)] },
+    ]);
+    await expect(reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1", incoming: { registrationIds: ["reg-2"] } })).rejects.toMatchObject({ code: "SHARED_COACH_PAID" });
+    expect(tx.registrationAttendee.update).not.toHaveBeenCalled();
+    expect(tx.registration.update).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
   it("changes nothing when every coach already counts once", async () => {

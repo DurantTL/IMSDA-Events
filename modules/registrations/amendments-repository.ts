@@ -5,7 +5,7 @@ import { ledgerActor, moneyOnlyPricingSnapshot, type LedgerActor } from "@/modul
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { partnerClubIssue, partnerClubProblem } from "@/modules/club-registrations/domain";
 import { enforceTeamRegistrationRules } from "@/modules/club-teams/registration-guard";
-import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
+import { coachesCountedElsewhere, reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { ROLE_FIELD_KEY, formAsksRole } from "@/modules/club-teams/rules";
 import { deliverPermissionMessages } from "@/modules/club-teams/permission-repository";
 import { checkLocationSeats } from "@/modules/event-locations/admission";
@@ -1332,12 +1332,33 @@ async function prepareAmendment(
     website: "",
   };
   // A coach whose seat and charge are on another team of the club (#2080) keeps that on this save: their row stays unpriced
-  // and holds no seat. A person added here is priced; the shared-coach settlement after the save uncharges them if needed.
+  // and holds no seat. A coach added here who already counts on another seated team of the club joins the same way, so the
+  // quote, the saved price lines and the seat counts leave them out.
   const unpricedAttendeeIndexes = new Set<number>();
   input.attendees.forEach((attendee, index) => {
     const current = attendee.attendeeId ? currentById.get(attendee.attendeeId) : undefined;
     if (current && current.countsForEvent === false) unpricedAttendeeIndexes.add(index);
   });
+  const uncountedNewClientIds = new Set<string>();
+  const clubTeamOrganizationId = registration.clubRegistration?.organizationId;
+  if (clubTeamOrganizationId) {
+    const newCoaches = input.attendees.flatMap((attendee) => {
+      const options = attendee.attendeeId ? undefined : serverOptions.attendees?.get(attendee.clientId);
+      return options?.personId && options.profileMetadata?.teamRole === "COACH" ? [{ clientId: attendee.clientId, personId: options.personId }] : [];
+    });
+    if (newCoaches.length > 0) {
+      const countedElsewhere = await coachesCountedElsewhere(tx, {
+        eventId,
+        organizationId: clubTeamOrganizationId,
+        personIds: newCoaches.map((coach) => coach.personId),
+        excludeRegistrationId: registration.id,
+      });
+      for (const coach of newCoaches) if (countedElsewhere.has(coach.personId)) uncountedNewClientIds.add(coach.clientId);
+      input.attendees.forEach((attendee, index) => {
+        if (uncountedNewClientIds.has(attendee.clientId)) unpricedAttendeeIndexes.add(index);
+      });
+    }
+  }
   const prepareOptions = {
     timeZone: registration.event.timezone,
     now: pricingInstant,
@@ -1583,6 +1604,7 @@ async function prepareAmendment(
     pricingSnapshot,
     nextPricingSnapshot,
     removedAttendees,
+    uncountedNewClientIds,
     quoteFingerprint,
     paidCents: netPaidCents,
     adjustmentsCents,
@@ -1772,6 +1794,7 @@ async function amendRegistrationInner(
           attendeeId: string;
           responses: Record<string, unknown>;
         }> = [];
+        const addedAttendeeIds: string[] = [];
         // Counts only, for the audit: people whose Person row took a corrected name (#650).
         const personNameSync = { updated: 0, replaced: 0 };
 
@@ -1886,6 +1909,8 @@ async function amendRegistrationInner(
                 eventId,
                 registrationId,
                 personId: person.id,
+                // A coach already counted on another team of the club holds no seat or charge here (#2080).
+                ...(prepared.uncountedNewClientIds.has(inputAttendee.clientId) ? { countsForEvent: false } : {}),
                 ...resolveAmendmentAttendeeType(
                   prepared.definition,
                   { ...prepared.prepared.registrationResponses, ...attendee.responses },
@@ -1911,6 +1936,7 @@ async function amendRegistrationInner(
               attendeeId: created.id,
               responses: attendee.responses,
             });
+            addedAttendeeIds.push(created.id);
           }
         }
 
@@ -1964,13 +1990,17 @@ async function amendRegistrationInner(
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
-        // A coach on several teams of the club counts and pays once, on the team registered first (#2080): a coach added here
-        // who already counts on another team is uncounted and uncharged; one removed here moves their charge to their next team.
+        // A coach on several teams of the club counts and pays once (#2080): a coach added here who already counts on another
+        // team stays uncounted and uncharged; one removed here from the team that held their seat is charged on their next team.
         const sharedCoachTeam = prepared.registration.clubRegistration;
         if (sharedCoachTeam) {
           await reconcileSharedCoachSeats(tx, {
             eventId,
             organizationId: sharedCoachTeam.organizationId,
+            // A row added here gives way to a seat the coach already holds on another team.
+            incoming: { attendeeIds: addedAttendeeIds },
+            // Priced on the answers this save writes: its operation row is written further down.
+            registrationAnswers: { registrationId, responses: prepared.prepared.registrationResponses, pricingDate: prepared.prepared.pricingDate },
             ...(actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? { actorUserId: actor.id } : {}),
             ...(actor.kind === "CLUB_DIRECTOR" ? { actorAccountId: actor.attendeeAccountId } : {}),
           });

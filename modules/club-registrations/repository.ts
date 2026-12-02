@@ -856,12 +856,24 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
   const registrationAnswers = clubRegistration
     ? await currentRegistrationAnswers(eventId, clubRegistration.registrationId)
     : null;
+  // Coaches already counted and charged with another seated team of the club (#2080): the form prices them at nothing here,
+  // as the server does when this team is saved.
+  const countedElsewhere = multipleTeams
+    ? await coachesCountedElsewhere(getPrisma(), {
+      eventId,
+      organizationId,
+      personIds: members.flatMap((member) => (member.personId ? [member.personId] : [])),
+      ...(clubRegistration ? { excludeRegistrationId: clubRegistration.registrationId } : {}),
+    })
+    : new Set<string>();
   const roster = members
     .map((member) => {
       const person = rosterPerson(member, ageDate);
       return {
         memberId: member.id,
         clientId: clubAttendeeClientId(member.id),
+        /** A coach counted and charged with another team of the club (#2080): no seat and no charge on this one. */
+        countedWithAnotherTeam: member.personId ? countedElsewhere.has(member.personId) : false,
         firstName: person.firstName,
         lastName: person.lastName,
         ageOnEventDate: person.ageOnEventDate,

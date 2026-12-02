@@ -18,7 +18,8 @@
  * - an event without team rules behaves exactly as a club event always has;
  * - a coach on two teams of one club counts and pays once, on the team registered first (#2080): one seat, one charge, the
  *   later team's row kept on its roster and printed form, check-in lists them once, an edit keeps it, and cancelling the
- *   first team moves the seat and the charge to the second (reinstating it moves them back).
+ *   first team moves the seat and the charge to the second, where they stay when the first is reinstated, a coach added to
+ *   the earlier team is not charged there, and a team promoted from the waitlist gives way to the seat another team holds.
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:pbe-registration
@@ -918,7 +919,7 @@ async function main() {
 
   // 19. A coach on two teams of one club counts and pays once, on the team registered first (#2080). The form is priced here
   // (Pathfinder $10, Coach $15) so the charge can be seen: team one is $35 and team two $20, never $35 twice.
-  const { cancelRegistration, reactivateRegistration } = await import("../modules/registrations/lifecycle-repository");
+  const { cancelRegistration, reactivateRegistration, moveRegistrationToWaitlist, promoteRegistrationFromWaitlist } = await import("../modules/registrations/lifecycle-repository");
   const { listRegistrations } = await import("../modules/registrations/repository");
   const { projectCheckInArrivals } = await import("../modules/checkin/arrival-view");
   const { COUNTED_WITH_ANOTHER_TEAM_NOTE } = await import("../modules/club-teams/shared-coach-seats-domain");
@@ -960,11 +961,11 @@ async function main() {
   const sharedForm = await loadFilledTeamForm({ eventId, organizationId: clubOf("h"), teamKey: "shared two" });
   assert(sharedForm?.model.filled?.coaches.some((name) => name.includes(COUNTED_WITH_ANOTHER_TEAM_NOTE)), "the second team's printed form lists the coach with the note");
   // A director edit of the second team keeps the coach uncounted and uncharged.
-  const editShared = (row: typeof shared.two, selected: string[]) => ({
+  const editShared = (row: typeof shared.two, selected: string[], teamKey = "shared two") => ({
     clientRequestId: randomUUID(), expectedUpdatedAt: row.registration.updatedAt.toISOString(), selectedMemberIds: selected.map((key) => members.get(`h:${key}`)!),
     keptGuestIds: [] as string[], keptOffRosterAttendeeIds: [] as string[], newGuests: [] as never[],
     attendeeResponses: Object.fromEntries(selected.map((key) => [clientId("h", key), { attendee_type: key.startsWith("coach") ? "Coach" : "Pathfinder" }])),
-    teamKey: "shared two",
+    teamKey,
   });
   await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.two, ["y3", "y4", "coach1"]), now);
   shared = await sharedState();
@@ -984,12 +985,33 @@ async function main() {
   assert(moved?.kind === "CHARGE" && moved.amountCents === 1500, "the coach's charge on the second team is in its ledger");
   const twoLedger = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.two.registrationId }, _sum: { amountCents: true } });
   assert(twoLedger._sum.amountCents === 3500, `the second team's ledger adds up to its total: got ${twoLedger._sum.amountCents}`);
-  // Reinstating the first team gives the seat and the charge back to it.
+  // Reinstating the first team leaves the seat and the charge with the second, which already holds them.
   await reactivateRegistration(eventId, shared.one.registrationId, staffUserId, "Synthetic check", now);
   shared = await sharedState();
-  assert(shared.oneCoach.countsForEvent && !shared.twoCoach.countsForEvent && shared.oneTotal === 35 && shared.twoTotal === 20, `the reinstated first team counts the coach again: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(!shared.oneCoach.countsForEvent && shared.twoCoach.countsForEvent && shared.oneTotal === 20 && shared.twoTotal === 35, `the reinstated first team does not take the coach back: got ${shared.oneTotal} and ${shared.twoTotal}`);
   assert(await seatsOfClub() === 5, "the reinstated club holds five seats again");
-  console.log("ok  a coach on two teams counts and pays once, on the first team; an edit keeps it; a cancel moves it to the second and back");
+  // An edit adding the coach to the earlier team: they come back uncounted and uncharged there, and the second team keeps them.
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.one, ["y1", "y2"], "shared one"), now);
+  shared = await sharedState();
+  assert(shared.oneTotal === 20 && shared.twoTotal === 35, `taking the uncounted coach off the first team changes no total: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  await club.amendClubRegistration(clubOf("h"), eventId, actor, editShared(shared.one, ["y1", "y2", "coach1"], "shared one"), now);
+  shared = await sharedState();
+  assert(!shared.oneCoach.countsForEvent && shared.twoCoach.countsForEvent && shared.oneTotal === 20 && shared.twoTotal === 35, `a coach added to the earlier team is not charged there: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "a coach added to the earlier team takes no second seat");
+  // A team promoted from the waitlist gives way to the seat another team holds.
+  await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: true, autoPromoteWaitlist: false } });
+  await moveRegistrationToWaitlist(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(shared.oneCoach.countsForEvent && shared.oneTotal === 35, `with the second team waitlisted the first counts and charges the coach: got ${shared.oneTotal}`);
+  await promoteRegistrationFromWaitlist(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  shared = await sharedState();
+  assert(shared.oneCoach.countsForEvent && !shared.twoCoach.countsForEvent && shared.oneTotal === 35 && shared.twoTotal === 20, `the promoted second team gives way to the first: got ${shared.oneTotal} and ${shared.twoTotal}`);
+  assert(await seatsOfClub() === 5, "the promoted club holds five seats");
+  const oneLedger = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.one.registrationId }, _sum: { amountCents: true } });
+  const twoLedgerAfter = await prisma.registrationLedgerEntry.aggregate({ where: { registrationId: shared.two.registrationId }, _sum: { amountCents: true } });
+  assert(oneLedger._sum.amountCents === 3500 && twoLedgerAfter._sum.amountCents === 2000, `each team's ledger adds up to its total: got ${oneLedger._sum.amountCents} and ${twoLedgerAfter._sum.amountCents}`);
+  await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: false } });
+  console.log("ok  a coach on two teams counts and pays once; an edit keeps it; a cancel moves it; a reinstated, added-to or promoted team gives way");
 }
 
 main()

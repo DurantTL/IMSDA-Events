@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/modules/notifications/settings", () => ({ isNotificationEnabled: mocks.isNotificationEnabled }));
+// Where a shared coach counts (#2080) is settled by its own module (shared-coach-seats-2080.test.ts); here only how a move calls it.
+const sharedCoachMocks = vi.hoisted(() => ({ reconcileSharedCoachSeats: vi.fn(async () => ({ changes: [], repriced: [] })) }));
+vi.mock("@/modules/club-teams/shared-coach-seats", () => sharedCoachMocks);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
@@ -381,6 +384,15 @@ describe("registration moves (staff approve each one)", () => {
     db.eventMealSelection.count.mockResolvedValue(0);
     for (const name of ["registrationAdjustment", "honorEnrollment", "registrationCapacityReservation"]) {
       db[name]!.updateMany!.mockResolvedValue({ count: 1 });
+    }
+  });
+
+  it("settles a moved coach's seat in both clubs without moving their charge, so they are charged once (#2080)", async () => {
+    await approveRegistrationMove("move-1", "ok", staff, now);
+    for (const organizationId of ["club-a", "club-b"]) {
+      expect(sharedCoachMocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(expect.anything(), {
+        eventId: "event-1", organizationId, actorUserId: staff.userId, incoming: { attendeeIds: ["att-1"] }, unrepricedPersonIds: ["person-ada"],
+      });
     }
   });
 

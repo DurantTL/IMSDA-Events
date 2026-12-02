@@ -1600,11 +1600,19 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   // `updatedAt` moves on both, so an amendment review opened before this move is refused as stale.
   await tx.registration.update({ where: { id: fromRegistrationId }, data: { totalAmount: fromTotalAfter / 100, updatedAt: now } });
   await tx.registration.update({ where: { id: toRegistrationId }, data: { totalAmount: toTotalAfter / 100, updatedAt: now } });
-  // A coach on several teams counts and pays once per club (#2080): a coach who moved away from a team that held their seat
-  // is counted on their next team of the sending club, and one who arrives where they already count is not counted twice.
+  // A coach on several teams counts once per club (#2080): a coach who moved away from a team that held their seat is
+  // counted on their next team of the sending club, and one who arrives where they already count is not counted twice. Their
+  // charge is not moved: like everyone moved here, their base price stays on the old registration until staff adjust, so a
+  // seat that moves for them adds or removes no charge anywhere, and they are charged exactly once across the event.
   try {
     for (const organizationId of new Set([move.transfer.fromOrganizationId, move.transfer.toOrganizationId])) {
-      await reconcileSharedCoachSeats(tx, { eventId: move.eventId, organizationId, actorUserId: actor.userId });
+      await reconcileSharedCoachSeats(tx, {
+        eventId: move.eventId,
+        organizationId,
+        actorUserId: actor.userId,
+        incoming: { attendeeIds: [attendeeId] },
+        unrepricedPersonIds: [move.attendee.personId],
+      });
     }
   } catch (error) {
     if (error instanceof ClubTeamError) throw new MemberTransferError("MOVE_BLOCKED", error.message);

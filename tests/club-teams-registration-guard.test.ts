@@ -88,6 +88,15 @@ describe("enforceTeamRegistrationRules (#809)", () => {
     expect(mocks.reconcileSharedCoachSeats).not.toHaveBeenCalled();
   });
 
+  it("passes a substituted or newly submitted row on as incoming, so it gives way to a seat already held (#2080)", async () => {
+    const people = [attendee("a", "Alex One", { age: 14 }), attendee("b", "Blake Two", { age: 15 })];
+    const tx = transaction({ attendees: people, roster: rosterOf("a", "b") });
+    await enforceTeamRegistrationRules(tx, "reg-1", { notifyApprovers: true, actorUserId: "user-1", sharedCoachIncoming: { attendeeIds: ["att-a"] } });
+    expect(mocks.reconcileSharedCoachSeats).toHaveBeenCalledWith(tx, {
+      eventId: "event-1", organizationId: "club-1", actorUserId: "user-1", actorAccountId: undefined, incoming: { attendeeIds: ["att-a"] },
+    });
+  });
+
   it("reads the settings inside the transaction it was given, and passes a team that keeps the rules", async () => {
     const tx = transaction({ attendees: [attendee("a", "Alex One", { age: 14 }), attendee("b", "Blake Two", { age: 15 })], roster: rosterOf("a", "b") });
     await enforceTeamRegistrationRules(tx, "reg-1", { notifyApprovers: true });

@@ -260,16 +260,30 @@ function countedAttendees(registration: LifecycleRegistration) {
 
 /**
  * After a team registration's status changes, settles where each coach of its club counts (#2080): a coach whose counted
- * team was cancelled or waitlisted is counted and charged on their next team, and one on a team that comes back is counted
- * there once only. Nothing for a registration that is not a club team's.
+ * team was cancelled or waitlisted is counted and charged on their next seated team. A team that comes back (promoted or
+ * reinstated) is `incoming`: its coach rows give way to a seat and charge another seated team already holds, so those never
+ * move. Nothing for a registration that is not a club team's. A refusal (a total that would fall below what was paid) is a
+ * lifecycle error marked `sharedCoachPaid`, so an automatic promotion can skip the team instead of failing.
  */
-async function settleSharedCoaches(tx: Prisma.TransactionClient, registration: LifecycleRegistration, actorUserId: string | null) {
+async function settleSharedCoaches(
+  tx: Prisma.TransactionClient,
+  registration: LifecycleRegistration,
+  actorUserId: string | null,
+  options: { incoming?: boolean } = {},
+) {
   const organizationId = registration.clubRegistration?.organizationId;
   if (!organizationId) return;
   try {
-    await reconcileSharedCoachSeats(tx, { eventId: registration.eventId, organizationId, ...(actorUserId ? { actorUserId } : {}) });
+    await reconcileSharedCoachSeats(tx, {
+      eventId: registration.eventId,
+      organizationId,
+      ...(actorUserId ? { actorUserId } : {}),
+      ...(options.incoming ? { incoming: { registrationIds: [registration.id] } } : {}),
+    });
   } catch (error) {
-    if (error instanceof ClubTeamError) throw new RegistrationLifecycleError("INVALID_REGISTRATION_TRANSITION", error.message);
+    if (error instanceof ClubTeamError) {
+      throw new RegistrationLifecycleError("INVALID_REGISTRATION_TRANSITION", error.message, { sharedCoachPaid: true });
+    }
     throw error;
   }
 }
@@ -559,7 +573,7 @@ async function promoteWithinTransaction(
     where: { id: registration.id },
     data: { status: "SUBMITTED", cancelledAt: null },
   });
-  await settleSharedCoaches(tx, registration, actorUserId);
+  await settleSharedCoaches(tx, registration, actorUserId, { incoming: true });
   if (!registration.waitlistEntry) {
     throw new RegistrationLifecycleError(
       "WAITLIST_ENTRY_NOT_FOUND",
@@ -709,15 +723,28 @@ async function autoPromoteEarliestFitting(
       continue;
     }
 
-    const queued = await promoteWithinTransaction(
-      tx,
-      candidate,
-      actorUserId,
-      trigger.reason,
-      now,
-      "REGISTRATION_AUTO_PROMOTED_FROM_WAITLIST",
-      correlationId,
-    );
+    // A club team's promotion settles its shared coaches (#2080), which refuses when a team would be left owing less than it
+    // paid. That skips this team, like any other blocker, rather than failing the change that freed the seats.
+    const teamSavepoint = Boolean(candidate.clubRegistration);
+    if (teamSavepoint) await tx.$executeRawUnsafe("SAVEPOINT auto_promote_team");
+    let queued: Awaited<ReturnType<typeof promoteWithinTransaction>>;
+    try {
+      queued = await promoteWithinTransaction(
+        tx,
+        candidate,
+        actorUserId,
+        trigger.reason,
+        now,
+        "REGISTRATION_AUTO_PROMOTED_FROM_WAITLIST",
+        correlationId,
+      );
+    } catch (error) {
+      if (!teamSavepoint || !(error instanceof RegistrationLifecycleError && error.details.sharedCoachPaid === true)) throw error;
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_team");
+      await noteBlocked(tx, entry.id, currentReason, error.message.slice(0, 500));
+      continue;
+    }
+    if (teamSavepoint) await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_team");
     return {
       registrationId: candidate.id,
       pendingMessageIds: queued.pendingMessageIds,
@@ -1156,7 +1183,7 @@ async function reactivateRegistrationInner(
       where: { id: registration.id },
       data: { status: targetStatus, cancelledAt: null },
     });
-    await settleSharedCoaches(tx, registration, actorUserId);
+    await settleSharedCoaches(tx, registration, actorUserId, { incoming: true });
     if (registration.waitlistEntry?.status === "REMOVED") {
       await tx.registrationWaitlistEntry.update({
         where: { id: registration.waitlistEntry.id },

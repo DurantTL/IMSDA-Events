@@ -546,6 +546,8 @@ export function ClubRegistrationWorkspace({
     locationId,
     teamName: multipleTeams ? draft.teamName.trim() : null,
     noCost: workspace.event.noCost,
+    // A coach counted with another team of the club is priced at nothing here, as the server prices them (#2080).
+    unpricedClientIds: workspace.roster.filter((person) => person.countedWithAnotherTeam).map((person) => person.clientId),
     draftKey: multipleTeams ? draft.draftKey : null,
     honorSelections: hasHonors ? honorPicks : {},
     honorConfirmations: hasHonors ? confirmedHonors : {},
@@ -572,7 +574,7 @@ export function ClubRegistrationWorkspace({
       router.refresh();
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [initialAttendees, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, base, onDraftChange, router, organizationId, workspace.event.id, queue]);
+  }), [initialAttendees, workspace.roster, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, base, onDraftChange, router, organizationId, workspace.event.id, queue]);
 
   const saveLabel = conflict
     ? DRAFT_CONFLICT_MESSAGE
