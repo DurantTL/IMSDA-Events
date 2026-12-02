@@ -176,6 +176,7 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
     // A system administrator reaches the Youth directory from the Clubs hub and Find a page; a Youth Admin has no other Clubs tab.
     { key: "youth-directory", destination: "/admin/youth", visible: (v) => Boolean(v.youthDirectory) && !v.isSystemAdmin },
     { key: "transfers", destination: "/admin/clubs/transfers", visible: clubs },
+    { key: "club-awards", destination: "/admin/clubs/awards", visible: clubs },
     {
       key: "monthly-records",
       destination: clubsAdminRecordsHref,
@@ -353,6 +354,7 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   // Club invites is the Invited view of Club leaders (#1589).
   if (under(pathname, "/admin/clubs/leaders") || under(pathname, "/admin/clubs/invites")) return place("clubs", "leaders");
   if (under(pathname, "/admin/clubs/transfers")) return place("clubs", "transfers");
+  if (under(pathname, "/admin/clubs/awards")) return place("clubs", "club-awards");
   if (under(pathname, "/admin/youth")) return place("clubs", "youth-directory");
   if (under(pathname, "/admin/clubs/import")) return place("clubs", "club-summary", "/admin/clubs/import");
   if (under(pathname, "/admin/clubs/health-import")) return place("clubs", "club-summary", clubsAdminHealthImportHref);

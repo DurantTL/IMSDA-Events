@@ -128,8 +128,8 @@ describe("the printed certificates list", () => {
     ]);
     const list = await loadClubCertificates("club-1", director, now);
     const query = mocks.prisma.clubCertificate.findMany.mock.calls[0]![0];
-    expect(query).toMatchObject({ where: { organizationId: "club-1" }, take: 50, orderBy: [{ issuedAt: "desc" }, { id: "desc" }] });
-    expect(mocks.prisma.clubCertificate.count).toHaveBeenCalledWith({ where: { organizationId: "club-1" } });
+    expect(query).toMatchObject({ where: { organizationId: "club-1", kind: { in: ["HONOR", "CLASS"] } }, take: 50, orderBy: [{ issuedAt: "desc" }, { id: "desc" }] });
+    expect(mocks.prisma.clubCertificate.count).toHaveBeenCalledWith({ where: { organizationId: "club-1", kind: { in: ["HONOR", "CLASS"] } } });
     expect(list?.issued.total).toBe(73);
     expect(list?.issued.rows.map((row) => [row.code, row.voidedAt])).toEqual([["ABCD2345", null], ["WXYZ6789", "2026-10-02T10:00:00.000Z"]]);
   });
@@ -140,7 +140,7 @@ describe("voiding", () => {
     mocks.prisma.clubCertificate.updateMany.mockResolvedValue({ count: 1 });
     expect(await voidClubCertificate("club-1", "cert-9", director, actor, now)).toBe(true);
     expect(mocks.prisma.clubCertificate.updateMany).toHaveBeenCalledWith({
-      where: { id: "cert-9", organizationId: "club-1", voidedAt: null },
+      where: { id: "cert-9", organizationId: "club-1", kind: { in: ["HONOR", "CLASS"] }, voidedAt: null },
       data: { voidedAt: now, activeKey: null, voidedByAccountId: "account-1" },
     });
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CERTIFICATE_VOIDED", entityId: "cert-9", metadata: { organizationId: "club-1", certificateId: "cert-9", actorAttendeeAccountId: "account-1" } });

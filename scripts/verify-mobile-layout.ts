@@ -577,6 +577,8 @@ const pages: PageSpec[] = [
   staff("clubs-forms-missing", "/admin/club-forms?view=missing&year=2026-27", "system-admin"),
   staff("club-leaders", "/admin/clubs/leaders", "system-admin"),
   staff("club-transfers", "/admin/clubs/transfers", "system-admin"),
+  // Club award certificates (#2052): the form with the club checklist, for a conference admin.
+  { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
   staff("youth-directory", "/admin/youth", "system-admin"),
   staff("youth-directory-filtered", "/admin/youth?grade=GRADE_7&schoolType=PUBLIC_SCHOOL&sort=grade", "system-admin"),
   staff("club-transfers-overdue", "/admin/clubs/transfers?view=overdue", "system-admin"),

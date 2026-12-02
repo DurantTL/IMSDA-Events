@@ -8663,6 +8663,8 @@ model EventCloneRecord {
 enum ClubCertificateKind {
   HONOR
   CLASS
+  /// A conference-issued award for a whole club (no person); `title` is the award name and `refId` a key made from it.
+  CLUB_AWARD
 }
 
 /// One printed class or honor certificate (#2052, optional feature `completion-certificates`). Printing records it once
