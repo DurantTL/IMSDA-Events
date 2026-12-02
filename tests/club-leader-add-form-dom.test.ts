@@ -91,6 +91,16 @@ describe("Add a leader on the Club leaders list", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
+  it("shows a field problem the server names on that field", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ issues: [{ path: ["reason"], message: "Give a short reason (at least 3 characters)." }] }), { status: 400 })));
+    mounted = await mount(createElement(ClubLeaderAddForm, { clubs, defaultClubId: null }));
+    await click(button("Add a leader"));
+    await fill("club_a");
+    await submitForm();
+    expect(mounted.container.querySelector(".form-error-summary")!.textContent).toContain("Give a short reason");
+    expect(mounted.container.querySelector('input[name="reason"]')!.getAttribute("aria-invalid")).toBe("true");
+  });
+
   it("does not post without a club", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
@@ -98,7 +108,10 @@ describe("Add a leader on the Club leaders list", () => {
     await click(button("Add a leader"));
     await submitForm();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(mounted.container.querySelector('[role="alert"]')!.textContent).toBe("Choose the club this leader belongs to.");
+    const summary = mounted.container.querySelector(".form-error-summary")!;
+    expect(summary.textContent).toContain("Choose the club this leader belongs to.");
+    expect(summary.textContent).toContain("Enter a valid email address.");
+    expect(mounted.container.querySelector('select[name="club"]')!.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("Cancel closes the form and returns focus to the button", async () => {
