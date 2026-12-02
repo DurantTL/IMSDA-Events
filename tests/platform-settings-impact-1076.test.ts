@@ -8,6 +8,11 @@ import {
 const saved: PlatformSettingsDraft = {
   organizationName: "Synthetic Conference",
   logoUrl: "",
+  shortName: "",
+  productName: "",
+  productDescriptor: "",
+  regionLine: "",
+  clubHelpEmail: "",
   publicWebsiteUrl: "https://example.test",
   defaultTimezone: "America/Chicago",
   defaultAttendeeEditPolicy: "VERIFY_EVERY_EDIT",
@@ -27,6 +32,12 @@ const saved: PlatformSettingsDraft = {
 describe("platform settings change preview (#1076)", () => {
   it("treats the homepage help email's letter case as no change", () => {
     expect(platformSettingsChanges(saved, { ...saved, publicHelpEmail: " Help@Example.test " })).toEqual([]);
+  });
+
+  it("lists a branding edit and treats the club help email's letter case as no change", () => {
+    expect(platformSettingsChanges(saved, { ...saved, clubHelpEmail: " Youth@Example.test " })).toHaveLength(1);
+    expect(platformSettingsChanges({ ...saved, clubHelpEmail: "youth@example.test" }, { ...saved, clubHelpEmail: "Youth@Example.test" })).toEqual([]);
+    expect(platformSettingsChanges(saved, { ...saved, regionLine: "North and South" })[0]).toMatchObject({ field: "regionLine", label: "Region line", from: "(blank)" });
   });
 
   it("lists nothing when nothing changed", () => {

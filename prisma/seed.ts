@@ -82,6 +82,25 @@ async function upsertActiveHouseholdMember(
 }
 
 async function main() {
+  // The seeded site shows the conference's own branding (#2026): new databases default to neutral names, so the
+  // synthetic site sets the values explicitly. An existing row is left as it is.
+  await prisma.platformSettings.upsert({
+    where: { id: "platform" },
+    update: {},
+    create: {
+      id: "platform",
+      organizationName: "IMSDA Events",
+      defaultSenderName: "IMSDA Events",
+      emailHeaderName: "IMSDA Events",
+      emailClubHeaderName: "IMSDA Events",
+      shortName: "IMSDA",
+      productName: "IMAdventist",
+      productDescriptor: "Events & Club Ministry",
+      regionLine: "Iowa and Missouri",
+      clubHelpEmail: "youth@imsda.org",
+    },
+  });
+
   const admin = await prisma.user.upsert({
     where: { email: "admin@imsda-events.test" },
     update: { displayName: "Morgan Event Admin" },

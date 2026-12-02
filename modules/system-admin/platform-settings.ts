@@ -48,6 +48,16 @@ const emailHeaderNameField = z.string().transform((value, ctx) => {
 export const platformSettingsInputSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
   logoUrl: optionalUrl,
+  /**
+   * Branding (#2026). Absent means "leave as it is" (a client from before this setting), not "clear": a blank string clears.
+   * Short name and product name fall back to the organization name; the descriptor, region line and club help address
+   * are left out when blank (the club help address then uses the general help address).
+   */
+  shortName: z.union([z.undefined(), optionalField(z.string().max(40))]),
+  productName: z.union([z.undefined(), optionalField(z.string().max(60))]),
+  productDescriptor: z.union([z.undefined(), optionalField(z.string().max(80))]),
+  regionLine: z.union([z.undefined(), optionalField(z.string().max(80))]),
+  clubHelpEmail: z.union([z.undefined(), optionalEmail]),
   publicWebsiteUrl: optionalUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
   // The central email sender (name, address, reply-to) is edited on System management > Email only (#1043), so the
@@ -122,6 +132,12 @@ export const platformAddressesInputSchema = z.object({
 export type PlatformAddressesInput = z.infer<typeof platformAddressesInputSchema>;
 
 export type PlatformSettingsRecord = PlatformSettingsInput & PlatformAddressesInput & {
+  /** Branding (#2026): null when not set. */
+  shortName: string | null;
+  productName: string | null;
+  productDescriptor: string | null;
+  regionLine: string | null;
+  clubHelpEmail: string | null;
   /** The central sender, read-only here; `central-sender.ts` writes it. */
   defaultSenderName: string;
   defaultSenderEmail: string | null;
@@ -151,6 +167,11 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
   return {
     organizationName: row.organizationName,
     logoUrl: row.logoUrl,
+    shortName: row.shortName,
+    productName: row.productName,
+    productDescriptor: row.productDescriptor,
+    regionLine: row.regionLine,
+    clubHelpEmail: row.clubHelpEmail,
     supportContact: row.supportContact,
     publicWebsiteUrl: row.publicWebsiteUrl,
     defaultTimezone: row.defaultTimezone,
@@ -250,6 +271,11 @@ async function countPasskeyOnlyStaff(tx: Pick<ReturnType<typeof getPrisma>, "use
 const BASELINE_FIELDS = [
   "organizationName",
   "logoUrl",
+  "shortName",
+  "productName",
+  "productDescriptor",
+  "regionLine",
+  "clubHelpEmail",
   "publicWebsiteUrl",
   "defaultTimezone",
   "defaultAttendeeEditPolicy",
@@ -283,7 +309,7 @@ export async function updatePlatformSettings(
     // meanwhile is neither reported as a conflict nor written back stale (#1076).
     const normalize = (key: string, value: unknown) => {
       const text = String(value ?? "").trim();
-      return key === "passkeyRpId" || key === "publicHelpEmail" || key === "emailHelpEmail" ? text.toLowerCase() : text;
+      return key === "passkeyRpId" || key === "publicHelpEmail" || key === "emailHelpEmail" || key === "clubHelpEmail" ? text.toLowerCase() : text;
     };
     let edited: readonly (typeof BASELINE_FIELDS)[number][] = BASELINE_FIELDS;
     if (baseline && before) {
@@ -352,6 +378,11 @@ export async function updatePlatformSettings(
           before: before
             ? {
               organizationName: before.organizationName,
+              shortName: before.shortName,
+              productName: before.productName,
+              productDescriptor: before.productDescriptor,
+              regionLine: before.regionLine,
+              clubHelpEmail: before.clubHelpEmail,
               defaultTimezone: before.defaultTimezone,
               defaultAttendeeEditPolicy: before.defaultAttendeeEditPolicy,
               passkeyRpId: before.passkeyRpId,
@@ -369,6 +400,11 @@ export async function updatePlatformSettings(
             : null,
           after: {
             organizationName: input.organizationName,
+            shortName: input.shortName === undefined ? before?.shortName ?? null : input.shortName,
+            productName: input.productName === undefined ? before?.productName ?? null : input.productName,
+            productDescriptor: input.productDescriptor === undefined ? before?.productDescriptor ?? null : input.productDescriptor,
+            regionLine: input.regionLine === undefined ? before?.regionLine ?? null : input.regionLine,
+            clubHelpEmail: input.clubHelpEmail === undefined ? before?.clubHelpEmail ?? null : input.clubHelpEmail,
             defaultTimezone: input.defaultTimezone,
             defaultAttendeeEditPolicy: input.defaultAttendeeEditPolicy,
             passkeyRpId: input.passkeyRpId ?? null,
