@@ -29,6 +29,12 @@ function optionalField<T extends z.ZodType<string>>(inner: T) {
   ).nullable().optional().transform((value) => (value ? value : null));
 }
 
+/** A one-line branding name: no line breaks or control characters (like an email header name). Blank is handled by `optionalField`. */
+const brandingLine = (max: number) => z.string().max(max).refine(
+  (value) => !/[\u0000-\u001f\u007f]/.test(value),
+  "Use letters, numbers and punctuation on one line.",
+);
+
 export const optionalEmail = optionalField(
   z.email().max(200).transform((value) => value.toLowerCase()),
 );
@@ -53,10 +59,10 @@ export const platformSettingsInputSchema = z.object({
    * Short name and product name fall back to the organization name; the descriptor, region line and club help address
    * are left out when blank (the club help address then uses the general help address).
    */
-  shortName: z.union([z.undefined(), optionalField(z.string().max(40))]),
-  productName: z.union([z.undefined(), optionalField(z.string().max(60))]),
-  productDescriptor: z.union([z.undefined(), optionalField(z.string().max(80))]),
-  regionLine: z.union([z.undefined(), optionalField(z.string().max(80))]),
+  shortName: z.union([z.undefined(), optionalField(brandingLine(40))]),
+  productName: z.union([z.undefined(), optionalField(brandingLine(60))]),
+  productDescriptor: z.union([z.undefined(), optionalField(brandingLine(80))]),
+  regionLine: z.union([z.undefined(), optionalField(brandingLine(80))]),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
   publicWebsiteUrl: optionalUrl,
   defaultTimezone: z.string().trim().min(1).max(60),

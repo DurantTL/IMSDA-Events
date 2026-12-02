@@ -402,6 +402,19 @@ describe("stale-write baseline (#1076)", () => {
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.platformSettings.findUnique.mock.invocationCallOrder[0]);
   });
 
+  it("conflicts on a stale region line this save edited", async () => {
+    const tx = baselineDatabase();
+    tx.platformSettings.findUnique.mockResolvedValue({
+      id: "platform", organizationName: "IMSDA", logoUrl: null, publicWebsiteUrl: "https://imsda.org", defaultTimezone: "America/Chicago",
+      defaultAttendeeEditPolicy: "VERIFY_EVERY_EDIT", passkeyRpId: null, invoiceHeaderPhone: null, regionLine: "Changed by someone else",
+    });
+    await expect(updatePlatformSettings(
+      { ...platformSettingsInputSchema.parse(validInput({ regionLine: "Mine" })), baseline: { ...matching, regionLine: "Original" } },
+      "admin-1",
+    )).rejects.toMatchObject({ code: "PLATFORM_SETTINGS_CONFLICT", fields: ["regionLine"] });
+    expect(tx.platformSettings.upsert).not.toHaveBeenCalled();
+  });
+
   it("treats a stored null as matching a blank baseline", async () => {
     const tx = baselineDatabase();
     await updatePlatformSettings(
@@ -484,6 +497,14 @@ describe("platform settings branding fields (#2026)", () => {
       regionLine: "North and South",
       clubHelpEmail: "youth@example.test",
     });
+  });
+
+  it("refuses line breaks and control characters in the one-line names", () => {
+    for (const field of ["shortName", "productName", "productDescriptor", "regionLine"]) {
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Line one\nLine two" })).success).toBe(false);
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Tab\there" })).success).toBe(false);
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Bell\u0007" })).success).toBe(false);
+    }
   });
 
   it("refuses an over-long value and a malformed club help address", () => {

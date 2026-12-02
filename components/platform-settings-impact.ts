@@ -25,6 +25,7 @@ export type PlatformSettingsDraft = {
 
 export type PlatformSettingsField = keyof PlatformSettingsDraft;
 
+const brandingEffect = "Saved now; pages and emails start using it in a later update.";
 const identityEffect = "Shown everywhere the organization appears, right away.";
 const newEventEffect = "Newly created events start from this; existing events and already sent messages keep their own values.";
 const homepageEffect = "Shown on the public front page right away.";
@@ -34,11 +35,11 @@ const invoiceEffect = "Applies to invoice PDFs made after saving; earlier PDFs k
 export const platformSettingsFieldInfo: Record<PlatformSettingsField, { label: string; effect: string }> = {
   organizationName: { label: "Organization name", effect: identityEffect },
   logoUrl: { label: "Logo URL", effect: identityEffect },
-  shortName: { label: "Short name", effect: identityEffect },
-  productName: { label: "Product name", effect: identityEffect },
-  productDescriptor: { label: "Product descriptor", effect: identityEffect },
-  regionLine: { label: "Region line", effect: identityEffect },
-  clubHelpEmail: { label: "Club help email", effect: identityEffect },
+  shortName: { label: "Short name", effect: brandingEffect },
+  productName: { label: "Product name", effect: brandingEffect },
+  productDescriptor: { label: "Product descriptor", effect: brandingEffect },
+  regionLine: { label: "Region line", effect: brandingEffect },
+  clubHelpEmail: { label: "Club help email", effect: brandingEffect },
   publicWebsiteUrl: { label: "Public website", effect: identityEffect },
   defaultTimezone: { label: "Default timezone", effect: newEventEffect },
   defaultAttendeeEditPolicy: { label: "Default attendee edit verification", effect: newEventEffect },

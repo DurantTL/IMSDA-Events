@@ -334,25 +334,25 @@ export function PlatformSettingsWorkspace({
             {fieldError("organizationName")}
           </label>
           <label>
-            Short name (optional)
+            Short name
             <input maxLength={40} autoComplete="off" {...field("shortName")} {...invalidProps("shortName")} />
             <small>The short form people use in conversation, such as &ldquo;Example Conference&rdquo;. Up to 40 characters. Blank uses the organization name.</small>
             {fieldError("shortName")}
           </label>
           <label>
-            Product name (optional)
+            Product name
             <input maxLength={60} autoComplete="off" {...field("productName")} {...invalidProps("productName")} />
             <small>What this site is called in page titles, the header and the saved app. Up to 60 characters. Blank uses the organization name.</small>
             {fieldError("productName")}
           </label>
           <label>
-            Product descriptor (optional)
+            Product descriptor
             <input maxLength={80} autoComplete="off" {...field("productDescriptor")} {...invalidProps("productDescriptor")} />
             <small>A few words under the product name, such as &ldquo;Events &amp; Club Ministry&rdquo;. Up to 80 characters. Blank leaves the line out.</small>
             {fieldError("productDescriptor")}
           </label>
           <label>
-            Region line (optional)
+            Region line
             <input maxLength={80} autoComplete="off" {...field("regionLine")} {...invalidProps("regionLine")} />
             <small>Where the organization works, such as &ldquo;Iowa and Missouri&rdquo;. Up to 80 characters. Blank leaves the line out.</small>
             {fieldError("regionLine")}
@@ -370,15 +370,11 @@ export function PlatformSettingsWorkspace({
             {fieldError("publicWebsiteUrl")}
           </label>
           <label>
-            Club help email (optional)
+            Club help email
             <input autoComplete="off" maxLength={200} type="email" {...field("clubHelpEmail")} {...invalidProps("clubHelpEmail")} />
-            <small>The address club directors and members write to for help. Shown as typed, saved in lower case. Blank uses the general help address under Homepage help contact.</small>
+            <small>The address club directors and members write to for help. Shown as typed, saved in lower case. Blank uses the homepage help email, then the email footer help email.</small>
             {fieldError("clubHelpEmail")}
           </label>
-          <p className="field-help platform-note">
-            Sender addresses still have to be verified with the email provider before they can send; that is set on{" "}
-            <Link className="text-button" href="/admin/email">System management → Email</Link>.
-          </p>
         </section>
 
         <section className="panel" aria-labelledby="platform-defaults-heading">
@@ -478,6 +474,10 @@ export function PlatformSettingsWorkspace({
             <small>A phone number, like (515) 555-0100.</small>
             {fieldError("emailHelpPhone")}
           </label>
+          <p className="field-help platform-note" style={{ margin: "4px 0 0" }}>
+            Sender addresses still have to be verified with the email provider before they can send; that is set on{" "}
+            <Link className="text-button" href="/admin/email">System management → Email</Link>.
+          </p>
         </section>
 
         <section className="panel" aria-labelledby="platform-invoices-heading">
