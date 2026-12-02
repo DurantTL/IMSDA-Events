@@ -70,6 +70,7 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/clubs/applications", "System", "System management", "Clubs", "New club applications"],
   ["/admin/clubs/leaders", "System", "System management", "Clubs", "Club leaders"],
   ["/admin/clubs/transfers", "System", "System management", "Clubs", "Club member transfers"],
+  ["/admin/clubs/awards", "System", "System management", "Clubs", "Club awards"],
   ["/admin/youth", "System", "System management", "Clubs", "Youth directory"],
   ["/admin/people", "System", "System management", "People", "People & access"],
   ["/admin/health-access", "System", "System management", "People", "Break-glass and legal holds"],
@@ -144,6 +145,8 @@ const menuRoutes: readonly Menu[] = [
 /** Other addresses for a menu destination: [route, destination it opens]. All System scope. */
 const aliasRoutes: readonly (readonly [route: string, destinationPath: string])[] = [
   ["/admin/clubs/invites", "/admin/clubs/leaders"],
+  // The print view of Club awards (#2052), opened from its Print certificates button.
+  ["/admin/clubs/awards/print", "/admin/clubs/awards"],
   ["/admin/notifications", "/admin/email"],
   ["/admin/background-checks", "/admin/organizations/background-checks"],
   // Team and Accounts became People & access (#1275); both old addresses redirect to it.

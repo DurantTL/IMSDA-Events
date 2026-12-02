@@ -27,12 +27,14 @@ const mocks = vi.hoisted(() => ({
   },
   writeAuditLog: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
-  notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
+  redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/modules/system-admin/platform-settings", () => ({ getPlatformSettings: async () => ({ organizationName: "Test Conference of Adventists" }) }));
+vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: async () => "/login?next=/admin/clubs/awards" }));
+vi.mock("@/components/admin-page-header", () => ({ AdminPageHeader: () => null }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: async () => mocks.session }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -40,15 +42,15 @@ vi.mock("@/modules/access/admin-roles", () => ({
   isActiveClubsAdministrator: async (id: string) => id === "u-clubs",
   hasClubsAdministration: async (user: User) => user.globalRole === "SYSTEM_ADMIN" || user.id === "u-clubs",
 }));
-vi.mock("next/navigation", () => ({ notFound: mocks.notFound, redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect, useRouter: () => ({ refresh: vi.fn() }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/modules/club-certificates/qr", () => ({
   certificateQr: () => ({ size: 1, path: "M0 0h1v1h-1z" }),
   certificateVerifyHost: () => "events.imsda.test",
   certificateVerifyUrl: (code: string) => `https://events.imsda.test/verify/${code}`,
 }));
 
-import ClubAwardsPage from "@/app/(public)/account/(portal)/area-clubs/club-awards/page";
-import ClubAwardPrintPage from "@/app/(public)/account/(portal)/area-clubs/club-awards/print/page";
+import ClubAwardsPage from "@/app/(workspace)/admin/clubs/awards/page";
+import ClubAwardPrintPage from "@/app/(workspace)/admin/clubs/awards/print/page";
 import VerifyResultPage from "@/app/(public)/verify/[code]/page";
 import { POST } from "@/app/api/admin/club-award-certificates/[certificateId]/void/route";
 import { loadClubAwardSheets, voidClubAwardCertificate } from "@/modules/club-certificates/club-award-repository";
@@ -82,21 +84,23 @@ describe("the page and the print page", () => {
     expect(html).toContain("Club award certificates");
     expect(html).toContain("Test Pathfinders");
     expect(html).toContain("Sample Adventurers");
-    expect(html).toContain('action="/account/area-clubs/club-awards/print"');
+    expect(html).toContain('action="/admin/clubs/awards/print"');
     expect(html).toContain("issued in the conference&#x27;s name");
     expect(html).toMatch(/novalidate/i);
   });
 
-  it.each(refused)("answers not found for %s, on the page and the print page", async (who) => {
+  it.each(refused)("sends %s to no access, on the page and the print page", async (who) => {
     signIn(who);
-    await expect(ClubAwardsPage()).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({ award: "A", date: "2026-11-14", club: "club-1" }) })).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(ClubAwardsPage()).rejects.toThrow("REDIRECT /no-access");
+    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({ award: "A", date: "2026-11-14", club: "club-1" }) })).rejects.toThrow("REDIRECT /no-access");
+    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("REDIRECT /no-access");
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
   });
 
-  it("answers not found when nobody is signed in", async () => {
-    await expect(ClubAwardsPage()).rejects.toThrow("NEXT_NOT_FOUND");
+  it("sends a signed-out visitor to sign in, on both pages", async () => {
+    await expect(ClubAwardsPage()).rejects.toThrow("REDIRECT /login");
+    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({ award: "A", date: "2026-11-14", club: "club-1" }) })).rejects.toThrow("REDIRECT /login");
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
   });
 
   it("prints a certificate of recognition per active club, and drops anything that is not one", async () => {
@@ -122,7 +126,7 @@ describe("the page and the print page", () => {
     expect(html).toContain("Two per sheet");
     expect(html).toContain("Four per sheet");
     expect(html).toContain("2 certificates on 1 sheet");
-    expect(html).toMatch(/href="\/account\/area-clubs\/club-awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=4"/);
+    expect(html).toMatch(/href="\/admin\/clubs\/awards\/print\?award=Best\+Drill\+Team&amp;date=2026-11-14&amp;club=club-1&amp;club=club-2&amp;layout=4"/);
   });
 
   it("explains a bad query to staff who may print, without recording anything", async () => {

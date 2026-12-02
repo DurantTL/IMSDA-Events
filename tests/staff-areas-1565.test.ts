@@ -60,7 +60,7 @@ describe("staff areas (#1565)", () => {
     // Home (#1568): Needs you and Coming up.
     expect(keys("home", system)).toEqual(["needs-you", "coming-up"]);
     expect(keys("events", system)).toEqual(["all-events", "calendar", "create", "copy", "templates", "archived"]);
-    expect(keys("clubs", system)).toEqual(["club-administration", "club-summary", "clubs-and-churches", "applications", "leaders", "transfers", "monthly-records"]);
+    expect(keys("clubs", system)).toEqual(["club-administration", "club-summary", "clubs-and-churches", "applications", "leaders", "transfers", "club-awards", "monthly-records"]);
     expect(keys("people", system)).toEqual(["people-access", "break-glass"]);
     expect(keys("reports", system)).toEqual(["system-report", "analytics"]);
     expect(keys("admin", system)).toEqual(["system-administration", "hub-events", "hub-clubs", "hub-people", "hub-forms", "hub-catalogs"]);

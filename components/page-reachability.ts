@@ -74,7 +74,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
     ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader }),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
-    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showClubAwards: true }),
+    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true }),
     ...accountPortalNavItems({ hasAccount: true, directedClubCount: 2, areaCoordinator: true, leaderDirectory: true, actingRole: null }),
   ];
   for (const item of items) portal.add(pathOf(item.href));
@@ -121,7 +121,6 @@ export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
   [`${area}/supplies`]: { kind: "redirect", why: "A coordinator never sees club supplies (#918); the page answers not found." },
   "/account/area/health": { kind: "linked", parent: "/account/area-clubs/overview", linkedIn: "modules/club-reports/area-card-domain.ts", link: "/account/area/health", why: "The Event health information card on the coordinator's Overview; the page does its own switch, step and window checks." },
   "/account/area-clubs/reports/export": { kind: "linked", parent: "/account/area-clubs/reports", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/reports/export?year=", why: "The More export options link beside the full-year CSV on Monthly Records and Points (#1761)." },
-  "/account/area-clubs/club-awards/print": { kind: "linked", parent: "/account/area-clubs/club-awards", linkedIn: "components/club-awards.tsx", link: "/account/area-clubs/club-awards/print", why: "The Print certificates button on Club awards (#2052); the page does its own check for a system administrator or an active Clubs Administrator and answers not found to anyone else." },
   "/account/area-clubs/tlt/forms": { kind: "linked", parent: "/account/area-clubs/tlt", linkedIn: "components/tlt-directory.tsx", link: "/account/area-clubs/tlt/forms", why: "The TLT forms button on the TLT directory (#1686); the page does its own TLT director check and answers not found to anyone else." },
   "/account/area-clubs/tlt/forms/[submissionId]": { kind: "linked", parent: "/account/area-clubs/tlt/forms", linkedIn: "components/tlt-forms-inbox.tsx", link: "/account/area-clubs/tlt/forms", why: "The Open button on each card of the TLT forms inbox (#1686); the page does its own TLT director check, reads only the three TLT forms, and records every opening." },
   "/account/area-clubs/tlt/move-up": { kind: "linked", parent: "/account/area-clubs/tlt", linkedIn: "components/tlt-directory.tsx", link: "/account/area-clubs/tlt/move-up", why: "The Year move-up button on the TLT directory (#1686); the page does its own TLT director check and answers not found to anyone else." },

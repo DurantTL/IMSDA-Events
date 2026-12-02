@@ -2,7 +2,6 @@ import { AreaClubsSubNav, coordinatorNavItems } from "@/components/area-clubs-su
 import { CoordinatorMastheadView, coordinatorMastheadModel } from "@/components/coordinator-masthead-view";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { accountSignOutMode } from "@/modules/access/workspace-contexts";
-import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountNeedsSecondStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
@@ -30,8 +29,6 @@ export async function CoordinatorShellHeader({ children, nav }: { children?: Rea
   const isCoordinator = Boolean(account && via === "attendee" && !actingAs && !secondStepPending && (await isAreaCoordinator(account.id)));
   const showTlt = Boolean(account && isCoordinator && (await accountIsTltDirector(account.id)));
   const showMasterGuide = Boolean(account && isCoordinator && (await anyClubUsesMasterGuide()));
-  // Club award certificates (#2052): the tab is for conference club staff; the page checks again on the server.
-  const showClubAwards = Boolean(staffSession.user && (await hasClubsAdministration(staffSession.user)));
   const model = coordinatorMastheadModel({
     account,
     secondStepPending,
@@ -44,7 +41,7 @@ export async function CoordinatorShellHeader({ children, nav }: { children?: Rea
     <div className="coordinator-shell">
       <CoordinatorMastheadView model={model} formsHelpContact={await getFormsHelpContact()} />
       {children}
-      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists: model.showWaitlists, showTlt, showMasterGuide, showClubAwards })} />}
+      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists: model.showWaitlists, showTlt, showMasterGuide })} />}
     </div>
   );
 }

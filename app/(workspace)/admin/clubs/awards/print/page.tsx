@@ -1,29 +1,30 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { VerifyCorner } from "@/components/certificate-verify-corner";
 import { PrintReportButton } from "@/components/print-report-button";
 import styles from "@/components/club-certificates.module.css";
 import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { clubAwardPrintQuery, parseClubAwardQuery } from "@/modules/club-certificates/club-award-domain";
 import { loadClubAwardPage, loadClubAwardSheets } from "@/modules/club-certificates/club-award-repository";
 import { formatCompletionDate } from "@/modules/club-certificates/domain";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
 import { certificateVerifyHost } from "@/modules/club-certificates/qr";
 
-export const metadata: Metadata = { title: "Print club award certificates", robots: { index: false, follow: false, nocache: true } };
+export const metadata: Metadata = { title: "Club awards", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
-const BASE = "/account/area-clubs/club-awards";
+const BASE = "/admin/clubs/awards";
 
 /**
  * The club award certificates to print (#2052): one certificate of recognition per picked club, one per page or two or
  * four per sheet. Printing records each with a verification number (a reprint of the same club, award and date keeps its
  * number) and a QR code to the public check page. Same gate as the club awards page: a system administrator or an active
- * Clubs Administrator; anyone else gets "not found". A certificate holds the club's name, the award, the date and the
+ * Clubs Administrator; anyone else is sent to "no access". A certificate holds the club's name, the award, the date and the
  * conference's name, and nothing else.
  */
 export default async function ClubAwardPrintPage({
@@ -33,11 +34,12 @@ export default async function ClubAwardPrintPage({
 }) {
   const query = await searchParams;
   const { user } = await getCurrentSession();
+  if (!user) redirect(await staffLoginRedirectPath());
   const parsed = parseClubAwardQuery(query);
   // A signed-in person without the role must not learn anything from this page, so the role is checked before the query's problems are shown.
   const result = parsed.ok ? await loadClubAwardSheets(user, parsed.input) : null;
   if (!parsed.ok) {
-    if (!(await loadClubAwardPage(user))) notFound();
+    if (!(await loadClubAwardPage(user))) redirect("/no-access");
     return (
       <>
         <div className={styles.printTools}><BackLink href={BASE}>Back to club award certificates</BackLink></div>
@@ -45,7 +47,7 @@ export default async function ClubAwardPrintPage({
       </>
     );
   }
-  if (!result) notFound();
+  if (!result) redirect("/no-access");
   const host = certificateVerifyHost();
   const layout = parseCertificateLayout(query.layout);
   const pages = groupIntoPrintSheets(result.sheets, layout);

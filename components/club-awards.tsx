@@ -36,7 +36,7 @@ export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
   }
   if (clubs.length === 0) return <p className="inline-notice">There are no active clubs to pick from yet.</p>;
   return (
-    <form action="/account/area-clubs/club-awards/print" className={styles.fieldset} method="get" noValidate onSubmit={check}>
+    <form action="/admin/clubs/awards/print" className={styles.fieldset} method="get" noValidate onSubmit={check}>
       {summaryItems.length > 0 && <FormErrorSummary action="printing" items={summaryItems} ref={summaryRef} />}
       <div className={styles.filters}>
         <div className={styles.field}>
