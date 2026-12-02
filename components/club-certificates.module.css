@@ -1,4 +1,4 @@
-/* Class and honor certificates (#1696): the picker list at 390px, and one landscape certificate per printed page. */
+/* Class and honor certificates (#1696): the picker list at 390px, and one landscape certificate per printed page, or two or four per sheet with cut marks (#2052). */
 .filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 0 0 14px; }
 .field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .field input, .field select { box-sizing: border-box; min-height: 44px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
@@ -54,29 +54,45 @@
   background-size: 0.12in 1px, 1px 0.12in, 0.12in 1px, 1px 0.12in, 0.12in 1px, 1px 0.12in, 0.12in 1px, 1px 0.12in;
   background-position: left top 0.18in, left 0.18in top, right top 0.18in, right 0.18in top, left bottom 0.18in, left 0.18in bottom, right bottom 0.18in, right 0.18in bottom;
 }
-.layout2 .certificate > *, .layout4 .certificate > * { margin-block: 0; }
-.layout2 .certificate { padding: 3cqi 4cqi 14cqi; gap: 1.2cqi; align-content: center; }
-.layout2 .symbol { width: 6cqi; height: 6cqi; }
-.layout2 .heading { font-size: max(var(--type-staff-floor, 0px), 4cqi); }
-.layout2 .lead { font-size: max(var(--type-staff-floor, 0px), 1.9cqi); }
-.layout2 .name { font-size: max(var(--type-staff-floor, 0px), 5cqi); }
-.layout2 .what { font-size: max(var(--type-staff-floor, 0px), 3.2cqi); }
-.layout2 .when, .layout2 .club { font-size: max(var(--type-staff-floor, 0px), 2.2cqi); }
-.layout2 .signatures { position: absolute; left: 4cqi; bottom: 3cqi; width: 48cqi; margin: 0; gap: 4cqi; }
+.layout2 .certificate, .layout4 .certificate { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; justify-items: stretch; align-content: stretch; }
+.head, .body, .foot { display: contents; }
+.layout2 .head, .layout4 .head { display: flex; align-items: center; justify-content: center; }
+.layout2 .body, .layout4 .body { display: grid; align-content: center; justify-items: center; min-height: 0; overflow: hidden; }
+.layout2 .foot, .layout4 .foot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.layout2 .signatures, .layout4 .signatures { position: static; width: auto; margin: 0; }
+.layout2 .verify, .layout4 .verify { position: static; }
+.layout2 .name, .layout2 .what, .layout2 .club, .layout4 .name, .layout4 .what, .layout4 .club { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; max-width: 100%; line-height: 1.2; }
+.layout2 .certificate { padding: 3cqi 4cqi; gap: 1cqi; }
+.layout2 .head { gap: 1.5cqi; }
+.layout2 .body { gap: 1cqi; }
+.layout2 .symbol { width: 5cqi; height: 5cqi; }
+.layout2 .heading { font-size: max(var(--type-staff-floor, 0px), 3.4cqi); }
+.layout2 .lead { font-size: max(var(--type-staff-floor, 0px), 1.7cqi); }
+.layout2 .name { font-size: max(var(--type-staff-floor, 0px), 4.4cqi); }
+.layout2 .what { font-size: max(var(--type-staff-floor, 0px), 2.9cqi); }
+.layout2 .when, .layout2 .club { font-size: max(var(--type-staff-floor, 0px), 2cqi); }
+.layout2 .signatures { gap: 4cqi; width: 48cqi; }
 .layout2 .signature { font-size: max(var(--type-staff-floor, 0px), 1.6cqi); }
-.layout2 .verify { right: 4cqi; bottom: 3cqi; gap: 1.5cqi; max-width: 40cqi; font-size: max(var(--type-staff-floor, 0px), 1.5cqi); }
+.layout2 .verify { gap: 1.5cqi; max-width: 40cqi; font-size: max(var(--type-staff-floor, 0px), 1.5cqi); }
 .layout2 .verifyQr { width: 11cqi; height: 11cqi; }
-.layout4 .certificate { padding: 1.2cqi 1.6cqi 10.5cqi; gap: 0.5cqi; align-content: start; }
+.layout4 .certificate { padding: 1.2cqi 1.6cqi; gap: 0.5cqi; }
+.layout4 .head { gap: 0.8cqi; }
+.layout4 .body { gap: 0.4cqi; }
 .layout4 .symbol { width: 3cqi; height: 3cqi; }
-.layout4 .heading { font-size: max(var(--type-staff-floor, 0px), 2.2cqi); }
+.layout4 .heading { font-size: max(var(--type-staff-floor, 0px), 2cqi); }
 .layout4 .lead { font-size: max(var(--type-staff-floor, 0px), 1.2cqi); }
-.layout4 .name { font-size: max(var(--type-staff-floor, 0px), 2.8cqi); }
-.layout4 .what { font-size: max(var(--type-staff-floor, 0px), 2cqi); }
-.layout4 .when, .layout4 .club { font-size: max(var(--type-staff-floor, 0px), 1.4cqi); }
-.layout4 .signatures { position: absolute; left: 1.6cqi; bottom: 1.2cqi; width: 19cqi; margin: 0; gap: 2cqi; }
+.layout4 .name { font-size: max(var(--type-staff-floor, 0px), 2.4cqi); }
+.layout4 .what { font-size: max(var(--type-staff-floor, 0px), 1.7cqi); }
+.layout4 .when, .layout4 .club { font-size: max(var(--type-staff-floor, 0px), 1.2cqi); }
+.layout4 .signatures { width: 19cqi; gap: 2cqi; }
 .layout4 .signature { padding-top: 0.3cqi; font-size: max(var(--type-staff-floor, 0px), 1.1cqi); }
-.layout4 .verify { right: 1.6cqi; bottom: 1.2cqi; gap: 0.8cqi; max-width: 24cqi; font-size: max(var(--type-staff-floor, 0px), 1.05cqi); }
+.layout4 .verify { gap: 0.8cqi; max-width: 24cqi; font-size: max(var(--type-staff-floor, 0px), 1.05cqi); }
 .layout4 .verifyQr { width: 8cqi; height: 8cqi; }
+
+/* On a phone the sheets keep a readable size and the preview scrolls sideways inside its own box (screen only). */
+.layout2, .layout4 { overflow-x: auto; }
+.layout2 .page { min-width: 45rem; }
+.layout4 .page { min-width: 60rem; }
 
 /* A named page, so only the certificates print landscape and later prints of other pages are not affected. */
 @page certificate { size: landscape; margin: 0.5in; }
@@ -93,7 +109,12 @@
   .sheets { display: block; }
   .page { break-after: page; break-inside: avoid; }
   .page:last-child { break-after: auto; }
-  .layout2 .page, .layout4 .page { width: 7.5in; height: 10in; aspect-ratio: auto; margin: 0; }
+  .layout2, .layout4 { overflow: visible; }
+  .layout2 .page, .layout4 .page { min-width: 0; width: 7.5in; height: 10in; aspect-ratio: auto; margin: 0; }
   .layout4 .page { width: 10in; height: 7.5in; }
+  .layout2 .signature { font-size: max(var(--type-staff-floor, 0px), 8pt, 1.6cqi); }
+  .layout2 .verify { font-size: max(var(--type-staff-floor, 0px), 8pt, 1.5cqi); }
+  .layout4 .signature { font-size: max(var(--type-staff-floor, 0px), 8pt, 1.1cqi); }
+  .layout4 .verify { font-size: max(var(--type-staff-floor, 0px), 8pt, 1.05cqi); }
   .certificate { min-height: 6.5in; border: 3px double var(--ink); border-radius: 0; padding: 32px 32px 88px; }
 }

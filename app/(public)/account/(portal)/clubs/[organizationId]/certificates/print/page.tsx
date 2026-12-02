@@ -82,24 +82,30 @@ export default async function ClubCertificatePrintPage({
         : (
           <>
             <p className={`${styles.meta} ${styles.printTools}`}>{`${describePrintLayout(result.sheets.length, layout)}. In the print window, choose Save as PDF to keep a file.`}</p>
-            <div className={`${styles.sheets} ${styles[`layout${layout}`]}`}>
+            <div {...(layout === "1" ? {} : { "aria-label": "Preview of the printed sheets", role: "region", tabIndex: 0 })} className={`${styles.sheets} ${styles[`layout${layout}`]}`}>
               {pages.map((page) => (
                 <div className={styles.page} key={page[0]!.key}>
                   {page.map((sheet) => (
                     <section aria-label={`Certificate for ${formatPersonName(sheet)}: ${sheet.title}`} className={styles.certificate} key={sheet.key}>
-                      <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
-                      <h2 className={styles.heading}>Certificate of completion</h2>
-                      <p className={styles.lead}>This certifies that</p>
-                      <p className={styles.name}>{formatPersonName(sheet)}</p>
-                      <p className={styles.lead}>has completed</p>
-                      <p className={styles.what}>{sheet.title}</p>
-                      <p className={styles.when}>{formatCompletionDate(sheet.completedOn)}</p>
-                      <p className={styles.club}>{result.clubName}</p>
-                      <div className={styles.signatures}>
-                        <span className={styles.signature}>Director</span>
-                        <span className={styles.signature}>Date</span>
+                      <div className={styles.head}>
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
+                        <h2 className={styles.heading}>Certificate of completion</h2>
                       </div>
-                      <VerifyCorner code={sheet.code} host={host} />
+                      <div className={styles.body}>
+                        <p className={styles.lead}>This certifies that</p>
+                        <p className={styles.name}>{formatPersonName(sheet)}</p>
+                        <p className={styles.lead}>has completed</p>
+                        <p className={styles.what}>{sheet.title}</p>
+                        <p className={styles.when}>{formatCompletionDate(sheet.completedOn)}</p>
+                        <p className={styles.club}>{result.clubName}</p>
+                      </div>
+                      <div className={styles.foot}>
+                        <div className={styles.signatures}>
+                          <span className={styles.signature}>Director</span>
+                          <span className={styles.signature}>Date</span>
+                        </div>
+                        <VerifyCorner code={sheet.code} host={host} />
+                      </div>
                     </section>
                   ))}
                 </div>
