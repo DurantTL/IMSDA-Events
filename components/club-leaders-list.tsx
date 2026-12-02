@@ -5,6 +5,7 @@ import { CLUB_ROLE_LABELS, CLUB_ROLE_VALUES } from "@/modules/system-admin/peopl
 import { ListPager } from "@/components/list-pager";
 import { sliceFromCount, type PageSlice } from "@/lib/pagination";
 import { ClubInvitesWorkspace } from "@/components/club-invites-workspace";
+import { ClubLeaderAddForm } from "@/components/club-leader-add-form";
 import type { ClubInviteRecord } from "@/modules/club-imports/invites";
 import { CLUB_LEADERS_PAGE_SIZE, CLUB_LEADER_STATUSES, CLUB_LEADER_STATUS_LABELS, clubLeadersHref, type ClubLeader, type ClubLeaderFilters } from "@/modules/system-admin/club-leaders-model";
 import styles from "./people-directory.module.css";
@@ -41,14 +42,11 @@ export function ClubLeadersList({
   const noun = showingInvites ? (status === "invited" ? "sent invites" : "draft invites") : "current roles";
   const nounOne = showingInvites ? (status === "invited" ? "sent invite" : "draft invite") : "current role";
   const clubName = filters.clubId ? clubs.find((club) => club.id === filters.clubId)?.name ?? null : null;
-  // Leaders are added on the club's own page (Club admins). With one club picked, go straight there.
-  const addHref = filters.clubId ? `/admin/organizations/${encodeURIComponent(filters.clubId)}/directors` : "/admin/clubs";
   return (
     <div className={styles.wrap}>
       <p className={styles.count}>{introText(status, invites.some((invite) => invite.expired))}</p>
-      <p className={styles.addLeader}>
-        <Link className="secondary-button" href={addHref}>Add a leader</Link>
-      </p>
+      {/* Add a leader right here: pick the club, then the person (the club's route checks permission again). */}
+      <ClubLeaderAddForm clubs={clubs} defaultClubId={filters.clubId} />
       {/* Keyed by the address's filters: Clear filters or Back remounts the uncontrolled selects at what the address says. There is no text box here to lose. */}
       <GetFilterForm action="/admin/clubs/leaders" className={styles.search} key={`${filters.clubId ?? ""}|${filters.role ?? ""}|${status}`}>
         <label className={styles.searchField}>
