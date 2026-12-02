@@ -154,6 +154,37 @@ async function main() {
   await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: { in: [email("one"), email("two")] } } });
   console.log("ok  links sent before the change keep working as they did");
 
+  // At delivery, a row queued before the opt-out is still skipped, with the club's reason; another address is sent.
+  const { processAccountEmailQueue } = await import("../modules/communications/email-delivery");
+  const rowTwo = outbox.find((row) => row.recipientEmail === email("two"));
+  const rowOne = outbox.find((row) => row.recipientEmail === email("one"));
+  assert(rowTwo && rowOne, "the first message queued rows for both parents");
+  await recordAnnouncementOptOut({ email: email("two"), eventId: "", organizationId: clubA, scope: "CLUB", source: "ONE_CLICK" });
+  const sentTo: string[] = [];
+  const stubSend = async (input: { toEmail: string }) => {
+    sentTo.push(input.toEmail);
+    return { provider: "RESEND" as const, providerMessageId: `${P}-provider` };
+  };
+  await processAccountEmailQueue({
+    messageIds: [rowTwo.id, rowOne.id],
+    dependencies: {
+      sendEmail: stubSend as never,
+      configuration: { apiKey: "synthetic-key-not-a-secret", apiUrl: "https://email.invalid" },
+      // The send right after queuing failed against the fictitious provider, so these rows wait for a retry: run later.
+      now: () => new Date(Date.now() + 2 * 60 * 60 * 1000),
+      preflight: async () => undefined,
+      prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: async () => undefined }),
+    },
+  });
+  const suppressedRow = await prisma.messageOutbox.findUniqueOrThrow({ where: { id: rowTwo.id }, select: { status: true, lastError: true } });
+  assert(suppressedRow.status === "SUPPRESSED" && /opted out of this club's messages/i.test(suppressedRow.lastError ?? ""), `delivery skips a club opt-out with the club reason (got ${suppressedRow.status}: ${suppressedRow.lastError})`);
+  assert(!sentTo.includes(email("two")) && sentTo.includes(email("one")), "only the address that did not opt out is sent");
+  const skipAudit = await prisma.auditLog.findFirst({ where: { action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", entityId: rowTwo.id }, select: { summary: true, metadata: true } });
+  assert(skipAudit && /this club's messages/.test(skipAudit.summary) && !JSON.stringify(skipAudit).includes("example.test"), "the skip is audited with the club scope and no address");
+  await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: email("two") } });
+  await prisma.auditLog.deleteMany({ where: { action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", entityId: rowTwo.id } });
+  console.log("ok  delivery skips an address that opted out of the club after the message was queued");
+
   // A repeat of a request id with a different message is refused.
   const hashRequest = `${P}-hash-request-abcdef`;
   await sendClubMessage(clubB, input({ requestId: hashRequest }), capabilities, actor, new Date(tomorrow.getTime() + 24 * 60 * 60 * 1000));

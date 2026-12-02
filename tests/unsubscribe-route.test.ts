@@ -85,8 +85,10 @@ describe("public unsubscribe endpoint (#838)", () => {
       expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", scope: "ALL", source: "ONE_CLICK" });
     });
 
-    it("treats an event choice from the page as all announcements", async () => {
-      expect((await post("action=event", clubToken)).status).toBe(303);
+    it("refuses an event choice from the page, and still honours its own all choice", async () => {
+      expect((await post("action=event", clubToken)).status).toBe(400);
+      expect(mocks.recordAnnouncementOptOut).not.toHaveBeenCalled();
+      expect((await post("action=all", clubToken)).status).toBe(303);
       expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith(expect.objectContaining({ scope: "ALL", source: "UNSUBSCRIBE_PAGE" }));
     });
   });
@@ -114,7 +116,8 @@ describe("public unsubscribe endpoint (#838)", () => {
     });
 
     it("re-subscribes that club and any global opt-out", async () => {
-      await post("action=resubscribe", clubToken);
+      const response = await post("action=resubscribe", clubToken);
+      expect(response.headers.get("location")).toBe(`/unsubscribe/${clubToken}?done=resubscribedclub`);
       expect(mocks.removeAnnouncementOptOuts).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1" });
     });
 

@@ -90,18 +90,22 @@ async function postHandler(request: Request, context: Context) {
     });
     return redirectToPage(token, "club");
   }
+  if (action === "event" && !subject.eventId) {
+    // Only an event's link names an event; any other link has nothing to stop at event level.
+    return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
+  }
   if (action === "event" || action === "all") {
     await recordAnnouncementOptOut({
       email: subject.email,
       eventId: subject.eventId,
-      scope: action === "all" || !subject.eventId ? "ALL" : "EVENT",
+      scope: action === "all" ? "ALL" : "EVENT",
       source: "UNSUBSCRIBE_PAGE",
     });
     return redirectToPage(token, action);
   }
   if (action === "resubscribe") {
     await removeAnnouncementOptOuts({ email: subject.email, eventId: subject.eventId, organizationId: subject.organizationId });
-    return redirectToPage(token, "resubscribed");
+    return redirectToPage(token, subject.organizationId ? "resubscribedclub" : "resubscribed");
   }
   return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
 }

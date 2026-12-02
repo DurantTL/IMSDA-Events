@@ -814,7 +814,7 @@ async function suppressIfAnnouncementOptedOut(
       entityId: message.id,
       correlationId: randomUUID(),
       summary: clubMessage
-        ? "Skipped a club message because the recipient opted out of announcements."
+        ? (scope === "CLUB" ? "Skipped a club message because the recipient opted out of this club's messages." : "Skipped a club message because the recipient opted out of announcements.")
         : calendarReminder
         ? "Skipped a club calendar reminder because the recipient opted out of announcements."
         : reminder

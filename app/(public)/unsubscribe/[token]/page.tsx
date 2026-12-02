@@ -21,6 +21,7 @@ const doneMessages: Record<string, string> = {
   club: "You will not get more messages from this club.",
   all: "You will not get announcements or reminders for any IMSDA event.",
   resubscribed: "You will get announcements and reminders again.",
+  resubscribedclub: "You will get messages from this club again.",
 };
 
 /**
@@ -47,7 +48,8 @@ export default async function UnsubscribePage({
   if (subject.organizationId && !club) notFound();
   const state = await getAnnouncementOptOutState(subject.email, subject.eventId, subject.organizationId);
   const requestedDone = (await searchParams).done;
-  const done = typeof requestedDone === "string" ? doneMessages[requestedDone] : undefined;
+  const doneKey = typeof requestedDone === "string" ? requestedDone : "";
+  const done = doneKey === "resubscribedclub" && club ? `You will get messages from ${club.name} again.` : doneMessages[doneKey];
   const optedOut = state.event || state.club || state.all;
   const action = unsubscribeApiPath(token);
 
@@ -65,7 +67,7 @@ export default async function UnsubscribePage({
         {done && <p className="inline-notice success" role="status">{done}</p>}
         <p role="status">
           {state.all
-            ? "You are not getting announcements or reminders for any IMSDA event."
+            ? (club ? "You are not getting club messages or IMAdventist announcements." : "You are not getting announcements or reminders for any IMSDA event.")
             : state.event
               ? "You are not getting announcements or reminders for this event."
               : state.club && club
@@ -97,13 +99,13 @@ export default async function UnsubscribePage({
         {optedOut && (
           <form method="post" action={action}>
             <input type="hidden" name="action" value="resubscribe" />
-            <button className="secondary-button" type="submit">Start getting announcements and reminders again</button>
+            <button className="secondary-button" type="submit">{club ? `Start getting messages from ${club.name} again` : "Start getting announcements and reminders again"}</button>
           </form>
         )}
         <p className="quiet-copy">
           {event
             ? "This only covers announcements and reminders from the event team, such as a reminder to finish a club registration. "
-            : club
+            : club && !state.all
               ? `Stopping messages from ${club.name} does not change anything else you get from IMAdventist. `
               : "This covers messages from clubs and announcements from IMAdventist. "}
           You will still get messages about your registration: confirmations, receipts,
