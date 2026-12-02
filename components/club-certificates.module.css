@@ -44,6 +44,7 @@
    printout match: two half-letter certificates on a portrait page (7.5in x 10in inside the margins), four quarter-size ones on a
    landscape page (10in x 7.5in). Each certificate has small cut marks at its corners, in the 0.4in gap and the page margin. */
 .layout2 .page, .layout4 .page { container-type: inline-size; position: relative; display: grid; gap: 0.4in; width: min(100%, 7.5in); aspect-ratio: 3 / 4; margin: 0 auto; padding: 0.18in; box-sizing: border-box; background: var(--card); }
+.sheets[role="region"]:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .layout2 .page { grid-template-rows: 1fr 1fr; }
 .layout4 .page { grid-template: 1fr 1fr / 1fr 1fr; width: min(100%, 10in); aspect-ratio: 4 / 3; }
 .layout2 .certificate, .layout4 .certificate { position: relative; min-height: 0; height: 100%; padding: 0; gap: 0; align-content: start; border-width: 2px; border-radius: 0; overflow: visible; }
