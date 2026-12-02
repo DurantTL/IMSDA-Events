@@ -2,7 +2,7 @@
  * Proves the club message daily limit (#1691) against a real PostgreSQL database, with the real send path: several
  * sends at the same moment from one club let exactly one through; a repeat of the same request id returns the first
  * result and queues nothing more; another club is not limited by this one; an opted-out and a suppressed address are
- * left out; a parent who stops one club's messages is left out of that club only; the queued rows are ordinary outbox rows with no event; and a deleted outbox row takes its link with it.
+ * left out; a parent who stops one club's messages is left out of that club only, and that choice is separate from stopping its calendar reminders (#2088); the queued rows are ordinary outbox rows with no event; and a deleted outbox row takes its link with it.
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:club-messages
@@ -19,6 +19,7 @@ const prisma = new PrismaClient();
 const P = "cmsg";
 const clubA = `${P}_club_a`;
 const clubB = `${P}_club_b`;
+const clubC = `${P}_club_c`;
 const accountId = `${P}_account`;
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -26,6 +27,9 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 async function cleanup() {
+  const calendarOutbox = await prisma.messageOutbox.findMany({ where: { templateKey: "CLUB_CALENDAR_REMINDER", metadata: { path: ["organizationId"], string_starts_with: P } }, select: { id: true } });
+  await prisma.auditLog.deleteMany({ where: { OR: [{ action: "CLUB_CALENDAR_REMINDER_SENT", metadata: { path: ["organizationId"], string_starts_with: P } }, { entityType: "MessageOutbox", entityId: { in: calendarOutbox.map((row) => row.id) } }] } });
+  await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.messageOutbox.deleteMany({ where: { metadata: { path: ["organizationId"], string_starts_with: P } } });
   await prisma.auditLog.deleteMany({ where: { entityType: "ClubMessage", metadata: { path: ["organizationId"], string_starts_with: P } } });
   await prisma.clubMessage.deleteMany({ where: { organizationId: { startsWith: P } } });
@@ -35,7 +39,7 @@ async function cleanup() {
   await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.emailAddressSuppression.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.organization.deleteMany({ where: { id: { startsWith: P } } });
-  await prisma.attendeeAccount.deleteMany({ where: { id: accountId } });
+  await prisma.attendeeAccount.deleteMany({ where: { id: { in: [accountId, `${P}_acct_cal1`, `${P}_acct_cal2`, `${P}_acct_cal3`] } } });
 }
 
 async function main() {
@@ -154,6 +158,33 @@ async function main() {
   await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: { in: [email("one"), email("two")] } } });
   console.log("ok  links sent before the change keep working as they did");
 
+  // A calendar reminder's link (#2088) is its own token and its own choice: stopping a club's calendar reminders leaves
+  // its messages, and stopping its messages leaves its calendar reminders.
+  const { loadClubCalendarOptOuts } = await import("../modules/communications/email-preferences-repository");
+  const calendarToken = await issueUnsubscribeToken(prisma, { email: email("one"), eventId: "", organizationId: clubA, calendar: true });
+  const messageToken = await issueUnsubscribeToken(prisma, { email: email("one"), eventId: "", organizationId: clubA });
+  assert(calendarToken !== messageToken, "a calendar link is a different token from the club's message link");
+  const calendarSubject = await resolveUnsubscribeToken(calendarToken);
+  assert(calendarSubject?.organizationId === clubA && calendarSubject.calendar === true, "a calendar token resolves with its club and the calendar flag");
+  assert((await resolveUnsubscribeToken(messageToken))?.calendar === undefined, "and a message token does not");
+  await recordAnnouncementOptOut({ email: email("one"), eventId: "", organizationId: clubA, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  const storedCalendar = await prisma.emailAnnouncementOptOut.findFirstOrThrow({ where: { normalizedEmail: email("one") } });
+  assert(storedCalendar.scope === "CLUB_CALENDAR" && storedCalendar.organizationId === clubA && storedCalendar.scopeKey === `club-calendar:${clubA}`, "the calendar opt-out is stored for that club only");
+  assert((await previewClubMessage(clubA, { audience, subject: "Meeting moved", body: "We meet at 6 pm." }, capabilities, actor, tomorrow)).recipientCount === 2, "stopping the club's calendar reminders does not stop its messages");
+  const calendarRows = await loadClubCalendarOptOuts(prisma, [email("one")], [clubA, clubB]);
+  assert(announcementOptOutFor(calendarRows, email("one"), "", clubA, true) === "CLUB_CALENDAR", "the reminder sweep sees the club's calendar opt-out");
+  assert(announcementOptOutFor(calendarRows, email("one"), "", clubB, true) === null, "and another club's reminders are not stopped");
+  assert(announcementOptOutFor(await loadAnnouncementOptOuts(prisma, [email("one")], "", clubA), email("one"), "", clubA) === null, "a club message lookup never sees the calendar opt-out");
+  await removeAnnouncementOptOuts({ email: email("one"), eventId: "", organizationId: clubA, calendar: true });
+  assert((await prisma.emailAnnouncementOptOut.count({ where: { normalizedEmail: email("one") } })) === 0, "undoing removes the calendar opt-out");
+  await recordAnnouncementOptOut({ email: email("one"), eventId: "", organizationId: clubA, scope: "CLUB", source: "ONE_CLICK" });
+  assert(announcementOptOutFor(await loadClubCalendarOptOuts(prisma, [email("one")], [clubA]), email("one"), "", clubA, true) === null, "stopping the club's messages does not stop its calendar reminders");
+  await removeAnnouncementOptOuts({ email: email("one"), eventId: "", organizationId: clubA, calendar: true });
+  assert((await prisma.emailAnnouncementOptOut.count({ where: { normalizedEmail: email("one"), scope: "CLUB" } })) === 1, "and undoing the calendar choice leaves the message choice");
+  await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: email("one") } });
+  await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: email("one") } });
+  console.log("ok  a club's calendar reminders and its messages are separate unsubscribe choices");
+
   // At delivery, a row queued before the opt-out is still skipped, with the club's reason; another address is sent.
   const { processAccountEmailQueue } = await import("../modules/communications/email-delivery");
   const rowTwo = outbox.find((row) => row.recipientEmail === email("two"));
@@ -169,7 +200,7 @@ async function main() {
   const sentTo: string[] = [];
   const stubSend = async (input: { toEmail: string }) => {
     sentTo.push(input.toEmail);
-    return { provider: "RESEND" as const, providerMessageId: `${P}-provider` };
+    return { provider: "RESEND" as const, providerMessageId: `${P}-provider-${sentTo.length}-${Date.now()}` };
   };
   await processAccountEmailQueue({
     messageIds: [rowTwo.id, rowOne.id],
@@ -188,6 +219,57 @@ async function main() {
   await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: email("two") } });
   await prisma.auditLog.deleteMany({ where: { action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", entityId: rowTwo.id } });
   console.log("ok  delivery skips an address that opted out of the club after the message was queued");
+
+  // The calendar reminder sweep and delivery (#2088), against the real database. Two directors of a club with reminders
+  // on; one stopped that club's calendar reminders.
+  const { sendDueClubCalendarReminders } = await import("../modules/club-calendar/reminders");
+  const { conferenceToday, CLUB_CALENDAR_FEATURE_KEY } = await import("../modules/club-calendar/domain");
+  const sweepNow = new Date(); // 20:00 UTC is after the 8 a.m. start in Central time
+  sweepNow.setUTCHours(20, 0, 0, 0);
+  const todayCentral = conferenceToday(sweepNow);
+  const itemDate = new Date(Date.parse(`${todayCentral}T12:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await prisma.organization.create({ data: { id: clubC, type: "CLUB", name: "Synthetic Pathfinders C", normalizedName: "synthetic pathfinders c" } });
+  await prisma.clubOptionalFeature.create({ data: { organizationId: clubC, featureKey: CLUB_CALENDAR_FEATURE_KEY, enabledByAccountId: accountId } });
+  await prisma.clubCalendarReminderSetting.create({ data: { organizationId: clubC, enabled: true, daysBefore: 2 } });
+  await prisma.clubCalendarItem.create({ data: { organizationId: clubC, kind: "MEETING", title: "Synthetic meeting", date: itemDate } });
+  for (const [id, name] of [[`${P}_acct_cal1`, "cal1"], [`${P}_acct_cal2`, "cal2"], [`${P}_acct_cal3`, "cal3"]] as const) {
+    await prisma.attendeeAccount.create({ data: { id, email: email(name), displayName: `Synthetic ${name}`, status: "ACTIVE" } });
+    await prisma.clubDirectorGrant.create({ data: { organizationId: clubC, attendeeAccountId: id, role: "DIRECTOR", effectiveFrom: new Date(Date.now() - 24 * 60 * 60 * 1000), reason: "Synthetic grant" } });
+  }
+  // cal1 stopped this club's calendar reminders; cal2 stopped only its messages; cal3 stopped another club's calendar reminders.
+  await recordAnnouncementOptOut({ email: email("cal1"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  await recordAnnouncementOptOut({ email: email("cal2"), eventId: "", organizationId: clubC, scope: "CLUB", source: "ONE_CLICK" });
+  await recordAnnouncementOptOut({ email: email("cal3"), eventId: "", organizationId: clubA, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  const sweep = await sendDueClubCalendarReminders({ now: sweepNow });
+  assert(sweep.status === "RAN" && sweep.reminded >= 1, `the sweep reminded the club's item (got ${JSON.stringify(sweep)})`);
+  const clubCRows = () => prisma.messageOutbox.findMany({ where: { templateKey: "CLUB_CALENDAR_REMINDER", metadata: { path: ["organizationId"], equals: clubC } }, select: { id: true, recipientEmail: true, status: true, lastError: true } });
+  const queued = await clubCRows();
+  assert(!queued.some((row) => row.recipientEmail === email("cal1")), "the sweep queues nothing for the address that stopped the club's calendar reminders");
+  assert(queued.some((row) => row.recipientEmail === email("cal2")) && queued.some((row) => row.recipientEmail === email("cal3")), "and still queues for one who stopped only the club's messages, or another club's reminders");
+  console.log("ok  the sweep skips an address that stopped the club's calendar reminders");
+
+  // Delivery re-checks: cal2 now stops the club's calendar reminders after its row was queued.
+  await recordAnnouncementOptOut({ email: email("cal2"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  const calendarIds = queued.map((row) => row.id);
+  await prisma.messageOutbox.updateMany({
+    where: { id: { in: calendarIds } },
+    data: { status: "PENDING", availableAt: new Date(), attemptCount: 0, lastError: null, lockedAt: null, lockToken: null, sentAt: null },
+  });
+  sentTo.length = 0;
+  await processAccountEmailQueue({
+    messageIds: calendarIds,
+    dependencies: {
+      sendEmail: stubSend as never,
+      configuration: { apiKey: "synthetic-key-not-a-secret", apiUrl: "https://email.invalid" },
+      preflight: async () => undefined,
+      prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: async () => undefined }),
+    },
+  });
+  const afterDelivery = await clubCRows();
+  const optedOutRow = afterDelivery.find((row) => row.recipientEmail === email("cal2"));
+  assert(optedOutRow?.status === "SUPPRESSED" && /opted out of this club's calendar reminders.*club calendar reminder was not sent/i.test(optedOutRow.lastError ?? ""), `delivery skips the calendar opt-out with its reason (got ${optedOutRow?.status}: ${optedOutRow?.lastError})`);
+  assert(!sentTo.includes(email("cal2")) && sentTo.includes(email("cal3")), "and the address that did not stop them is sent");
+  console.log("ok  delivery skips a calendar reminder for an address that stopped the club's calendar reminders");
 
   // A repeat of a request id with a different message is refused.
   const hashRequest = `${P}-hash-request-abcdef`;

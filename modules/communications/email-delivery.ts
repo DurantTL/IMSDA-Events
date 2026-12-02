@@ -150,7 +150,7 @@ export type ExternalEmailDeliveryDependencies = {
    * The opt-out that applies to an announcement's recipient right now (#838). The default reads the database, and a
    * run whose `prisma` has no opt-out table (a test double for another path) checks nothing.
    */
-  findAnnouncementOptOut?: (email: string, eventId: string, organizationId?: string) => Promise<AnnouncementOptOutScope | null>;
+  findAnnouncementOptOut?: (email: string, eventId: string, organizationId?: string, calendar?: boolean) => Promise<AnnouncementOptOutScope | null>;
   /** Whether the announcement a message came from is marked essential right now (#838); the default reads the database. */
   isAnnouncementEssential?: (announcementId: string, eventId: string) => Promise<boolean>;
   /** The opaque unsubscribe token for an announcement's recipient (#838); the default records it in the database. */
@@ -725,17 +725,18 @@ function isRegistrationRequestMessage(metadata: unknown) {
 }
 
 type AnnouncementPolicy = {
-  lookupOptOut: ((email: string, eventId: string, organizationId?: string) => Promise<AnnouncementOptOutScope | null>) | null;
+  lookupOptOut: ((email: string, eventId: string, organizationId?: string, calendar?: boolean) => Promise<AnnouncementOptOutScope | null>) | null;
   isEssential: ((announcementId: string, eventId: string) => Promise<boolean>) | null;
-  issueToken: ((email: string, eventId: string, organizationId?: string) => Promise<string>) | null;
+  issueToken: ((email: string, eventId: string, organizationId?: string, calendar?: boolean) => Promise<string>) | null;
 };
 
 /**
- * The club a club message was queued for (#2085), from the metadata the server stamped on the row when it queued it.
- * Null for any other message, and for a club message that carries none (then only an opt-out of ALL applies).
+ * The club a club message (#2085) or club calendar reminder (#2088) was queued for, from the metadata the server stamped
+ * on the row when it queued it. Null for any other message, and for one that carries none (then only an opt-out of ALL
+ * applies).
  */
 function clubMessageOrganizationId(message: { templateKey: string; metadata?: unknown }) {
-  if (message.templateKey !== CLUB_MESSAGE_TEMPLATE_KEY) return null;
+  if (message.templateKey !== CLUB_MESSAGE_TEMPLATE_KEY && message.templateKey !== CLUB_CALENDAR_REMINDER_TEMPLATE_KEY) return null;
   const metadata = message.metadata;
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
   const id = (metadata as Record<string, unknown>).organizationId;
@@ -791,7 +792,9 @@ async function suppressIfAnnouncementOptedOut(
   try {
     const clubId = clubMessageOrganizationId(message);
     scope = clubId
-      ? await policy.lookupOptOut(message.recipientEmail, optOutEventId, clubId)
+      ? (calendarReminder
+        ? await policy.lookupOptOut(message.recipientEmail, optOutEventId, clubId, true)
+        : await policy.lookupOptOut(message.recipientEmail, optOutEventId, clubId))
       : await policy.lookupOptOut(message.recipientEmail, optOutEventId);
     if (scope && !reminder) {
       const announcementId = announcementIdOf(message.metadata);
@@ -816,7 +819,7 @@ async function suppressIfAnnouncementOptedOut(
       summary: clubMessage
         ? (scope === "CLUB" ? "Skipped a club message because the recipient opted out of this club's messages." : "Skipped a club message because the recipient opted out of announcements.")
         : calendarReminder
-        ? "Skipped a club calendar reminder because the recipient opted out of announcements."
+        ? (scope === "CLUB_CALENDAR" ? "Skipped a club calendar reminder because the recipient opted out of this club's calendar reminders." : "Skipped a club calendar reminder because the recipient opted out of announcements.")
         : reminder
         ? "Skipped a deadline reminder because the recipient opted out of announcements."
         : draftReminder
@@ -887,9 +890,11 @@ async function suppressIfAddressSuppressed(
 async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: AnnouncementPolicy) {
   if (isRegistrationRequestMessage(message.metadata)) return null;
   // A club message (#1691) has no event: its link is tied to its club (#2085) and offers to stop that club's messages.
+  // A club calendar reminder (#2088) gets the same kind of link, for that club's calendar reminders.
+  const calendarReminder = message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY;
   const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
   if (!message.recipientEmail.trim()) return null;
-  if (!clubMessage && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
+  if (!clubMessage && !calendarReminder && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
   // Any failure here is transient and says nothing a person could act on: a typed, retryable error with a generic
   // message, so no raw error text is stored on the message.
   let token: string;
@@ -898,7 +903,9 @@ async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: Ann
     if (!policy.issueToken) throw new Error("no token issuer");
     const clubId = clubMessageOrganizationId(message);
     token = clubId
-      ? await policy.issueToken(message.recipientEmail, message.eventId ?? "", clubId)
+      ? (calendarReminder
+        ? await policy.issueToken(message.recipientEmail, message.eventId ?? "", clubId, true)
+        : await policy.issueToken(message.recipientEmail, message.eventId ?? "", clubId))
       : await policy.issueToken(message.recipientEmail, message.eventId ?? "");
     base = getServerEnv().APP_BASE_URL;
   } catch (error) {
@@ -1452,7 +1459,7 @@ async function runDeliveryLoop(
   const announcementPolicy: AnnouncementPolicy = {
     lookupOptOut: dependencies.findAnnouncementOptOut
       ?? (optOutTable
-        ? (email: string, eventId: string, organizationId?: string) => findAnnouncementOptOut({ emailAnnouncementOptOut: optOutTable }, email, eventId, organizationId)
+        ? (email: string, eventId: string, organizationId?: string, calendar?: boolean) => findAnnouncementOptOut({ emailAnnouncementOptOut: optOutTable }, email, eventId, organizationId, calendar)
         : null),
     isEssential: dependencies.isAnnouncementEssential
       ?? (announcementTable
@@ -1461,7 +1468,7 @@ async function runDeliveryLoop(
         : null),
     issueToken: dependencies.issueUnsubscribeToken
       ?? (tokenTable
-        ? (email: string, eventId: string, organizationId?: string) => issueUnsubscribeToken({ emailUnsubscribeToken: tokenTable }, { email, eventId, organizationId })
+        ? (email: string, eventId: string, organizationId?: string, calendar?: boolean) => issueUnsubscribeToken({ emailUnsubscribeToken: tokenTable }, { email, eventId, organizationId, calendar })
         : null),
   };
   const fileCache = new BoundedFileCache();
@@ -1638,7 +1645,7 @@ async function runDeliveryLoop(
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
         (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
         { separator: !unsubscribe },
