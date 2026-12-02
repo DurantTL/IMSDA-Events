@@ -1,0 +1,46 @@
+/* Add a leader on the Club leaders list: a button that opens a small form in place. */
+.wrap {
+  display: grid;
+  gap: 12px;
+}
+
+.actions {
+  margin: 0;
+}
+
+.actions :global(.secondary-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.form {
+  margin: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: max(var(--type-staff-floor, 0px), 1.125rem);
+}
+
+.help {
+  margin: 4px 0 0;
+}
+
+.notice {
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.buttons :global(button) {
+  min-height: 44px;
+}

@@ -78,13 +78,16 @@ export async function loadClubCertificates(
   return { clubYear: clubYearFor(now), clubName: club?.name ?? "", candidates: await loadCandidates(organizationId, now), issued: await listIssuedCertificates(organizationId) };
 }
 
+/** The kinds a club prints itself: the conference's whole-club awards are not in the club's own list and are not the club's to void (#2052). */
+const CLUB_PRINTED_KINDS = ["HONOR", "CLASS"] as const;
+
 /** This club's printed certificates, newest first, the latest few with the full count. */
 async function listIssuedCertificates(organizationId: string): Promise<{ total: number; rows: IssuedCertificateRow[] }> {
   const prisma = getPrisma();
   const [total, rows] = await Promise.all([
-    prisma.clubCertificate.count({ where: { organizationId } }),
+    prisma.clubCertificate.count({ where: { organizationId, kind: { in: [...CLUB_PRINTED_KINDS] } } }),
     prisma.clubCertificate.findMany({
-      where: { organizationId },
+      where: { organizationId, kind: { in: [...CLUB_PRINTED_KINDS] } },
       orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
       take: ISSUED_CERTIFICATES_LIST_MAX,
       select: { id: true, code: true, title: true, kind: true, completedOn: true, issuedAt: true, voidedAt: true, person: { select: { firstName: true, lastName: true } } },
@@ -92,7 +95,8 @@ async function listIssuedCertificates(organizationId: string): Promise<{ total: 
   ]);
   return {
     total,
-    rows: rows.map((row) => ({
+    // The query already leaves awards out; this narrows the type for the row.
+    rows: rows.flatMap((row) => row.kind === "CLUB_AWARD" ? [] : [{
       id: row.id,
       code: row.code,
       firstName: row.person?.firstName ?? null,
@@ -102,16 +106,16 @@ async function listIssuedCertificates(organizationId: string): Promise<{ total: 
       completedOn: row.completedOn,
       issuedAt: row.issuedAt.toISOString(),
       voidedAt: row.voidedAt ? row.voidedAt.toISOString() : null,
-    })),
+    }]),
   };
 }
 
 export type CertificateSheet = CertificateCandidate & { code: string };
-export type ClubCertificateSheets = { clubName: string; sheets: CertificateSheet[] };
+export type ClubCertificateSheets = { clubName: string; clubKind: string | null; sheets: CertificateSheet[] };
 
-const CODE_ATTEMPTS = 6;
+export const CODE_ATTEMPTS = 6;
 
-function isUniqueViolation(error: unknown): boolean {
+export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
@@ -187,7 +191,7 @@ export async function loadCertificateSheets(
 ): Promise<ClubCertificateSheets | null> {
   if (!(await clubCertificatesAvailable(organizationId, capabilities))) return null;
   const keys = parseCertificateItems(items);
-  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true } });
+  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true, clubKind: true } });
   const clubName = club?.name ?? "";
   const chosen = keys.length === 0 ? [] : selectCertificates(keys, await loadCandidates(organizationId, now));
   const { sheets, createdIds } = await issueSheets(organizationId, clubName, chosen, actor);
@@ -201,7 +205,7 @@ export async function loadCertificateSheets(
       metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
     });
   }
-  return { clubName, sheets };
+  return { clubName, clubKind: club?.clubKind ?? null, sheets };
 }
 
 /**
@@ -218,7 +222,7 @@ export async function voidClubCertificate(
 ): Promise<boolean> {
   if (!(await clubCertificatesAvailable(organizationId, capabilities))) return false;
   const result = await getPrisma().clubCertificate.updateMany({
-    where: { id: certificateId, organizationId, voidedAt: null },
+    where: { id: certificateId, organizationId, kind: { in: [...CLUB_PRINTED_KINDS] }, voidedAt: null },
     data: { voidedAt: now, activeKey: null, ...("accountId" in actor ? { voidedByAccountId: actor.accountId } : { voidedByUserId: actor.userId }) },
   });
   if (result.count === 0) return false;

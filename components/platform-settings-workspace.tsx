@@ -52,6 +52,11 @@ function draftFrom(settings: PlatformSettingsRecord): Draft {
   return {
     organizationName: settings.organizationName,
     logoUrl: settings.logoUrl ?? "",
+    shortName: settings.shortName ?? "",
+    productName: settings.productName ?? "",
+    productDescriptor: settings.productDescriptor ?? "",
+    regionLine: settings.regionLine ?? "",
+    clubHelpEmail: settings.clubHelpEmail ?? "",
     publicWebsiteUrl: settings.publicWebsiteUrl ?? "",
     defaultTimezone: settings.defaultTimezone,
     defaultAttendeeEditPolicy: settings.defaultAttendeeEditPolicy,
@@ -325,13 +330,37 @@ export function PlatformSettingsWorkspace({
           <label>
             Organization name
             <input required minLength={2} maxLength={120} {...field("organizationName")} {...invalidProps("organizationName")} />
-            <small>Shown in the page header, emails and invoices that do not have their own name.</small>
+            <small>The full name, such as &ldquo;Example Conference of Churches&rdquo;. Shown in the page header, emails and invoices that do not have their own name.</small>
             {fieldError("organizationName")}
+          </label>
+          <label>
+            Short name
+            <input maxLength={40} autoComplete="off" {...field("shortName")} {...invalidProps("shortName")} />
+            <small>The short form people use in conversation, such as &ldquo;Example Conference&rdquo;. Up to 40 characters. Blank uses the organization name.</small>
+            {fieldError("shortName")}
+          </label>
+          <label>
+            Product name
+            <input maxLength={60} autoComplete="off" {...field("productName")} {...invalidProps("productName")} />
+            <small>What this site is called in page titles, the header and the saved app. Up to 60 characters. Blank uses the organization name.</small>
+            {fieldError("productName")}
+          </label>
+          <label>
+            Product descriptor
+            <input maxLength={80} autoComplete="off" {...field("productDescriptor")} {...invalidProps("productDescriptor")} />
+            <small>A few words under the product name, such as &ldquo;Events &amp; Club Ministry&rdquo;. Up to 80 characters. Blank leaves the line out.</small>
+            {fieldError("productDescriptor")}
+          </label>
+          <label>
+            Region line
+            <input maxLength={80} autoComplete="off" {...field("regionLine")} {...invalidProps("regionLine")} />
+            <small>Where the organization works, such as &ldquo;Iowa and Missouri&rdquo;. Up to 80 characters. Blank leaves the line out.</small>
+            {fieldError("regionLine")}
           </label>
           <label>
             Logo URL
             <input type="url" placeholder="https://imsda.org/logo.png" {...field("logoUrl")} {...invalidProps("logoUrl")} />
-            <small>A link to an image already hosted somewhere you control. Leave blank for none.</small>
+            <small>A link to an image already hosted somewhere you control. Leave blank to use the standard symbol.</small>
             {fieldError("logoUrl")}
           </label>
           <label>
@@ -339,6 +368,12 @@ export function PlatformSettingsWorkspace({
             <input type="url" placeholder="https://imsda.org" {...field("publicWebsiteUrl")} {...invalidProps("publicWebsiteUrl")} />
             <small>The organization&apos;s main website, linked from public pages.</small>
             {fieldError("publicWebsiteUrl")}
+          </label>
+          <label>
+            Club help email
+            <input autoComplete="off" maxLength={200} type="email" {...field("clubHelpEmail")} {...invalidProps("clubHelpEmail")} />
+            <small>The address club directors and members write to for help. Shown as typed, saved in lower case. Blank uses the homepage help email, then the email footer help email.</small>
+            {fieldError("clubHelpEmail")}
           </label>
         </section>
 
@@ -439,6 +474,10 @@ export function PlatformSettingsWorkspace({
             <small>A phone number, like (515) 555-0100.</small>
             {fieldError("emailHelpPhone")}
           </label>
+          <p className="field-help platform-note" style={{ margin: "4px 0 0" }}>
+            Sender addresses still have to be verified with the email provider before they can send; that is set on{" "}
+            <Link className="text-button" href="/admin/email">System management → Email</Link>.
+          </p>
         </section>
 
         <section className="panel" aria-labelledby="platform-invoices-heading">

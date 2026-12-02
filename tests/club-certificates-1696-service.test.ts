@@ -97,7 +97,7 @@ describe("the print", () => {
 
   it("reads nothing when no valid item is asked for", async () => {
     const result = await loadCertificateSheets("club-1", director, "junk", actor, now);
-    expect(result).toEqual({ clubName: "Test Pathfinders", sheets: [] });
+    expect(result).toEqual({ clubName: "Test Pathfinders", clubKind: null, sheets: [] });
     expect(mocks.listClubHonorsPage).not.toHaveBeenCalled();
   });
 });

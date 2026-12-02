@@ -17,7 +17,10 @@ export const CERTIFICATES_PRINT_MAX = 100;
 export const CERTIFICATE_KINDS = ["HONOR", "CLASS"] as const;
 export type CertificateKind = (typeof CERTIFICATE_KINDS)[number];
 
-export const certificateKindLabels: Record<CertificateKind, string> = { HONOR: "Honor", CLASS: "Class" };
+/** Every kind a stored certificate can have: the two a club prints, and the conference's whole-club award (#2052). */
+export type StoredCertificateKind = CertificateKind | "CLUB_AWARD";
+
+export const certificateKindLabels: Record<StoredCertificateKind, string> = { HONOR: "Honor", CLASS: "Class", CLUB_AWARD: "Club award" };
 
 /** Who may use certificates: the club's director and deputy (the profile-editing capability), like the fill-in letters. */
 export function canManageClubCertificates(capabilities: Pick<ClubCapabilities, "editProfile">): boolean {
@@ -191,7 +194,7 @@ export function normalizeCertificateCode(value: unknown): string | null {
 }
 
 /** The unique key that allows one valid certificate per completion; the record drops it when voided. */
-export function certificateActiveKey(parts: { organizationId: string; personId: string; kind: CertificateKind; refId: string; completedOn: string }): string {
+export function certificateActiveKey(parts: { organizationId: string; personId: string; kind: StoredCertificateKind; refId: string; completedOn: string }): string {
   return [parts.organizationId, parts.personId, parts.kind, parts.refId, parts.completedOn].join("|");
 }
 
@@ -201,21 +204,29 @@ export function certificateRefId(candidate: Pick<CertificateCandidate, "key">): 
 }
 
 /** What the check page may be given about one issued certificate: never the person, a birth date or any contact. */
-export type CertificateCheckRecord = { kind: CertificateKind; title: string; completedOn: string; clubName: string; voidedAt: Date | null };
+export type CertificateCheckRecord = { kind: StoredCertificateKind; title: string; completedOn: string; clubName: string; voidedAt: Date | null };
 
 export const CERTIFICATE_NOT_FOUND_MESSAGE = "We couldn't find a certificate with that number. Check the number on the certificate and try again.";
+export const CLUB_AWARD_VOIDED_MESSAGE = "The conference withdrew this certificate, so it is no longer valid.";
 export const CERTIFICATE_VOIDED_MESSAGE = "The club withdrew this certificate, so it is no longer valid.";
 
 export type CertificateCheckView =
-  | { status: "GENUINE"; kindLabel: string; title: string; completedOn: string; clubName: string }
-  | { status: "WITHDRAWN" }
+  | { status: "GENUINE"; kindLabel: string; title: string; completedOn: string; clubName: string; /** Set only for a whole-club award, which the conference issues (#2052). */ issuedByConference?: true }
+  | { status: "WITHDRAWN"; /** Set only for a whole-club award, which the conference withdraws (#2052). */ issuedByConference?: true }
   | { status: "NOT_FOUND" };
 
 /** The check page's whole content for a lookup result. Unknown and malformed numbers are the same answer; a withdrawn one shows no details. */
 export function certificateCheckView(record: CertificateCheckRecord | null): CertificateCheckView {
   if (!record) return { status: "NOT_FOUND" };
-  if (record.voidedAt) return { status: "WITHDRAWN" };
-  return { status: "GENUINE", kindLabel: certificateKindLabels[record.kind], title: record.title, completedOn: formatCompletionDate(record.completedOn), clubName: record.clubName };
+  if (record.voidedAt) return record.kind === "CLUB_AWARD" ? { status: "WITHDRAWN", issuedByConference: true } : { status: "WITHDRAWN" };
+  return {
+    status: "GENUINE",
+    kindLabel: certificateKindLabels[record.kind],
+    title: record.title,
+    completedOn: formatCompletionDate(record.completedOn),
+    clubName: record.clubName,
+    ...(record.kind === "CLUB_AWARD" ? { issuedByConference: true as const } : {}),
+  };
 }
 
 /** One row of "Printed certificates" on the club's certificates page. */

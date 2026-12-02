@@ -337,6 +337,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
     items: [
       { href: "/admin/clubs/summary", label: "Club summary", icon: Tent },
       { href: "/admin/clubs/transfers", label: "Club member transfers", icon: ArrowRightLeft },
+      { href: "/admin/clubs/awards", label: "Club awards", icon: Award },
       { href: "/admin/organizations/background-checks", label: "Sterling Volunteers", icon: ShieldCheck },
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },

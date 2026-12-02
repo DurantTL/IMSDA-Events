@@ -21,6 +21,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/club-supplies/conference-orders` | Page link | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-supplies/conference-orders/page.tsx` |
 | `/admin/clubs` | Page link | Clubs | Club administration | Overview | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/page.tsx` |
 | `/admin/clubs/applications` | System management | Clubs | New club applications | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/applications/page.tsx` |
+| `/admin/clubs/awards` | System management | Clubs | Club awards | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/awards/page.tsx` |
+| `/admin/clubs/awards/print` | System management | Clubs | Club awards | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/awards/print/page.tsx` |
 | `/admin/clubs/health-import` | Page link | Clubs | Club summary | Import health records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/health-import/page.tsx` |
 | `/admin/clubs/import` | Page link | Clubs | Club summary | Import clubs | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/import/page.tsx` |
 | `/admin/clubs/invites` | System management | Clubs | Club leaders | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/invites/page.tsx` |
@@ -192,7 +194,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-183 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+185 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 

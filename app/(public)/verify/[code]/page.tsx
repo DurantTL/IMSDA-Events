@@ -3,7 +3,7 @@ import Link from "next/link";
 import { BrandLink } from "@/components/brand-link";
 import { CertificateCheckForm } from "@/components/certificate-check-form";
 import { ExactValue } from "@/components/exact-value";
-import { CERTIFICATE_NOT_FOUND_MESSAGE, CERTIFICATE_VOIDED_MESSAGE, certificateCheckView } from "@/modules/club-certificates/domain";
+import { CERTIFICATE_NOT_FOUND_MESSAGE, CLUB_AWARD_VOIDED_MESSAGE, CERTIFICATE_VOIDED_MESSAGE, certificateCheckView } from "@/modules/club-certificates/domain";
 import { findCertificateForCheck } from "@/modules/club-certificates/repository";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
           {view.status === "GENUINE" && (
             <>
               <h1>This certificate is genuine</h1>
-              <p>It was issued by the club named below.</p>
+              <p>{view.issuedByConference ? "It was issued by the conference to the club named below." : "It was issued by the club named below."}</p>
             </>
           )}
           {view.status === "WITHDRAWN" && <h1>This certificate is no longer valid</h1>}
@@ -41,11 +41,11 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
         {view.status === "GENUINE" && (
           <div role="status">
             <p><strong>{view.kindLabel}:</strong> <ExactValue>{view.title}</ExactValue></p>
-            <p><strong>Completed:</strong> {view.completedOn}</p>
+            <p><strong>{view.issuedByConference ? "Awarded:" : "Completed:"}</strong> {view.completedOn}</p>
             <p><strong>Club:</strong> <ExactValue>{view.clubName}</ExactValue></p>
           </div>
         )}
-        {view.status === "WITHDRAWN" && <p className="inline-notice" role="status">{CERTIFICATE_VOIDED_MESSAGE}</p>}
+        {view.status === "WITHDRAWN" && <p className="inline-notice" role="status">{view.issuedByConference ? CLUB_AWARD_VOIDED_MESSAGE : CERTIFICATE_VOIDED_MESSAGE}</p>}
         {view.status === "NOT_FOUND" && (
           <>
             <p className="inline-notice" role="status">{CERTIFICATE_NOT_FOUND_MESSAGE}</p>

@@ -94,3 +94,4 @@ publish. Do not edit the published copy by hand; change the code and sync instea
 - `assets/Brand/` holds a 256px copy of the IMAdventist symbol for the previews; the app uses the 1024px original in
   `public/brand/`.
 - The map pin asset stays at `public/pathfinder-logo-pin.png`; `assets/Map/` only describes it.
+- Certificate logos in `public/club-logos/` (Pathfinder, Adventurer, Teen Leadership Training) are the official emblems supplied by the conference communication director (December 2, 2026) for club certificates.

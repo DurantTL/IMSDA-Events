@@ -50,7 +50,7 @@ import PrintPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/ce
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
 const params = { params: Promise.resolve({ organizationId: "club-1" }) };
 const pageProps = (query: Record<string, string> = {}) => ({ ...params, searchParams: Promise.resolve(query) });
-const printProps = (items = "h:m1:h1", organizationId = "club-1") => ({ params: Promise.resolve({ organizationId }), searchParams: Promise.resolve({ items }) });
+const printProps = (items = "h:m1:h1", organizationId = "club-1", layout?: string) => ({ params: Promise.resolve({ organizationId }), searchParams: Promise.resolve({ items, layout }) });
 const candidate = { key: "h:m1:h1", kind: "HONOR", memberId: "m1", personId: "p1", firstName: "Ann", lastName: "Example", title: "Archery", completedOn: "2026-10-04" };
 const list = { clubYear: "2026-27", clubName: "Test Pathfinders", candidates: [candidate], issued: { total: 0, rows: [] } };
 
@@ -170,6 +170,45 @@ describe("the print page", () => {
     expect(html).toContain("Verification number");
     expect(html).toContain("/verify");
     expect(html).toContain("<svg");
+  });
+
+  describe("sheet layouts (#2052)", () => {
+    const six = () => {
+      signedInAs("DIRECTOR");
+      const sheets = Array.from({ length: 6 }, (_, i) => ({ ...candidate, key: `h:m${i}:h1`, code: `ABCD234${i}` }));
+      mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Pathfinders", sheets });
+    };
+    const render = async (layout?: string) => renderToStaticMarkup((await PrintPage(printProps("h:m1:h1", "club-1", layout))) as ReactElement);
+
+    it.each([
+      [undefined, "6 certificates, one per page", 6],
+      ["1", "6 certificates, one per page", 6],
+      ["2", "6 certificates on 3 sheets", 3],
+      ["4", "6 certificates on 2 sheets", 2],
+      ["9", "6 certificates, one per page", 6],
+    ])("layout %s shows %s", async (layout, line, pages) => {
+      six();
+      const html = await render(layout);
+      expect(html).toContain(line);
+      expect(html.match(/<section/g)).toHaveLength(6);
+      expect(html.match(/<svg aria-label="QR code/g)).toHaveLength(6);
+      expect(html.match(/class="_page_/g)).toHaveLength(pages);
+    });
+
+    it("offers the three layouts as links that keep the picks, and marks the current one", async () => {
+      six();
+      const html = await render("2");
+      for (const label of ["One per page", "Two per sheet", "Four per sheet"]) expect(html).toContain(label);
+      expect(html).toContain("/certificates/print?items=h%3Am1%3Ah1&amp;layout=4");
+      expect(html).toContain("/certificates/print?items=h%3Am1%3Ah1\"");
+      expect(html.match(/aria-current="true"/g)).toHaveLength(2); // one in the Layout choice, one in the Logo choice
+    });
+
+    it("shows no layout choice when nothing is left to print", async () => {
+      signedInAs("DIRECTOR");
+      mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Pathfinders", sheets: [] });
+      expect(await render("4")).not.toContain("Four per sheet");
+    });
   });
 
   it("shows a notice and no print button when nothing is left to print", async () => {

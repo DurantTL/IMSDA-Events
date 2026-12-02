@@ -402,6 +402,19 @@ describe("stale-write baseline (#1076)", () => {
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.platformSettings.findUnique.mock.invocationCallOrder[0]);
   });
 
+  it("conflicts on a stale region line this save edited", async () => {
+    const tx = baselineDatabase();
+    tx.platformSettings.findUnique.mockResolvedValue({
+      id: "platform", organizationName: "IMSDA", logoUrl: null, publicWebsiteUrl: "https://imsda.org", defaultTimezone: "America/Chicago",
+      defaultAttendeeEditPolicy: "VERIFY_EVERY_EDIT", passkeyRpId: null, invoiceHeaderPhone: null, regionLine: "Changed by someone else",
+    });
+    await expect(updatePlatformSettings(
+      { ...platformSettingsInputSchema.parse(validInput({ regionLine: "Mine" })), baseline: { ...matching, regionLine: "Original" } },
+      "admin-1",
+    )).rejects.toMatchObject({ code: "PLATFORM_SETTINGS_CONFLICT", fields: ["regionLine"] });
+    expect(tx.platformSettings.upsert).not.toHaveBeenCalled();
+  });
+
   it("treats a stored null as matching a blank baseline", async () => {
     const tx = baselineDatabase();
     await updatePlatformSettings(
@@ -454,5 +467,85 @@ describe("stale-write baseline (#1076)", () => {
     expect(platformSettingsRequestSchema.safeParse(validInput({ baseline: { organizationName: "IMSDA" } })).success).toBe(true);
     expect(platformSettingsRequestSchema.safeParse(validInput({ baseline: { organizationName: 1 } })).success).toBe(false);
     expect(platformSettingsRequestSchema.safeParse(validInput({ deliveryMode: "x" })).success).toBe(false);
+  });
+});
+
+describe("platform settings branding fields (#2026)", () => {
+  it("are optional: left out they stay undefined (leave as is), blank they become null", () => {
+    const left = platformSettingsInputSchema.parse(validInput());
+    expect(left.shortName).toBeUndefined();
+    expect(left.productName).toBeUndefined();
+    expect(left.clubHelpEmail).toBeUndefined();
+    const blank = platformSettingsInputSchema.parse(validInput({
+      shortName: " ", productName: "", productDescriptor: "", regionLine: " ", clubHelpEmail: "",
+    }));
+    expect(blank).toMatchObject({ shortName: null, productName: null, productDescriptor: null, regionLine: null, clubHelpEmail: null });
+  });
+
+  it("keeps trimmed values and a lower-cased club help address", () => {
+    const parsed = platformSettingsInputSchema.parse(validInput({
+      shortName: " Example Conf ",
+      productName: "Example Events",
+      productDescriptor: "Events & Club Ministry",
+      regionLine: "North and South",
+      clubHelpEmail: " Youth@Example.test ",
+    }));
+    expect(parsed).toMatchObject({
+      shortName: "Example Conf",
+      productName: "Example Events",
+      productDescriptor: "Events & Club Ministry",
+      regionLine: "North and South",
+      clubHelpEmail: "youth@example.test",
+    });
+  });
+
+  it("refuses line breaks and control characters in the one-line names", () => {
+    for (const field of ["shortName", "productName", "productDescriptor", "regionLine"]) {
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Line one\nLine two" })).success).toBe(false);
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Tab\there" })).success).toBe(false);
+      expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Bell\u0007" })).success).toBe(false);
+    }
+  });
+
+  it("refuses an over-long value and a malformed club help address", () => {
+    expect(() => platformSettingsInputSchema.parse(validInput({ shortName: "a".repeat(41) }))).toThrow();
+    expect(() => platformSettingsInputSchema.parse(validInput({ productName: "a".repeat(61) }))).toThrow();
+    expect(() => platformSettingsInputSchema.parse(validInput({ productDescriptor: "a".repeat(81) }))).toThrow();
+    expect(() => platformSettingsInputSchema.parse(validInput({ regionLine: "a".repeat(81) }))).toThrow();
+    expect(() => platformSettingsInputSchema.parse(validInput({ clubHelpEmail: "not-an-address" }))).toThrow();
+  });
+
+  it("is saved with an audit row holding both sides, and an absent field keeps its stored value", async () => {
+    const tx = {
+      platformSettings: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "platform",
+          organizationName: "Synthetic Conference",
+          shortName: "Synthetic",
+          productName: "Synthetic Events",
+          productDescriptor: null,
+          regionLine: "North and South",
+          clubHelpEmail: "youth@example.test",
+          defaultTimezone: "America/Chicago",
+          defaultAttendeeEditPolicy: "VERIFY_EVERY_EDIT",
+        }),
+        upsert: vi.fn().mockResolvedValue({}),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      user: { count: vi.fn().mockResolvedValue(0) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+    };
+    database.getPrisma.mockReturnValue({
+      $transaction: vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx)),
+      platformSettings: { upsert: vi.fn().mockResolvedValue({ organizationName: "Synthetic Conference", updatedAt: new Date("2026-09-25T00:00:00Z"), updatedBy: null }) },
+    });
+    await updatePlatformSettings(platformSettingsInputSchema.parse(validInput({ regionLine: "East and West", clubHelpEmail: "" })), "admin-1");
+    const audit = tx.auditLog.create.mock.calls[0][0].data.metadata;
+    expect(audit.before).toMatchObject({ regionLine: "North and South", clubHelpEmail: "youth@example.test" });
+    expect(audit.after).toMatchObject({ regionLine: "East and West", clubHelpEmail: null, shortName: "Synthetic", productName: "Synthetic Events" });
+    // No baseline: an absent field is not written at all, so it keeps its stored value.
+    const update = tx.platformSettings.upsert.mock.calls[0][0].update;
+    expect(update).not.toHaveProperty("shortName");
+    expect(update).toMatchObject({ regionLine: "East and West", clubHelpEmail: null });
   });
 });

@@ -133,6 +133,36 @@ describe("opt-out rules (#838)", () => {
     expect(announcementOptOutFor(clubRows, "e@example.test", "", "club-1")).toBeNull();
   });
 
+  it("keeps a club's messages and its calendar reminders independent (#2088)", () => {
+    const rows = [
+      { normalizedEmail: "m@example.test", scope: "CLUB" as const, eventId: null, organizationId: "club-1" },
+      { normalizedEmail: "k@example.test", scope: "CLUB_CALENDAR" as const, eventId: null, organizationId: "club-1" },
+      { normalizedEmail: "a@example.test", scope: "ALL" as const, eventId: null, organizationId: null },
+    ];
+    // Stopping the club's messages leaves its calendar reminders, and the reverse.
+    expect(announcementOptOutFor(rows, "m@example.test", "", "club-1", true)).toBeNull();
+    expect(announcementOptOutFor(rows, "m@example.test", "", "club-1")).toBe("CLUB");
+    expect(announcementOptOutFor(rows, "k@example.test", "", "club-1")).toBeNull();
+    expect(announcementOptOutFor(rows, "k@example.test", "", "club-1", true)).toBe("CLUB_CALENDAR");
+    // Only that club, and never an event announcement. ALL stops both.
+    expect(announcementOptOutFor(rows, "k@example.test", "", "club-2", true)).toBeNull();
+    expect(announcementOptOutFor(rows, "k@example.test", "event-1", "club-1", true)).toBeNull();
+    expect(announcementOptOutFor(rows, "a@example.test", "", "club-1", true)).toBe("ALL");
+    expect(optOutScopeKey("CLUB_CALENDAR", "", "club-1")).toBe("club-calendar:club-1");
+    expect(optOutScopeKey("CLUB_CALENDAR", "", "club-1")).not.toBe(optOutScopeKey("CLUB", "", "club-1"));
+  });
+
+  it("derives a different token for a club's calendar link than for its message link", () => {
+    const base = { email: "avery@example.test", eventId: "", organizationId: "club-1" };
+    const message = deriveUnsubscribeToken(base);
+    const calendar = deriveUnsubscribeToken({ ...base, calendar: true });
+    expect(calendar).not.toBe(message);
+    expect(calendar).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(deriveUnsubscribeToken({ ...base, calendar: true })).toBe(calendar);
+    // `calendar` without a club changes nothing: that is not a link we issue.
+    expect(deriveUnsubscribeToken({ email: "avery@example.test", eventId: "", calendar: true })).toBe(deriveUnsubscribeToken({ email: "avery@example.test", eventId: "" }));
+  });
+
   it("keys a club opt-out by its club, apart from ALL and any event", () => {
     expect(optOutScopeKey("CLUB", "", "club-1")).toBe("club:club-1");
     expect(optOutScopeKey("CLUB", "", "club-2")).not.toBe(optOutScopeKey("CLUB", "", "club-1"));

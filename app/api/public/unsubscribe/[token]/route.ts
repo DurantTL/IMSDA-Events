@@ -11,7 +11,7 @@ import { unsubscribePagePath } from "@/modules/communications/email-preferences"
  *
  * - RFC 8058 one-click: a mail client POSTs `List-Unsubscribe=One-Click` to the URL in the `List-Unsubscribe`
  *   header. There is no login, no cookie and no CSRF token, so the only thing that authorises it is the signed token
- *   in the URL, which names exactly one address and one event (or, from a club message, one club). It opts that
+ *   in the URL, which names exactly one address and one event (or, from a club message or calendar reminder, one club). It opts that
  *   address out of that event's announcements, or that club's messages, and nothing else.
  * - The confirmation page's buttons POST `action=event|club|all|resubscribe`, then are sent back to the page.
  *
@@ -64,13 +64,14 @@ async function postHandler(request: Request, context: Context) {
     if (form.get("List-Unsubscribe") !== "One-Click") {
       return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
     }
-    // A club message's link stops that club's messages. A link with neither event nor club (sent before club opt-outs
+    // A club message's link stops that club's messages; a calendar reminder's link stops that club's calendar reminders
+    // (#2088) and nothing else. A link with neither event nor club (sent before club opt-outs
     // existed) can only opt out of all announcements.
     await recordAnnouncementOptOut({
       email: subject.email,
       eventId: subject.eventId,
       organizationId: subject.organizationId,
-      scope: subject.eventId ? "EVENT" : subject.organizationId ? "CLUB" : "ALL",
+      scope: subject.eventId ? "EVENT" : subject.organizationId ? (subject.calendar ? "CLUB_CALENDAR" : "CLUB") : "ALL",
       source: "ONE_CLICK",
     });
     return new Response("Unsubscribed", { status: 200, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
@@ -85,7 +86,7 @@ async function postHandler(request: Request, context: Context) {
       email: subject.email,
       eventId: "",
       organizationId: subject.organizationId,
-      scope: "CLUB",
+      scope: subject.calendar ? "CLUB_CALENDAR" : "CLUB",
       source: "UNSUBSCRIBE_PAGE",
     });
     return redirectToPage(token, "club");
@@ -104,7 +105,7 @@ async function postHandler(request: Request, context: Context) {
     return redirectToPage(token, action);
   }
   if (action === "resubscribe") {
-    await removeAnnouncementOptOuts({ email: subject.email, eventId: subject.eventId, organizationId: subject.organizationId });
+    await removeAnnouncementOptOuts({ email: subject.email, eventId: subject.eventId, organizationId: subject.organizationId, calendar: subject.calendar });
     return redirectToPage(token, subject.organizationId ? "resubscribedclub" : "resubscribed");
   }
   return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
