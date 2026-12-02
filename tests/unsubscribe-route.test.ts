@@ -93,6 +93,34 @@ describe("public unsubscribe endpoint (#838)", () => {
     });
   });
 
+  describe("a club calendar reminder's link (#2088)", () => {
+    const calendarToken = deriveUnsubscribeToken({ email: "avery@example.test", eventId: "", organizationId: "club-1", calendar: true });
+    const subject = { email: "avery@example.test", eventId: "", organizationId: "club-1", calendar: true };
+
+    beforeEach(() => {
+      mocks.resolveUnsubscribeToken.mockImplementation(async (value: string) => (value === calendarToken ? subject : null));
+    });
+
+    it("opts out of that club's calendar reminders only on the one-click POST", async () => {
+      expect((await post("List-Unsubscribe=One-Click", calendarToken)).status).toBe(200);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+    });
+
+    it("opts out of the club's calendar reminders from the page, and of everything when asked", async () => {
+      const club = await post("action=club", calendarToken);
+      expect(club.headers.get("location")).toBe(`/unsubscribe/${calendarToken}?done=club`);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenLastCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", scope: "CLUB_CALENDAR", source: "UNSUBSCRIBE_PAGE" });
+      await post("action=all", calendarToken);
+      expect(mocks.recordAnnouncementOptOut).toHaveBeenLastCalledWith({ email: "avery@example.test", eventId: "", scope: "ALL", source: "UNSUBSCRIBE_PAGE" });
+    });
+
+    it("undoes the calendar choice for that club", async () => {
+      const response = await post("action=resubscribe", calendarToken);
+      expect(response.headers.get("location")).toBe(`/unsubscribe/${calendarToken}?done=resubscribedclub`);
+      expect(mocks.removeAnnouncementOptOuts).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", calendar: true });
+    });
+  });
+
   describe("a club message's link (#2085)", () => {
     const clubToken = deriveUnsubscribeToken({ email: "avery@example.test", eventId: "", organizationId: "club-1" });
 
@@ -118,7 +146,7 @@ describe("public unsubscribe endpoint (#838)", () => {
     it("re-subscribes that club and any global opt-out", async () => {
       const response = await post("action=resubscribe", clubToken);
       expect(response.headers.get("location")).toBe(`/unsubscribe/${clubToken}?done=resubscribedclub`);
-      expect(mocks.removeAnnouncementOptOuts).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1" });
+      expect(mocks.removeAnnouncementOptOuts).toHaveBeenCalledWith({ email: "avery@example.test", eventId: "", organizationId: "club-1", calendar: undefined });
     });
 
     it("refuses a club choice on a link that names no club", async () => {

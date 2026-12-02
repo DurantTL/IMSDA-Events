@@ -12,7 +12,7 @@ import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/commu
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { announcementOptOutFor, CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, normalizeEmailAddress } from "@/modules/communications/email-preferences";
-import { loadAnnouncementOptOuts } from "@/modules/communications/email-preferences-repository";
+import { loadClubCalendarOptOuts } from "@/modules/communications/email-preferences-repository";
 import {
   CLUB_CALENDAR_FEATURE_KEY,
   REMINDER_RUN_CAP,
@@ -123,13 +123,13 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
 
   const clubIds = [...new Set(unreminded.map((item) => item.organizationId))];
   const recipientsByClub = await loadRecipients(prisma, clubIds, now);
-  // Opted out of ALL IMAdventist announcements: skipped here, and again at delivery. An event-less message has no event
-  // id, so only the global opt-out can match.
+  // Opted out of ALL IMAdventist announcements, or of this club's calendar reminders (#2088): skipped here, and again at
+  // delivery. An event-less message has no event id, so no event opt-out can match, and a club-message opt-out never does.
   const everyone = [...recipientsByClub.values()].flat().map((person) => person.email);
-  const optOuts = await loadAnnouncementOptOuts(prisma, everyone, "");
+  const optOuts = await loadClubCalendarOptOuts(prisma, everyone, clubIds);
 
   // The cap counts items that can be claimed: one with nobody to email is set aside first, so it cannot starve the rest.
-  const recipientsFor = (organizationId: string) => (recipientsByClub.get(organizationId) ?? []).filter((person) => announcementOptOutFor(optOuts, person.email, "") === null);
+  const recipientsFor = (organizationId: string) => (recipientsByClub.get(organizationId) ?? []).filter((person) => announcementOptOutFor(optOuts, person.email, "", organizationId, true) === null);
   const claimable = unreminded.filter((item) => recipientsFor(item.organizationId).length > 0);
   result.noRecipient = unreminded.length - claimable.length;
   const wanted = claimable.slice(0, REMINDER_RUN_CAP);

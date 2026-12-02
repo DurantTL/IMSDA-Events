@@ -418,6 +418,8 @@ enum EmailAnnouncementOptOutScope {
   ALL
   /// One club's messages (#2085): `organizationId` says which club.
   CLUB
+  /// One club's calendar reminders (#2088): `organizationId` says which club. Independent of CLUB (that club's messages).
+  CLUB_CALENDAR
 }
 
 enum CommunityPostStatus {
@@ -5253,7 +5255,7 @@ model EmailAnnouncementOptOut {
   normalizedEmail String
   scope           EmailAnnouncementOptOutScope
   eventId         String?
-  /// Set for a CLUB opt-out (#2085): the club whose messages stop. Null for EVENT and ALL.
+  /// Set for a CLUB or CLUB_CALENDAR opt-out (#2085, #2088): the club whose messages or calendar reminders stop. Null for EVENT and ALL.
   organizationId  String?
   scopeKey        String
   /// How it was recorded: the unsubscribe page, or the one-click POST a mail client sends.
@@ -5282,6 +5284,9 @@ model EmailUnsubscribeToken {
   eventId         String?
   /// Set on a club message's link (#2085): the page then offers to stop that club's messages.
   organizationId  String?
+  /// True on a club calendar reminder's link (#2088): with a club, the page offers to stop that club's calendar reminders
+  /// instead of its messages.
+  calendar        Boolean  @default(false)
   createdAt       DateTime @default(now())
 
   event        Event?        @relation(fields: [eventId], references: [id], onDelete: Cascade)

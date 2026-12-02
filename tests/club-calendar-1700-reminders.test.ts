@@ -102,10 +102,10 @@ vi.mock("@/modules/communications/account-email", () => ({
   getAccountEmailSender: () => ({ name: "IMAdventist", address: "events@example.test", replyTo: null }),
 }));
 vi.mock("@/modules/communications/email-preferences-repository", () => ({
-  loadAnnouncementOptOuts: async (_client: unknown, emails: string[], eventId: string) => {
-    expect(eventId).toBe(""); // event-less mail: only a global opt-out can apply
-    return state.optOuts.filter((row) => emails.includes(row.normalizedEmail as string));
-  },
+  // Only the global opt-outs and the clubs' own calendar opt-outs are loaded; a club-message opt-out never is (#2088).
+  loadClubCalendarOptOuts: async (_client: unknown, emails: string[], organizationIds: string[]) => state.optOuts.filter((row) =>
+    emails.includes(row.normalizedEmail as string)
+    && (row.scope === "ALL" || (row.scope === "CLUB_CALENDAR" && organizationIds.includes(row.organizationId as string)))),
 }));
 
 import { clubCalendarReminderCheck, sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
@@ -270,6 +270,19 @@ describe("who is emailed", () => {
     await run();
     expect(state.outbox.map((row) => row.recipientEmail)).toEqual(["director@example.test"]);
     expect(state.logs[0]).toMatchObject({ recipients: 1 });
+  });
+  it("skips an address that stopped this club's calendar reminders, and emails the rest", async () => {
+    state.optOuts = [{ normalizedEmail: "deputy@example.test", scope: "CLUB_CALENDAR", eventId: null, organizationId: "club-1" }];
+    await run();
+    expect(state.outbox.map((row) => row.recipientEmail)).toEqual(["director@example.test"]);
+  });
+  it("still emails an address that only stopped this club's messages, or another club's calendar reminders", async () => {
+    state.optOuts = [
+      { normalizedEmail: "deputy@example.test", scope: "CLUB", eventId: null, organizationId: "club-1" },
+      { normalizedEmail: "director@example.test", scope: "CLUB_CALENDAR", eventId: null, organizationId: "club-2" },
+    ];
+    await run();
+    expect(state.outbox.map((row) => row.recipientEmail).sort()).toEqual(["deputy@example.test", "director@example.test"]);
   });
   it("does not email an ended, revoked, scheduled, disabled or unverified director or deputy", async () => {
     state.grants = [

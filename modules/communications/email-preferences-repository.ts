@@ -30,17 +30,38 @@ export async function loadAnnouncementOptOuts(
   emails: readonly string[],
   eventId: string,
   organizationId = "",
+  calendar = false,
 ): Promise<AnnouncementOptOutRow[]> {
   const normalized = [...new Set(emails.map(normalizeEmailAddress).filter(Boolean))];
   if (normalized.length === 0) return [];
   const rows = await client.emailAnnouncementOptOut.findMany({
     where: {
       normalizedEmail: { in: normalized },
-      OR: [{ scope: "ALL" }, { scope: "EVENT", eventId }, ...(organizationId ? [{ scope: "CLUB" as const, organizationId }] : [])],
+      OR: [{ scope: "ALL" }, { scope: "EVENT", eventId }, ...(organizationId ? [{ scope: calendar ? "CLUB_CALENDAR" as const : "CLUB" as const, organizationId }] : [])],
     },
     select: { normalizedEmail: true, scope: true, eventId: true, organizationId: true },
   });
   return rows;
+}
+
+/**
+ * The opt-outs that could apply to club calendar reminders (#2088) for these addresses across several clubs: the global
+ * ones and each club's own calendar opt-out. One query for a whole sweep. A club-message opt-out is never loaded.
+ */
+export async function loadClubCalendarOptOuts(
+  client: OptOutClient,
+  emails: readonly string[],
+  organizationIds: readonly string[],
+): Promise<AnnouncementOptOutRow[]> {
+  const normalized = [...new Set(emails.map(normalizeEmailAddress).filter(Boolean))];
+  if (normalized.length === 0) return [];
+  return client.emailAnnouncementOptOut.findMany({
+    where: {
+      normalizedEmail: { in: normalized },
+      OR: [{ scope: "ALL" }, ...(organizationIds.length > 0 ? [{ scope: "CLUB_CALENDAR" as const, organizationId: { in: [...organizationIds] } }] : [])],
+    },
+    select: { normalizedEmail: true, scope: true, eventId: true, organizationId: true },
+  });
 }
 
 /** The opt-out that applies right now to one address for one event, for the delivery step's last check. */
@@ -49,8 +70,9 @@ export async function findAnnouncementOptOut(
   email: string,
   eventId: string,
   organizationId = "",
+  calendar = false,
 ): Promise<AnnouncementOptOutScope | null> {
-  return announcementOptOutFor(await loadAnnouncementOptOuts(client, [email], eventId, organizationId), email, eventId, organizationId);
+  return announcementOptOutFor(await loadAnnouncementOptOuts(client, [email], eventId, organizationId, calendar), email, eventId, organizationId, calendar);
 }
 
 /**
@@ -63,13 +85,14 @@ export async function issueUnsubscribeToken(
 ): Promise<string> {
   const normalizedEmail = normalizeEmailAddress(subject.email);
   const organizationId = subject.organizationId || undefined;
-  const token = deriveUnsubscribeToken({ email: normalizedEmail, eventId: subject.eventId, organizationId });
+  const calendar = Boolean(organizationId && subject.calendar);
+  const token = deriveUnsubscribeToken({ email: normalizedEmail, eventId: subject.eventId, organizationId, calendar });
   const tokenHash = hashUnsubscribeToken(token);
   await client.emailUnsubscribeToken.upsert({
     where: { tokenHash },
     update: {},
     // An empty event id is a link not tied to an event (club messages): stored as no event.
-    create: { tokenHash, normalizedEmail, eventId: subject.eventId || null, organizationId: organizationId ?? null },
+    create: { tokenHash, normalizedEmail, eventId: subject.eventId || null, organizationId: organizationId ?? null, calendar },
   });
   return token;
 }
@@ -79,13 +102,14 @@ export async function resolveUnsubscribeToken(token: string): Promise<Unsubscrib
   if (!isWellFormedUnsubscribeToken(token)) return null;
   const row = await getPrisma().emailUnsubscribeToken.findUnique({
     where: { tokenHash: hashUnsubscribeToken(token) },
-    select: { normalizedEmail: true, eventId: true, organizationId: true },
+    select: { normalizedEmail: true, eventId: true, organizationId: true, calendar: true },
   });
   if (!row) return null;
   return {
     email: row.normalizedEmail,
     eventId: row.eventId ?? "",
     ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+    ...(row.organizationId && row.calendar ? { calendar: true } : {}),
   };
 }
 
@@ -98,12 +122,12 @@ export type OptOutSource = "UNSUBSCRIBE_PAGE" | "ONE_CLICK";
 export async function recordAnnouncementOptOut(input: {
   email: string;
   eventId: string;
-  /** Required for a CLUB opt-out: the club whose messages stop. */
+  /** Required for a CLUB or CLUB_CALENDAR opt-out: the club whose messages or calendar reminders stop. */
   organizationId?: string;
   scope: AnnouncementOptOutScope;
   source: OptOutSource;
 }) {
-  if (input.scope === "CLUB" && !input.organizationId) throw new Error("A club opt-out needs the club.");
+  if ((input.scope === "CLUB" || input.scope === "CLUB_CALENDAR") && !input.organizationId) throw new Error("A club opt-out needs the club.");
   const normalizedEmail = normalizeEmailAddress(input.email);
   const scopeKey = optOutScopeKey(input.scope, input.eventId, input.organizationId);
   try {
@@ -138,7 +162,7 @@ async function recordOptOutOnce(
         normalizedEmail,
         scope: input.scope,
         eventId: input.scope === "EVENT" ? input.eventId : null,
-        organizationId: input.scope === "CLUB" ? input.organizationId : null,
+        organizationId: input.scope === "CLUB" || input.scope === "CLUB_CALENDAR" ? input.organizationId : null,
         scopeKey,
         source: input.source,
       },
@@ -155,8 +179,10 @@ async function recordOptOutOnce(
           ? "A recipient opted out of all IMAdventist announcements."
           : input.scope === "CLUB"
             ? "A recipient opted out of one club's messages."
-            : "A recipient opted out of this event's announcements.",
-        metadata: { scope: input.scope, source: input.source, ...(input.scope === "CLUB" ? { organizationId: input.organizationId } : {}) },
+            : input.scope === "CLUB_CALENDAR"
+              ? "A recipient opted out of one club's calendar reminders."
+              : "A recipient opted out of this event's announcements.",
+        metadata: { scope: input.scope, source: input.source, ...(input.scope === "CLUB" || input.scope === "CLUB_CALENDAR" ? { organizationId: input.organizationId } : {}) },
       },
     });
     return { recorded: true as const, id: row.id };
@@ -167,7 +193,7 @@ async function recordOptOutOnce(
  * Re-subscribes an address to what its link covers: clears its event opt-out (or, for a club link, that club's) and any
  * global one. Never touches another event's or another club's opt-out.
  */
-export async function removeAnnouncementOptOuts(input: { email: string; eventId: string; organizationId?: string }) {
+export async function removeAnnouncementOptOuts(input: { email: string; eventId: string; organizationId?: string; calendar?: boolean }) {
   const normalizedEmail = normalizeEmailAddress(input.email);
   return getPrisma().$transaction(async (tx) => {
     const removed = await tx.emailAnnouncementOptOut.deleteMany({
@@ -176,7 +202,7 @@ export async function removeAnnouncementOptOuts(input: { email: string; eventId:
         OR: [
           { scope: "ALL" },
           { scope: "EVENT", eventId: input.eventId },
-          ...(input.organizationId ? [{ scope: "CLUB" as const, organizationId: input.organizationId }] : []),
+          ...(input.organizationId ? [{ scope: input.calendar ? "CLUB_CALENDAR" as const : "CLUB" as const, organizationId: input.organizationId }] : []),
         ],
       },
     });
@@ -198,11 +224,12 @@ export async function removeAnnouncementOptOuts(input: { email: string; eventId:
 
 export type AnnouncementOptOutState = { event: boolean; club: boolean; all: boolean };
 
-export async function getAnnouncementOptOutState(email: string, eventId: string, organizationId = ""): Promise<AnnouncementOptOutState> {
-  const rows = await loadAnnouncementOptOuts(getPrisma(), [email], eventId, organizationId);
+/** `club` is the link's own one-club choice: the club's messages, or (for a calendar link, #2088) its calendar reminders. */
+export async function getAnnouncementOptOutState(email: string, eventId: string, organizationId = "", calendar = false): Promise<AnnouncementOptOutState> {
+  const rows = await loadAnnouncementOptOuts(getPrisma(), [email], eventId, organizationId, calendar);
   return {
     event: rows.some((row) => row.scope === "EVENT"),
-    club: rows.some((row) => row.scope === "CLUB"),
+    club: rows.some((row) => row.scope === (calendar ? "CLUB_CALENDAR" : "CLUB")),
     all: rows.some((row) => row.scope === "ALL"),
   };
 }
@@ -248,7 +275,7 @@ export async function listEventAnnouncementOptOuts(eventId: string): Promise<Eve
   for (const entry of withEmail) {
     const scope = announcementOptOutFor(optOuts, entry.email, eventId);
     // An event never matches a club opt-out; the check narrows the type for the row.
-    if (!scope || scope === "CLUB") continue;
+    if (!scope || scope === "CLUB" || scope === "CLUB_CALENDAR") continue;
     const match = optOuts.find((row) => row.normalizedEmail === entry.email && row.scope === scope);
     rows.push({
       registrationId: entry.registration.id,

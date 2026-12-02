@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
  * reminders and safety or schedule-change notices always go, so nothing here applies to any other template.
  *
  * The preference lives on the normalised email address, so it follows the address across registrations and events.
- * An opt-out covers one event's announcements, one club's messages (#2085), or all IMAdventist announcements.
+ * An opt-out covers one event's announcements, one club's messages (#2085), one club's calendar reminders (#2088), or all IMAdventist announcements.
  *
  * The unsubscribe link carries an opaque token: 32 bytes of HMAC-SHA256 output (keyed from the same secret as private
  * registration links, under its own domain prefix) and nothing readable. It holds no address, event, registration id or
@@ -16,7 +16,7 @@ import { createHash, createHmac } from "node:crypto";
  * keeps working after the signing secret is rotated. The page shows the address masked.
  */
 
-export type AnnouncementOptOutScope = "EVENT" | "ALL" | "CLUB";
+export type AnnouncementOptOutScope = "EVENT" | "ALL" | "CLUB" | "CLUB_CALENDAR";
 
 export const ANNOUNCEMENT_OPT_OUT_TEMPLATE_KEY = "EVENT_ANNOUNCEMENT";
 
@@ -25,8 +25,8 @@ export const CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY = "CLUB_DRAFT_REMINDER";
 
 /**
  * The reminder (#1700) to a club's role holders that a club calendar item is coming up. Event-less mail, like the deadline
- * reminder, and it honours an opt-out of ALL IMAdventist announcements (never an event-scoped one, which has no event
- * here), both when queued and again at delivery. Not in `isOptOutEligibleTemplate`: that list is for event-scoped mail
+ * reminder, and it honours an opt-out of ALL IMAdventist announcements or of that club's calendar reminders (#2088), never
+ * an event-scoped one (it has no event) and never the club's message opt-out, both when queued and again at delivery. Not in `isOptOutEligibleTemplate`: that list is for event-scoped mail
  * with an unsubscribe link and the audience picker.
  */
 export const CLUB_CALENDAR_REMINDER_TEMPLATE_KEY = "CLUB_CALENDAR_REMINDER";
@@ -70,6 +70,7 @@ export function maskEmailAddress(email: string) {
 export function optOutScopeKey(scope: AnnouncementOptOutScope, eventId: string, organizationId = "") {
   if (scope === "ALL") return "ALL";
   if (scope === "CLUB") return `club:${organizationId}`;
+  if (scope === "CLUB_CALENDAR") return `club-calendar:${organizationId}`;
   return eventId;
 }
 
@@ -83,13 +84,16 @@ export type AnnouncementOptOutRow = {
 /**
  * The opt-out that applies to an address for one message, if any. A global opt-out is reported in preference to a
  * narrower one because it is the wider choice. An event announcement passes its event id and is never stopped by a club
- * opt-out; a club message passes its club's id (and no event) and is stopped only by ALL or that club's own opt-out.
+ * opt-out; a club message passes its club's id (and no event) and is stopped only by ALL or that club's own opt-out. A
+ * club calendar reminder (#2088) also passes `calendar`: it is stopped only by ALL or that club's calendar opt-out,
+ * and a club message is never stopped by the calendar one, nor a calendar reminder by the club-message one.
  */
 export function announcementOptOutFor(
   rows: readonly AnnouncementOptOutRow[],
   email: string,
   eventId: string,
   organizationId = "",
+  calendar = false,
 ): AnnouncementOptOutScope | null {
   const normalized = normalizeEmailAddress(email);
   let match: AnnouncementOptOutScope | null = null;
@@ -97,7 +101,8 @@ export function announcementOptOutFor(
     if (row.normalizedEmail !== normalized) continue;
     if (row.scope === "ALL") return "ALL";
     if (row.scope === "EVENT" && eventId && row.eventId === eventId) match = "EVENT";
-    if (row.scope === "CLUB" && organizationId && !eventId && row.organizationId === organizationId) match = "CLUB";
+    if (row.scope === "CLUB" && !calendar && organizationId && !eventId && row.organizationId === organizationId) match = "CLUB";
+    if (row.scope === "CLUB_CALENDAR" && calendar && organizationId && !eventId && row.organizationId === organizationId) match = "CLUB_CALENDAR";
   }
   return match;
 }
@@ -106,6 +111,7 @@ export const ANNOUNCEMENT_OPT_OUT_REASON = {
   EVENT: "Opted out of this event's announcements",
   ALL: "Opted out of all IMAdventist announcements",
   CLUB: "Opted out of this club's messages",
+  CLUB_CALENDAR: "Opted out of this club's calendar reminders",
 } as const satisfies Record<AnnouncementOptOutScope, string>;
 
 /** Why a deadline reminder was not sent, as recorded on the outbox row. */
@@ -149,8 +155,11 @@ export function unsubscribeSigningSecret(env: Record<string, string | undefined>
   return "imsda-events-local-registration-link-secret-2026";
 }
 
-/** `organizationId` is set only on a club message's link (#2085); an event link and an older club link have none. */
-export type UnsubscribeTokenSubject = { email: string; eventId: string; organizationId?: string };
+/**
+ * `organizationId` is set only on a club message's or club calendar reminder's link (#2085, #2088); an event link and an
+ * older club link have none. `calendar` marks a calendar reminder's link, which stops that club's calendar reminders.
+ */
+export type UnsubscribeTokenSubject = { email: string; eventId: string; organizationId?: string; calendar?: boolean };
 
 /**
  * The token for an address and an event: the same inputs always give the same token (so a retried delivery reuses its
@@ -159,7 +168,10 @@ export type UnsubscribeTokenSubject = { email: string; eventId: string; organiza
 export function deriveUnsubscribeToken(subject: UnsubscribeTokenSubject, secret = unsubscribeSigningSecret()) {
   const email = normalizeEmailAddress(subject.email);
   // A club link is a different token from the address's event-less link, so the two never share a row.
-  const material = subject.organizationId
+  // A calendar reminder's link is a third token, so the club's message choice and its calendar choice stay independent.
+  const material = subject.organizationId && subject.calendar
+    ? `imsda:announcement-unsubscribe:v3:club-calendar:${email}\u0000${subject.organizationId}`
+    : subject.organizationId
     ? `imsda:announcement-unsubscribe:v3:club:${email}\u0000${subject.organizationId}`
     : `imsda:announcement-unsubscribe:v2:${email}\u0000${subject.eventId}`;
   return createHmac("sha256", secret).update(material).digest("base64url");

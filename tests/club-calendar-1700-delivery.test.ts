@@ -77,15 +77,19 @@ function store() {
   return { prisma, message, auditRows };
 }
 
-type Options = { optOut?: "EVENT" | "ALL" | null };
+type Options = { optOut?: "EVENT" | "ALL" | "CLUB" | "CLUB_CALENDAR" | null };
 
 function run(state: ReturnType<typeof store>, options: Options = {}) {
   const sendEmail = vi.fn(async (...args: [Record<string, unknown>]) => (void args, { provider: "RESEND" as const, providerMessageId: "provider-1" }));
-  const findAnnouncementOptOut = vi.fn(async (_email: string, eventId: string) => {
-    // An event-less message asks with an empty event id, so only a global opt-out can match it.
+  const findAnnouncementOptOut = vi.fn(async (_email: string, eventId: string, organizationId?: string, calendar?: boolean) => {
+    // An event-less message asks with an empty event id, with its club and as a calendar reminder (#2088): only a global
+    // opt-out or that club's calendar opt-out can match it, never the club-message one.
     expect(eventId).toBe("");
-    return options.optOut === "ALL" ? "ALL" as const : null;
+    expect(organizationId).toBe("club-1");
+    expect(calendar).toBe(true);
+    return options.optOut === "ALL" ? "ALL" as const : options.optOut === "CLUB_CALENDAR" ? "CLUB_CALENDAR" as const : null;
   });
+  const issueUnsubscribeToken = vi.fn(async () => "T".repeat(43));
   const done = processExternalEmailQueue("event-1", {
     dependencies: {
       configuration,
@@ -94,11 +98,11 @@ function run(state: ReturnType<typeof store>, options: Options = {}) {
       sendEmail: sendEmail as never,
       findAnnouncementOptOut,
       isAnnouncementEssential: vi.fn(async () => false),
-      issueUnsubscribeToken: vi.fn(async () => { throw new Error("an event-less reminder has no event-scoped unsubscribe link"); }),
+      issueUnsubscribeToken,
       prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: vi.fn(async () => undefined) }),
     },
   });
-  return { sendEmail, findAnnouncementOptOut, done };
+  return { sendEmail, findAnnouncementOptOut, issueUnsubscribeToken, done };
 }
 
 beforeEach(() => {
@@ -153,12 +157,33 @@ describe("club calendar reminders at delivery (#1700)", () => {
     const state = store();
     const { sendEmail, findAnnouncementOptOut, done } = run(state, { optOut: "ALL" });
     await done;
-    expect(findAnnouncementOptOut).toHaveBeenCalledWith("director@example.test", "");
+    expect(findAnnouncementOptOut).toHaveBeenCalledWith("director@example.test", "", "club-1", true);
     expect(sendEmail).not.toHaveBeenCalled();
     expect(state.message.status).toBe("SUPPRESSED");
     expect(String(state.message.lastError)).toMatch(/opted out of all IMAdventist announcements.*club calendar reminder was not sent/i);
     expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "ALL" } })]);
     expect(JSON.stringify(state.auditRows)).not.toContain("director@example.test");
+  });
+
+  it("does not send to an address that stopped this club's calendar reminders, with a clear note and audit entry", async () => {
+    const state = store();
+    const { sendEmail, done } = run(state, { optOut: "CLUB_CALENDAR" });
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("SUPPRESSED");
+    expect(String(state.message.lastError)).toMatch(/opted out of this club's calendar reminders.*club calendar reminder was not sent/i);
+    expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT", summary: expect.stringMatching(/this club's calendar reminders/), metadata: { messageId: "message-1", scope: "CLUB_CALENDAR" } })]);
+    expect(JSON.stringify(state.auditRows)).not.toContain("director@example.test");
+  });
+
+  it("sends with an unsubscribe link for that club's calendar reminders, issued as a calendar link", async () => {
+    const state = store();
+    const { sendEmail, issueUnsubscribeToken, done } = run(state);
+    expect((await done).sentIds).toEqual(["message-1"]);
+    expect(issueUnsubscribeToken).toHaveBeenCalledWith("director@example.test", "", "club-1", true);
+    const sent = sendEmail.mock.calls[0]![0] as { bodyText: string };
+    expect(sent.bodyText).toContain("To stop getting calendar reminders from this club");
+    expect(sent.bodyText).toContain(`/unsubscribe/${"T".repeat(43)}`);
   });
 
   it("is not stopped by an opt-out of some event's announcements: only the global opt-out applies", async () => {
