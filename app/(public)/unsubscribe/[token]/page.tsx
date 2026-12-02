@@ -18,8 +18,10 @@ export const metadata: Metadata = {
 
 const doneMessages: Record<string, string> = {
   event: "You will not get more announcements or reminders for this event.",
+  club: "You will not get more messages from this club.",
   all: "You will not get announcements or reminders for any IMSDA event.",
   resubscribed: "You will get announcements and reminders again.",
+  resubscribedclub: "You will get messages from this club again.",
 };
 
 /**
@@ -38,13 +40,17 @@ export default async function UnsubscribePage({
   const { token } = await params;
   const subject = await resolveUnsubscribeToken(token);
   if (!subject) notFound();
-  // A link not tied to an event (club messages) has no event name and only the "all announcements" choice.
+  // A club message's link names its club (#2085). A link with neither event nor club (sent before that) has only the
+  // "all announcements" choice.
   const event = subject.eventId ? await getPrisma().event.findUnique({ where: { id: subject.eventId }, select: { name: true } }) : null;
   if (subject.eventId && !event) notFound();
-  const state = await getAnnouncementOptOutState(subject.email, subject.eventId);
+  const club = subject.organizationId ? await getPrisma().organization.findUnique({ where: { id: subject.organizationId }, select: { name: true } }) : null;
+  if (subject.organizationId && !club) notFound();
+  const state = await getAnnouncementOptOutState(subject.email, subject.eventId, subject.organizationId);
   const requestedDone = (await searchParams).done;
-  const done = typeof requestedDone === "string" ? doneMessages[requestedDone] : undefined;
-  const optedOut = state.event || state.all;
+  const doneKey = typeof requestedDone === "string" ? requestedDone : "";
+  const done = doneKey === "resubscribedclub" && club ? `You will get messages from ${club.name} again.` : doneMessages[doneKey];
+  const optedOut = state.event || state.club || state.all;
   const action = unsubscribeApiPath(token);
 
   return (
@@ -53,23 +59,35 @@ export default async function UnsubscribePage({
         <BrandLink className="auth-brand" wordmark />
         <div className="auth-heading">
           <p className="eyebrow">Email preferences</p>
-          <h1>{event ? "Event announcements and reminders" : "Club messages and announcements"}</h1>
+          <h1>{event ? "Event announcements and reminders" : club ? "Club messages" : "Club messages and announcements"}</h1>
           <p>
-            Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : "messages from clubs and announcements from IMAdventist"}.
+            Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : club ? `messages from ${club.name}` : "messages from clubs and announcements from IMAdventist"}.
           </p>
         </div>
         {done && <p className="inline-notice success" role="status">{done}</p>}
         <p role="status">
           {state.all
-            ? "You are not getting announcements or reminders for any IMSDA event."
+            ? (club ? "You are not getting club messages or IMAdventist announcements." : "You are not getting announcements or reminders for any IMSDA event.")
             : state.event
               ? "You are not getting announcements or reminders for this event."
-              : event ? "You are getting announcements and reminders for this event." : "You are getting club messages and IMAdventist announcements."}
+              : state.club && club
+                ? `You are not getting messages from ${club.name}.`
+                : event
+                  ? "You are getting announcements and reminders for this event."
+                  : club
+                    ? `You are getting messages from ${club.name}.`
+                    : "You are getting club messages and IMAdventist announcements."}
         </p>
         {event && !state.event && !state.all && (
           <form method="post" action={action}>
             <input type="hidden" name="action" value="event" />
             <button className="primary-button" type="submit">Stop announcements and reminders for this event</button>
+          </form>
+        )}
+        {club && !state.club && !state.all && (
+          <form method="post" action={action}>
+            <input type="hidden" name="action" value="club" />
+            <button className="primary-button" type="submit">Stop messages from {club.name}</button>
           </form>
         )}
         {!state.all && (
@@ -81,13 +99,15 @@ export default async function UnsubscribePage({
         {optedOut && (
           <form method="post" action={action}>
             <input type="hidden" name="action" value="resubscribe" />
-            <button className="secondary-button" type="submit">Start getting announcements and reminders again</button>
+            <button className="secondary-button" type="submit">{club ? `Start getting messages from ${club.name} again` : "Start getting announcements and reminders again"}</button>
           </form>
         )}
         <p className="quiet-copy">
           {event
             ? "This only covers announcements and reminders from the event team, such as a reminder to finish a club registration. "
-            : "This covers messages from clubs and announcements from IMAdventist. "}
+            : club && !state.all
+              ? `Stopping messages from ${club.name} does not change anything else you get from IMAdventist. `
+              : "This covers messages from clubs and announcements from IMAdventist. "}
           You will still get messages about your registration: confirmations, receipts,
           balance reminders, waitlist and transfer notices, and safety or schedule changes.
         </p>

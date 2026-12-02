@@ -14,6 +14,7 @@ import {
   isWellFormedUnsubscribeToken,
   maskEmailAddress,
   normalizeEmailAddress,
+  optOutScopeKey,
   unsubscribeHeadersAllowed,
   unsubscribeSigningSecret,
 } from "@/modules/communications/email-preferences";
@@ -33,6 +34,16 @@ describe("opaque unsubscribe tokens (#838)", () => {
     expect(token).not.toContain("event-1");
     expect(token).not.toContain(".");
     expect(decoded).not.toMatch(/avery|event-1|example/i);
+  });
+
+  it("gives a club link its own token per address and club, apart from the event-less one", () => {
+    const base = { email: "avery@example.test", eventId: "" };
+    const club1 = deriveUnsubscribeToken({ ...base, organizationId: "club-1" });
+    expect(club1).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(club1).toBe(deriveUnsubscribeToken({ email: " Avery@Example.test", eventId: "", organizationId: "club-1" }));
+    expect(club1).not.toBe(deriveUnsubscribeToken({ ...base, organizationId: "club-2" }));
+    expect(club1).not.toBe(deriveUnsubscribeToken(base));
+    expect(deriveUnsubscribeToken(base)).toBe(deriveUnsubscribeToken({ ...base, organizationId: undefined }));
   });
 
   it("is stable for an address and event (normalised), and different for every other pair", () => {
@@ -106,6 +117,27 @@ describe("opt-out rules (#838)", () => {
       { normalizedEmail: "x@example.test", scope: "EVENT", eventId: "event-1" },
       { normalizedEmail: "x@example.test", scope: "ALL", eventId: null },
     ], "x@example.test", "event-1")).toBe("ALL");
+  });
+
+  it("stops a club message only for ALL or that club, and never stops an event announcement for a club opt-out", () => {
+    const clubRows = [
+      { normalizedEmail: "c@example.test", scope: "CLUB" as const, eventId: null, organizationId: "club-1" },
+      { normalizedEmail: "d@example.test", scope: "ALL" as const, eventId: null, organizationId: null },
+      { normalizedEmail: "e@example.test", scope: "EVENT" as const, eventId: "event-1", organizationId: null },
+    ];
+    expect(announcementOptOutFor(clubRows, "C@example.test", "", "club-1")).toBe("CLUB");
+    expect(announcementOptOutFor(clubRows, "c@example.test", "", "club-2")).toBeNull();
+    expect(announcementOptOutFor(clubRows, "c@example.test", "event-1")).toBeNull();
+    expect(announcementOptOutFor(clubRows, "c@example.test", "event-1", "club-1")).toBeNull();
+    expect(announcementOptOutFor(clubRows, "d@example.test", "", "club-2")).toBe("ALL");
+    expect(announcementOptOutFor(clubRows, "e@example.test", "", "club-1")).toBeNull();
+  });
+
+  it("keys a club opt-out by its club, apart from ALL and any event", () => {
+    expect(optOutScopeKey("CLUB", "", "club-1")).toBe("club:club-1");
+    expect(optOutScopeKey("CLUB", "", "club-2")).not.toBe(optOutScopeKey("CLUB", "", "club-1"));
+    expect(optOutScopeKey("ALL", "", "club-1")).toBe("ALL");
+    expect(optOutScopeKey("EVENT", "event-1")).toBe("event-1");
   });
 
   it("applies only to event announcements", () => {

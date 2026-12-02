@@ -228,7 +228,8 @@ describe("a bad unsubscribe link (item 8)", () => {
 
   it("keeps the page's 404 contract: it still calls notFound()", () => {
     const source = read("app/(public)/unsubscribe/[token]/page.tsx");
-    expect(source.match(/notFound\(\)/g)?.length).toBe(2);
+    // Unknown token, a deleted event, and a deleted club (#2085).
+    expect(source.match(/notFound\(\)/g)?.length).toBe(3);
   });
 });
 
