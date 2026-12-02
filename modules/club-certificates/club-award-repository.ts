@@ -59,7 +59,7 @@ export async function loadClubAwardPage(staff: ClubAwardStaff | null | undefined
 }
 
 /** What is recorded for the certificate: a reprint shows the stored award name and club name, so the paper and the check page agree. */
-export type ClubAwardSheet = { organizationId: string; clubName: string; awardName: string; code: string };
+export type ClubAwardSheet = { organizationId: string; clubName: string; clubKind: string | null; awardName: string; code: string };
 export type ClubAwardSheets = { conferenceName: string; awardDate: string; sheets: ClubAwardSheet[] };
 
 /**
@@ -73,7 +73,7 @@ export async function loadClubAwardSheets(staff: ClubAwardStaff | null | undefin
   const prisma = getPrisma();
   const found = await prisma.organization.findMany({
     where: { ...conferenceClubWhere(), id: { in: input.clubIds.slice(0, CLUB_AWARDS_PRINT_MAX) } },
-    select: { id: true, name: true },
+    select: { id: true, name: true, clubKind: true },
   });
   const byId = new Map(found.map((club) => [club.id, club]));
   const clubs = input.clubIds.flatMap((id) => { const club = byId.get(id); return club ? [club] : []; });
@@ -115,7 +115,7 @@ export async function loadClubAwardSheets(staff: ClubAwardStaff | null | undefin
       }
     }
     if (!code) throw new Error("A certificate number could not be made. Try printing again.");
-    sheets.push({ organizationId: club.id, clubName, awardName, code });
+    sheets.push({ organizationId: club.id, clubName, clubKind: club.clubKind ?? null, awardName, code });
   }
   if (createdIds.length > 0) {
     await writeAuditLog({

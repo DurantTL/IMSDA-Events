@@ -6,13 +6,13 @@ import { BackLink } from "@/components/back-link";
 import { VerifyCorner } from "@/components/certificate-verify-corner";
 import { PrintReportButton } from "@/components/print-report-button";
 import styles from "@/components/club-certificates.module.css";
-import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { clubAwardPrintQuery, parseClubAwardQuery } from "@/modules/club-certificates/club-award-domain";
 import { loadClubAwardPage, loadClubAwardSheets } from "@/modules/club-certificates/club-award-repository";
 import { formatCompletionDate } from "@/modules/club-certificates/domain";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
+import { CERTIFICATE_LOGOS, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
 import { certificateVerifyHost } from "@/modules/club-certificates/qr";
 
 export const metadata: Metadata = { title: "Club awards", robots: { index: false, follow: false, nocache: true } };
@@ -30,7 +30,7 @@ const BASE = "/admin/clubs/awards";
 export default async function ClubAwardPrintPage({
   searchParams,
 }: {
-  searchParams: Promise<{ award?: string | string[]; date?: string | string[]; club?: string | string[]; layout?: string | string[] }>;
+  searchParams: Promise<{ award?: string | string[]; date?: string | string[]; club?: string | string[]; layout?: string | string[]; logo?: string | string[] }>;
 }) {
   const query = await searchParams;
   const { user } = await getCurrentSession();
@@ -51,11 +51,16 @@ export default async function ClubAwardPrintPage({
   const host = certificateVerifyHost();
   const layout = parseCertificateLayout(query.layout);
   const pages = groupIntoPrintSheets(result.sheets, layout);
-  const layoutHref = (value: CertificateLayout) => {
+  // An explicit logo applies to every certificate; without one, each certificate uses its own club's logo.
+  const logoChoice = parseCertificateLogo(query.logo);
+  const printHref = (nextLayout: CertificateLayout, nextLogo: CertificateLogo | null) => {
     const params = clubAwardPrintQuery(parsed.input);
-    if (value !== "1") params.set("layout", value);
+    if (nextLayout !== "1") params.set("layout", nextLayout);
+    if (nextLogo) params.set("logo", nextLogo);
     return `${BASE}/print?${params.toString()}`;
   };
+  const layoutHref = (value: CertificateLayout) => printHref(value, logoChoice);
+  const logoHref = (value: CertificateLogo | null) => printHref(layout, value);
   return (
     <>
       <div className={styles.printTools}>
@@ -65,6 +70,15 @@ export default async function ClubAwardPrintPage({
             <span className={styles.layoutLabel}>Layout</span>
             {CERTIFICATE_LAYOUTS.map((entry) => (
               <Link aria-current={entry.value === layout ? "true" : undefined} className={styles.layoutOption} href={layoutHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
+            ))}
+          </nav>
+        )}
+        {result.sheets.length > 0 && (
+          <nav aria-label="Logo" className={styles.layoutChoice}>
+            <span className={styles.layoutLabel}>Logo</span>
+            <Link aria-current={logoChoice === null ? "true" : undefined} className={styles.layoutOption} href={logoHref(null)} replace>Each club&apos;s own</Link>
+            {CERTIFICATE_LOGOS.map((entry) => (
+              <Link aria-current={entry.value === logoChoice ? "true" : undefined} className={styles.layoutOption} href={logoHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
             ))}
           </nav>
         )}
@@ -81,7 +95,7 @@ export default async function ClubAwardPrintPage({
                   {page.map((sheet) => (
                     <section aria-label={`Certificate for ${sheet.clubName}: ${sheet.awardName}`} className={styles.certificate} key={sheet.code}>
                       <div className={styles.head}>
-                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={BRAND_SYMBOL_PATH} width={72} />
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={resolveCertificateLogo(logoChoice, sheet.clubKind).path} width={72} />
                         <h2 className={styles.heading}>Certificate of recognition</h2>
                       </div>
                       <div className={styles.body}>

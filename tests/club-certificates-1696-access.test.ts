@@ -201,7 +201,7 @@ describe("the print page", () => {
       for (const label of ["One per page", "Two per sheet", "Four per sheet"]) expect(html).toContain(label);
       expect(html).toContain("/certificates/print?items=h%3Am1%3Ah1&amp;layout=4");
       expect(html).toContain("/certificates/print?items=h%3Am1%3Ah1\"");
-      expect(html.match(/aria-current="true"/g)).toHaveLength(1);
+      expect(html.match(/aria-current="true"/g)).toHaveLength(2); // one in the Layout choice, one in the Logo choice
     });
 
     it("shows no layout choice when nothing is left to print", async () => {
