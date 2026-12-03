@@ -204,7 +204,7 @@ describe("Monthly Records (item 5)", () => {
 describe("invalid private-link pages (items 6 and 7)", () => {
   it("uses a mail icon, not a back arrow, for Contact IMSDA", async () => {
     const markup = renderWithSeededBranding(await PublicManageNotFound());
-    expect(markup).toContain("Contact IMSDA");
+    expect(markup).toContain("Contact Iowa-Missouri Conference");
     expect(markup).toContain("lucide-mail");
     expect(markup).not.toContain("lucide-arrow-left");
   });

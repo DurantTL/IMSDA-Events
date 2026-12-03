@@ -1,4 +1,4 @@
-import type { Branding } from "@/modules/system-admin/branding-domain";
+import { withThe, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * The installable web app for public and account pages (#1713). Like the staff saved app (#1567) it holds the brand name,
@@ -11,11 +11,9 @@ export const SITE_LAUNCH_PATH = "/launch";
 /** The public page paper color (`--paper` in app/globals.css), for the status bar and splash. */
 export const SITE_APP_COLOR = "#f4f7f8";
 
-/** The description of the site (page metadata and the saved app): the product, and the region when one is set (#2026). */
-export function siteDescription(branding: Pick<Branding, "organizationName" | "regionLine">): string {
-  return branding.regionLine
-    ? `Events and club ministry for ${branding.organizationName} in ${branding.regionLine}: your registrations, clubs and event information.`
-    : `Events and club ministry for ${branding.organizationName}: your registrations, clubs and event information.`;
+/** The description of the site (page metadata and the saved app): the product, named by its short name (#2026). */
+export function siteDescription(branding: Pick<Branding, "shortName">): string {
+  return `Events and club ministry for ${withThe(branding.shortName)}: your registrations, clubs and event information.`;
 }
 
 export function buildSiteManifest(branding: Branding) {

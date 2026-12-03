@@ -97,7 +97,7 @@ describe("auto info cards on the public event page", () => {
     mocks.getPublicEventLanding.mockResolvedValue(landing("GENERAL"));
     const markup = await render();
     expect(mocks.getAutoEventInfoCards).not.toHaveBeenCalled();
-    expect(markup).toContain("IMSDA event");
+    expect(markup).toContain("Iowa-Missouri Conference event");
     expect(markup).not.toContain("auto-info");
     expect(markup).not.toContain("Registration deadlines");
   });

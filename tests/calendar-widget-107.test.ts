@@ -147,7 +147,7 @@ describe("embedded calendar page (#107)", () => {
     expect(html).toContain("Upcoming events");
     expect(html).toContain("Synthetic Camp Meeting");
     expect(html).toContain("November 20–22, 2026");
-    expect(html).toContain("IMSDA event");
+    expect(html).toContain("Iowa-Missouri Conference event");
     expect(html).toContain("Conference date");
     expect(html).toContain("Cancelled");
     expect(html).toContain('href="/events/synthetic-camp" target="_top"');

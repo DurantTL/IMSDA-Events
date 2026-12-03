@@ -164,7 +164,7 @@ describe("public event page without an information URL (#467)", () => {
     expect(markup).not.toContain("View on imsda.org");
     expect(markup).not.toContain('href=""');
     // The support link is unrelated and must still render.
-    expect(markup).toContain("Contact IMSDA");
+    expect(markup).toContain("Contact Iowa-Missouri Conference");
   });
 });
 

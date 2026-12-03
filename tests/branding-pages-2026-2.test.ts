@@ -22,6 +22,7 @@ import { generateMetadata as homeMetadata } from "@/app/page";
 import { GET as siteManifest } from "@/app/site.webmanifest/route";
 import { GET as staffManifest } from "@/app/staff.webmanifest/route";
 import { buildSiteManifest, siteDescription } from "@/lib/site-web-app";
+import { platformSettingsInputSchema } from "@/modules/system-admin/platform-settings";
 import { buildStaffManifest } from "@/lib/staff-web-app";
 import {
   brandingContactLink,
@@ -29,6 +30,7 @@ import {
   DEFAULT_BRANDING,
   resolveBranding,
   websiteHost,
+  withThe,
 } from "@/modules/system-admin/branding-domain";
 
 // Synthetic organization: nothing here names a real one.
@@ -42,6 +44,8 @@ const synthetic = resolveBranding({
   publicWebsiteUrl: "https://www.example.test",
   publicHelpEmail: "help@example.test",
 });
+
+const validInput = { organizationName: "Synthetic", defaultTimezone: "America/Chicago" };
 
 const inProvider = (branding: typeof synthetic, node: Parameters<typeof createElement>[0] | ReturnType<typeof createElement>) =>
   renderToStaticMarkup(createElement(BrandingProvider, { branding }, node as never));
@@ -99,9 +103,32 @@ describe("the contact and events links come from the settings (#2026)", () => {
   });
 });
 
+describe("a stored web address is always http or https (#2026)", () => {
+  it("never turns a script or data address into a link", () => {
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "ftp://example.test"]) {
+      const branding = resolveBranding({ organizationName: "Synthetic", publicWebsiteUrl: bad });
+      expect(branding.publicWebsiteUrl).toBeNull();
+      expect(brandingContactLink({ shortName: "Synthetic", generalHelpEmail: null, publicWebsiteUrl: bad })).toBeNull();
+      expect(brandingEventsLink({ publicWebsiteUrl: bad }).external).toBe(false);
+      const parsed = platformSettingsInputSchema.safeParse({ ...validInput, publicWebsiteUrl: bad });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(JSON.stringify(parsed.error.issues)).toContain("http:// or https://");
+    }
+    expect(platformSettingsInputSchema.safeParse({ ...validInput, publicWebsiteUrl: "https://example.test" }).success).toBe(true);
+  });
+
+  it("adds 'the' only where the sentence needs it, and never twice", () => {
+    expect(withThe("Iowa-Missouri Conference")).toBe("the Iowa-Missouri Conference");
+    expect(withThe("The North Union")).toBe("The North Union");
+    expect(withThe("Synthetic Events")).toBe("Synthetic Events");
+  });
+});
+
 describe("metadata, manifests and the saved app follow the stored branding (#2026)", () => {
   it("builds the site description from the organization and region, with neither literal in code", () => {
-    expect(siteDescription(synthetic)).toBe("Events and club ministry for Synthetic Conference of Churches in North and South: your registrations, clubs and event information.");
+    expect(siteDescription(synthetic)).toBe("Events and club ministry for Synthetic: your registrations, clubs and event information.");
+    expect(siteDescription(resolveBranding({ organizationName: "Synthetic Conference of Churches", shortName: "Synthetic Conference" })))
+      .toBe("Events and club ministry for the Synthetic Conference: your registrations, clubs and event information.");
     expect(siteDescription(DEFAULT_BRANDING)).toBe("Events and club ministry for Events: your registrations, clubs and event information.");
   });
 

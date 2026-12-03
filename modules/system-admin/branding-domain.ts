@@ -113,7 +113,7 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
     productDescriptor: clean(row?.productDescriptor),
     regionLine: clean(row?.regionLine),
     logoUrl,
-    publicWebsiteUrl: cleanAddress(row?.publicWebsiteUrl),
+    publicWebsiteUrl: websiteHost(row?.publicWebsiteUrl) ? cleanAddress(row?.publicWebsiteUrl) : null,
     generalHelpEmail,
     generalHelpPhone: clean(row?.publicHelpPhone) ?? clean(row?.emailHelpPhone),
     clubHelpEmail: cleanAddress(row?.clubHelpEmail) ?? generalHelpEmail,
@@ -141,6 +141,15 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
   };
 }
 
+/**
+ * A name ready to follow "from", "for" or "with": "the" is added in front of a name that ends like a body ("Iowa-Missouri
+ * Conference" becomes "the Iowa-Missouri Conference"), and never doubled. A product or brand name ("Events") is left alone.
+ */
+export function withThe(name: string): string {
+  if (/^the\s/i.test(name)) return name;
+  return /\b(Conference|Union|Mission|Association|Division|Field|Church|Churches|Ministries|Department)$/i.test(name) ? `the ${name}` : name;
+}
+
 /** "imsda.org" from "https://www.imsda.org/x": the host a visitor would recognise, or null when the address is not a web address. */
 export function websiteHost(url: string | null | undefined): string | null {
   try {
@@ -159,7 +168,7 @@ export function websiteHost(url: string | null | undefined): string | null {
 export function brandingContactLink(branding: Pick<Branding, "shortName" | "generalHelpEmail" | "publicWebsiteUrl">): { href: string; label: string } | null {
   const label = `Contact ${branding.shortName}`;
   if (branding.generalHelpEmail) return { href: `mailto:${branding.generalHelpEmail}`, label };
-  if (branding.publicWebsiteUrl) return { href: branding.publicWebsiteUrl, label };
+  if (branding.publicWebsiteUrl && websiteHost(branding.publicWebsiteUrl)) return { href: branding.publicWebsiteUrl, label };
   return null;
 }
 

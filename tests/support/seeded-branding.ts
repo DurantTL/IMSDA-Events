@@ -9,8 +9,8 @@ import { resolveBranding } from "@/modules/system-admin/branding-domain";
  * and wrap client-rendered markup in `withSeededBranding`.
  */
 export const SEEDED_BRANDING_ROW = {
-  organizationName: "IMSDA Events",
-  shortName: "IMSDA",
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists",
+  shortName: "Iowa-Missouri Conference",
   productName: "IMAdventist",
   productDescriptor: "Events & Club Ministry",
   regionLine: "Iowa and Missouri",

@@ -24,7 +24,7 @@ import { resolveBranding } from "@/modules/system-admin/branding-domain";
 
 // The seeded site's values (prisma/seed.ts): the page looks exactly as it did before the names moved into Platform settings (#2026).
 const seededRow = {
-  organizationName: "IMSDA Events", shortName: "IMSDA", productName: "IMAdventist", productDescriptor: "Events & Club Ministry", regionLine: "Iowa and Missouri",
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", productDescriptor: "Events & Club Ministry", regionLine: "Iowa and Missouri",
 };
 const seeded = resolveBranding(seededRow);
 const withSeeded = (node: React.ReactElement) => createElement(BrandingProvider, { branding: seeded }, node);

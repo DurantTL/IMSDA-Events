@@ -86,7 +86,7 @@ describe("public calendar month render (#1202)", () => {
     const markup = await render({ month: "2026-03" });
     expect(markup).toContain("calendar-dots");
     expect(markup).toContain("calendar-chip");
-    expect(markup).toContain("IMSDA event");
+    expect(markup).toContain("Iowa-Missouri Conference event");
     expect(markup).toContain("calendar-swatch");
     expect(markup).toContain("Add to my calendar");
     expect(markup).toContain('id="subscribe"');
