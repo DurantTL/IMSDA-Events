@@ -256,7 +256,7 @@ describe("past members", () => {
 describe("site rule S11", () => {
   it("is written in docs/SITE-RULES.md", async () => {
     const fs = await import("node:fs");
-    expect(fs.readFileSync("docs/SITE-RULES.md", "utf8")).toMatch(/\| S11 \| Exception to S2 for the header search's Club members group \(#2105\)/);
+    expect(fs.readFileSync("docs/SITE-RULES.md", "utf8")).toMatch(/\| S11 \| Exception to S2 for the header search's Club members group \(#2105, Caleb, December 3, 2026\)/);
   });
 });
 
