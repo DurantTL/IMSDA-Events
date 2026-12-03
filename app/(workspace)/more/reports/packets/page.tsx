@@ -11,6 +11,7 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
 import { NotAvailableForEvent } from "@/components/not-available-for-event";
 import { EmptyState, NoMatchesState } from "@/components/empty-state";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const metadata: Metadata = {
   title: staffPageTitles.groupedPackets,
@@ -40,6 +41,7 @@ export default async function EventPacketsPage({
   if (!permissions.includes("VIEW_REPORTS")) {
     return <AccessRestricted title="Event packets are restricted" detail="This page needs report access." whoToAsk="your event administrator" />;
   }
+  const branding = await loadBranding();
   const packets = await getEventPackets(event.id);
   if (!packets) {
     return <NotAvailableForEvent reason="The selected event could not be loaded." />;
@@ -82,7 +84,7 @@ export default async function EventPacketsPage({
         <article className="event-packet-sheet event-packet-cover">
           <header>
             <PackageOpen size={34} aria-hidden="true" />
-            <div><p>IMAdventist</p><h1>{packets.event.name}</h1></div>
+            <div><p>{branding.productName}</p><h1>{packets.event.name}</h1></div>
           </header>
           <dl>
             <div><dt>Dates</dt><dd>{dateRange(packets.event.startsAt, packets.event.endsAt, packets.event.timezone)}</dd></div>

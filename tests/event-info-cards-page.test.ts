@@ -1,4 +1,3 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getAutoEventInfoCards: vi.fn(),
 }));
 
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({
   getPublicEventLanding: mocks.getPublicEventLanding,
 }));
@@ -20,6 +20,7 @@ vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSession
 
 import PublicEventPage from "@/app/(public)/events/[eventSlug]/page";
 import { buildEventInfoCards } from "@/modules/event-info-cards/domain";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 
 const landing = (audience: "GENERAL" | "CLUB") => ({
   event: {
@@ -48,7 +49,7 @@ const landing = (audience: "GENERAL" | "CLUB") => ({
   },
   forms: [],
   contentSections: [],
-  links: { detailsUrl: null, supportUrl: "https://imsda.org/contact/" },
+  links: { detailsUrl: null },
   announcements: [],
 });
 
@@ -76,7 +77,7 @@ beforeEach(() => {
   mocks.getAutoEventInfoCards.mockResolvedValue(cards);
 });
 
-const render = async () => renderToStaticMarkup(await PublicEventPage({
+const render = async () => renderWithSeededBranding(await PublicEventPage({
   params: Promise.resolve({ eventSlug: "synthetic-event" }),
 }));
 
@@ -96,7 +97,7 @@ describe("auto info cards on the public event page", () => {
     mocks.getPublicEventLanding.mockResolvedValue(landing("GENERAL"));
     const markup = await render();
     expect(mocks.getAutoEventInfoCards).not.toHaveBeenCalled();
-    expect(markup).toContain("Iowa-Missouri Conference event");
+    expect(markup).toContain("IMSDA event");
     expect(markup).not.toContain("auto-info");
     expect(markup).not.toContain("Registration deadlines");
   });

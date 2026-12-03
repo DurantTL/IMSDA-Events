@@ -34,7 +34,7 @@ function landing(event: Record<string, unknown>, occupied: number, now: string, 
     },
     lifecycle: describePublicEventLifecycle({ ...base, ...event }, occupied, new Date(now), forms.length > 0),
     forms, generalLink: null, groupRegistration: null, contentSections: [], announcements: [],
-    links: { detailsUrl: null, supportUrl: "https://imsda.org/contact/" },
+    links: { detailsUrl: null },
   };
 }
 

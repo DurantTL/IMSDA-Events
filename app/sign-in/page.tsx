@@ -18,14 +18,18 @@ import { safeReturnTo } from "@/lib/return-to";
 import { isStaffLandingTarget, isStaffSideTarget } from "@/modules/access/login-routing";
 import { attendeeReturnDestination } from "@/modules/attendee-accounts/return-destination";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Sign in",
-  description: "Sign in to IMAdventist.",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Sign in",
+    description: `Sign in to ${branding.productName}.`,
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * The single sign-in (#554, ADR 0013, slice (c)): one form for staff and

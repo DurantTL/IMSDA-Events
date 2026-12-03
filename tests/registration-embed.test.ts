@@ -149,7 +149,7 @@ describe("registration embed", () => {
       "<a {...eventsSiteNavigation} href={confirmation.managePath}>",
     );
     expect(registrationForm).toContain(
-      "Opens the secure events.imsda.org page in a new tab.",
+      "Opens the secure payment page in a new tab.",
     );
   });
 });

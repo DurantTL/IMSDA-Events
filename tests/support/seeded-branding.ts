@@ -1,0 +1,34 @@
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BrandingProvider } from "@/components/branding-provider";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
+
+/**
+ * The seeded site's branding values (prisma/seed.ts, synthetic) for tests that render a public page the way the running
+ * site draws it (#2026). Use as `vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()))`
+ * and wrap client-rendered markup in `withSeededBranding`.
+ */
+export const SEEDED_BRANDING_ROW = {
+  organizationName: "IMSDA Events",
+  shortName: "IMSDA",
+  productName: "IMAdventist",
+  productDescriptor: "Events & Club Ministry",
+  regionLine: "Iowa and Missouri",
+  publicWebsiteUrl: "https://imsda.org",
+  clubHelpEmail: "youth@imsda.org",
+};
+
+export const seededBranding = resolveBranding(SEEDED_BRANDING_ROW);
+
+export function seededBrandingModule() {
+  return { loadBranding: async () => seededBranding };
+}
+
+export function withSeededBranding(node: ReactElement) {
+  return createElement(BrandingProvider, { branding: seededBranding }, node);
+}
+
+/** `renderToStaticMarkup` inside the seeded branding. */
+export function renderWithSeededBranding(node: ReactElement) {
+  return renderToStaticMarkup(withSeededBranding(node));
+}

@@ -1,6 +1,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
+
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { PublicEventSlugNotFound } from "@/components/public-event-slug-not-found";
 import { defaultTypeForNewChoiceField } from "@/modules/forms/choice-defaults";
 import {
@@ -74,8 +79,8 @@ describe("FB-9 new choice fields (#569)", () => {
 });
 
 describe("unknown event slug page (#569)", () => {
-  it("names the slug and links to the public event list", () => {
-    const html = renderToStaticMarkup(createElement(PublicEventSlugNotFound, { slug: "no-such-event" }));
+  it("names the slug and links to the public event list", async () => {
+    const html = renderWithSeededBranding(await PublicEventSlugNotFound({ slug: "no-such-event" }));
     expect(html).toContain("Event not found");
     expect(html).toContain("no-such-event");
     expect(html).toContain("https://imsda.org/events/");

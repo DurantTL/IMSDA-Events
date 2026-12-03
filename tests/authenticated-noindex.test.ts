@@ -1,6 +1,8 @@
+import type { Metadata } from "next";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 
 // Only each page's exported `metadata` is under test, and it is a plain
 // constant. A page's data and session modules pull in most of the data layer,
@@ -37,7 +39,9 @@ describe("authenticated pages are noindex (#108)", () => {
     ["forgot password", () => import("@/app/forgot-password/page")],
     ["reset password", () => import("@/app/reset-password/page")],
   ])("%s sets robots index: false", async (_name, load) => {
-    const { metadata } = await load();
+    const loaded = await load();
+    // The staff layout reads its saved-app name from Platform settings, so its metadata is a function (#2026).
+    const metadata = ("generateMetadata" in loaded ? await (loaded as { generateMetadata: () => Promise<Metadata> }).generateMetadata() : (loaded as { metadata: Metadata }).metadata);
     expect(metadata.robots).toMatchObject({ index: false, follow: false });
   });
 });

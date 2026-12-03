@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CalendarDays, ChevronRight, Clock3, DoorClosed, ExternalLink, MapPin } from "lucide-react";
 import { EventCardTransition } from "@/components/event-card-transition";
 import { calendarItemActionLabel, calendarItemStatusLine, calendarStatusLabels, closureLabel, formatDateRange, type CalendarItem } from "@/modules/calendar/domain";
+import { BrandShortName } from "@/components/branding-provider";
 
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -26,7 +27,7 @@ export function AgendaItem({ item, transitionName }: { item: CalendarItem; trans
           {item.isClosure ? (
             <span className="calendar-kind-label calendar-closure-label"><DoorClosed size={13} aria-hidden="true" /> {closureLabel}</span>
           ) : (
-            <span className="calendar-kind-label">{item.kind === "EVENT" ? "IMSDA event" : "Conference date"}</span>
+            <span className="calendar-kind-label">{item.kind === "EVENT" ? <><BrandShortName /> event</> : "Conference date"}</span>
           )}
           {item.category && <span className="calendar-category-tag">{item.category}</span>}
           {item.status !== "SCHEDULED" && <span className="status-chip coral">{calendarStatusLabels[item.status]}</span>}

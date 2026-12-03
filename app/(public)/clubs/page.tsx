@@ -11,15 +11,19 @@ import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { splitVerse } from "@/modules/site-content/hub-content-domain";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./public-clubs.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Find a club",
-  description: "Pathfinder and Adventurer clubs across the Iowa-Missouri Conference that have chosen to be listed publicly.",
-  alternates: { canonical: "/clubs" },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Find a club",
+    description: `Pathfinder and Adventurer clubs across ${branding.regionLine ?? branding.shortName} that have chosen to be listed publicly.`,
+    alternates: { canonical: "/clubs" },
+    robots: { index: true, follow: true },
+  };
+}
 
 /**
  * The public club directory and map (#437): only clubs whose own director

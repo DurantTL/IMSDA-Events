@@ -8,6 +8,7 @@ import {
   type CalendarItem,
 } from "@/modules/calendar/domain";
 import styles from "./calendar-upcoming-widget.module.css";
+import { BrandShortName } from "@/components/branding-provider";
 
 /** Links leave the frame: an event page or entry link replaces the host page's frame target, never nests inside it. */
 function WidgetLink({ item, children, className }: { item: CalendarItem; children: React.ReactNode; className?: string }) {
@@ -43,7 +44,7 @@ export function CalendarUpcomingWidget({ items, calendarHref, emptyLabel }: { it
                   {item.isClosure ? (
                     <span className={styles.tag}><DoorClosed aria-hidden="true" size={13} /> {closureLabel}</span>
                   ) : (
-                    <span className={styles.tag}>{managed ? "IMSDA event" : "Conference date"}</span>
+                    <span className={styles.tag}>{managed ? <><BrandShortName /> event</> : "Conference date"}</span>
                   )}
                   {status !== "SCHEDULED" && <span className={`${styles.tag} ${styles.status}`}>{calendarStatusLabels[status]}</span>}
                 </div>

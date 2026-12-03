@@ -507,7 +507,6 @@ function serializeRegistrationAccess(
       dateLabel: schedule.dateLabel,
       timeLabel: schedule.timeLabel,
       detailsUrl: links.detailsUrl,
-      supportUrl: links.supportUrl,
       supportContact: event.supportContact,
       refundPolicy: event.refundPolicy,
       shirtSizesAvailable: eventCollectsShirtSizes(event),

@@ -4,6 +4,7 @@ import { NewClubApplicationForm } from "@/components/new-club-application-form";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
 import { listPublicSponsorOptions } from "@/modules/club-applications/repository";
+import { BrandShortName } from "@/components/branding-provider";
 
 /**
  * The page around the new club application (#817), shared by the public
@@ -25,7 +26,7 @@ export async function NewClubApplicationPage({ invite }: { invite?: { token: str
       <BackToEventsLink placement="page" />
       <section className="public-registration-hero public-manage-hero">
         <div>
-          <p className="public-registration-eyebrow">Iowa-Missouri Conference</p>
+          <p className="public-registration-eyebrow"><BrandShortName /></p>
           <h1>Register a new club</h1>
           <p>
             Apply to start a Pathfinder club. This mirrors the conference&apos;s paper application. Nothing is set up until the

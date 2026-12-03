@@ -97,6 +97,7 @@ async function main() {
       productName: "IMAdventist",
       productDescriptor: "Events & Club Ministry",
       regionLine: "Iowa and Missouri",
+      publicWebsiteUrl: "https://imsda.org",
       clubHelpEmail: "youth@imsda.org",
     },
   });
