@@ -66,6 +66,8 @@ export const platformSettingsInputSchema = z.object({
   productName: z.union([z.undefined(), optionalField(brandingLine(60))]),
   productDescriptor: z.union([z.undefined(), optionalField(brandingLine(80))]),
   regionLine: z.union([z.undefined(), optionalField(brandingLine(80))]),
+  /** One line printed on paper forms such as the team form; blank leaves it off. */
+  youthOfficeMailingAddress: z.union([z.undefined(), optionalField(brandingLine(160))]),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
   publicWebsiteUrl: optionalWebUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
@@ -146,6 +148,7 @@ export type PlatformSettingsRecord = PlatformSettingsInput & PlatformAddressesIn
   productName: string | null;
   productDescriptor: string | null;
   regionLine: string | null;
+  youthOfficeMailingAddress: string | null;
   clubHelpEmail: string | null;
   /** The central sender, read-only here; `central-sender.ts` writes it. */
   defaultSenderName: string;
@@ -180,6 +183,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
     productName: row.productName,
     productDescriptor: row.productDescriptor,
     regionLine: row.regionLine,
+    youthOfficeMailingAddress: row.youthOfficeMailingAddress,
     clubHelpEmail: row.clubHelpEmail,
     supportContact: row.supportContact,
     publicWebsiteUrl: row.publicWebsiteUrl,
@@ -288,6 +292,7 @@ const BASELINE_FIELDS = [
   "productName",
   "productDescriptor",
   "regionLine",
+  "youthOfficeMailingAddress",
   "clubHelpEmail",
   "publicWebsiteUrl",
   "defaultTimezone",
@@ -395,6 +400,7 @@ export async function updatePlatformSettings(
               productName: before.productName,
               productDescriptor: before.productDescriptor,
               regionLine: before.regionLine,
+              youthOfficeMailingAddress: before.youthOfficeMailingAddress,
               clubHelpEmail: before.clubHelpEmail,
               defaultTimezone: before.defaultTimezone,
               defaultAttendeeEditPolicy: before.defaultAttendeeEditPolicy,
@@ -417,6 +423,7 @@ export async function updatePlatformSettings(
             productName: input.productName === undefined ? before?.productName ?? null : input.productName,
             productDescriptor: input.productDescriptor === undefined ? before?.productDescriptor ?? null : input.productDescriptor,
             regionLine: input.regionLine === undefined ? before?.regionLine ?? null : input.regionLine,
+            youthOfficeMailingAddress: input.youthOfficeMailingAddress === undefined ? before?.youthOfficeMailingAddress ?? null : input.youthOfficeMailingAddress,
             clubHelpEmail: input.clubHelpEmail === undefined ? before?.clubHelpEmail ?? null : input.clubHelpEmail,
             defaultTimezone: input.defaultTimezone,
             defaultAttendeeEditPolicy: input.defaultAttendeeEditPolicy,

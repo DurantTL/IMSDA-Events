@@ -12,6 +12,7 @@ const saved: PlatformSettingsDraft = {
   productName: "",
   productDescriptor: "",
   regionLine: "",
+  youthOfficeMailingAddress: "",
   clubHelpEmail: "",
   publicWebsiteUrl: "https://example.test",
   defaultTimezone: "America/Chicago",

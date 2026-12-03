@@ -1923,6 +1923,8 @@ model PlatformSettings {
   productDescriptor         String?
   /// For example "Iowa and Missouri".
   regionLine                String?
+  /// One line printed on paper forms such as the team form (#2026). Blank leaves it off; no default.
+  youthOfficeMailingAddress String?
   /// The help address on club pages and club email. Blank uses the general help address.
   clubHelpEmail             String?
   supportContact            String?

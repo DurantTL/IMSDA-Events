@@ -8,7 +8,7 @@ import { publicStatusLine, type PublicCapacityStatus } from "@/modules/events/pu
 import { CONFERENCE_TIME_ZONE, formatInTimeZone, shortZoneName } from "@/modules/calendar/conference-format";
 
 import type { CalendarMapPoint } from "@/modules/calendar/map-point";
-import type { Branding } from "@/modules/system-admin/branding-domain";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
 export { CONFERENCE_TIME_ZONE };
 
@@ -424,11 +424,14 @@ function icsStamp(date: Date) {
 }
 
 /** The part of the branding a calendar feed reads. */
-export type CalendarBranding = Pick<Branding, "productName" | "calendarLabel">;
+export type CalendarBranding = Pick<Branding, "productName" | "shortName">;
 
-/** The name a subscriber sees for the feed, "<product name> calendar" (#2026); the same text the subscribe links carry. */
-export function calendarFeedName(branding: Pick<Branding, "calendarLabel">) {
-  return branding.calendarLabel;
+/**
+ * The name a subscriber sees for the feed, "<short name> calendar" (#2026), named after the conference; the same text the
+ * subscribe links carry. With no short name stored it is "<product name> calendar".
+ */
+export function calendarFeedName(branding: CalendarBranding) {
+  return `${branding.shortName === NEUTRAL_ORGANIZATION_NAME ? branding.productName : branding.shortName} calendar`;
 }
 
 /** The product id: the product name, without the characters that would end a field ("/") or a line. Only calendar software reads it. */

@@ -23,7 +23,7 @@ const settings = {
   ],
 };
 const seededBranding = resolveBranding({
-  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", clubHelpEmail: "youth@imsda.org",
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", clubHelpEmail: "youth@imsda.org", youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
 });
 const base: TeamFormInput = {
   branding: seededBranding,
@@ -85,22 +85,33 @@ describe("the team form's wording", () => {
 });
 
 describe("the form's names and contact lines come from the settings (#2026)", () => {
-  it("keeps the seeded wording, without the mailing address that Platform settings does not hold", () => {
+  it("keeps the seeded wording, with the youth office's mailing address from the settings", () => {
     const model = buildTeamForm(base);
     expect(model.conference).toBe("Iowa-Missouri Conference Pathfinder");
     expect(model.contactLines).toEqual([
-      "Iowa-Missouri Conference of Seventh-day Adventists  Email: youth@imsda.org",
+      "Iowa-Missouri Conference of Seventh-day Adventists · Youth Department, PO Box 65665, West Des Moines, IA 50265  Email: youth@imsda.org",
       "Or register online from your club's page in IMAdventist.",
       "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
     ]);
-    expect(JSON.stringify(model)).not.toContain("PO Box");
+  });
+
+  it("drops each part that is not set, leaving no stray separator or label", () => {
+    const line = (row: Parameters<typeof resolveBranding>[0]) => buildTeamForm({ ...base, branding: resolveBranding(row) }).contactLines[0];
+    const org = { organizationName: "Example Union Conference" };
+    expect(line({ ...org, youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000" })).toBe("Example Union Conference · 1 Example Road, Testville, ZZ 00000");
+    expect(line({ ...org, clubHelpEmail: "clubs@example.test" })).toBe("Example Union Conference  Email: clubs@example.test");
+    expect(line({ youthOfficeMailingAddress: "1 Example Road", clubHelpEmail: "clubs@example.test" })).toBe("1 Example Road  Email: clubs@example.test");
+    expect(line({ clubHelpEmail: "clubs@example.test" })).toBe("Email: clubs@example.test");
+    // The organization name alone is not worth a line.
+    expect(line(org)).toBe("Or register online from your club's page in Example Union Conference.");
+    for (const text of [line({ ...org, youthOfficeMailingAddress: "  " }), line({ ...org, clubHelpEmail: "" })]) expect(text).not.toMatch(/·\s*$|Email:\s*$|^\s*·|undefined|null/);
   });
 
   it("reads an example organization's names and help address", () => {
-    const branding = resolveBranding({ organizationName: "Example Union Conference", shortName: "Example Union", productName: "Example Hub", clubHelpEmail: "clubs@example.test" });
+    const branding = resolveBranding({ organizationName: "Example Union Conference", shortName: "Example Union", productName: "Example Hub", clubHelpEmail: "clubs@example.test", youthOfficeMailingAddress: "9 Sample Street, Testville, ZZ 00000" });
     const model = buildTeamForm({ ...base, branding });
     expect(model.conference).toBe("Example Union Pathfinder");
-    expect(model.contactLines[0]).toBe("Example Union Conference  Email: clubs@example.test");
+    expect(model.contactLines[0]).toBe("Example Union Conference · 9 Sample Street, Testville, ZZ 00000  Email: clubs@example.test");
     expect(model.contactLines[1]).toBe("Or register online from your club's page in Example Hub.");
     expect(JSON.stringify(model)).not.toMatch(/imsda|youth@|IMAdventist/i);
   });

@@ -88,7 +88,7 @@ describe("calendar feed", () => {
     const ics = buildCalendarIcs([
       item({ key: "event-1", kind: "EVENT", title: "Men's Convention; 2027", href: "/events/mens", location: "Lake, MO" }),
       item({ key: "entry-2", title: "Rally", startsOn: "2026-11-01", endsOn: "2026-11-01", status: "CANCELLED", href: "https://example.org/rally" }),
-    ], { baseUrl: "https://events.example.test/", now: new Date("2026-09-23T12:00:00Z"), branding: { productName: "IMAdventist", calendarLabel: "IMAdventist calendar" } });
+    ], { baseUrl: "https://events.example.test/", now: new Date("2026-09-23T12:00:00Z"), branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
     expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
     expect(ics).toContain("DTSTART;VALUE=DATE:20261009\r\nDTEND;VALUE=DATE:20261012");
     expect(ics).toContain("SUMMARY:Men's Convention\\; 2027");
@@ -100,14 +100,16 @@ describe("calendar feed", () => {
   });
 
   it("names the feed and its product id from the branding, and keeps the event ids stable (#2026)", () => {
-    const build = (branding: { productName: string; calendarLabel: string }) => buildCalendarIcs([item({ key: "event-1" })], { baseUrl: "https://x.test", now: new Date("2026-09-23T12:00:00Z"), branding });
-    const seeded = build(resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", productName: "IMAdventist" }));
+    const build = (branding: { productName: string; shortName: string }) => buildCalendarIcs([item({ key: "event-1" })], { baseUrl: "https://x.test", now: new Date("2026-09-23T12:00:00Z"), branding });
+    const seeded = build(resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }));
     expect(seeded).toContain("PRODID:-//IMAdventist//Calendar feed//EN\r\n");
-    expect(seeded).toContain("X-WR-CALNAME:IMAdventist calendar\r\n");
+    expect(seeded).toContain("X-WR-CALNAME:Iowa-Missouri Conference calendar\r\n");
     expect(seeded).toContain("UID:event-1@imsda-events\r\n");
     const example = build(resolveBranding({ organizationName: "Example Union", shortName: "Example", productName: "Example, Hub/One" }));
     expect(example).toContain("PRODID:-//Example\\, Hub One//Calendar feed//EN\r\n");
-    expect(example).toContain("X-WR-CALNAME:Example\\, Hub/One calendar\r\n");
+    expect(example).toContain("X-WR-CALNAME:Example calendar\r\n");
+    // No short name stored: the product name names the calendar.
+    expect(build({ productName: "Example Hub", shortName: "Events" })).toContain("X-WR-CALNAME:Example Hub calendar\r\n");
     const blank = build(resolveBranding(null));
     expect(blank).toContain("PRODID:-//Events//Calendar feed//EN\r\n");
     expect(blank).toContain("X-WR-CALNAME:Events calendar\r\n");
@@ -115,7 +117,7 @@ describe("calendar feed", () => {
   });
 
   it("folds long lines", () => {
-    const ics = buildCalendarIcs([item({ description: "Bring a sleeping bag. ".repeat(20) })], { baseUrl: "https://x.test", now: new Date(), branding: { productName: "IMAdventist", calendarLabel: "IMAdventist calendar" } });
+    const ics = buildCalendarIcs([item({ description: "Bring a sleeping bag. ".repeat(20) })], { baseUrl: "https://x.test", now: new Date(), branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
     expect(ics).toContain("\r\n ");
   });
 });

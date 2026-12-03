@@ -5,8 +5,7 @@
  */
 
 import { getServerEnv } from "@/lib/env";
-import { calendarFeedName } from "@/modules/calendar/domain";
-import type { Branding } from "@/modules/system-admin/branding-domain";
+import { calendarFeedName, type CalendarBranding } from "@/modules/calendar/domain";
 
 export const calendarFeedPath = "/calendar/feed.ics";
 
@@ -26,7 +25,7 @@ export type CalendarSubscribeLinks = {
   apple: string;
 };
 
-export function buildSubscribeLinks(baseUrl: string, branding: Pick<Branding, "calendarLabel">): CalendarSubscribeLinks {
+export function buildSubscribeLinks(baseUrl: string, branding: CalendarBranding): CalendarSubscribeLinks {
   const feedUrl = `${baseUrl.replace(/\/+$/, "")}${calendarFeedPath}`;
   const webcalUrl = feedUrl.replace(/^https?:/i, "webcal:");
   const name = encodeURIComponent(calendarFeedName(branding));

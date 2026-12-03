@@ -6,6 +6,7 @@ export type PlatformSettingsDraft = {
   productName: string;
   productDescriptor: string;
   regionLine: string;
+  youthOfficeMailingAddress: string;
   clubHelpEmail: string;
   publicWebsiteUrl: string;
   defaultTimezone: string;
@@ -39,6 +40,7 @@ export const platformSettingsFieldInfo: Record<PlatformSettingsField, { label: s
   productName: { label: "Product name", effect: brandingEffect },
   productDescriptor: { label: "Product descriptor", effect: brandingEffect },
   regionLine: { label: "Region line", effect: brandingEffect },
+  youthOfficeMailingAddress: { label: "Youth office mailing address", effect: "Applies to paper forms printed after saving." },
   clubHelpEmail: { label: "Club help email", effect: brandingEffect },
   publicWebsiteUrl: { label: "Public website", effect: identityEffect },
   defaultTimezone: { label: "Default timezone", effect: newEventEffect },

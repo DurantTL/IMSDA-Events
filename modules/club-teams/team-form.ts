@@ -39,7 +39,7 @@ export type TeamFormInput = {
   settings: Pick<TeamSettings, "minTeamMembers" | "maxTeamMembers" | "maxAlternates" | "maxMemberAge" | "ageAsOf" | "booksLine" | "levelInfo"> | null;
   filled: TeamFormFilled | null;
   /** The organization's names and club help address from Platform settings (#2026), loaded once by the caller. */
-  branding: Pick<Branding, "organizationName" | "shortName" | "productName" | "clubHelpEmail">;
+  branding: Pick<Branding, "organizationName" | "shortName" | "productName" | "clubHelpEmail" | "youthOfficeMailingAddress">;
 };
 
 export type TeamFormModel = {
@@ -86,13 +86,19 @@ export function teamFormConference(branding: Pick<Branding, "shortName">) {
 }
 
 /**
- * The paper form's "where to send it" lines. The organization name and the club help address come from Platform settings;
- * a line with no address to show is left out rather than printed as a label alone. There is no mailing address here:
- * Platform settings holds only the invoice header's address, which is the finance office's, so none is printed.
+ * The paper form's "where to send it" lines. All three parts come from Platform settings: the line is
+ * "<organization name> · <youth office mailing address>  Email: <club help address>", and each part that is not set is left
+ * out with its separator, so no label or "·" is printed alone. The organization name is only an introduction, so it is not
+ * printed by itself or when no name is stored; with neither an address nor an email the line is left out.
  */
 export function teamFormContactLines(branding: TeamFormInput["branding"]) {
+  const address = branding.youthOfficeMailingAddress;
+  const email = branding.clubHelpEmail ? `Email: ${branding.clubHelpEmail}` : "";
+  const name = branding.organizationName === NEUTRAL_ORGANIZATION_NAME ? "" : branding.organizationName;
+  const where = [name, address].filter(Boolean).join(" · ");
+  const contact = address || email ? [where, email].filter(Boolean).join("  ") : "";
   return [
-    branding.clubHelpEmail ? `${branding.organizationName}  Email: ${branding.clubHelpEmail}` : "",
+    contact,
     `Or register online from your club's page in ${branding.productName}.`,
     "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
   ].filter(Boolean);

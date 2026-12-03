@@ -25,6 +25,7 @@ export type BrandingRow = {
   productName?: string | null;
   productDescriptor?: string | null;
   regionLine?: string | null;
+  youthOfficeMailingAddress?: string | null;
   logoUrl?: string | null;
   publicWebsiteUrl?: string | null;
   clubHelpEmail?: string | null;
@@ -41,6 +42,7 @@ export const BRANDING_SELECT = {
   productName: true,
   productDescriptor: true,
   regionLine: true,
+  youthOfficeMailingAddress: true,
   logoUrl: true,
   publicWebsiteUrl: true,
   clubHelpEmail: true,
@@ -61,6 +63,8 @@ export type Branding = {
   productDescriptor: string | null;
   /** Where the organization works ("Iowa and Missouri"); null hides it. */
   regionLine: string | null;
+  /** One line for paper forms such as the team form ("Youth Department, PO Box 1, City, ST 00000"); null leaves it off. */
+  youthOfficeMailingAddress: string | null;
   /** The stored logo address, or null when none is set. */
   logoUrl: string | null;
   publicWebsiteUrl: string | null;
@@ -112,6 +116,7 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
     productName,
     productDescriptor: clean(row?.productDescriptor),
     regionLine: clean(row?.regionLine),
+    youthOfficeMailingAddress: clean(row?.youthOfficeMailingAddress),
     logoUrl,
     publicWebsiteUrl: websiteHost(row?.publicWebsiteUrl) ? cleanAddress(row?.publicWebsiteUrl) : null,
     generalHelpEmail,

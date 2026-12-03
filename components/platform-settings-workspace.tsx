@@ -56,6 +56,7 @@ function draftFrom(settings: PlatformSettingsRecord): Draft {
     productName: settings.productName ?? "",
     productDescriptor: settings.productDescriptor ?? "",
     regionLine: settings.regionLine ?? "",
+    youthOfficeMailingAddress: settings.youthOfficeMailingAddress ?? "",
     clubHelpEmail: settings.clubHelpEmail ?? "",
     publicWebsiteUrl: settings.publicWebsiteUrl ?? "",
     defaultTimezone: settings.defaultTimezone,
@@ -356,6 +357,12 @@ export function PlatformSettingsWorkspace({
             <input maxLength={80} autoComplete="off" {...field("regionLine")} {...invalidProps("regionLine")} />
             <small>Where the organization works, such as &ldquo;Iowa and Missouri&rdquo;. Up to 80 characters. Blank leaves the line out.</small>
             {fieldError("regionLine")}
+          </label>
+          <label>
+            Youth office mailing address
+            <input maxLength={160} autoComplete="off" {...field("youthOfficeMailingAddress")} {...invalidProps("youthOfficeMailingAddress")} />
+            <small>Printed on paper forms such as the team form. Leave blank to leave it off.</small>
+            {fieldError("youthOfficeMailingAddress")}
           </label>
           <label>
             Logo URL
