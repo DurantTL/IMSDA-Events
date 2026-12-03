@@ -4,7 +4,7 @@ The product name is **IMAdventist** and the logo is the approved symbol `public/
 Since #2026 the names, descriptor, region line, help addresses and logo are read from Platform settings through
 `loadBranding()` (`modules/system-admin/branding.ts`; rules in `branding-domain.ts`); `lib/brand.ts` holds only the file
 paths of the product's own symbol (the default when no logo is stored) and the older name constants that the email code
-still uses until part 3 of #2026 lands. `components/brand-link.tsx` draws the stored logo, or the symbol when none is set; the old capital-I mark
+still uses until part 4 of #2026 lands. `components/brand-link.tsx` draws the stored logo, or the symbol when none is set; the old capital-I mark
 (`BrandMark`, `.brand-mark`, `.brand-flame`, the yellow tile and purple dot) is removed.
 
 ## Changed
@@ -72,15 +72,46 @@ no code fallback names an organization. The seeded site (`prisma/seed.ts`) holds
 | `components/club-report-form.tsx` | The closed-report note uses the club help address from branding (hidden when empty), like the server message. |
 | `prisma/schema.prisma`, migration `20270199800000_email_help_neutral_defaults` | The footer help email and phone lose their column defaults. A fresh database still gets the IMSDA values from older migrations (the email layout settings and the part 1 backfill); a new conference's setup step (part 4) clears them. The seed sets them for the sample site. |
 
-Still hard-coded after this part, for part 4 or a separate change:
+Still hard-coded after part 4a: see "Left for 4b and 4c" in the part 4a section below.
 
-- Emails: `communications/lockout-email.ts` (subject, body and closing line), the fallback sender in
-  `communications/transactional-messages.ts` (about line 159) and `communications/effective-delivery.ts` (about line 40).
-- Product name "IMAdventist" in the remaining emails: `club-messages`, `club-teams/*notices`, `background-checks`,
-  `lodging/notices`, `honors/*` watch and waitlist notices, `calendar/deadlines`, `event-debriefs`, `payments`,
-  health-record and club-form link emails and others.
-- The event info card eyebrow (`event-info-cards/domain.ts`), the printed forms (`club-teams/team-form.ts`,
-  `club-forms/definitions.ts`, `information-forms/*`), and the authenticator and passkey names.
+## Email and message text reads Platform settings (#2026, part 4a)
+
+Every email and notice body, subject and closing line below takes the product name from `loadBranding()` (once per send,
+on the transaction client inside a transaction) and passes it to the pure builder as `productName`. Nothing in these
+files names a conference or the product; `tests/email-branding-2026-4a.test.ts` builds each message with the seeded,
+an example and the blank settings and reads the source for stray literals. With blank settings the product name is the
+neutral "Events", so a closing line reads "Events" and "Set up your Events account" reads naturally ("An Events account").
+
+| Where | What changed |
+| --- | --- |
+| `communications/lockout-email.ts`, `account-email.ts` | Subject, body and closing line of the lockout and the account setup and reset emails use the product name ("An Events account" uses `withArticle`). |
+| `communications/effective-delivery.ts`, `event-email-pause.ts`, `messaging-repository.ts`, `transactional-messages.ts` | `FALLBACK_CENTRAL_SENDER_NAME` is gone. A blank central sender name is the product name from the same settings read; an event with no settings row falls back to it too. |
+| `communications/system-test-email.ts`, `system-report/email-tester-card.tsx` | The System report test email's subject, body and closing, and the card's "look for ..." lines, use the product name. |
+| `communications/send-check.ts`, `email-preferences.ts`, `email-preferences-repository.ts`, `templates.ts` | The inbox-preview hint, the "opted out of all announcements" notes, the internal-recipient template description and the sample event name no longer name the product or the conference. |
+| `background-checks/reminders-domain.ts`, `reminders.ts` | Sterling reminders (director and volunteer). |
+| `baptism-follow-up/`, `calendar/deadlines.ts`, `deadline-reminders.ts` | Baptism notice; deadline reminder ("a friendly reminder from X"). |
+| `club-forms/link-email.ts`, `links.ts`, `submission-alert.ts`; `health-records/link-email.ts`, `repository.ts` | Private link emails and the form submitted alerts. |
+| `club-messages/domain.ts`, `repository.ts` | "Sent by X for Y through <product name>." footer. |
+| `club-orders/conference-orders.ts`, `conference-repository.ts` | Order email to staff and the director's confirmation. |
+| `club-teams/results-domain.ts`, `advancement-notices.ts`, `permission-repository.ts`; `club-transfers/repository.ts`; `organizations/club-role-notice.ts` | Advancement, permission request, transfer and club role notices. |
+| `event-debriefs/`, `event-modules/request-email.ts`, `information-forms/submission-alert.ts`, `support/problem-report-copy-content.ts`, `registration-form-notifications/` | Debrief, feature request, information form, problem report copy and registration notification emails ("Open the registration in X"). |
+| `honors/` (class change, restore, waitlist, watch), `lodging/notices.ts`, `general-link-registrations/repository.ts`, `staff-invitations/repository.ts` | Honors notices and the sender-name fallbacks. |
+| `payments/repository.ts` | "Card refunds must be issued in Square. This site will update automatically ..." names no product. |
+
+### Left for 4b and 4c
+
+- Printed forms and PDFs: `club-teams/team-form.ts` (conference name, PO Box, `youth@imsda.org`), `club-forms/definitions.ts`,
+  `information-forms/adventurer-templates.ts` and `verbatim-texts.ts`, `invoices/invoice-pdf.ts` and `registration-pdf/render.ts`
+  (PDF metadata), `reporting/club-packet-repository.ts` (`CONFERENCE_NAME`), `club-certificates/logo.ts`.
+- Calendar feed, widget and subscribe: `calendar/domain.ts` (`PRODID`, `X-WR-CALNAME`), `subscribe.ts`, `widget.ts`, `feed-fetch.ts`.
+- Event info cards (`event-info-cards/domain.ts`), `events/` readiness and settings wording, `events/public-domain.ts` (a
+  per-event web address), `access/no-access-copy.ts`, `access/request-security.ts`.
+- Passkey and authenticator names (`access/` and `attendee-accounts/`), Square descriptions and the in-app payment log text
+  (`payments/square-*`), the content security policy defaults.
+- Operations text: `operations/alerting.ts` (webhook text) and `discord-alerts-domain.ts` (bot name, test message).
+- Starters, help guides and setup help copy (`event-templates/starters.ts`, `setup-help/*`, `help/guides.ts`, `forms/*`),
+  the READMEs, `lib/brand.ts` name constants, `lib/env.ts` (`ACCOUNT_EMAIL_SENDER_NAME` default), the guard test for literals
+  and the new-conference setup step.
 
 ## #2026 part 2: public pages, page chrome and metadata
 

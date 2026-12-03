@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadBranding } from "@/modules/system-admin/branding";
 import { createHash } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { logError, logWarn } from "@/lib/logger";
@@ -229,10 +230,11 @@ export async function finishFormNotificationsAfterSubmit(input: { eventId: strin
   if (messageIds.length === 0) return;
   try {
     const prisma = getPrisma();
-    const [loaded, rows, facts] = await Promise.all([
+    const [loaded, rows, facts, brand] = await Promise.all([
       loadRegistrationPdfSource(prisma, input.eventId, input.registrationId),
       prisma.registrationFormNotification.findMany({ where: { id: { in: input.groups.map((group) => group.notificationId) } } }),
       registrationFacts(input.eventId, input.registrationId),
+      loadBranding(prisma),
     ]);
     if (loaded) {
       const cache: RunCache = new Map();
@@ -260,6 +262,7 @@ export async function finishFormNotificationsAfterSubmit(input: { eventId: strin
             updated: false,
             hasPdf: attachmentId !== null,
             noMatchingSections: noMatch,
+            productName: brand.productName,
           });
           await prisma.messageOutbox.updateMany({
             where: { id: { in: group.messageIds }, status: "PENDING" },
@@ -290,6 +293,7 @@ export async function notifyFormNotificationsAfterChange(input: { eventId: strin
     const enabled = await isNotificationEnabled("REGISTRATION_FORM_NOTIFICATIONS");
     if (!enabled) return;
     const prisma = getPrisma();
+    const brand = await loadBranding(prisma);
     const facts = await registrationFacts(input.eventId, input.registrationId);
     const formId = facts?.publicFormSubmission?.formVersion.formId;
     // A waitlisted registration was never announced, so a change to it announces nothing.
@@ -366,6 +370,7 @@ export async function notifyFormNotificationsAfterChange(input: { eventId: strin
           updated,
           hasPdf: attachmentId !== null,
           noMatchingSections: noMatch,
+          productName: brand.productName,
         });
         // Outside any transaction until now; one small one for the messages.
         const queued = await prisma.$transaction(async (tx) => {

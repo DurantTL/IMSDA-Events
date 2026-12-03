@@ -225,6 +225,8 @@ export function advancementNotice(input: {
   toLevel: TeamLevel;
   info: Pick<TeamLevelInfo, "date" | "place"> | null;
   link: string;
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 }) {
   const label = teamLabel(input.clubName, input.teamName);
   const to = teamLevelLabels[input.toLevel];
@@ -243,7 +245,7 @@ export function advancementNotice(input: {
     "You can still update your team's members before then, within the same team rules (team size, the alternate, and ages on the age date):",
     input.link,
     "",
-    "IMAdventist",
+    input.productName,
   ];
   return { subject: `${label} advanced to ${to}`, text: lines.join("\n") };
 }

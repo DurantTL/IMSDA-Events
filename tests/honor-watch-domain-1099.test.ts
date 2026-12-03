@@ -11,6 +11,7 @@ import {
   watchMatchesClass,
   watchWindow,
 } from "@/modules/honors/watch-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 /** Honor watch rules (#1099): matching by honor and class, the window, the wording and the limits. Synthetic data only. */
 
@@ -80,6 +81,7 @@ describe("the summary email", () => {
   const body = buildHonorWatchSummary({
     watchName: "Nature honors",
     eventName: "Synthetic Honors Weekend",
+    productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     classes: [{
       offeringId: "c1",
       className: "Birds + Knots",

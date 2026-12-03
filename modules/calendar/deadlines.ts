@@ -186,6 +186,8 @@ export function buildDeadlineReminderEmail(input: {
   linkUrl: string | null;
   portalUrl: string;
   audience: ReminderAudience;
+  /** The product's name from Platform settings: "a friendly reminder from X" and the closing line. */
+  productName: string;
 }) {
   const title = singleLine(input.title) || "A deadline";
   const name = singleLine(input.recipientName, 80) || "there";
@@ -198,7 +200,7 @@ export function buildDeadlineReminderEmail(input: {
   const lines = [
     `Hello ${name},`,
     "",
-    `Just a friendly reminder from IMAdventist: "${title}" ${when}.`,
+    `Just a friendly reminder from ${input.productName}: "${title}" ${when}.`,
     "",
   ];
   // Only an https link goes in the email, the same as the portal list.
@@ -211,7 +213,7 @@ export function buildDeadlineReminderEmail(input: {
       ? "Thank you for walking alongside the clubs in your area."
       : "Thank you for everything you do for your club.",
     "",
-    "IMAdventist",
+    input.productName,
   );
   return {
     subject: `Deadline reminder: ${title} (${formatDateRange(input.dueOn, input.dueOn)})`,

@@ -35,6 +35,7 @@ import { monthlyRecordSteps } from "@/modules/club-rosters/home-view";
 import { getClubJoinedOn } from "@/modules/club-reports/repository";
 import { reportYearDueBeforeJoined } from "@/modules/club-reports/year-end-domain";
 import { clubRoleGivenEmail, queueClubRoleGivenEmail } from "@/modules/organizations/club-role-notice";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 describe("two-step status for a screen: ids only, no secrets (#1410)", () => {
   beforeEach(() => {
@@ -61,6 +62,7 @@ describe("the role-given email (#1410)", () => {
   const input = {
     role: "DIRECTOR" as const, clubName: "Sample Pathfinders", displayName: "Quinn Rivers",
     startsOn: new Date("2026-11-01T12:00:00Z"), portalUrl: "https://events.imsda.test/account/clubs/club-1", twoStepOn: false,
+    productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
   };
 
   it("uses the approved subject and copy, and links to the club portal", () => {

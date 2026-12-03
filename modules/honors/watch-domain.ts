@@ -111,7 +111,7 @@ export type WatchSummaryClass = {
   left: WatchSummaryPerson[];
 };
 
-export function buildHonorWatchSummary(input: { watchName: string; eventName: string; classes: readonly WatchSummaryClass[] }) {
+export function buildHonorWatchSummary(input: { watchName: string; eventName: string; classes: readonly WatchSummaryClass[]; productName: string }) {
   const joined = input.classes.reduce((sum, entry) => sum + entry.joined.length, 0);
   const left = input.classes.reduce((sum, entry) => sum + entry.left.length, 0);
   const blocks = input.classes.map((entry) => {
@@ -134,7 +134,7 @@ export function buildHonorWatchSummary(input: { watchName: string; eventName: st
       "",
       "You are getting this because your address is on this honor watch. To change who is told, ask an event administrator.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

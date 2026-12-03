@@ -80,6 +80,7 @@ import { submitClubFormViaLink } from "@/modules/club-forms/links";
 import { clubFormSubmittedContent } from "@/modules/club-forms/submission-alert";
 import { saveClubFormSubmission } from "@/modules/club-forms/submissions";
 import { setClubFormAlertRecipients } from "@/modules/club-forms/templates";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const now = new Date("2026-10-05T15:00:00Z");
 const TOKEN = "T".repeat(43);
@@ -409,6 +410,7 @@ describe("the email never holds an answer (#1017)", () => {
       submitterName: "Dana Director",
       submittedAt: now,
       submissionId: "sub-9",
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     expect(content.bodyText).not.toContain("{{");
     expect(content.bodyText).toContain("October 5, 2026");

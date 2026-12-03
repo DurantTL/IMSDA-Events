@@ -7,6 +7,7 @@ import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailCo
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { checkProblemReportCopyRateLimit } from "@/modules/rate-limit/service";
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * The emailed copy of a problem report (#1715). Same outbox path as the conference order confirmation: the account slice
@@ -35,7 +36,7 @@ export async function sendProblemReportCopy(request: Request, input: {
       return "skipped";
     }
     const sender = getAccountEmailSender();
-    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message });
+    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: (await loadBranding()).productName });
     const message = await getPrisma().messageOutbox.create({
       data: {
         eventId: null,

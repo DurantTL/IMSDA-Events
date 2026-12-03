@@ -14,6 +14,7 @@ import {
   type ReminderPerson,
   type SterlingActionRow,
 } from "@/modules/background-checks/reminders-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const row = (patch: Partial<SterlingActionRow>): SterlingActionRow => ({
   rosterMemberId: "m1",
@@ -89,7 +90,7 @@ describe("reminder email content (#1844)", () => {
   ];
 
   it("tells a director who is expiring soon and who is not current, with the Sterling link and the club page", () => {
-    const email = sterlingDirectorEmail({ directorName: "Dana Director", clubName: "Maple Pathfinders", people, clubUrl: "https://events.example.test/account/clubs/club-1" });
+    const email = sterlingDirectorEmail({ directorName: "Dana Director", clubName: "Maple Pathfinders", people, clubUrl: "https://events.example.test/account/clubs/club-1", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(email.subject).toBe("Sterling Volunteers checks to follow up for Maple Pathfinders");
     expect(email.bodyText).toContain("Hi Dana,");
     expect(email.bodyText).toMatch(/Expiring soon\n- Avery Testperson/);
@@ -100,8 +101,8 @@ describe("reminder email content (#1844)", () => {
   });
 
   it("carries no date, note or issue wording, for a director or a volunteer", () => {
-    const director = sterlingDirectorEmail({ directorName: "Dana Director", clubName: "Maple Pathfinders", people, clubUrl: "https://events.example.test/account/clubs/club-1" }).bodyText;
-    const volunteer = sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "NOT_COMPLIANT" }).bodyText;
+    const director = sterlingDirectorEmail({ directorName: "Dana Director", clubName: "Maple Pathfinders", people, clubUrl: "https://events.example.test/account/clubs/club-1", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText;
+    const volunteer = sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "NOT_COMPLIANT", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText;
     for (const text of [director, volunteer]) {
       expect(text).not.toMatch(/\b20\d{2}\b/);
       expect(text).not.toMatch(/\d{1,2}\/\d{1,2}/);
@@ -110,11 +111,11 @@ describe("reminder email content (#1844)", () => {
   });
 
   it("tells a volunteer only about themselves", () => {
-    const soon = sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "FLAGGED" });
+    const soon = sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "FLAGGED", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(soon.bodyText).toContain("is expiring soon");
     expect(soon.bodyText).toContain(STERLING_VOLUNTEERS_URL);
     expect(soon.bodyText).not.toContain("Blair");
-    expect(sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "NO_RECORD" }).bodyText).toContain("is not current");
+    expect(sterlingVolunteerEmail({ name: "Avery Testperson", clubName: "Maple Pathfinders", state: "NO_RECORD", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText).toContain("is not current");
   });
 
   it("uses a recent-days window of a week", () => {
@@ -136,6 +137,7 @@ describe("who gets which reminder (#1844)", () => {
         ["club-2", [{ email: "dana@example.test", name: "Dana Director" }]],
       ]),
       clubUrl,
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     const director = plan.messages.filter((m) => m.kind === "DIRECTOR");
     expect(director.map((m) => `${m.organizationId}:${m.to.email}`)).toEqual(["club-1:dana@example.test", "club-1:dee@example.test", "club-2:dana@example.test"]);
@@ -153,6 +155,7 @@ describe("who gets which reminder (#1844)", () => {
       people: [person({ ownEmail: "AVERY@example.test" })],
       directorsByClub: new Map([["club-1", [{ email: "dana@example.test", name: "Dana" }, { email: "DANA@example.test", name: "Dana Again" }]]]),
       clubUrl,
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     expect(plan.messages.map((m) => m.to.email)).toEqual(["dana@example.test", "avery@example.test"]);
     expect(plan.messages[1]!.recipientLabel).toBe("Volunteer");
@@ -165,6 +168,7 @@ describe("who gets which reminder (#1844)", () => {
       people: [person({ ownEmail: "Dana@Example.test", name: "Dana Director" })],
       directorsByClub: new Map([["club-1", [{ email: "dana@example.test", name: "Dana Director" }]]]),
       clubUrl,
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     expect(plan.messages).toHaveLength(1);
     expect(plan.messages[0]!.kind).toBe("DIRECTOR");
@@ -176,6 +180,7 @@ describe("who gets which reminder (#1844)", () => {
       people: [person({}), person({ rosterMemberId: "m2", personId: "p2", name: "Blair Samplesmith", ownEmail: "blair@example.test" })],
       directorsByClub: new Map(),
       clubUrl,
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     expect(plan.noRecipient.map((p) => p.name)).toEqual(["Avery Testperson"]);
     expect(plan.messages.map((m) => m.to.email)).toEqual(["blair@example.test"]);
@@ -186,6 +191,7 @@ describe("who gets which reminder (#1844)", () => {
       people: [person({ ownEmail: "avery@example.test" }), person({ rosterMemberId: "m9", organizationId: "club-2", clubName: "Oak Adventurers", ownEmail: "avery@example.test" })],
       directorsByClub: new Map(),
       clubUrl,
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
     });
     expect(plan.messages).toHaveLength(1);
     expect(plan.messages[0]!.rosterMemberIds).toEqual(["m1", "m9"]);

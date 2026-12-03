@@ -17,6 +17,7 @@ import {
   levelInfoFor,
 } from "@/modules/club-teams/results-domain";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Director notices for teams that advanced (#945). One email per team and level, to the team's director, with the next
@@ -121,10 +122,11 @@ export async function sendAdvancementNotices(eventId: string, toLevel: TeamLevel
       loadEventEmailSettings(tx, eventId),
     ]);
     if (!event || !settings) throw new ClubTeamError("RESULT_INVALID", "This event doesn't use team rules, so it has no team levels.");
-    const delivery = messageSettings ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: "IMAdventist", senderEmail: null, replyToEmail: null };
+    const delivery = messageSettings ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
     const info = levelInfoFor(levelInfoFromJson(settings.levelInfo), toLevel);
     const teams = await advancedTeams(tx, eventId, toLevel);
     const base = getServerEnv().APP_BASE_URL;
+    const { productName } = await loadBranding(tx);
     const holdNote = suppressionNote(delivery);
     const suppressed = holdNote !== null;
     const summary: SendNoticesResult = { level: toLevel, toSend: 0, alreadyQueued: 0, noEmail: 0, date: info?.date ?? null, place: info?.place.trim() ?? "", queued: 0, messageIds: [] };
@@ -141,7 +143,7 @@ export async function sendAdvancementNotices(eventId: string, toLevel: TeamLevel
         continue;
       }
       const link = `${base}/account/clubs/${team.organizationId}/events/${eventId}${team.teamKey ? `?team=${encodeURIComponent(team.teamKey)}` : ""}`;
-      const notice = advancementNotice({ eventName: event.name, directorName: name, clubName: team.organization.name, teamName: team.teamName, fromLevel: from, toLevel, info, link });
+      const notice = advancementNotice({ eventName: event.name, directorName: name, clubName: team.organization.name, teamName: team.teamName, fromLevel: from, toLevel, info, link, productName });
       const message = await tx.messageOutbox.upsert({
         where: { idempotencyKey: key },
         update: {},

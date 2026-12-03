@@ -115,6 +115,8 @@ export type ConferenceOrderEmailInput = {
   itemsTotalCents: number;
   /** The staff screen to review the order on. */
   reviewUrl: string;
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 };
 
 function lineSummaries(lines: ConferenceOrderEmailInput["lines"]) {
@@ -143,7 +145,7 @@ export function conferenceOrderStaffEmail(input: ConferenceOrderEmailInput) {
       "Mark it filled or cancel it (sign-in required):",
       input.reviewUrl,
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -166,7 +168,7 @@ export function conferenceOrderDirectorEmail(input: ConferenceOrderEmailInput) {
       `Items total: ${formatCents(input.itemsTotalCents)}. Postage is not included; it is added when the order is filled.`,
       `The order is billed to ${neutralizeText(input.churchName)}. You can cancel it from the club's Orders tab until the youth department fills it.`,
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

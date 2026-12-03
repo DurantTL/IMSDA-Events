@@ -18,6 +18,7 @@ import { coordinatorGrantActive } from "@/modules/event-locations/domain";
 import { grantMinistries, ministriesIncludeKind } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { coordinatorMinistriesForAccount } from "@/modules/organizations/area-coordinators";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * A team member who is 18 or older on the age date needs the Area Coordinator's permission (#809). The team is registered
@@ -164,10 +165,11 @@ async function queuePermissionRequest(
   }
   if (recipients.length === 0) return [];
 
-  const messageSettings = await loadEventEmailSettings(tx, input.eventId) ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: "IMAdventist", senderEmail: null, replyToEmail: null };
+  const messageSettings = await loadEventEmailSettings(tx, input.eventId) ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
   const label = teamLabel(registration.clubRegistration?.organization.name ?? "A club", registration.clubRegistration?.teamName ?? null);
   const dateText = settings?.ageAsOf ? formatCalendarDate(settings.ageAsOf) : "the event date";
   const baseUrl = getServerEnv().APP_BASE_URL;
+  const { productName } = await loadBranding(tx);
   // Each new flag has its own id, so a flag made after an earlier one was cleared is a new request and emails again.
   const requestKey = [...input.people.map((person) => person.rowId)].sort().join(",");
   const ids: string[] = [];
@@ -187,7 +189,7 @@ async function queuePermissionRequest(
       "The team is registered. Please review and approve or decline each person:",
       link,
       "",
-      "IMAdventist",
+      productName,
     ].join("\n");
     const holdNote = suppressionNote(messageSettings);
     const suppressed = holdNote !== null;

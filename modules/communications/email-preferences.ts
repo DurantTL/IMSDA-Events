@@ -109,7 +109,7 @@ export function announcementOptOutFor(
 
 export const ANNOUNCEMENT_OPT_OUT_REASON = {
   EVENT: "Opted out of this event's announcements",
-  ALL: "Opted out of all IMAdventist announcements",
+  ALL: "Opted out of all announcements",
   CLUB: "Opted out of this club's messages",
   CLUB_CALENDAR: "Opted out of this club's calendar reminders",
 } as const satisfies Record<AnnouncementOptOutScope, string>;

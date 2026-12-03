@@ -7,6 +7,7 @@ import {
   parseLeadEmails,
   splitBaptismNames,
 } from "@/modules/baptism-follow-up/domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 describe("baptism names (#1680)", () => {
   it("splits on commas, semicolons and new lines, and keeps the club's own spelling", () => {
@@ -52,7 +53,7 @@ describe("event lead addresses (#1680)", () => {
 });
 
 describe("the notice wording (#1680)", () => {
-  const base = { names: ["Ava Sample"], clubName: "Sample Pathfinder Club", eventName: "Sample Fall Camporee", dates: "October 9 to 11, 2026" };
+  const base = { names: ["Ava Sample"], clubName: "Sample Pathfinder Club", eventName: "Sample Fall Camporee", dates: "October 9 to 11, 2026", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName };
 
   it("carries names, club, event, dates and a request to follow up, and nothing more", () => {
     const lead = baptismNoticeContent({ ...base, role: "lead" });

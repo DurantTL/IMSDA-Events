@@ -18,7 +18,7 @@ function normalizeMessage(message: string) {
   return message.replace(/\r\n?/g, "\n").trim();
 }
 
-export function problemReportCopyEmailContent(input: { reference: string; message: string }) {
+export function problemReportCopyEmailContent(input: { reference: string; message: string; productName: string }) {
   const words = normalizeMessage(input.message);
   const intro = `Thank you for telling us about a problem. Your reference number is ${input.reference}. Keep it if you write to us about this.`;
   const outro = "The IT team has your report. If we need more, we will write to this address.";
@@ -33,7 +33,7 @@ export function problemReportCopyEmailContent(input: { reference: string; messag
     "",
     outro,
     "",
-    "IMAdventist",
+    input.productName,
   ].join("\n");
   const bodyHtml = [
     `<p style="${PARAGRAPH}">Hello,</p>`,
@@ -41,7 +41,7 @@ export function problemReportCopyEmailContent(input: { reference: string; messag
     `<p style="margin:0 0 6px;font-size:14px;line-height:1.4;color:${MUTED};">What you wrote:</p>`,
     `<blockquote style="margin:0 0 16px;padding:10px 14px;border:1px solid #c9d3d8;border-left:4px solid #8aa0ab;border-radius:6px;font-size:15px;line-height:1.5;color:${INK};white-space:normal;word-break:break-word;">${escapeHtml(words).replace(/\n/g, "<br>")}</blockquote>`,
     `<p style="${PARAGRAPH}">${escapeHtml(outro)}</p>`,
-    `<p style="${PARAGRAPH}">IMAdventist</p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
   ].join("\n");
   return { subject: `Your problem report ${input.reference}`, bodyText, bodyHtml };
 }
