@@ -9,7 +9,7 @@ import { clubFormTemplateSeeds, filledClubFormTemplateSeeds } from "@/modules/cl
 import { sectionNotesSchema, templateSpecProblems } from "@/modules/club-forms/domain";
 import { syncClubFormTemplates } from "@/modules/club-forms/templates";
 import { buildTeamForm, type TeamFormInput } from "@/modules/club-teams/team-form";
-import { BRANDING_TEXT_PLACEHOLDERS, fillBrandingDeep, fillBrandingText, remainingPlaceholders, theName, youthDepartmentContactLine } from "@/modules/forms/branding-text";
+import { BRANDING_TEXT_PLACEHOLDERS, fillBrandingDeep, matchesUnfilledTemplate, fillBrandingText, remainingPlaceholders, theName, youthDepartmentContactLine } from "@/modules/forms/branding-text";
 import { PBE_RELEASE_NOTICE, formTemplateDefinitionSchema, formTemplates, getFormTemplate, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { rawCodeFormTemplates } from "@/modules/forms/form-template-library-domain";
 import { syncSeededFormTemplates } from "@/modules/forms/seeded-templates";
@@ -387,5 +387,48 @@ describe("a changed name never writes a new version of a stored built-in templat
     const result = await db.sync();
     expect(result.appOwned.map((entry) => entry.key)).toEqual(["tlt_application"]);
     expect(db.calls.update).toBe(0);
+  });
+
+  describe("the stored text is compared with the code's text word for word, names apart", () => {
+    const raw = (key: string) => rawCodeFormTemplates().find((template) => template.key === key)!;
+    const stored = (key: string, branding = EXAMPLE) => {
+      const { description, definition } = raw(key);
+      return fillBrandingDeep({ description, definition }, branding);
+    };
+    const same = (key: string, value: unknown) => matchesUnfilledTemplate(value, { description: raw(key).description, definition: raw(key).definition });
+    const edit = (key: string, from: string, to: string) => {
+      const text = JSON.stringify(stored(key));
+      expect(text, from).toContain(from);
+      return JSON.parse(text.replace(from, to)) as unknown;
+    };
+
+    it("matches the template under any names, including a name with punctuation", () => {
+      for (const key of ["adventurer_photo_video_release", "pbe_registration", "tlt_application"]) {
+        for (const branding of [SEEDED, EXAMPLE, BLANK, resolveBranding({ organizationName: "Example Conference (Churches): North", shortName: "Example Conference (North)", conferenceAbbreviation: "EC/N" })]) {
+          expect(same(key, stored(key, branding)), key).toBe(true);
+        }
+      }
+    });
+
+    it("sees wording deleted beside a name: the photo release, at its first and a later name, and the Bible Experience notice", () => {
+      const name = "the Synthetic Conference of Churches";
+      expect(same("adventurer_photo_video_release", edit("adventurer_photo_video_release", `I release ${name} and its affiliated Adventurer Clubs from any`, `I release ${name} from any`))).toBe(false);
+      expect(same("adventurer_photo_video_release", edit("adventurer_photo_video_release", `authorize ${name} and its affiliated Adventurer Clubs the`, `authorize ${name} the`))).toBe(false);
+      expect(same("pbe_registration", edit("pbe_registration", "the SC Conference Youth Department permission", "the SC permission"))).toBe(false);
+    });
+
+    it("needs the same value at every place a name appears, across the whole template", () => {
+      const text = JSON.stringify(stored("adventurer_photo_video_release"));
+      const second = text.lastIndexOf("the Synthetic Conference of Churches");
+      const changed = text.slice(0, second) + "the Other Conference" + text.slice(second + "the Synthetic Conference of Churches".length);
+      expect(same("adventurer_photo_video_release", JSON.parse(changed))).toBe(false);
+    });
+
+    it("refuses a name with braces or tags, or one that is too long", () => {
+      for (const name of ["Brace {x} Conference", "Tag <b> Conference", "N".repeat(151)]) {
+        const branding = resolveBranding({ organizationName: name, shortName: "Example Conference", conferenceAbbreviation: "EC" });
+        expect(same("adventurer_photo_video_release", stored("adventurer_photo_video_release", branding)), JSON.stringify(name)).toBe(false);
+      }
+    });
   });
 });

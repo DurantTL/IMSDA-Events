@@ -92,18 +92,51 @@ export function remainingPlaceholders(value: unknown): string[] {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Whether a stored string is the raw text with each known placeholder holding any name (an unfilled-placeholder match). */
-function stringMatchesRaw(stored: string, raw: string): boolean {
+/** The most a placeholder's value may hold: a name, or for the contact line a phone and an address too. Never line breaks, braces or tags. */
+const SLOT_LIMIT: Record<string, number> = { youthDepartmentContactLine: 400 };
+const DEFAULT_SLOT_LIMIT = 150;
+
+/**
+ * Whether a stored string is the raw text with each known placeholder holding a value. A placeholder's value is read from its
+ * first place in the template (`values` is shared by every string of one template); every later place must hold the same
+ * value, so the stored text equals the raw text filled with those values, word for word. Text deleted beside a placeholder
+ * therefore never matches.
+ */
+function stringMatchesRaw(stored: string, raw: string, values: Map<string, string>): boolean {
   const names = new Set(BRANDING_TEXT_PLACEHOLDERS);
+  const groups: string[] = [];
   let source = "";
   let last = 0;
   for (const match of raw.matchAll(PLACEHOLDER)) {
-    if (!names.has(match[1]!)) continue;
-    source += escapeRegex(raw.slice(last, match.index)) + "[\\s\\S]*?";
+    const name = match[1]!;
+    if (!names.has(name)) continue;
+    source += escapeRegex(raw.slice(last, match.index));
+    if (values.has(name)) source += escapeRegex(values.get(name)!);
+    else if (groups.includes(name)) source += `\\k<${name}>`;
+    else {
+      groups.push(name);
+      source += `(?<${name}>[^\\r\\n<>{}]{0,${SLOT_LIMIT[name] ?? DEFAULT_SLOT_LIMIT}}?)`;
+    }
     last = match.index + match[0].length;
   }
   source += escapeRegex(raw.slice(last));
-  return new RegExp(`^${source}$`).test(stored);
+  const found = new RegExp(`^${source}$`).exec(stored);
+  if (!found) return false;
+  for (const name of groups) values.set(name, found.groups![name]!);
+  return true;
+}
+
+function matchesWith(stored: unknown, raw: unknown, values: Map<string, string>): boolean {
+  if (typeof raw === "string") return typeof stored === "string" && stringMatchesRaw(stored, raw, values);
+  if (Array.isArray(raw)) return Array.isArray(stored) && stored.length === raw.length && raw.every((item, index) => matchesWith(stored[index], item, values));
+  if (raw && typeof raw === "object") {
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return false;
+    const rawEntries = Object.entries(raw).filter(([, value]) => value !== undefined);
+    const storedRecord = stored as Record<string, unknown>;
+    const storedKeys = Object.keys(storedRecord).filter((key) => storedRecord[key] !== undefined);
+    return storedKeys.length === rawEntries.length && rawEntries.every(([key, value]) => matchesWith(storedRecord[key], value, values));
+  }
+  return stored === raw;
 }
 
 /**
@@ -112,14 +145,5 @@ function stringMatchesRaw(stored: string, raw: string): boolean {
  * changed content (#2026): only a change to the code's own wording does.
  */
 export function matchesUnfilledTemplate(stored: unknown, raw: unknown): boolean {
-  if (typeof raw === "string") return typeof stored === "string" && stringMatchesRaw(stored, raw);
-  if (Array.isArray(raw)) return Array.isArray(stored) && stored.length === raw.length && raw.every((item, index) => matchesUnfilledTemplate(stored[index], item));
-  if (raw && typeof raw === "object") {
-    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return false;
-    const rawEntries = Object.entries(raw).filter(([, value]) => value !== undefined);
-    const storedRecord = stored as Record<string, unknown>;
-    const storedKeys = Object.keys(storedRecord).filter((key) => storedRecord[key] !== undefined);
-    return storedKeys.length === rawEntries.length && rawEntries.every(([key, value]) => matchesUnfilledTemplate(storedRecord[key], value));
-  }
-  return stored === raw;
+  return matchesWith(stored, raw, new Map());
 }

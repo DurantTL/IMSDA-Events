@@ -52,6 +52,7 @@ function fakeClient(counts: { registrations?: number; users?: number; accounts?:
       upsert: async (args) => { writes.push({ create: args.create, update: args.update }); return {}; },
     },
     auditLog: { create: async (args) => { audits.push(args.data as unknown as Record<string, unknown>); return {}; } },
+    $transaction: async (callback) => callback(client),
   };
   return { client, writes, audits };
 }
@@ -180,6 +181,26 @@ describe("applying the setup", () => {
     const dry = fakeClient({ registrations: 3 });
     await applyBrandingSetup(dry.client, ok(EXAMPLE), { force: true, dryRun: true });
     expect(dry.audits).toEqual([]);
+  });
+
+  it("writes the settings and the audit entry in one transaction, and neither when the audit write fails", async () => {
+    const forced = fakeClient({ registrations: 3 });
+    let inside = 0;
+    const real = forced.client.$transaction;
+    forced.client.$transaction = async (callback) => { inside += 1; return real(callback); };
+    await applyBrandingSetup(forced.client, ok(EXAMPLE), { force: true });
+    expect(inside).toBe(1);
+    expect(forced.writes).toHaveLength(1);
+    expect(forced.audits).toHaveLength(1);
+    // A failing audit write rolls the whole transaction back: the fake keeps writes only when the callback finishes.
+    const failing = fakeClient({ registrations: 3 });
+    failing.client.$transaction = async (callback) => {
+      const before = failing.writes.length;
+      try { return await callback({ ...failing.client, auditLog: { create: async () => { throw new Error("audit failed"); } } }); }
+      catch (error) { failing.writes.length = before; throw error; }
+    };
+    await expect(applyBrandingSetup(failing.client, ok(EXAMPLE), { force: true })).rejects.toThrow("audit failed");
+    expect(failing.writes).toEqual([]);
   });
 
   it("never clears a passkey domain it was not given, and sets one it was", async () => {

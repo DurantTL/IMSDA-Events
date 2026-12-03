@@ -190,7 +190,12 @@ export type BrandingSetupClient = {
     upsert: (args: { where: { id: string }; create: Record<string, unknown>; update: Record<string, unknown> }) => Promise<unknown>;
   };
   auditLog: { create: (args: { data: BrandingSetupAuditData }) => Promise<unknown> };
+  /** The settings write and its audit entry go in one transaction, so neither is left without the other. */
+  $transaction: <T>(callback: (tx: BrandingSetupWriter) => Promise<T>) => Promise<T>;
 };
+
+/** What the setup writes with, inside a transaction. */
+export type BrandingSetupWriter = Pick<BrandingSetupClient, "platformSettings" | "auditLog">;
 
 /** The audit entry a forced run writes: no staff account runs the script, so the actor is named in the metadata. */
 export type BrandingSetupAuditData = {
@@ -244,25 +249,27 @@ export async function applyBrandingSetup(
   }
   const [clubTemplates, formTemplates] = await Promise.all([client.clubFormTemplate.count(), client.seededFormTemplate.count()]);
   if (!options.dryRun) {
-    await client.platformSettings.upsert({ where: { id: "platform" }, create: { id: "platform", ...data }, update: data });
-    // A first-run setup on a new database has no one to answer to; changing a live site's settings is recorded, like the Platform settings page does.
-    if (options.force && changes.length > 0) {
-      await client.auditLog.create({
-        data: {
-          action: "PLATFORM_SETTINGS_UPDATED",
-          entityType: "PlatformSettings",
-          entityId: "platform",
-          correlationId: `branding-setup:${Date.now()}`,
-          summary: "Updated platform settings with the branding setup script (--force).",
-          metadata: {
-            actor: BRANDING_SETUP_ACTOR,
-            forced: true,
-            before: Object.fromEntries(changes.map((change) => [change.field, change.before])),
-            after: Object.fromEntries(changes.map((change) => [change.field, change.after])),
+    await client.$transaction(async (tx) => {
+      await tx.platformSettings.upsert({ where: { id: "platform" }, create: { id: "platform", ...data }, update: data });
+      // A first-run setup on a new database has no one to answer to; changing a live site's settings is recorded, like the Platform settings page does.
+      if (options.force && changes.length > 0) {
+        await tx.auditLog.create({
+          data: {
+            action: "PLATFORM_SETTINGS_UPDATED",
+            entityType: "PlatformSettings",
+            entityId: "platform",
+            correlationId: `branding-setup:${Date.now()}`,
+            summary: "Updated platform settings with the branding setup script (--force).",
+            metadata: {
+              actor: BRANDING_SETUP_ACTOR,
+              forced: true,
+              before: Object.fromEntries(changes.map((change) => [change.field, change.before])),
+              after: Object.fromEntries(changes.map((change) => [change.field, change.after])),
+            },
           },
-        },
-      });
-    }
+        });
+      }
+    });
   }
   return {
     status: options.dryRun ? "dry-run" : "applied",
