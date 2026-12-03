@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Save } from "lucide-react";
 import { NavigationLink as Link } from "@/components/navigation-link";
@@ -7,7 +8,7 @@ import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } fro
 import styles from "./club-optional-features.module.css";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { CLUB_OPTIONAL_FEATURE_KEYS, clubOptionalFeatureDefinitions, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
+import { CLUB_OPTIONAL_FEATURE_KEYS, clubFeatureSwitchId, clubOptionalFeatureDefinitions, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
 
 type FeaturesResponse = { enabled?: ClubOptionalFeatureKey[]; message?: string };
 
@@ -17,6 +18,7 @@ type FeaturesResponse = { enabled?: ClubOptionalFeatureKey[]; message?: string }
  * checks the role again and records every change.
  */
 export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organizationId: string; initialEnabled: ClubOptionalFeatureKey[] }) {
+  const router = useRouter();
   const [enabled, setEnabled] = useState<ClubOptionalFeatureKey[]>(initialEnabled);
   const [saved, setSaved] = useState<ClubOptionalFeatureKey[]>(initialEnabled);
   const [saving, setSaving] = useState(false);
@@ -41,6 +43,8 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
       setEnabled(result.enabled);
       setSaved(result.enabled);
       setNotice(savedMessage());
+      // The Club tools tab and the club search come from the layout, so ask it to read the switches again (#2104).
+      router.refresh();
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "The optional features could not be saved."));
     } finally {
@@ -66,6 +70,7 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
             <label className="checkbox-label">
               <input
                 aria-describedby={`club-feature-${key}-help`}
+                id={clubFeatureSwitchId(key)}
                 checked={on}
                 name={key}
                 onChange={(event) => {

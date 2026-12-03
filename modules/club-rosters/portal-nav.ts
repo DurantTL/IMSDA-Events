@@ -14,10 +14,13 @@ export function clubPortalNavItems({
   base,
   role,
   capabilities,
+  clubTools = false,
 }: {
   base: string;
   role: string;
   capabilities: ClubCapabilities;
+  /** The club has an optional feature on that this role can open (#2104). The tab is a link only; each page still checks. */
+  clubTools?: boolean;
 }): AccountNavItem[] {
   // Honors, Orders (with supplies on hand) and Class tracking all open on the roster's own gate (#486, #531, #487, #497, #532).
   const roster = capabilities.roster;
@@ -35,13 +38,15 @@ export function clubPortalNavItems({
     ...(capabilities.submitReports ? [{ href: `${base}/records`, label: "Monthly Records", matchChildren: true, alsoMatchPrefix: `${base}/reports`, group: "Records", hideGroupLabel: true }] : []),
     // Supplies on hand live inside Orders (#654), so there is no separate Supplies entry.
     ...(roster ? [{ href: `${base}/orders`, label: "Orders", matchChildren: true, group: "Orders", hideGroupLabel: true }] : []),
+    // One tab for every turned-on optional feature (#2104), so a feature never needs a tab of its own.
+    ...(clubTools ? [{ href: `${base}/tools`, label: "Club tools", group: "Club", hideGroupLabel: true }] : []),
     ...(capabilities.manageTeam || capabilities.editProfile
       ? [{ href: `${base}/club-info`, label: "Club settings", group: "Club", hideGroupLabel: true }]
       : []),
   ];
 }
 
-const SHELL_ORDER = ["Home", "Roster", "Forms", "Club events", "Honors", "Class tracking", "Monthly Records", "Orders", "Health", "Club settings"];
+const SHELL_ORDER = ["Home", "Roster", "Forms", "Club events", "Honors", "Class tracking", "Monthly Records", "Orders", "Club tools", "Health", "Club settings"];
 
 /**
  * The club shell's navigation (#1319): every destination the role already has,

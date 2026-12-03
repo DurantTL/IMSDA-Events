@@ -142,6 +142,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
 | `/account/clubs/[organizationId]/orders/print` | Director, deputy, registrar | Print on Orders (print view) | Printable order list |
 | `/account/clubs/[organizationId]/club-info` | Director, deputy | Club tabs: Club settings | Club profile, club admins and optional features |
+| `/account/clubs/[organizationId]/tools` | Director, deputy, registrar, when a feature is on that the role can open | Club tabs: Club tools; club search | The optional features turned on, one tile each with a short status, and (director, deputy) the ones still off |
 | `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | "Open letters" in Club settings | Letters and certificates |
 | `/account/clubs/[organizationId]/letters/[templateId]/print` | Director, deputy, when turned on | "Open print view" on Letters | Printable letters |
 | `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | "Open units" in Club settings | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |

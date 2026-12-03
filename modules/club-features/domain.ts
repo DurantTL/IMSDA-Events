@@ -51,6 +51,11 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
 };
 
+/** The element id of a feature's switch on Club settings, so the Club tools page (#2104) can link straight to it. */
+export function clubFeatureSwitchId(key: ClubOptionalFeatureKey): string {
+  return `club-feature-${key}`;
+}
+
 export function isClubOptionalFeatureKey(value: unknown): value is ClubOptionalFeatureKey {
   return typeof value === "string" && (CLUB_OPTIONAL_FEATURE_KEYS as readonly string[]).includes(value);
 }
