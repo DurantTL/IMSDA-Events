@@ -24,10 +24,18 @@ export const CLUB_PAYMENT_STATUSES = ["PENDING_APPROVAL", "APPROVED", "PAUSED", 
 export type ClubPaymentStatus = (typeof CLUB_PAYMENT_STATUSES)[number];
 
 export const clubPaymentStatusLabels: Record<ClubPaymentStatus, string> = {
-  PENDING_APPROVAL: "Waiting for conference approval",
-  APPROVED: "Approved",
-  PAUSED: "Paused",
-  DISCONNECTED: "Disconnected",
+  PENDING_APPROVAL: "Pending approval",
+  APPROVED: "Active",
+  PAUSED: "Inactive",
+  DISCONNECTED: "Cancelled",
+};
+
+/** The shared status chip colour for each status (B12 words, `.status-chip`). */
+export const clubPaymentStatusTones: Record<ClubPaymentStatus, "gold" | "green" | "neutral" | "coral"> = {
+  PENDING_APPROVAL: "gold",
+  APPROVED: "green",
+  PAUSED: "neutral",
+  DISCONNECTED: "coral",
 };
 
 /** The feature key switched on in Club settings. */
@@ -66,6 +74,8 @@ export function cardStateFor(status: ClubPaymentStatus | null): ClubPaymentCardS
   }
 }
 
+export const clubPaymentsEmptyStaffCopy = "No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's Square account.";
+
 export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body: string }> = {
   NOT_CONNECTED: {
     heading: "Not connected",
@@ -85,8 +95,11 @@ export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body
   },
 };
 
-/** The Square permissions the app asks for: take and read payments, orders, refund reads, and the business name. */
-export const SQUARE_OAUTH_SCOPES = ["PAYMENTS_WRITE", "PAYMENTS_READ", "ORDERS_WRITE", "ORDERS_READ", "MERCHANT_PROFILE_READ"] as const;
+/**
+ * The Square permissions the app asks for: take and read payments (refunds are read through payments), and the business
+ * name. Checkout (#2094) may need more, such as orders; asking for more later means each church reconnects to allow it.
+ */
+export const SQUARE_OAUTH_SCOPES = ["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"] as const;
 
 /** A connect click is good for ten minutes, once. */
 export const OAUTH_STATE_MINUTES = 10;

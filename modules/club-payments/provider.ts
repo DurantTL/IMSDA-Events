@@ -35,6 +35,10 @@ export interface ClubPaymentProviderAdapter {
   completeConnection(code: string): Promise<ProviderConnection>;
   /** Swaps the refresh token for fresh tokens. */
   renew(refreshToken: string): Promise<ProviderTokens>;
-  /** Tells the provider to stop honoring the access. Never throws: a failure is reported as FAILED. */
-  revoke(accessToken: string): Promise<"REVOKED" | "FAILED">;
+  /**
+   * Tells the provider to stop honoring the access. `onlyThisToken` ends just this one token and leaves the account's
+   * other connections to the app alone (used when another club shares the same account). Never throws: a failure is
+   * reported as FAILED.
+   */
+  revoke(accessToken: string, options?: { onlyThisToken?: boolean }): Promise<"REVOKED" | "FAILED">;
 }

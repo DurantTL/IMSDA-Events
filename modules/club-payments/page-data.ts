@@ -7,6 +7,8 @@ import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oaut
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export type ClubCardPaymentsPage = {
+  /** False when the club switched the feature off but a connection is still live: status and Disconnect only. */
+  featureOn: boolean;
   state: ClubPaymentCardState;
   businessName: string | null;
   connectedAt: string | null;
@@ -21,9 +23,12 @@ export type ClubCardPaymentsPage = {
  */
 export async function loadClubCardPaymentsPage(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubCardPaymentsPage | null> {
   if (!capabilities.editProfile) return null;
-  if (!(await isClubFeatureEnabled(organizationId, CARD_PAYMENTS_FEATURE_KEY))) return null;
+  const featureOn = await isClubFeatureEnabled(organizationId, CARD_PAYMENTS_FEATURE_KEY);
   const [connection, square] = [await getLiveConnection(organizationId), getSquareOAuthConfiguration()];
+  // With the feature off the page is gone, unless a connection is still live: then it shows status and Disconnect only.
+  if (!featureOn && !connection) return null;
   return {
+    featureOn,
     state: cardStateFor(connection?.status ?? null),
     businessName: connection?.businessName ?? null,
     connectedAt: connection ? connection.connectedAt.toISOString() : null,

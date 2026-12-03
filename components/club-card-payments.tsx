@@ -7,7 +7,7 @@ import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
-import { cardStateCopy, clubPaymentProviderLabels, clubPaymentStatusLabels, type ClubPaymentStaffAction, type ConnectResult, connectResultCopy } from "@/modules/club-payments/domain";
+import { cardStateCopy, clubPaymentProviderLabels, clubPaymentStatusLabels, clubPaymentStatusTones, clubPaymentsEmptyStaffCopy, type ClubPaymentStaffAction, type ConnectResult, connectResultCopy } from "@/modules/club-payments/domain";
 import type { ClubCardPaymentsPage } from "@/modules/club-payments/page-data";
 import type { StaffConnectionRow } from "@/modules/club-payments/repository";
 import styles from "./club-card-payments.module.css";
@@ -64,17 +64,20 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
 
   return (
     <div className={styles.card}>
-      {page.testMode && <p className="inline-notice">This site is connected to Square&apos;s test mode. No real money moves.</p>}
+      {page.testMode && page.squareConfigured && <p className="inline-notice">This site is connected to Square&apos;s test mode. No real money moves.</p>}
       <p className={styles.state}>{copy.heading}</p>
       <p className={styles.body}>{copy.body}</p>
       {page.businessName && <p className={styles.meta}>{`Square account: ${page.businessName}`}</p>}
       {page.connectedAt && <p className={styles.meta}>{`Connected ${conferenceDateFormat({ dateStyle: "long" }).format(new Date(page.connectedAt))}`}</p>}
-      {page.state === "NOT_CONNECTED" && !page.squareConfigured && (
+      {!page.featureOn && <p className="inline-notice error">Card payments is switched off for your club, so no card payments can be taken. You can still disconnect Square here.</p>}
+      {page.state === "NOT_CONNECTED" && page.featureOn && !page.squareConfigured && (
         <p className="inline-notice error">{connectResultCopy["not-configured"].message}</p>
       )}
       <div className={styles.actions}>
         {page.state === "NOT_CONNECTED" ? (
+          !page.featureOn ? null : (
           <SubmitButton disabled={!page.squareConfigured} icon={<CreditCard aria-hidden="true" size={16} />} label="Connect Square" onClick={() => void connect()} submitting={busy} submittingLabel="Opening Square…" />
+          )
         ) : (
           <button className="secondary-button" disabled={busy} onClick={() => setConfirming(true)} type="button">
             <Unplug aria-hidden="true" size={16} /> Disconnect Square
@@ -100,6 +103,8 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
 }
 
 const staffActionLabels: Record<ClubPaymentStaffAction, string> = { approve: "Approve", pause: "Pause", resume: "Resume", disconnect: "Disconnect" };
+const staffBusyLabels: Record<ClubPaymentStaffAction, string> = { approve: "Approving…", pause: "Pausing…", resume: "Resuming…", disconnect: "Disconnecting…" };
+const staffDoneWords: Record<ClubPaymentStaffAction, string> = { approve: "Approved", pause: "Paused", resume: "Resumed", disconnect: "Disconnected" };
 const actionsFor: Record<StaffConnectionRow["status"], readonly ClubPaymentStaffAction[]> = {
   PENDING_APPROVAL: ["approve", "disconnect"],
   APPROVED: ["pause", "disconnect"],
@@ -114,27 +119,33 @@ function date(value: Date | string | null) {
 export function StaffClubCardPayments({ active, disconnected }: { active: StaffConnectionRow[]; disconnected: StaffConnectionRow[] }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<ClubPaymentStaffAction | null>(null);
+  const [done, setDone] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<StaffConnectionRow | null>(null);
 
   async function run(row: StaffConnectionRow, action: ClubPaymentStaffAction) {
     setError("");
+    setDone("");
     setBusyId(row.id);
+    setBusyAction(action);
     try {
       await post(`/api/admin/club-payment-connections/${encodeURIComponent(row.id)}`, { action });
       setConfirm(null);
+      setDone(`${staffDoneWords[action]} ${row.clubName}.`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be done.");
     } finally {
       setBusyId(null);
+      setBusyAction(null);
     }
   }
 
   const card = (row: StaffConnectionRow) => (
     <li className={styles.row} key={row.id}>
       <h3 className={styles.rowTitle}>{row.clubName}</h3>
-      <span className={styles.badge}>{clubPaymentStatusLabels[row.status]}</span>
+      <span className={`status-chip ${clubPaymentStatusTones[row.status]}`}>{clubPaymentStatusLabels[row.status]}</span>
       <p className={styles.meta}>{`${clubPaymentProviderLabels[row.provider]}: ${row.businessName ?? "Business name not available"}`}</p>
       {row.sponsoringChurch && <p className={styles.meta}>{`Church: ${row.sponsoringChurch}`}</p>}
       <p className={styles.meta}>{[`Connected ${date(row.connectedAt)}`, row.approvedAt ? `approved ${date(row.approvedAt)}` : null, row.pausedAt && row.status === "PAUSED" ? `paused ${date(row.pausedAt)}` : null, row.disconnectedAt ? `disconnected ${date(row.disconnectedAt)}` : null].filter(Boolean).join(", ")}</p>
@@ -149,7 +160,7 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
               onClick={() => (action === "disconnect" ? setConfirm(row) : void run(row, action))}
               type="button"
             >
-              {staffActionLabels[action]}
+              {busyId === row.id && busyAction === action ? staffBusyLabels[action] : staffActionLabels[action]}
             </button>
           ))}
         </div>
@@ -159,11 +170,11 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
 
   return (
     <>
-      <FormMessage alwaysMounted message={error} tone="error" />
-      {active.length === 0 ? <p className={`inline-notice ${styles.empty}`}>No club has connected a payment account yet.</p> : <ul className={styles.list}>{active.map(card)}</ul>}
+      <FormMessage alwaysMounted message={error || done} tone={error ? "error" : "success"} />
+      {active.length === 0 ? <p className={`inline-notice ${styles.empty}`}>{clubPaymentsEmptyStaffCopy}</p> : <ul className={styles.list}>{active.map(card)}</ul>}
       {disconnected.length > 0 && (
         <details>
-          <summary>{`Disconnected (${disconnected.length})`}</summary>
+          <summary className={styles.summary}>{`Disconnected (${disconnected.length})`}</summary>
           <ul className={styles.list}>{disconnected.map(card)}</ul>
         </details>
       )}

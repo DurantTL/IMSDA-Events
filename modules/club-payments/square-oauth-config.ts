@@ -35,8 +35,10 @@ export function getSquareOAuthConfiguration(source: Source = process.env): Squar
     redirectUri = "";
   }
   const environmentSafe = !(square.issue && BLOCKING_ISSUES.has(square.issue));
+  // Club connections have their own production switch, on top of the conference's: both must be on.
+  const productionAllowed = square.environment !== "production" || source.SQUARE_OAUTH_ENABLE_PRODUCTION?.trim() === "true";
   return {
-    configured: environmentSafe && matchesEnvironment && Boolean(applicationId && applicationSecret && redirectUri),
+    configured: environmentSafe && productionAllowed && matchesEnvironment && Boolean(applicationId && applicationSecret && redirectUri),
     environment: square.environment,
     apiUrl: square.apiUrl,
     apiVersion: square.apiVersion,

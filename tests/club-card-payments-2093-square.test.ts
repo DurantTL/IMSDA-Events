@@ -43,7 +43,7 @@ describe("Square's sign-in address", () => {
     expect(url.origin).toBe("https://connect.squareupsandbox.com");
     expect(url.pathname).toBe("/oauth2/authorize");
     expect(url.searchParams.get("client_id")).toBe("sandbox-sq0idb-synthetic");
-    expect(url.searchParams.get("scope")?.split(" ")).toEqual(["PAYMENTS_WRITE", "PAYMENTS_READ", "ORDERS_WRITE", "ORDERS_READ", "MERCHANT_PROFILE_READ"]);
+    expect(url.searchParams.get("scope")?.split(" ")).toEqual(["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"]);
     expect(url.searchParams.get("state")).toBe("state-123");
     expect(url.searchParams.get("redirect_uri")).toBe("https://events.example.test/api/club-payments/square/callback");
     expect(url.toString()).not.toContain("synthetic-app-secret");
@@ -55,6 +55,7 @@ describe("Square's sign-in address", () => {
       configuration: getSquareOAuthConfiguration({
         SQUARE_ENVIRONMENT: "production",
         SQUARE_ENABLE_PRODUCTION: "true",
+        SQUARE_OAUTH_ENABLE_PRODUCTION: "true",
         SQUARE_OAUTH_APPLICATION_ID: "sq0idp-synthetic",
         SQUARE_OAUTH_APPLICATION_SECRET: "synthetic-app-secret",
       }),
@@ -122,6 +123,10 @@ describe("renewing and revoking", () => {
     await expect(adapter.revoke("access-1")).resolves.toBe("REVOKED");
     expect(calls[0]).toMatchObject({ url: "https://connect.squareupsandbox.com/oauth2/revoke" });
     expect(calls[0]!.headers.Authorization).toBe("Client synthetic-app-secret");
+    expect(calls[0]!.body).not.toHaveProperty("revoke_only_access_token");
+    replies = [{ status: 200, body: { success: true } }];
+    await expect(adapter.revoke("access-1", { onlyThisToken: true })).resolves.toBe("REVOKED");
+    expect(calls[1]!.body).toMatchObject({ access_token: "access-1", revoke_only_access_token: true });
     replies = [{ status: 500, body: {} }];
     await expect(adapter.revoke("access-1")).resolves.toBe("FAILED");
     replies = ["network-error"];

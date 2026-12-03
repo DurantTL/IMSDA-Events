@@ -8,7 +8,7 @@ refunds #2095, Stripe #2096, PayPal #2102). Conference events keep using the con
 
 1. A club turns on **Card payments** in Club settings (off by default). A club that never does sees nothing new.
 2. The club's director or deputy opens **Card payments** and chooses **Connect Square**. They sign in at Square and allow
-   the app. The app asks only for `PAYMENTS_WRITE`, `PAYMENTS_READ`, `ORDERS_WRITE`, `ORDERS_READ` (payments and the
+   the app. The app asks only for `PAYMENTS_WRITE`, `PAYMENTS_READ` (payments and the
    refund records on them) and `MERCHANT_PROFILE_READ` (the business name and main location).
 3. Back on this site the connection is saved as **waiting for approval**. A connection can't take payments until
    conference staff approve it.
@@ -60,7 +60,7 @@ page says plainly that Square connections are not set up.
 ## Token renewal
 
 `renewDueClubPaymentTokens()` runs on every scheduled outbox sweep (`/api/internal/outbox/sweep`, job
-`club-payment-token-renewal`). It renews up to 25 connections whose access token has under 7 days left, replacing the stored
+`club-payment-token-renewal`). It renews up to 10 connections (and stops after about 30 seconds of work) whose access token has under 7 days left, replacing the stored
 tokens only if the connection is still not disconnected. A failure is counted and tried again on the next sweep.
 
 ## Adding Stripe or PayPal

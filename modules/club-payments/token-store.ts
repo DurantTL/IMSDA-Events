@@ -13,6 +13,16 @@ import { openData, sealData } from "@/lib/secret-box";
 export const ACCESS_TOKEN_PURPOSE = "club-payment:access-token:";
 export const REFRESH_TOKEN_PURPOSE = "club-payment:refresh-token:";
 
+/** Whether tokens can be sealed right now (the personal-data key is available), checked before a connection is started. */
+export function sealingAvailable(): boolean {
+  try {
+    openData(sealData("probe", `${ACCESS_TOKEN_PURPOSE}probe`), `${ACCESS_TOKEN_PURPOSE}probe`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sealAccessToken(connectionId: string, token: string): string {
   return sealData(token, `${ACCESS_TOKEN_PURPOSE}${connectionId}`);
 }

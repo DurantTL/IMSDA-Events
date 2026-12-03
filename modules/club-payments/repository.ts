@@ -8,6 +8,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import {
   canTransition,
+  CARD_PAYMENTS_FEATURE_KEY,
   clubPaymentProviderLabels,
   OAUTH_STATE_MINUTES,
   tokenNeedsRenewal,
@@ -19,7 +20,7 @@ import {
 import { getClubPaymentAdapter } from "@/modules/club-payments/adapters";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { ClubPaymentProviderError, type ClubPaymentProviderAdapter, type ProviderConnection } from "@/modules/club-payments/provider";
-import { openAccessToken, openRefreshToken, sealAccessToken, sealRefreshToken } from "@/modules/club-payments/token-store";
+import { openAccessToken, openRefreshToken, sealAccessToken, sealingAvailable, sealRefreshToken } from "@/modules/club-payments/token-store";
 
 /**
  * Club card payment connections (#2093): the record of which church account a club may take card payments into, and the
@@ -125,7 +126,7 @@ export async function canClubTakeCardPayments(clubId: string): Promise<boolean> 
     where: {
       organizationId: clubId,
       status: "APPROVED",
-      organization: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: "card-payments" } } },
+      organization: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: CARD_PAYMENTS_FEATURE_KEY } } },
     },
     select: { id: true },
   });
@@ -144,6 +145,9 @@ export async function startClubPaymentConnection(
   const adapter = options.adapter === undefined ? getClubPaymentAdapter(provider) : options.adapter;
   if (!adapter || !adapter.isConfigured()) {
     throw new ClubPaymentError("NOT_CONFIGURED", "Card payment connections are not set up on this site yet. Ask the conference office.");
+  }
+  if (!sealingAvailable()) {
+    throw new ClubPaymentError("DATA_KEY_UNAVAILABLE", "Card payment connections can't be started right now because stored values are locked. Try again in a few minutes.");
   }
   const now = options.now ?? new Date();
   const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true } });
@@ -224,14 +228,25 @@ export async function completeClubPaymentConnection(
   try {
     await recordConnection(record.organizationId, provider, details, input.actor);
   } catch (error) {
-    if (error instanceof ClubPaymentError) {
-      // Connected twice at once: the first one stands; hand the new access back so it is not left active at the provider.
-      await adapter.revoke(details.accessToken);
-      return { outcome: "failed", organizationId: record.organizationId };
-    }
+    // Whatever went wrong, the access Square just granted is not kept: give it back. A second connection finishing at
+    // once always revokes just this token; otherwise only when another club shares the same account.
+    const race = error instanceof ClubPaymentError;
+    const onlyThisToken = race || (await accountInUse(provider, details.accountId));
+    await adapter.revoke(details.accessToken, { onlyThisToken }).catch(() => "FAILED");
+    if (race) return { outcome: "failed", organizationId: record.organizationId };
     throw error;
   }
   return { outcome: "connected", organizationId: record.organizationId };
+}
+
+/** Whether a live (not disconnected) connection of this provider already uses this provider account, optionally besides one id. */
+async function accountInUse(provider: ClubPaymentProviderKey, providerAccountId: string | null, exceptId?: string): Promise<boolean> {
+  if (!providerAccountId) return false;
+  const other = await getPrisma().clubPaymentConnection.findFirst({
+    where: { provider, providerAccountId, status: { not: "DISCONNECTED" }, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+    select: { id: true },
+  });
+  return other !== null;
 }
 
 async function recordConnection(organizationId: string, provider: ClubPaymentProviderKey, details: ProviderConnection, actor: ClubPaymentActor) {
@@ -293,7 +308,7 @@ export async function changeClubPaymentConnection(
   const result = await getPrisma().$transaction(async (tx) => {
     const current = await tx.clubPaymentConnection.findUnique({
       where: { id: connectionId },
-      select: { id: true, organizationId: true, provider: true, status: true, sealedAccessToken: true },
+      select: { id: true, organizationId: true, provider: true, status: true, sealedAccessToken: true, providerAccountId: true },
     });
     // A club may only reach its own connection; the same answer as a missing one.
     if (!current || (options.organizationId && current.organizationId !== options.organizationId)) {
@@ -328,7 +343,7 @@ export async function changeClubPaymentConnection(
       summary: `${actionPast[action]} the club's ${clubPaymentProviderLabels[current.provider]} card payment connection.`,
       metadata: { organizationId: current.organizationId, provider: current.provider, from: current.status, to: transition.to, ...auditWho(actor) },
     }, tx);
-    return { provider: current.provider, organizationId: current.organizationId, sealedAccessToken: current.sealedAccessToken };
+    return { provider: current.provider, organizationId: current.organizationId, sealedAccessToken: current.sealedAccessToken, providerAccountId: current.providerAccountId };
   });
 
   if (action === "disconnect") await revokeAfterDisconnect(connectionId, result, actor, options.adapter);
@@ -347,7 +362,7 @@ const actionPast: Record<ClubPaymentStaffAction, string> = {
 /** After the disconnect has committed (tokens already wiped), asks the provider to revoke, and records the outcome. */
 async function revokeAfterDisconnect(
   connectionId: string,
-  held: { provider: ClubPaymentProviderKey; organizationId: string; sealedAccessToken: string | null },
+  held: { provider: ClubPaymentProviderKey; organizationId: string; sealedAccessToken: string | null; providerAccountId: string | null },
   actor: ClubPaymentActor,
   adapterOverride: ClubPaymentProviderAdapter | null | undefined,
 ) {
@@ -355,7 +370,7 @@ async function revokeAfterDisconnect(
   const adapter = adapterOverride === undefined ? getClubPaymentAdapter(held.provider) : adapterOverride;
   if (adapter && held.sealedAccessToken) {
     try {
-      outcome = await adapter.revoke(openAccessToken(connectionId, held.sealedAccessToken));
+      outcome = await adapter.revoke(openAccessToken(connectionId, held.sealedAccessToken), { onlyThisToken: await accountInUse(held.provider, held.providerAccountId, connectionId) });
     } catch {
       // Nothing from the error is logged: it could hold the stored value's context.
       logWarn("A club card payment connection could not be revoked at the provider", { provider: held.provider });
@@ -406,6 +421,9 @@ export async function listConnectionsForStaff(limitDisconnected = 100): Promise<
 
 /* ------------------------------------ Token renewal ------------------------------------ */
 
+const RENEWAL_BATCH = 10;
+const RENEWAL_BUDGET_MS = 30_000;
+
 export type RenewalSummary = { checked: number; renewed: number; failed: number };
 
 /**
@@ -414,7 +432,7 @@ export type RenewalSummary = { checked: number; renewed: number; failed: number 
  * holds the refresh token it started from (so a disconnect in the meantime wins). A failure is counted and logged as a
  * fixed word; the connection stays as it is and is tried again on the next sweep. Never throws for one bad row.
  */
-export async function renewDueClubPaymentTokens(options: { now?: Date; limit?: number; adapterFor?: (provider: string) => ClubPaymentProviderAdapter | null } = {}): Promise<RenewalSummary> {
+export async function renewDueClubPaymentTokens(options: { now?: Date; limit?: number; budgetMs?: number; clock?: () => number; adapterFor?: (provider: string) => ClubPaymentProviderAdapter | null } = {}): Promise<RenewalSummary> {
   const now = options.now ?? new Date();
   const adapterFor = options.adapterFor ?? getClubPaymentAdapter;
   const horizon = new Date(now.getTime() + 8 * 86_400_000);
@@ -428,10 +446,15 @@ export async function renewDueClubPaymentTokens(options: { now?: Date; limit?: n
     },
     select: { id: true, provider: true, tokenExpiresAt: true, sealedRefreshToken: true },
     orderBy: { tokenExpiresAt: "asc" },
-    take: options.limit ?? 25,
+    take: options.limit ?? RENEWAL_BATCH,
   });
   const summary: RenewalSummary = { checked: 0, renewed: 0, failed: 0 };
+  // A sweep has other work to do: stop starting renewals once about 30 seconds are used (the rest wait for the next sweep).
+  const clock = options.clock ?? Date.now;
+  const started = clock();
+  const budgetMs = options.budgetMs ?? RENEWAL_BUDGET_MS;
   for (const row of rows) {
+    if (clock() - started >= budgetMs) break;
     if (!tokenNeedsRenewal(row.tokenExpiresAt, now) || !row.sealedRefreshToken) continue;
     summary.checked += 1;
     const adapter = adapterFor(row.provider);

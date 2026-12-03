@@ -139,14 +139,18 @@ export function createSquareOAuthAdapter(options: { fetcher?: Fetcher; configura
       return { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken };
     },
 
-    async revoke(accessToken) {
+    async revoke(accessToken, revokeOptions = {}) {
       const configuration = config();
       if (!configuration.configured) return "FAILED";
       try {
         await call("/oauth2/revoke", {
           method: "POST",
           clientAuth: true,
-          body: { client_id: configuration.applicationId, access_token: accessToken },
+          body: {
+            client_id: configuration.applicationId,
+            access_token: accessToken,
+            ...(revokeOptions.onlyThisToken ? { revoke_only_access_token: true } : {}),
+          },
         });
         return "REVOKED";
       } catch {

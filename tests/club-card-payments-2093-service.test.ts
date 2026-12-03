@@ -14,6 +14,8 @@ const CLUB_B = "club-b";
 const db = vi.hoisted(() => ({
   connections: [] as Record<string, any>[], // eslint-disable-line @typescript-eslint/no-explicit-any
   states: [] as Record<string, any>[], // eslint-disable-line @typescript-eslint/no-explicit-any
+  failCreate: false,
+  sealOk: true,
   features: [] as { organizationId: string; featureKey: string }[],
   audit: [] as Record<string, any>[], // eslint-disable-line @typescript-eslint/no-explicit-any
   orgs: {
@@ -47,7 +49,10 @@ function orgMatches(organizationId: string, cond: Record<string, any>): boolean 
 }
 
 function matches(row: Row, where: Record<string, unknown> = {}): boolean {
-  return Object.entries(where).every(([key, cond]) => (key === "organization" ? orgMatches(row.organizationId, cond as Record<string, any>) : ops(row[key], cond))); // eslint-disable-line @typescript-eslint/no-explicit-any
+  return Object.entries(where).every(([key, cond]) => {
+    if (key === "NOT") return !matches(row, cond as Record<string, unknown>);
+    return key === "organization" ? orgMatches(row.organizationId, cond as Record<string, any>) : ops(row[key], cond); // eslint-disable-line @typescript-eslint/no-explicit-any
+  });
 }
 
 function pick(row: Row, select?: Record<string, unknown>): Row {
@@ -75,6 +80,7 @@ function table(rows: Row[], uniqueLive = false) {
     findMany: async ({ where, select, take }: { where?: Record<string, unknown>; select?: Record<string, unknown>; take?: number }) =>
       rows.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => pick(r, select)),
     create: async ({ data }: { data: Row }) => {
+      if (uniqueLive && db.failCreate) throw new Error("synthetic database failure");
       if (uniqueLive && data.status !== "DISCONNECTED" && rows.some((r) => r.organizationId === data.organizationId && r.status !== "DISCONNECTED")) {
         throw new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "test" });
       }
@@ -131,6 +137,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ SECRET_ENCRYPTION_KEY: "a-synthetic-encryption-key-for-card-payment-tests" }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: async (entry: Record<string, unknown>) => { db.audit.push(entry); return entry; } }));
+vi.mock("@/modules/club-payments/token-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/club-payments/token-store")>()),
+  sealingAvailable: () => db.sealOk,
+}));
 vi.mock("@/modules/club-payments/adapters", () => ({ getClubPaymentAdapter: (provider: string) => (provider === "SQUARE" ? adapter : null) }));
 
 import { listConnectionsForStaff, canClubTakeCardPayments, changeClubPaymentConnection, ClubPaymentError, completeClubPaymentConnection, getLiveConnection, renewDueClubPaymentTokens, startClubPaymentConnection } from "@/modules/club-payments/repository";
@@ -169,6 +179,8 @@ beforeEach(() => {
   db.connections.length = 0;
   db.states.length = 0;
   db.audit.length = 0;
+  db.failCreate = false;
+  db.sealOk = true;
   db.features.length = 0;
   db.features.push({ organizationId: CLUB_A, featureKey: "card-payments" });
   stub.configured = true;
@@ -259,8 +271,30 @@ describe("finishing a connection", () => {
     db.connections.push({ id: "existing", organizationId: CLUB_A, status: "APPROVED", provider: "SQUARE", createdAt: NOW });
     const result = await completeClubPaymentConnection({ state: stateFrom(redirectUrl), code: "c", actor: director, organizationId: CLUB_A }, { now: NOW });
     expect(result.outcome).toBe("failed");
-    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1");
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: true });
     expect(db.connections).toHaveLength(1);
+  });
+
+  it("gives the new access back, and rethrows, when saving fails for any other reason", async () => {
+    const { redirectUrl } = await startClubPaymentConnection(CLUB_A, "SQUARE", director, { now: NOW });
+    db.failCreate = true;
+    await expect(completeClubPaymentConnection({ state: stateFrom(redirectUrl), code: "c", actor: director, organizationId: CLUB_A }, { now: NOW })).rejects.toThrow("synthetic database failure");
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: false });
+    expect(db.connections).toHaveLength(0);
+    // With another club on the same account, only this token is revoked.
+    db.failCreate = false;
+    await connect(director, CLUB_B);
+    stub.revoke.mockClear();
+    const second = await startClubPaymentConnection(CLUB_A, "SQUARE", director, { now: NOW });
+    db.failCreate = true;
+    await expect(completeClubPaymentConnection({ state: stateFrom(second.redirectUrl), code: "c", actor: director, organizationId: CLUB_A }, { now: NOW })).rejects.toThrow();
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: true });
+  });
+
+  it("does not start a connection while stored values are locked", async () => {
+    db.sealOk = false;
+    await expect(startClubPaymentConnection(CLUB_A, "SQUARE", director)).rejects.toMatchObject({ code: "DATA_KEY_UNAVAILABLE" });
+    expect(db.states).toHaveLength(0);
   });
 });
 
@@ -315,13 +349,26 @@ describe("disconnecting", () => {
     await connect();
     const id = db.connections[0]!.id;
     const view = await changeClubPaymentConnection(id, "disconnect", director, { now: NOW, organizationId: CLUB_A, adapter });
-    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1");
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: false });
     expect(db.connections[0]).toMatchObject({ status: "DISCONNECTED", sealedAccessToken: null, sealedRefreshToken: null, tokenExpiresAt: null, revokeOutcome: "REVOKED", disconnectedByAccountId: "acct-director" });
     expect(view.status).toBe("DISCONNECTED");
     noSecretsIn(view);
     // The club can connect again once disconnected.
     await expect(connect()).resolves.toMatchObject({ outcome: "connected" });
     expect(db.connections.filter((row) => row.status !== "DISCONNECTED")).toHaveLength(1);
+  });
+
+  it("revokes only this club's token when another club shares the same account", async () => {
+    await connect(director, CLUB_B);
+    await connect(director, CLUB_A);
+    const mine = db.connections.find((row) => row.organizationId === CLUB_A)!;
+    await changeClubPaymentConnection(mine.id, "disconnect", director, { now: NOW, organizationId: CLUB_A, adapter });
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: true });
+    // The other club is now alone on the account: its disconnect revokes the whole authorization.
+    stub.revoke.mockClear();
+    const other = db.connections.find((row) => row.organizationId === CLUB_B)!;
+    await changeClubPaymentConnection(other.id, "disconnect", director, { now: NOW, adapter });
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: false });
   });
 
   it("still disconnects, and says so in the audit trail, when the provider cannot be reached", async () => {
@@ -365,7 +412,10 @@ describe("what leaves the repository", () => {
     const connected = await loadClubCardPaymentsPage(CLUB_A, leader);
     expect(connected).toMatchObject({ state: "WAITING", businessName: "Test Church" });
     noSecretsIn(connected);
+    // Feature off with a live connection: the page stays, for status and Disconnect only.
     db.features.length = 0;
+    await expect(loadClubCardPaymentsPage(CLUB_A, leader)).resolves.toMatchObject({ featureOn: false, state: "WAITING" });
+    await changeClubPaymentConnection(db.connections[0]!.id, "disconnect", director, { now: NOW, adapter });
     await expect(loadClubCardPaymentsPage(CLUB_A, leader)).resolves.toBeNull();
   });
 });
@@ -398,6 +448,15 @@ describe("renewing tokens", () => {
     await expect(renewDueClubPaymentTokens({ now: NOW, adapterFor: () => adapter })).resolves.toEqual({ checked: 1, renewed: 0, failed: 1 });
     expect(row.sealedAccessToken).toBe(before);
     expect(row.status).toBe("APPROVED");
+  });
+
+  it("stops starting renewals once its time budget is used", async () => {
+    stub.renew.mockResolvedValue({ accessToken: "access-token-synthetic-2", refreshToken: "refresh-token-synthetic-2", expiresAt: new Date("2027-02-01T00:00:00Z") });
+    await seed(new Date("2026-12-05T00:00:00Z"));
+    let t = 0;
+    const clock = () => { t += 40_000; return t; };
+    await expect(renewDueClubPaymentTokens({ now: NOW, adapterFor: () => adapter, budgetMs: 30_000, clock })).resolves.toEqual({ checked: 0, renewed: 0, failed: 0 });
+    expect(stub.renew).not.toHaveBeenCalled();
   });
 
   it("never touches a disconnected connection", async () => {

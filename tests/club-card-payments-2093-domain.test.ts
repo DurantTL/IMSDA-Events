@@ -43,9 +43,9 @@ describe("connection status rules", () => {
     expect(cardStateFor("PAUSED")).toBe("PAUSED");
   });
 
-  it("builds Square only, and asks for only the payment, order, refund-read and business-name permissions", () => {
+  it("builds Square only, and asks for only the payment and business-name permissions", () => {
     expect(BUILT_CLUB_PAYMENT_PROVIDERS).toEqual(["SQUARE"]);
-    expect([...SQUARE_OAUTH_SCOPES]).toEqual(["PAYMENTS_WRITE", "PAYMENTS_READ", "ORDERS_WRITE", "ORDERS_READ", "MERCHANT_PROFILE_READ"]);
+    expect([...SQUARE_OAUTH_SCOPES]).toEqual(["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"]);
   });
 });
 
@@ -95,9 +95,13 @@ describe("Square OAuth configuration", () => {
     expect(getSquareOAuthConfiguration({}).configured).toBe(false);
   });
 
-  it("refuses production unless the existing enable switch is on, and the app id must match the environment", () => {
-    const production = { ...base, SQUARE_ENVIRONMENT: "production", SQUARE_OAUTH_APPLICATION_ID: "sq0idp-synthetic" };
+  it("refuses production unless both enable switches are on, and the app id must match the environment", () => {
+    const production: Record<string, string> = { ...base, SQUARE_ENVIRONMENT: "production", SQUARE_OAUTH_APPLICATION_ID: "sq0idp-synthetic" };
     expect(getSquareOAuthConfiguration(production).configured).toBe(false);
+    expect(getSquareOAuthConfiguration({ ...production, SQUARE_ENABLE_PRODUCTION: "true" }).configured).toBe(false);
+    expect(getSquareOAuthConfiguration({ ...production, SQUARE_OAUTH_ENABLE_PRODUCTION: "true" }).configured).toBe(false);
+    expect(getSquareOAuthConfiguration({ ...production, SQUARE_ENABLE_PRODUCTION: "true", SQUARE_OAUTH_ENABLE_PRODUCTION: "false" }).configured).toBe(false);
+    production.SQUARE_OAUTH_ENABLE_PRODUCTION = "true";
     const enabled = getSquareOAuthConfiguration({ ...production, SQUARE_ENABLE_PRODUCTION: "true" });
     expect(enabled.configured).toBe(true);
     expect(enabled.environment).toBe("production");
