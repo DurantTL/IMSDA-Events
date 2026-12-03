@@ -6,6 +6,7 @@ import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { isValidRelyingPartyId } from "@/modules/attendee-accounts/passkey-domain";
 import { checkEmailHeaderName } from "@/modules/communications/email-layout-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { loadEmailLayoutSettings } from "@/modules/communications/email-layout-settings";
 import { resolveFormsHelpContact, type FormsHelpContact } from "@/modules/system-admin/forms-help-contact";
 
@@ -225,13 +226,17 @@ export async function getPublicHelpContact(): Promise<{ phone: string | null; em
 
 /**
  * The contact the "Forms help" popup shows (#1445): Platform settings → Email header and footer → footer help email and
- * phone (#1443), the same contact every email's footer shows. A field left blank still shows the IMSDA support default
- * here, because the popup always needs a way to reach someone. Never throws: any failure shows the defaults.
+ * phone (#1443), the same contact every email's footer shows. A field left blank falls back to the homepage help
+ * contact (#2026), and a line with neither is left out of the popup. Never throws: any failure shows what is available.
  */
 export async function getFormsHelpContact(): Promise<FormsHelpContact> {
   try {
-    const settings = await loadEmailLayoutSettings(getPrisma());
-    return resolveFormsHelpContact({ email: settings.helpEmail, phone: settings.helpPhone });
+    const branding = await loadBranding();
+    const settings = await loadEmailLayoutSettings(getPrisma(), branding);
+    return resolveFormsHelpContact(
+      { email: settings.helpEmail, phone: settings.helpPhone },
+      { email: branding.generalHelpEmail, phone: branding.generalHelpPhone },
+    );
   } catch (error) {
     // Getting the database client itself can fail (bad environment); the page still loads with the defaults.
     logError("Reading the Forms help contact failed", error);

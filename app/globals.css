@@ -9283,7 +9283,7 @@ button.accent-button:hover:not(:disabled) { border-color: var(--imsda-purple); b
 .app-error-icon { display: grid; width: 58px; height: 58px; place-items: center; border-radius: 17px; background: var(--imsda-gold-soft); color: #8a5f08; }
 .app-error-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px; margin-top: 8px; }
 .app-error-action { min-height: 44px; min-width: 44px; padding-inline: 18px; }
-.app-error-support { display: inline-flex; min-height: 44px; align-items: center; color: var(--imsda-purple); font-weight: 700; }
+.app-error-support { display: inline-flex; min-height: 44px; align-items: center; gap: 0.3em; color: var(--imsda-purple); font-weight: 700; }
 
 /* Group registration "not available yet" state (#688): keeps the page gutter. */
 .public-group-state { box-sizing: border-box; width: min(640px, calc(100% - 32px)); margin: 32px auto 48px; }

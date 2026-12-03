@@ -3,8 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ErrorBoundaryView } from "@/components/error-boundary-view";
-import { DEFAULT_CLUB_HELP_EMAIL } from "@/modules/event-info-cards/domain";
+import { ErrorBoundaryView, supportOfficeName } from "@/components/error-boundary-view";
 
 /** Branded error boundaries (#688, audit F23). Synthetic error text only. */
 
@@ -13,8 +12,8 @@ vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof im
 
 type Variant = "public" | "portal" | "workspace";
 const secretError = Object.assign(new Error("synthetic internal failure detail"), { digest: "abc123digest" });
-const render = (variant: Variant) =>
-  renderToStaticMarkup(createElement(ErrorBoundaryView, { error: secretError, retry: vi.fn(), variant }));
+const render = (variant: Variant, supportEmail?: string | null) =>
+  renderToStaticMarkup(createElement(ErrorBoundaryView, { error: secretError, retry: vi.fn(), variant, supportEmail }));
 
 const BOUNDARIES: Array<[string, Variant]> = [
   ["app/error.tsx", "public"],
@@ -39,16 +38,23 @@ function findButton(node: unknown): ReactElement<{ onClick?: () => void }> | nul
 
 describe("ErrorBoundaryView", () => {
   for (const variant of ["public", "portal", "workspace"] as const) {
-    it(`shows Try again and the youth office link, and no error details (${variant})`, () => {
-      const markup = render(variant);
+    it(`shows Try again and the support link it is given, and no error details (${variant})`, () => {
+      const markup = render(variant, "help@example.test");
       expect(markup).toContain("Try again");
-      expect(markup).toContain(`mailto:${DEFAULT_CLUB_HELP_EMAIL}`);
-      expect(markup).toContain("IMSDA youth office");
+      expect(markup).toContain("mailto:help@example.test");
+      expect(markup).toContain("email the support team");
       expect(markup).not.toContain("event team");
       expect(markup).not.toContain("synthetic internal failure detail");
       expect(markup).not.toContain("abc123digest");
     });
   }
+
+  it("names no organization and shows no mail link when no address is given (#2026)", () => {
+    const markup = render("portal");
+    expect(markup).not.toContain("mailto:");
+    expect(markup).not.toMatch(/IMSDA|imsda\.org|youth office/);
+    expect(markup).toContain("tell the people who run this site");
+  });
 
   it("adds the site header only for the public variant", () => {
     expect(render("public")).toContain("public-registration-header");
@@ -76,12 +82,39 @@ describe("ErrorBoundaryView", () => {
     expect(css).toMatch(/\.app-error-support \{[^}]*min-height: 44px/);
   });
 
+  it("names the office and address it is given, and drops the line without an address (#2026)", () => {
+    const markup = renderToStaticMarkup(createElement(ErrorBoundaryView, {
+      error: secretError, retry: vi.fn(), variant: "portal", supportEmail: "youth@example.test", supportOffice: supportOfficeName("Example Conference", "youth"),
+    }));
+    expect(markup).toContain("email the Example Conference youth office");
+    expect(markup).toContain("mailto:youth@example.test");
+    const none = renderToStaticMarkup(createElement(ErrorBoundaryView, {
+      error: secretError, retry: vi.fn(), variant: "portal", supportEmail: null, supportOffice: supportOfficeName("Example Conference", "youth"),
+    }));
+    expect(none).not.toContain("youth office");
+    expect(none).not.toContain("mailto:");
+  });
+
+  it("never doubles the article, and leaves a plain name alone", () => {
+    expect(supportOfficeName("the Example Conference", "youth")).toBe("the Example Conference youth office");
+    expect(supportOfficeName("Grace Church", "general")).toBe("the Grace Church");
+    expect(supportOfficeName("IMSDA", "youth")).toBe("the IMSDA youth office");
+    expect(supportOfficeName("IMSDA", "general")).toBe("IMSDA");
+  });
+
+  it("treats the neutral default short name as no office name", () => {
+    expect(supportOfficeName("Events", "youth")).toBe("the youth office");
+    expect(supportOfficeName("Events", "general")).toBe("the support team");
+  });
+
   for (const [file, variant] of BOUNDARIES) {
     it(`${file} passes retry through with the ${variant} variant`, () => {
       const source = readFileSync(file, "utf8");
       expect(source).toContain("{ error, retry }");
       expect(source).toContain("retry={retry}");
       expect(source).toContain(`variant="${variant}"`);
+      expect(source).toContain("useBranding()");
+      expect(source).toContain(variant === "workspace" || variant === "portal" ? "branding.clubHelpEmail" : "branding.generalHelpEmail");
     });
   }
 });

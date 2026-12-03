@@ -9,18 +9,27 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { stableStringify } from "@/modules/attendance-reconciliation/domain";
+import { NEUTRAL_ORGANIZATION_NAME } from "@/modules/system-admin/branding-domain";
 
 // ---------------------------------------------------------------------------------------------
 // Payment instruction (a finance setting, not a hard-coded fact)
 // ---------------------------------------------------------------------------------------------
 
-/** What the PDF says when finance staff have not set the event's payment instruction. */
-export const DEFAULT_PAYMENT_INSTRUCTIONS = "Please remit by check to the Iowa-Missouri Conference.";
+/**
+ * What the PDF says when finance staff have not set the event's payment instruction: a check to the organization
+ * (#2026). With no organization name stored the line names no one.
+ */
+export function defaultPaymentInstructions(organizationName: string | null | undefined) {
+  const name = organizationName?.trim();
+  return !name || name === NEUTRAL_ORGANIZATION_NAME
+    ? "Please remit by check to the organization that sent this invoice."
+    : `Please remit by check to ${name}.`;
+}
 export const PAYMENT_INSTRUCTIONS_MAX = 600;
 
-export function effectivePaymentInstructions(setting: string | null | undefined) {
+export function effectivePaymentInstructions(setting: string | null | undefined, organizationName?: string | null) {
   const trimmed = setting?.trim();
-  return trimmed ? trimmed : DEFAULT_PAYMENT_INSTRUCTIONS;
+  return trimmed ? trimmed : defaultPaymentInstructions(organizationName);
 }
 
 /** A staff-entered instruction: plain text, at most PAYMENT_INSTRUCTIONS_MAX characters. Blank clears it (the default applies). */

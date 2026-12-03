@@ -453,10 +453,10 @@ export function PlatformSettingsWorkspace({
             Every email has the same header and a footer that says who sent it, why the person got it and how to get help.
             Registration and event emails keep using each event&apos;s own contact for help.
           </p>
-          <EmailHeaderPreview eventName={draft.emailHeaderName} clubName={draft.emailClubHeaderName} />
+          <EmailHeaderPreview eventName={draft.emailHeaderName} clubName={draft.emailClubHeaderName} organizationName={draft.organizationName} regionLine={draft.regionLine} />
           <label>Header name for event and general emails
             <input {...invalidProps("emailHeaderName", nameProblem)} autoComplete="off" maxLength={40} onBlur={() => setEmailLayoutTouched(true)} type="text" {...field("emailHeaderName")} />
-            <small>Up to 40 characters. Shown in the header bar and in &ldquo;Sent by&rdquo;. Default: IMAdventist.</small>
+            <small>Up to 40 characters. Shown in the header bar and in &ldquo;Sent by&rdquo;. A blank name uses the organization name.</small>
             {fieldError("emailHeaderName", nameProblem)}
           </label>
           <label>Header name for club emails

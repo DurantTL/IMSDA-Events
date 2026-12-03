@@ -10,6 +10,7 @@ import {
   plainTextToEmailBodyHtml,
   renderEmailLayoutDocument,
 } from "@/modules/communications/email-layout";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import {
   DEFAULT_EMAIL_LAYOUT_SETTINGS,
   emailHelpLine,
@@ -18,16 +19,17 @@ import {
 
 const doc = (overrides: Partial<Parameters<typeof renderEmailLayoutDocument>[0]> = {}) =>
   renderEmailLayoutDocument({ title: "Hello", bodyHtml: "<p>Body</p>", ...overrides });
+const seededOrganization = { organizationName: SEEDED_EMAIL_LAYOUT_SETTINGS.organizationName };
 
 describe("the shared email layout (#1443)", () => {
   it("has the approved structure: navy bar with a gold border and mark, a white card, and the footer lines", () => {
-    const html = doc({ headerName: "IMAdventist", whyLine: "You got this because of a test.", helpLine: "Need help? Email support@imsda.org." });
+    const html = doc({ headerName: "IMAdventist", ...seededOrganization, whyLine: "You got this because of a test.", helpLine: "Need help? Email support@imsda.org." });
     expect(html).toContain("border-bottom:4px solid #f0b323");
     expect(html).not.toContain('font-style:italic');
     expect(html).not.toContain(">i</td>");
-    expect(html).toContain(">Iowa-Missouri Conference</div>");
+    expect(html).toContain(">Iowa-Missouri Conference of Seventh-day Adventists</div>");
     expect(html).toContain("Sent by <b");
-    expect(html).toContain("for the Iowa-Missouri Conference of Seventh-day Adventists.");
+    expect(html).toContain("&middot; Iowa-Missouri Conference of Seventh-day Adventists");
     expect(html).toContain("You got this because of a test.");
     expect(html).toContain("Need help? Email support@imsda.org.");
     expect(html).toContain("<p>Body</p>");
@@ -39,6 +41,29 @@ describe("the shared email layout (#1443)", () => {
     expect(withSite).toContain('alt=""');
     expect(withSite).not.toContain("imadventist-symbol.png");
     expect(doc()).not.toContain("<img");
+  });
+
+  it("names no organization when none is given, and hides the second header line and a repeated name (#2026)", () => {
+    const bare = doc({ headerName: "Events" });
+    expect(bare).not.toMatch(/imsda|Iowa|Missouri|Seventh-day/i);
+    expect(bare).toContain("Sent by <b");
+    expect(bare).not.toContain(`class="em-bar-sub"`);
+    expect(bare).not.toContain(" for ");
+    const same = doc({ headerName: "Camp Events", organizationName: "camp events" });
+    expect(same).not.toContain(`class="em-bar-sub"`);
+    expect(same).not.toContain(" for ");
+    const region = doc({ headerName: "Camp Events", organizationName: "Camp Events", subline: "Iowa and Missouri" });
+    expect(region).toContain(">Iowa and Missouri</div>");
+  });
+
+  it("uses a stored logo address in the header, and a path on the site's own address (#2026)", () => {
+    const absolute = doc({ calendarUrl: "https://events.example.org/calendar", logoUrl: "https://cdn.example.org/logo.png" });
+    expect(absolute).toContain('<img src="https://cdn.example.org/logo.png"');
+    const path = doc({ calendarUrl: "https://events.example.org/calendar", logoUrl: "/uploads/logo.png" });
+    expect(path).toContain('<img src="https://events.example.org/uploads/logo.png"');
+    const hostile = doc({ calendarUrl: "https://events.example.org/calendar", logoUrl: "javascript:alert(1)" });
+    expect(hostile).toContain("imadventist-symbol-email.png");
+    expect(hostile).not.toContain("javascript:");
   });
 
   it("is a 600px table layout with inline styles and a dark-mode block in the head", () => {
@@ -131,31 +156,35 @@ describe("the footer's help line (#1443)", () => {
   });
 
   it("keeps an event's own contact for registration and event email, and falls back to the platform contact", () => {
-    const event = emailLayoutContent({ templateKey: "REGISTRATION_CONFIRMATION_PAID", eventScoped: true, replyToEmail: "womensretreat@example.org" });
+    const settings = SEEDED_EMAIL_LAYOUT_SETTINGS;
+    const event = emailLayoutContent({ templateKey: "REGISTRATION_CONFIRMATION_PAID", settings, eventScoped: true, replyToEmail: "womensretreat@example.org" });
     expect(event.helpLine).toBe("Questions about this event? Email womensretreat@example.org.");
-    const noReplyTo = emailLayoutContent({ templateKey: "REGISTRATION_CONFIRMATION_PAID", eventScoped: true, replyToEmail: null });
+    const noReplyTo = emailLayoutContent({ templateKey: "REGISTRATION_CONFIRMATION_PAID", settings, eventScoped: true, replyToEmail: null });
     expect(noReplyTo.helpLine).toBe("Need help? Call (515) 223-1197 or email support@imsda.org.");
-    const system = emailLayoutContent({ templateKey: "ATTENDEE_SIGN_IN_CODE", replyToEmail: "reply@example.org" });
+    const system = emailLayoutContent({ templateKey: "ATTENDEE_SIGN_IN_CODE", settings, replyToEmail: "reply@example.org" });
     expect(system.helpLine).toBe("Need help? Call (515) 223-1197 or email support@imsda.org.");
   });
 
   it("a cleared contact is left out; an absent column takes the default", () => {
     expect(emailLayoutSettingsFromRow({ emailHelpEmail: null, emailHelpPhone: null }).helpEmail).toBeNull();
-    expect(emailLayoutSettingsFromRow({}).helpEmail).toBe("support@imsda.org");
+    expect(emailLayoutSettingsFromRow({}).helpEmail).toBeNull();
     expect(emailLayoutSettingsFromRow(null)).toEqual(DEFAULT_EMAIL_LAYOUT_SETTINGS);
-    expect(emailLayoutSettingsFromRow({ emailHeaderName: "  " }).headerName).toBe("IMAdventist");
+    expect(emailLayoutSettingsFromRow({ emailHeaderName: "  " }).headerName).toBe("Events");
+    // A blank name falls back to the organization name from the branding, and the branding's names ride along (#2026).
+    const branded = emailLayoutSettingsFromRow({ emailHeaderName: "  ", emailHelpEmail: "help@example.test" }, { organizationName: "Example Conference", regionLine: "Two States", logoUrl: null, productName: "Example Events" });
+    expect(branded).toMatchObject({ headerName: "Example Conference", organizationName: "Example Conference", regionLine: "Two States", productName: "Example Events", helpEmail: "help@example.test", helpPhone: null });
   });
 });
 
 describe("the plain-text part (#1443)", () => {
-  const content = { headerName: "IMAdventist", whyLine: "You got this because of a test.", helpLine: "Need help? Email support@imsda.org." };
+  const content = { headerName: "IMAdventist", ...seededOrganization, whyLine: "You got this because of a test.", helpLine: "Need help? Email support@imsda.org." };
 
   it("ends with the footer block", () => {
     expect(appendEmailPlainTextFooter("Hello.\n", content)).toBe([
       "Hello.",
       "",
       "--",
-      "Sent by IMAdventist for the Iowa-Missouri Conference of Seventh-day Adventists.",
+      "Sent by IMAdventist · Iowa-Missouri Conference of Seventh-day Adventists",
       "You got this because of a test.",
       "Need help? Email support@imsda.org.",
       "",
@@ -216,6 +245,10 @@ describe("a body written as plain text (#1443)", () => {
     expect(html).toContain("Didn&#39;t try to sign in?");
     expect(html).toContain('class="em-note"');
     expect(html).not.toContain(">IMAdventist<");
+    // The closing line is the product name from the settings, whatever it is (#2026).
+    const renamed = plainTextToEmailBodyHtml("Intro.\n\nDidn't try to sign in?\nChange your password.\n\nCamp Events", { productName: "Camp Events" });
+    expect(renamed).not.toContain(">Camp Events<");
+    expect(appendEmailPlainTextFooter("Hello.\n\nCamp Events", { headerName: "Camp Events", whyLine: "Because.", helpLine: null, productName: "Camp Events" })).not.toMatch(/Hello\.\n\nCamp Events/);
   });
 
   it("still drops the legacy IMSDA Events closing signature from stored messages (#1549)", () => {
@@ -263,7 +296,7 @@ describe("the email header wordmark links to the public calendar (#1496)", () =>
   const calendarUrl = "https://events.example.org/calendar";
 
   it("links the mark and the name to the absolute calendar address", () => {
-    const html = doc({ calendarUrl });
+    const html = doc({ calendarUrl, productName: "IMAdventist" });
     expect(html.match(/href="https:\/\/events\.example\.org\/calendar"/g)).toHaveLength(2);
     expect(html).toContain('aria-label="IMAdventist calendar"');
     expect(html).toContain('class="em-bar-name"');

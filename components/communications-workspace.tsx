@@ -2329,7 +2329,7 @@ export function CommunicationsWorkspace({
                         srcDoc={renderEmailHtmlDocument({
                           title: selectedMessage.subject,
                           preheader: selectedMessage.preheader ? withPreviewLinks(selectedMessage.preheader) : null,
-                          bodyHtml: plainTextToEmailBodyHtml(withPreviewLinks(selectedMessage.bodyText), { buttonOrigins: PREVIEW_ORIGINS }),
+                          bodyHtml: plainTextToEmailBodyHtml(withPreviewLinks(selectedMessage.bodyText), { buttonOrigins: PREVIEW_ORIGINS, productName: emailLayoutSettings.productName }),
                           ...emailPreviewLayout(emailLayoutSettings, selectedMessage.templateKey, selectedMessage.replyToEmail ?? null, selectedMessage.recipientEmail, selectedMessage.clubLinked),
                           // The look stamped on this message when it was first attempted; none stamped means the platform layout unless it is still queued (#283).
                           eventLook: messageEmailLook(selectedMessage),

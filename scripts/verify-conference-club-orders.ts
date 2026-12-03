@@ -7,7 +7,7 @@
  *
  * - a director submits an order: it is saved SUBMITTED with the church, item names and unit prices copied onto it, the hidden
  *   billing event for the club year is made (archived, unpublished, marked), one order email goes to the conference orders
- *   address (the setting, else youth@imsda.org) and one confirmation to the director, and the audit row holds ids and counts only;
+ *   address (the setting, else the club help address in Platform settings, youth@imsda.org when seeded) and one confirmation to the director, and the audit row holds ids and counts only;
  * - a club with no sponsoring church, an empty order and an item the conference does not supply are refused;
  * - a price change never alters a submitted order, and the next order uses the new price;
  * - a director cancels only their own club's order, only while Submitted (another club's order is never found);
@@ -182,7 +182,7 @@ async function main() {
     assert(mail.length === 2, `one order email and one confirmation per submit, found ${mail.length}`);
     const staffMail = mail.find((row) => row.templateKey === "CONFERENCE_CLUB_ORDER_SUBMITTED");
     const directorMail = mail.find((row) => row.templateKey === "CONFERENCE_CLUB_ORDER_CONFIRMATION");
-    assert(staffMail && staffMail.recipientEmail === "youth@imsda.org", "with no setting the order email goes to youth@imsda.org");
+    assert(staffMail && staffMail.recipientEmail === "youth@imsda.org", "with no setting the order email goes to the club help address (youth@imsda.org when seeded)");
     assert(staffMail.bodyTextSnapshot?.includes(`Trailblazers ${P}`) && staffMail.bodyTextSnapshot.includes(`Hills Check Church ${P}`) && staffMail.bodyTextSnapshot.includes("Dana Director") && staffMail.bodyTextSnapshot.includes("$1.25") && staffMail.bodyTextSnapshot.includes("exchange: 7") && staffMail.bodyTextSnapshot.includes("$36.00"), "the order email names the club, church, director, items, exchanges and total");
     assert(directorMail && directorMail.recipientEmail === DIRECTOR_EMAIL, "the confirmation goes to the club's director");
     assert(mail.every((row) => row.eventId === null && row.status === "PENDING"), "both are queued in the outbox, not sent in the request");

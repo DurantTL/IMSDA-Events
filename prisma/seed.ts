@@ -83,7 +83,8 @@ async function upsertActiveHouseholdMember(
 
 async function main() {
   // The sample site's branding (#2026), for development and CI only (the seed never runs in production). A conference's
-  // own values are set in Platform settings; migrations write none. Set on create and on update, because the row can
+  // own values are set in Platform settings. Older migrations still write the IMSDA values into the row on a fresh
+  // database, so a new conference's setup step (part 4) clears them. Set on create and on update, because the row can
   // already exist by the time the seed runs.
   const sampleBranding = {
     organizationName: "Iowa-Missouri Conference of Seventh-day Adventists",
@@ -93,6 +94,8 @@ async function main() {
     regionLine: "Iowa and Missouri",
     publicWebsiteUrl: "https://imsda.org",
     clubHelpEmail: "youth@imsda.org",
+    emailHelpEmail: "support@imsda.org",
+    emailHelpPhone: "(515) 223-1197",
   };
   await prisma.platformSettings.upsert({
     where: { id: "platform" },

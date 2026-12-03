@@ -36,6 +36,8 @@ const client = {
   attendeeAccount: { findFirst: mocks.attendeeFindFirst },
   clubsAdministratorGrant: { findFirst: mocks.clubsGrantFindFirst },
   messageOutbox: { create: mocks.outboxCreate },
+  // The branding the invite wording reads (#2026): the seeded site's names, set explicitly.
+  platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) },
   clubDirectorGrant: { findFirst: mocks.grantFindFirst, create: mocks.grantCreate },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
@@ -466,7 +468,7 @@ describe("People & access club invites (#1276)", () => {
     await sendClubInvites({ inviteIds: ["invite-1"] }, "admin-1", now);
     expect(mocks.inviteUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT", expiresAt: clubInviteExpiry(now) }) }));
     const message = mocks.outboxCreate.mock.calls[0][0].data;
-    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you as Example Pathfinders's registrar on IMAdventist.");
+    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you to be registrar for Example Pathfinders on IMAdventist.");
     expect(message.bodyTextSnapshot).toContain("This invite expires in 14 days.");
   });
 

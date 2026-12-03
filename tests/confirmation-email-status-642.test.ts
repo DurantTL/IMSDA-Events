@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLUB_SUPPORT_FALLBACK_EMAIL,
   confirmationEmailHeadline,
   confirmationEmailStatusFromMessages,
   describeClubConfirmationEmail,
@@ -40,11 +39,13 @@ describe("confirmation email status (#642)", () => {
     expect(notice.supportEmail).toBe("events@example.test");
   });
 
-  it("club card: failed shows a support path, falling back to the youth office", () => {
-    const failed = describeClubConfirmationEmail("FAILED", "Call the office at 555-0100");
+  it("club card: failed shows a support path, falling back to the club help address from Platform settings (#2026)", () => {
+    const failed = describeClubConfirmationEmail("FAILED", "Call the office at 555-0100", "clubs@example.test");
     expect(failed.email).toContain("could not be sent");
-    expect(failed.supportEmail).toBe(CLUB_SUPPORT_FALLBACK_EMAIL);
-    expect(describeClubConfirmationEmail("FAILED", null).supportEmail).toBe("youth@imsda.org");
+    expect(failed.supportEmail).toBe("clubs@example.test");
+    expect(describeClubConfirmationEmail("FAILED", null, " clubs@example.test ").supportEmail).toBe("clubs@example.test");
+    // No address anywhere: none is shown, and none is invented.
+    expect(describeClubConfirmationEmail("FAILED", null).supportEmail).toBeNull();
   });
 
   it("club card: disabled and captured claim no delivery", () => {
