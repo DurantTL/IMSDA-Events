@@ -24,7 +24,9 @@ async function getHandler(request: Request) {
         outcome,
       );
     }
-    const result = await searchStaffRecords(user, new URL(request.url).searchParams.get("q"));
+    const params = new URL(request.url).searchParams;
+    // The dropdown never sends `past`; only a full results page that offers "Include past members" does.
+    const result = await searchStaffRecords(user, params.get("q"), new Date(), { includePast: params.get("past") === "1" });
     return Response.json(result, { headers });
   } catch (error) {
     logError("Staff record search failed", error);

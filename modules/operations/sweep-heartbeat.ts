@@ -20,6 +20,8 @@ export const VISITING_CLUB_ACCESS_END_JOB = "visiting-club-access-end";
 export const EMAIL_REACHABILITY_JOB = "email-reachability";
 export const SQUARE_REACHABILITY_JOB = "square-reachability";
 export const PAY_ON_SQUARE_LINK_SWEEP_JOB = "pay-on-square-link-sweep";
+/** Renews the payment-account tokens clubs connected, before they expire (#2093). */
+export const CLUB_PAYMENT_TOKEN_RENEWAL_JOB = "club-payment-token-renewal";
 /** The rest of the sweep's steps (#1377). The alert webhook job is recorded when a delivery is attempted, not on every sweep. */
 export const ALERT_SCAN_JOB = "alert-scan";
 export const ALERT_WEBHOOK_DELIVERY_JOB = "alert-webhook-delivery";
