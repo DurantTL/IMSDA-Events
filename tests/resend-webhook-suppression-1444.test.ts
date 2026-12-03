@@ -9,6 +9,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/integrations/email/provider", () => ({ isEmailPrimarySes: mocks.isEmailPrimarySes }));
 vi.mock("@/modules/communications/email-suppression", () => ({ suppressAddress: mocks.suppressAddress }));
 vi.mock("@/modules/club-forms/link-email", () => ({ retireClubFormLinkForMessage: vi.fn() }));
+vi.mock("@/modules/club-made-forms/link-email", () => ({ retireClubMadeFormLinkForMessage: vi.fn() }));
 vi.mock("@/lib/prisma", () => {
   const tx = {
     messageProviderEvent: { findUnique: vi.fn(async () => null), create: vi.fn(async () => ({})) },
