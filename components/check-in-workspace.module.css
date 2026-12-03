@@ -33,15 +33,32 @@
 .row.row :global(button:not(.primary-button)) { border-color: var(--imsda-navy); background: var(--card); color: var(--imsda-navy); }
 .row.row :global(button.undo-button) { border-color: var(--line); color: var(--ink); }
 
+.row.row :global(button), .row.row :global(a) { min-height: var(--touch-target, 44px); }
+.row.row :global(small a) { display: inline-flex; align-items: center; }
+/* The alerts wrapper takes no space when it holds no alert. */
+.alerts { display: grid; gap: 18px; }
+.alerts:empty { display: none; }
+
 @media (min-width: 769px) {
   .row.row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
 }
 
 @media (max-width: 768px) {
+  /* Online with nothing saved: Search and Scan come before the status bar so they sit in the first screen. When the desk is offline or has
+     saved check-ins, the bar and the saved strip stay above them. */
+  .page[data-quiet] > * { order: 3; }
+  .page[data-quiet] > :global(.staff-page-header), .page[data-quiet] > .waiting, .page[data-quiet] > .alerts { order: 0; }
+  .page[data-quiet] > .tools { order: 1; }
+  .page[data-quiet] > .bar { order: 2; }
   .status { grid-template-columns: auto minmax(0, 1fr); }
   .status :global(.secondary-button) { grid-column: 1 / -1; }
-  .tallies { display: grid; grid-template-columns: 1fr 1fr 1fr; }
-  .tallies span { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .bar { gap: 8px; padding: 10px 12px; }
+  .status { padding: 6px 10px; }
+  /* Online with nothing saved: the explanation shows one line (the whole sentence stays in the page for screen readers). */
+  .quietNote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+  .tallies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tallies span { flex-direction: column; align-items: flex-start; gap: 0; padding: 4px 8px; min-width: 0; }
+  .tallies small { overflow-wrap: anywhere; line-height: 1.2; }
   /* Scan first, full width and at least 56px tall; the search field (48px, 16px text) sits under it. */
   .tools { grid-template-columns: 1fr; }
   .tools :global(.scan-card) { width: 100%; min-height: 56px; }
@@ -51,10 +68,6 @@
   .row.row :global(.arrival-time) { grid-column: 2; justify-self: start; }
   .row.row :global(button), .row.row :global(.sterling-check-in-override) { grid-column: 2; justify-self: start; }
   .roster { padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
-}
-@media (max-width: 520px) {
-  .tallies { grid-template-columns: 1fr; }
-  .tallies span { flex-direction: row; align-items: baseline; gap: 6px; }
 }
 /* Long names wrap inside their row rather than pushing the row wider than the screen. */
 .roster :global(.meta-stack) { min-width: 0; overflow-wrap: anywhere; }

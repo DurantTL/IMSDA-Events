@@ -89,7 +89,7 @@ describe("Check-in opens on Search and Scan", () => {
   }));
 
   it("opens on the header and the status bar, then the scan and search tools, then the roster (#1577)", () => {
-    expect(html.startsWith('<section class="page-stack">')).toBe(true);
+    expect(html.startsWith('<section class="page-stack ')).toBe(true);
     expect(html).not.toContain("checkin-hero");
     expect(html).not.toContain("Ready for arrivals");
     expect(before(html, "Scan a pass or search, check the person, then confirm.", "Desk status")).toBe(true);

@@ -447,7 +447,7 @@ export function CheckInWorkspace({
 
   return (
     <>
-    <section className="page-stack">
+    <section className={`page-stack ${styles.page}`} data-quiet={connectionState !== "OFFLINE" && queue.length === 0 ? "" : undefined}>
       <StaffPageHeader
         description="Scan a pass or search, check the person, then confirm."
         tools={[
@@ -475,7 +475,7 @@ export function CheckInWorkspace({
                   ? "Online"
                   : "Offline"}
             </strong>
-            <span>
+            <span className={connectionState !== "CHECKING" && online && queue.length === 0 ? styles.quietNote : undefined}>
               {connectionState === "CHECKING"
                 ? "Saved actions will appear here after this page loads."
                 : online
@@ -522,6 +522,7 @@ export function CheckInWorkspace({
         </p>
       )}
 
+      <div className={styles.alerts}>
       {signedOutByIdle && (
         <div className="inline-notice error" role="alert">
           <AlertTriangle aria-hidden="true" size={17} />
@@ -642,6 +643,7 @@ export function CheckInWorkspace({
           />
         );
       })}
+      </div>
 
       {queue.length > 0 && (
         <section
