@@ -234,6 +234,15 @@ describe("past members", () => {
     expect(database.read).not.toContain("m_removed");
   });
 
+  it("are limited to the club years the staff club page offers", async () => {
+    database.ignoreTake = true;
+    database.members.push(member("m_old", "Marvel", "Ancient", pathfinders, { clubYear: "2019-20" }), member("m_next", "Marcel", "Future", pathfinders, { clubYear: "2027-28" }));
+    await searchStaffRecords(sysadmin, "mar", now, { includePast: true });
+    expect(database.read).toEqual(expect.arrayContaining(["m_lastyear", "m_next"]));
+    expect(database.read).not.toContain("m_old");
+    expect(JSON.stringify(database.calls[0].where)).toContain('"clubYear":{"in":');
+  });
+
   it("are never shown to a Youth Admin, asked for or not", async () => {
     const result = await searchStaffRecords(youthAdmin, "mar", now, { includePast: true });
     expect(ids(result.members)).toEqual(["m_adv", "m_youth"]);
@@ -241,6 +250,13 @@ describe("past members", () => {
 
   it("anonymised people are never found", async () => {
     expect(ids((await searchStaffRecords(sysadmin, "marnie", now, { includePast: true })).members)).toEqual([]);
+  });
+});
+
+describe("site rule S11", () => {
+  it("is written in docs/SITE-RULES.md", async () => {
+    const fs = await import("node:fs");
+    expect(fs.readFileSync("docs/SITE-RULES.md", "utf8")).toMatch(/\| S11 \| Exception to S2 for the header search's Club members group \(#2105\)/);
   });
 });
 
@@ -292,6 +308,19 @@ describe("opening a member from search", () => {
   it("opens a past member on the right club year", async () => {
     expect(await openClubMemberFromSearch(clubsAdmin, "m_lastyear", now)).toBe("/admin/organizations/club_a/club?year=2025-26#member-m_lastyear");
     expect(database.audits).toHaveLength(1);
+  });
+
+  it("a request from another site writes no entry and goes to the club page without the row", async () => {
+    expect(await openClubMemberFromSearch(sysadmin, "m_youth", now, { sameOrigin: false })).toBe("/admin/organizations/club_a/club");
+    expect(await openClubMemberFromSearch(youthAdmin, "m_youth", now, { sameOrigin: false })).toBe("/admin/youth?club=club_a");
+    expect(database.audits).toHaveLength(0);
+    // Still no member for someone who may not open it.
+    expect(await openClubMemberFromSearch(nobody, "m_youth", now, { sameOrigin: false })).toBeNull();
+  });
+
+  it("the audit entry is about the member, as other roster entries are, so entity-based readers find it", async () => {
+    await openClubMemberFromSearch(sysadmin, "m_youth", now);
+    expect(database.audits[0]).toMatchObject({ entityType: "ClubRosterMember", entityId: "m_youth" });
   });
 
   it("Youth Admin: the Youth directory for that club, audited; an adult row is not found", async () => {

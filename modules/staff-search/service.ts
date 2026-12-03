@@ -6,7 +6,7 @@ import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/serv
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission } from "@/modules/access/permissions";
 import { eventAccessFilter } from "@/modules/events/repository";
-import { clubYearFor } from "@/modules/club-rosters/domain";
+import { clubYearFor, staffClubYearView } from "@/modules/club-rosters/domain";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { clubPeopleWhere, mergePeopleCandidates, type PeopleCandidate } from "@/modules/system-admin/people-directory-model";
 import {
@@ -152,7 +152,8 @@ export function memberScopeWhere(scope: MemberScope, now: Date, includePast: boo
   return {
     organization: { type: "CLUB" },
     attendeeType: { in: ["YOUTH", "STAFF", "ADULT"] },
-    ...(includePast ? { status: { in: ["ACTIVE", "INACTIVE"] } } : { clubYear: clubYearFor(now), status: "ACTIVE" }),
+    // Past members: only the club years the staff club page offers, so a result always opens on its row.
+    ...(includePast ? { status: { in: ["ACTIVE", "INACTIVE"] }, clubYear: { in: staffClubYearView(undefined, now).choices } } : { clubYear: clubYearFor(now), status: "ACTIVE" }),
   };
 }
 
