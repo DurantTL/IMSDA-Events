@@ -1,5 +1,6 @@
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import type { TeamSettings } from "@/modules/club-teams/domain";
+import { fillBrandingText } from "@/modules/forms/branding-text";
 import { PBE_RELEASE_NOTICE } from "@/modules/forms/definition";
 import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -39,7 +40,7 @@ export type TeamFormInput = {
   settings: Pick<TeamSettings, "minTeamMembers" | "maxTeamMembers" | "maxAlternates" | "maxMemberAge" | "ageAsOf" | "booksLine" | "levelInfo"> | null;
   filled: TeamFormFilled | null;
   /** The organization's names and club help address from Platform settings (#2026), loaded once by the caller. */
-  branding: Pick<Branding, "organizationName" | "shortName" | "productName" | "clubHelpEmail" | "youthOfficeMailingAddress">;
+  branding: Pick<Branding, "organizationName" | "shortName" | "conferenceAbbreviation" | "productName" | "clubHelpEmail" | "youthOfficeMailingAddress">;
 };
 
 export type TeamFormModel = {
@@ -122,12 +123,13 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
   const venuesLater = input.areaPlaces.every((place) => place.address) && input.areaPlaces.length > 0 ? "" : " Locations will be provided at a later date.";
   const closing = input.registrationClosesOn ? ` The deadline for this registration form is ${monthDay(input.registrationClosesOn)}.` : "";
 
+  const fill = (text: string) => fillBrandingText(text, input.branding);
   const datesParagraph = [
-    `The IA/MO Conference Area Bible Experiences will be held ${formatCalendarDate(input.areaDate)}.`,
+    `${fill("The {abbreviationSlash} Conference Area Bible Experiences will be held")} ${formatCalendarDate(input.areaDate)}.`,
     placesSentence ? `${placesSentence}${venuesLater}` : venuesLater.trim(),
     levelSentence("The Conference Bible Experience", conference),
     levelSentence("The Mid-America Union Bible Experience", union),
-  ].filter(Boolean).join(" ") + `${closing} Do not use the NAD dates on their website. The IA-MO Conference dates are different from the other Conferences in this Union.`;
+  ].filter(Boolean).join(" ") + `${closing}${fill(" Do not use the NAD dates on their website. The {abbreviation} Conference dates are different from the other Conferences in this Union.")}`;
 
   const min = settings?.minTeamMembers ?? null;
   const max = settings?.maxTeamMembers ?? null;
@@ -166,7 +168,7 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
     alternate: filled?.alternate ?? "",
     coaches: filled?.coaches ?? [],
     confirmationText: `Every team member is an inducted Pathfinder in good standing, has not graduated from high school${confirmedAge}.`,
-    releaseText: PBE_RELEASE_NOTICE,
+    releaseText: fill(PBE_RELEASE_NOTICE),
     mailLine: "Please mail or email this form in as soon as possible!",
     contactLines: teamFormContactLines(input.branding),
     filled,

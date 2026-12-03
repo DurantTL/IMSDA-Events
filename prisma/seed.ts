@@ -93,6 +93,7 @@ async function main() {
     productDescriptor: "Events & Club Ministry",
     regionLine: "Iowa and Missouri",
     youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
+    conferenceAbbreviation: "IA-MO",
     publicWebsiteUrl: "https://imsda.org",
     clubHelpEmail: "youth@imsda.org",
     emailHelpEmail: "support@imsda.org",

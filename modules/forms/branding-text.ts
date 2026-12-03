@@ -1,0 +1,91 @@
+/**
+ * Named placeholders in built-in form text (#2026, part 4d). The conference's own name, abbreviation and contact details
+ * live in Platform settings; a built-in form's wording holds a placeholder such as `{shortName}` where the name goes, and the
+ * text is filled from the branding when the template is synced or a form is made from it.
+ *
+ * Pure and free of I/O. Only the names below are replaced: any other brace text is left exactly as it is, the replaced value
+ * is never read again for placeholders, and nothing here changes the wording around a name. With the seeded settings the filled
+ * text is byte-identical to the wording the forms had before (`tests/branding-form-text-2026-4d.test.ts`).
+ */
+import type { Branding } from "@/modules/system-admin/branding-domain";
+
+type TextBranding = Pick<Branding, "organizationName" | "shortName" | "conferenceAbbreviation"> & Partial<Pick<Branding, "generalHelpPhone" | "clubHelpEmail">>;
+
+/** "the Iowa-Missouri Conference of Seventh-day Adventists": always "the", never doubled when the name already starts with it. */
+export function theName(name: string): string {
+  return /^the\s/i.test(name) ? name.replace(/^the\s+/i, "the ") : `the ${name}`;
+}
+
+/**
+ * The youth department's contact line for a form's help text: phone and email when both are set, one of them when only one is,
+ * and nothing (so the line is left off) when neither is.
+ */
+export function youthDepartmentContactLine(branding: Partial<Pick<Branding, "generalHelpPhone" | "clubHelpEmail">>): string {
+  const { generalHelpPhone: phone, clubHelpEmail: email } = branding;
+  if (phone && email) return `Questions? Call the Youth Department at ${phone} or email ${email}`;
+  if (phone) return `Questions? Call the Youth Department at ${phone}`;
+  if (email) return `Questions? Email the Youth Department at ${email}`;
+  return "";
+}
+
+/** Every placeholder a built-in form's text may use, with the value each takes. */
+export function brandingTextValues(branding: TextBranding): Record<string, string> {
+  return {
+    organizationName: branding.organizationName,
+    theOrganizationName: theName(branding.organizationName),
+    shortName: branding.shortName,
+    /** "IA-MO", as the conference writes it in a hyphenated name. Short on purpose: a built-in form's text has a length limit. */
+    abbreviation: branding.conferenceAbbreviation,
+    /** "IA/MO": an all-capitals abbreviation joined with hyphens, written with slashes where the paper form does. Any other name is left as it is. */
+    abbreviationSlash: /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(branding.conferenceAbbreviation) ? branding.conferenceAbbreviation.replace(/-/g, "/") : branding.conferenceAbbreviation,
+    youthDepartmentContactLine: youthDepartmentContactLine(branding),
+  };
+}
+
+export const BRANDING_TEXT_PLACEHOLDERS = Object.keys(brandingTextValues({
+  organizationName: "", shortName: "", conferenceAbbreviation: "",
+}));
+
+const PLACEHOLDER = /\{([A-Za-z]+)\}/g;
+
+function fillString(text: string, values: Record<string, string>): string {
+  return text.replace(PLACEHOLDER, (whole, name: string) => (Object.hasOwn(values, name) ? values[name]! : whole));
+}
+
+/** The text with each known placeholder replaced; unknown braces stay. */
+export function fillBrandingText(text: string, branding: TextBranding): string {
+  return fillString(text, brandingTextValues(branding));
+}
+
+/**
+ * Any JSON-like value (strings, arrays, plain objects) with every string filled. Other values are returned as they are. A part
+ * with nothing to fill is returned as the same object, so a template without placeholders comes back untouched.
+ */
+export function fillBrandingDeep<T>(value: T, branding: TextBranding): T {
+  const values = brandingTextValues(branding);
+  const fill = (input: unknown): unknown => {
+    if (typeof input === "string") return fillString(input, values);
+    if (Array.isArray(input)) {
+      const items = input.map(fill);
+      return items.every((item, index) => item === input[index]) ? input : items;
+    }
+    if (input && typeof input === "object" && Object.getPrototypeOf(input) === Object.prototype) {
+      const entries = Object.entries(input).map(([key, entry]) => [key, fill(entry)] as const);
+      return entries.every(([key, entry]) => entry === (input as Record<string, unknown>)[key]) ? input : Object.fromEntries(entries);
+    }
+    return input;
+  };
+  return fill(value) as T;
+}
+
+/** Every placeholder name still in a text or value (for tests and a last check): a known name left over means it was not filled. */
+export function remainingPlaceholders(value: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (input: unknown) => {
+    if (typeof input === "string") for (const match of input.matchAll(PLACEHOLDER)) found.add(match[1]!);
+    else if (Array.isArray(input)) input.forEach(walk);
+    else if (input && typeof input === "object") Object.values(input).forEach(walk);
+  };
+  walk(value);
+  return [...found];
+}

@@ -7,6 +7,7 @@ export type PlatformSettingsDraft = {
   productDescriptor: string;
   regionLine: string;
   youthOfficeMailingAddress: string;
+  conferenceAbbreviation: string;
   clubHelpEmail: string;
   publicWebsiteUrl: string;
   defaultTimezone: string;
@@ -26,7 +27,7 @@ export type PlatformSettingsDraft = {
 
 export type PlatformSettingsField = keyof PlatformSettingsDraft;
 
-const brandingEffect = "Saved now; pages and emails start using it in a later update.";
+const brandingEffect = "Shown on pages, emails and printed forms right away.";
 const identityEffect = "Shown everywhere the organization appears, right away.";
 const newEventEffect = "Newly created events start from this; existing events and already sent messages keep their own values.";
 const homepageEffect = "Shown on the public front page right away.";
@@ -41,6 +42,7 @@ export const platformSettingsFieldInfo: Record<PlatformSettingsField, { label: s
   productDescriptor: { label: "Product descriptor", effect: brandingEffect },
   regionLine: { label: "Region line", effect: brandingEffect },
   youthOfficeMailingAddress: { label: "Youth office mailing address", effect: "Applies to paper forms printed after saving." },
+  conferenceAbbreviation: { label: "Conference abbreviation", effect: "Applies to built-in forms created or synced after saving; saved forms keep their wording." },
   clubHelpEmail: { label: "Club help email", effect: brandingEffect },
   publicWebsiteUrl: { label: "Public website", effect: identityEffect },
   defaultTimezone: { label: "Default timezone", effect: newEventEffect },

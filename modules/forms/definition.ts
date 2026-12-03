@@ -7,6 +7,8 @@ import { isUnchangedFromStored, labelledFieldMessage, normalizePhoneAnswer, type
 import { isSensitiveFieldText } from "@/modules/forms/sensitive-fields";
 import { adventurerInformationTemplates } from "@/modules/information-forms/adventurer-templates";
 import { formatPersonName } from "@/lib/person-name";
+import { fillBrandingDeep } from "@/modules/forms/branding-text";
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 export const formFieldTypes = ["TEXT", "LONG_TEXT", "EMAIL", "PHONE", "SELECT", "RADIO", "MULTISELECT", "RANKED_CHOICE", "CHECKBOX", "ACKNOWLEDGMENT", "SIGNATURE", "DATE", "NUMBER", "CALCULATED", "ADDRESS"] as const;
 /**
@@ -1052,7 +1054,7 @@ export function templatesForPicker<T extends { key: string; name: string; collec
  * The Pathfinder Bible Experience photo, video and liability release (#1044): a notice shown on the director
  * confirmation step, not a question. It has no answer, so nothing records or prints a blank release answer.
  */
-export const PBE_RELEASE_NOTICE = "Participants agree to be photographed and/or videotaped by or on behalf of the IA-MO Conference Youth Department during Youth Department events, and grants the IA-MO Conference Youth Department permission to use any such photographs and/or videotapes in any future promotional and/or advertising publications, and further releases Camp Heritage and/or the Conference from any and all liability in connection with such use.";
+export const PBE_RELEASE_NOTICE = "Participants agree to be photographed and/or videotaped by or on behalf of the {abbreviation} Conference Youth Department during Youth Department events, and grants the {abbreviation} Conference Youth Department permission to use any such photographs and/or videotapes in any future promotional and/or advertising publications, and further releases Camp Heritage and/or the Conference from any and all liability in connection with such use.";
 
 export const formTemplates: FormTemplate[] = [
   {
@@ -1695,7 +1697,7 @@ export const tltApplicationTemplate: FormTemplate = {
   audience: "Individual",
   definition: {
     title: "TLT Application",
-    description: "Iowa-Missouri Conference Pathfinders. Apply for the Conference TLT Program.",
+    description: "{shortName} Pathfinders. Apply for the Conference TLT Program.",
     confirmationMessage: "Your TLT application has been received. Thank you.",
     sections: [
       { id: "ta_personal", title: "Personal information", description: "", fields: [
@@ -1798,9 +1800,13 @@ export function pruneRequireAtLeastOne<T extends { requireAtLeastOne?: { fieldKe
  * Reads the in-process list, so a seeded template here is the bundled seed.
  * Form creation and the picker use the synced row; the two differ only when a
  * stored version is ahead of the code.
+ *
+ * A few templates hold the conference's name as a placeholder (`branding-text.ts`, #2026). The template comes back filled
+ * from the branding given, or from the neutral one when none is (so a placeholder never reaches a page).
  */
-export function getFormTemplate(key: string) {
-  return formTemplates.find((template) => template.key === key) ?? null;
+export function getFormTemplate(key: string, branding: Branding = DEFAULT_BRANDING) {
+  const template = formTemplates.find((candidate) => candidate.key === key);
+  return template ? fillBrandingDeep(template, branding) : null;
 }
 
 function hasValue(value: unknown) {

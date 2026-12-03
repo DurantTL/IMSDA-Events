@@ -27,6 +27,7 @@ export type BrandingRow = {
   defaultSenderName?: string | null;
   regionLine?: string | null;
   youthOfficeMailingAddress?: string | null;
+  conferenceAbbreviation?: string | null;
   logoUrl?: string | null;
   publicWebsiteUrl?: string | null;
   clubHelpEmail?: string | null;
@@ -45,6 +46,7 @@ export const BRANDING_SELECT = {
   defaultSenderName: true,
   regionLine: true,
   youthOfficeMailingAddress: true,
+  conferenceAbbreviation: true,
   logoUrl: true,
   publicWebsiteUrl: true,
   clubHelpEmail: true,
@@ -69,6 +71,12 @@ export type Branding = {
   regionLine: string | null;
   /** One line for paper forms such as the team form ("Youth Department, PO Box 1, City, ST 00000"); null leaves it off. */
   youthOfficeMailingAddress: string | null;
+  /**
+   * The short abbreviation the conference's printed forms use ("IA-MO"), at most 12 characters. Never blank: with none stored it
+   * is the short name without a trailing "Conference" (so "<abbreviation> Conference" reads as the short name), or the capitals
+   * of its words when that is too long.
+   */
+  conferenceAbbreviation: string;
   /** The stored logo address, or null when none is set. */
   logoUrl: string | null;
   publicWebsiteUrl: string | null;
@@ -108,6 +116,25 @@ function cleanAddress(value: string | null | undefined): string | null {
   return text ? text : null;
 }
 
+/** The longest abbreviation a form's wording takes: some built-in form text has a length limit that a long one would pass. */
+export const MAX_CONFERENCE_ABBREVIATION_LENGTH = 12;
+
+/**
+ * "Iowa-Missouri" from "Iowa-Missouri Conference": the short name without a trailing "Conference". A name too long to use as an
+ * abbreviation becomes the capitals of its words ("Southwestern Missouri Valley" is "SMV"), and failing that its first letters.
+ */
+function abbreviationFromName(name: string): string {
+  const base = name.replace(/\s+Conference$/i, "").trim() || name;
+  if (base.length <= MAX_CONFERENCE_ABBREVIATION_LENGTH) return base;
+  const initials = base.split(/[\s-]+/).map((word) => word.charAt(0)).join("").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return (initials || base).slice(0, MAX_CONFERENCE_ABBREVIATION_LENGTH);
+}
+
+function storedAbbreviation(value: string | null | undefined): string | null {
+  const text = clean(value);
+  return text && text.length <= MAX_CONFERENCE_ABBREVIATION_LENGTH ? text : null;
+}
+
 /** A stored row (or none) to the branding every page, email and PDF uses. Never throws. */
 export function resolveBranding(row: BrandingRow | null | undefined): Branding {
   const organizationName = clean(row?.organizationName) ?? NEUTRAL_ORGANIZATION_NAME;
@@ -122,6 +149,7 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
     defaultSenderName: clean(row?.defaultSenderName),
     regionLine: clean(row?.regionLine),
     youthOfficeMailingAddress: clean(row?.youthOfficeMailingAddress),
+    conferenceAbbreviation: storedAbbreviation(row?.conferenceAbbreviation) ?? abbreviationFromName(clean(row?.shortName) ?? organizationName),
     logoUrl,
     publicWebsiteUrl: websiteHost(row?.publicWebsiteUrl) ? cleanAddress(row?.publicWebsiteUrl) : null,
     generalHelpEmail,

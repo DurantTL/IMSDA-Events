@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { formTemplateDefinitionSchema, type FormTemplate, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
 import { codeFormTemplate, codeFormTemplates, formTemplateSignature, type CodeFormTemplate, type FormTemplateSource } from "@/modules/forms/form-template-library-domain";
@@ -40,8 +41,10 @@ export const formTemplateWriteLockKey = "seeded-form-template-sync";
  */
 export async function syncSeededFormTemplates(
   client: PrismaClient = getPrisma(),
-  seeds: readonly CodeFormTemplate[] = codeFormTemplates(),
+  givenSeeds?: readonly CodeFormTemplate[],
 ): Promise<SeededFormTemplateSyncResult> {
+  // The conference's names in the built-in text come from Platform settings (#2026), read once for the whole sync.
+  const seeds = givenSeeds ?? codeFormTemplates(await loadBranding(client));
   const result: SeededFormTemplateSyncResult = { created: [], updated: [], unchanged: [], ahead: [], appOwned: [] };
   // Refuse a seed the form builder would refuse, before anything is written.
   const parsed = seeds.map((seed) => ({ seed, definition: formTemplateDefinitionSchema.parse(structuredClone(seed.definition)) }));
@@ -124,7 +127,7 @@ async function storedVersionIds(client: Client, rows: ReadonlyArray<{ id: string
  * the stored definition.
  */
 export async function loadFormTemplate(client: Client, key: string): Promise<LoadedFormTemplate | null> {
-  const code = codeFormTemplate(key);
+  const code = codeFormTemplate(key, await loadBranding(client));
   const fromCode: LoadedFormTemplate | null = code
     ? { key: code.key, name: code.name, description: code.description, audience: code.audience, definition: code.definition, version: code.version, source: "CODE", versionId: null }
     : null;
@@ -145,7 +148,7 @@ export async function loadFormTemplate(client: Client, key: string): Promise<Loa
  * validates is left out, with a log line naming its key.
  */
 export async function loadAllFormTemplates(client: Client): Promise<LoadedFormTemplate[]> {
-  const code = codeFormTemplates();
+  const code = codeFormTemplates(await loadBranding(client));
   const codeKeys = new Set(code.map((template) => template.key));
   // Two reads in all: every stored row, then every row's latest version id.
   const rows = await client.seededFormTemplate.findMany({ orderBy: [{ name: "asc" }, { key: "asc" }] });

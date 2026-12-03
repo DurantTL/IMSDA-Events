@@ -75,6 +75,8 @@ export const platformSettingsInputSchema = z.object({
   regionLine: brandingField(80),
   /** One line printed on paper forms such as the team form; blank leaves it off. */
   youthOfficeMailingAddress: brandingField(160),
+  /** The short abbreviation the conference's printed forms use in their wording, such as "IA-MO"; blank uses the short name. */
+  conferenceAbbreviation: brandingField(12),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
   publicWebsiteUrl: optionalWebUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
@@ -156,6 +158,7 @@ export type PlatformSettingsRecord = PlatformSettingsInput & PlatformAddressesIn
   productDescriptor: string | null;
   regionLine: string | null;
   youthOfficeMailingAddress: string | null;
+  conferenceAbbreviation: string | null;
   clubHelpEmail: string | null;
   /** The central sender, read-only here; `central-sender.ts` writes it. */
   defaultSenderName: string;
@@ -191,6 +194,7 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
     productDescriptor: row.productDescriptor,
     regionLine: row.regionLine,
     youthOfficeMailingAddress: row.youthOfficeMailingAddress,
+    conferenceAbbreviation: row.conferenceAbbreviation,
     clubHelpEmail: row.clubHelpEmail,
     supportContact: row.supportContact,
     publicWebsiteUrl: row.publicWebsiteUrl,
@@ -300,6 +304,7 @@ const BASELINE_FIELDS = [
   "productDescriptor",
   "regionLine",
   "youthOfficeMailingAddress",
+  "conferenceAbbreviation",
   "clubHelpEmail",
   "publicWebsiteUrl",
   "defaultTimezone",
@@ -408,6 +413,7 @@ export async function updatePlatformSettings(
               productDescriptor: before.productDescriptor,
               regionLine: before.regionLine,
               youthOfficeMailingAddress: before.youthOfficeMailingAddress,
+              conferenceAbbreviation: before.conferenceAbbreviation,
               clubHelpEmail: before.clubHelpEmail,
               defaultTimezone: before.defaultTimezone,
               defaultAttendeeEditPolicy: before.defaultAttendeeEditPolicy,
@@ -431,6 +437,7 @@ export async function updatePlatformSettings(
             productDescriptor: input.productDescriptor === undefined ? before?.productDescriptor ?? null : input.productDescriptor,
             regionLine: input.regionLine === undefined ? before?.regionLine ?? null : input.regionLine,
             youthOfficeMailingAddress: input.youthOfficeMailingAddress === undefined ? before?.youthOfficeMailingAddress ?? null : input.youthOfficeMailingAddress,
+            conferenceAbbreviation: input.conferenceAbbreviation === undefined ? before?.conferenceAbbreviation ?? null : input.conferenceAbbreviation,
             clubHelpEmail: input.clubHelpEmail === undefined ? before?.clubHelpEmail ?? null : input.clubHelpEmail,
             defaultTimezone: input.defaultTimezone,
             defaultAttendeeEditPolicy: input.defaultAttendeeEditPolicy,

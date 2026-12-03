@@ -13,6 +13,7 @@ const saved: PlatformSettingsDraft = {
   productDescriptor: "",
   regionLine: "",
   youthOfficeMailingAddress: "",
+  conferenceAbbreviation: "",
   clubHelpEmail: "",
   publicWebsiteUrl: "https://example.test",
   defaultTimezone: "America/Chicago",

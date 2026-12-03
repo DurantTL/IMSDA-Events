@@ -15,7 +15,7 @@ import type { FormTemplate, RegistrationFormField } from "@/modules/forms/defini
 export const ADVENTURER_LEVELS = ["Little Lamb", "Eager Beaver", "Busy Bee", "Sunbeam", "Builder", "Helping Hand"] as const;
 
 /** The conference Youth Department contact line the application keeps from the original form. */
-export const ADVENTURER_YOUTH_CONTACT = "Questions? Call the Youth Department at (515) 223-1197 or email youth@imsda.org";
+export const ADVENTURER_YOUTH_CONTACT = "{youthDepartmentContactLine}";
 
 function field(id: string, key: string, label: string, type: RegistrationFormField["type"], required = false, extra: Partial<RegistrationFormField> = {}): RegistrationFormField {
   return { id: `field_${id}`, key, label, helpText: "", type, scope: "REGISTRATION", required, options: [], ...extra };

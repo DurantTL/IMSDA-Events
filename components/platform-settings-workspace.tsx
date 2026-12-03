@@ -57,6 +57,7 @@ function draftFrom(settings: PlatformSettingsRecord): Draft {
     productDescriptor: settings.productDescriptor ?? "",
     regionLine: settings.regionLine ?? "",
     youthOfficeMailingAddress: settings.youthOfficeMailingAddress ?? "",
+    conferenceAbbreviation: settings.conferenceAbbreviation ?? "",
     clubHelpEmail: settings.clubHelpEmail ?? "",
     publicWebsiteUrl: settings.publicWebsiteUrl ?? "",
     defaultTimezone: settings.defaultTimezone,
@@ -363,6 +364,12 @@ export function PlatformSettingsWorkspace({
             <input maxLength={160} autoComplete="off" {...field("youthOfficeMailingAddress")} {...invalidProps("youthOfficeMailingAddress")} />
             <small>Printed on paper forms such as the team form. Leave blank to leave it off.</small>
             {fieldError("youthOfficeMailingAddress")}
+          </label>
+          <label>
+            Conference abbreviation
+            <input maxLength={12} autoComplete="off" {...field("conferenceAbbreviation")} {...invalidProps("conferenceAbbreviation")} />
+            <small>The short form your printed forms use in their wording, such as &ldquo;IA-MO&rdquo;. Up to 12 characters. Blank uses the short name.</small>
+            {fieldError("conferenceAbbreviation")}
           </label>
           <label>
             Logo URL

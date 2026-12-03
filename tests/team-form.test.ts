@@ -23,7 +23,7 @@ const settings = {
   ],
 };
 const seededBranding = resolveBranding({
-  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", clubHelpEmail: "youth@imsda.org", youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", conferenceAbbreviation: "IA-MO", clubHelpEmail: "youth@imsda.org", youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
 });
 const base: TeamFormInput = {
   branding: seededBranding,

@@ -481,6 +481,9 @@ describe("platform settings branding fields (#2026)", () => {
     }));
     expect(blank).toMatchObject({ shortName: null, productName: null, productDescriptor: null, regionLine: null, youthOfficeMailingAddress: null, clubHelpEmail: null });
     expect(left.youthOfficeMailingAddress).toBeUndefined();
+    expect(left.conferenceAbbreviation).toBeUndefined();
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: " " })).conferenceAbbreviation).toBeNull();
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: " IA-MO " })).conferenceAbbreviation).toBe("IA-MO");
   });
 
   it("keeps trimmed values and a lower-cased club help address", () => {
@@ -503,11 +506,16 @@ describe("platform settings branding fields (#2026)", () => {
   });
 
   it("refuses line breaks and control characters in the one-line names", () => {
-    for (const field of ["shortName", "productName", "productDescriptor", "regionLine", "youthOfficeMailingAddress"]) {
+    for (const field of ["shortName", "productName", "productDescriptor", "regionLine", "youthOfficeMailingAddress", "conferenceAbbreviation"]) {
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Line one\nLine two" })).success).toBe(false);
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Tab\there" })).success).toBe(false);
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Bell\u0007" })).success).toBe(false);
     }
+  });
+
+  it("keeps the conference abbreviation short enough for the forms that print it", () => {
+    expect(platformSettingsInputSchema.safeParse(validInput({ conferenceAbbreviation: "a".repeat(13) })).success).toBe(false);
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: "a".repeat(12) })).conferenceAbbreviation).toHaveLength(12);
   });
 
   it("says what is wrong with a one-line value in words, never a bare 'Invalid input'", () => {

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clubFormTemplateSeeds } from "@/modules/club-forms/definitions";
+import { filledClubFormTemplateSeeds } from "@/modules/club-forms/definitions";
 import { allFields, templateSpecProblems, validateClubFormAnswers } from "@/modules/club-forms/domain";
 import { formTemplates, registrationFormDefinitionSchema } from "@/modules/forms/definition";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
+
+// The conference's names in the wording are placeholders filled from Platform settings (#2026): these tests read the wording the seeded settings give.
+const clubFormTemplateSeeds = filledClubFormTemplateSeeds(resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference" }));
 
 /** #1221: the six new club form templates. Synthetic data only. */
 
