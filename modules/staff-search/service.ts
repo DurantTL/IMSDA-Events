@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains, insensitiveStartsWith } from "@/lib/server-search";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
+import { findOtherRecordsForSearch, hasOtherRecordsAccess } from "@/modules/staff-search/other-records";
 import { eventAccessFilter } from "@/modules/events/repository";
 import { outstandingFigures, settlementLabel, settlementStatus } from "@/modules/invoices/delivery-domain";
 import { moneyToCents } from "@/modules/payments/square-domain";
@@ -44,6 +45,7 @@ import {
   type StaffSearchClubMember,
   type StaffSearchGroup,
   type StaffSearchMoney,
+  type StaffSearchRecord,
   type StaffSearchPerson,
   type StaffSearchResult,
 } from "@/modules/staff-search/domain";
@@ -92,6 +94,12 @@ import {
  *   registration's confirmation code (6 or more characters, the code the Finance page shows) or the account holder's name.
  *   Names need a word of 3 letters, and every word must match. Processor references are never matched. Only the number,
  *   amount, state word, payer, event and link are returned.
+ *
+ * - Other records (#2108): information forms, club form templates, honors, calendar entries, new club applications and conference
+ *   club orders, by title or name only (`other-records.ts` lists each kind's page and rule). System administrators only: information
+ *   forms and calendar entries; a system administrator or an active Clubs Administrator: club forms, honors, applications and
+ *   orders. The check is inside each query, and a viewer who opens none gets an empty group and no read. Never answers, responses,
+ *   notes, messages, descriptions, an applicant's name or contact, or order lines.
  *
  * Only the fields shown are selected. A club's director name is used to match and is never selected.
  */
@@ -450,7 +458,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   const memberScope = clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
   // Attendees (#2106): the same 3-letter minimum, and a viewer with no access to any event's People page triggers no read.
   const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
-  const [clubs, events, churches, people, members, attendees, money] = await Promise.all([
+  const [clubs, events, churches, people, members, attendees, money, records] = await Promise.all([
     clubsAdministration
       ? prisma.organization.findMany({
         where: { type: "CLUB", ...everyTermMatches(terms, (term) => clubTermMatches(term, now)) },
@@ -488,6 +496,8 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled)) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
     // Money (#2107): a viewer with no Finance access to any event triggers no invoice or payment read; the words are checked inside.
     staffSearchMoneyTermsAllowed(terms) ? hasEventPermissionSearchAccess(attendeeAccess, "MANAGE_FINANCE").then((allowed) => (allowed ? findMoneyForSearch(terms, attendeeAccess) : group<StaffSearchMoney>([], null))) : Promise.resolve(group<StaffSearchMoney>([], null)),
+    // Other records (#2108): each kind checks its own page's rule inside; a viewer who opens none of the pages triggers no read.
+    hasOtherRecordsAccess({ systemAdmin, clubsAdministration }) ? findOtherRecordsForSearch(terms, { systemAdmin, clubsAdministration }) : Promise.resolve(group<StaffSearchRecord>([], null)),
   ]);
 
   const eventRows = events.flatMap((event) => {
@@ -510,5 +520,6 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     members,
     attendees,
     money,
+    records,
   };
 }
