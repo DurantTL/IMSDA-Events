@@ -87,12 +87,12 @@ export function clubToolsTabVisible(enabled: readonly ClubOptionalFeatureKey[], 
 }
 
 /** The pages the club search adds: the Club tools page and each turned-on feature page the role can open. Nothing when the tab is hidden. */
-export function clubToolSearchPages(base: string, enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): Array<{ href: string; label: string }> {
+export function clubToolSearchPages(base: string, enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): Array<{ href: string; label: string; parent?: string }> {
   const on = clubToolsOnForRole(enabled, capabilities);
   if (on.length === 0) return [];
   return [
     { href: `${base}/${CLUB_TOOLS_PATH}`, label: CLUB_TOOLS_LABEL },
-    ...on.map((key) => ({ href: `${base}/${clubToolPaths[key]}`, label: clubToolLabels[key] })),
+    ...on.map((key) => ({ href: `${base}/${clubToolPaths[key]}`, label: clubToolLabels[key], parent: CLUB_TOOLS_LABEL })),
   ];
 }
 

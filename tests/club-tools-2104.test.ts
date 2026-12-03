@@ -78,7 +78,8 @@ describe("each tile follows the feature page's own role rule", () => {
     expect(allowed.sort()).toEqual(["club-calendar", "roster-charts"]);
   });
 
-  it("lets a reporter open only the calendar", () => {
+  // A reporter can pass the calendar rule, but has no roster, so the layout never shows them the tab; this is only the rule.
+  it("passes only the calendar rule for a reporter's capabilities", () => {
     expect(CLUB_OPTIONAL_FEATURE_KEYS.filter((key) => clubToolRoleAllows(key, reporter))).toEqual(["club-calendar"]);
   });
 
@@ -106,7 +107,7 @@ describe("the club search", () => {
     const pages = clubToolSearchPages(base, ["club-units", "roster-charts"], registrar);
     expect(pages).toEqual([
       { href: `${base}/tools`, label: "Club tools" },
-      { href: `${base}/charts`, label: "Roster charts" },
+      { href: `${base}/charts`, label: "Roster charts", parent: "Club tools" },
     ]);
   });
 

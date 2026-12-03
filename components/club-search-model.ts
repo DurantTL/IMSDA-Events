@@ -8,7 +8,7 @@ import type { ClubSearchResult } from "@/modules/club-search/domain";
  */
 
 /** A tab the layout shows: only its address and label travel to the browser. */
-export type ClubSearchPage = { href: string; label: string };
+export type ClubSearchPage = { href: string; label: string; /** Shown before the label, like "Club tools › Units" (#2104). */ parent?: string };
 
 /** The layout's tabs as searchable pages. They are what the role already sees, so a page the role cannot open is never here. */
 export function clubPageDestinations(pages: readonly ClubSearchPage[]): SearchDestination[] {
@@ -17,6 +17,7 @@ export function clubPageDestinations(pages: readonly ClubSearchPage[]): SearchDe
     // Only used to order and rank; the rows are labelled "Page" (`clubRecordSearch.pages`).
     scope: "Clubs",
     label: page.label,
+    ...(page.parent ? { parent: page.parent } : {}),
     description: "",
     href: page.href,
     keywords: [],
