@@ -1,5 +1,7 @@
 import "server-only";
 
+import { logWarn } from "@/lib/logger";
+
 import { randomInt } from "node:crypto";
 
 import { getPrisma } from "@/lib/prisma";
@@ -112,6 +114,7 @@ export async function recordClubAwardSheets(staff: ClubAwardStaff | null | undef
   const createdIds: string[] = [];
   const sheets: ClubAwardSheet[] = [];
   // Rows made before a failure are still audited, so every recorded certificate has its entry.
+  let recordFailed = false;
   try {
     for (const club of clubs) {
       const activeKey = awardKeyOf(input, club.id);
@@ -148,16 +151,25 @@ export async function recordClubAwardSheets(staff: ClubAwardStaff | null | undef
       if (!code) throw new CertificateRecordError();
       sheets.push({ organizationId: club.id, clubName, clubKind: club.clubKind ?? null, awardName, code });
     }
+  } catch (error) {
+    recordFailed = true;
+    throw error;
   } finally {
     if (createdIds.length > 0) {
-      await writeAuditLog({
-        actorUserId: staff.id,
-        action: "CLUB_AWARD_CERTIFICATES_ISSUED",
-        entityType: "ClubCertificate",
-        entityId: createdIds[0],
-        summary: `Printed ${createdIds.length} club award ${createdIds.length === 1 ? "certificate" : "certificates"}.`,
-        metadata: { certificateIds: createdIds, count: createdIds.length, awardDate: input.awardDate },
-      });
+      // Rows created before a failure still get their audit entry; a failed audit never hides the original error.
+      try {
+        await writeAuditLog({
+          actorUserId: staff.id,
+          action: "CLUB_AWARD_CERTIFICATES_ISSUED",
+          entityType: "ClubCertificate",
+          entityId: createdIds[0],
+          summary: `Printed ${createdIds.length} club award ${createdIds.length === 1 ? "certificate" : "certificates"}.`,
+          metadata: { certificateIds: createdIds, count: createdIds.length, awardDate: input.awardDate },
+        });
+      } catch (auditError) {
+        if (!recordFailed) throw auditError;
+        logWarn("The audit entry for recorded certificates could not be written.", { error: auditError instanceof Error ? auditError.message : "unknown" });
+      }
     }
   }
   const settings = await getPlatformSettings();

@@ -326,7 +326,7 @@ describe("Record and print (POST)", () => {
     const response = await RECORD(form(fields));
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toContain("problem=1");
-    expect(response.headers.get("location")).not.toContain("printed=1");
+    expect(response.headers.get("location")).not.toContain("printed=1");    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 });
 

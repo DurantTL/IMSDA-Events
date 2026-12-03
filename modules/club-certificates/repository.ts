@@ -1,5 +1,7 @@
 import "server-only";
 
+import { logWarn } from "@/lib/logger";
+
 import { randomInt } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
@@ -162,6 +164,7 @@ async function issueSheets(organizationId: string, clubName: string, candidates:
   const createdIds: string[] = [];
   const sheets: CertificateSheet[] = [];
   // Rows made before a failure are still audited, so every recorded certificate has its entry.
+  let recordFailed = false;
   try {
     for (const candidate of candidates) {
       const activeKey = keyOf(candidate);
@@ -195,16 +198,25 @@ async function issueSheets(organizationId: string, clubName: string, candidates:
       if (!code) throw new CertificateRecordError();
       sheets.push({ ...candidate, code });
     }
+  } catch (error) {
+    recordFailed = true;
+    throw error;
   } finally {
     if (createdIds.length > 0) {
-      await writeAuditLog({
-        ...("userId" in actor ? { actorUserId: actor.userId } : {}),
-        action: "CLUB_CERTIFICATES_ISSUED",
-        entityType: "ClubCertificate",
-        entityId: createdIds[0],
-        summary: `Printed ${createdIds.length} ${createdIds.length === 1 ? "certificate" : "certificates"} for the club.`,
-        metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
-      });
+      // Rows created before a failure still get their audit entry; a failed audit never hides the original error.
+      try {
+        await writeAuditLog({
+          ...("userId" in actor ? { actorUserId: actor.userId } : {}),
+          action: "CLUB_CERTIFICATES_ISSUED",
+          entityType: "ClubCertificate",
+          entityId: createdIds[0],
+          summary: `Printed ${createdIds.length} ${createdIds.length === 1 ? "certificate" : "certificates"} for the club.`,
+          metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
+        });
+      } catch (auditError) {
+        if (!recordFailed) throw auditError;
+        logWarn("The audit entry for recorded certificates could not be written.", { error: auditError instanceof Error ? auditError.message : "unknown" });
+      }
     }
   }
   return sheets;

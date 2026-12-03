@@ -25,7 +25,7 @@ export function CertificateRecordForm({ action, fields, notRecorded, recorded }:
       <p className={styles.recordNote}>{`${lead}${rest} ${tail}`}</p>
       <form action={action} className={styles.recordForm} method="post" onSubmit={() => setRecording(true)}>
         {fields.map(([name, value], index) => <input key={`${name}-${index}`} name={name} type="hidden" value={value} />)}
-        <button aria-disabled={recording} className="primary-button" disabled={recording} type="submit"><Printer aria-hidden="true" size={15} /> {recording ? "Recording…" : "Record and print"}</button>
+        <button className="primary-button" disabled={recording} type="submit"><Printer aria-hidden="true" size={15} /> {recording ? "Recording…" : "Record and print"}</button>
         <span aria-live="polite" className="sr-only">{recording ? "Recording the certificates" : ""}</span>
       </form>
     </div>
