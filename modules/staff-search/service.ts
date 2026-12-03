@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/server-search";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
@@ -172,7 +173,7 @@ async function findClubMembersForSearch(terms: string[], scope: MemberScope, now
   });
   const members = rows.map((row): StaffSearchClubMember => ({
     id: row.id,
-    name: `${row.person?.firstName ?? ""} ${row.person?.lastName ?? ""}`.trim(),
+    name: formatPersonName({ firstName: row.person?.firstName ?? "", lastName: row.person?.lastName ?? "" }),
     clubId: row.organization.id,
     club: row.organization.name,
     memberType: staffSearchMemberType({ attendeeType: row.attendeeType, clubKind: row.organization.clubKind }),
