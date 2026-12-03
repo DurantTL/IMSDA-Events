@@ -53,6 +53,7 @@ function createFake(initial: { outbox?: Outbox[]; suppressions?: Suppression[] }
         return { count: 1 };
       },
     },
+    clubMadeFormLink: { updateMany: async () => ({ count: 0 }) },
     emailAddressSuppression: {
       findUnique: async ({ where }: { where: { normalizedEmail: string } }) => suppressions.find((row) => row.normalizedEmail === where.normalizedEmail) ?? null,
       create: async ({ data }: { data: Record<string, unknown> }) => {

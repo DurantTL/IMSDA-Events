@@ -61,6 +61,17 @@ const prisma = {
   attendeeAccount: { findMany: vi.fn(async () => []) },
   clubsAdministratorGrant: { findFirst: vi.fn(async (args: { where: { userId: string } }) => (database.clubsAdmins.has(args.where.userId) ? { id: "g" } : null)) },
   youthAdministratorGrant: { findFirst: vi.fn(async (args: { where: { userId: string } }) => (database.youthAdmins.has(args.where.userId) ? { id: "g" } : null)) },
+  // Attendees (#2106) are tested in staff-search-attendees-2106.test.ts; here nobody has registrations to find.
+  registrationAttendee: { findMany: vi.fn(async () => []) },
+  invoice: { findMany: vi.fn(async () => []) },
+  payment: { findMany: vi.fn(async () => []) },
+  informationForm: { findMany: vi.fn(async () => []) },
+  clubFormTemplate: { findMany: vi.fn(async () => []) },
+  honor: { findMany: vi.fn(async () => []) },
+  calendarEntry: { findMany: vi.fn(async () => []) },
+  newClubApplication: { findMany: vi.fn(async () => []) },
+  conferenceClubOrder: { findMany: vi.fn(async () => []) },
+  eventMembership: { findFirst: vi.fn(async () => null) },
   siteContentEditorGrant: { findFirst: vi.fn(async () => null) },
   auditLog: { create: vi.fn(async (args: { data: Row }) => { database.audits.push(args.data); return args.data; }) },
 };
@@ -217,6 +228,14 @@ describe("the 3-letter minimum", () => {
   it("needs every word to match the name", async () => {
     expect(ids((await searchStaffRecords(sysadmin, "mara quillby", now)).members)).toEqual(["m_youth"]);
     expect((await searchStaffRecords(sysadmin, "mara fennick", now)).members.items).toEqual([]);
+  });
+});
+
+describe("search words are literal text", () => {
+  it.each(["ab%cd", "___xyz", "abc%"])("%s reaches the roster query escaped", async (word) => {
+    await searchStaffRecords(sysadmin, word, now);
+    const where = JSON.stringify(database.calls[0].where);
+    expect(where).toContain(JSON.stringify(word.replace(/[\\%_]/g, (c) => `\\${c}`)).slice(1, -1));
   });
 });
 

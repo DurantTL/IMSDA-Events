@@ -29,6 +29,94 @@ export function filterHonorsByWordPrefix<T extends { name: string }>(options: re
   return options.filter((option) => matchesWordPrefixes(option.name, query));
 }
 
+/**
+ * Forgiving, ranked honor search (#2112). `filterHonorsByWordPrefix` above stays the strict rule; this adds, in order:
+ * the exact name, a name that starts with the words typed, every typed word starting a word of the name (the #819
+ * rule), "similar names" (a typed word of 4+ letters one edit away, two from 8 letters, from a word of the name), then
+ * a code or catalog number match. Variants count as the same: "&" and "and", roman numerals and digits (I/1, II/2,
+ * III/3), a trailing plural "s", "adv" for "Advanced", punctuation and accents. Blank keeps everything.
+ */
+export type HonorSearchKind = "all" | "exact" | "starts" | "words" | "similar" | "code";
+export type HonorSearchable = { name: string; code?: string | null; catalogNumber?: string | null };
+export type HonorSearchMatch<T> = { option: T; kind: HonorSearchKind };
+
+const VARIANT_WORDS: Record<string, string> = { i: "1", ii: "2", iii: "3", adv: "advanced" };
+
+/** One word with its variants folded: numerals to digits, "adv" to "advanced", a trailing plural "s" dropped. */
+function canonicalWord(word: string) {
+  const known = VARIANT_WORDS[word];
+  if (known) return known;
+  return word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
+}
+
+const rawWordsOf = (value: string) => wordsOf(value.replace(/&/g, " and "));
+/** A typed word's alternatives: as typed, and folded. A name word is matched by either, so folding never hides a real word ("adv" still finds "Adventist"). */
+const alternativesOf = (value: string) => rawWordsOf(value).map((word) => [...new Set([word, canonicalWord(word)])]);
+const compactOf = (value: string | null | undefined) =>
+  (value ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("en-US").replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** Edit distance counting an insert, a delete, a changed letter or two swapped neighbours as one. */
+function editDistance(a: string, b: string) {
+  const rows = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i += 1) rows[i]![0] = i;
+  for (let j = 0; j <= b.length; j += 1) rows[0]![j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let best = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, rows[i - 2]![j - 2]! + 1);
+      rows[i]![j] = best;
+    }
+  }
+  return rows[a.length]![b.length]!;
+}
+
+/** Whether a typed word (4+ letters) is within the allowed edits of a name word, or of the same-length start of a longer one. */
+function isSimilarWord(typed: string, candidate: string) {
+  if (typed.length < 4) return false;
+  const allowed = typed.length >= 8 ? 2 : 1;
+  return editDistance(typed, candidate) <= allowed || (candidate.length > typed.length && editDistance(typed, candidate.slice(0, typed.length)) <= allowed);
+}
+
+function classify(option: HonorSearchable, typed: string[][], typedCompact: string): HonorSearchKind | null {
+  const words = rawWordsOf(option.name.replace(/&/g, " and "));
+  const folded = words.map(canonicalWord);
+  // A name word is the raw or the folded form, so either spelling of a typed word can start it.
+  const starts = (alternatives: string[], index: number) => alternatives.some((word) => words[index]!.startsWith(word) || folded[index]!.startsWith(word));
+  const startsAny = (alternatives: string[]) => words.some((_, index) => starts(alternatives, index));
+  if (typed.length === words.length && typed.every((alternatives, index) => alternatives.some((word) => word === folded[index] || word === words[index]))) return "exact";
+  if (typed.length <= words.length && typed.every((alternatives, index) => starts(alternatives, index))) return "starts";
+  if (typed.every(startsAny)) return "words";
+  if (typed.every((alternatives) => startsAny(alternatives) || alternatives.some((word) => folded.some((candidate) => isSimilarWord(word, candidate))))) return "similar";
+  if (typedCompact.length >= 2 && [option.code, option.catalogNumber].some((value) => compactOf(value).includes(typedCompact))) return "code";
+  return null;
+}
+
+const KIND_ORDER: Record<HonorSearchKind, number> = { all: 0, exact: 0, starts: 1, words: 2, similar: 3, code: 4 };
+
+/**
+ * The honors matching `query`, best first, each with how it matched (so a picker can label "similar" names). Blank
+ * keeps all in their given order. Within the first three kinds the given order is kept (the catalog arrives sorted by
+ * name); similar and code matches sort by name. Never mutates the input.
+ */
+export function searchHonors<T extends HonorSearchable>(options: readonly T[], query: string | undefined): HonorSearchMatch<T>[] {
+  const typed = alternativesOf(query ?? "");
+  if (typed.length === 0) return options.map((option) => ({ option, kind: "all" as const }));
+  const typedCompact = compactOf(query);
+  const matches: Array<HonorSearchMatch<T> & { index: number }> = [];
+  options.forEach((option, index) => {
+    const kind = classify(option, typed, typedCompact);
+    if (kind) matches.push({ option, kind, index });
+  });
+  return matches
+    .sort((a, b) => {
+      if (KIND_ORDER[a.kind] !== KIND_ORDER[b.kind]) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+      if (KIND_ORDER[a.kind] >= 3) return a.option.name.localeCompare(b.option.name, "en-US") || a.index - b.index;
+      return a.index - b.index;
+    })
+    .map(({ option, kind }) => ({ option, kind }));
+}
+
 export type ComboboxKeyState = { open: boolean; active: number; count: number };
 export type ComboboxKeyResult = { open: boolean; active: number; choose: boolean; handled: boolean };
 

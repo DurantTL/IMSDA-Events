@@ -94,6 +94,17 @@ const prisma = {
   // Club members (#2105) are tested in staff-search-members-2105.test.ts; here nobody holds a Youth Admin grant and the roster is empty.
   youthAdministratorGrant: { findFirst: vi.fn(async () => null) },
   clubRosterMember: { findMany: vi.fn(async () => []) },
+  // Attendees (#2106) are tested in staff-search-attendees-2106.test.ts; here nobody has registrations to find.
+  registrationAttendee: { findMany: vi.fn(async () => []) },
+  invoice: { findMany: vi.fn(async () => []) },
+  payment: { findMany: vi.fn(async () => []) },
+  informationForm: { findMany: vi.fn(async () => []) },
+  clubFormTemplate: { findMany: vi.fn(async () => []) },
+  honor: { findMany: vi.fn(async () => []) },
+  calendarEntry: { findMany: vi.fn(async () => []) },
+  newClubApplication: { findMany: vi.fn(async () => []) },
+  conferenceClubOrder: { findMany: vi.fn(async () => []) },
+  eventMembership: { findFirst: vi.fn(async () => null) },
   siteContentEditorGrant: {
     findFirst: vi.fn(async (args: { where: Row }) => (database.siteContentEditorGrants.find((grant) => matches(args.where, grant)) ? { id: "grant" } : null)),
   },
