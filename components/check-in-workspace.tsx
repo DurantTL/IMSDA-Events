@@ -929,7 +929,7 @@ export function CheckInWorkspace({
                       ? (processing ? (savedItem.attempts === 0 ? "Confirming…" : "Retrying…") : "Queued — not confirmed")
                       : AWAITING_ARRIVAL_LABEL}
               </span>
-              {!arrival.checkedIn && sterlingHeldIds.includes(arrival.id) && panelBeside && selectedId === arrival.id ? (
+              {canCheckIn && !arrival.checkedIn && sterlingHeldIds.includes(arrival.id) && panelBeside && selectedId === arrival.id ? (
                 <small>Use the panel to override.</small>
               ) : !arrival.checkedIn && sterlingHeldIds.includes(arrival.id) ? (
                 <SterlingCheckInOverride
