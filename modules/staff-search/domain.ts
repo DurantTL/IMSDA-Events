@@ -14,7 +14,7 @@ const MAX_TERMS = 4;
 /** Requests one signed-in account may make per minute (the box is debounced; this only stops a runaway script). */
 export const STAFF_SEARCH_REQUESTS_PER_MINUTE = 240;
 
-export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees";
+export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees" | "money";
 
 export type StaffSearchClub = {
   id: string;
@@ -116,6 +116,76 @@ export const STAFF_SEARCH_ATTENDEE_SELECT = {
   event: { select: { id: true, name: true, startsAt: true, endsAt: true, timezone: true } },
 } as const;
 
+/**
+ * One invoice or one payment (#2107). The whole list of what a result may hold is `STAFF_SEARCH_MONEY_FIELDS`: what it is, its
+ * number, the amount in cents, a state word, the payer's name, the event and the link. Never card details, a processor id or
+ * token, an idempotency key, a payment attempt, or an invoice's lines or snapshot.
+ */
+export type StaffSearchMoney = {
+  /** The invoice id or the payment id. */
+  id: string;
+  kind: "Invoice" | "Payment";
+  /** The invoice number ("SC27-0001", or "SC27-0001-R1" for a revision), or for a payment its registration's confirmation code. */
+  number: string;
+  amountCents: number;
+  /** "Paid", "Unpaid", "Partly paid", "Overpaid", "Nothing due", "Refunded" or "Partly refunded". */
+  state: string;
+  /** The billed party (invoice) or the registration's account holder (payment). */
+  payer: string;
+  eventId: string;
+  eventName: string;
+  /** The invoice page, or the registration's payments on the Finance page; both check the viewer again. */
+  href: string;
+};
+
+/** Every field a money result may hold; the guard test checks results hold nothing else. */
+export const STAFF_SEARCH_MONEY_FIELDS = ["id", "kind", "number", "amountCents", "state", "payer", "eventId", "eventName", "href"] as const;
+
+/** Every column the invoice read may select: the live finalized version's number, amount and party, and the payment entries that say what is paid. */
+export const STAFF_SEARCH_INVOICE_SELECT = {
+  id: true,
+  createdAt: true,
+  baseNumber: true,
+  event: { select: { id: true, name: true } },
+  versions: {
+    where: { status: "FINALIZED" },
+    orderBy: { revision: "desc" },
+    take: 1,
+    select: { number: true, amountDueCents: true, groupTitle: true },
+  },
+  payments: { select: { id: true, kind: true, amountCents: true, reversesPaymentId: true } },
+} as const;
+
+/** Every column the payment read may select: the amount, the registration's code and account holder, and the amounts of its succeeded refunds. */
+export const STAFF_SEARCH_PAYMENT_SELECT = {
+  id: true,
+  createdAt: true,
+  amount: true,
+  event: { select: { id: true, name: true } },
+  registration: { select: { id: true, confirmationCode: true, accountHolderPerson: { select: { firstName: true, lastName: true } } } },
+  refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } },
+} as const;
+
+/** The fewest characters a search word needs to be tried as the start of an invoice number (so "SC" alone matches nothing). */
+export const STAFF_SEARCH_INVOICE_NUMBER_MIN_CHARACTERS = 4;
+
+/** Whether the words can search money at all: some word has 3 letters (names), or every word is long enough to start an invoice number. */
+export function staffSearchMoneyTermsAllowed(terms: readonly string[]): boolean {
+  return terms.length > 0 && (staffSearchTermsAllowed(terms) || terms.every((term) => term.length >= STAFF_SEARCH_INVOICE_NUMBER_MIN_CHARACTERS));
+}
+
+/** The state word for a payment: refunded in full, in part, or still paid. Amounts are whole cents. */
+export function staffSearchPaymentState(amountCents: number, refundedCents: number): string {
+  if (refundedCents <= 0) return "Paid";
+  return refundedCents >= amountCents ? "Refunded" : "Partly refunded";
+}
+
+/** Where an invoice result links: the invoice page, which checks MANAGE_FINANCE itself. */
+export const staffInvoiceHref = (invoiceId: string, eventId: string) => `/finance/invoices/${encodeURIComponent(invoiceId)}?${new URLSearchParams({ event: eventId }).toString()}`;
+
+/** Where a payment result links: the Finance page with that registration's payments open. */
+export const staffPaymentHref = (eventId: string, registrationId: string) => withQuery("/finance", { event: eventId, registration: registrationId });
+
 /** The fewest characters a search word needs to be tried as the start of a confirmation code (so "REG-" alone matches nothing). */
 export const STAFF_SEARCH_CODE_MIN_CHARACTERS = 6;
 
@@ -176,11 +246,12 @@ export type StaffSearchResult = {
   people: StaffSearchGroup<StaffSearchPerson>;
   members: StaffSearchGroup<StaffSearchClubMember>;
   attendees: StaffSearchGroup<StaffSearchAttendee>;
+  money: StaffSearchGroup<StaffSearchMoney>;
 };
 
 export function emptyStaffSearchResult(query = ""): StaffSearchResult {
   const empty = <T,>(): StaffSearchGroup<T> => ({ items: [], more: false, seeAllHref: null });
-  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty(), attendees: empty() };
+  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty(), attendees: empty(), money: empty() };
 }
 
 /** The query as searched: NFKC-normalised, length-capped, whitespace collapsed. Blank when it holds no letter or digit. */
@@ -223,7 +294,7 @@ export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query
   // Club members have no page that searches by name across clubs; the service offers the club page or the Youth directory.
   if (group === "members") return null;
   // Attendees: the service offers one event's People page when every match is in that event (#2109 adds the full results page).
-  if (group === "attendees") return null;
+  if (group === "attendees" || group === "money") return null;
   if (group === "churches") return input.systemAdmin ? withQuery("/admin/organizations", { kind: "CHURCH", q: query }) : null;
   // The assigned-events page takes no words, so only the system-wide directory is offered.
   return input.systemAdmin ? withQuery("/admin/events", { q: query }) : null;

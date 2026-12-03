@@ -96,6 +96,8 @@ const prisma = {
   clubRosterMember: { findMany: vi.fn(async () => []) },
   // Attendees (#2106) are tested in staff-search-attendees-2106.test.ts; here nobody has registrations to find.
   registrationAttendee: { findMany: vi.fn(async () => []) },
+  invoice: { findMany: vi.fn(async () => []) },
+  payment: { findMany: vi.fn(async () => []) },
   eventMembership: { findFirst: vi.fn(async () => null) },
   siteContentEditorGrant: {
     findFirst: vi.fn(async (args: { where: Row }) => (database.siteContentEditorGrants.find((grant) => matches(args.where, grant)) ? { id: "grant" } : null)),
