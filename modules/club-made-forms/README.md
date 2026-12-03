@@ -14,6 +14,14 @@ Only a real director or deputy of the club that owns the form, signed in with th
 
 Part 2 (#2099) adds a way for a club to grant help access. Until then nobody outside the club can open an answer.
 
+## Who a form is sent to
+
+Chosen from this year's active roster. A youth or underage member's link goes to the first parent or guardian with a valid
+email, else the first emergency contact with one. An adult (staff, volunteer, any other type) gets it at their own email:
+the roster contact email, else the email on their person record, the same two places club messages read. A member with no
+email on file is listed as "No email on file" and skipped. The parent page says "For: <name>" for either. A link stops
+working if the member is no longer active on the roster.
+
 ## Why separate tables
 
 Club-made forms use their own tables (`ClubMadeForm`, `ClubMadeFormLink`, `ClubMadeFormReply`), not the conference

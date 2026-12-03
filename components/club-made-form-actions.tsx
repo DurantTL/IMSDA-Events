@@ -28,7 +28,7 @@ async function post(url: string, body?: Record<string, unknown>) {
 export function SendMadeFormPanel({ organizationId, formId, choices, defaultDays, rosterHref }: {
   organizationId: string;
   formId: string;
-  choices: Array<{ id: string; name: string; hasParentEmail: boolean }>;
+  choices: Array<{ id: string; name: string; adult: boolean; hasEmail: boolean }>;
   defaultDays: number;
   rosterHref: string;
 }) {
@@ -39,7 +39,7 @@ export function SendMadeFormPanel({ organizationId, formId, choices, defaultDays
   const [error, setError] = useState("");
   const [results, setResults] = useState<SendResult[]>([]);
   useUnsavedChangesGuard(selected.length > 0, "You have not sent this form yet. Leave this page and discard your choices?");
-  const sendable = choices.filter((choice) => choice.hasParentEmail);
+  const sendable = choices.filter((choice) => choice.hasEmail);
   const allSelected = sendable.length > 0 && selected.length === sendable.length;
 
   async function send(event: React.FormEvent<HTMLFormElement>) {
@@ -67,13 +67,13 @@ export function SendMadeFormPanel({ organizationId, formId, choices, defaultDays
   return (
     <form className="form-stack" noValidate onSubmit={send}>
       {choices.length === 0 ? (
-        <p className="field-help">Every youth member on this year&apos;s roster already has this form. Use Resend below to send one again.</p>
+        <p className="field-help">Every member on this year&apos;s roster already has this form. Use Resend below to send one again.</p>
       ) : (
         <>
-          <p className="field-help">Choose the members. Each parent gets their own private link by email. A link works once and shows nothing else about the club. Sending locks the questions.</p>
+          <p className="field-help">Choose the members. A child&apos;s parent or guardian gets the private link; an adult gets it at their own email. Each gets their own link by email. A link works once and shows nothing else about the club. Sending locks the questions.</p>
           <label className="checkbox-label">
             <input checked={allSelected} disabled={sendable.length === 0} onChange={(event) => setSelected(event.target.checked ? sendable.map((choice) => choice.id) : [])} type="checkbox" />
-            Choose everyone with a parent or emergency contact email ({sendable.length})
+            Choose everyone with an email on file ({sendable.length})
           </label>
           <ul className={styles.choices}>
             {choices.map((choice) => (
@@ -81,17 +81,17 @@ export function SendMadeFormPanel({ organizationId, formId, choices, defaultDays
                 <label className="checkbox-label">
                   <input
                     checked={selected.includes(choice.id)}
-                    disabled={!choice.hasParentEmail}
+                    disabled={!choice.hasEmail}
                     onChange={(event) => setSelected((current) => (event.target.checked ? [...current, choice.id] : current.filter((id) => id !== choice.id)))}
                     type="checkbox"
                   />
                   <span translate="no">{choice.name}</span>
-                  {!choice.hasParentEmail && <small className="field-help"> No parent or emergency contact email on the roster</small>}
+                  {!choice.hasEmail && <small className="field-help"> {choice.adult ? "No email on file" : "No parent or emergency contact email on the roster"}</small>}
                 </label>
               </li>
             ))}
           </ul>
-          {choices.some((choice) => !choice.hasParentEmail) && <p className="field-help"><a href={rosterHref}>Add a parent email on the roster</a>, then come back to send.</p>}
+          {choices.some((choice) => !choice.hasEmail) && <p className="field-help"><a href={rosterHref}>Add an email on the roster</a>, then come back to send.</p>}
           <label>Links expire after (days)
             <input max={30} min={1} onChange={(event) => setDays(event.target.value)} required type="number" value={days} />
           </label>

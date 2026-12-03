@@ -16,6 +16,7 @@ import {
   MADE_FORM_MAX_SEND,
   madeFormAnswerRows,
   madeFormLinkState,
+  MADE_FORM_CHILD_TYPES,
   madeFormRecipientEmail,
   madeFormTotals,
   parseMadeFormInput,
@@ -35,7 +36,6 @@ import { CLUB_MADE_FORM_LINK_TEMPLATE_KEY, clubMadeFormLinkEmailContent } from "
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOT_FOUND = () => new ClubFormError("MADE_FORM_NOT_FOUND", "That form could not be found.");
-const CHILD_TYPES = new Set(["YOUTH", "UNDERAGE"]);
 
 /** A draft belongs to the year it is first sent in, so one started in August sends to the new year's roster. */
 const effectiveClubYear = (row: { status: string; clubYear: string }, now: Date) => (row.status === "DRAFT" ? clubYearFor(now) : row.clubYear);
@@ -390,8 +390,9 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, now
 }
 
 /**
- * Sends each chosen member's parent their own private link: one email to one family, never a list. The parent is the
- * member's first parent or guardian with a valid email, else the first emergency contact with one. A member who already
+ * Sends each chosen member their own private link: one email to one address, never a list. For a child the address is
+ * the first parent or guardian with a valid email, else the first emergency contact with one; for an adult it is their own
+ * email (see `madeFormRecipientEmail`). A member with no email is listed and skipped. A member who already
  * answered is left alone; one with a live link is skipped unless this is a resend. Outcomes name members, never an address.
  * `allowRecipient` lets the route apply its per-address rate limit.
  */
@@ -415,7 +416,8 @@ export async function sendMadeForm(
     select: {
       id: true,
       attendeeType: true,
-      person: { select: { firstName: true, lastName: true } },
+      contact: { select: { email: true } },
+      person: { select: { firstName: true, lastName: true, normalizedEmail: true } },
       parents: { orderBy: { position: "asc" }, select: { email: true } },
       guardians: { orderBy: { position: "asc" }, select: { email: true } },
     },
@@ -433,7 +435,7 @@ export async function sendMadeForm(
     }
     const name = member.person ? formatPersonName(member.person) : "";
     const done = (outcome: MadeFormSendOutcome) => results.push({ memberId, name, outcome });
-    if (!CHILD_TYPES.has(member.attendeeType) || !member.person) {
+    if (!member.person) {
       done("NOT_ELIGIBLE");
       continue;
     }
@@ -446,9 +448,9 @@ export async function sendMadeForm(
       done("ALREADY_SENT");
       continue;
     }
-    const email = madeFormRecipientEmail(member.parents, member.guardians);
+    const email = madeFormRecipientEmail(member);
     if (!email) {
-      done("NO_PARENT_EMAIL");
+      done(MADE_FORM_CHILD_TYPES.has(member.attendeeType) ? "NO_PARENT_EMAIL" : "NO_EMAIL");
       continue;
     }
     pending.push({ memberId, name, email });
@@ -483,22 +485,22 @@ export async function sendMadeForm(
   return { results, messageIds, sent: results.filter((result) => result.outcome === "SENT").length };
 }
 
-/** Active youth on this year's roster with no link for this form yet. Whether an email is on the roster is a yes or no; the address never leaves. */
+/** Active members on this year's roster with no link for this form yet. Whether an email is on the roster is a yes or no; the address never leaves. */
 export async function listMadeFormRosterChoices(viewer: ClubFormsViewer, organizationId: string, formId: string) {
   madeFormsLeaderOnly(viewer, organizationId);
   const { row } = await findForm(organizationId, formId);
   const prisma = getPrisma();
   const [members, sent] = await Promise.all([
     prisma.clubRosterMember.findMany({
-      where: { organizationId, clubYear: effectiveClubYear(row, new Date()), status: "ACTIVE", attendeeType: { in: ["YOUTH", "UNDERAGE"] }, personId: { not: null } },
-      select: { id: true, person: { select: { firstName: true, lastName: true } }, parents: { orderBy: { position: "asc" }, select: { email: true } }, guardians: { orderBy: { position: "asc" }, select: { email: true } } },
+      where: { organizationId, clubYear: effectiveClubYear(row, new Date()), status: "ACTIVE", personId: { not: null } },
+      select: { id: true, attendeeType: true, contact: { select: { email: true } }, person: { select: { firstName: true, lastName: true, normalizedEmail: true } }, parents: { orderBy: { position: "asc" }, select: { email: true } }, guardians: { orderBy: { position: "asc" }, select: { email: true } } },
     }),
     prisma.clubMadeFormLink.findMany({ where: { formId: row.id }, select: { rosterMemberId: true } }),
   ]);
   const sentIds = new Set(sent.flatMap((link) => (link.rosterMemberId ? [link.rosterMemberId] : [])));
   return members
     .filter((member) => member.person && !sentIds.has(member.id))
-    .map((member) => ({ id: member.id, name: formatPersonName(member.person!), hasParentEmail: madeFormRecipientEmail(member.parents, member.guardians) !== null }))
+    .map((member) => ({ id: member.id, name: formatPersonName(member.person!), adult: !MADE_FORM_CHILD_TYPES.has(member.attendeeType), hasEmail: madeFormRecipientEmail(member) !== null }))
     .sort((left, right) => left.name.localeCompare(right.name, "en-US"));
 }
 

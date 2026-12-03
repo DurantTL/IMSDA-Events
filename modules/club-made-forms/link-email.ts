@@ -32,7 +32,7 @@ export function clubMadeFormLinkEmailContent(input: { clubName: string; formName
       "",
       `The link works once and expires in ${input.days} day${input.days === 1 ? "" : "s"} (on ${input.expiresOn}). After you send your answers it stops working.`,
       "",
-      "Please don't forward this email: anyone who has the link can answer for your child. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the form in.",
+      "Please don't forward this email: anyone who has the link can answer for the person it names. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the form in.",
       "",
       "IMAdventist",
     ].join("\n"),

@@ -59,7 +59,7 @@ export default async function PublicClubMadeFormPage({ params }: { params: Promi
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
           <h1>{view.formName}</h1>
-          {view.childName && <p>For <strong translate="no">{view.childName}</strong></p>}
+          {view.childName && <p>For: <strong translate="no">{view.childName}</strong></p>}
           {view.note && <p data-testid="made-form-note">{view.note}</p>}
           <p>This link works once. After you send your answers, it stops working.</p>
         </div>

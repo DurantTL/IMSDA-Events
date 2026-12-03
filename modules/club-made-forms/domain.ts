@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isEmail } from "@/lib/field-validation";
 import { clubQuestionRefusalKind, outingRecipientEmail } from "@/modules/club-forms/outing-domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { registrationFormDefinitionSchema, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
@@ -154,22 +155,42 @@ export function madeFormLinkState(link: { status: "OPEN" | "USED" | "REVOKED"; e
 
 export const madeFormLinkStateLabel: Record<MadeFormLinkState, string> = { ANSWERED: "Answered", WAITING: "Waiting", EXPIRED: "Link expired" };
 
-export type MadeFormSendOutcome = "SENT" | "ALREADY_ANSWERED" | "ALREADY_SENT" | "NO_PARENT_EMAIL" | "NOT_ELIGIBLE" | "RATE_LIMITED" | "CLUB_LIMIT" | "NOT_FOUND" | "FAILED";
+export type MadeFormSendOutcome = "SENT" | "ALREADY_ANSWERED" | "ALREADY_SENT" | "NO_PARENT_EMAIL" | "NO_EMAIL" | "NOT_ELIGIBLE" | "RATE_LIMITED" | "CLUB_LIMIT" | "NOT_FOUND" | "FAILED";
 
 export const madeFormSendOutcomeText: Record<MadeFormSendOutcome, string> = {
   SENT: "Sent",
   ALREADY_ANSWERED: "Already answered",
   ALREADY_SENT: "Already sent: use Resend to send again",
   NO_PARENT_EMAIL: "No parent or emergency contact email on the roster",
-  NOT_ELIGIBLE: "Not a youth member",
+  NO_EMAIL: "No email on file",
+  NOT_ELIGIBLE: "Not on the roster as a person",
   RATE_LIMITED: "This parent's address has been sent this form 3 times in the last hour, or 12 club emails in all: try again later",
   CLUB_LIMIT: "Your club's daily limit of emails is used up: try again tomorrow",
   NOT_FOUND: "Not on the roster",
   FAILED: "Could not be sent",
 };
 
-/** Who a form goes to: the member's first parent or guardian with a valid email, else the first emergency contact with one. */
-export const madeFormRecipientEmail = outingRecipientEmail;
+export const MADE_FORM_CHILD_TYPES: ReadonlySet<string> = new Set(["YOUTH", "UNDERAGE"]);
+
+/**
+ * Who a form goes to. A youth or underage member: the first parent or guardian with a valid email, else the first emergency
+ * contact with one. Any other member (staff, volunteer): their own email, the roster contact email first and then the email
+ * on their person record, the same two places club messages read (#1691). Null when there is none.
+ */
+export function madeFormRecipientEmail(member: {
+  attendeeType: string;
+  parents: ReadonlyArray<{ email: string }>;
+  guardians: ReadonlyArray<{ email: string }>;
+  contact?: { email: string | null } | null;
+  person?: { normalizedEmail: string | null } | null;
+}): string | null {
+  if (MADE_FORM_CHILD_TYPES.has(member.attendeeType)) return outingRecipientEmail(member.parents, member.guardians);
+  const own = (value: string | null | undefined) => {
+    const email = (value ?? "").trim().toLowerCase();
+    return email && isEmail(email) ? email : null;
+  };
+  return own(member.contact?.email) ?? own(member.person?.normalizedEmail);
+}
 
 // ---------------------------------------------------------------------------
 // Totals

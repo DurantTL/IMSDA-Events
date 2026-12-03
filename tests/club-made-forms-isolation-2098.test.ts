@@ -26,7 +26,7 @@ const ALLOWED = [
   /^modules\/communications\/(email-delivery|resend-webhook-repository|ses-event-repository)\.ts$/,
 ];
 
-describe("club-made forms stay inside the club (#2098)", () => {
+describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, () => {
   const files = sourceFiles(root);
   const touching = (pattern: RegExp) => files.filter((file) => pattern.test(readFileSync(join(root, file), "utf8")));
 

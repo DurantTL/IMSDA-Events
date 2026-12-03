@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 function rosterChild(id: string, parentEmail = "parent@example.test") {
-  return { id, attendeeType: "YOUTH", person: { firstName: "Sam", lastName: "Sample" }, parents: parentEmail ? [{ email: parentEmail }] : [], guardians: [] };
+  return { id, attendeeType: "YOUTH", person: { firstName: "Sam", lastName: "Sample" }, parents: parentEmail ? [{ email: parentEmail }] : [], guardians: [], contact: null };
 }
 
 describe("who can reach a club-made form", () => {
@@ -249,11 +249,29 @@ describe("sending", () => {
     expect(resent.results.map((entry) => entry.outcome)).toEqual(["ALREADY_ANSWERED", "SENT"]);
   });
 
+  const adult = (id: string, own: { contact?: string; person?: string } = {}) => ({
+    id, attendeeType: "STAFF", person: { firstName: "Alex", lastName: "Adult", normalizedEmail: own.person ?? null }, parents: [], guardians: [], contact: own.contact ? { email: own.contact } : null,
+  });
+
   it("explains members who can't be sent to, with no address", async () => {
-    mocks.rosterFindMany.mockResolvedValue([rosterChild("member-1", ""), { ...rosterChild("member-2"), attendeeType: "ADULT" }]);
+    mocks.rosterFindMany.mockResolvedValue([rosterChild("member-1", ""), adult("member-2")]);
     const result = await send({ memberIds: ["member-1", "member-2", "member-gone"] });
-    expect(result.results.map((entry) => entry.outcome)).toEqual(["NO_PARENT_EMAIL", "NOT_ELIGIBLE", "NOT_FOUND"]);
+    expect(result.results.map((entry) => entry.outcome)).toEqual(["NO_PARENT_EMAIL", "NO_EMAIL", "NOT_FOUND"]);
     expect(JSON.stringify(result)).not.toContain("@");
+  });
+
+  it("sends an adult their own link at their own email, and a child's at the parent's", async () => {
+    mocks.rosterFindMany.mockResolvedValue([adult("member-2", { contact: "Adult@Example.test" }), adult("member-3", { person: "person@example.test" }), rosterChild("member-1")]);
+    const result = await send({ memberIds: ["member-1", "member-2", "member-3"] });
+    expect(result.results.map((entry) => entry.outcome)).toEqual(["SENT", "SENT", "SENT"]);
+    expect(mocks.outboxCreate.mock.calls.map((call) => call[0].data.recipientEmail).sort()).toEqual(["adult@example.test", "parent@example.test", "person@example.test"]);
+  });
+
+  it("charges one address once when a parent and an adult share it", async () => {
+    mocks.rosterFindMany.mockResolvedValue([rosterChild("member-1", "shared@example.test"), rosterChild("member-2", "shared@example.test"), adult("member-3", { contact: "shared@example.test" })]);
+    const seen: Array<[string, number]> = [];
+    await send({ memberIds: ["member-1", "member-2", "member-3"] }, { allowRecipient: async (email: string, size: number) => { seen.push([email, size]); return { allowed: true as const }; } });
+    expect(seen).toEqual([["shared@example.test", 3]]);
   });
 
   it("applies the per-address limit before any link is made", async () => {
