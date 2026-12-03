@@ -7,7 +7,7 @@ import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } fro
 import styles from "./club-optional-features.module.css";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { CLUB_OPTIONAL_FEATURE_KEYS, clubOptionalFeatureDefinitions, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
+import { CLUB_OPTIONAL_FEATURE_KEYS, clubFeatureSwitchId, clubOptionalFeatureDefinitions, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
 
 type FeaturesResponse = { enabled?: ClubOptionalFeatureKey[]; message?: string };
 
@@ -66,6 +66,7 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
             <label className="checkbox-label">
               <input
                 aria-describedby={`club-feature-${key}-help`}
+                id={clubFeatureSwitchId(key)}
                 checked={on}
                 name={key}
                 onChange={(event) => {

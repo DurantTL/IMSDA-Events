@@ -71,7 +71,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
   const clubBase = "/account/clubs/[organizationId]";
   const leader = { roster: true, registerForEvents: true, seeBirthDates: true, manageTeam: true, editProfile: true, submitReports: true, guardians: true };
   const items = [
-    ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader }),
+    ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true }),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
     ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true }),

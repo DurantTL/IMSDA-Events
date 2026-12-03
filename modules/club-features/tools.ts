@@ -1,0 +1,110 @@
+/**
+ * The Club tools tab (#2104), pure. The tab lists the optional club features a club has turned on, one tile each, and
+ * says which ones this role can open. It never grants access: `clubToolRoleAllows` repeats, per feature, the rule the
+ * feature's own page already applies (each rule is that module's own exported check), and the page still checks on the
+ * server. A tab or tile is a link, nothing more.
+ */
+
+import { canManageClubCertificates } from "@/modules/club-certificates/domain";
+import { canManageClubLetters } from "@/modules/club-letters/domain";
+import { canSendClubMessages } from "@/modules/club-messages/domain";
+import { canSeeRosterCharts } from "@/modules/club-roster-charts/domain";
+import { canManageClubUnits } from "@/modules/club-units/domain";
+import { CLUB_OPTIONAL_FEATURE_KEYS, canSeeRosterHealth, canSwitchClubFeatures, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
+import { canManageMasterGuide } from "@/modules/master-guide/domain";
+import { canManageStaffTraining } from "@/modules/staff-training/domain";
+import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
+
+export const CLUB_TOOLS_PATH = "tools";
+export const CLUB_TOOLS_LABEL = "Club tools";
+
+/** Where each feature's page lives under the club (relative, no slashes). */
+export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
+  "roster-health-flags": "roster-health",
+  "staff-training-records": "staff-training",
+  "master-guide-tracking": "master-guide",
+  "fill-in-letters": "letters",
+  "completion-certificates": "certificates",
+  "roster-charts": "charts",
+  "club-calendar": "calendar",
+  "club-units": "units",
+  "club-messages": "messages",
+};
+
+/** The word the search box and the tile heading use for a feature's page. */
+export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
+  "roster-health-flags": "Roster health",
+  "staff-training-records": "Staff training",
+  "master-guide-tracking": "Master Guide tracking",
+  "fill-in-letters": "Letters and certificates",
+  "completion-certificates": "Class and honor certificates",
+  "roster-charts": "Roster charts",
+  "club-calendar": "Club calendar",
+  "club-units": "Units",
+  "club-messages": "Club messages",
+};
+
+/** The capabilities these rules read: a subset of what a club role has. */
+export type ClubToolCapabilities = Pick<ClubCapabilities, "editProfile" | "guardians" | "seeBirthDates" | "roster">;
+
+/**
+ * Whether the role can open the feature's page (the feature being on is checked apart). These are the same checks as
+ * each page: roster health needs `canSeeRosterHealth`; the calendar is open to any club role that reaches this tab.
+ */
+export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: ClubToolCapabilities): boolean {
+  switch (key) {
+    case "roster-health-flags": return canSeeRosterHealth(capabilities);
+    case "staff-training-records": return canManageStaffTraining(capabilities);
+    case "master-guide-tracking": return canManageMasterGuide(capabilities);
+    case "fill-in-letters": return canManageClubLetters(capabilities);
+    case "completion-certificates": return canManageClubCertificates(capabilities);
+    case "roster-charts": return canSeeRosterCharts(capabilities);
+    // The calendar page is open to every active club role; only changing it needs the director or deputy.
+    case "club-calendar": return true;
+    case "club-units": return canManageClubUnits(capabilities);
+    // Messages draw on the roster's contacts, so the page needs that unlock as well as the sending role.
+    case "club-messages": return capabilities.guardians && canSendClubMessages(capabilities);
+  }
+}
+
+/** The features that are on and that this role can open, in the list's fixed order. */
+export function clubToolsOnForRole(enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): ClubOptionalFeatureKey[] {
+  return CLUB_OPTIONAL_FEATURE_KEYS.filter((key) => enabled.includes(key) && clubToolRoleAllows(key, capabilities));
+}
+
+/**
+ * The features that are off, shown dimmed to the roles that can switch features (director and deputy) and to nobody
+ * else, each linking to its switch in Club settings.
+ */
+export function clubToolsAvailableToTurnOn(enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): ClubOptionalFeatureKey[] {
+  if (!canSwitchClubFeatures(capabilities)) return [];
+  return CLUB_OPTIONAL_FEATURE_KEYS.filter((key) => !enabled.includes(key));
+}
+
+/** The tab shows only when at least one turned-on feature is one this role can open. */
+export function clubToolsTabVisible(enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): boolean {
+  return clubToolsOnForRole(enabled, capabilities).length > 0;
+}
+
+/** The pages the club search adds: the Club tools page and each turned-on feature page the role can open. Nothing when the tab is hidden. */
+export function clubToolSearchPages(base: string, enabled: readonly ClubOptionalFeatureKey[], capabilities: ClubToolCapabilities): Array<{ href: string; label: string }> {
+  const on = clubToolsOnForRole(enabled, capabilities);
+  if (on.length === 0) return [];
+  return [
+    { href: `${base}/${CLUB_TOOLS_PATH}`, label: CLUB_TOOLS_LABEL },
+    ...on.map((key) => ({ href: `${base}/${clubToolPaths[key]}`, label: clubToolLabels[key] })),
+  ];
+}
+
+/** The one-line description a tile shows. */
+export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
+  "roster-health-flags": "Who on your roster has an old record or is missing something.",
+  "staff-training-records": "NAD certifications and workshops your adults have completed.",
+  "master-guide-tracking": "Master Guide candidates and where each is in the approval chain.",
+  "fill-in-letters": "Letter and certificate templates that fill in each name.",
+  "completion-certificates": "Print certificates for completed honors and classes.",
+  "roster-charts": "Counts of your roster by class, grade and member type.",
+  "club-calendar": "Your club's meetings, outings and deadlines.",
+  "club-units": "Split the club into units and place members in them.",
+  "club-messages": "Email your club's parents or staff, one message a day.",
+};
