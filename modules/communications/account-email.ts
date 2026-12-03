@@ -63,11 +63,11 @@ export function isAccountEmailConfigured() {
 }
 
 /**
- * The account email's sender. The name is `ACCOUNT_EMAIL_SENDER_NAME` when an operator set one; otherwise the product
- * name from Platform settings, so pass the branding the caller already read for the message body. Called with none, the
+ * The account email's sender. The name is `ACCOUNT_EMAIL_SENDER_NAME` when an operator set one; otherwise the central sender name from Platform settings, else the product
+ * name, so pass the branding the caller already read for the message body. Called with none, the
  * name is the neutral "Events" rather than any organization's name.
  */
-export function getAccountEmailSender(branding?: Pick<Branding, "productName">): AccountEmailSender {
+export function getAccountEmailSender(branding?: Pick<Branding, "productName"> & Partial<Pick<Branding, "defaultSenderName">>): AccountEmailSender {
   const env = getServerEnv();
   if (!env.ACCOUNT_EMAIL_SENDER_ADDRESS) {
     throw new AccountEmailNotConfiguredError(
@@ -75,7 +75,7 @@ export function getAccountEmailSender(branding?: Pick<Branding, "productName">):
     );
   }
   return {
-    name: env.ACCOUNT_EMAIL_SENDER_NAME ?? branding?.productName ?? NEUTRAL_ORGANIZATION_NAME,
+    name: env.ACCOUNT_EMAIL_SENDER_NAME ?? branding?.defaultSenderName ?? branding?.productName ?? NEUTRAL_ORGANIZATION_NAME,
     address: env.ACCOUNT_EMAIL_SENDER_ADDRESS,
     replyTo: env.ACCOUNT_EMAIL_REPLY_TO ?? null,
   };

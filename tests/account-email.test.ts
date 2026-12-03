@@ -96,6 +96,12 @@ describe("account email configuration", () => {
     expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
     expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Riverside Events");
     expect(getAccountEmailSender().name).toBe("Events");
+    // Env, then the central sender name, then the product name, then "Events".
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: "Riverside Sender" }).name).toBe("Riverside Sender");
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: null }).name).toBe("Riverside Events");
+    dependencies.getServerEnv.mockReturnValue({ ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: "Operator Name" });
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: "Riverside Sender" }).name).toBe("Operator Name");
+    dependencies.getServerEnv.mockReturnValue(unset);
     dependencies.getServerEnv.mockReturnValue({ ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: "Example Operator" });
     expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Example Operator");
   });

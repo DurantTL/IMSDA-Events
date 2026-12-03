@@ -24,6 +24,7 @@ export type BrandingRow = {
   shortName?: string | null;
   productName?: string | null;
   productDescriptor?: string | null;
+  defaultSenderName?: string | null;
   regionLine?: string | null;
   youthOfficeMailingAddress?: string | null;
   logoUrl?: string | null;
@@ -41,6 +42,7 @@ export const BRANDING_SELECT = {
   shortName: true,
   productName: true,
   productDescriptor: true,
+  defaultSenderName: true,
   regionLine: true,
   youthOfficeMailingAddress: true,
   logoUrl: true,
@@ -61,6 +63,8 @@ export type Branding = {
   productName: string;
   /** The line under the product name ("Events & Club Ministry"); null hides it. */
   productDescriptor: string | null;
+  /** The central sender's display name; the account email's sender name when `ACCOUNT_EMAIL_SENDER_NAME` is unset. Null when blank. */
+  defaultSenderName: string | null;
   /** Where the organization works ("Iowa and Missouri"); null hides it. */
   regionLine: string | null;
   /** One line for paper forms such as the team form ("Youth Department, PO Box 1, City, ST 00000"); null leaves it off. */
@@ -115,6 +119,7 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
     shortName: clean(row?.shortName) ?? organizationName,
     productName,
     productDescriptor: clean(row?.productDescriptor),
+    defaultSenderName: clean(row?.defaultSenderName),
     regionLine: clean(row?.regionLine),
     youthOfficeMailingAddress: clean(row?.youthOfficeMailingAddress),
     logoUrl,

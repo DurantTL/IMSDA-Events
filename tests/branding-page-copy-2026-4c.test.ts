@@ -20,6 +20,15 @@ describe("Square payment descriptions", () => {
   });
 });
 
+describe("the central sender name in the branding", () => {
+  it("is the stored name, or null when blank (the account email then falls back to the product name)", () => {
+    expect(seededBranding.defaultSenderName).toBe("IMSDA Events");
+    expect(resolveBranding({ defaultSenderName: "  Riverside Sender " }).defaultSenderName).toBe("Riverside Sender");
+    expect(resolveBranding({ defaultSenderName: "  " }).defaultSenderName).toBeNull();
+    expect(blank.defaultSenderName).toBeNull();
+  });
+});
+
 describe("the role wording in front of a name", () => {
   it("is the short name, or 'conference' when none is stored", () => {
     expect(conferenceAdjective(seededBranding)).toBe("Iowa-Missouri Conference");
