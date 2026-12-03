@@ -8,6 +8,8 @@ not replace them.
 - The page list is one file: `scripts/visual/pages.ts` (a name, a path and a signed-in role for each).
 - The saved pictures ("baselines") are in `tests/visual/baselines/<width>/<name>.png`.
 - The runner is `scripts/verify-visual.ts`; the CI job is `.github/workflows/visual-check.yml` ("Visual check").
+- The `visual-update` label on a pull request takes new baselines and commits them to its branch
+  (`.github/workflows/visual-update-label.yml`, see "Change a look on purpose").
 - It reports without blocking until it has had one week of green runs on `main`; then Caleb can make it a required check.
 
 ## Why two runs give the same pictures
@@ -59,10 +61,35 @@ anti-aliasing ignored). Both numbers are constants at the top of `scripts/visual
 1. Make the change. The job fails and shows before, after and difference pictures (artifact `visual-diffs`).
 2. Look at the "after" pictures. The reviewer looks at them too: the pictures are the review.
 3. Replace the baselines, then commit them with the change:
-   - **Best:** run the workflow by hand (Actions, "Visual check", Run workflow on your branch, `update` ticked) and download the
+   - **Best:** add the `visual-update` label to the pull request (below). CI takes the new pictures and commits them to the
+     branch for you.
+   - By hand: run the workflow (Actions, "Visual check", Run workflow on your branch, `update` ticked) and download the
      `visual-baselines` artifact into `tests/visual/baselines`.
    - Or copy the "after" pictures from the `visual-diffs` artifact over the baselines.
    - Locally: `npm run test:visual -- --update`.
+
+### The `visual-update` label
+
+Adding the `visual-update` label to a pull request refreshes its baselines with no downloading or copying
+(`.github/workflows/visual-update-label.yml`):
+
+1. The visual check runs in update mode on the pull request's head commit and uploads the pictures (`visual-baselines`).
+2. A small job commits them to the pull request's branch as "Refresh the visual check's pictures (visual-update label)". Only
+   this job can write to the repository, and it runs no code from the branch.
+3. It starts "CI" and "Visual check" on the new commit by hand, because a push made by a workflow starts no runs by itself. CI
+   holds the required checks, so the pull request can still be merged; the visual check shows green.
+4. It removes the label again. The label is a button, not a setting: later pushes are compared with these pictures as usual,
+   and adding the label again takes new ones.
+
+The review stays the same: the new pictures show in the pull request's changed files as a before and after image diff, and
+the reviewer looks at them there.
+
+- Update the branch from `main` before adding the label, so the pictures include any look that `main` changed since.
+- If someone pushes to the branch while the pictures are taken (about 20 minutes), nothing is committed, because the pictures
+  are of an older commit. Add the label again.
+- If the pictures already match, nothing is committed.
+- Pull requests from forks are skipped, because their branch can't be written to. Use one of the other routes there.
+- The job summary of the "Visual update (label)" run lists the pictures it changed.
 
 Baselines are made by CI's Linux Chrome. A picture made on another system or another Chrome build can differ in text
 rendering by more than the tolerance, so a local run may fail pages you did not touch; commit CI's pictures, not local ones.
