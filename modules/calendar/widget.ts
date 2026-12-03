@@ -81,7 +81,7 @@ export function widgetQuery(input: { filter?: string; category?: string; limit?:
   return text ? `?${text}` : "";
 }
 
-/** "Iowa-Missouri Conference upcoming events"; just "Upcoming events" when no short name is stored. */
+/** "Iowa-Missouri Conference upcoming events"; just "Upcoming events" when neither a short name nor an organization name is stored (a blank short name takes the organization name). */
 export function widgetFrameTitle(branding: Pick<Branding, "shortName">) {
   return branding.shortName === NEUTRAL_ORGANIZATION_NAME ? "Upcoming events" : `${branding.shortName} upcoming events`;
 }

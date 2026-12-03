@@ -12,9 +12,10 @@ import { certificateActor } from "@/modules/club-certificates/actor";
 import { formatCompletionDate } from "@/modules/club-certificates/domain";
 import { certificateVerifyHost } from "@/modules/club-certificates/qr";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
-import { certificateLogos, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
+import { certificateLogos, isStoredLogo, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
 import { loadCertificateSheets } from "@/modules/club-certificates/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 export const metadata: Metadata = { title: "Print certificates" };
@@ -43,7 +44,8 @@ export default async function ClubCertificatePrintPage({
   const pages = groupIntoPrintSheets(result.sheets, layout);
   const logoChoice = parseCertificateLogo(logoParam);
   const branding = await loadBranding();
-  const logo = resolveCertificateLogo(logoChoice, result.clubKind, branding);
+  const siteOrigin = siteBaseUrl();
+  const logo = resolveCertificateLogo(logoChoice, result.clubKind, branding, siteOrigin);
   // The links keep the picked completions, and the layout and logo that were chosen (no logo is added until one is picked).
   const printHref = (nextLayout: CertificateLayout, nextLogo: CertificateLogo | null) => {
     const query = new URLSearchParams();
@@ -70,7 +72,7 @@ export default async function ClubCertificatePrintPage({
         {result.sheets.length > 0 && (
           <nav aria-label="Logo" className={styles.layoutChoice}>
             <span className={styles.layoutLabel}>Logo</span>
-            {certificateLogos(branding).map((entry) => (
+            {certificateLogos(branding, siteOrigin).map((entry) => (
               <Link aria-current={entry.value === logo.value ? "true" : undefined} className={styles.layoutOption} href={logoHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
             ))}
           </nav>
@@ -88,7 +90,7 @@ export default async function ClubCertificatePrintPage({
                   {page.map((sheet) => (
                     <section aria-label={`Certificate for ${formatPersonName(sheet)}: ${sheet.title}`} className={styles.certificate} key={sheet.key}>
                       <div className={styles.head}>
-                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} unoptimized src={logo.path} width={72} />
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={logo.path} unoptimized={isStoredLogo(logo)} width={72} />
                         <h2 className={styles.heading}>Certificate of completion</h2>
                       </div>
                       <div className={styles.body}>

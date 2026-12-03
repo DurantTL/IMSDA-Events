@@ -510,6 +510,17 @@ describe("platform settings branding fields (#2026)", () => {
     }
   });
 
+  it("says what is wrong with a one-line value in words, never a bare 'Invalid input'", () => {
+    for (const [field, max] of [["shortName", 40], ["productName", 60], ["productDescriptor", 80], ["regionLine", 80], ["youthOfficeMailingAddress", 160]] as const) {
+      for (const bad of ["a".repeat(max + 1), "Line one\nLine two", "Tab\there"]) {
+        const result = platformSettingsInputSchema.safeParse(validInput({ [field]: bad }));
+        expect(result.success).toBe(false);
+        const messages = !result.success ? result.error.issues.filter((issue) => issue.path[0] === field).map((issue) => issue.message) : [];
+        expect(messages).toEqual([`Use one line with no tabs, up to ${max} characters.`]);
+      }
+    }
+  });
+
   it("refuses an over-long value and a malformed club help address", () => {
     expect(() => platformSettingsInputSchema.parse(validInput({ shortName: "a".repeat(41) }))).toThrow();
     expect(() => platformSettingsInputSchema.parse(validInput({ productName: "a".repeat(61) }))).toThrow();

@@ -108,8 +108,9 @@ describe("calendar feed", () => {
     const example = build(resolveBranding({ organizationName: "Example Union", shortName: "Example", productName: "Example, Hub/One" }));
     expect(example).toContain("PRODID:-//Example\\, Hub One//Calendar feed//EN\r\n");
     expect(example).toContain("X-WR-CALNAME:Example calendar\r\n");
-    // No short name stored: the product name names the calendar.
-    expect(build({ productName: "Example Hub", shortName: "Events" })).toContain("X-WR-CALNAME:Example Hub calendar\r\n");
+    // A blank short name takes the organization name; the product name is used only when that is blank too.
+    expect(build(resolveBranding({ organizationName: "Example Union", productName: "Example Hub" }))).toContain("X-WR-CALNAME:Example Union calendar\r\n");
+    expect(build(resolveBranding({ organizationName: "Events", productName: "Example Hub" }))).toContain("X-WR-CALNAME:Example Hub calendar\r\n");
     const blank = build(resolveBranding(null));
     expect(blank).toContain("PRODID:-//Events//Calendar feed//EN\r\n");
     expect(blank).toContain("X-WR-CALNAME:Events calendar\r\n");

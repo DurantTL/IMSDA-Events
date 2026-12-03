@@ -73,7 +73,7 @@ export type Branding = {
   generalHelpPhone: string | null;
   /** The club help address; the general help address when none is set; null when neither is. */
   clubHelpEmail: string | null;
-  /** "<product name> calendar" and "<product name> home", for link labels and the calendar feed name. */
+  /** "<product name> calendar" and "<product name> home", for link labels. (The calendar feed is named from the short name: `calendarFeedName`.) */
   calendarLabel: string;
   homeLabel: string;
   /**

@@ -428,7 +428,7 @@ export type CalendarBranding = Pick<Branding, "productName" | "shortName">;
 
 /**
  * The name a subscriber sees for the feed, "<short name> calendar" (#2026), named after the conference; the same text the
- * subscribe links carry. With no short name stored it is "<product name> calendar".
+ * subscribe links carry. A blank short name already takes the organization name (`resolveBranding`), so the product name is used only when the organization name is blank too.
  */
 export function calendarFeedName(branding: CalendarBranding) {
   return `${branding.shortName === NEUTRAL_ORGANIZATION_NAME ? branding.productName : branding.shortName} calendar`;

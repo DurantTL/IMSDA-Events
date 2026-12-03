@@ -12,8 +12,9 @@ import { clubAwardPrintQuery, parseClubAwardQuery } from "@/modules/club-certifi
 import { loadClubAwardPage, loadClubAwardSheets } from "@/modules/club-certificates/club-award-repository";
 import { formatCompletionDate } from "@/modules/club-certificates/domain";
 import { CERTIFICATE_LAYOUTS, describePrintLayout, groupIntoPrintSheets, parseCertificateLayout, type CertificateLayout } from "@/modules/club-certificates/layout";
-import { certificateLogos, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
+import { certificateLogos, isStoredLogo, parseCertificateLogo, resolveCertificateLogo, type CertificateLogo } from "@/modules/club-certificates/logo";
 import { certificateVerifyHost } from "@/modules/club-certificates/qr";
+import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 export const metadata: Metadata = { title: "Club awards", robots: { index: false, follow: false, nocache: true } };
@@ -51,6 +52,7 @@ export default async function ClubAwardPrintPage({
   if (!result) redirect("/no-access");
   const host = certificateVerifyHost();
   const branding = await loadBranding();
+  const siteOrigin = siteBaseUrl();
   const layout = parseCertificateLayout(query.layout);
   const pages = groupIntoPrintSheets(result.sheets, layout);
   // An explicit logo applies to every certificate; without one, each certificate uses its own club's logo.
@@ -79,7 +81,7 @@ export default async function ClubAwardPrintPage({
           <nav aria-label="Logo" className={styles.layoutChoice}>
             <span className={styles.layoutLabel}>Logo</span>
             <Link aria-current={logoChoice === null ? "true" : undefined} className={styles.layoutOption} href={logoHref(null)} replace>Each club&apos;s own</Link>
-            {certificateLogos(branding).map((entry) => (
+            {certificateLogos(branding, siteOrigin).map((entry) => (
               <Link aria-current={entry.value === logoChoice ? "true" : undefined} className={styles.layoutOption} href={logoHref(entry.value)} key={entry.value} replace>{entry.label}</Link>
             ))}
           </nav>
@@ -94,10 +96,12 @@ export default async function ClubAwardPrintPage({
             <div {...(layout === "1" ? {} : { "aria-label": "Preview of the printed sheets", role: "region", tabIndex: 0 })} className={`${styles.sheets} ${styles[`layout${layout}`]}`}>
               {pages.map((page) => (
                 <div className={styles.page} key={page[0]!.code}>
-                  {page.map((sheet) => (
+                  {page.map((sheet) => {
+                    const sheetLogo = resolveCertificateLogo(logoChoice, sheet.clubKind, branding, siteOrigin);
+                    return (
                     <section aria-label={`Certificate for ${sheet.clubName}: ${sheet.awardName}`} className={styles.certificate} key={sheet.code}>
                       <div className={styles.head}>
-                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} unoptimized src={resolveCertificateLogo(logoChoice, sheet.clubKind, branding).path} width={72} />
+                        <Image alt="" aria-hidden="true" className={styles.symbol} height={72} src={sheetLogo.path} unoptimized={isStoredLogo(sheetLogo)} width={72} />
                         <h2 className={styles.heading}>Certificate of recognition</h2>
                       </div>
                       <div className={styles.body}>
@@ -116,7 +120,8 @@ export default async function ClubAwardPrintPage({
                         <VerifyCorner code={sheet.code} host={host} />
                       </div>
                     </section>
-                  ))}
+                    );
+                  })}
                 </div>
               ))}
             </div>

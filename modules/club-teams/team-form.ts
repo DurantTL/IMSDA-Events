@@ -80,7 +80,7 @@ function listNames(names: readonly string[]) {
 
 const MAX_SLOTS_WITHOUT_ALTERNATE = 6;
 
-/** "Iowa-Missouri Conference Pathfinder" from the short name; just "Pathfinder" when no short name is stored. */
+/** "Iowa-Missouri Conference Pathfinder" from the short name; just "Pathfinder" when neither a short name nor an organization name is stored (a blank short name takes the organization name). */
 export function teamFormConference(branding: Pick<Branding, "shortName">) {
   return branding.shortName === NEUTRAL_ORGANIZATION_NAME ? "Pathfinder" : `${branding.shortName} Pathfinder`;
 }
