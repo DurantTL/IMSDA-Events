@@ -6460,6 +6460,13 @@ model Honor {
   catalogNumber  String?
   /// The General Conference honor category (#531).
   category       HonorCategory?
+  /// Facts from the Pathfinder Wiki page (#2111), all optional: skill level
+  /// 1 to 3, the year introduced, who approved it, and the wiki's Answer Key
+  /// page address (a recorded requirement source only; no answer text is kept).
+  skillLevel        Int?
+  yearIntroduced    Int?
+  approvalAuthority String?
+  answerKeyUrl      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 

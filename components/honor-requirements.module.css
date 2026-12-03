@@ -11,3 +11,5 @@
 .credit a { color: var(--imsda-purple); text-decoration: underline; text-underline-offset: 3px; }
 .facts { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .facts > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.answerKey { margin: 12px 0 0; }
+.answerKey a { display: inline-flex; align-items: center; min-height: 44px; color: var(--imsda-purple); font-size: max(var(--type-staff-floor, 0px), 0.875rem); text-decoration: underline; text-underline-offset: 3px; }

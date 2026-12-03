@@ -110,6 +110,10 @@ const honorSelect = {
   isActive: true,
   catalogNumber: true,
   category: true,
+  skillLevel: true,
+  yearIntroduced: true,
+  approvalAuthority: true,
+  answerKeyUrl: true,
   updatedAt: true,
   // Classes that teach this honor, as one of several or alone (#812).
   _count: { select: { offeringHonors: true } },
@@ -129,6 +133,10 @@ function serializeHonor(honor: Prisma.HonorGetPayload<{ select: typeof honorSele
     isActive: honor.isActive,
     catalogNumber: honor.catalogNumber,
     category: honor.category,
+    skillLevel: honor.skillLevel,
+    yearIntroduced: honor.yearIntroduced,
+    approvalAuthority: honor.approvalAuthority,
+    answerKeyUrl: honor.answerKeyUrl,
     offeringCount: honor._count.offeringHonors,
     requirementCount: honor.requirementSets[0]?._count.requirements ?? 0,
     updatedAt: honor.updatedAt.toISOString(),
@@ -1031,6 +1039,10 @@ export async function applyHonorImport(steps: readonly HonorImportStep[], actorU
             isActive: row.isActive ?? true,
             catalogNumber: row.catalogNumber ?? null,
             category: row.category ?? null,
+            skillLevel: row.skillLevel ?? null,
+            yearIntroduced: row.yearIntroduced ?? null,
+            approvalAuthority: row.approvalAuthority ?? null,
+            answerKeyUrl: row.answerKeyUrl ?? null,
           })),
         });
       }
@@ -1044,6 +1056,10 @@ export async function applyHonorImport(steps: readonly HonorImportStep[], actorU
             ...(row.isActive === undefined ? {} : { isActive: row.isActive }),
             ...(row.catalogNumber === undefined ? {} : { catalogNumber: row.catalogNumber }),
             ...(row.category === undefined ? {} : { category: row.category }),
+            ...(row.skillLevel === undefined ? {} : { skillLevel: row.skillLevel }),
+            ...(row.yearIntroduced === undefined ? {} : { yearIntroduced: row.yearIntroduced }),
+            ...(row.approvalAuthority === undefined ? {} : { approvalAuthority: row.approvalAuthority }),
+            ...(row.answerKeyUrl === undefined ? {} : { answerKeyUrl: row.answerKeyUrl }),
           },
         });
       }
