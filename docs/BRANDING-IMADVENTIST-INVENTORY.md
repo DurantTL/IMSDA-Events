@@ -108,6 +108,9 @@ neutral "Events", so a closing line reads "Events" and "Set up your Events accou
   per-event web address), `access/no-access-copy.ts`, `access/request-security.ts`.
 - Passkey and authenticator names (`access/` and `attendee-accounts/`), Square descriptions and the in-app payment log text
   (`payments/square-*`), the content security policy defaults.
+- Staff screens that still name the product: `components/communications-workspace.tsx` (the sender-name default, the "all IMAdventist announcements" label,
+  the reviewed-reminder and request notes, the preheader help and preview, around lines 174, 1662, 1771, 1919, 2003 and 2056) and
+  `components/people-workspace.tsx` ("all IMAdventist announcements").
 - Operations text: `operations/alerting.ts` (webhook text) and `discord-alerts-domain.ts` (bot name, test message).
 - Starters, help guides and setup help copy (`event-templates/starters.ts`, `setup-help/*`, `help/guides.ts`, `forms/*`),
   the READMEs, `lib/brand.ts` name constants, `lib/env.ts` (`ACCOUNT_EMAIL_SENDER_NAME` default), the guard test for literals

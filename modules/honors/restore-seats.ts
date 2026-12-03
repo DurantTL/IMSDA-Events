@@ -235,13 +235,14 @@ async function queueNotice(
   if (!registration) return null;
   const { email, name } = contactOf(registration);
   if (!email) return null;
-  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
+  const { productName } = await loadBranding(tx);
+  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: productName, senderEmail: null, replyToEmail: null };
   // A club director opens the club's page; a group contact has no account, so the private link to their registration goes
   // in when the message is delivered (the sentinel is resolved there).
   const link = owner.kind === "club"
     ? `${getServerEnv().APP_BASE_URL}/account/clubs/${owner.organizationId}/events/${input.eventId}`
     : REGISTRATION_MANAGE_LINK_SENTINEL;
-  const notice = notRestoredNotice({ directorName: name, eventName, items, link, changesOpen, ownerKind: owner.kind, productName: (await loadBranding(tx)).productName });
+  const notice = notRestoredNotice({ directorName: name, eventName, items, link, changesOpen, ownerKind: owner.kind, productName });
   const idempotencyKey = `honor-class-picks-not-restored:${input.registrationId}:${input.correlationId}`;
   const holdNote = suppressionNote(settings);
   const suppressed = holdNote !== null;

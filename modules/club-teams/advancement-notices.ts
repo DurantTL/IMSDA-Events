@@ -122,11 +122,11 @@ export async function sendAdvancementNotices(eventId: string, toLevel: TeamLevel
       loadEventEmailSettings(tx, eventId),
     ]);
     if (!event || !settings) throw new ClubTeamError("RESULT_INVALID", "This event doesn't use team rules, so it has no team levels.");
-    const delivery = messageSettings ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
+    const { productName } = await loadBranding(tx);
+    const delivery = messageSettings ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: productName, senderEmail: null, replyToEmail: null };
     const info = levelInfoFor(levelInfoFromJson(settings.levelInfo), toLevel);
     const teams = await advancedTeams(tx, eventId, toLevel);
     const base = getServerEnv().APP_BASE_URL;
-    const { productName } = await loadBranding(tx);
     const holdNote = suppressionNote(delivery);
     const suppressed = holdNote !== null;
     const summary: SendNoticesResult = { level: toLevel, toSend: 0, alreadyQueued: 0, noEmail: 0, date: info?.date ?? null, place: info?.place.trim() ?? "", queued: 0, messageIds: [] };

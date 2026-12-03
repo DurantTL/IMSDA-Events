@@ -155,7 +155,7 @@ import { formatPersonName } from "@/lib/person-name";
 import { emailIsClubLinked } from "@/modules/communications/email-layout";
 import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
 import { loadBranding, type BrandingReader } from "@/modules/system-admin/branding";
-import type { Branding } from "@/modules/system-admin/branding-domain";
+import { BRANDING_SELECT, resolveBranding, type Branding } from "@/modules/system-admin/branding-domain";
 
 /** Settings for an event that has no row yet: captured locally, sent under the product's name from Platform settings (#2026). */
 async function fallbackSettings(client: BrandingReader) {
@@ -515,8 +515,10 @@ export async function ensureEventMessagingDefaults(eventId: string) {
   // because somebody edited the platform later.
   const platform = await prisma.platformSettings.findUnique({
     where: { id: "platform" },
-    select: { defaultSenderName: true },
+    select: { ...BRANDING_SELECT, defaultSenderName: true },
   });
+  // The display name for a new event: the platform's, else the product's name, read here so nothing is read in the transaction.
+  const defaultSenderName = platform?.defaultSenderName || resolveBranding(platform).productName;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await prisma.$transaction(async (tx) => {
@@ -525,7 +527,7 @@ export async function ensureEventMessagingDefaults(eventId: string) {
           update: {},
           create: {
             eventId,
-            senderName: platform?.defaultSenderName || (await loadBranding(prisma)).productName,
+            senderName: defaultSenderName,
             // The reply-to is the event's own override (#1043); blank follows the platform's. Not paused: real email is on
             // for a new event wherever this environment has email configured.
             replyToEmail: null,

@@ -45,7 +45,10 @@ export function conferenceModifier(branding: NameParts) {
   return `the ${name.replace(/^the\s+/i, "")}`;
 }
 
-/** "a" or "an" before a name, by its first letter ("an Events app", "a Camp app"). */
+/** "a" or "an" before a name, by its first sound ("an Events app", "a Camp app", "a Union app"). */
 export function withArticle(name: string) {
-  return `${/^[aeiou]/i.test(name.trim()) ? "an" : "a"} ${name}`;
+  const text = name.trim();
+  // A vowel letter said as a consonant ("Union", "Unity", "Use", "Europe", "One") takes "a".
+  const consonantSound = /^(uni|use|usu|uti|eu|ew|one|once)/i.test(text);
+  return `${/^[aeiou]/i.test(text) && !consonantSound ? "an" : "a"} ${name}`;
 }

@@ -165,11 +165,11 @@ async function queuePermissionRequest(
   }
   if (recipients.length === 0) return [];
 
-  const messageSettings = await loadEventEmailSettings(tx, input.eventId) ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
+  const { productName } = await loadBranding(tx);
+  const messageSettings = await loadEventEmailSettings(tx, input.eventId) ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: productName, senderEmail: null, replyToEmail: null };
   const label = teamLabel(registration.clubRegistration?.organization.name ?? "A club", registration.clubRegistration?.teamName ?? null);
   const dateText = settings?.ageAsOf ? formatCalendarDate(settings.ageAsOf) : "the event date";
   const baseUrl = getServerEnv().APP_BASE_URL;
-  const { productName } = await loadBranding(tx);
   // Each new flag has its own id, so a flag made after an earlier one was cleared is a new request and emails again.
   const requestKey = [...input.people.map((person) => person.rowId)].sort().join(",");
   const ids: string[] = [];

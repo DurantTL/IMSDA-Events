@@ -24,6 +24,8 @@ import { clubRoleGivenEmail } from "@/modules/organizations/club-role-notice";
 import { notificationEmailContent } from "@/modules/registration-form-notifications/domain";
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
 import { systemTestEmailBody, systemTestEmailSubject } from "@/modules/communications/system-test-email";
+import { withArticle } from "@/modules/communications/branding-copy";
+import { loadCentralSender } from "@/modules/communications/effective-delivery";
 import { DEFAULT_BRANDING, resolveBranding } from "@/modules/system-admin/branding-domain";
 
 /** Email and message text reads the product's name from Platform settings (#2026, part 4a). Synthetic names only. */
@@ -109,6 +111,29 @@ describe("emails close with the product name from Platform settings", () => {
   });
 });
 
+describe("the central sender name", () => {
+  const central = (row: Record<string, unknown> | null) => loadCentralSender({ platformSettings: { findUnique: async () => row } } as never);
+
+  it("is the saved name, else the product's name, else the neutral name; the addresses pass through", async () => {
+    const row = { organizationName: "Example Conference", productName: "Example Events", defaultSenderEmail: "send@example.test", defaultReplyToEmail: "reply@example.test" };
+    expect(await central({ ...row, defaultSenderName: "Example Office" })).toEqual({ name: "Example Office", email: "send@example.test", replyTo: "reply@example.test" });
+    expect(await central({ ...row, defaultSenderName: "  " })).toEqual({ name: "Example Events", email: "send@example.test", replyTo: "reply@example.test" });
+    expect(await central(null)).toEqual({ name: "Events", email: null, replyTo: null });
+  });
+});
+
+describe("withArticle", () => {
+  it("goes by the first sound", () => {
+    expect(withArticle("Union Events")).toBe("a Union Events");
+    expect(withArticle("Unity Hub")).toBe("a Unity Hub");
+    expect(withArticle("Europe Events")).toBe("a Europe Events");
+    expect(withArticle("One Church")).toBe("a One Church");
+    expect(withArticle("Events")).toBe("an Events");
+    expect(withArticle("Under One Roof")).toBe("an Under One Roof");
+    expect(withArticle("Camp Hub")).toBe("a Camp Hub");
+  });
+});
+
 describe("the modules that write email text name no organization in code", () => {
   it("hold no product or conference literal in their message wording", () => {
     for (const file of [
@@ -143,9 +168,30 @@ describe("the modules that write email text name no organization in code", () =>
       "modules/registration-form-notifications/domain.ts",
       "modules/staff-invitations/repository.ts",
       "modules/support/problem-report-copy-content.ts",
+      "modules/communications/messaging-repository.ts",
+      "modules/communications/event-email-pause.ts",
+      "modules/communications/send-check.ts",
+      "modules/communications/email-preferences.ts",
+      "modules/communications/email-preferences-repository.ts",
+      "modules/payments/repository.ts",
+      "modules/registration-form-notifications/after-commit.ts",
+      "modules/registration-form-notifications/queue.ts",
+      "modules/honors/class-change-emails.ts",
+      "modules/honors/watch-emails.ts",
+      "modules/club-messages/repository.ts",
+      "modules/event-debriefs/dispatch.ts",
+      "modules/baptism-follow-up/notice.ts",
+      "modules/calendar/deadline-reminders.ts",
+      "modules/club-forms/links.ts",
+      "modules/health-records/repository.ts",
+      "modules/support/problem-report-copy.ts",
+      "modules/background-checks/reminders.ts",
     ]) {
       const code = readFileSync(file, "utf8").split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
       expect(code, file).not.toMatch(/IMAdventist|IMSDA|imsda\.org|Iowa|Missouri|Seventh-day/);
     }
+    // The template list keeps its sample "Des Moines, Iowa" location; nothing else there names an organization.
+    const templates = readFileSync("modules/communications/templates.ts", "utf8").split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
+    expect(templates).not.toMatch(/IMAdventist|IMSDA|imsda\.org|Missouri|Seventh-day/);
   });
 });
