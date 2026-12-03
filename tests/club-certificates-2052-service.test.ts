@@ -20,7 +20,7 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/honors/member-honor-repository", () => ({ listClubHonorsPage: mocks.listClubHonorsPage }));
 
-import { findCertificateForCheck, loadCertificateSheets, loadClubCertificates, voidClubCertificate } from "@/modules/club-certificates/repository";
+import { findCertificateForCheck, loadCertificatePreview, recordCertificateSheets, loadClubCertificates, voidClubCertificate } from "@/modules/club-certificates/repository";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 const now = new Date("2026-11-12T12:00:00.000Z");
@@ -48,9 +48,9 @@ beforeEach(() => {
   mocks.prisma.clubCertificate.create.mockImplementation(async ({ data }: { data: { code: string } }) => ({ id: `cert-${++made}`, code: data.code }));
 });
 
-describe("printing records a certificate", () => {
+describe("recording a certificate (Record and print)", () => {
   it("makes one record with an 8-character number, a snapshot of what was printed, and the director who printed it", async () => {
-    const result = await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     const created = mocks.prisma.clubCertificate.create.mock.calls[0]![0].data;
     expect(created).toMatchObject({ organizationId: "club-1", personId: "p1", kind: "HONOR", refId: "h1", title: "Archery", completedOn: "2026-10-04", clubName: "Test Pathfinders", activeKey: ACTIVE_KEY, issuedByAccountId: "account-1" });
     expect(created.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{8}$/);
@@ -59,7 +59,7 @@ describe("printing records a certificate", () => {
   });
 
   it("records a staff user acting as the director by user id, and audits the print with ids only", async () => {
-    await loadCertificateSheets("club-1", director, "h:m1:h1", staffActor, now);
+    await recordCertificateSheets("club-1", director, "h:m1:h1", staffActor, now);
     expect(mocks.prisma.clubCertificate.create.mock.calls[0]![0].data).toMatchObject({ issuedByUserId: "staff-1" });
     expect(mocks.prisma.clubCertificate.create.mock.calls[0]![0].data).not.toHaveProperty("issuedByAccountId");
     expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
@@ -70,7 +70,7 @@ describe("printing records a certificate", () => {
 
   it("reuses the same number on a reprint, creating and auditing nothing", async () => {
     mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: ACTIVE_KEY, code: "ABCD2345" }]);
-    const result = await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     expect(result?.sheets[0]?.code).toBe("ABCD2345");
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
@@ -79,7 +79,7 @@ describe("printing records a certificate", () => {
 
   it("issues a new number after a certificate was voided, because only valid ones are looked up", async () => {
     // A voided row has no activeKey, so the lookup by key finds nothing and a new record is made.
-    const result = await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     expect(mocks.prisma.clubCertificate.create).toHaveBeenCalledTimes(1);
     expect(result?.sheets[0]?.code).toBeTruthy();
   });
@@ -87,7 +87,7 @@ describe("printing records a certificate", () => {
   it("uses the winner's number when two prints race for the same completion", async () => {
     mocks.prisma.clubCertificate.create.mockRejectedValueOnce(uniqueError());
     mocks.prisma.clubCertificate.findUnique.mockResolvedValueOnce({ code: "WINNER23" });
-    const result = await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     expect(result?.sheets[0]?.code).toBe("WINNER23");
     expect(mocks.prisma.clubCertificate.create).toHaveBeenCalledTimes(1);
     expect(mocks.prisma.clubCertificate.findUnique).toHaveBeenCalledWith({ where: { activeKey: ACTIVE_KEY }, select: { code: true } });
@@ -95,27 +95,100 @@ describe("printing records a certificate", () => {
 
   it("draws another number when the number collides", async () => {
     mocks.prisma.clubCertificate.create.mockRejectedValueOnce(uniqueError());
-    const result = await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     expect(mocks.prisma.clubCertificate.create).toHaveBeenCalledTimes(2);
     expect(result?.sheets).toHaveLength(1);
   });
 
   it("gives up with a plain error when every number collides, and lets other errors through", async () => {
     mocks.prisma.clubCertificate.create.mockRejectedValue(uniqueError());
-    await expect(loadCertificateSheets("club-1", director, "h:m1:h1", actor, now)).rejects.toThrow("could not be made");
+    await expect(recordCertificateSheets("club-1", director, "h:m1:h1", actor, now)).rejects.toThrow("could not be made");
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
     mocks.prisma.clubCertificate.create.mockReset();
     mocks.prisma.clubCertificate.create.mockRejectedValue(new Error("database down"));
-    await expect(loadCertificateSheets("club-1", director, "h:m1:h1", actor, now)).rejects.toThrow("database down");
+    await expect(recordCertificateSheets("club-1", director, "h:m1:h1", actor, now)).rejects.toThrow("database down");
   });
 
   it("records nothing for a club without the feature, for a registrar, and for items that are not current completions", async () => {
-    expect(await loadCertificateSheets("club-1", registrar, "h:m1:h1", actor, now)).toBeNull();
+    expect(await recordCertificateSheets("club-1", registrar, "h:m1:h1", actor, now)).toBeNull();
     mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue(null);
-    expect(await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now)).toBeNull();
+    expect(await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now)).toBeNull();
     mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
-    const result = await loadCertificateSheets("club-1", director, "h:m9:h1,junk", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "h:m9:h1,junk", actor, now);
     expect(result?.sheets).toEqual([]);
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("the preview (opening the print page)", () => {
+  it("writes nothing: no record, no audit entry, and an unrecorded completion has no number", async () => {
+    const result = await loadCertificatePreview("club-1", director, "h:m1:h1", now);
+    expect(result?.sheets).toHaveLength(1);
+    expect(result?.sheets[0]).toMatchObject({ key: "h:m1:h1", code: null });
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("shows the number an already recorded completion has", async () => {
+    mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: ACTIVE_KEY, code: "ABCD2345" }]);
+    const result = await loadCertificatePreview("club-1", director, "h:m1:h1", now);
+    expect(result?.sheets[0]?.code).toBe("ABCD2345");
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+  });
+
+  it("is null for a registrar or a club without the feature, and drops items that are not current completions", async () => {
+    expect(await loadCertificatePreview("club-1", registrar, "h:m1:h1", now)).toBeNull();
+    mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue(null);
+    expect(await loadCertificatePreview("club-1", director, "h:m1:h1", now)).toBeNull();
+    mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
+    expect((await loadCertificatePreview("club-1", director, "h:m9:h1,junk", now))?.sheets).toEqual([]);
+  });
+
+  it("recording after a preview records once: a second record finds the first one's number and creates nothing", async () => {
+    await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    expect(mocks.prisma.clubCertificate.create).toHaveBeenCalledTimes(1);
+    const code = mocks.prisma.clubCertificate.create.mock.calls[0]![0].data.code as string;
+    mocks.prisma.clubCertificate.findMany.mockResolvedValue([{ activeKey: ACTIVE_KEY, code }]);
+    const again = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    expect(again?.sheets[0]?.code).toBe(code);
+    expect(mocks.prisma.clubCertificate.create).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a failure partway through recording", () => {
+  it("still audits the certificates made before it, then rethrows", async () => {
+    mocks.listClubHonorsPage.mockResolvedValue([
+      { memberId: "m1", firstName: "Ann", lastName: "Example", classLevel: null, honors: [
+        { honorId: "h1", honorCode: "A", honorName: "Archery", status: "COMPLETED", completionDate: "2026-10-04", createdAt: "", recordedAtOrganizationId: "club-1" },
+        { honorId: "h2", honorCode: "B", honorName: "Birds", status: "COMPLETED", completionDate: "2026-10-05", createdAt: "", recordedAtOrganizationId: "club-1" },
+      ] },
+    ]);
+    let made = 0;
+    mocks.prisma.clubCertificate.create.mockImplementation(async ({ data }: { data: { code: string } }) => {
+      if (made >= 1) throw uniqueError();
+      made += 1;
+      return { id: `cert-${made}`, code: data.code };
+    });
+    await expect(recordCertificateSheets("club-1", director, "h:m1:h1,h:m1:h2", actor, now)).rejects.toThrow("could not be made");
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CERTIFICATES_ISSUED", metadata: { organizationId: "club-1", count: 1, certificateIds: ["cert-1"] } });
+  });
+  it("keeps the original error when the audit entry also fails", async () => {
+    mocks.listClubHonorsPage.mockResolvedValue([
+      { memberId: "m1", firstName: "Ann", lastName: "Example", classLevel: null, honors: [
+        { honorId: "h1", honorCode: "A", honorName: "Archery", status: "COMPLETED", completionDate: "2026-10-04", createdAt: "", recordedAtOrganizationId: "club-1" },
+        { honorId: "h2", honorCode: "B", honorName: "Birds", status: "COMPLETED", completionDate: "2026-10-05", createdAt: "", recordedAtOrganizationId: "club-1" },
+      ] },
+    ]);
+    let made = 0;
+    mocks.prisma.clubCertificate.create.mockImplementation(async ({ data }: { data: { code: string } }) => {
+      if (made >= 1) throw uniqueError();
+      made += 1;
+      return { id: `cert-${made}`, code: data.code };
+    });
+    mocks.writeAuditLog.mockRejectedValueOnce(new Error("audit down"));
+    await expect(recordCertificateSheets("club-1", director, "h:m1:h1,h:m1:h2", actor, now)).rejects.toThrow("could not be made");
   });
 });
 
