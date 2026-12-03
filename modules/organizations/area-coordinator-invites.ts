@@ -1,5 +1,6 @@
 import "server-only";
 import { logError } from "@/lib/logger";
+import { conferenceRef, withArticle } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -60,7 +61,6 @@ export function inviteMinistries(values: readonly string[] | undefined): ClubKin
 
 export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string; branding?: Branding }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
-  const org = branding.organizationName;
   const product = branding.productName;
   const name = neutralizePlaceholders(rawInput.name.trim());
   const signUpUrl = clubInviteSignUpUrl(rawInput.email, "area");
@@ -70,7 +70,7 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
     bodyText: [
       `Hello ${name || "there"},`,
       "",
-      `${org} has invited you as an Area Coordinator on ${product}, where clubs keep their rosters and register for conference events.`,
+      `${conferenceRef(branding, { capital: true })} has invited you as an Area Coordinator on ${product}, where clubs keep their rosters and register for conference events.`,
       "",
       "Setting up takes about 10 minutes. Keep this email open and your phone nearby.",
       "",
@@ -83,7 +83,7 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
       "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
       "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
       "",
-      `Already have an ${product} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What you'll see:",
@@ -93,7 +93,7 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
       "",
       `This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`,
       "",
-      `Questions? Contact the ${org} youth department.`,
+      `Questions? Contact ${conferenceRef(branding)} youth department.`,
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",

@@ -5,6 +5,7 @@ import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
+import { conferenceRef } from "@/modules/communications/branding-copy";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
@@ -22,7 +23,8 @@ export function staffDraftLinkPath(token: string) {
 }
 
 export function staffDraftLinkEmailContent(input: { staffName: string; eventName: string; expiresOn: string; branding?: Branding }) {
-  const { organizationName: org, productName: product } = input.branding ?? DEFAULT_BRANDING;
+  const branding = input.branding ?? DEFAULT_BRANDING;
+  const product = branding.productName;
   const staffName = neutralizePlaceholders(input.staffName.trim() || "A staff member");
   const eventName = neutralizePlaceholders(input.eventName);
   return {
@@ -30,7 +32,7 @@ export function staffDraftLinkEmailContent(input: { staffName: string; eventName
     bodyText: [
       "Hello,",
       "",
-      `${staffName} at ${org} started your registration for ${eventName}. Open this private link to check your answers, add the rest and submit.`,
+      `${staffName} at ${conferenceRef(branding)} started your registration for ${eventName}. Open this private link to check your answers, add the rest and submit.`,
       "",
       STAFF_DRAFT_LINK_SENTINEL,
       "",

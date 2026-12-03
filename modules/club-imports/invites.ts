@@ -11,6 +11,7 @@ import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/or
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
+import { conferenceRef, withArticle } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 import {
@@ -173,7 +174,6 @@ export function clubInviteEmailContent(rawInput: {
   branding?: Branding;
 }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
-  const org = branding.organizationName;
   const product = branding.productName;
   // An application's club and director names are typed by a stranger (a People & access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
   // delivery (the account link one would throw): break any braces up (#817).
@@ -186,10 +186,10 @@ export function clubInviteEmailContent(rawInput: {
   const invitedBy = input.source === "CLUB"
     ? `${input.clubName}'s director or deputy has invited you as the club's ${role} on ${product}.`
     : input.source === "APPLICATION"
-      ? `Good news: ${org} approved your application, and ${input.clubName} is now set up on ${product}. You're invited as the club's ${role}.`
+      ? `Good news: ${conferenceRef(branding)} approved your application, and ${input.clubName} is now set up on ${product}. You're invited as the club's ${role}.`
       : input.source === "PEOPLE"
-        ? `${org} has invited you as ${input.clubName}'s ${role} on ${product}.`
-        : `${org} has set up ${input.clubName} on ${product} and invited you as the club's ${role}.`;
+        ? `${conferenceRef(branding, { capital: true })} has invited you as ${input.clubName}'s ${role} on ${product}.`
+        : `${conferenceRef(branding, { capital: true })} has set up ${input.clubName} on ${product} and invited you as the club's ${role}.`;
   // What this role does first, in the words of the club pages (Roster, Club events, Monthly Records).
   const firstSteps = input.role === "REPORTER"
     ? ["- Open Monthly Records to fill in and submit the club's report each month."]
@@ -222,7 +222,7 @@ export function clubInviteEmailContent(rawInput: {
       "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
       "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
       "",
-      `Already have an ${product} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What to do first:",
@@ -230,7 +230,7 @@ export function clubInviteEmailContent(rawInput: {
       "- Help guides with pictures are under Help on your account page.",
       "",
       ...expiryLine,
-      `Questions? Ask your Area Coordinator, or contact the ${org} youth department.`,
+      `Questions? Ask your Area Coordinator, or contact ${conferenceRef(branding)} youth department.`,
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",

@@ -3569,6 +3569,7 @@ export async function enqueuePublicRegistrationMessages(
   input: RegistrationMessageInput,
 ): Promise<QueuedRegistrationMessages> {
   const isDeferredOrganizationBilling = input.event.billingMode === "DEFERRED_ORGANIZATION_INVOICE";
+  // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
   const branding = await loadBranding(tx);
   const billedToGroup = isDeferredOrganizationBilling && Boolean(input.billedToGroup);
   const registrantNote = input.registrantNote ?? null;

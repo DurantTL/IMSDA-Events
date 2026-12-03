@@ -205,7 +205,7 @@ describe("external email queue", () => {
         toEmail: "attendee@example.test",
         subject: "Registration received",
         // The text part always ends with the shared footer block (#1443).
-        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
         idempotencyKey: "outbox:message-1",
       }),
       dependencies.configuration,
@@ -250,7 +250,7 @@ describe("external email queue", () => {
 
     expect(payload).not.toBeNull();
     // The text part is flattened to plain text at send time (#1411); the stored snapshot stays as written.
-    expect(payload!.bodyText).toMatch(/^Registration confirmed\n\nHello Avery\.\n\n--\nSent by IMAdventist /);
+    expect(payload!.bodyText).toMatch(/^Registration confirmed\n\nHello Avery\.\n\n--\nSent by IMSDA Events /);
     expect(payload!.bodyHtml).toContain("<!DOCTYPE html>");
     expect(payload!.bodyHtml).toContain("<h1>Registration confirmed</h1>");
     expect(payload!.bodyHtml).toContain("<strong>Avery</strong>");
@@ -467,7 +467,7 @@ describe("external email queue", () => {
     });
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
-        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
       }),
       dependencies.configuration,
     );
@@ -849,7 +849,7 @@ describe("account email queue", () => {
       expect.objectContaining({
         fromEmail: "no-reply@imsda.org",
         toEmail: "alex@imsda.org",
-        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
       }),
       dependencies.configuration,
     );

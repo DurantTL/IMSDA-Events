@@ -4,6 +4,7 @@ import { loadEventEmailSettings } from "@/modules/communications/effective-deliv
 import { withPlainLeadNote } from "@/modules/communications/email-html";
 import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { MessagingError } from "@/modules/communications/messaging-error";
@@ -413,6 +414,7 @@ async function enqueueTransactionalMessage(
     }),
   ]);
   const settings = settingsRow ?? fallbackSettings;
+  // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
   const branding = await loadBranding(tx);
   if (!registration) {
     return {
@@ -823,8 +825,10 @@ export function enqueueRegistrationUpdatedMessage(
 export async function enqueueStaffRegistrationUpdatedMessage(
   tx: Prisma.TransactionClient,
   input: Pick<TransactionalMessageInput, "eventId" | "registrationId" | "correlationId" | "transitionKey" | "recipientEmail" | "attachmentId" | "pricingSnapshot" | "leadNote">,
+  /** Read once by the caller when it queues one message per staff address; read here when absent. */
+  loadedBranding?: Branding,
 ) {
-  const branding = await loadBranding(tx);
+  const branding = loadedBranding ?? await loadBranding(tx);
   return enqueueTransactionalMessage(tx, {
     ...input,
     templateKey: "INTERNAL_NEW_REGISTRATION",

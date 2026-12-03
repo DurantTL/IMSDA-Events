@@ -203,22 +203,22 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   SHIRT_SIZE_REQUEST: "You got this because your registration needs a shirt size.",
   REGISTRATION_ACCESS_RECOVERY: `You got this because someone asked for a link to a registration using ${WHO}.`,
   EVENT_ANNOUNCEMENT: "You got this because you are registered for an event. Event staff send these updates to everyone registered.",
-  ACCOUNT_ACTIVATION: "You got this because an account was set up for you on IMAdventist.",
-  ACCOUNT_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on IMAdventist.`,
-  ATTENDEE_EMAIL_VERIFICATION: `You got this because someone asked to create an IMAdventist account with ${WHO}.`,
-  ATTENDEE_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on IMAdventist.`,
-  ATTENDEE_EDIT_VERIFICATION: "You got this because someone asked to change a registration while signed in to your IMAdventist account.",
-  ATTENDEE_SIGN_IN_CODE: `You got this because someone asked to sign in to IMAdventist with ${WHO}.`,
-  ATTENDEE_TWO_STEP_RECOVERY_CODE: `You got this because someone signed in to IMAdventist as ${WHO} and asked to recover two-step sign-in.`,
-  ATTENDEE_TWO_STEP_RECOVERY_NOTICE: `You got this because two-step sign-in was reset on the IMAdventist account for ${WHO}.`,
-  SECURITY_CHECK_CODE: `You got this because someone asked for a security code on IMAdventist using ${WHO}.`,
+  ACCOUNT_ACTIVATION: "You got this because an account was set up for you on {product}.",
+  ACCOUNT_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on {product}.`,
+  ATTENDEE_EMAIL_VERIFICATION: `You got this because someone asked to create an account on {product} with ${WHO}.`,
+  ATTENDEE_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on {product}.`,
+  ATTENDEE_EDIT_VERIFICATION: "You got this because someone asked to change a registration while signed in to your {product} account.",
+  ATTENDEE_SIGN_IN_CODE: `You got this because someone asked to sign in to {product} with ${WHO}.`,
+  ATTENDEE_TWO_STEP_RECOVERY_CODE: `You got this because someone signed in to {product} as ${WHO} and asked to recover two-step sign-in.`,
+  ATTENDEE_TWO_STEP_RECOVERY_NOTICE: `You got this because two-step sign-in was reset on the {product} account for ${WHO}.`,
+  SECURITY_CHECK_CODE: `You got this because someone asked for a security code on {product} using ${WHO}.`,
   REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED: "You got this because you registered for an event and your church or organization is being billed.",
-  CLUB_INVITE: "You got this because you were invited to a club role in IMAdventist.",
-  CLUB_ASSIGNMENTS: "You got this because you have a club role in IMAdventist.",
-  CUSTOM_MESSAGE: "You got this because event staff sent you a message through IMAdventist.",
-  CLUB_TEAM_ROLE_NOTIFICATION: "You got this because you were given a club role in IMAdventist.",
-  ACCOUNT_LOCKOUT: "You got this because sign-in to your IMAdventist account was locked after too many failed tries.",
-  ATTENDEE_LOCKOUT: "You got this because sign-in to your IMAdventist account was locked after too many failed tries.",
+  CLUB_INVITE: "You got this because you were invited to a club role in {product}.",
+  CLUB_ASSIGNMENTS: "You got this because you have a club role in {product}.",
+  CUSTOM_MESSAGE: "You got this because event staff sent you a message through {product}.",
+  CLUB_TEAM_ROLE_NOTIFICATION: "You got this because you were given a club role in {product}.",
+  ACCOUNT_LOCKOUT: "You got this because sign-in to your {product} account was locked after too many failed tries.",
+  ATTENDEE_LOCKOUT: "You got this because sign-in to your {product} account was locked after too many failed tries.",
   LOCATION_WAITLIST_DIGEST: "You got this because you coordinate or staff a location with a waitlist.",
   DEADLINE_REMINDER: "You got this because you are a club director or Area Coordinator and a conference deadline is coming up.",
   TEAM_PERMISSION_REQUEST: "You got this because you are the Area Coordinator, or event staff, for a team that needs permission.",
@@ -263,12 +263,16 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
 };
 
-const GENERIC_WHY = "You got this because of something you did on IMAdventist.";
+const GENERIC_WHY = "You got this because of something you did on {product}.";
+const PRODUCT = "{product}";
 
-export function emailWhyLine(templateKey: MessageTemplateKey | string | null | undefined, recipientEmail?: string | null) {
-  const line = templateKey ? (EMAIL_WHY_LINES as Record<string, string | undefined>)[templateKey] : undefined;
-  if (!line) return GENERIC_WHY;
-  return line.replace(WHO, recipientEmail?.trim() || "this address");
+export function emailWhyLine(
+  templateKey: MessageTemplateKey | string | null | undefined,
+  recipientEmail?: string | null,
+  productName: string = DEFAULT_EMAIL_LAYOUT_SETTINGS.productName,
+) {
+  const line = (templateKey ? (EMAIL_WHY_LINES as Record<string, string | undefined>)[templateKey] : undefined) ?? GENERIC_WHY;
+  return line.replace(WHO, recipientEmail?.trim() || "this address").split(PRODUCT).join(productName);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -313,7 +317,7 @@ export function emailLayoutContent(input: {
   return {
     context,
     headerName,
-    whyLine: emailWhyLine(input.templateKey, input.recipientEmail),
+    whyLine: emailWhyLine(input.templateKey, input.recipientEmail, settings.productName),
     helpLine,
     organizationName: settings.organizationName,
     subline: emailHeaderSubline(headerName, settings),
@@ -542,7 +546,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
   const barColor = look?.primary ?? L.bar;
   const barBorder = look?.accent ?? L.gold;
   const linkColor = look?.primary ?? L.link;
-  const whyLine = input.whyLine === undefined || input.whyLine === null ? GENERIC_WHY : oneLine(input.whyLine);
+  const whyLine = input.whyLine === undefined || input.whyLine === null ? GENERIC_WHY.replace(PRODUCT, oneLine(input.productName ?? "") || headerName) : oneLine(input.whyLine);
   const helpLine = input.helpLine === undefined
     ? emailHelpLine({ email: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpEmail, phone: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpPhone })
     : input.helpLine;
@@ -601,7 +605,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">',
     `<tr><td bgcolor="${barColor}" class="em-bar" style="background:${barColor};border-radius:12px 12px 0 0;border-bottom:4px solid ${barBorder};padding:16px 24px;">`,
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
-    ...(symbolUrl && !look?.logo ? [`<td width="34" height="34" valign="middle" style="width:34px;height:34px;">${brandLink(`<img src="${symbolUrl}" width="34" height="34" alt="" style="display:block;width:34px;height:34px;border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
+    ...(symbolUrl && !look?.logo ? [`<td height="34" valign="middle" style="height:34px;">${brandLink(`<img src="${symbolUrl}" height="34" alt="" style="display:block;height:34px;width:auto;max-width:160px;border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
     `<td style="padding-left:${symbolUrl && !look?.logo ? 12 : 0}px;font-family:${FONT};">`,
     ...(calendar ? [`<a href="${calendar}" style="color:${L.barInk};color:inherit;text-decoration:none;display:block;">`] : []),
     ...(look?.logo

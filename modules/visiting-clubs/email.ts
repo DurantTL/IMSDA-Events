@@ -8,6 +8,7 @@ import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { visitingClubInvitePath } from "@/modules/visiting-clubs/domain";
+import { conferenceRef } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -68,7 +69,7 @@ export async function queueVisitingInviteEmail(
       bodyTextSnapshot: [
         `Hello ${name},`,
         "",
-        `${branding.organizationName} has invited your club to ${eventName} as a visiting club. Open your private link, sign in or create an account with this email address, and tell us about your club:`,
+        `${conferenceRef(branding, { capital: true })} has invited your club to ${eventName} as a visiting club. Open your private link, sign in or create an account with this email address, and tell us about your club:`,
         "",
         VISITING_CLUB_LINK_SENTINEL,
         "",

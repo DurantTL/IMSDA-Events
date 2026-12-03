@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
 import { enqueueStaffRegistrationUpdatedMessage } from "@/modules/communications/transactional-messages";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 
 /** The line at the top of the registrant's "Updated" confirmation: the PDF is the new copy, and replaces the old. */
@@ -27,6 +28,7 @@ export async function queueStaffUpdatedRegistrationCopies(
 ) {
   if (!input.staffCopyEnabled) return { messageIds: [] as string[], pendingMessageIds: [] as string[] };
   const settings = await loadEventEmailSettings(tx, input.eventId);
+  const branding = await loadBranding(tx);
   const messageIds: string[] = [];
   const pendingMessageIds: string[] = [];
   for (const email of [...new Set(addresses(settings?.internalNotificationEmails))]) {
@@ -39,7 +41,7 @@ export async function queueStaffUpdatedRegistrationCopies(
       attachmentId: input.attachmentId,
       leadNote: STAFF_UPDATED_PDF_NOTE,
       ...(input.pricingSnapshot ? { pricingSnapshot: input.pricingSnapshot } : {}),
-    });
+    }, branding);
     messageIds.push(...queued.messageIds);
     pendingMessageIds.push(...queued.pendingMessageIds);
   }

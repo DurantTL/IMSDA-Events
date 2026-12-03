@@ -895,6 +895,7 @@ async function createPending(input: {
         // Staff get one digest per event per 15 minutes, with the count, never one email per team.
         const staff = notifyStaff ? await staffEmails(tx, input.event.id) : [];
         const waitingCount = await tx.generalLinkSubmission.count({ where: { eventId: input.event.id, status: "PENDING" } });
+        // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
         const branding = await loadBranding(tx);
         const reviewUrl = `${getServerEnv().APP_BASE_URL.replace(/\/+$/, "")}/people/pending-teams?event=${encodeURIComponent(input.event.id)}`;
         const window = staffDigestWindow(input.now);

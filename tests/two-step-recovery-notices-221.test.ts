@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 /**
  * The two emails of lost-device recovery (#221) and the pieces around "Sign out everywhere else": the code email
@@ -73,7 +74,17 @@ beforeEach(() => {
   messageOutbox.create.mockResolvedValue({ id: "msg_1" });
   messageOutbox.findUnique.mockResolvedValue({ recipientEmail: "director@example.test" });
   attendeeAccount.findUnique.mockResolvedValue({ email: "director@example.test", displayName: "Test Director" });
-  mocks.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount });
+  mocks.getPrisma.mockReturnValue({
+    messageOutbox,
+    attendeeAccount,
+    platformSettings: {
+      findUnique: async () => ({
+        organizationName: "Iowa-Missouri Conference of Seventh-day Adventists",
+        shortName: "Iowa-Missouri Conference",
+        productName: "IMAdventist",
+      }),
+    },
+  });
   mocks.attachRecovery.mockResolvedValue("518207");
   mocks.reuseRecovery.mockResolvedValue(null);
 });
@@ -119,10 +130,10 @@ describe("the recovery code email", () => {
   });
 
   it("is a branded email with its own reason line", () => {
-    const code = emailLayoutContent({ templateKey: "ATTENDEE_TWO_STEP_RECOVERY_CODE", recipientEmail: "director@example.test", replyToEmail: "help@imsda.org" });
+    const code = emailLayoutContent({ templateKey: "ATTENDEE_TWO_STEP_RECOVERY_CODE", recipientEmail: "director@example.test", replyToEmail: "help@imsda.org", settings: SEEDED_EMAIL_LAYOUT_SETTINGS });
     expect(code.context).toBe("general");
     expect(code.whyLine).toBe("You got this because someone signed in to IMAdventist as director@example.test and asked to recover two-step sign-in.");
-    const notice = emailLayoutContent({ templateKey: "ATTENDEE_TWO_STEP_RECOVERY_NOTICE", recipientEmail: "director@example.test", replyToEmail: "help@imsda.org" });
+    const notice = emailLayoutContent({ templateKey: "ATTENDEE_TWO_STEP_RECOVERY_NOTICE", recipientEmail: "director@example.test", replyToEmail: "help@imsda.org", settings: SEEDED_EMAIL_LAYOUT_SETTINGS });
     expect(notice.whyLine).toBe("You got this because two-step sign-in was reset on the IMAdventist account for director@example.test.");
   });
 });

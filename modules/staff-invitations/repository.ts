@@ -945,6 +945,7 @@ export async function submitInvitationRegistration(token: string, rawInput: unkn
     });
     const staff = notifyOffice ? await officeEmails(tx, event.id) : [];
     const waitingCount = await tx.staffInvitation.count({ where: { eventId: event.id, approval: "WAITING" } });
+    // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
     const branding = await loadBranding(tx);
     const reviewUrl = `${baseUrl().replace(/\/+$/, "")}/people/staff-invitations/approvals?event=${encodeURIComponent(event.id)}`;
     const window = officeDigestWindow(now);

@@ -8,6 +8,7 @@ import { getPrisma } from "@/lib/prisma";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
+import { conferenceRef } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -204,7 +205,7 @@ export async function queueInviteLinkEmail(
       bodyTextSnapshot: [
         `Hello ${name},`,
         "",
-        `${branding.organizationName} has invited you to apply to start a new Pathfinder club. Open your private link to fill in the application:`,
+        `${conferenceRef(branding, { capital: true })} has invited you to apply to start a new Pathfinder club. Open your private link to fill in the application:`,
         "",
         NEW_CLUB_APPLICATION_LINK_SENTINEL,
         "",

@@ -28,7 +28,7 @@ const client = {
   user: { findUniqueOrThrow: mocks.userFindUniqueOrThrow },
   messageOutbox: { create: mocks.outboxCreate, updateMany: mocks.outboxUpdateMany },
   // The branding the email wording reads (#2026): the seeded site's names, set explicitly.
-  platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference", shortName: "IMSDA", productName: "IMAdventist" }) },
+  platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) },
   auditLog: { create: mocks.auditCreate },
   $queryRaw: mocks.queryRaw,
   $transaction: (work: (tx: unknown) => unknown) => work(client),
@@ -275,7 +275,7 @@ describe("handing a draft to the registrant (#1510)", () => {
     const message = mocks.outboxCreate.mock.calls[0]![0].data;
     expect(message).toMatchObject({ templateKey: "STAFF_REGISTRATION_DRAFT_LINK", recipientEmail: "avery@example.test", eventId: null, status: "PENDING" });
     expect(message.bodyTextSnapshot).toContain(STAFF_DRAFT_LINK_SENTINEL);
-    expect(message.bodyTextSnapshot).toContain("Pat Staffer at Iowa-Missouri Conference started your registration for Synthetic Camp. Open this private link to check your answers, add the rest and submit.");
+    expect(message.bodyTextSnapshot).toContain("Pat Staffer at the Iowa-Missouri Conference started your registration for Synthetic Camp. Open this private link to check your answers, add the rest and submit.");
     expect(message.bodyTextSnapshot).not.toContain("Avery");
     expect(message.bodyTextSnapshot).not.toContain("avery@example.test");
     expect(mocks.draftUpdate).toHaveBeenCalledWith({ where: { id: "draft-1" }, data: expect.objectContaining({ status: "HANDED_OFF", handOffTokenHash: null, handedOffByUserId: "staff-1", handOffMessageId: "message-1", handOffExpiresAt: new Date("2026-11-27T15:00:00Z") }) });

@@ -10,6 +10,7 @@
  * block.
  */
 
+import { conferenceRef } from "@/modules/communications/branding-copy";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 /** Marks may change until this many days after the event ends. */
@@ -162,13 +163,14 @@ export type InstructorInviteInput = {
  * address (the same rule as a club invite, #376).
  */
 export function instructorInviteEmail(input: InstructorInviteInput) {
-  const { organizationName: org, productName: product } = input.branding ?? DEFAULT_BRANDING;
+  const branding = input.branding ?? DEFAULT_BRANDING;
+  const product = branding.productName;
   return {
     subject: `You're invited to teach at ${input.eventName} on ${product}`,
     bodyText: [
       `Hello ${input.name.trim() || "there"},`,
       "",
-      `${org} has invited you to teach at ${input.eventName}:`,
+      `${conferenceRef(branding, { capital: true })} has invited you to teach at ${input.eventName}:`,
       ...input.classNames.map((name) => `- ${name}`),
       "",
       "To accept:",

@@ -39,7 +39,7 @@ import {
 } from "@/modules/attendee-accounts/step-up-service";
 import { loadBranding } from "@/modules/system-admin/branding";
 import type { Branding } from "@/modules/system-admin/branding-domain";
-import { staffLabel } from "@/modules/communications/branding-copy";
+import { staffLabel, withArticle } from "@/modules/communications/branding-copy";
 
 /**
  * The two emails an attendee account sends: the code that verifies an address
@@ -128,7 +128,7 @@ function alreadyRegisteredBody(brand: Branding, displayName: string) {
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      `Someone asked to create an ${brand.productName} account for this address, but one already exists.`,
+      `Someone asked to create ${withArticle(brand.productName)} account for this address, but one already exists.`,
       "",
       "If that was you, sign in with your existing password instead. If you have forgotten it, use \"Forgot password\" on the sign-in page.",
       "",
