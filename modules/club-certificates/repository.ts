@@ -154,46 +154,60 @@ async function clubForSheets(organizationId: string) {
  * a new one with a fresh verification number. A voided certificate is never reused. Two records at once end in one row:
  * the loser of the unique key re-reads the winner's, and a number that collides is drawn again.
  */
-async function issueSheets(organizationId: string, clubName: string, candidates: CertificateCandidate[], actor: ClubFeatureActor): Promise<{ sheets: CertificateSheet[]; createdIds: string[] }> {
+async function issueSheets(organizationId: string, clubName: string, candidates: CertificateCandidate[], actor: ClubFeatureActor): Promise<CertificateSheet[]> {
   const prisma = getPrisma();
   const keyOf = (candidate: CertificateCandidate) => certificateActiveKey({ organizationId, personId: candidate.personId, kind: candidate.kind, refId: certificateRefId(candidate), completedOn: candidate.completedOn });
   const existing = candidates.length === 0 ? [] : await prisma.clubCertificate.findMany({ where: { activeKey: { in: candidates.map(keyOf) } }, select: { activeKey: true, code: true } });
   const codeByKey = new Map(existing.flatMap((row) => (row.activeKey ? [[row.activeKey, row.code] as const] : [])));
   const createdIds: string[] = [];
   const sheets: CertificateSheet[] = [];
-  for (const candidate of candidates) {
-    const activeKey = keyOf(candidate);
-    let code = codeByKey.get(activeKey);
-    for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
-      try {
-        const created = await prisma.clubCertificate.create({
-          data: {
-            code: generateCertificateCode(randomInt),
-            organizationId,
-            personId: candidate.personId,
-            kind: candidate.kind,
-            refId: certificateRefId(candidate),
-            title: candidate.title,
-            completedOn: candidate.completedOn,
-            clubName,
-            activeKey,
-            ...issuerColumns(actor),
-          },
-          select: { id: true, code: true },
-        });
-        createdIds.push(created.id);
-        code = created.code;
-      } catch (error) {
-        if (!isUniqueViolation(error)) throw error;
-        // Either another record made this certificate first (use theirs) or the number collided (draw another).
-        const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true } });
-        if (winner) code = winner.code;
+  // Rows made before a failure are still audited, so every recorded certificate has its entry.
+  try {
+    for (const candidate of candidates) {
+      const activeKey = keyOf(candidate);
+      let code = codeByKey.get(activeKey);
+      for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
+        try {
+          const created = await prisma.clubCertificate.create({
+            data: {
+              code: generateCertificateCode(randomInt),
+              organizationId,
+              personId: candidate.personId,
+              kind: candidate.kind,
+              refId: certificateRefId(candidate),
+              title: candidate.title,
+              completedOn: candidate.completedOn,
+              clubName,
+              activeKey,
+              ...issuerColumns(actor),
+            },
+            select: { id: true, code: true },
+          });
+          createdIds.push(created.id);
+          code = created.code;
+        } catch (error) {
+          if (!isUniqueViolation(error)) throw error;
+          // Either another record made this certificate first (use theirs) or the number collided (draw another).
+          const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true } });
+          if (winner) code = winner.code;
+        }
       }
+      if (!code) throw new CertificateRecordError();
+      sheets.push({ ...candidate, code });
     }
-    if (!code) throw new CertificateRecordError();
-    sheets.push({ ...candidate, code });
+  } finally {
+    if (createdIds.length > 0) {
+      await writeAuditLog({
+        ...("userId" in actor ? { actorUserId: actor.userId } : {}),
+        action: "CLUB_CERTIFICATES_ISSUED",
+        entityType: "ClubCertificate",
+        entityId: createdIds[0],
+        summary: `Printed ${createdIds.length} ${createdIds.length === 1 ? "certificate" : "certificates"} for the club.`,
+        metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
+      });
+    }
   }
-  return { sheets, createdIds };
+  return sheets;
 }
 
 /**
@@ -232,17 +246,7 @@ export async function recordCertificateSheets(
   if (!(await clubCertificatesAvailable(organizationId, capabilities))) return null;
   const { clubName, clubKind } = await clubForSheets(organizationId);
   const chosen = await chosenCandidates(organizationId, items, now);
-  const { sheets, createdIds } = await issueSheets(organizationId, clubName, chosen, actor);
-  if (createdIds.length > 0) {
-    await writeAuditLog({
-      ...("userId" in actor ? { actorUserId: actor.userId } : {}),
-      action: "CLUB_CERTIFICATES_ISSUED",
-      entityType: "ClubCertificate",
-      entityId: createdIds[0],
-      summary: `Printed ${createdIds.length} ${createdIds.length === 1 ? "certificate" : "certificates"} for the club.`,
-      metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
-    });
-  }
+  const sheets = await issueSheets(organizationId, clubName, chosen, actor);
   return { clubName, clubKind, sheets };
 }
 

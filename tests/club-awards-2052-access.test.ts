@@ -272,16 +272,26 @@ describe("Record and print (POST)", () => {
     expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
   });
 
-  it.each(refused)("refuses %s and records nothing", async (who) => {
+  const printPage = "/admin/clubs/awards/print?award=Best+Drill+Team&date=2026-11-14&club=club-1&club=club-2&layout=2&logo=tlt";
+
+  it.each(refused)("sends %s back to the print page (a page, not JSON) and records nothing", async (who) => {
     signIn(who);
     const response = await RECORD(form(fields));
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(printPage);
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
-  it("refuses a signed-out request and a cross-origin one, recording nothing", async () => {
-    expect((await RECORD(form(fields))).status).toBeGreaterThanOrEqual(401);
+  it("sends a signed-out request back to the print page, which sends it to staff sign-in, recording nothing", async () => {
+    const response = await RECORD(form(fields));
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(printPage);
+    await expect(ClubAwardPrintPage({ searchParams: Promise.resolve({ award: "Best Drill Team", date: "2026-11-14", club: ["club-1", "club-2"], layout: "2", logo: "tlt" }) })).rejects.toThrow("REDIRECT /login");
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cross-origin request with a 403, recording nothing", async () => {
     signIn("admin");
     mocks.rejectCrossOriginRequest.mockReturnValue(Response.json({ error: "INVALID_REQUEST_ORIGIN" }, { status: 403 }));
     expect((await RECORD(form(fields))).status).toBe(403);
@@ -294,6 +304,20 @@ describe("Record and print (POST)", () => {
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/admin/clubs/awards");
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+  });
+
+  it("audits the certificates made before a failure, then goes back with a problem marker", async () => {
+    signIn("admin");
+    let made = 0;
+    mocks.prisma.clubCertificate.create.mockImplementation(async ({ data }: { data: { code: string } }) => {
+      if (made >= 1) throw uniqueError();
+      made += 1;
+      return { id: `cert-${made}`, code: data.code };
+    });
+    const response = await RECORD(form(fields));
+    expect(response.headers.get("location")).toContain("problem=1");
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_AWARD_CERTIFICATES_ISSUED", metadata: { count: 1, certificateIds: ["cert-1"] } });
   });
 
   it("goes back to the print page with a problem marker when no number could be made", async () => {

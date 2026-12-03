@@ -227,6 +227,7 @@ describe("the print page", () => {
       expect(html).not.toContain("<svg aria-label=\"QR code");
       expect(html).toContain("_unrecorded_");
       expect(html).toContain("are not printed");
+      expect(html).not.toContain("undefined");
     });
 
     it("keeps the logo choice in the record form", async () => {
@@ -258,7 +259,9 @@ describe("the print page", () => {
       signedInAs("DIRECTOR");
       mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", clubKind: null, sheets: [{ ...candidate, code: null }] });
       const html = renderToStaticMarkup((await PrintPage({ params: Promise.resolve({ organizationId: "club-1" }), searchParams: Promise.resolve({ items: "h:m1:h1", problem: "1" }) })) as ReactElement);
-      expect(html).toContain("could not be recorded");
+      expect(html).toContain("could not all be recorded");
+      expect(html).toContain("Some may already be recorded");
+      expect(html).not.toContain("Nothing was lost");
     });
   });
 

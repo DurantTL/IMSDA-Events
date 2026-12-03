@@ -84,7 +84,7 @@ export default async function ClubAwardPrintPage({
         )}
         {result.sheets.length > 0 && notRecorded === 0 && <PrintReportButton label="Print" primary />}
       </div>
-      {query.problem !== undefined && notRecorded > 0 && <p className="inline-notice" role="alert">The certificates could not be recorded. Nothing was lost. Try Record and print again.</p>}
+      {query.problem !== undefined && notRecorded > 0 && <p className="inline-notice" role="alert">The certificates could not all be recorded. Some may already be recorded; press Record and print again to finish.</p>}
       {notRecorded > 0 && (
         <CertificateRecordForm
           action={RECORD_ACTION}
@@ -100,7 +100,7 @@ export default async function ClubAwardPrintPage({
           <>
             <p className={`${styles.meta} ${styles.printTools}`}>{`${describePrintLayout(result.sheets.length, layout)}. In the print window, choose Save as PDF to keep a file.`}</p>
             {notRecorded > 0 && <p className={styles.printNote}>These certificates are not recorded yet, so they are not printed. Open this page on screen and choose Record and print.</p>}
-            <div {...(layout === "1" ? {} : { "aria-label": "Preview of the printed sheets", role: "region", tabIndex: 0 })} className={`${styles.sheets} ${styles[`layout${layout}`]}${notRecorded > 0 ? ` ${styles.unrecorded}` : ""}`}>
+            <div {...(layout === "1" ? {} : { "aria-label": "Preview of the printed sheets", role: "region", tabIndex: 0 })} className={[styles.sheets, styles[`layout${layout}`], notRecorded > 0 ? styles.unrecorded : null].filter(Boolean).join(" ")}>
               {pages.map((page) => (
                 <div className={styles.page} key={page[0]!.organizationId}>
                   {page.map((sheet) => (

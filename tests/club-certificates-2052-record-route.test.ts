@@ -58,17 +58,25 @@ describe("Record and print for a club (POST)", () => {
     expect(response.headers.get("location")).toBe("/account/clubs/club-1/certificates/print?items=h%3Am1%3Ah1&printed=1");
   });
 
-  it("records nothing when the access check refuses (not this club's director, a registrar, or signed out)", async () => {
-    mocks.requireRosterAccess.mockRejectedValue(new RosterAccessError("ROLE_NOT_ALLOWED", 403, "You do not have access to this club."));
+  const printPage = "/account/clubs/club-1/certificates/print?items=h%3Am1%3Ah1&items=c%3Am2%3ARANGER&layout=4&logo=tlt";
+
+  it.each([
+    ["ROLE_NOT_ALLOWED", 403],
+    ["SIGN_IN_REQUIRED", 401],
+    ["NOT_FOUND", 404],
+  ] as const)("sends a %s refusal back to the print page (a page, not JSON), recording nothing", async (code, status) => {
+    mocks.requireRosterAccess.mockRejectedValue(new RosterAccessError(code, status, "Refused."));
     const response = await POST(form(fields), params);
-    expect(response.status).toBeGreaterThanOrEqual(401);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(printPage);
     expect(mocks.recordCertificateSheets).not.toHaveBeenCalled();
   });
 
-  it("says not found, and does not return to a print page, when the club has no certificates or the viewer may not use them", async () => {
+  it("sends the person back to the print page, not to JSON, when the club has the module off or the viewer may not use it", async () => {
     mocks.recordCertificateSheets.mockResolvedValue(null);
     const response = await POST(form(fields), params);
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(printPage);
   });
 
   it("refuses a cross-origin request before anything else", async () => {

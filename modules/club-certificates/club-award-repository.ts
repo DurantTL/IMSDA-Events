@@ -111,50 +111,54 @@ export async function recordClubAwardSheets(staff: ClubAwardStaff | null | undef
   const recordByKey = await storedAwards(input, clubs);
   const createdIds: string[] = [];
   const sheets: ClubAwardSheet[] = [];
-  for (const club of clubs) {
-    const activeKey = awardKeyOf(input, club.id);
-    const recorded = recordByKey.get(activeKey);
-    let code = recorded?.code;
-    let awardName = recorded?.title ?? input.awardName;
-    let clubName = recorded?.clubName ?? club.name;
-    for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
-      try {
-        const created = await prisma.clubCertificate.create({
-          data: {
-            code: generateCertificateCode(randomInt),
-            organizationId: club.id,
-            personId: null,
-            kind: "CLUB_AWARD",
-            refId: clubAwardRefId(input.awardName),
-            title: input.awardName,
-            completedOn: input.awardDate,
-            clubName: club.name,
-            activeKey,
-            issuedByUserId: staff.id,
-          },
-          select: { id: true, code: true },
-        });
-        createdIds.push(created.id);
-        code = created.code;
-      } catch (error) {
-        if (!isUniqueViolation(error)) throw error;
-        // Either another record made this certificate first (use theirs) or the number collided (draw another).
-        const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true, title: true, clubName: true } });
-        if (winner) { code = winner.code; awardName = winner.title ?? awardName; clubName = winner.clubName ?? clubName; }
+  // Rows made before a failure are still audited, so every recorded certificate has its entry.
+  try {
+    for (const club of clubs) {
+      const activeKey = awardKeyOf(input, club.id);
+      const recorded = recordByKey.get(activeKey);
+      let code = recorded?.code;
+      let awardName = recorded?.title ?? input.awardName;
+      let clubName = recorded?.clubName ?? club.name;
+      for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
+        try {
+          const created = await prisma.clubCertificate.create({
+            data: {
+              code: generateCertificateCode(randomInt),
+              organizationId: club.id,
+              personId: null,
+              kind: "CLUB_AWARD",
+              refId: clubAwardRefId(input.awardName),
+              title: input.awardName,
+              completedOn: input.awardDate,
+              clubName: club.name,
+              activeKey,
+              issuedByUserId: staff.id,
+            },
+            select: { id: true, code: true },
+          });
+          createdIds.push(created.id);
+          code = created.code;
+        } catch (error) {
+          if (!isUniqueViolation(error)) throw error;
+          // Either another record made this certificate first (use theirs) or the number collided (draw another).
+          const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true, title: true, clubName: true } });
+          if (winner) { code = winner.code; awardName = winner.title ?? awardName; clubName = winner.clubName ?? clubName; }
+        }
       }
+      if (!code) throw new CertificateRecordError();
+      sheets.push({ organizationId: club.id, clubName, clubKind: club.clubKind ?? null, awardName, code });
     }
-    if (!code) throw new CertificateRecordError();
-    sheets.push({ organizationId: club.id, clubName, clubKind: club.clubKind ?? null, awardName, code });
-  }
-  if (createdIds.length > 0) {
-    await writeAuditLog({
-      actorUserId: staff.id,
-      action: "CLUB_AWARD_CERTIFICATES_ISSUED",
-      entityType: "ClubCertificate",
-      entityId: createdIds[0],
-      summary: `Printed ${createdIds.length} club award ${createdIds.length === 1 ? "certificate" : "certificates"}.`,
-      metadata: { certificateIds: createdIds, count: createdIds.length, awardDate: input.awardDate },
-    });
+  } finally {
+    if (createdIds.length > 0) {
+      await writeAuditLog({
+        actorUserId: staff.id,
+        action: "CLUB_AWARD_CERTIFICATES_ISSUED",
+        entityType: "ClubCertificate",
+        entityId: createdIds[0],
+        summary: `Printed ${createdIds.length} club award ${createdIds.length === 1 ? "certificate" : "certificates"}.`,
+        metadata: { certificateIds: createdIds, count: createdIds.length, awardDate: input.awardDate },
+      });
+    }
   }
   const settings = await getPlatformSettings();
   return { conferenceName: settings.organizationName, awardDate: input.awardDate, sheets };

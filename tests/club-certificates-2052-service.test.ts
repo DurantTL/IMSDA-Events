@@ -155,6 +155,26 @@ describe("the preview (opening the print page)", () => {
   });
 });
 
+describe("a failure partway through recording", () => {
+  it("still audits the certificates made before it, then rethrows", async () => {
+    mocks.listClubHonorsPage.mockResolvedValue([
+      { memberId: "m1", firstName: "Ann", lastName: "Example", classLevel: null, honors: [
+        { honorId: "h1", honorCode: "A", honorName: "Archery", status: "COMPLETED", completionDate: "2026-10-04", createdAt: "", recordedAtOrganizationId: "club-1" },
+        { honorId: "h2", honorCode: "B", honorName: "Birds", status: "COMPLETED", completionDate: "2026-10-05", createdAt: "", recordedAtOrganizationId: "club-1" },
+      ] },
+    ]);
+    let made = 0;
+    mocks.prisma.clubCertificate.create.mockImplementation(async ({ data }: { data: { code: string } }) => {
+      if (made >= 1) throw uniqueError();
+      made += 1;
+      return { id: `cert-${made}`, code: data.code };
+    });
+    await expect(recordCertificateSheets("club-1", director, "h:m1:h1,h:m1:h2", actor, now)).rejects.toThrow("could not be made");
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CERTIFICATES_ISSUED", metadata: { organizationId: "club-1", count: 1, certificateIds: ["cert-1"] } });
+  });
+});
+
 describe("the printed certificates list", () => {
   it("is this club's, newest first, capped, with the full count", async () => {
     mocks.prisma.clubCertificate.count.mockResolvedValue(73);
