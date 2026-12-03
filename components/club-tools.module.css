@@ -1,0 +1,11 @@
+/* Club tools (#2104): one tile per optional feature. The turned-on tiles link to the feature; the dimmed ones link to its switch in Club settings. */
+.section { display: grid; gap: 10px; margin: 16px 0 0; }
+.sectionHeading { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--imsda-navy); }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.tile { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.tileOff { border-style: dashed; background: transparent; }
+.tileTitle { margin: 0; font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--imsda-navy); overflow-wrap: anywhere; }
+.tileText { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--muted); }
+.status { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.open { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--imsda-purple); text-decoration: none; }
+.open:hover { text-decoration: underline; }

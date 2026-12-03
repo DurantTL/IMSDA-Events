@@ -91,6 +91,9 @@ const prisma = {
   clubsAdministratorGrant: {
     findFirst: vi.fn(async (args: { where: Row }) => (database.clubsAdministratorGrants.find((grant) => matches(args.where, grant)) ? { id: "grant" } : null)),
   },
+  // Club members (#2105) are tested in staff-search-members-2105.test.ts; here nobody holds a Youth Admin grant and the roster is empty.
+  youthAdministratorGrant: { findFirst: vi.fn(async () => null) },
+  clubRosterMember: { findMany: vi.fn(async () => []) },
   siteContentEditorGrant: {
     findFirst: vi.fn(async (args: { where: Row }) => (database.siteContentEditorGrants.find((grant) => matches(args.where, grant)) ? { id: "grant" } : null)),
   },

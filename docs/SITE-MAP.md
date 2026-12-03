@@ -142,6 +142,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
 | `/account/clubs/[organizationId]/orders/print` | Director, deputy, registrar | Print on Orders (print view) | Printable order list |
 | `/account/clubs/[organizationId]/club-info` | Director, deputy | Club tabs: Club settings | Club profile, club admins and optional features |
+| `/account/clubs/[organizationId]/tools` | Director, deputy, registrar, when a feature is on that the role can open | Club tabs: Club tools; club search | The optional features turned on, one tile each with a short status, and (director, deputy) the ones still off |
 | `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | "Open letters" in Club settings | Letters and certificates |
 | `/account/clubs/[organizationId]/letters/[templateId]/print` | Director, deputy, when turned on | "Open print view" on Letters | Printable letters |
 | `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | "Open units" in Club settings | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
@@ -149,6 +150,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Preview of the certificates (records nothing), then "Record and print" gives each a verification number and QR code |
 | `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club settings | Roster charts and birthdays |
 | `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | "Open messages" in Club settings | Email the club's parents or staff, one message a day, and the history of sent messages |
+| `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | "Open card payments" in Club settings | Connect the church's Square account, see whether the conference approved it, and disconnect; nothing is charged |
 | `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
 | `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | "Open Master Guide tracking" in Club settings | Master Guide candidates and approvals |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |

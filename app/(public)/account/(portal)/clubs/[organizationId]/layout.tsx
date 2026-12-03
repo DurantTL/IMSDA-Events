@@ -12,6 +12,8 @@ import searchStyles from "@/components/club-portal-search.module.css";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-second-step";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+import { listEnabledClubFeatures } from "@/modules/club-features/repository";
+import { clubToolSearchPages, clubToolsTabVisible } from "@/modules/club-features/tools";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clubPortalNavItems, clubReporterNavItems, clubShellNavigation } from "@/modules/club-rosters/portal-nav";
 import { clubCapabilities, clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
@@ -47,8 +49,11 @@ export default async function ClubLayout({
 
   // While the roster gate is up (set up or unlock two-step, own sign-in) Monthly Records still opens, so a role that can
   // submit reports keeps Home and Monthly Records. Every list comes from portal-nav.ts and is only regrouped for the shell.
+  // The Club tools tab and the turned-on feature pages in the search (#2104): only features this role can already open.
+  const enabledFeatures = access.state === "OPEN" ? await listEnabledClubFeatures(organizationId) : [];
+  const toolSearchPages = access.state === "OPEN" ? clubToolSearchPages(base, enabledFeatures, access.capabilities) : [];
   const navItems = access.state === "OPEN"
-    ? clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities })
+    ? clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities, clubTools: clubToolsTabVisible(enabledFeatures, access.capabilities) })
     : access.state === "NO_ROSTER"
       ? clubReporterNavItems({ base, capabilities: access.capabilities })
       : "club" in access && clubCapabilities(access.club.role).submitReports
@@ -73,7 +78,11 @@ export default async function ClubLayout({
           {/* The club search (#1854) sits beside the year: this club's tabs, the leader's clubs and the members the roster shows them. */}
           <ClubBannerTools>
             <ClubBannerYear currentYear={clubYearFor(new Date())} />
-            {shellNav.length > 0 && <ClubPortalSearch pages={shellNav.map(({ href, label }) => ({ href, label }))} />}
+            {shellNav.length > 0 && <ClubPortalSearch pages={[
+              ...shellNav.map(({ href, label }) => ({ href, label })),
+              // Feature pages are findable without being tabs; the Club tools page is already a tab when shown.
+              ...toolSearchPages.filter((page) => !shellNav.some((item) => item.href === page.href)),
+            ]} />}
           </ClubBannerTools>
         </div>
       </section>

@@ -335,6 +335,9 @@ const pages: PageSpec[] = [
   club("certificates-print", "/certificates/print"),
   // Optional units (#1690): switched on for the club by this script's seed.
   { ...club("units", "/units"), expectText: /Units/ },
+  // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
+  { ...club("tools", "/tools"), expectText: /Club tools/ },
+  clubRole("registrar", "tools", "/tools", /Club tools/),
   // Optional roster charts and birthdays (#1704): switched on for the club by this script's seed.
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
@@ -579,6 +582,8 @@ const pages: PageSpec[] = [
   staff("club-transfers", "/admin/clubs/transfers", "system-admin"),
   // Club award certificates (#2052): the form with the club checklist, for a conference admin.
   { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
+  // Club card payments (#2093): the conference list of connected church payment accounts.
+  { ...staff("club-card-payments", "/admin/clubs/card-payments", "system-admin"), expectText: /Club card payments/ },
   staff("youth-directory", "/admin/youth", "system-admin"),
   staff("youth-directory-filtered", "/admin/youth?grade=GRADE_7&schoolType=PUBLIC_SCHOOL&sort=grade", "system-admin"),
   staff("club-transfers-overdue", "/admin/clubs/transfers?view=overdue", "system-admin"),
