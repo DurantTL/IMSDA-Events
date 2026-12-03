@@ -68,16 +68,19 @@ no code fallback names an organization. The seeded site (`prisma/seed.ts`) holds
 | `modules/communications/branding-copy.ts` (new) | "the {short name} event office", "{short name} event team" and "{short name} staff" for messages; generic wording when no short name is stored. Used by `messaging-repository.ts`, `transactional-messages.ts`, `staff-invitations/repository.ts`, `general-link-registrations/repository.ts` and the sign-in and security code emails. |
 | Invites and notices | `organizations/area-coordinator-invites.ts`, `club-imports/invites.ts`, `club-applications/email.ts`, `visiting-clubs/email.ts`, `honors/instructor-domain.ts`, `staff-registration-drafts/link-email.ts`, `attendee-accounts/attendee-email.ts`, `security/security-check-code-email.ts`: organization name, product name (subject, body, closing line) and "{short name} staff" come from settings. |
 | Contact fallbacks | `system-admin/forms-help-contact.ts` (Forms help: footer contact, else the homepage help contact, else the line is left out; `components/forms-help.tsx` and `components/security-check/security-check.tsx` follow), `forms/confirmation-email-status.ts` and `club-reports` closed-report message (club help address, `clubHelpEmail`), `event-info-cards` help card (club events), `club-orders/conference-email.ts` (orders address, else `clubHelpEmail`, else no staff copy), `invoices/delivery-domain.ts` (default payment line names the organization). |
-| `components/error-boundary-view.tsx` | A client component shown when a page failed, so it cannot read settings. It takes an optional `supportEmail`; without one it shows no address and says to tell the people who run the site. |
-| `prisma/schema.prisma`, migration `20270199800000_email_help_neutral_defaults` | The footer help email and phone no longer default to one office for a new database (existing rows keep their value). The seed sets them. |
+| `components/error-boundary-view.tsx`, the four `app/**/error.tsx` boundaries | A client component shown when a page failed. Each boundary passes `supportEmail` from `useBranding()` (the club help address for staff and account pages, the general help address for public pages) and the wording "email the {short name} youth office" (`withThe` keeps "the" from doubling). A neutral short name reads "email the youth office" or "email the support team"; no address hides the line. |
+| `components/club-report-form.tsx` | The closed-report note uses the club help address from branding (hidden when empty), like the server message. |
+| `prisma/schema.prisma`, migration `20270199800000_email_help_neutral_defaults` | The footer help email and phone lose their column defaults. A fresh database still gets the IMSDA values from older migrations (the email layout settings and the part 1 backfill); a new conference's setup step (part 4) clears them. The seed sets them for the sample site. |
 
-Still hard-coded after this part (later parts or a separate change): product name "IMAdventist" in the remaining emails
-(`club-messages`, `club-teams/*notices`, `background-checks`, `lodging/notices`, `honors/*` watch and waitlist notices,
-`calendar/deadlines`, `event-debriefs`, `payments`, health-record and club-form link emails and others), the event info
-card eyebrow (`event-info-cards/domain.ts`), the printed forms (`club-teams/team-form.ts`, `club-forms/definitions.ts`,
-`information-forms/*`), the authenticator and passkey names, `components/club-report-form.tsx`'s change-request address,
-The four `app/**/error.tsx` boundaries now pass `supportEmail` from `useBranding()` (the club help address for staff and account pages, the general help address for public pages) with "email the {short name} youth office".
+Still hard-coded after this part, for part 4 or a separate change:
 
+- Emails: `communications/lockout-email.ts` (subject, body and closing line), the fallback sender in
+  `communications/transactional-messages.ts` (about line 159) and `communications/effective-delivery.ts` (about line 40).
+- Product name "IMAdventist" in the remaining emails: `club-messages`, `club-teams/*notices`, `background-checks`,
+  `lodging/notices`, `honors/*` watch and waitlist notices, `calendar/deadlines`, `event-debriefs`, `payments`,
+  health-record and club-form link emails and others.
+- The event info card eyebrow (`event-info-cards/domain.ts`), the printed forms (`club-teams/team-form.ts`,
+  `club-forms/definitions.ts`, `information-forms/*`), and the authenticator and passkey names.
 
 ## #2026 part 2: public pages, page chrome and metadata
 

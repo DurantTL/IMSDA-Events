@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ APP_BASE_URL: "https://events.example.test" }) }));
 
-import { conferenceRef, eventOfficeLabel, withArticle, eventTeamName, staffLabel } from "@/modules/communications/branding-copy";
+import { conferenceModifier, conferenceRef, eventOfficeLabel, withArticle, eventTeamName, staffLabel } from "@/modules/communications/branding-copy";
 import { clubInviteEmailContent } from "@/modules/club-imports/invites";
 import { areaCoordinatorInviteEmailContent } from "@/modules/organizations/area-coordinator-invites";
 import { instructorInviteEmail } from "@/modules/honors/instructor-domain";
@@ -59,6 +59,16 @@ describe("invite and notice emails", () => {
     expect(conferenceRef({ shortName: "The Valley Conference" })).toBe("the Valley Conference");
     expect(conferenceRef({ shortName: "The Valley Conference" }, { capital: true })).toBe("The Valley Conference");
     expect(conferenceRef(resolveBranding(null), { capital: true })).toBe("The conference");
+    expect(conferenceRef({ shortName: "IMSDA" }, { capital: true })).toBe("IMSDA");
+    expect(conferenceRef({ shortName: "IMSDA Events" }, { capital: true })).toBe("IMSDA Events");
+    expect(conferenceRef({ shortName: "Iowa-Missouri Conference" }, { capital: true })).toBe("The Iowa-Missouri Conference");
+    expect(conferenceRef({ shortName: "Iowa-Missouri Conference" })).toBe("the Iowa-Missouri Conference");
+    expect(conferenceRef({ shortName: "Grace Church" })).toBe("the Grace Church");
+    expect(conferenceRef({ shortName: "Riverside" })).toBe("Riverside");
+    expect(conferenceModifier({ shortName: "IMSDA" })).toBe("the IMSDA");
+    expect(conferenceModifier({ shortName: "The Valley Conference" })).toBe("the Valley Conference");
+    expect(conferenceModifier(resolveBranding(null))).toBe("the conference");
+    expect(eventOfficeLabel({ shortName: "IMSDA" })).toBe("the IMSDA event office");
     expect(withArticle("Events")).toBe("an Events");
     expect(withArticle("Camp Events")).toBe("a Camp Events");
   });

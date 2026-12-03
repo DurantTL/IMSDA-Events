@@ -98,7 +98,13 @@ describe("ErrorBoundaryView", () => {
   it("never doubles the article, and leaves a plain name alone", () => {
     expect(supportOfficeName("the Example Conference", "youth")).toBe("the Example Conference youth office");
     expect(supportOfficeName("Grace Church", "general")).toBe("the Grace Church");
-    expect(supportOfficeName("Example Events", "youth")).toBe("Example Events youth office");
+    expect(supportOfficeName("IMSDA", "youth")).toBe("the IMSDA youth office");
+    expect(supportOfficeName("IMSDA", "general")).toBe("IMSDA");
+  });
+
+  it("treats the neutral default short name as no office name", () => {
+    expect(supportOfficeName("Events", "youth")).toBe("the youth office");
+    expect(supportOfficeName("Events", "general")).toBe("the support team");
   });
 
   for (const [file, variant] of BOUNDARIES) {

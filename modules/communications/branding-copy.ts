@@ -1,4 +1,4 @@
-import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
+import { NEUTRAL_ORGANIZATION_NAME, withThe, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * Words for emails built from the organization's branding (#2026). Pure, so a message, a preview and a test agree.
@@ -10,7 +10,7 @@ const isNeutral = (branding: NameParts) => branding.shortName === NEUTRAL_ORGANI
 
 /** The stand-in for a contact when an event has no support, reply-to or sender address: "the IMSDA event office". */
 export function eventOfficeLabel(branding: NameParts) {
-  return isNeutral(branding) ? "the event office" : `${conferenceRef(branding)} event office`;
+  return isNeutral(branding) ? "the event office" : `${conferenceModifier(branding)} event office`;
 }
 
 /** The display name on a staff copy of a registration notice: "IMSDA event team". */
@@ -29,14 +29,20 @@ export function staffLabel(branding: NameParts) {
 }
 
 /**
- * How a sentence refers to the organization: "the Iowa-Missouri Conference" from the short name, "The ..." at the start of a
- * sentence. A short name that already starts with "The" is not given a second article; with no short name stored the
- * wording is generic ("the conference").
+ * How a sentence refers to the organization as a noun ("X has invited you", "at X"): "the Iowa-Missouri Conference" for a
+ * name that ends like a body, the bare name for a brand ("IMSDA", "IMSDA Events", "Riverside"), and "The ..." with a capital
+ * at the start of a sentence. A name that already starts with "the" is not given a second article. With no short name stored
+ * the wording is generic ("the conference").
  */
 export function conferenceRef(branding: NameParts, options: { capital?: boolean } = {}) {
+  const ref = isNeutral(branding) ? "the conference" : withThe(branding.shortName.trim()).replace(/^the\s+/i, "the ");
+  return options.capital ? ref.charAt(0).toUpperCase() + ref.slice(1) : ref;
+}
+
+/** The organization as a modifier ("the IMSDA youth department", "the Grace Church event office"): always with "the". */
+export function conferenceModifier(branding: NameParts) {
   const name = isNeutral(branding) ? "conference" : branding.shortName.trim();
-  const body = /^the\s/i.test(name) ? name.replace(/^the\s+/i, "") : name;
-  return `${options.capital ? "The" : "the"} ${body}`;
+  return `the ${name.replace(/^the\s+/i, "")}`;
 }
 
 /** "a" or "an" before a name, by its first letter ("an Events app", "a Camp app"). */

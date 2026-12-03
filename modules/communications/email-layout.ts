@@ -575,6 +575,8 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     : calendarOrigin
       ? `${calendarOrigin}${storedLogo.startsWith("/") && !storedLogo.startsWith("//") && !/[\s<>"']/.test(storedLogo) ? escapeHtml(storedLogo) : BRAND_EMAIL_SYMBOL_PATH}`
       : null;
+  // Outlook ignores a CSS width, so the default symbol (square) keeps its width attribute; a stored logo has its own shape.
+  const defaultSymbol = Boolean(symbolUrl && symbolUrl.endsWith(BRAND_EMAIL_SYMBOL_PATH));
   const preheaderHtml = renderPreheaderHtml(input.preheader);
   const restyledBody = restyleRenderedButtons(input.bodyHtml ?? renderEmailBodyHtml(input.body ?? ""));
   const bodyHtml = look ? applyLookToBody(restyledBody, look.primary) : restyledBody;
@@ -605,7 +607,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">',
     `<tr><td bgcolor="${barColor}" class="em-bar" style="background:${barColor};border-radius:12px 12px 0 0;border-bottom:4px solid ${barBorder};padding:16px 24px;">`,
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
-    ...(symbolUrl && !look?.logo ? [`<td height="34" valign="middle" style="height:34px;">${brandLink(`<img src="${symbolUrl}" height="34" alt="" style="display:block;height:34px;width:auto;max-width:160px;border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
+    ...(symbolUrl && !look?.logo ? [`<td height="34" valign="middle" style="height:34px;">${brandLink(`<img src="${symbolUrl}" ${defaultSymbol ? 'width="34" ' : ""}height="34" alt="" style="display:block;height:34px;${defaultSymbol ? "width:34px;" : "width:auto;max-width:160px;"}border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
     `<td style="padding-left:${symbolUrl && !look?.logo ? 12 : 0}px;font-family:${FONT};">`,
     ...(calendar ? [`<a href="${calendar}" style="color:${L.barInk};color:inherit;text-decoration:none;display:block;">`] : []),
     ...(look?.logo

@@ -136,6 +136,8 @@ type TransactionalMessageInput = {
   holdUntil?: Date;
   /** The staff copy of a changed registration (#1082): the subject starts "Updated:" and the default heading says "Updated registration". */
   updatedCopy?: boolean;
+  /** The organization's names, when the caller already read them; read here when absent (#2026). */
+  branding?: Branding;
 };
 
 export type RegistrationUpdateCategory =
@@ -415,7 +417,7 @@ async function enqueueTransactionalMessage(
   ]);
   const settings = settingsRow ?? fallbackSettings;
   // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
-  const branding = await loadBranding(tx);
+  const branding = input.branding ?? await loadBranding(tx);
   if (!registration) {
     return {
       messageIds: [],
@@ -834,6 +836,7 @@ export async function enqueueStaffRegistrationUpdatedMessage(
     templateKey: "INTERNAL_NEW_REGISTRATION",
     recipientName: eventTeamName(branding),
     updatedCopy: true,
+    branding,
   });
 }
 

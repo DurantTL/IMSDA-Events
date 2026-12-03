@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { recordErrorId } from "@/lib/recent-error-ids";
 import { CircleAlert, RotateCw } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
-import { withThe } from "@/modules/system-admin/branding-domain";
+import { NEUTRAL_ORGANIZATION_NAME, withThe } from "@/modules/system-admin/branding-domain";
 
 type ErrorBoundaryViewProps = {
   error: Error & { digest?: string };
@@ -25,10 +25,14 @@ type ErrorBoundaryViewProps = {
   supportOffice?: string | null;
 };
 
-/** "the {short name} youth office" (club pages) or "the {short name}" (public pages), never doubling "the". */
+/**
+ * Who the address belongs to: "the {short name} youth office" (club pages) or "the {short name}" (public pages), never
+ * doubling "the". The neutral default short name names no one, so it gives "the youth office" or "the support team".
+ */
 export function supportOfficeName(shortName: string, kind: "youth" | "general") {
-  const name = withThe(shortName.trim());
-  return kind === "youth" ? `${name} youth office` : name;
+  const name = shortName.trim();
+  if (!name || name === NEUTRAL_ORGANIZATION_NAME) return kind === "youth" ? "the youth office" : "the support team";
+  return kind === "youth" ? `the ${name.replace(/^the\s+/i, "")} youth office` : withThe(name);
 }
 
 /**

@@ -101,8 +101,6 @@ export function isLockedForClub(reportMonth: string, now: Date) {
   return calendarDateIn(now) > reportDueDate(reportMonth);
 }
 
-export const REPORT_CHANGE_REQUEST_EMAIL = "youth@imsda.org";
-
 /**
  * The message a club sees when it tries to change a report after the due date (#640). `contactEmail` is the club help
  * address from Platform settings (#2026); without one the message does not name an address.

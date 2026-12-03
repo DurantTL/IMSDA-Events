@@ -1,6 +1,6 @@
 import "server-only";
 import { logError } from "@/lib/logger";
-import { conferenceRef, withArticle } from "@/modules/communications/branding-copy";
+import { conferenceModifier, conferenceRef, withArticle } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -93,7 +93,7 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
       "",
       `This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`,
       "",
-      `Questions? Contact ${conferenceRef(branding)} youth department.`,
+      `Questions? Contact ${conferenceModifier(branding)} youth department.`,
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",
