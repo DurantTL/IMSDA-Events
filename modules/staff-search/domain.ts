@@ -1,4 +1,5 @@
 import { searchTerms as splitSearchTerms } from "@/lib/server-search";
+import { honorCategoryLabels, type HonorCategory } from "@/modules/honors/domain";
 import { registrationStatusWord } from "@/modules/registrations/status-words";
 
 /**
@@ -14,7 +15,7 @@ const MAX_TERMS = 4;
 /** Requests one signed-in account may make per minute (the box is debounced; this only stops a runaway script). */
 export const STAFF_SEARCH_REQUESTS_PER_MINUTE = 240;
 
-export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees" | "money";
+export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees" | "money" | "records";
 
 export type StaffSearchClub = {
   id: string;
@@ -166,6 +167,80 @@ export const STAFF_SEARCH_PAYMENT_SELECT = {
   refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } },
 } as const;
 
+/** What kind of record an "Other records" result is (#2108), in the order the group interleaves them. */
+export const staffSearchRecordKinds = ["Information form", "Club form", "Honor", "Calendar", "Club application", "Club order"] as const;
+export type StaffSearchRecordKind = (typeof staffSearchRecordKinds)[number];
+
+/**
+ * One record found by its title or name only (#2108): an information form, club form template, honor, calendar entry, new club
+ * application (its proposed club name) or conference club order (its club's name). The whole list of what a result may hold is
+ * `STAFF_SEARCH_RECORD_FIELDS`: what it is, the title, where it lives in words, and the link. Never an answer, a response, a note,
+ * a message, a description, an applicant's or director's name or contact, or an order's lines.
+ */
+export type StaffSearchRecord = {
+  /** The record's id (a club form's key). */
+  id: string;
+  kind: StaffSearchRecordKind;
+  title: string;
+  /** Where it lives, in words: "Calendar · Dec 7, 2026", "Honor · Nature", "Club application · Waiting". */
+  where: string;
+  /** The record's own page when it has one, else its list page; that page checks the viewer again. */
+  href: string;
+};
+
+/** Every field an "Other records" result may hold; the guard test checks results hold nothing else. */
+export const STAFF_SEARCH_RECORD_FIELDS = ["id", "kind", "title", "where", "href"] as const;
+
+/** Every column each "Other records" read may select: the title or name, and only what the "where" words and the link need. */
+export const STAFF_SEARCH_RECORD_SELECTS = {
+  informationForm: { id: true, name: true, status: true },
+  clubForm: { key: true, name: true, enabled: true },
+  honor: { id: true, name: true, category: true, isActive: true },
+  calendarEntry: { id: true, title: true, startsOn: true },
+  clubApplication: { id: true, clubName: true, status: true },
+  clubOrder: { id: true, status: true, submittedAt: true, club: { select: { name: true } } },
+} as const;
+
+const informationFormStatusWords: Record<string, string> = { DRAFT: "Draft", OPEN: "Open", CLOSED: "Closed" };
+const applicationStatusWords: Record<string, string> = { PENDING: "Waiting", APPROVED: "Approved", DECLINED: "Declined" };
+const orderStatusWords: Record<string, string> = { SUBMITTED: "Submitted", FILLED: "Filled", CANCELLED: "Cancelled" };
+
+/** "Dec 7, 2026" from a stored calendar day ("2026-12-07") or a moment in the conference time zone. */
+function dayWords(value: string | Date): string {
+  const date = typeof value === "string" ? new Date(`${value.slice(0, 10)}T00:00:00Z`) : value;
+  const timeZone = typeof value === "string" ? "UTC" : "America/Chicago";
+  return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" }).format(date);
+}
+
+const joinWords = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
+
+export const staffSearchRecordWhere = {
+  informationForm: (status: string) => joinWords("Information form", informationFormStatusWords[status]),
+  clubForm: (enabled: boolean) => joinWords("Club form", enabled ? "On" : "Off"),
+  honor: (category: string | null, isActive: boolean) => joinWords("Honor", category ? honorCategoryLabels[category as HonorCategory] : null, !isActive && "Inactive"),
+  calendarEntry: (startsOn: string) => joinWords("Calendar", dayWords(startsOn)),
+  clubApplication: (status: string) => joinWords("Club application", applicationStatusWords[status]),
+  clubOrder: (status: string, submittedAt: Date) => joinWords("Club order", orderStatusWords[status], dayWords(submittedAt)),
+};
+
+export const staffInformationFormHref = (formId: string) => `/admin/information-forms/${encodeURIComponent(formId)}`;
+export const staffClubFormHref = (templateKey: string) => `/admin/club-forms/${encodeURIComponent(templateKey)}`;
+export const staffHonorHref = (honorId: string) => `/admin/honors/${encodeURIComponent(honorId)}`;
+/** The Entries list narrowed to the title, with past entries on, since the list shows only upcoming ones by default. */
+export const staffCalendarEntryHref = (title: string) => withQuery("/admin/calendar", { q: title.slice(0, STAFF_SEARCH_MAX_QUERY_LENGTH), time: "all" });
+export const staffClubApplicationHref = (applicationId: string) => withQuery("/admin/clubs/applications", { application: applicationId });
+/** Conference orders have no page of their own or search words; the list shows every order. */
+export const staffClubOrdersHref = () => "/admin/club-supplies/conference-orders";
+
+/**
+ * One group out of several kinds: take one from each kind in turn so a kind with many matches cannot push every other kind
+ * out of the five rows. Each list is already in its own order.
+ */
+export function interleaveRecords<T>(lists: readonly (readonly T[])[]): T[] {
+  const longest = Math.max(0, ...lists.map((list) => list.length));
+  return Array.from({ length: longest }, (_, index) => lists.flatMap((list) => (index < list.length ? [list[index]] : []))).flat();
+}
+
 /** The fewest characters a search word needs to be tried as the start of an invoice number (so "SC" alone matches nothing). */
 export const STAFF_SEARCH_INVOICE_NUMBER_MIN_CHARACTERS = 4;
 
@@ -247,11 +322,12 @@ export type StaffSearchResult = {
   members: StaffSearchGroup<StaffSearchClubMember>;
   attendees: StaffSearchGroup<StaffSearchAttendee>;
   money: StaffSearchGroup<StaffSearchMoney>;
+  records: StaffSearchGroup<StaffSearchRecord>;
 };
 
 export function emptyStaffSearchResult(query = ""): StaffSearchResult {
   const empty = <T,>(): StaffSearchGroup<T> => ({ items: [], more: false, seeAllHref: null });
-  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty(), attendees: empty(), money: empty() };
+  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty(), attendees: empty(), money: empty(), records: empty() };
 }
 
 /** The query as searched: NFKC-normalised, length-capped, whitespace collapsed. Blank when it holds no letter or digit. */
@@ -294,7 +370,7 @@ export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query
   // Club members have no page that searches by name across clubs; the service offers the club page or the Youth directory.
   if (group === "members") return null;
   // Attendees: the service offers one event's People page when every match is in that event (#2109 adds the full results page).
-  if (group === "attendees" || group === "money") return null;
+  if (group === "attendees" || group === "money" || group === "records") return null;
   if (group === "churches") return input.systemAdmin ? withQuery("/admin/organizations", { kind: "CHURCH", q: query }) : null;
   // The assigned-events page takes no words, so only the system-wide directory is offered.
   return input.systemAdmin ? withQuery("/admin/events", { q: query }) : null;

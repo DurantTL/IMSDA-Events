@@ -98,6 +98,12 @@ const prisma = {
   registrationAttendee: { findMany: vi.fn(async () => []) },
   invoice: { findMany: vi.fn(async () => []) },
   payment: { findMany: vi.fn(async () => []) },
+  informationForm: { findMany: vi.fn(async () => []) },
+  clubFormTemplate: { findMany: vi.fn(async () => []) },
+  honor: { findMany: vi.fn(async () => []) },
+  calendarEntry: { findMany: vi.fn(async () => []) },
+  newClubApplication: { findMany: vi.fn(async () => []) },
+  conferenceClubOrder: { findMany: vi.fn(async () => []) },
   eventMembership: { findFirst: vi.fn(async () => null) },
   siteContentEditorGrant: {
     findFirst: vi.fn(async (args: { where: Row }) => (database.siteContentEditorGrants.find((grant) => matches(args.where, grant)) ? { id: "grant" } : null)),
