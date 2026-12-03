@@ -497,7 +497,7 @@ export async function sendReminderBatch(
   if (!isAccountEmailConfigured()) {
     throw new DeadlineReminderError("EMAIL_NOT_CONFIGURED", "Account email isn't set up on this server, so reminders can't be sent yet.");
   }
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const today = calendarDateIn(now);
   const outcome = await getPrisma().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${reminderLockKey}))`;

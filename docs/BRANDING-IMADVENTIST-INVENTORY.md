@@ -131,20 +131,46 @@ question, not a one-line change:
 A likely design: name placeholders in the text, filled from `loadBranding()` when a template is synced or instantiated, with the
 allowlist and the lock comparing the filled text.
 
-### Left for 4c
+## Page copy and technical names read Platform settings (#2026, part 4c)
 
-- Event info cards (`event-info-cards/domain.ts`), `events/` readiness and settings wording, `events/public-domain.ts` (a
-  per-event web address), `access/no-access-copy.ts`, `access/request-security.ts`.
-- Passkey and authenticator names (`access/` and `attendee-accounts/`), Square descriptions and the in-app payment log text
-  (`payments/square-*`), the content security policy defaults.
-- Staff screens that still name the product: `components/communications-workspace.tsx` (the sender-name default, the "all IMAdventist announcements" label,
-  the reviewed-reminder and request notes, the preheader help and preview, around lines 174, 1662, 1771, 1919, 2003 and 2056) and
-  `components/people-workspace.tsx` ("all IMAdventist announcements").
-- Operations text: `operations/alerting.ts` (webhook text) and `discord-alerts-domain.ts` (bot name, test message).
-- Starters, help guides and setup help copy (`event-templates/starters.ts`, `setup-help/*`, `help/guides.ts`, `forms/*`),
-  the READMEs, `lib/brand.ts` name constants, `lib/env.ts` (`ACCOUNT_EMAIL_SENDER_NAME` default), the guard test for literals
-  and the new-conference setup step.
-- The items under "Not built in 4b" above, once decided.
+Server components call `loadBranding()`, client components `useBranding()`, and pure builders take the branding (or just the
+names they need) as a parameter. Where the text said "IMSDA" as the conference, the short name replaces it; where it said
+"IMAdventist" as the product, the product name does. With blank settings the wording reads naturally ("conference system
+administrators", "Events", no doubled "the"). `tests/branding-page-copy-2026-4c.test.ts` reads each changed file for stray
+literals and builds the new wording with the seeded, an example and the blank settings.
+
+| Where | What changed |
+| --- | --- |
+| `components/communications-workspace.tsx`, `announcement-broadcast-review.tsx`, `people-workspace.tsx`, `club-assignments-workspace.tsx`, `club-calendar.tsx`, `message-body-editor.tsx`, `import-workspace.tsx`, `login-form.tsx`, `install-card.tsx`, `saved-app-guide.tsx` | The sender-name default, "all <product name> announcements", the reviewed-reminder and request notes, the preheader help and preview, the email-header sample, "New to <product name>?", "Save <product name> to your Home Screen" and the saved-app icon names. The communications page's no-permission sample uses the product name as the sender. The preview manage link uses `example.org`. |
+| `app/(workspace)/overview`, `more`, `components/workspace-shell.tsx`, `public-square-payment.tsx`, `square-payment-matching.tsx` | The development note ("the local <product name> database"), the shell's loading line, the Apple Pay sheet label ("<product name> registration") and the card-payment note. |
+| `app/(public)/events`, `clubs`, `components/public-home-page.tsx`, `public-club-forms-view.tsx` | The eyebrow is the short name; the clubs page's sentence uses the region line (else the short name). |
+| `modules/event-info-cards/domain.ts`, `repository.ts` | The header card's line above the event name is `organizationName` (the new `InfoCardsInput.organizationName`); the `CONFERENCE_EYEBROW` constant is gone. |
+| `modules/events/readiness.ts`, `operational-readiness.ts`, `settings-layout.ts`, `modules/setup-help/event-setup-steps.ts` | "IMSDA.org information page" is "Public information link" (the field's own label); the placeholder-address advice no longer names an organization. |
+| `modules/events/public-domain.ts`, `public-repository.ts`, `public-access/repository.ts` | `publicEventWebsiteLinks` takes the website from Platform settings; the one legacy event page is the path `/event/womens-retreat-3/` on that website (no website, no link). The path stays as grandfathered event data (`tests/shared-module-event-neutrality-155.test.ts`). |
+| `access/no-access-copy.ts`, `app/no-access/page.tsx`, `communications/branding-copy.ts` | "an <short name> system administrator" / "event administrator" take the short name (`conferenceAdjective`, with `withArticle`); blank settings say "a conference system administrator". |
+| `access/request-security.ts` | "This request must come from this site's own pages." The check is synchronous and used by every route, so it names no one. |
+| `forms/builder-modules.ts`, `forms/definition.ts`, `event-templates/starters.ts`, `setup-help/system-setup-steps.ts`, `system-admin/platform-settings.ts` | "search the church directory", the Pathfinder Bible Experience starter description, the Cloudflare widget name step and the passkey domain example no longer name the conference. Comments in `people/`, `club-orders/`, `club-transfers/`, `event-clones/` and others were reworded. |
+
+### Technical names
+
+- **Passkeys and authenticator codes** (`access/` and `attendee-accounts/`, `passkeys.ts` and `mfa-service.ts`): a passkey's relying-party name is the product name. The authenticator label is still this site's host name; the old fixed fallback is the product name. The label is only text shown inside the person's authenticator app, and the code is made from the stored secret, so an entry saved earlier under another label keeps working and nobody needs to enroll again. (A passkey is tied to the relying-party **id**, the domain, which is unchanged; its name is only shown by the device.)
+- **Square** (`payments/square-*`): the payment link's item name and a card payment's note are "<short name> registration <code>" (`squarePaymentDescription`; seeded: "Iowa-Missouri Conference registration WR26-0001", was "IMSDA registration ..."). A note is never read back as a code (a candidate must contain a digit), so payments taken earlier under the old wording still match. The in-app payment log text, the duplicate-charge alert, the System report's test link and the "taken outside <product name>" notes use the product name. The reconciliation report (also run from a terminal, so it cannot read settings) says "Recorded on this site."
+- **`lib/brand.ts`**: `PRODUCT_NAME`, `PRODUCT_DESCRIPTOR`, `BRAND_CALENDAR_LABEL` and `BRAND_HOME_LABEL` are gone. Only the file paths of the product's own symbol remain (the files are named `imadventist-symbol*.png`; renaming them is a file move, not a branding change).
+- **Account email sender** (`lib/env.ts`, `communications/account-email.ts`): `ACCOUNT_EMAIL_SENDER_NAME` has no default now. `getAccountEmailSender(branding?)` stays synchronous and uses the env value when set, else the branding it is handed, else "Events". Every call site passes `await loadBranding()` (one cheap settings read per send, the same read the message body already makes). This was the least invasive of the two choices: an async twin would have needed the same edit at each of the 26 call sites. `docker-compose.yml` no longer defaults the variable to "IMSDA Events", and `.env.example` leaves it blank.
+- **Content Security Policy** (`security/content-security-policy.ts`): the policy is built per request in `proxy.ts`, which cannot read Platform settings, so the list of sites that may frame `/embed/*` comes from `EMBED_ALLOWED_ORIGINS` alone. With none set, only this site may frame an embed (`'self'`); this is stricter than before (it named `imsda.org` and its subdomains). `.env.example` documents the variable with `example.org`. A site that frames embeds must keep it set (`Dockerfile` and `docker-compose.yml` still carry their own build default for the variable; see "Left for 4d").
+
+### Left for 4d
+
+- Operations text: `operations/alerting.ts` (webhook text) and `discord-alerts-domain.ts` (bot name, test message): operator-only, left on purpose.
+- Legal and fixed texts: `club-forms/definitions.ts`, `information-forms/adventurer-templates.ts`, `verbatim-texts.ts`, `PBE_RELEASE_NOTICE` in `forms/definition.ts`, the team form dates paragraph, and the items under "Not built in 4b".
+- The TLT Application form template (`forms/definition.ts`) still says "Iowa-Missouri Conference Pathfinders" in its description: the built-in form templates are pinned by a content hash (`tests/seeded-form-templates-153.test.ts`) and saved copies are compared with it, so changing the text is a saved-template update for a human to review.
+- Event starters (`event-templates/starters.ts`) still name the "Iowa-Missouri Music Festival" and carry the real event dates and venues: the name must match the seeded form template (`prisma/seed-data/form-templates/music-festival.json`), so it moves with that data.
+- Deploy defaults: `Dockerfile` (`ARG EMBED_ALLOWED_ORIGINS`) and `docker-compose.yml` (`EMBED_ALLOWED_ORIGINS` build default) still list `imsda.org`; `deploy/xcloud/*`, `docker-entrypoint.sh` and the READMEs and docs keep technical names.
+- `communications/email-layout.ts` `SIGNATURE_NAMES` lists the old closing names so they are stripped from earlier saved messages; it is a clean-up list, not display text.
+- The guard test for literals, the new-conference setup step, and the "later update" note on Platform settings.
+- Technical ids stay by design: the calendar `UID` ending, CSS class names and `--imsda-*` tokens, storage and cookie keys, token prefixes, the `User-Agent`, the GitHub repository links (`helpDocsBaseUrl`, `ISSUE_BASE_URL`, the roadmap link), `imadventist` file and stored-logo-choice names, `Content-Disposition` file names.
+
+Pages whose visual-check pictures may change on the seeded site: Home (staff, "Loading ..." fallback is unchanged), `/` public home (eyebrow now "Iowa-Missouri Conference" with a hyphen, was an en dash), `/events` and `/clubs` (same eyebrow; the clubs sentence is unchanged), `/clubs/forms` (eyebrow), the public event page's header card if it shows the info cards (unchanged text), and the Communications page (sender name sample is unchanged for the seeded product name).
 
 ## #2026 part 2: public pages, page chrome and metadata
 

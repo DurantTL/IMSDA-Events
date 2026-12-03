@@ -236,7 +236,7 @@ export function calendarToneMap(items: Pick<CalendarItem, "kind" | "isClosure" |
   return map;
 }
 
-/** One colour rule for the grid bars, the phone dots, the day panel and the key: closures striped, IMSDA events navy, else the category's tone. */
+/** One colour rule for the grid bars, the phone dots, the day panel and the key: closures striped, conference events navy, else the category's tone. */
 export function calendarItemTone(item: Pick<CalendarItem, "kind" | "isClosure" | "category">, toneMap: Map<string, CalendarTone>): CalendarTone {
   if (item.isClosure) return "closure";
   if (item.kind === "EVENT") return "event";

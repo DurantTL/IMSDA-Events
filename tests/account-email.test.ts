@@ -88,6 +88,18 @@ describe("account email configuration", () => {
     expect(isAccountEmailConfigured()).toBe(false);
   });
 
+  it("names the sender from the env override, else the product name from the settings, else a neutral name (#2026)", () => {
+    expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("IMAdventist");
+    const unset = { ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: undefined };
+    dependencies.getServerEnv.mockReturnValue(unset);
+    expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Riverside Events");
+    expect(getAccountEmailSender().name).toBe("Events");
+    dependencies.getServerEnv.mockReturnValue({ ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: "Example Operator" });
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Example Operator");
+  });
+
   it("refuses to invent a sender", () => {
     dependencies.getServerEnv.mockReturnValue({
       ...configuredEnv,

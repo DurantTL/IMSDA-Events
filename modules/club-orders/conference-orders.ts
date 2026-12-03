@@ -3,7 +3,7 @@ import { formatCents } from "@/modules/payments/format-cents";
 /**
  * Conference club orders (#1688): pure rules, free of database access and client-safe (no server or crypto imports; the invoice
  * builder is in `conference-invoice.ts`). A club orders conference-supplied patches and pins
- * (the Iowa-Missouri Conference "Shoulder Patches and Pins" sheet) from its Orders tab. The order goes to the youth
+ * (the conference "Shoulder Patches and Pins" sheet) from its Orders tab. The order goes to the youth
  * department, never AdventSource, and once staff mark it Filled it is billed to the club's sponsoring church as lines on
  * that club year's hidden billing event. Owner decisions (Caleb, Nov 8, 2026): one billing container per club year;
  * postage is entered by staff when they fill the order and billed as its own line; a director may cancel only while the

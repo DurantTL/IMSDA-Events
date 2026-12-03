@@ -92,8 +92,11 @@ describe("Content Security Policy (#1401)", () => {
 
   it("uses the embed allow-list for frame-ancestors on /embed/* only", () => {
     const defaultPolicy = policyFor("/embed/calendar");
-    expect(directiveSources(defaultPolicy, "frame-ancestors")).toEqual(["'self'", "https://imsda.org", "https://*.imsda.org"]);
+    expect(directiveSources(defaultPolicy, "frame-ancestors")).toEqual(["'self'"]);
+    expect(defaultPolicy).not.toMatch(/imsda/i);
     expect(policyFor("/embed/calendar", { embedAllowedOrigins: "https://example.org" })).toContain("frame-ancestors https://example.org");
+    expect(directiveSources(policyFor("/embed/calendar", { embedAllowedOrigins: "'self' https://www.example.org https://*.example.org" }), "frame-ancestors"))
+      .toEqual(["'self'", "https://www.example.org", "https://*.example.org"]);
     for (const blank of ["", "   "]) {
       expect(policyFor("/embed/calendar", { embedAllowedOrigins: blank })).toBe(defaultPolicy);
     }

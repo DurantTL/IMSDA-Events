@@ -463,6 +463,16 @@ export function internalRefundStatus(providerStatus: string) {
 }
 
 /**
+ * What Square shows for a payment this app creates (the payment link's item name and the payment's note):
+ * "<short name> registration <confirmation code>". The short name is from Platform settings (#2026), so with none stored
+ * it is the neutral "Events". The note is never read back as a code (a candidate must contain a digit), so a payment
+ * recorded earlier under another wording still matches.
+ */
+export function squarePaymentDescription(branding: { shortName: string }, confirmationCode: string) {
+  return `${branding.shortName} registration ${confirmationCode}`;
+}
+
+/**
  * The confirmation codes a Square payment might be pointing at, read out of
  * the two free-text fields staff control when money is taken outside this
  * app: a Square invoice, a payment link, or the Virtual Terminal. A payment
@@ -470,7 +480,7 @@ export function internalRefundStatus(providerStatus: string) {
  * directly, so it never reaches here.
  *
  * A candidate must contain a digit. That keeps ordinary prose in a note
- * ("IMSDA registration") from being looked up as a code, at the deliberate
+ * ("Conference registration") from being looked up as a code, at the deliberate
  * cost of never auto-applying against a confirmation code that has no digit
  * at all — that payment is recorded as ignored with its reason and shows up
  * on the reconciliation report for a human instead.

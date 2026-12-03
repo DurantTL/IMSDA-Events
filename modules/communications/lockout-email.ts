@@ -210,7 +210,7 @@ async function enqueueLockoutEmails(client: DbClient, input: LockoutEmailInput) 
   // and nothing to notify.
   if (!person) return [];
 
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const templateKey = input.audience === "STAFF" ? "ACCOUNT_LOCKOUT" : "ATTENDEE_LOCKOUT";
   const when = formatLockoutTime(input.now, settings.defaultTimezone);
   const correlationId = randomUUID();

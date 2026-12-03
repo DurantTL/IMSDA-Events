@@ -54,6 +54,7 @@ const landing = (audience: "GENERAL" | "CLUB") => ({
 });
 
 const cards = buildEventInfoCards({
+  organizationName: "Synthetic Conference",
   event: {
     name: "Synthetic Event",
     location: "Synthetic Camp",
@@ -86,7 +87,7 @@ describe("auto info cards on the public event page", () => {
     mocks.getPublicEventLanding.mockResolvedValue(landing("CLUB"));
     const markup = await render();
     expect(mocks.getAutoEventInfoCards).toHaveBeenCalledWith("synthetic-event");
-    expect(markup).toContain("Iowa-Missouri Conference of Seventh-day Adventists");
+    expect(markup).toContain("Synthetic Conference");
     expect(markup).toContain("Synthetic Theme");
     expect(markup).toContain("One form for your whole club");
     expect(markup).toContain("Registration deadlines");

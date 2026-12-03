@@ -204,8 +204,9 @@ export const serverEnvSchema = z
     SES_AWS_ACCOUNT_ID: z.string().trim().regex(/^\d{12}$/, "must be a 12-digit AWS account id").optional(),
 
     // Sender identity for account email. Event messages take theirs from
-    // EventMessageSettings; activation and password reset belong to no event.
-    ACCOUNT_EMAIL_SENDER_NAME: z.string().trim().min(1).max(100).default("IMAdventist"),
+    // EventMessageSettings; activation and password reset belong to no event. A blank name is the product name from
+    // Platform settings, chosen when the email is sent (`getAccountEmailSender`), so no organization is named here.
+    ACCOUNT_EMAIL_SENDER_NAME: optionalTrimmed.pipe(z.string().max(100).optional()),
     ACCOUNT_EMAIL_SENDER_ADDRESS: optionalTrimmed,
     ACCOUNT_EMAIL_REPLY_TO: optionalTrimmed,
 

@@ -99,7 +99,7 @@ export async function runDebriefBatch(
 
   let sender: ReturnType<typeof getAccountEmailSender>;
   try {
-    sender = getAccountEmailSender();
+    sender = getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (!(error instanceof AccountEmailNotConfiguredError)) throw error;
     return stop({ status: "FAILED", failedAt: now, failureReason: "Email sending is not set up, so the debrief could not be sent." }, "EMAIL_NOT_CONFIGURED", "failed", "A debrief email could not be sent because email is not set up.");

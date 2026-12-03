@@ -299,7 +299,7 @@ async function queueTransferNotification(
   if (!enabled) return [];
   const unique = dedupeNotificationRecipients(recipients.filter((recipient) => Boolean(recipient.email)));
   if (unique.length === 0) return [];
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const created = await tx.messageOutbox.createManyAndReturn({
     select: { id: true },
     skipDuplicates: true,

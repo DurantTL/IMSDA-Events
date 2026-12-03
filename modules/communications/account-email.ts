@@ -6,6 +6,7 @@ import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { withArticle } from "@/modules/communications/branding-copy";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 import {
   ACTIVATION_LIFETIME_MINUTES,
   RESET_LIFETIME_MINUTES,
@@ -61,7 +62,12 @@ export function isAccountEmailConfigured() {
     && getEmailAvailability().deliveryConfigured;
 }
 
-export function getAccountEmailSender(): AccountEmailSender {
+/**
+ * The account email's sender. The name is `ACCOUNT_EMAIL_SENDER_NAME` when an operator set one; otherwise the product
+ * name from Platform settings, so pass the branding the caller already read for the message body. Called with none, the
+ * name is the neutral "Events" rather than any organization's name.
+ */
+export function getAccountEmailSender(branding?: Pick<Branding, "productName">): AccountEmailSender {
   const env = getServerEnv();
   if (!env.ACCOUNT_EMAIL_SENDER_ADDRESS) {
     throw new AccountEmailNotConfiguredError(
@@ -69,7 +75,7 @@ export function getAccountEmailSender(): AccountEmailSender {
     );
   }
   return {
-    name: env.ACCOUNT_EMAIL_SENDER_NAME,
+    name: env.ACCOUNT_EMAIL_SENDER_NAME ?? branding?.productName ?? NEUTRAL_ORGANIZATION_NAME,
     address: env.ACCOUNT_EMAIL_SENDER_ADDRESS,
     replyTo: env.ACCOUNT_EMAIL_REPLY_TO ?? null,
   };
@@ -148,8 +154,9 @@ export async function enqueueAccountEmail(input: {
   correlationId?: string;
   requestKey?: string;
 }): Promise<EnqueuedAccountEmail> {
-  const sender = getAccountEmailSender();
-  const content = accountEmailContent(input.purpose, { displayName: input.displayName, productName: (await loadBranding()).productName });
+  const branding = await loadBranding();
+  const sender = getAccountEmailSender(branding);
+  const content = accountEmailContent(input.purpose, { displayName: input.displayName, productName: branding.productName });
   const message = await getPrisma().messageOutbox.create({
     data: {
       eventId: null,

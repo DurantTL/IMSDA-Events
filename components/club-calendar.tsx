@@ -22,6 +22,7 @@ import {
 } from "@/modules/club-calendar/domain";
 import type { ClubCalendarView } from "@/modules/club-calendar/repository";
 import styles from "./club-calendar.module.css";
+import { useBranding } from "@/components/branding-provider";
 
 /**
  * The club calendar page's body (#1700): month links, the agenda (each entry says in words whether it is the club's or the
@@ -222,6 +223,7 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
 }
 
 function ReminderSettings({ organizationId, initial }: { organizationId: string; initial: { enabled: boolean; daysBefore: number } }) {
+  const { productName } = useBranding();
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [days, setDays] = useState(String(initial.daysBefore));
@@ -259,7 +261,7 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
       <p className={styles.meta}>
         Off until you turn them on. When on, your club&apos;s director and deputy each get one email for an item,
         from 8 a.m. Central time, within the number of days you choose before it. The email names the item, date, time and place. It never includes notes.
-        A person who opted out of IMAdventist announcements is skipped.
+        A person who opted out of {productName} announcements is skipped.
       </p>
       <label className={styles.check}>
         <input checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setDirty(true); setSaved(""); }} type="checkbox" />

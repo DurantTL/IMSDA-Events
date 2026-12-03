@@ -112,7 +112,7 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
   const days = clampLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = clubFormLinkEmailContent({
     clubName: club.name,
     formName: template.name,

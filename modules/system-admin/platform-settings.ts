@@ -86,7 +86,7 @@ export const platformSettingsInputSchema = z.object({
   /** The site's own domain, with no https:// or path. Blank keeps passkeys off. */
   passkeyRpId: optionalField(
     z.string().max(253).transform((value) => value.toLowerCase())
-      .refine(isValidRelyingPartyId, "Enter just the domain, like events.imsda.org."),
+      .refine(isValidRelyingPartyId, "Enter just the domain, like events.example.org."),
   ),
   /**
    * The header block of the church invoice PDF (#780): the department line, the organization name, the mailing
@@ -138,7 +138,7 @@ export const platformSettingsRequestSchema = platformSettingsInputSchema.extend(
  * - `newClubApplicationEmail`: gets the "a new club applied" notice (#817).
  *   Blank means no notice is sent; applications still wait in the queue.
  * - `conferenceOrdersEmail`: gets the order email when a club orders patches and pins (#1688).
- *   Blank sends it to the youth department address, youth@imsda.org.
+ *   Blank sends it to the youth department address set in Platform settings.
  */
 export const platformAddressesInputSchema = z.object({
   supportContact: optionalEmail,

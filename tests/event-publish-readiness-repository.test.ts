@@ -291,6 +291,7 @@ describe("publishEvent (#467, #471)", () => {
     expect(message).toContain("published registration form");
     expect(message).not.toContain("information page");
     expect(message).not.toContain("IMSDA.org");
+    expect(message).not.toContain("Public information link");
     expect(eventUpdateMany).not.toHaveBeenCalled();
   });
 

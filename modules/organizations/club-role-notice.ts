@@ -70,7 +70,7 @@ export async function queueClubRoleGivenEmail(tx: Prisma.TransactionClient, inpu
   twoStepOn: boolean;
 }): Promise<string | null> {
   if (!isAccountEmailConfigured()) return null;
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = clubRoleGivenEmail({
     role: input.role,
     clubName: input.clubName,

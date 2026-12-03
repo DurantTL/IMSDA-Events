@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { logError, logInfo } from "@/lib/logger";
 import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import {
   conferenceOrderDirectorEmail,
@@ -43,7 +44,7 @@ export const CONFERENCE_ORDERS_STAFF_PATH = "/admin/club-supplies/conference-ord
 
 async function sender() {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;

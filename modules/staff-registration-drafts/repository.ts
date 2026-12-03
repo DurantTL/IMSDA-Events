@@ -396,7 +396,7 @@ function withRegistrantFills(lines: StaffDraftCheckLines, registrantFills: strin
 export async function handOffStaffDraft(eventId: string, draftId: string, actorUserId: string, now = new Date()) {
   let sender;
   try {
-    sender = getAccountEmailSender();
+    sender = getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) {
       throw new StaffDraftError("EMAIL_NOT_CONFIGURED", "Email isn't set up on this site, so the link can't be sent yet. Ask a system administrator.");

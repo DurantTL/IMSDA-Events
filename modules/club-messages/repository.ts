@@ -154,7 +154,7 @@ export async function sendClubMessage(
   if (!isAccountEmailConfigured()) {
     throw new ClubMessageError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent and today's message is still available.");
   }
-  const accountSender = getAccountEmailSender();
+  const accountSender = getAccountEmailSender(await loadBranding());
   const prisma = getPrisma();
   const sentOn = clubMessageDay(now);
   const contentHash = clubMessageContentHash(input);

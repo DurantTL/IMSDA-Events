@@ -79,7 +79,7 @@ export async function queueInformationFormSubmittedEmails(client: Client, input:
   if (!form || recipients.length === 0) return [];
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;

@@ -13,16 +13,18 @@ import { PageHeader } from "@/components/page-header";
 import { resolveEventContext } from "@/modules/events/selection";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const metadata: Metadata = { title: staffPageTitles.emails };
 
-const emptyMessaging: MessagingWorkspaceData = {
+/** What the page shows for a viewer who cannot manage messaging: the product name from Platform settings is the sender. */
+const emptyMessaging = (productName: string): MessagingWorkspaceData => ({
   settings: {
     deliveryMode: "LOCAL_CAPTURE",
     deliveryReason: "NOT_CONFIGURED",
-    senderName: "IMAdventist",
+    senderName: productName,
     senderEmail: "",
-    centralSenderName: "IMAdventist",
+    centralSenderName: productName,
     centralReplyToEmail: "",
     replyToEmail: "",
     internalNotificationEmails: [],
@@ -76,7 +78,7 @@ const emptyMessaging: MessagingWorkspaceData = {
       { code: "INVALID_CONTACT_EMAIL", label: "Missing or invalid contact email", count: 0 },
     ],
   },
-};
+});
 
 const communicationViews = new Set<CommunicationsView>([
   "announcements",
@@ -105,9 +107,10 @@ export default async function CommunicationsPage({
     );
   }
   const canManage = permissions.includes("MANAGE_COMMUNICATIONS");
+  const { productName } = await loadBranding();
   const [announcements, messaging, optOuts] = await Promise.all([
     listAnnouncements(event.id),
-    canManage ? getMessagingWorkspace(event.id, parseDeliveryQuery({ status, page })) : Promise.resolve(emptyMessaging),
+    canManage ? getMessagingWorkspace(event.id, parseDeliveryQuery({ status, page })) : Promise.resolve(emptyMessaging(productName)),
     canManage ? listEventAnnouncementOptOuts(event.id) : Promise.resolve([]),
   ]);
   const initialView = canManage && communicationViews.has(requestedView as CommunicationsView)

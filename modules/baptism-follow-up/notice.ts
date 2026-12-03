@@ -75,7 +75,7 @@ export async function queueBaptismFollowUpNotices(input: BaptismNoticeInput): Pr
 
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(await loadBranding());
   } catch (error) {
     // No sender configured: nothing is queued and nothing is remembered, so the names are still new at the next save.
     if (error instanceof AccountEmailNotConfiguredError) return { result: nothing, messageIds: [] };

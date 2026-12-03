@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buttonByText, click, flush, mount, type Mounted } from "./helpers/dom-render";
+import { withSeededBranding } from "./support/seeded-branding";
 
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
@@ -16,7 +17,7 @@ describe("staff install card with blocked storage (#1836)", () => {
 
   it("hides the card on Not now, leaves a focused status line, and Help can bring it back", async () => {
     const { StaffInstallCard, StaffInstallCardRestore } = await import("@/components/staff-install-card");
-    mounted = await mount(createElement(StaffInstallCard));
+    mounted = await mount(withSeededBranding(createElement(StaffInstallCard)));
     await flush();
     expect(mounted.container.querySelector("#install-card-heading")?.textContent).toBe("Save IMAdventist to your Home Screen");
 
@@ -37,7 +38,7 @@ describe("staff install card with blocked storage (#1836)", () => {
     expect(document.activeElement).toBe(restored);
     await mounted.unmount();
 
-    mounted = await mount(createElement(StaffInstallCard));
+    mounted = await mount(withSeededBranding(createElement(StaffInstallCard)));
     await flush();
     expect(mounted.container.querySelector("#install-card-heading")).not.toBeNull();
   });

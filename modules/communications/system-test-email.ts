@@ -39,7 +39,7 @@ export function systemTestEmailBody(ref: string, productName: string) {
 
 /** Queues the one test message. Throws `AccountEmailNotConfiguredError` when no account sender is set. */
 export async function enqueueSystemTestEmail(input: { to: string; actorUserId: string; ref?: string }) {
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const ref = input.ref ?? newSystemTestRef();
   const { productName } = await loadBranding();
   const message = await getPrisma().messageOutbox.create({

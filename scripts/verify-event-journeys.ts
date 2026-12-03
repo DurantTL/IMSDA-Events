@@ -81,6 +81,7 @@
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import * as J from "./support/browser-journeys";
+import { BRANDING_SELECT, resolveBranding } from "../modules/system-admin/branding-domain";
 import { FINANCE_EMAIL, cleanupEventWorld, eventFormDefinition, emailFor, resetEventBudgets, seedEventWorld, seedExistingAccount, type EventWorld, type StaffRole } from "./support/event-journey-data";
 import { FakeMailServer } from "./support/fake-mail-server";
 import * as S from "./support/journey-steps";
@@ -589,7 +590,7 @@ async function manageJourney(ctx: Ctx, page: J.Page) {
   // B14: a staff page opened as an attendee says the shared thing and who to ask.
   await S.openPage(page, "/finance/cancellation-requests");
   await settle(page);
-  await checkNoAccess(page, rec, "Staff page opened as an attendee", ctx.attendee.email);
+  await checkNoAccess(page, rec, "Staff page opened as an attendee", ctx.attendee.email, resolveBranding(await ctx.prisma.platformSettings.findUnique({ where: { id: "platform" }, select: BRANDING_SELECT })));
   await visited(ctx, page, "Staff page opened as an attendee");
 }
 

@@ -668,7 +668,7 @@ export async function createHealthRecordLink(viewer: HealthViewer, input: Create
   const days = clampHealthLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = healthRecordLinkEmailContent({
     clubName: member.organization.name,
     days,

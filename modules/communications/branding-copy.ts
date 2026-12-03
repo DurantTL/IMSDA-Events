@@ -39,10 +39,15 @@ export function conferenceRef(branding: NameParts, options: { capital?: boolean 
   return options.capital ? ref.charAt(0).toUpperCase() + ref.slice(1) : ref;
 }
 
+/** The bare modifier before a role ("IMSDA" in "an IMSDA system administrator", "conference" when no short name is stored). */
+export function conferenceAdjective(branding: NameParts) {
+  const name = isNeutral(branding) ? "conference" : branding.shortName.trim();
+  return name.replace(/^the\s+/i, "");
+}
+
 /** The organization as a modifier ("the IMSDA youth department", "the Grace Church event office"): always with "the". */
 export function conferenceModifier(branding: NameParts) {
-  const name = isNeutral(branding) ? "conference" : branding.shortName.trim();
-  return `the ${name.replace(/^the\s+/i, "")}`;
+  return `the ${conferenceAdjective(branding)}`;
 }
 
 /** "a" or "an" before a name, by its first sound ("an Events app", "a Camp app", "a Union app"). */

@@ -61,7 +61,7 @@ export function isSecurityCheckEmailConfigured() {
  */
 export async function queueSecurityCheckCodeEmail(input: { codeId: string; email: string }) {
   if (!isSecurityCheckEmailConfigured()) return { configured: false as const, messageId: null };
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = securityCheckCodeBody(await loadBranding());
   const message = await getPrisma().messageOutbox.create({
     data: {

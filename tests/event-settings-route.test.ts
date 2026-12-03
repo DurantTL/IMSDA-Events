@@ -280,7 +280,7 @@ describe("event settings routes", () => {
     expect(dependencies.updateEventSettings).not.toHaveBeenCalled();
   });
 
-  it("accepts an update with no IMSDA.org information page (#467)", async () => {
+  it("accepts an update with no public information link (#467)", async () => {
     dependencies.updateEventSettings.mockResolvedValue({
       id: "evt_wr28",
       ...eventPayload,

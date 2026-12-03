@@ -104,6 +104,7 @@ import archiveStyles from "@/components/event-archive-download.module.css";
 import { ExportLink } from "@/components/export-link";
 import { PageHeader } from "@/components/page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
+import { useBranding } from "@/components/branding-provider";
 
 type EventSettingsWorkspaceProps = {
   mode: "create" | "edit";
@@ -266,6 +267,7 @@ export function EventSettingsWorkspace({
   platformDefaults,
   emailSender,
 }: EventSettingsWorkspaceProps) {
+  const { organizationName } = useBranding();
   const [draft, setDraft] = useState<EventSettingsInput>(() => startingDraft(initialEvent, calendarPrefill));
   const [savedDraft, setSavedDraft] = useState<EventSettingsInput>(() => startingDraft(initialEvent, calendarPrefill));
   const [siteUpdating, setSiteUpdating] = useState<string | false>(false);
@@ -860,7 +862,7 @@ export function EventSettingsWorkspace({
       {fieldNote("hotelPhone")}</label>
       <label>
         Group name to ask for
-        <input id={settingsFieldDomId("hotelGroupName")} {...fieldAria("hotelGroupName")} value={draft.hotelGroupName ?? ""} maxLength={200} placeholder="IA-MO Conference of Seventh-day Adventists Women’s Retreat" onChange={(event) => update("hotelGroupName", event.target.value || null)} />
+        <input id={settingsFieldDomId("hotelGroupName")} {...fieldAria("hotelGroupName")} value={draft.hotelGroupName ?? ""} maxLength={200} placeholder={`${organizationName} Women’s Retreat`} onChange={(event) => update("hotelGroupName", event.target.value || null)} />
       {fieldNote("hotelGroupName")}</label>
       <label>
         Group rate

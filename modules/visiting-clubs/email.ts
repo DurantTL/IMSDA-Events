@@ -39,7 +39,7 @@ function link(path: string) {
 
 async function sender() {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;

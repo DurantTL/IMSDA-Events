@@ -124,7 +124,7 @@ export const OPTIONAL_MESSAGE_TEMPLATE_TOKENS: ReadonlySet<MessageTemplateToken>
  * escaping alone does not stop Markdown injection: a registrant named
  * `[Review your registration](https://malicious.example)` would otherwise get a
  * trusted-looking link, and `![](…)` a tracking pixel, into mail sent from the
- * IMSDA address.
+ * conference address.
  *
  * Membership here means "this string is composed by us or by staff, at the same
  * trust level as the template body itself":

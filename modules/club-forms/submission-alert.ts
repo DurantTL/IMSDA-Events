@@ -151,7 +151,7 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
   if (recipients.length === 0 && directors.length === 0) return [];
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;

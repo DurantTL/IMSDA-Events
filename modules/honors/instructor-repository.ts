@@ -130,7 +130,7 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
       select: { offering: { select: { honors: offeringHonorsSelect } } },
     }),
   ]);
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   // Names are typed by staff and the body is scanned for `{{...}}` sentinels at delivery: break braces up.
   const content = instructorInviteEmail({
     name: neutralizePlaceholders(instructor.name),

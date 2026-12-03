@@ -1,3 +1,5 @@
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
+import { seededBranding } from "./support/seeded-branding";
 import { describe, expect, it } from "vitest";
 import {
   buildClassGridsCard,
@@ -61,6 +63,7 @@ const offering = (overrides: Partial<InfoCardOffering> & { id: string }): InfoCa
 });
 
 const input: InfoCardsInput = {
+  organizationName: seededBranding.organizationName,
   clubHelpEmail: "youth@imsda.org",
   event: {
     name: "Synthetic Honors Weekend",
@@ -103,6 +106,9 @@ describe("event info card builders", () => {
       meta: "Iowa and Missouri · Nov 6 – 8, 2026",
       subtitle: "Register all of your club's attendees using only one form",
     });
+    // The line above the event name is the organization's name from Platform settings, never a fixed one (#2026).
+    expect(buildHeaderCard({ ...input, organizationName: "Riverside Union Conference" }).eyebrow).toBe("Riverside Union Conference");
+    expect(buildHeaderCard({ ...input, organizationName: resolveBranding(null).organizationName }).eyebrow).toBe("Events");
     const bare = buildHeaderCard({ ...input, event: { ...input.event, tagline: " ", subtitle: null, location: null } });
     expect(bare.tagline).toBeNull();
     expect(bare.subtitle).toBeNull();

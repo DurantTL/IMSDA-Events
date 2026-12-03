@@ -1,6 +1,7 @@
 "use client";
 
 import { Money } from "@/components/exact-value";
+import { useBranding } from "@/components/branding-provider";
 import { EventSetupHelp } from "@/components/event-setup-help";
 import { formatCents } from "@/modules/payments/format-cents";
 import { useMemo, useState } from "react";
@@ -112,6 +113,7 @@ export function SquarePaymentMatching({
   /** True for a system administrator, who also sees payments that name no registration. */
   canMatchUnattributed?: boolean;
 }) {
+  const { productName } = useBranding();
   const [outstanding, setOutstanding] = useState(findings);
   const [attached, setAttached] = useState<string[]>([]);
   const [active, setActive] = useState<SquareReconciliationFinding | null>(null);
@@ -229,7 +231,7 @@ export function SquarePaymentMatching({
           <p>
             Completed Square payments this system never recorded. Money taken
             through an invoice, a payment link, or another registration site
-            carries nothing IMAdventist can match on, so it is attached here by
+            carries nothing {productName} can match on, so it is attached here by
             hand. Nothing is recorded until you choose the registration.
           </p>
           {!canMatchUnattributed && (

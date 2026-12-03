@@ -304,7 +304,7 @@ export async function sendSterlingReminders(
   if (plan.messages.length === 0) {
     throw new BackgroundCheckOperationError("NOTHING_TO_SEND", "There is nobody to send these reminders to.");
   }
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const batchId = randomUUID();
   const clubYear = clubYearFor(now);
 
