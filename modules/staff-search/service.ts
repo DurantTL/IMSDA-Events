@@ -550,7 +550,10 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     wants("records") && hasOtherRecordsAccess({ systemAdmin, clubsAdministration }) ? findOtherRecordsForSearch(terms, { systemAdmin, clubsAdministration }, seeAll("records"), paging) : Promise.resolve(empty<StaffSearchRecord>()),
   ]);
 
-  const eventRows = events.flatMap((event) => {
+  // The page is cut from the rows as read, then the events this viewer cannot open are dropped, so "more" and every page's start
+  // follow the database rows and a dropped event can never hide the next page.
+  const eventsMore = events.length > paging.offset + paging.limit;
+  const eventRows = events.slice(paging.offset, paging.offset + paging.limit).flatMap((event) => {
     const permissions = permissionsOnEvent({ systemAdmin, clubsAdministrator, audience: event.audience, membership: event.memberships[0] ?? null });
     const id = encodeURIComponent(event.id);
     const href = permissions.includes("VIEW_EVENT")
@@ -564,7 +567,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   return {
     query,
     clubs: group(clubs.map((club) => ({ id: club.id, name: club.name, city: club.city, sponsoringChurch: club.parentOrganization?.name ?? null, isActive: club.isActive, href: staffClubHref(club.id) })), seeAll("clubs"), paging),
-    events: group(eventRows, seeAll("events"), paging),
+    events: { items: eventRows, more: eventsMore, seeAllHref: eventsMore ? seeAll("events") : null },
     churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches"), paging),
     people,
     members,

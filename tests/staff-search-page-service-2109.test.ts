@@ -307,3 +307,20 @@ describe("the same field limits as the dropdown", () => {
     expect(JSON.stringify(result)).not.toMatch(/sealed|REG-SEALED/);
   });
 });
+
+describe("events the viewer cannot open", () => {
+  it("do not hide the next page: more follows the rows read, and each page is cut from them", async () => {
+    const withMembership = (index: number): Row => ({ id: `e_${index}`, name: `Synth Event ${index}`, startsAt: now, endsAt: now, timezone: "America/Chicago", audience: "GENERAL", memberships: [{ role: "REGISTRATION_MANAGER", status: "ACTIVE", permissions: [] }] });
+    // The first five rows are events this viewer holds no assignment on, so they have no link and are dropped.
+    named("event", 60, (index) => (index < 5 ? { ...withMembership(index), memberships: [] } : withMembership(index)));
+    const first = await searchStaffRecords(registration, "synth", now, { groups: ["events"], paging: staffSearchPagingForPage(1) });
+    expect(first.events.items).toHaveLength(20);
+    expect(first.events.more).toBe(true);
+    expect(first.events.seeAllHref).toBe("/search?q=synth&type=events");
+    const second = await searchStaffRecords(registration, "synth", now, { groups: ["events"], paging: staffSearchPagingForPage(2) });
+    expect((second.events.items[0] as { id: string }).id).toBe("e_25");
+    expect(second.events.items).toHaveLength(25);
+    const last = await searchStaffRecords(registration, "synth", now, { groups: ["events"], paging: staffSearchPagingForPage(3) });
+    expect(last.events.more).toBe(false);
+  });
+});

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * `staff-search-page-service-2109.test.ts`. Synthetic data only.
  */
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), visible: vi.fn(), search: vi.fn(), rateLimit: vi.fn(), loginPath: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), visible: vi.fn(), search: vi.fn(), rateLimit: vi.fn(), loginPath: vi.fn(), destinations: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", async (original) => ({
@@ -20,6 +20,7 @@ vi.mock("next/navigation", async (original) => ({
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.session }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: mocks.loginPath }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkStaffSearchRateLimit: mocks.rateLimit }));
+vi.mock("@/modules/staff-search/pages", () => ({ loadStaffSearchDestinations: mocks.destinations }));
 vi.mock("@/modules/staff-search/service", () => ({ visibleStaffSearchGroups: mocks.visible, searchStaffRecords: mocks.search }));
 
 import StaffSearchPage from "@/app/(workspace)/search/page";
@@ -30,7 +31,8 @@ import {
   type StaffSearchGroupKey,
   type StaffSearchResult,
 } from "@/modules/staff-search/domain";
-import { resolveStaffSearchPage, staffSearchChipHref, staffSearchPagerLinks, staffSearchShortWordNotes } from "@/modules/staff-search/page-model";
+import { buildSearchDestinations, searchDestinations } from "@/components/destination-search-model";
+import { matchStaffSearchPages, resolveStaffSearchPage, staffSearchChipHref, staffSearchPagerLinks, staffSearchShortWordNotes } from "@/modules/staff-search/page-model";
 
 const staff = { id: "usr_synthetic_staff", globalRole: null };
 
@@ -58,6 +60,7 @@ beforeEach(() => {
   mocks.rateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.visible.mockResolvedValue(["clubs", "events"] satisfies StaffSearchGroupKey[]);
   mocks.search.mockResolvedValue(emptyStaffSearchResult("synth"));
+  mocks.destinations.mockResolvedValue([]);
 });
 
 describe("who may open the page", () => {
@@ -81,21 +84,22 @@ describe("who may open the page", () => {
     expect(await render({})).toContain("<h1");
   });
 
-  it("says so when the account can search nothing, and shows no form or chips", async () => {
+  it("an account that can search no records still gets the page, with only the Pages chip", async () => {
     mocks.visible.mockResolvedValue([]);
     const html = await render({ q: "synth" });
-    expect(html).toContain("cannot search any records");
-    expect(html).not.toContain("<form");
+    expect(chipLabels(html)).toEqual(["All", "Pages"]);
     expect(mocks.search).not.toHaveBeenCalled();
+    expect(mocks.destinations).toHaveBeenCalledWith(staff, null);
   });
 });
 
 describe("filter chips", () => {
   it("lists All and only the groups the viewer may search, as links, with All marked", async () => {
     const html = await render({ q: "synth" });
-    expect(chipLabels(html)).toEqual(["All", "Clubs", "Events"]);
+    expect(chipLabels(html)).toEqual(["All", "Pages", "Clubs", "Events"]);
     expect(html).not.toContain("Money");
     expect(html).toContain('href="/search?q=synth&amp;type=clubs"');
+    expect(html).toContain('href="/search?q=synth&amp;type=pages"');
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
 
@@ -118,6 +122,7 @@ describe("filter chips", () => {
 
   it("has a chip for every group, in the order of the header search, when a viewer may search them all", () => {
     const all = Object.keys(staffSearchGroupChips) as StaffSearchGroupKey[];
+    expect(resolveStaffSearchPage({ q: "synth", type: "pages" }, []).type).toBe("pages");
     const state = resolveStaffSearchPage({ q: "synth" }, all);
     expect(state.groups).toEqual(all);
     expect(all.map((key) => staffSearchGroupChips[key])).toEqual(["People", "Club members", "Attendees", "Clubs", "Events", "Churches", "Money", "Other records"]);
@@ -243,6 +248,14 @@ describe("words", () => {
     expect(staffSearchShortWordNotes("", ["members"])).toEqual([]);
   });
 
+  it("a page past the last says there are no more results and links back to page 1", async () => {
+    const html = await render({ q: "synth", type: "clubs", page: "4" });
+    expect(html).toContain("No more results.");
+    expect(html).toContain('href="/search?q=synth&amp;type=clubs"');
+    expect(html).not.toContain("Nothing matches");
+    expect(await render({ q: "synth", type: "clubs" })).toContain("Nothing matches");
+  });
+
   it("says nothing matches, without calling it an error", async () => {
     const html = await render({ q: "zzzz" });
     expect(html).toContain("Nothing matches");
@@ -264,5 +277,62 @@ describe("rows", () => {
     expect(html).toContain("Synthville");
     expect(html).toContain('href="/admin/organizations/c_0/club"');
     expect(html).toContain('class="sr-only"');
+  });
+});
+
+describe("Pages (the header search's own pages and tasks)", () => {
+  const sysadminContext = { isSystemAdmin: true, selectedEventId: "", permissions: [], clubOversight: false, clubEvent: false, clubFormsAccess: true };
+  const plainContext = { isSystemAdmin: false, selectedEventId: "", permissions: [], clubOversight: false, clubEvent: false, clubFormsAccess: false };
+
+  it("lists the same pages as the dropdown model for the same context, best first", () => {
+    const destinations = buildSearchDestinations(sysadminContext);
+    for (const query of ["clubs", "events", "calendar", "forms"]) {
+      const dropdown = searchDestinations(destinations, query).filter((item) => item.scope !== "Help");
+      const full = matchStaffSearchPages(destinations, query).filter((item) => item.scope !== "Help");
+      expect(full.length, query).toBeGreaterThanOrEqual(dropdown.length);
+      expect(full.slice(0, dropdown.length).map((item) => item.key), query).toEqual(dropdown.map((item) => item.key));
+    }
+  });
+
+  it("never lists a page the viewer's menus hide", () => {
+    const destinations = buildSearchDestinations(plainContext);
+    const allowed = new Set(destinations.map((item) => item.key));
+    const adminOnly = new Set(buildSearchDestinations(sysadminContext).filter((item) => !allowed.has(item.key)).map((item) => item.href));
+    expect(adminOnly.size).toBeGreaterThan(0);
+    for (const query of ["clubs", "events", "calendar", "forms", "people"]) {
+      for (const found of matchStaffSearchPages(destinations, query)) {
+        expect(allowed.has(found.key), found.key).toBe(true);
+        expect(adminOnly.has(found.href) && !destinations.some((item) => item.href === found.href), found.href).toBe(false);
+      }
+    }
+  });
+
+  it("is searched under All and under the Pages chip, never under a record chip, and comes first", async () => {
+    const destinations = buildSearchDestinations(sysadminContext);
+    mocks.destinations.mockResolvedValue(destinations);
+    mocks.search.mockResolvedValue(withClubs(2, false));
+    const all = await render({ q: "clubs" });
+    expect(mocks.destinations).toHaveBeenCalledWith(staff, null);
+    expect(all.indexOf('id="search-group-pages"')).toBeGreaterThan(-1);
+    expect(all.indexOf('id="search-group-pages"')).toBeLessThan(all.indexOf('id="search-group-clubs"'));
+    mocks.destinations.mockClear();
+    mocks.search.mockClear();
+    const only = await render({ q: "clubs", type: "pages", event: "evt_synth" });
+    expect(mocks.search).not.toHaveBeenCalled();
+    expect(mocks.destinations).toHaveBeenCalledWith(staff, "evt_synth");
+    expect(only).toContain('id="search-group-pages"');
+    expect(only).toContain("evt_synth");
+    mocks.destinations.mockClear();
+    await render({ q: "clubs", type: "clubs" });
+    expect(mocks.destinations).not.toHaveBeenCalled();
+  });
+
+  it("pages like the other groups: the dropdown's five under All with Show all, 25 under the chip", async () => {
+    const destinations = buildSearchDestinations(sysadminContext);
+    mocks.destinations.mockResolvedValue(destinations);
+    const all = await render({ q: "event" });
+    expect(all).toContain("Show all pages");
+    const filtered = await render({ q: "event", type: "pages" });
+    expect(filtered.match(/class="_card_/g)?.length).toBeGreaterThan(5);
   });
 });

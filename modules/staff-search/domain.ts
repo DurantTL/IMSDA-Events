@@ -398,13 +398,21 @@ export const staffSearchGroupChips: Record<StaffSearchGroupKey, string> = {
 };
 export const staffSearchGroupKeys = Object.keys(staffSearchGroupChips) as StaffSearchGroupKey[];
 
+/** A chip of the results page: a record group, or "pages" (the pages and tasks the header search lists, which need no database). */
+export type StaffSearchPageType = StaffSearchGroupKey | "pages";
+export const STAFF_SEARCH_PAGES_CHIP = "Pages";
+export const staffSearchChipKeys: readonly StaffSearchPageType[] = ["pages", ...staffSearchGroupKeys];
+export const staffSearchChipLabel = (key: StaffSearchPageType): string => (key === "pages" ? STAFF_SEARCH_PAGES_CHIP : staffSearchGroupChips[key]);
+export const isStaffSearchPageType = (value: string | null | undefined): value is StaffSearchPageType => value === "pages" || isStaffSearchGroupKey(value);
+
 export const isStaffSearchGroupKey = (value: string | null | undefined): value is StaffSearchGroupKey => Boolean(value) && (staffSearchGroupKeys as string[]).includes(value as string);
 
 /** The results page for these words: all groups, or one group (`type`), at a page, with the two "include" choices when on. */
-export function staffSearchPageHref(input: { query: string; type?: StaffSearchGroupKey | null; page?: number; includePast?: boolean; includeCancelled?: boolean }): string {
+export function staffSearchPageHref(input: { query: string; type?: StaffSearchPageType | null; page?: number; includePast?: boolean; includeCancelled?: boolean; event?: string | null }): string {
   const params: Record<string, string> = {};
   if (input.query) params.q = input.query;
   if (input.type) params.type = input.type;
+  if (input.event) params.event = input.event;
   if (input.page && input.page > 1) params.page = String(input.page);
   if (input.includePast) params.past = "1";
   if (input.includeCancelled) params.cancelled = "1";

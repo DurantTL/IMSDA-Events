@@ -803,6 +803,19 @@ function groupRows(group: RecordGroupView): ResultEntry[] {
  * before (`groupDestinationsByScope`), or one "Pages" section when `spec.pages` is set. Records off (the More sheet):
  * ranked pages, ungrouped, as before.
  */
+/** A page or task as a row of the full results page (#2109): the same words and scope badge the header search shows for it. */
+export function staffPageResultEntry(destination: SearchDestination): ResultEntry {
+  return {
+    key: destination.key,
+    kind: "page",
+    label: destination.parent ? `${destination.parent} › ${destination.label}` : destination.label,
+    description: destination.description,
+    href: destination.href,
+    badge: destinationScopeLabels[destination.scope],
+    badgeSpoken: `Scope: ${destinationScopeDescription(destination.scope)}`,
+  };
+}
+
 export function buildResultLayout<R extends { query: string } = StaffSearchResult>(input: {
   pages: readonly SearchDestination[];
   hasQuery: boolean;
