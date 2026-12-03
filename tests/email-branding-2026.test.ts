@@ -39,7 +39,7 @@ describe("invite and notice emails", () => {
       expect(body.bodyText, source).not.toMatch(NAMES_AN_ORGANIZATION);
       expect(body.subject).toContain("Example Events");
     }
-    expect(clubInviteEmailContent({ ...club, source: "PEOPLE", branding: example }).bodyText).toContain("The Example Conference has invited you as Example Pathfinders's director on Example Events.");
+    expect(clubInviteEmailContent({ ...club, source: "PEOPLE", branding: example }).bodyText).toContain("The Example Conference has invited you to be director for Example Pathfinders on Example Events.");
     const area = areaCoordinatorInviteEmailContent({ name: "Pat", email: "pat@example.test", branding: example });
     expect(area.subject).toBe("You're invited to be an Area Coordinator on Example Events");
     expect(`${area.subject}\n${area.bodyText}`).not.toMatch(NAMES_AN_ORGANIZATION);

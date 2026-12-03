@@ -205,7 +205,7 @@ describe("external email queue", () => {
         toEmail: "attendee@example.test",
         subject: "Registration received",
         // The text part always ends with the shared footer block (#1443).
-        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMSDA Events · Iowa-Missouri Conference of Seventh-day Adventists\n/),
         idempotencyKey: "outbox:message-1",
       }),
       dependencies.configuration,
@@ -467,7 +467,7 @@ describe("external email queue", () => {
     });
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
-        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMSDA Events · Iowa-Missouri Conference of Seventh-day Adventists\n/),
       }),
       dependencies.configuration,
     );
@@ -849,7 +849,7 @@ describe("account email queue", () => {
       expect.objectContaining({
         fromEmail: "no-reply@imsda.org",
         toEmail: "alex@imsda.org",
-        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMSDA Events · Iowa-Missouri Conference of Seventh-day Adventists\n/),
       }),
       dependencies.configuration,
     );

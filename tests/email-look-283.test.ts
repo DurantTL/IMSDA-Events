@@ -127,7 +127,7 @@ describe("email layout with an event look", () => {
     const content = { headerName: "IMSDA Events", organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", whyLine: input.whyLine, helpLine: input.helpLine };
     // The text part is written from the same footer content whether or not a look applies; the look is not an input to it.
     expect(appendEmailPlainTextFooter("Hello.", content)).toBe(
-      "Hello.\n\n--\nSent by IMSDA Events for Iowa-Missouri Conference of Seventh-day Adventists.\nYou got this because you registered for an event.\nQuestions about this event? Email help@example.test.\n",
+      "Hello.\n\n--\nSent by IMSDA Events · Iowa-Missouri Conference of Seventh-day Adventists\nYou got this because you registered for an event.\nQuestions about this event? Email help@example.test.\n",
     );
   });
 });

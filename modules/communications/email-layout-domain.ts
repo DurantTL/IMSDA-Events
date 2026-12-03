@@ -30,7 +30,7 @@ export type EmailLayoutSettings = {
   clubHeaderName: string;
   helpEmail: string | null;
   helpPhone: string | null;
-  /** The organization's full name, for "Sent by <header name> for <organization>" and the header's second line. */
+  /** The organization's full name, for "Sent by <header name> · <organization>" and the header's second line. */
   organizationName: string;
   /** The region line ("Iowa and Missouri"); the header's second line when the organization name is the header name. Null hides it. */
   regionLine: string | null;
@@ -53,7 +53,7 @@ export const DEFAULT_EMAIL_LAYOUT_SETTINGS: EmailLayoutSettings = {
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** `for <organization>` is left out when the organization is the header name itself ("Sent by Events for Events"). */
+/** `· <organization>` is left out when the organization is the header name itself ("Sent by Events"). */
 export function emailSentByOrganization(headerName: string, organizationName: string) {
   return sameText(headerName, organizationName) ? null : organizationName;
 }

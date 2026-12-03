@@ -221,8 +221,8 @@ describe("delivery picks the header for the message's context (#1443)", () => {
     expect(header("m3")).toBe("IMSDA Club Ministry");
     expect(header("m4")).toBe("IMAdventist");
     // The footer in the text part agrees with the header, and the event's own contact wins for event mail.
-    expect(sent.m1.text).toContain("Sent by IMSDA Club Ministry for Iowa-Missouri Conference");
-    expect(sent.m4.text).toContain("Sent by IMAdventist for Iowa-Missouri Conference");
+    expect(sent.m1.text).toContain("Sent by IMSDA Club Ministry · Iowa-Missouri Conference");
+    expect(sent.m4.text).toContain("Sent by IMAdventist · Iowa-Missouri Conference");
     expect(sent.m4.text).toContain("Questions about this event? Email events@example.org.");
     // One read of the layout settings for four messages.
     const layoutReads = store.platformSettings.findUnique.mock.calls.filter(

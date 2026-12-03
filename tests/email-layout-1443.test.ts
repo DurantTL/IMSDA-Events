@@ -29,7 +29,7 @@ describe("the shared email layout (#1443)", () => {
     expect(html).not.toContain(">i</td>");
     expect(html).toContain(">Iowa-Missouri Conference of Seventh-day Adventists</div>");
     expect(html).toContain("Sent by <b");
-    expect(html).toContain("for Iowa-Missouri Conference of Seventh-day Adventists.");
+    expect(html).toContain("&middot; Iowa-Missouri Conference of Seventh-day Adventists");
     expect(html).toContain("You got this because of a test.");
     expect(html).toContain("Need help? Email support@imsda.org.");
     expect(html).toContain("<p>Body</p>");
@@ -184,7 +184,7 @@ describe("the plain-text part (#1443)", () => {
       "Hello.",
       "",
       "--",
-      "Sent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists.",
+      "Sent by IMAdventist · Iowa-Missouri Conference of Seventh-day Adventists",
       "You got this because of a test.",
       "Need help? Email support@imsda.org.",
       "",

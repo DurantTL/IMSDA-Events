@@ -184,11 +184,11 @@ export function clubInviteEmailContent(rawInput: {
   const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   const role = clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US");
   const invitedBy = input.source === "CLUB"
-    ? `${input.clubName}'s director or deputy has invited you as the club's ${role} on ${product}.`
+    ? `A director or deputy of ${input.clubName} has invited you to be ${role} for the club on ${product}.`
     : input.source === "APPLICATION"
       ? `Good news: ${conferenceRef(branding)} approved your application, and ${input.clubName} is now set up on ${product}. You're invited as the club's ${role}.`
       : input.source === "PEOPLE"
-        ? `${conferenceRef(branding, { capital: true })} has invited you as ${input.clubName}'s ${role} on ${product}.`
+        ? `${conferenceRef(branding, { capital: true })} has invited you to be ${role} for ${input.clubName} on ${product}.`
         : `${conferenceRef(branding, { capital: true })} has set up ${input.clubName} on ${product} and invited you as the club's ${role}.`;
   // What this role does first, in the words of the club pages (Roster, Club events, Monthly Records).
   const firstSteps = input.role === "REPORTER"

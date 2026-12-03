@@ -349,10 +349,10 @@ export function emailPreviewLayout(
   };
 }
 
-/** `Sent by <name> for <organization>.`; just `Sent by <name>.` when the name is the organization. */
+/** `Sent by <name> · <organization>`; just `Sent by <name>` when the name is the organization or there is none. */
 export function emailSentByLine(headerName: string, organizationName = "") {
   const organization = organizationName ? emailSentByOrganization(headerName, organizationName) : null;
-  return organization ? `Sent by ${headerName} for ${organization}.` : `Sent by ${headerName}.`;
+  return organization ? `Sent by ${headerName} \u00b7 ${organization}` : `Sent by ${headerName}`;
 }
 
 /**
@@ -579,7 +579,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
   const restyledBody = restyleRenderedButtons(input.bodyHtml ?? renderEmailBodyHtml(input.body ?? ""));
   const bodyHtml = look ? applyLookToBody(restyledBody, look.primary) : restyledBody;
   const footerLines = [
-    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b>${sentByOrganization ? ` for ${escapeHtml(sentByOrganization)}` : ""}.</p>`,
+    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b>${sentByOrganization ? ` &middot; ${escapeHtml(sentByOrganization)}` : ""}</p>`,
     ...(whyLine ? [footerParagraph(whyLine)] : []),
     ...(helpLine ? [footerParagraph(helpLine, !unsubscribe && !input.footer?.trim())] : []),
     ...(unsubscribe

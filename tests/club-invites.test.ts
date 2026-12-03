@@ -468,7 +468,7 @@ describe("People & access club invites (#1276)", () => {
     await sendClubInvites({ inviteIds: ["invite-1"] }, "admin-1", now);
     expect(mocks.inviteUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "SENT", expiresAt: clubInviteExpiry(now) }) }));
     const message = mocks.outboxCreate.mock.calls[0][0].data;
-    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you as Example Pathfinders's registrar on IMAdventist.");
+    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you to be registrar for Example Pathfinders on IMAdventist.");
     expect(message.bodyTextSnapshot).toContain("This invite expires in 14 days.");
   });
 
