@@ -42,7 +42,7 @@ export default async function ClubLedgerPage({
         </div>
         <p className="quiet-copy">
           Record the club&apos;s money in and out, with a running balance. This only keeps records: no payment is taken or sent.
-          Only your club&apos;s director and deputy can see it. A line you got wrong is voided, not deleted, so the history stays.
+          Only your club&apos;s director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays.
           You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; your lines are kept.
         </p>
         <ClubLedger organizationId={organizationId} view={view} />

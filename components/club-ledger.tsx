@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Ban, Pencil, Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { GetFilterForm } from "@/components/get-filter-form";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
@@ -19,9 +20,9 @@ import {
   clubLedgerKindLabels,
   dollarsToCents,
   type ClubLedgerKind,
-  type ClubLedgerYearView,
   type LedgerEntryView,
 } from "@/modules/club-ledger/domain";
+import type { ClubLedgerPageView } from "@/modules/club-ledger/repository";
 import { formatCents } from "@/modules/payments/format-cents";
 import styles from "./club-ledger.module.css";
 
@@ -50,15 +51,15 @@ const FIELD_LABELS: Record<FieldKey, string> = { kind: "Type", amount: "Amount",
 /** The server names the amount `amountCents`; the form calls it `amount`. */
 const SERVER_FIELD: Record<string, FieldKey> = { amountCents: "amount" };
 type Values = Record<FieldKey, string>;
-const emptyValues = (): Values => ({ kind: "INCOME", amount: "", occurredOn: "", category: "Dues", description: "", counterparty: "" });
+const emptyValues = (date = ""): Values => ({ kind: "INCOME", amount: "", occurredOn: date, category: "Dues", description: "", counterparty: "" });
 
-function EntryForm({ organizationId, entry, onDone }: { organizationId: string; entry?: LedgerEntryView; onDone?: () => void }) {
+function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organizationId: string; entry?: LedgerEntryView; defaultDate?: string; onDone?: () => void }) {
   const router = useRouter();
   const idBase = `club-ledger-${entry?.id ?? "new"}`;
   const fieldId = (key: FieldKey) => `${idBase}-${key}`;
   const [values, setValues] = useState<Values>(() => entry
     ? { kind: entry.kind, amount: centsToDollarsText(entry.amountCents), occurredOn: entry.occurredOn, category: entry.category, description: entry.description, counterparty: entry.counterparty ?? "" }
-    : emptyValues());
+    : emptyValues(defaultDate));
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
@@ -102,7 +103,7 @@ function EntryForm({ organizationId, entry, onDone }: { organizationId: string; 
         body: JSON.stringify({ kind: values.kind, amountCents: cents, occurredOn: values.occurredOn, category: values.category, description: values.description, counterparty: values.counterparty }),
       });
       setDirty(false);
-      if (!entry) setValues(emptyValues());
+      if (!entry) setValues(emptyValues(defaultDate));
       setSaved(savedMessage());
       router.refresh();
       onDone?.();
@@ -174,7 +175,7 @@ function EntryForm({ organizationId, entry, onDone }: { organizationId: string; 
   );
 }
 
-function EntryActions({ organizationId, entry }: { organizationId: string; entry: LedgerEntryView }) {
+function EntryActions({ organizationId, entry, onVoided }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [voiding, setVoiding] = useState(false);
@@ -182,6 +183,15 @@ function EntryActions({ organizationId, entry }: { organizationId: string; entry
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const editButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
+  // Saving an edit closes the editor, which held focus: put it back on this line's Edit button.
+  useEffect(() => {
+    if (!editing && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      editButtonRef.current?.focus();
+    }
+  }, [editing]);
   const what = `${clubLedgerKindLabels[entry.kind].toLowerCase()} line, ${entry.description}`;
 
   async function voidEntry() {
@@ -191,6 +201,7 @@ function EntryActions({ organizationId, entry }: { organizationId: string; entry
       await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/void`, { method: "POST", body: JSON.stringify({ reason }) });
       setVoiding(false);
       setReason("");
+      onVoided();
       router.refresh();
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be voided."));
@@ -202,14 +213,14 @@ function EntryActions({ organizationId, entry }: { organizationId: string; entry
   return (
     <>
       <div className={styles.actions}>
-        <button aria-expanded={editing} className="secondary-button" onClick={() => setEditing((open) => !open)} type="button">
+        <button aria-expanded={editing} className="secondary-button" onClick={() => setEditing((open) => !open)} ref={editButtonRef} type="button">
           <Pencil aria-hidden="true" size={16} /> {editing ? "Close editor" : "Edit"}<span className="sr-only">{` ${what}`}</span>
         </button>
         <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setVoiding(true); }} type="button">
           <Ban aria-hidden="true" size={16} /> Void<span className="sr-only">{` ${what}`}</span>
         </button>
       </div>
-      {editing ? <EntryForm entry={entry} onDone={() => setEditing(false)} organizationId={organizationId} /> : null}
+      {editing ? <EntryForm entry={entry} onDone={() => { restoreEditFocus.current = true; setEditing(false); }} organizationId={organizationId} /> : null}
       <ConfirmDialog
         busy={busy}
         busyLabel="Voiding…"
@@ -233,13 +244,22 @@ function EntryActions({ organizationId, entry }: { organizationId: string; entry
   );
 }
 
-function EntryRow({ organizationId, entry }: { organizationId: string; entry: LedgerEntryView }) {
+function EntryRow({ organizationId, entry, onVoided }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void }) {
   const kind: ClubLedgerKind = entry.kind;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusAfterVoid = useRef(false);
+  // The Void button goes away once the line is voided, so focus moves to this line's heading when the refreshed list arrives.
+  useEffect(() => {
+    if (entry.isVoided && focusAfterVoid.current) {
+      focusAfterVoid.current = false;
+      headingRef.current?.focus();
+    }
+  }, [entry.isVoided]);
   const sign = kind === "INCOME" ? "+" : "-";
   return (
     <li className={`${styles.entry} ${entry.isVoided ? styles.voided : kind === "INCOME" ? styles.income : styles.expense}`}>
       <p className={styles.label}>{entry.isVoided ? `Voided, was ${clubLedgerKindLabels[kind].toLowerCase()}` : clubLedgerKindLabels[kind]}</p>
-      <h3 className={styles.title}>{entry.description}</h3>
+      <h3 className={styles.title} ref={headingRef} tabIndex={-1}>{entry.description}</h3>
       <p className={`${styles.amount} ${entry.isVoided ? styles.struck : ""}`}>
         <span className="sr-only">{`${clubLedgerKindLabels[kind]}: `}</span>{`${sign}${formatCents(entry.amountCents)}`}
       </p>
@@ -247,13 +267,14 @@ function EntryRow({ organizationId, entry }: { organizationId: string; entry: Le
       {entry.counterparty ? <p className={styles.meta}>{`${kind === "INCOME" ? "From" : "To"} ${entry.counterparty}`}</p> : null}
       {entry.runningBalanceCents !== null ? <p className={styles.meta}>{`Balance after this line: ${formatCents(entry.runningBalanceCents)}`}</p> : null}
       {entry.isVoided && entry.voidReason ? <p className={styles.meta}>{`Reason: ${entry.voidReason}`}</p> : null}
-      {entry.isVoided ? null : <EntryActions entry={entry} organizationId={organizationId} />}
+      {entry.isVoided ? null : <EntryActions entry={entry} onVoided={() => { focusAfterVoid.current = true; onVoided(); }} organizationId={organizationId} />}
     </li>
   );
 }
 
-export function ClubLedger({ organizationId, view }: { organizationId: string; view: ClubLedgerYearView }) {
+export function ClubLedger({ organizationId, view }: { organizationId: string; view: ClubLedgerPageView }) {
   const base = `/account/clubs/${organizationId}/ledger`;
+  const [announcement, setAnnouncement] = useState("");
   return (
     <>
       <dl aria-label={`Totals for ${view.year}`} className={styles.summary}>
@@ -262,7 +283,8 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
         <div className={styles.stat}><dt className={styles.statLabel}>Money out</dt><dd className={styles.statValue}>{formatCents(view.summary.expenseCents)}</dd></div>
         <div className={styles.stat}><dt className={styles.statLabel}>{`Balance at end of ${view.year}`}</dt><dd className={styles.statValue}>{formatCents(view.closingBalanceCents)}</dd></div>
       </dl>
-      <form action={base} className={styles.filter} method="get">
+      {/* One year picker, as on the Clubs year selector: with no ?year the current year shows, so there is nothing to clear. Keyed by the year so the select follows the address. */}
+      <GetFilterForm action={base} className={styles.filter} key={view.year}>
         <div className={styles.filterField}>
           <label htmlFor="club-ledger-year">Year</label>
           <select defaultValue={String(view.year)} id="club-ledger-year" name="year">
@@ -270,17 +292,18 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
           </select>
         </div>
         <button className="secondary-button" type="submit">Show year</button>
-      </form>
+      </GetFilterForm>
+      <p aria-live="polite" className="sr-only" role="status">{announcement}</p>
       {view.entries.length === 0
         ? <p className="inline-notice">{`Nothing recorded for ${view.year}.`} Add a line below.</p>
         : (
           <ul aria-label={`Ledger lines for ${view.year}, newest first`} className={styles.list}>
-            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} organizationId={organizationId} />)}
+            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onVoided={() => setAnnouncement("Line voided.")} organizationId={organizationId} />)}
           </ul>
         )}
       <details className={`${styles.panel} ${styles.add}`}>
         <summary><Plus aria-hidden="true" size={16} /> Add money in or money out</summary>
-        <EntryForm organizationId={organizationId} />
+        <EntryForm defaultDate={view.today} organizationId={organizationId} />
       </details>
     </>
   );

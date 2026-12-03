@@ -7,6 +7,7 @@ import {
   buildClubLedgerYear,
   canUseClubLedger,
   clubLedgerKindLabels,
+  conferenceToday,
   conferenceYear,
   parseLedgerYear,
   type ClubLedgerKind,
@@ -40,6 +41,9 @@ export class ClubLedgerError extends Error {
   }
 }
 
+/** The year's view plus today's conference date, which the add form starts its Date field on. */
+export type ClubLedgerPageView = ClubLedgerYearView & { today: string };
+
 /** Whether this viewer and club may use the ledger: the one check the page and the route handlers share. */
 export async function clubLedgerAvailable(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<boolean> {
   if (!canUseClubLedger(capabilities)) return false;
@@ -52,7 +56,7 @@ export async function loadClubLedger(
   capabilities: Pick<ClubCapabilities, "editProfile">,
   yearParam: string | string[] | undefined,
   now = new Date(),
-): Promise<ClubLedgerYearView | null> {
+): Promise<ClubLedgerPageView | null> {
   if (!(await clubLedgerAvailable(organizationId, capabilities))) return null;
   const currentYear = conferenceYear(now);
   const year = parseLedgerYear(yearParam) ?? currentYear;
@@ -66,7 +70,7 @@ export async function loadClubLedger(
   // Years that only have later lines still need to be in the filter.
   const later = await getPrisma().clubLedgerEntry.findMany({ where: { organizationId, occurredOn: { gte: `${year + 1}-01-01` } }, select: { occurredOn: true } });
   const years = [...new Set([...view.years, ...later.map((row) => Number(row.occurredOn.slice(0, 4)))])].sort((a, b) => b - a);
-  return { ...view, years };
+  return { ...view, years, today: conferenceToday(now) };
 }
 
 function actorFields(actor: ClubLedgerActor) {

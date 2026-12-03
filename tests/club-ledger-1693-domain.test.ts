@@ -32,6 +32,7 @@ describe("the feature switch", () => {
     expect(description).toMatch(/record-keeping only/i);
     expect(description).toMatch(/no payments/i);
     expect(description).toMatch(/only your director and deputy/i);
+    expect(description).toMatch(/staff acting as your director/i);
   });
 
   it("is for the director and deputy capability only", () => {

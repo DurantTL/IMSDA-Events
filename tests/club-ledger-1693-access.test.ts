@@ -121,6 +121,8 @@ describe("the ledger page", () => {
     expect(page).toContain("Reason: Duplicate");
     expect(page).toContain("Add money in or money out");
     expect(page).toContain("Show year");
+    expect(page).toContain('value="2026-11-12"'); // the add form starts on today in conference time
+    expect(page).toContain('role="status"'); // the polite live region for "Line voided."
     expect(page).toContain("Record the club&#x27;s money in and out");
     expect(mocks.prisma.clubLedgerEntry.findMany.mock.calls[0]![0].where).toEqual({ organizationId: "club-1", occurredOn: { lt: "2027-01-01" } });
   });

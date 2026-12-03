@@ -76,8 +76,13 @@ export function centsToDollarsText(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
+/** Today's calendar date (YYYY-MM-DD) in the conference time zone. */
+export function conferenceToday(now: Date): string {
+  return calendarDateIn(now, CONFERENCE_TIME_ZONE);
+}
+
 export function conferenceYear(now: Date): number {
-  return Number(calendarDateIn(now, CONFERENCE_TIME_ZONE).slice(0, 4));
+  return Number(conferenceToday(now).slice(0, 4));
 }
 
 /** The year in `?year=YYYY`, or undefined: the page falls back to the current conference year. */
