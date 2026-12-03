@@ -29,6 +29,7 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   "club-calendar": "calendar",
   "club-units": "units",
   "club-messages": "messages",
+  "card-payments": "card-payments",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -42,6 +43,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-calendar": "Club calendar",
   "club-units": "Units",
   "club-messages": "Club messages",
+  "card-payments": "Card payments",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -64,6 +66,8 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     case "club-units": return canManageClubUnits(capabilities);
     // Messages draw on the roster's contacts, so the page needs that unlock as well as the sending role.
     case "club-messages": return capabilities.guardians && canSendClubMessages(capabilities);
+    // The same check as the Card payments page (loadClubCardPaymentsPage): the roles that can edit the club profile.
+    case "card-payments": return capabilities.editProfile;
   }
 }
 
@@ -107,4 +111,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-calendar": "Your club's meetings, outings and deadlines.",
   "club-units": "Split the club into units and place members in them.",
   "club-messages": "Email your club's parents or staff, one message a day.",
+  "card-payments": "Connect your local church's Square account for card payments.",
 };
