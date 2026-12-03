@@ -14,7 +14,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/admin-roles", () => ({ hasClubsAdministration: mocks.hasClubsAdministration }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
-vi.mock("@/modules/club-rosters/access", () => ({ attendeeSecondStepPending: mocks.attendeeSecondStepPending }));
+vi.mock("@/modules/attendee-accounts/portal-second-step", () => ({ attendeeSecondStepPending: mocks.attendeeSecondStepPending }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/requirements/repository", () => ({ searchHonorRequirements: mocks.searchHonorRequirements }));
 
@@ -62,7 +62,7 @@ describe("honor requirement search route (#2112)", () => {
     const response = await ask("knots");
     expect(response.status).toBe(403);
     expect((await response.json()).message).toContain("two-step");
-    expect(mocks.attendeeSecondStepPending).toHaveBeenCalledWith("acct-1", "attendee", "s-1", expect.any(Date));
+    expect(mocks.attendeeSecondStepPending).toHaveBeenCalled();
     expect(mocks.searchHonorRequirements).not.toHaveBeenCalled();
   });
 

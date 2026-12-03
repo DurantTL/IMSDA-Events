@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { focusSearchInput, SearchClearButton } from "@/components/search-clear-button";
 import { visibleBottomBarTop } from "@/components/fixed-bottom-bars";
@@ -327,7 +327,7 @@ export function HonorCombobox({
       >
         {choices.slice(0, firstRequirementIndex).map((choice, index) => renderChoice(choice, index))}
         {requirementChoices.length > 0 && (
-          <li role="presentation">
+          <li className={styles.groupWrap} role="presentation">
             <ul aria-labelledby={`${baseId}-req-heading`} className={styles.group} role="group">
               <li aria-hidden="true" className={styles.groupHeading} id={`${baseId}-req-heading`}>Requirements mention &ldquo;{query.trim()}&rdquo;</li>
               {requirementChoices.map((choice, offset) => renderChoice(choice, firstRequirementIndex + offset))}

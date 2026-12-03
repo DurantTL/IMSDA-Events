@@ -56,7 +56,7 @@ export type RosterAccessState =
  * already passed in this session (`secondFactorVerifiedAt`) satisfies it —
  * the same field the roster unlock sets. Never applies to a staff act-as.
  */
-export async function attendeeSecondStepPending(accountId: string, via: string | null, sessionId: string | null, now: Date) {
+async function attendeeSecondStepPending(accountId: string, via: string | null, sessionId: string | null, now: Date) {
   if (via !== "attendee" || !sessionId) return false;
   return (await accountNeedsSecondStep(accountId, sessionId, now)) !== "OK";
 }
