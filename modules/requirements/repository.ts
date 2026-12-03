@@ -103,10 +103,28 @@ export async function getHonorRequirements(honorId: string, language = "en"): Pr
   };
 }
 
-/** One honor for its requirements page: name, code, category, and whether it is active. */
+/**
+ * One honor for its requirements page: name, code, category, whether it is
+ * active, its wiki facts (#2111), and the active master awards it counts
+ * toward (read from the master award rules; nothing extra is stored).
+ */
 export async function getHonorSummary(honorId: string) {
-  return getPrisma().honor.findUnique({
+  const honor = await getPrisma().honor.findUnique({
     where: { id: honorId },
-    select: { id: true, code: true, name: true, description: true, category: true, isActive: true },
+    select: {
+      id: true, code: true, name: true, description: true, category: true, isActive: true,
+      skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true,
+      masterAwardGroupHonors: {
+        where: { group: { rule: { status: "ACTIVE" } } },
+        select: { group: { select: { rule: { select: { id: true, name: true } } } } },
+      },
+    },
   });
+  if (!honor) return null;
+  const { masterAwardGroupHonors, ...rest } = honor;
+  const awards = new Map(masterAwardGroupHonors.map((link) => [link.group.rule.id, link.group.rule.name]));
+  return {
+    ...rest,
+    masterAwards: [...awards.values()].sort((a, b) => a.localeCompare(b)),
+  };
 }

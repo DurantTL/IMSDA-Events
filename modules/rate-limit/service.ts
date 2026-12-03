@@ -1152,6 +1152,27 @@ export async function checkClubUnitsRateLimit(
 }
 
 /**
+ * A club leader starting or ending a card payment connection, or the conference changing one (#2093): per client, per
+ * signed-in person and per club. Small on purpose: connecting is rare, and the limits only stop scripted hammering of the
+ * payment provider's sign-in.
+ */
+export async function checkClubPaymentsRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-payments-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-payments-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-payments.write.client", limit: 30, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-payments.write.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-payments.write.club", limit: 60, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * Per-operation budgets for a club form's private link (#610), per 15
  * minutes. The token is a 256-bit secret, so these exist to stop scripted
  * guessing and hammering, not to slow a parent filling in a form: `read` is

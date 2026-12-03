@@ -114,6 +114,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/clubs/summary": ["club overview", "club health"],
   "/admin/clubs/applications": ["invite club", "new club", "club invite", "application"],
   "/admin/clubs/transfers": ["move member", "transfer member"],
+  "/admin/clubs/card-payments": ["card payments", "square", "church square account", "stripe", "paypal", "approve payment account"],
   "/admin/clubs/awards": ["club award", "certificate of recognition", "conference award", "award certificate"],
   "/admin/people": ["invite staff", "add staff", "staff access", "permissions", "roles", "who can", "sign in", "login", "password", "user accounts", "team", "accounts"],
   "/admin/health-access": ["break glass", "legal hold", "hold", "health access", "grants", "monthly review", "medical"],
@@ -618,18 +619,19 @@ export type ResultEntry = {
 export type ResultSection = { id: string; heading: string; start: number; entries: ResultEntry[] };
 
 export const pagesSectionHeading = "Pages and tasks";
-export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People" };
-const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people"];
-const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person" };
-const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people" };
+export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People", members: "Club members" };
+const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people", "members"];
+const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person", members: "club member" };
+const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people", members: "club members" };
 const recordBadges: Record<RecordGroupKey, { badge: string; spoken: string }> = {
   clubs: { badge: "Club", spoken: "Club" },
   events: { badge: "Event", spoken: "Event" },
   churches: { badge: "Church", spoken: "Church" },
   people: { badge: "Person", spoken: "Person" },
+  members: { badge: "Member", spoken: "Club member" },
 };
 
-export type RecordGroupKey = "clubs" | "events" | "churches" | "people";
+export type RecordGroupKey = "clubs" | "events" | "churches" | "people" | "members";
 
 /** "Jul 14, 2027" or "Jul 14, 2027 to Jul 17, 2027", in the event's own time zone (UTC if the zone is not valid). */
 export function formatEventDates(startsAt: string, endsAt: string, timezone: string): string {
@@ -701,6 +703,16 @@ function staffRecordGroups(result: StaffSearchResult): RecordGroupView[] {
         label: church.name,
         description: church.city ?? "Church",
         href: church.href,
+        badge,
+        badgeSpoken: spoken,
+      }))
+      : group === "members"
+      ? result.members.items.map((member) => ({
+        key: `member:${member.id}`,
+        kind: "record" as const,
+        label: member.name,
+        description: `${member.club} · ${member.memberType}`,
+        href: member.href,
         badge,
         badgeSpoken: spoken,
       }))

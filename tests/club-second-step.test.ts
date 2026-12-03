@@ -56,6 +56,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: async () => false, getPasskeySettings: vi.fn() }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
+vi.mock("@/modules/club-features/repository", () => ({ listEnabledClubFeatures: async () => [] }));
 
 import { PUT as SAVE_REPORT } from "@/app/api/attendee/clubs/[organizationId]/reports/[month]/route";
 import { POST as ADD_NOTE } from "@/app/api/attendee/clubs/[organizationId]/notes/route";

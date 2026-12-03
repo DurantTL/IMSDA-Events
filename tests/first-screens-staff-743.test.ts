@@ -88,12 +88,14 @@ describe("Check-in opens on Search and Scan", () => {
     canCheckIn: true,
   }));
 
-  it("puts the scan and search tools before the heading, the status line and the roster", () => {
-    expect(html.startsWith('<section class="page-stack"><div class="checkin-tools">')).toBe(true);
-    expect(before(html, 'class="checkin-tools"', 'class="checkin-hero ')).toBe(true);
-    expect(before(html, "Search arrivals", "Ready for arrivals")).toBe(true);
+  it("opens on the header and the status bar, then the scan and search tools, then the roster (#1577)", () => {
+    expect(html.startsWith('<section class="page-stack ')).toBe(true);
+    expect(html).not.toContain("checkin-hero");
+    expect(html).not.toContain("Ready for arrivals");
+    expect(before(html, "Scan a pass or search, check the person, then confirm.", "Desk status")).toBe(true);
+    expect(before(html, "Desk status", 'class="checkin-tools')).toBe(true);
+    expect(before(html, "Desk status", "Search arrivals")).toBe(true);
     expect(before(html, "Search arrivals", "Expected attendees")).toBe(true);
-    expect(before(html, "Search arrivals", "check-in-network-status")).toBe(true);
   });
 
   it("keeps the scanner before the search box", () => {

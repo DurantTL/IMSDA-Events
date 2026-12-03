@@ -3385,6 +3385,8 @@ model Organization {
   clubEventPointAwards ClubEventPointAward[]
   baptismFollowUps BaptismFollowUp[]
   clubOptionalFeatures ClubOptionalFeature[]
+  clubPaymentConnections ClubPaymentConnection[]
+  clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCalendarItems ClubCalendarItem[]
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
@@ -6465,6 +6467,13 @@ model Honor {
   catalogNumber  String?
   /// The General Conference honor category (#531).
   category       HonorCategory?
+  /// Facts from the Pathfinder Wiki page (#2111), all optional: skill level
+  /// 1 to 3, the year introduced, who approved it, and the wiki's Answer Key
+  /// page address (a recorded requirement source only; no answer text is kept).
+  skillLevel        Int?
+  yearIntroduced    Int?
+  approvalAuthority String?
+  answerKeyUrl      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -7225,6 +7234,77 @@ model ClubOptionalFeature {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, featureKey])
+}
+
+/// Which payment company a club's card-payment connection is with (#2093). Square ships first; Stripe (#2096) and PayPal
+/// (#2102) plug in later through the same record.
+enum ClubPaymentProvider {
+  SQUARE
+  STRIPE
+  PAYPAL
+}
+
+/// Where a club's card-payment connection stands (#2093). Only APPROVED can take card payments (#2094).
+enum ClubPaymentConnectionStatus {
+  PENDING_APPROVAL
+  APPROVED
+  PAUSED
+  DISCONNECTED
+}
+
+/// A club's connection to its local church's own payment account (#2093). One row per connection; a club has at most one
+/// that is not DISCONNECTED (a partial unique index in the migration SQL, which Prisma cannot express). The sealed token
+/// columns hold the provider's OAuth tokens under the personal-data key (registered in
+/// `modules/security/sealed-columns.ts`); they are never read into a page, a log, an export or an audit entry, and are
+/// wiped to null when the connection is disconnected. `providerAccountId` and `providerLocationId` are the provider's
+/// own ids (for Square, the merchant and its main location), so other providers keep their details in the same columns.
+model ClubPaymentConnection {
+  id                      String                      @id
+  organizationId          String
+  provider                ClubPaymentProvider
+  status                  ClubPaymentConnectionStatus @default(PENDING_APPROVAL)
+  providerAccountId       String?
+  providerLocationId      String?
+  businessName            String?
+  sealedAccessToken       String?
+  sealedRefreshToken      String?
+  tokenExpiresAt          DateTime?
+  connectedByAccountId    String?
+  connectedByUserId       String?
+  approvedAt              DateTime?
+  approvedByUserId        String?
+  pausedAt                DateTime?
+  pausedByUserId          String?
+  disconnectedAt          DateTime?
+  disconnectedByAccountId String?
+  disconnectedByUserId    String?
+  /// Whether the provider confirmed the access was revoked when it was disconnected: REVOKED, FAILED or NOT_ATTEMPTED.
+  revokeOutcome           String?
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([status, tokenExpiresAt])
+}
+
+/// One in-flight "Connect" click (#2093): only a hash of the state sent to the provider is kept, bound to the club, the
+/// person and the provider, used once, and good for about ten minutes.
+model ClubPaymentOAuthState {
+  id             String              @id @default(cuid())
+  stateHash      String              @unique
+  organizationId String
+  provider       ClubPaymentProvider
+  accountId      String?
+  userId         String?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime            @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 /// What a club calendar item is (#1700, optional feature `club-calendar`).

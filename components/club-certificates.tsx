@@ -21,7 +21,7 @@ import {
 import styles from "@/components/club-certificates.module.css";
 
 /**
- * The checkboxes, select all and the print link for the completions the page filtered to (#1696). Printing opens a page;
+ * The checkboxes, select all and the print link for the completions the page filtered to (#1696). Opening the print page shows a preview and records nothing;
  * nothing is sent to anyone. The server re-checks every item the print page is asked for.
  */
 export function ClubCertificatePicker({ organizationId, candidates, filtered = false }: { organizationId: string; candidates: CertificateCandidate[]; filtered?: boolean }) {
@@ -128,7 +128,7 @@ function VoidButton({ organizationId, row }: { organizationId: string; row: Issu
 
 /** The certificates this club has printed (#2052), newest first, each valid one with a Void button that asks first. */
 export function PrintedCertificates({ organizationId, rows, total }: { organizationId: string; rows: IssuedCertificateRow[]; total: number }) {
-  if (rows.length === 0) return <p className="inline-notice">No certificates have been printed yet. Each one you print gets a verification number and shows up here.</p>;
+  if (rows.length === 0) return <p className="inline-notice">No certificates have been printed yet. Each one you record gets a verification number and shows up here.</p>;
   return (
     <>
       <p className={styles.meta}>{total > rows.length ? `The latest ${rows.length} are listed; ${total} certificates have been printed in all.` : `${total} printed ${total === 1 ? "certificate" : "certificates"}.`}</p>

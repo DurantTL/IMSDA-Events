@@ -402,3 +402,7 @@ deposit now"). The logic lives in `modules/payments/deposit-domain.ts`.
 `money-tools-model.ts` (pure: card groups, per-card gates, status words) and `money-tools-repository.ts` (server-only reads,
 one per number, a failed read becomes "Unavailable") feed `/finance/tools`, the event's More money tools page. It is links
 only: nothing there records, refunds, matches or changes anything.
+
+## Club card payments
+
+A club connecting its local church's own Square account (#2093) is separate from the conference's Square checkout above. It has its own module, `modules/club-payments/`, and its own notes in `docs/CLUB-CARD-PAYMENTS.md`. It reuses this module's Square environment rules (`square-config-domain.ts`).

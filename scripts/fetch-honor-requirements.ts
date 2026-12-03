@@ -14,6 +14,10 @@
  *           the honor catalog import file). An optional "Wiki Page" column overrides the
  *           page title for an honor whose wiki name differs from ours.
  * --only    Comma-separated honor codes to fetch (default: all of them).
+ * --facts-out  Also read each honor's main page (AY Honors/<name>) for its skill level, year
+ *           introduced and approval authority, check whether its Answer Key page exists, and
+ *           write them to this file as a CSV the staff Honor catalog import accepts (#2111).
+ *           Only those facts and the answer key's address are kept; no answer text is copied.
  * --delay   Milliseconds between requests (default 1000), to be polite to the wiki.
  *
  * Every row carries the page it came from and the license, and the import
@@ -24,6 +28,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseCsvMatrix } from "../modules/imports/csv-parser";
 import { toCsv } from "../modules/reporting/csv";
+import { HONOR_FACTS_CSV_HEADERS } from "../modules/honors/catalog-csv";
+import { parseHonorFactsHtml, wikiPageExists, wikiPageExistsApiUrl } from "../modules/requirements/honor-facts";
 import { REQUIREMENT_CSV_HEADERS } from "../modules/requirements/requirements-csv";
 import { PATHFINDER_WIKI } from "../modules/requirements/sources";
 import { parseWikiRequirementsHtml, wikiPageUrl, wikiParseApiUrl, wikiRequirementsTitle } from "../modules/requirements/wiki-parser";
@@ -63,21 +69,57 @@ async function fetchPage(title: string): Promise<{ title: string; html: string }
   return { title: body.parse.title ?? title, html: body.parse.text };
 }
 
+async function pageExists(title: string): Promise<boolean> {
+  const response = await fetch(wikiPageExistsApiUrl(title), { headers: { "User-Agent": "honor-requirements-import/1.0 (CC BY-SA attribution kept per page)" } });
+  if (!response.ok) throw new Error(`The wiki answered ${response.status} for ${title}.`);
+  return wikiPageExists(await response.json());
+}
+
 async function main() {
   const out = argument("out");
   if (!out) throw new Error("Give an output file: --out honor-requirements.csv");
   const honorsFile = argument("honors") ?? "docs/reference/imports/honors.csv";
   const only = new Set((argument("only") ?? "").split(",").map((code) => code.trim().toUpperCase()).filter(Boolean));
+  const factsOut = argument("facts-out");
   const delay = Number(argument("delay") ?? "1000");
   const honors = readHonorList(readFileSync(honorsFile, "utf8")).filter((honor) => only.size === 0 || only.has(honor.code.toUpperCase()));
   const retrievedOn = today();
   const rows: string[][] = [[...REQUIREMENT_CSV_HEADERS]];
   const missing: string[] = [];
   const empty: string[] = [];
+  const noFacts: string[] = [];
+  const failed: string[] = [];
+  const factRows: string[][] = [[...HONOR_FACTS_CSV_HEADERS]];
 
   for (const [index, honor] of honors.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, delay));
-    const page = await fetchPage(honor.title);
+    if (factsOut) {
+      // The facts come from the main page: the requirements page's title (or the Wiki Page override) without "/Requirements".
+      const mainTitle = honor.title.replace(/\/Requirements$/i, "");
+      const answerKeyTitle = `${mainTitle}/Answer Key`;
+      try {
+        const main = await fetchPage(mainTitle);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        const hasAnswerKey = await pageExists(answerKeyTitle);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        const facts = main ? parseHonorFactsHtml(main.html) : {};
+        const answerKeyUrl = hasAnswerKey ? wikiPageUrl(answerKeyTitle) : "";
+        if (Object.keys(facts).length > 0 || answerKeyUrl) {
+          factRows.push([honor.code, honor.name, String(facts.skillLevel ?? ""), String(facts.yearIntroduced ?? ""), facts.approvalAuthority ?? "", answerKeyUrl]);
+        } else {
+          noFacts.push(`${honor.code} (${mainTitle})`);
+        }
+      } catch (error) {
+        failed.push(`${honor.code} facts: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    let page: Awaited<ReturnType<typeof fetchPage>>;
+    try {
+      page = await fetchPage(honor.title);
+    } catch (error) {
+      failed.push(`${honor.code} requirements: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
     if (!page) {
       missing.push(`${honor.code} (${honor.title})`);
       continue;
@@ -95,8 +137,14 @@ async function main() {
   }
 
   writeFileSync(out, toCsv(rows));
+  if (factsOut) {
+    writeFileSync(factsOut, toCsv(factRows));
+    process.stdout.write(`\nWrote facts for ${factRows.length - 1} honors to ${factsOut}.\n`);
+  }
   process.stdout.write(`\nWrote ${rows.length - 1} rows for ${honors.length - missing.length - empty.length} honors to ${out}.\n`);
   if (missing.length > 0) process.stdout.write(`\nNo wiki page (add a Wiki Page column to the honors file to point at the right one):\n  ${missing.join("\n  ")}\n`);
+  if (noFacts.length > 0) process.stdout.write(`\nNo facts or answer key found (check by hand):\n  ${noFacts.join("\n  ")}\n`);
+  if (failed.length > 0) process.stdout.write(`\nCould not fetch (run again with --only for these):\n  ${failed.join("\n  ")}\n`);
   if (empty.length > 0) process.stdout.write(`\nA page with no requirements the reader could find (check by hand):\n  ${empty.join("\n  ")}\n`);
 }
 
