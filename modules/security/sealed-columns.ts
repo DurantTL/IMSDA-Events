@@ -22,6 +22,7 @@ export type SealedModel =
   | "backgroundCheckEntry"
   | "clubFormSubmission"
   | "calendarFeed"
+  | "clubPaymentConnection"
   | "healthRecordField"
   | "healthRecordSnapshotField"
   | "platformSettings";
@@ -201,6 +202,31 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
       copies: [{ model: "calendarEntry", column: "sourceUrlFingerprint" }],
     },
     sourceFiles: ["modules/calendar/feeds.ts"],
+  },
+  {
+    // A club's payment provider tokens (#2093), each sealed for its own connection row.
+    label: "ClubPaymentConnection.sealedAccessToken",
+    keyring: "data",
+    model: "clubPaymentConnection",
+    schemaModel: "ClubPaymentConnection",
+    preserve: ["updatedAt"],
+    column: "sealedAccessToken",
+    nullable: true,
+    purposeColumns: [],
+    purpose: (row) => `club-payment:access-token:${text(row, "id")}`,
+    sourceFiles: ["modules/club-payments/token-store.ts"],
+  },
+  {
+    label: "ClubPaymentConnection.sealedRefreshToken",
+    keyring: "data",
+    model: "clubPaymentConnection",
+    schemaModel: "ClubPaymentConnection",
+    preserve: ["updatedAt"],
+    column: "sealedRefreshToken",
+    nullable: true,
+    purposeColumns: [],
+    purpose: (row) => `club-payment:refresh-token:${text(row, "id")}`,
+    sourceFiles: ["modules/club-payments/token-store.ts"],
   },
   {
     label: "HealthRecordField.sealedValue",

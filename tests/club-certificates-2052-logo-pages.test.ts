@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
-  loadCertificateSheets: vi.fn(),
+  loadCertificatePreview: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -21,14 +21,14 @@ vi.mock("@/modules/club-certificates/qr", () => ({
 }));
 vi.mock("@/modules/club-certificates/repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/club-certificates/repository")>("@/modules/club-certificates/repository");
-  return { ...actual, loadCertificateSheets: mocks.loadCertificateSheets };
+  return { ...actual, loadCertificatePreview: mocks.loadCertificatePreview };
 });
 
 import ClubCertificatePrintPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/certificates/print/page";
 
 const sheet = { key: "k-1", code: "ABCD2345", personId: "p-1", firstName: "Ann", lastName: "Example", title: "Archery", kind: "HONOR", completedOn: "2026-10-04" };
 const render = async (clubKind: string | null, searchParams: Record<string, string | string[]>) => {
-  mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Club", clubKind, sheets: [sheet] });
+  mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Club", clubKind, sheets: [sheet] });
   return renderToStaticMarkup((await ClubCertificatePrintPage({ params: Promise.resolve({ organizationId: "club-1" }), searchParams: Promise.resolve(searchParams) })) as ReactElement);
 };
 const decoded = (html: string) => decodeURIComponent(html.replace(/&amp;/g, "&"));

@@ -39,6 +39,7 @@ import {
   HeartHandshake,
   Printer,
   Wrench,
+  CreditCard,
 } from "lucide-react";
 import { kitchenCountsPath, type EventPermission } from "@/modules/access/permissions";
 import { canManageClubAssignments } from "@/modules/club-registrations/assignments-access";
@@ -338,6 +339,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
       { href: "/admin/clubs/summary", label: "Club summary", icon: Tent },
       { href: "/admin/clubs/transfers", label: "Club member transfers", icon: ArrowRightLeft },
       { href: "/admin/clubs/awards", label: "Club awards", icon: Award },
+      { href: "/admin/clubs/card-payments", label: "Club card payments", icon: CreditCard },
       { href: "/admin/organizations/background-checks", label: "Sterling Volunteers", icon: ShieldCheck },
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },

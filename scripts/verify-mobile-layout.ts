@@ -335,6 +335,9 @@ const pages: PageSpec[] = [
   club("certificates-print", "/certificates/print"),
   // Optional units (#1690): switched on for the club by this script's seed.
   { ...club("units", "/units"), expectText: /Units/ },
+  // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
+  { ...club("tools", "/tools"), expectText: /Club tools/ },
+  clubRole("registrar", "tools", "/tools", /Club tools/),
   // Optional roster charts and birthdays (#1704): switched on for the club by this script's seed.
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
@@ -581,6 +584,8 @@ const pages: PageSpec[] = [
   staff("club-transfers", "/admin/clubs/transfers", "system-admin"),
   // Club award certificates (#2052): the form with the club checklist, for a conference admin.
   { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
+  // Club card payments (#2093): the conference list of connected church payment accounts.
+  { ...staff("club-card-payments", "/admin/clubs/card-payments", "system-admin"), expectText: /Club card payments/ },
   staff("youth-directory", "/admin/youth", "system-admin"),
   staff("youth-directory-filtered", "/admin/youth?grade=GRADE_7&schoolType=PUBLIC_SCHOOL&sort=grade", "system-admin"),
   staff("club-transfers-overdue", "/admin/clubs/transfers?view=overdue", "system-admin"),
@@ -2393,6 +2398,11 @@ async function seedMultiHonorClass(prisma: PrismaClient) {
       create: { id, code: `MOBILECHECK-${index + 1}`, name: `Mobilecheck ${long} ${index + 1}`, normalizedName: `mobilecheck honor ${index + 1}`, category: index === 0 ? "SPIRITUAL_GROWTH_OUTREACH_AND_HERITAGE" : null },
     });
   }
+  // Wiki facts and an answer key link (#2111), so the honor's About panel shows every fact.
+  await prisma.honor.update({
+    where: { id: multiHonorIds[0]! },
+    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
+  });
   // Requirement text with long lines, lettered and deeper parts and a second section (#2054), for the honor's requirements pages.
   if (!(await prisma.requirementSet.findFirst({ where: { honorId: multiHonorIds[0]!, retiredAt: null } }))) {
     const lines = [

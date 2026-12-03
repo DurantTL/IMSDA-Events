@@ -28,6 +28,23 @@ function result(overrides: Partial<StaffSearchResult> = {}): StaffSearchResult {
   return { ...base, ...overrides };
 }
 
+describe("club members group (#2105)", () => {
+  it("shows name, club and member type, links the audited route, and sits after People", () => {
+    const withMembers = result({
+      members: { items: [{ id: "m1", name: "Mara Quillby", clubId: "c1", club: "Synth Pathfinders", memberType: "Pathfinder", href: "/api/staff/search/open/club-member/m1" }], more: false, seeAllHref: null },
+    });
+    const layout = buildResultLayout({ pages: [], hasQuery: true, records: { enabled: true, result: withMembers } });
+    expect(layout.sections?.map((section) => section.heading)).toEqual(["Clubs", "Events", "Churches", "People", "Club members"]);
+    const entry = layout.entries.find((item) => item.key === "member:m1");
+    expect(entry).toMatchObject({ label: "Mara Quillby", description: "Synth Pathfinders · Pathfinder", href: "/api/staff/search/open/club-member/m1", badge: "Member", badgeSpoken: "Club member" });
+  });
+
+  it("is left out when it is empty", () => {
+    const layout = buildResultLayout({ pages: [], hasQuery: true, records: { enabled: true, result: result() } });
+    expect(layout.sections?.map((section) => section.heading)).not.toContain("Club members");
+  });
+});
+
 describe("buildResultLayout", () => {
   it("lists pages grouped by scope, with no records, for an empty box", () => {
     const layout = buildResultLayout({ pages, hasQuery: false, records: { enabled: true, result: null } });

@@ -31,6 +31,7 @@ import {
   Megaphone,
   LineChart,
   PauseCircle,
+  CreditCard,
 } from "lucide-react";
 
 /**
@@ -97,6 +98,7 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
       { href: "/admin/clubs/applications", label: "New club applications", description: "Applications waiting for review.", icon: UserPlus },
       { href: "/admin/clubs/leaders", label: "Club leaders", description: "Every current Director, Deputy, Registrar and Reporter across clubs, and the invites still waiting.", icon: Users, alsoActiveFor: ["/admin/clubs/invites"] },
       { href: "/admin/clubs/transfers", label: "Club member transfers", description: "Members moving from one club to another.", icon: ArrowRightLeft },
+      { href: "/admin/clubs/card-payments", label: "Club card payments", description: "Approve, pause or disconnect the church payment accounts clubs connect.", icon: CreditCard },
       { href: "/admin/clubs/awards", label: "Club awards", description: "Print certificates of recognition for whole clubs.", icon: Award, alsoActiveFor: ["/admin/clubs/awards/print"] },
       { href: "/admin/youth", label: "Youth directory", description: "Every active youth on a club roster by grade, school type and club, with counts and a CSV export.", icon: GraduationCap },
     ],
@@ -246,6 +248,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/summary(\/|$)/, "Club summary"],
   [/^\/admin\/clubs\/transfers(\/|$)/, "Club member transfers"],
   [/^\/admin\/clubs\/awards(\/|$)/, "Club awards"],
+  [/^\/admin\/clubs\/card-payments(\/|$)/, "Club card payments"],
   [/^\/admin\/youth(\/|$)/, "Youth directory"],
   [/^\/admin\/forms(\/|$)/, "All forms"],
   [/^\/admin\/form-templates\/[^/]+(\/|$)/, "Form template"],

@@ -123,8 +123,8 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
       eyebrow="Honor catalog CSV"
       help={(
         <p>
-          Fill in the CSV template (Code, Name, Description, Active, and optionally Catalog Number and Category) and save it
-          as CSV. Honors are matched by code: new codes are added, known codes are updated with what the file fills in.
+          Fill in the CSV template (Code, Name, Description, Active, and optionally Catalog Number, Category, Skill Level, Year Introduced,
+          Approval Authority and Answer Key URL) and save it as CSV. A blank cell keeps the stored value. Honors are matched by code: new codes are added, known codes are updated with what the file fills in.
           Honors missing from the file are left alone; nothing is deleted.
         </p>
       )}

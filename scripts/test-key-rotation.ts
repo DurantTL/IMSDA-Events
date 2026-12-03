@@ -15,7 +15,7 @@
  *   item it left behind were recomputed together;
  * - a value sealed under a key that is not loaded is counted as unreadable and
  *   does not stop the run;
- * - every registered sealed column (all 12) has a synthetic row that is sealed under the old key and
+ * - every registered sealed column (all 14) has a synthetic row that is sealed under the old key and
  *   rotated, so a column missing from the rotation fails this script;
  * - rotation keeps each row's `updatedAt`, and a concurrent edit makes a write skip instead of being
  *   rolled back;
@@ -107,6 +107,7 @@ async function cleanup() {
     await tx.clubRosterMember.deleteMany({ where: OWN });
     await tx.backgroundCheckEntry.deleteMany({ where: OWN });
     await tx.clubFormSubmission.deleteMany({ where: OWN });
+    await tx.clubPaymentConnection.deleteMany({ where: OWN });
     await tx.healthRecordField.deleteMany({ where: OWN });
     await tx.healthRecordSnapshotField.deleteMany({ where: OWN });
     await tx.healthRecordSnapshot.deleteMany({ where: OWN });
@@ -188,6 +189,7 @@ async function main() {
     const { sealBirthDate } = await import("../modules/club-rosters/birth-dates");
     const { sealSensitiveAnswers } = await import("../modules/club-forms/sealed-answers");
     const { sealHealthField, sealSnapshotField } = await import("../modules/health-records/crypto");
+    const { sealAccessToken, sealRefreshToken } = await import("../modules/club-payments/token-store");
     const soon = new Date(Date.now() + 86_400_000);
     await withoutChecks(async (tx) => {
       await tx.userMfaEnrollment.create({
@@ -225,6 +227,12 @@ async function main() {
         data: {
           id: `${P}form`, templateId: `${P}template`, clubYear: "2026-2027", templateVersion: 1, enteredVia: "STAFF_ACTING", hasSensitiveAnswers: true,
           sealedSensitiveAnswers: sealSensitiveAnswers(`${P}form`, { note: "synthetic" }),
+        },
+      });
+      await tx.clubPaymentConnection.create({
+        data: {
+          id: `${P}club_pay`, organizationId: `${P}club`, provider: "SQUARE", status: "DISCONNECTED",
+          sealedAccessToken: sealAccessToken(`${P}club_pay`, "synthetic-access"), sealedRefreshToken: sealRefreshToken(`${P}club_pay`, "synthetic-refresh"),
         },
       });
       await tx.healthRecordField.create({
@@ -297,7 +305,7 @@ async function main() {
 
     // Every registered column has a row that is readable and still on the old key.
     const everyColumn = await scanSealedColumns(store, { batchSize: 2 });
-    assert.equal(everyColumn.length, 12);
+    assert.equal(everyColumn.length, 14);
     for (const scan of everyColumn) assert.ok(scan.older >= 1, `${scan.label} has a synthetic row on the old key`);
 
     const dry = await rotateSealedColumns(store, { apply: false, columns: both, batchSize: 2 });
@@ -408,7 +416,7 @@ async function main() {
     const { resetDataKeyringForTests, ensureDataKeyLoaded } = await import("../lib/data-key/keyring");
     const dataColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "data");
     const signInColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "sign-in");
-    assert.equal(dataColumns.length, 6, "six personal-data columns");
+    assert.equal(dataColumns.length, 8, "eight personal-data columns");
     const signInBefore = await prisma.userMfaEnrollment.findUniqueOrThrow({ where: { id: `${P}user_mfa` } });
     const stepUpBefore = await prisma.attendeeStepUpCode.findUniqueOrThrow({ where: { id: `${P}step_SIGN_IN` } });
     process.env.DATA_KEY_SOURCE = "dev-env";

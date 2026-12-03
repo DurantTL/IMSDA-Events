@@ -62,8 +62,7 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
   // registration records (which carry every form answer).
   const arrivals = projectCheckInArrivals(registrations, { showBalances: event.billingMode !== "DEFERRED_ORGANIZATION_INVOICE" });
   return <>
-    <DeskLocationSelect basePath="/check-in" locations={locations} params={{ event: event.id }} selectedId={locationId} />
-    <CheckInWorkspace key={`${event.id}:${locationId ?? "all"}`} locationName={selected ? deskLocationLabel(selected) : undefined} eventName={event.name} eventId={event.id} loadedAt={loadedAt} initialArrivals={arrivals} canCheckIn={permissions.includes("MANAGE_CHECK_IN")} backgroundFlaggedAttendeeIds={[...flagged]} clubs={clubs} />
+    <CheckInWorkspace locationSlot={<DeskLocationSelect basePath="/check-in" locations={locations} params={{ event: event.id }} selectedId={locationId} />} key={`${event.id}:${locationId ?? "all"}`} locationName={selected ? deskLocationLabel(selected) : undefined} eventName={event.name} eventId={event.id} loadedAt={loadedAt} initialArrivals={arrivals} canCheckIn={permissions.includes("MANAGE_CHECK_IN")} backgroundFlaggedAttendeeIds={[...flagged]} clubs={clubs} />
     <CheckInStationsPanel eventId={event.id} stations={stations} gateModeEnabled={gateModeEnabled} timeZone={event.timezone || "America/Chicago"} />
   </>;
 }

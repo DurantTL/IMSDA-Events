@@ -20,7 +20,7 @@ vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAudi
 vi.mock("@/modules/honors/member-honor-repository", () => ({ listClubHonorsPage: mocks.listClubHonorsPage }));
 
 import { setClubFeature } from "@/modules/club-features/repository";
-import { clubCertificatesAvailable, loadCertificateSheets, loadClubCertificates } from "@/modules/club-certificates/repository";
+import { clubCertificatesAvailable, recordCertificateSheets, loadClubCertificates } from "@/modules/club-certificates/repository";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 const now = new Date("2026-11-12T12:00:00.000Z");
@@ -72,7 +72,7 @@ describe("switching the feature on and off", () => {
     mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue(null);
     expect(await clubCertificatesAvailable("club-1", director)).toBe(false);
     expect(await loadClubCertificates("club-1", director, now)).toBeNull();
-    expect(await loadCertificateSheets("club-1", director, "h:m1:h1", actor, now)).toBeNull();
+    expect(await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now)).toBeNull();
     mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
     expect(await clubCertificatesAvailable("club-1", registrar)).toBe(false);
     expect(mocks.listClubHonorsPage).not.toHaveBeenCalled();
@@ -91,12 +91,12 @@ describe("the list", () => {
 
 describe("the print", () => {
   it("keeps current completions here and silently drops anything else", async () => {
-    const result = await loadCertificateSheets("club-1", director, "c:m2:RANGER,h:m9:h1,h:m1:h2,h:m1:h3,h:m1:h1,junk", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "c:m2:RANGER,h:m9:h1,h:m1:h2,h:m1:h3,h:m1:h1,junk", actor, now);
     expect(result?.sheets.map((item) => item.key)).toEqual(["c:m2:RANGER", "h:m1:h1"]);
   });
 
   it("reads nothing when no valid item is asked for", async () => {
-    const result = await loadCertificateSheets("club-1", director, "junk", actor, now);
+    const result = await recordCertificateSheets("club-1", director, "junk", actor, now);
     expect(result).toEqual({ clubName: "Test Pathfinders", clubKind: null, sheets: [] });
     expect(mocks.listClubHonorsPage).not.toHaveBeenCalled();
   });
