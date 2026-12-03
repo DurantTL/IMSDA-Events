@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "club-ledger"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -44,6 +44,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-messages": {
     title: "Club messages",
     description: "Lets your director and deputy email your club's parents or guardians and club staff, all of them or only some classes, one message a day for the whole club. You see how many people it will reach before you send, never anyone's address. People who opted out of announcements or whose address can't receive email are left out. Every message sent is kept in a history on the Messages page. It is off until you turn it on.",
+  },
+  "club-ledger": {
+    title: "Club ledger",
+    description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy can see it. A line you got wrong is voided, not deleted, so the history stays. It adds a Ledger page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
