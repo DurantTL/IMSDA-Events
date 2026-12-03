@@ -101,6 +101,7 @@ import { permissionNotice, type PermissionStatus } from "@/modules/club-teams/pe
 import { permissionNoticesForRegistration, permissionsForRegistration } from "@/modules/club-teams/permission-repository";
 import { peopleOnOtherTeams, throwIfOnOtherTeams } from "@/modules/club-teams/registration-guard";
 import { coachesCountedElsewhere } from "@/modules/club-teams/shared-coach-seats";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { confirmationEmailStatusFromMessages, describeClubConfirmationEmail } from "@/modules/forms/confirmation-email-status";
 
 // The registrant messages that confirm a club registration (or its waitlist spot).
@@ -983,6 +984,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         confirmationEmail: describeClubConfirmationEmail(
           confirmationEmailStatusFromMessages(clubRegistration.registration.messages.map((message) => message.status)),
           event.supportContact,
+          (await loadBranding()).clubHelpEmail,
         ),
         // Where this club registered (#413), even if the location was deactivated since.
         location: registeredLocation

@@ -103,8 +103,8 @@ export function FormsHelpSections({ contact }: { contact: FormsHelpContact }) {
       <details className={styles.section}>
         <summary>Need more help?</summary>
         <div className={styles.body}>
-          <p><a href={`mailto:${contact.email}`} translate="no">{contact.email}</a></p>
-          <p><a href={telHref(contact.phone)} translate="no">{contact.phone}</a></p>
+          {contact.email && <p><a href={`mailto:${contact.email}`} translate="no">{contact.email}</a></p>}
+          {contact.phone && <p><a href={telHref(contact.phone)} translate="no">{contact.phone}</a></p>}
         </div>
       </details>
       <ProblemReportSection />

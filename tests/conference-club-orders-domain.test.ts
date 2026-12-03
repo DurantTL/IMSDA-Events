@@ -127,10 +127,11 @@ describe("the emails", () => {
     expect(conferenceOrderStaffEmail({ ...input, clubName: "{{account_action_link}}" }).bodyText).not.toContain("{{");
   });
 
-  it("goes to the conference orders setting, else the youth department address", () => {
-    expect(resolveConferenceOrdersEmail("orders@imsda.test")).toBe("orders@imsda.test");
-    expect(resolveConferenceOrdersEmail("  ")).toBe("youth@imsda.org");
-    expect(resolveConferenceOrdersEmail(null)).toBe("youth@imsda.org");
+  it("goes to the conference orders setting, else the club help address, else nowhere (#2026)", () => {
+    expect(resolveConferenceOrdersEmail("orders@imsda.test", "clubs@imsda.test")).toBe("orders@imsda.test");
+    expect(resolveConferenceOrdersEmail("  ", "clubs@imsda.test")).toBe("clubs@imsda.test");
+    expect(resolveConferenceOrdersEmail(null, " clubs@imsda.test ")).toBe("clubs@imsda.test");
+    expect(resolveConferenceOrdersEmail(null)).toBeNull();
   });
 });
 

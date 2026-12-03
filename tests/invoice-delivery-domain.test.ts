@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 /** #168: the delivery, AR and payment rules, with no database. Synthetic data only. */
 import { toCsv } from "@/modules/reporting/csv";
 import {
-  DEFAULT_PAYMENT_INSTRUCTIONS,
+  defaultPaymentInstructions,
   buildRecipientCandidates,
   correctArSchema,
   defaultInvoiceBody,
@@ -32,10 +32,12 @@ import {
 const KEY = "request-key-0123456789abcdef";
 
 describe("payment instruction (a finance setting)", () => {
-  it("defaults to the conference check instruction and uses the setting when there is one", () => {
-    expect(effectivePaymentInstructions(null)).toBe(DEFAULT_PAYMENT_INSTRUCTIONS);
-    expect(effectivePaymentInstructions("   ")).toBe(DEFAULT_PAYMENT_INSTRUCTIONS);
-    expect(DEFAULT_PAYMENT_INSTRUCTIONS).toBe("Please remit by check to the Iowa-Missouri Conference.");
+  it("defaults to a check to the organization (#2026) and uses the setting when there is one", () => {
+    expect(effectivePaymentInstructions(null, "Example Conference")).toBe("Please remit by check to Example Conference.");
+    expect(effectivePaymentInstructions("   ", "Example Conference")).toBe(defaultPaymentInstructions("Example Conference"));
+    // With no organization name stored the line names no one.
+    expect(effectivePaymentInstructions(null)).toBe("Please remit by check to the organization that sent this invoice.");
+    expect(defaultPaymentInstructions("Events")).toBe(defaultPaymentInstructions(null));
     expect(effectivePaymentInstructions("  Mail checks to the office.  ")).toBe("Mail checks to the office.");
   });
 
@@ -164,10 +166,10 @@ describe("the message", () => {
   it("writes a default subject and body naming the invoice, the amount and the payment text", () => {
     const subject = defaultInvoiceSubject({ number: "SC27-0001", organizationName: "Church One", eventName: "Spring Camporee 2027" });
     expect(subject).toBe("Invoice SC27-0001 for Church One: Spring Camporee 2027");
-    const body = defaultInvoiceBody({ number: "SC27-0001-R1", organizationName: "Church One", eventName: "Spring Camporee 2027", amountLabel: "$125.00", filename: "Invoice-SC27-0001-R1.pdf", paymentInstructions: DEFAULT_PAYMENT_INSTRUCTIONS, senderName: "Iowa-Missouri Conference", supersedesNumber: "SC27-0001" });
+    const body = defaultInvoiceBody({ number: "SC27-0001-R1", organizationName: "Church One", eventName: "Spring Camporee 2027", amountLabel: "$125.00", filename: "Invoice-SC27-0001-R1.pdf", paymentInstructions: defaultPaymentInstructions("Example Conference"), senderName: "Iowa-Missouri Conference", supersedesNumber: "SC27-0001" });
     expect(body).toContain("invoice SC27-0001-R1 for Church One from Spring Camporee 2027, for $125.00");
     expect(body).toContain("This invoice replaces SC27-0001.");
-    expect(body).toContain(DEFAULT_PAYMENT_INSTRUCTIONS);
+    expect(body).toContain("Please remit by check to Example Conference.");
   });
 
   it("needs a one-line subject and a body", () => {

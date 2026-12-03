@@ -2,6 +2,8 @@ import "server-only";
 
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
 import { withPlainLeadNote } from "@/modules/communications/email-html";
+import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { MessagingError } from "@/modules/communications/messaging-error";
@@ -411,6 +413,7 @@ async function enqueueTransactionalMessage(
     }),
   ]);
   const settings = settingsRow ?? fallbackSettings;
+  const branding = await loadBranding(tx);
   if (!registration) {
     return {
       messageIds: [],
@@ -493,7 +496,7 @@ async function enqueueTransactionalMessage(
   const eventContactEmail = registration.event.supportContact?.trim()
     || settings.replyToEmail
     || settings.senderEmail
-    || "the IMSDA event office";
+    || eventOfficeLabel(branding);
   // A "Group" (#650) is billed to its contact and is shown its price and total;
   // only a church-billed club registrant sees the per-person price alone (#621).
   const billedToGroup = isDeferredOrganizationBilling && Boolean(registration.groupRegistration);
@@ -583,7 +586,7 @@ async function enqueueTransactionalMessage(
       settings.replyToEmail
       || settings.senderEmail
       || registration.event.supportContact
-      || "the IMSDA event office",
+      || eventOfficeLabel(branding),
     waitlist_position: waitlistPosition > 0 ? String(waitlistPosition) : "Not assigned yet",
     waitlist_removal_reason: safeWaitlistRemovalReason(input.waitlistRemovalReason),
     contact_email: eventContactEmail,
@@ -817,14 +820,15 @@ export function enqueueRegistrationUpdatedMessage(
  * The staff copy of a registration that was changed (#1082): the "new registration" notice to one team address, re-sent
  * as "Updated" with the new registration PDF attached. One message per address and change.
  */
-export function enqueueStaffRegistrationUpdatedMessage(
+export async function enqueueStaffRegistrationUpdatedMessage(
   tx: Prisma.TransactionClient,
   input: Pick<TransactionalMessageInput, "eventId" | "registrationId" | "correlationId" | "transitionKey" | "recipientEmail" | "attachmentId" | "pricingSnapshot" | "leadNote">,
 ) {
+  const branding = await loadBranding(tx);
   return enqueueTransactionalMessage(tx, {
     ...input,
     templateKey: "INTERNAL_NEW_REGISTRATION",
-    recipientName: "IMSDA event team",
+    recipientName: eventTeamName(branding),
     updatedCopy: true,
   });
 }

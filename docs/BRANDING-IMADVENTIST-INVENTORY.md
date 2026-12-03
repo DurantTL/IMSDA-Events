@@ -52,3 +52,27 @@ None of these were changed by this work. Each is a live data change.
 4. **Authenticator and passkey enrolments** already created under the old names.
 5. **Provider-side names** (Square application and item names, Cloudflare Turnstile widget name, Google OAuth consent
    screen): configured outside this repository.
+
+## Emails and fallbacks read Platform settings (#2026, part 3)
+
+Every value below comes from `loadBranding()` (`modules/system-admin/branding.ts`) and the email header and footer
+fields already in Platform settings. A blank optional value hides its line or falls back to the organization name, and
+no code fallback names an organization. The seeded site (`prisma/seed.ts`) holds the IMSDA values.
+
+| Where | What changed |
+| --- | --- |
+| `modules/communications/email-layout-domain.ts`, `email-layout-settings.ts`, `email-layout.ts`, `email-delivery.ts` | The layout settings now carry the organization name, region line, logo address and product name. Header name falls back to the organization name; "Sent by X for Y" drops "for Y" when Y is X; the header's second line is the organization name (or the region line when the name already is the organization, nothing when neither adds anything). A stored logo address replaces the product symbol in the header (a web address as it is, a path on the site's own address; anything else falls back to the symbol). The footer help contact has no code default: a cleared contact is left out. The closing line of an account email is dropped when it is the product name from settings. |
+| `components/email-header-preview.tsx`, `components/platform-settings-workspace.tsx` | The live header preview draws the same second line from the organization name and region line being edited. |
+| `modules/communications/branding-copy.ts` (new) | "the {short name} event office", "{short name} event team" and "{short name} staff" for messages; generic wording when no short name is stored. Used by `messaging-repository.ts`, `transactional-messages.ts`, `staff-invitations/repository.ts`, `general-link-registrations/repository.ts` and the sign-in and security code emails. |
+| Invites and notices | `organizations/area-coordinator-invites.ts`, `club-imports/invites.ts`, `club-applications/email.ts`, `visiting-clubs/email.ts`, `honors/instructor-domain.ts`, `staff-registration-drafts/link-email.ts`, `attendee-accounts/attendee-email.ts`, `security/security-check-code-email.ts`: organization name, product name (subject, body, closing line) and "{short name} staff" come from settings. |
+| Contact fallbacks | `system-admin/forms-help-contact.ts` (Forms help: footer contact, else the homepage help contact, else the line is left out; `components/forms-help.tsx` and `components/security-check/security-check.tsx` follow), `forms/confirmation-email-status.ts` and `club-reports` closed-report message (club help address, `clubHelpEmail`), `event-info-cards` help card (club events), `club-orders/conference-email.ts` (orders address, else `clubHelpEmail`, else no staff copy), `invoices/delivery-domain.ts` (default payment line names the organization). |
+| `components/error-boundary-view.tsx` | A client component shown when a page failed, so it cannot read settings. It takes an optional `supportEmail`; without one it shows no address and says to tell the people who run the site. |
+| `prisma/schema.prisma`, migration `20270199800000_email_help_neutral_defaults` | The footer help email and phone no longer default to one office for a new database (existing rows keep their value). The seed sets them. |
+
+Still hard-coded after this part (later parts or a separate change): product name "IMAdventist" in the remaining emails
+(`club-messages`, `club-teams/*notices`, `background-checks`, `lodging/notices`, `honors/*` watch and waitlist notices,
+`calendar/deadlines`, `event-debriefs`, `payments`, health-record and club-form link emails and others), the event info
+card eyebrow (`event-info-cards/domain.ts`), the printed forms (`club-teams/team-form.ts`, `club-forms/definitions.ts`,
+`information-forms/*`), the authenticator and passkey names, `components/club-report-form.tsx`'s change-request address,
+and the four `app/**/error.tsx` boundaries (they do not pass `supportEmail` yet).
+

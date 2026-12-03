@@ -1952,12 +1952,12 @@ model PlatformSettings {
   /// The header name in every email (#1443): one for event and general email, one for club email. Never blank.
   emailHeaderName           String             @default("Events")
   emailClubHeaderName       String             @default("Events")
-  /// The footer help contact of system and club email (#1443). Defaults are the conference office; cleared (null) leaves the help part out.
-  emailHelpEmail            String?            @default("support@imsda.org")
-  emailHelpPhone            String?            @default("(515) 223-1197")
+  /// The footer help contact of system and club email (#1443). Blank (null) leaves the help part out; the seeded site sets its own contact.
+  emailHelpEmail            String?
+  emailHelpPhone            String?
   /// Where "a new club applied" notices go (#817), e.g. the youth department administrative assistant. Blank means no notice is sent; applications still wait in the queue.
   newClubApplicationEmail   String?
-  /// Where a conference club order (patches and pins, #1688) is emailed. Blank uses the youth department address, youth@imsda.org.
+  /// Where a conference club order (patches and pins, #1688) is emailed. Blank uses the club help address in Platform settings (`clubHelpEmail`).
   conferenceOrdersEmail     String?
   /// Unused since #554 slice (e): one sign-in is always on and no code reads this column. Kept so an app
   /// rollback stays safe; it can be dropped in a later migration.

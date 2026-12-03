@@ -10,6 +10,8 @@
  * block.
  */
 
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
+
 /** Marks may change until this many days after the event ends. */
 export const INSTRUCTOR_EDIT_GRACE_DAYS = 14;
 
@@ -150,6 +152,8 @@ export type InstructorInviteInput = {
   classNames: readonly string[];
   signUpUrl: string;
   signInUrl: string;
+  /** The organization's names (#2026); the neutral defaults when absent. */
+  branding?: Branding;
 };
 
 /**
@@ -158,16 +162,17 @@ export type InstructorInviteInput = {
  * address (the same rule as a club invite, #376).
  */
 export function instructorInviteEmail(input: InstructorInviteInput) {
+  const { organizationName: org, productName: product } = input.branding ?? DEFAULT_BRANDING;
   return {
-    subject: `You're invited to teach at ${input.eventName} on IMAdventist`,
+    subject: `You're invited to teach at ${input.eventName} on ${product}`,
     bodyText: [
       `Hello ${input.name.trim() || "there"},`,
       "",
-      `The Iowa-Missouri Conference has invited you to teach at ${input.eventName}:`,
+      `${org} has invited you to teach at ${input.eventName}:`,
       ...input.classNames.map((name) => `- ${name}`),
       "",
       "To accept:",
-      `1. New to IMAdventist? Create your account at ${input.signUpUrl}`,
+      `1. New to ${product}? Create your account at ${input.signUpUrl}`,
       `   Already have one? Sign in at ${input.signInUrl}`,
       `2. Use this email address: ${input.email}`,
       "3. On your account page, choose Accept next to the instructor invite.",
@@ -176,7 +181,7 @@ export function instructorInviteEmail(input: InstructorInviteInput) {
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",
-      "IMAdventist",
+      product,
     ].join("\n"),
   };
 }

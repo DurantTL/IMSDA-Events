@@ -51,6 +51,8 @@ import { closesRegistration, effectiveLifecycleState } from "@/modules/events/li
 import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
 import { clampPage } from "@/lib/pagination";
+import { eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { segmentWindows } from "@/lib/segment-window";
 import {
   buildInvitationWhere,
@@ -943,6 +945,7 @@ export async function submitInvitationRegistration(token: string, rawInput: unkn
     });
     const staff = notifyOffice ? await officeEmails(tx, event.id) : [];
     const waitingCount = await tx.staffInvitation.count({ where: { eventId: event.id, approval: "WAITING" } });
+    const branding = await loadBranding(tx);
     const reviewUrl = `${baseUrl().replace(/\/+$/, "")}/people/staff-invitations/approvals?event=${encodeURIComponent(event.id)}`;
     const window = officeDigestWindow(now);
     const windowEnd = new Date((window + 1) * OFFICE_DIGEST_WINDOW_MS);
@@ -964,7 +967,7 @@ export async function submitInvitationRegistration(token: string, rawInput: unkn
           kind: "OFFICE_DIGEST",
           recipientKind: "INTERNAL" as const,
           email,
-          name: "IMSDA event team",
+          name: eventTeamName(branding),
           idempotencyKey: `staff-invitation:office-digest:${event.id}:${window}:${email}`,
           registrationId: null,
           digestUntil: windowEnd,

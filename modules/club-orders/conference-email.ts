@@ -6,7 +6,6 @@ import { getServerEnv } from "@/lib/env";
 import { logError, logInfo } from "@/lib/logger";
 import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
-import { DEFAULT_CLUB_HELP_EMAIL } from "@/modules/event-info-cards/help-email";
 import {
   conferenceOrderDirectorEmail,
   conferenceOrderStaffEmail,
@@ -24,12 +23,12 @@ import {
 type Outbox = Pick<Prisma.TransactionClient, "messageOutbox">;
 
 /**
- * The address the order email goes to: the "conference orders email" platform setting, else the youth department's address.
- * Deliberately not the platform's email footer help address (`emailHelpEmail`, default support@imsda.org) or the Forms help
- * contact: those are the general support line, and the owner's default for these orders is youth@imsda.org (#1688).
+ * The address the order email goes to: the "conference orders email" platform setting, else the club help address
+ * (`clubHelpEmail`, #2026). Deliberately not the platform's email footer help address (`emailHelpEmail`) or the Forms help
+ * contact: those are the general support line. Null when neither is set; the caller then sends no staff copy.
  */
-export function resolveConferenceOrdersEmail(setting: string | null | undefined) {
-  return setting?.trim() || DEFAULT_CLUB_HELP_EMAIL;
+export function resolveConferenceOrdersEmail(setting: string | null | undefined, clubHelpEmail?: string | null) {
+  return setting?.trim() || clubHelpEmail?.trim() || null;
 }
 
 function link(path: string) {
@@ -53,8 +52,8 @@ async function sender() {
 
 export type QueueConferenceOrderEmailsInput = Omit<ConferenceOrderEmailInput, "reviewUrl"> & {
   orderId: string;
-  /** The resolved conference orders address (`resolveConferenceOrdersEmail`). */
-  staffEmail: string;
+  /** The resolved conference orders address (`resolveConferenceOrdersEmail`); null sends only the director's confirmation. */
+  staffEmail: string | null;
   /** Blank when the club has no director email on file: only the order email is sent. */
   directorEmail: string;
 };
@@ -68,27 +67,29 @@ export async function queueConferenceOrderEmails(client: Outbox, input: QueueCon
   }
   const emailInput: ConferenceOrderEmailInput = { ...input, reviewUrl: link(CONFERENCE_ORDERS_STAFF_PATH) };
   const ids: string[] = [];
-  const staff = conferenceOrderStaffEmail(emailInput);
-  const staffMessage = await client.messageOutbox.create({
-    data: {
-      eventId: null,
-      templateKey: "CONFERENCE_CLUB_ORDER_SUBMITTED",
-      recipientKind: "INTERNAL",
-      recipientEmail: input.staffEmail,
-      recipientName: null,
-      senderNameSnapshot: from.name,
-      senderEmailSnapshot: from.address,
-      replyToEmailSnapshot: from.replyTo,
-      subjectSnapshot: staff.subject,
-      bodyTextSnapshot: staff.bodyText,
-      metadata: { trigger: "CONFERENCE_CLUB_ORDER_SUBMITTED", orderId: input.orderId, accountEmail: false, realDelivery: true },
-      idempotencyKey: `conference-club-order:${input.orderId}:submitted`,
-      correlationId: randomUUID(),
-      status: "PENDING",
-    },
-    select: { id: true },
-  });
-  ids.push(staffMessage.id);
+  if (input.staffEmail) {
+    const staff = conferenceOrderStaffEmail(emailInput);
+    const staffMessage = await client.messageOutbox.create({
+      data: {
+        eventId: null,
+        templateKey: "CONFERENCE_CLUB_ORDER_SUBMITTED",
+        recipientKind: "INTERNAL",
+        recipientEmail: input.staffEmail,
+        recipientName: null,
+        senderNameSnapshot: from.name,
+        senderEmailSnapshot: from.address,
+        replyToEmailSnapshot: from.replyTo,
+        subjectSnapshot: staff.subject,
+        bodyTextSnapshot: staff.bodyText,
+        metadata: { trigger: "CONFERENCE_CLUB_ORDER_SUBMITTED", orderId: input.orderId, accountEmail: false, realDelivery: true },
+        idempotencyKey: `conference-club-order:${input.orderId}:submitted`,
+        correlationId: randomUUID(),
+        status: "PENDING",
+      },
+      select: { id: true },
+    });
+    ids.push(staffMessage.id);
+  }
   if (input.directorEmail.trim()) {
     const confirmation = conferenceOrderDirectorEmail(emailInput);
     const confirmationMessage = await client.messageOutbox.create({

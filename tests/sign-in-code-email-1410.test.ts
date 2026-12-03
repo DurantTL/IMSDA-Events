@@ -55,7 +55,9 @@ beforeEach(() => {
   messageOutbox.create.mockResolvedValue({ id: "msg_1" });
   messageOutbox.findUnique.mockResolvedValue({ recipientEmail: "director@example.test" });
   attendeeAccount.findUnique.mockResolvedValue({ email: "director@example.test" });
-  dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount });
+  // The seeded site's names, set explicitly (#2026).
+  const platformSettings = { findUnique: vi.fn().mockResolvedValue({ organizationName: "IMSDA Events", shortName: "IMSDA", productName: "IMAdventist" }) };
+  dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount, platformSettings });
   dependencies.attachAttendeeSignInCode.mockResolvedValue("518207");
   dependencies.reuseAttendeeSignInCode.mockResolvedValue(null);
 });

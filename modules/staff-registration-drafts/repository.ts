@@ -32,6 +32,7 @@ import {
   STAFF_DRAFT_LINK_TEMPLATE_KEY,
   staffDraftLinkEmailContent,
 } from "@/modules/staff-registration-drafts/link-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import type { CreateStaffDraftInput, StaffSubmitBody, UpdateStaffDraftInput } from "@/modules/staff-registration-drafts/schemas";
 
 type Client = Prisma.TransactionClient;
@@ -424,6 +425,7 @@ export async function handOffStaffDraft(eventId: string, draftId: string, actorU
       staffName: actor.displayName,
       eventName: event.name,
       expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+      branding: await loadBranding(tx),
     });
     await cancelPendingLinkMessage(tx, row.handOffMessageId);
     const message = await tx.messageOutbox.create({

@@ -61,6 +61,7 @@ const offering = (overrides: Partial<InfoCardOffering> & { id: string }): InfoCa
 });
 
 const input: InfoCardsInput = {
+  clubHelpEmail: "youth@imsda.org",
   event: {
     name: "Synthetic Honors Weekend",
     location: "Iowa and Missouri",
@@ -222,8 +223,9 @@ describe("event info card builders", () => {
     expect(buildRegisterStepsCard({ ...input, forms: [] })).toBeNull();
   });
 
-  it("uses the event help email, else youth@imsda.org for club events only", () => {
-    expect(buildHelpCard(input)).toEqual({ email: "youth@imsda.org" });
+  it("uses the event help email, else the club help address from Platform settings for club events only (#2026)", () => {
+    expect(buildHelpCard({ ...input, clubHelpEmail: "youth@imsda.org" })).toEqual({ email: "youth@imsda.org" });
+    expect(buildHelpCard({ ...input, clubHelpEmail: null })).toBeNull();
     expect(buildHelpCard({ ...input, event: { ...input.event, helpEmail: "help@example.test" } })).toEqual({ email: "help@example.test" });
     expect(buildHelpCard({ ...input, event: { ...input.event, audience: "GENERAL" } })).toBeNull();
   });

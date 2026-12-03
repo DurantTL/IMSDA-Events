@@ -98,6 +98,8 @@ async function main() {
       productDescriptor: "Events & Club Ministry",
       regionLine: "Iowa and Missouri",
       clubHelpEmail: "youth@imsda.org",
+      emailHelpEmail: "support@imsda.org",
+      emailHelpPhone: "(515) 223-1197",
     },
   });
 

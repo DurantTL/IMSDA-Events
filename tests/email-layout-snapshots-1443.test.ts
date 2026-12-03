@@ -45,7 +45,7 @@ import {
   plainTextToEmailBodyHtml,
   renderEmailLayoutDocument,
 } from "@/modules/communications/email-layout";
-import { DEFAULT_EMAIL_LAYOUT_SETTINGS } from "@/modules/communications/email-layout-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import { CLUB_FORM_LINK_SENTINEL, clubFormLinkEmailContent } from "@/modules/club-forms/link-email";
 import { submittedEmailContent } from "@/modules/club-applications/email";
 import { clubRoleGivenEmail } from "@/modules/organizations/club-role-notice";
@@ -69,7 +69,7 @@ function build(input: {
 }): Built {
   const layout = emailLayoutContent({
     templateKey: input.templateKey,
-    settings: DEFAULT_EMAIL_LAYOUT_SETTINGS,
+    settings: SEEDED_EMAIL_LAYOUT_SETTINGS,
     recipientEmail: input.recipientEmail,
     replyToEmail: input.replyToEmail ?? null,
     eventScoped: input.eventScoped,
@@ -80,6 +80,10 @@ function build(input: {
       bodyHtml: input.bodyHtml ?? plainTextToEmailBodyHtml(input.text, { codeBox: input.codeBox, buttonOrigins: [SITE] }),
       preheader: input.preheader,
       headerName: layout.headerName,
+      organizationName: layout.organizationName,
+      subline: layout.subline,
+      logoUrl: layout.logoUrl,
+      productName: layout.productName,
       whyLine: layout.whyLine,
       helpLine: layout.helpLine,
     })}\n`,
@@ -108,7 +112,7 @@ beforeEach(() => {
 describe("saved snapshots of the four mockup emails (#1443)", () => {
   it("sign-in code", async () => {
     const messageOutbox = { create: vi.fn().mockResolvedValue({ id: "msg_1" }), findUnique: vi.fn().mockResolvedValue({ recipientEmail: "director@example.org" }) };
-    dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount: { findUnique: vi.fn().mockResolvedValue({ email: "director@example.org" }) } });
+    dependencies.getPrisma.mockReturnValue({ messageOutbox, platformSettings: { findUnique: vi.fn().mockResolvedValue({ organizationName: "IMSDA Events", shortName: "IMSDA", productName: "IMAdventist" }) }, attendeeAccount: { findUnique: vi.fn().mockResolvedValue({ email: "director@example.org" }) } });
     await enqueueAttendeeEmail({ accountId: "acct_1", email: "director@example.org", displayName: "Morgan Reed", selection: { kind: "sign-in-code" } });
     const queued = messageOutbox.create.mock.calls[0][0].data;
     const prepared = await prepareAttendeeEmailBodyForDelivery({ messageId: "msg_1", accountAttendeeId: "acct_1", templateKey: "ATTENDEE_SIGN_IN_CODE", bodyText: queued.bodyTextSnapshot, now: NOW });

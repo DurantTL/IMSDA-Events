@@ -20,6 +20,8 @@ import {
   type SettlementStatus,
   type TreasurerCsvInvoice,
 } from "@/modules/invoices/delivery-domain";
+import { defaultPaymentInstructions } from "@/modules/invoices/delivery-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Accounts receivable, manual payments, statements and finance reporting for deferred-organization
@@ -538,6 +540,8 @@ export type FinanceReport = {
   eventName: string;
   /** The finance setting printed on invoice PDFs; null uses the built-in default. */
   paymentInstructions: string | null;
+  /** What the PDF says when none is set, for the form's default text (names the organization from Platform settings). */
+  defaultPaymentInstructions: string;
   /** Submitted headcount and billable units of the finalized invoices (registered and billed people). */
   headcount: { submitted: number; billable: number };
   invoiced: { invoiceCount: number; amountCents: number; postedToArCount: number; postedToArCents: number; sentCount: number; notSentCount: number };
@@ -567,6 +571,7 @@ export async function getInvoiceFinanceReport(eventId: string): Promise<FinanceR
   return {
     eventName: event.name,
     paymentInstructions: event.invoicePaymentInstructions,
+    defaultPaymentInstructions: defaultPaymentInstructions((await loadBranding()).organizationName),
     headcount: { submitted: ledger.reduce((sum, invoice) => sum + invoice.live.registeredCount, 0), billable: ledger.reduce((sum, invoice) => sum + invoice.live.billableCount, 0) },
     invoiced: {
       invoiceCount: totals.invoiceCount,

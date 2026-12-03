@@ -4,7 +4,6 @@ import { createElement, isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ErrorBoundaryView } from "@/components/error-boundary-view";
-import { DEFAULT_CLUB_HELP_EMAIL } from "@/modules/event-info-cards/domain";
 
 /** Branded error boundaries (#688, audit F23). Synthetic error text only. */
 
@@ -13,8 +12,8 @@ vi.mock("react", async (importOriginal) => ({ ...(await importOriginal<typeof im
 
 type Variant = "public" | "portal" | "workspace";
 const secretError = Object.assign(new Error("synthetic internal failure detail"), { digest: "abc123digest" });
-const render = (variant: Variant) =>
-  renderToStaticMarkup(createElement(ErrorBoundaryView, { error: secretError, retry: vi.fn(), variant }));
+const render = (variant: Variant, supportEmail?: string | null) =>
+  renderToStaticMarkup(createElement(ErrorBoundaryView, { error: secretError, retry: vi.fn(), variant, supportEmail }));
 
 const BOUNDARIES: Array<[string, Variant]> = [
   ["app/error.tsx", "public"],
@@ -39,16 +38,23 @@ function findButton(node: unknown): ReactElement<{ onClick?: () => void }> | nul
 
 describe("ErrorBoundaryView", () => {
   for (const variant of ["public", "portal", "workspace"] as const) {
-    it(`shows Try again and the youth office link, and no error details (${variant})`, () => {
-      const markup = render(variant);
+    it(`shows Try again and the support link it is given, and no error details (${variant})`, () => {
+      const markup = render(variant, "help@example.test");
       expect(markup).toContain("Try again");
-      expect(markup).toContain(`mailto:${DEFAULT_CLUB_HELP_EMAIL}`);
-      expect(markup).toContain("IMSDA youth office");
+      expect(markup).toContain("mailto:help@example.test");
+      expect(markup).toContain("email the support team");
       expect(markup).not.toContain("event team");
       expect(markup).not.toContain("synthetic internal failure detail");
       expect(markup).not.toContain("abc123digest");
     });
   }
+
+  it("names no organization and shows no mail link when no address is given (#2026)", () => {
+    const markup = render("portal");
+    expect(markup).not.toContain("mailto:");
+    expect(markup).not.toMatch(/IMSDA|imsda\.org|youth office/);
+    expect(markup).toContain("tell the people who run this site");
+  });
 
   it("adds the site header only for the public variant", () => {
     expect(render("public")).toContain("public-registration-header");

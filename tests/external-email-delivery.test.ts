@@ -11,6 +11,7 @@ import { renderEmailBodyHtml, renderEmailHtmlDocument } from "@/modules/communic
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
 import { MessageFileDeliveryError } from "@/modules/communications/message-file-rules";
 import { getServerEnv, resetServerEnvCache } from "@/lib/env";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import { EmailProviderRequestError } from "@/integrations/email/resend";
 import {
   EMAIL_DELIVERY_LOCK_TIMEOUT_MS,
@@ -173,6 +174,8 @@ const dependencies = {
     apiUrl: "https://api.resend.test",
   },
   now: () => new Date("2026-07-23T12:00:00.000Z"),
+  // The seeded site's names, set explicitly: the defaults name no organization (#2026).
+  emailLayoutSettings: SEEDED_EMAIL_LAYOUT_SETTINGS,
 };
 
 afterEach(() => {
@@ -202,7 +205,7 @@ describe("external email queue", () => {
         toEmail: "attendee@example.test",
         subject: "Registration received",
         // The text part always ends with the shared footer block (#1443).
-        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMAdventist for the Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Your registration is saved\.\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
         idempotencyKey: "outbox:message-1",
       }),
       dependencies.configuration,
@@ -280,6 +283,9 @@ describe("external email queue", () => {
       expect(legacy).toBe(renderEmailHtmlDocument({
         title: "Registration received",
         bodyHtml: "<p>Hello <strong>Avery</strong>.</p>",
+        headerName: SEEDED_EMAIL_LAYOUT_SETTINGS.headerName,
+        organizationName: SEEDED_EMAIL_LAYOUT_SETTINGS.organizationName,
+        productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
         whyLine: "You got this because you registered for an event.",
         helpLine: "Questions about this event? Email help@imsda.org.",
         calendarUrl: new URL("/calendar", getServerEnv().APP_BASE_URL).toString(),
@@ -461,7 +467,7 @@ describe("external email queue", () => {
     });
     expect(sendEmail).toHaveBeenCalledWith(
       expect.objectContaining({
-        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMAdventist for the Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Manage: https:\/\/events\.example\.test\/manage\/private-token\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
       }),
       dependencies.configuration,
     );
@@ -843,7 +849,7 @@ describe("account email queue", () => {
       expect.objectContaining({
         fromEmail: "no-reply@imsda.org",
         toEmail: "alex@imsda.org",
-        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMAdventist for the Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
+        bodyText: expect.stringMatching(/^Choose a new one: https:\/\/events\.imsda\.test\/reset-password\?token=raw\n\n--\nSent by IMAdventist for Iowa-Missouri Conference of Seventh-day Adventists\.\n/),
       }),
       dependencies.configuration,
     );

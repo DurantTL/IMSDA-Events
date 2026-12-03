@@ -15,13 +15,13 @@
  */
 
 import type { MessageTemplateKey } from "@prisma/client";
-import { BRAND_CALENDAR_LABEL, BRAND_EMAIL_SYMBOL_PATH } from "@/lib/brand";
+import { BRAND_EMAIL_SYMBOL_PATH } from "@/lib/brand";
 import { EMAIL_LOOK_HEX, type EmailLook } from "@/modules/registration-themes/email-look";
 import { escapeHtml, renderEmailBodyHtml, renderPreheaderHtml } from "@/modules/communications/email-html";
 import {
   DEFAULT_EMAIL_LAYOUT_SETTINGS,
-  EMAIL_HEADER_SUBLINE,
-  EMAIL_SENDER_ORGANIZATION,
+  emailHeaderSubline,
+  emailSentByOrganization,
   emailHelpLine,
   type EmailLayoutSettings,
 } from "@/modules/communications/email-layout-domain";
@@ -281,6 +281,12 @@ export type EmailFooterContent = {
   whyLine: string;
   /** Null when there is nothing honest to say (see `emailHelpLine`). */
   helpLine: string | null;
+  /** The organization the message is sent for, and the header's second line (null hides it); the stored logo address, if any (#2026). */
+  organizationName: string;
+  subline: string | null;
+  logoUrl: string | null;
+  /** The product's name: an account email's closing line is dropped because the footer says who sent it. */
+  productName: string;
 };
 
 /**
@@ -303,11 +309,16 @@ export function emailLayoutContent(input: {
   const helpLine = input.eventScoped && replyTo
     ? `Questions about this event? Email ${replyTo}.`
     : emailHelpLine({ email: settings.helpEmail, phone: settings.helpPhone, replyToEmail: replyTo });
+  const headerName = emailHeaderName(settings, context);
   return {
     context,
-    headerName: emailHeaderName(settings, context),
+    headerName,
     whyLine: emailWhyLine(input.templateKey, input.recipientEmail),
     helpLine,
+    organizationName: settings.organizationName,
+    subline: emailHeaderSubline(headerName, settings),
+    logoUrl: settings.logoUrl,
+    productName: settings.productName,
   };
 }
 
@@ -323,22 +334,31 @@ export function emailPreviewLayout(
   clubLinked = false,
 ) {
   const layout = emailLayoutContent({ templateKey, settings, clubRegistration: clubLinked, replyToEmail, recipientEmail, eventScoped: true });
-  return { headerName: layout.headerName, whyLine: layout.whyLine, helpLine: layout.helpLine };
+  return {
+    headerName: layout.headerName,
+    whyLine: layout.whyLine,
+    helpLine: layout.helpLine,
+    organizationName: layout.organizationName,
+    subline: layout.subline,
+    logoUrl: layout.logoUrl,
+    productName: layout.productName,
+  };
 }
 
-/** `Sent by <name> for the Iowa-Missouri Conference of Seventh-day Adventists.` */
-export function emailSentByLine(headerName: string) {
-  return `Sent by ${headerName} for the ${EMAIL_SENDER_ORGANIZATION}.`;
+/** `Sent by <name> for <organization>.`; just `Sent by <name>.` when the name is the organization. */
+export function emailSentByLine(headerName: string, organizationName = "") {
+  const organization = organizationName ? emailSentByOrganization(headerName, organizationName) : null;
+  return organization ? `Sent by ${headerName} for ${organization}.` : `Sent by ${headerName}.`;
 }
 
 /**
  * The block appended to the plain-text part: `--`, who sent it, why, and help. With `separator: false` the text already
  * ends in its own `--` block (an announcement's unsubscribe line), so the lines continue that one.
  */
-export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine">, options: { separator?: boolean } = {}) {
+export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine"> & Partial<Pick<EmailFooterContent, "organizationName" | "productName">>, options: { separator?: boolean } = {}) {
   return [
     ...(options.separator === false ? [] : ["--"]),
-    emailSentByLine(content.headerName),
+    emailSentByLine(content.headerName, content.organizationName),
     content.whyLine,
     ...(content.helpLine ? [content.helpLine] : []),
   ].join("\n");
@@ -347,11 +367,12 @@ export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerNa
 /** The text part with the footer block under it. */
 export function appendEmailPlainTextFooter(
   bodyText: string,
-  content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine">,
+  content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine"> & Partial<Pick<EmailFooterContent, "organizationName" | "productName">>,
   options: { separator?: boolean } = {},
 ) {
   // The closing "IMAdventist" line of the account emails is the footer's job now, and would contradict a renamed header.
-  const body = bodyText.replace(/\s+$/, "").replace(/(^|\n\n)(?:IMAdventist|IMSDA Events)$/, "");
+  const closings = [...SIGNATURE_NAMES, content.productName ?? ""].filter(Boolean).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const body = bodyText.replace(/\s+$/, "").replace(new RegExp(`(^|\\n\\n)(?:${closings.join("|")})$`), "");
   return `${body.replace(/\s+$/, "")}\n\n${emailPlainTextFooter(content, options)}\n`;
 }
 
@@ -481,6 +502,14 @@ export type EmailLayoutInput = {
   preheader?: string | null;
   /** The name in the header bar and the "Sent by" line. Defaults to the platform default. */
   headerName?: string;
+  /** The organization named in "Sent by <name> for <organization>" and under the name in the header (#2026). Absent leaves both out. */
+  organizationName?: string;
+  /** The line under the name in the header. Undefined shows the organization name; null hides the line. */
+  subline?: string | null;
+  /** The organization's stored logo address (#2026): used in the header in place of the product symbol. Only a web address, or a path on the calendar's site, is used. */
+  logoUrl?: string | null;
+  /** The product's name, for the header link's label ("<product> calendar"); the header name when absent. */
+  productName?: string;
   /** "Why you got this". Defaults to a generic line. */
   whyLine?: string | null;
   /** The help sentence. Undefined takes the platform default contact; null leaves the line out. */
@@ -529,12 +558,24 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
       ? `<a href="${calendar}"${label ? ` aria-label="${label}"` : ""} style="color:${ink};color:inherit;text-decoration:none;">${inner}</a>`
       : inner;
   // The approved symbol is served from the same site as the calendar link; without that address there is no absolute image URL, so only the name shows.
-  const symbolUrl = calendar ? `${new URL(calendar.replace(/&amp;/g, "&")).origin}${BRAND_EMAIL_SYMBOL_PATH}` : null;
+  const calendarOrigin = calendar ? new URL(calendar.replace(/&amp;/g, "&")).origin : null;
+  const organizationName = oneLine(input.organizationName ?? "");
+  const subline = input.subline === undefined
+    ? (organizationName ? emailHeaderSubline(headerName, { organizationName, regionLine: null }) : null)
+    : input.subline;
+  const sentByOrganization = organizationName ? emailSentByOrganization(headerName, organizationName) : null;
+  const storedLogo = input.logoUrl?.trim() ?? "";
+  // A stored logo is used as it is when it is a web address; a path is served from the site's own address; the product's symbol is the fallback.
+  const symbolUrl = /^https?:\/\/[^\s<>"']+$/i.test(storedLogo)
+    ? escapeHtml(storedLogo)
+    : calendarOrigin
+      ? `${calendarOrigin}${storedLogo.startsWith("/") && !storedLogo.startsWith("//") && !/[\s<>"']/.test(storedLogo) ? escapeHtml(storedLogo) : BRAND_EMAIL_SYMBOL_PATH}`
+      : null;
   const preheaderHtml = renderPreheaderHtml(input.preheader);
   const restyledBody = restyleRenderedButtons(input.bodyHtml ?? renderEmailBodyHtml(input.body ?? ""));
   const bodyHtml = look ? applyLookToBody(restyledBody, look.primary) : restyledBody;
   const footerLines = [
-    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b> for the ${escapeHtml(EMAIL_SENDER_ORGANIZATION)}.</p>`,
+    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b>${sentByOrganization ? ` for ${escapeHtml(sentByOrganization)}` : ""}.</p>`,
     ...(whyLine ? [footerParagraph(whyLine)] : []),
     ...(helpLine ? [footerParagraph(helpLine, !unsubscribe && !input.footer?.trim())] : []),
     ...(unsubscribe
@@ -560,13 +601,13 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">',
     `<tr><td bgcolor="${barColor}" class="em-bar" style="background:${barColor};border-radius:12px 12px 0 0;border-bottom:4px solid ${barBorder};padding:16px 24px;">`,
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
-    ...(symbolUrl && !look?.logo ? [`<td width="34" height="34" valign="middle" style="width:34px;height:34px;">${brandLink(`<img src="${symbolUrl}" width="34" height="34" alt="" style="display:block;width:34px;height:34px;border:0;" />`, L.barInk, BRAND_CALENDAR_LABEL)}</td>`] : []),
+    ...(symbolUrl && !look?.logo ? [`<td width="34" height="34" valign="middle" style="width:34px;height:34px;">${brandLink(`<img src="${symbolUrl}" width="34" height="34" alt="" style="display:block;width:34px;height:34px;border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
     `<td style="padding-left:${symbolUrl && !look?.logo ? 12 : 0}px;font-family:${FONT};">`,
     ...(calendar ? [`<a href="${calendar}" style="color:${L.barInk};color:inherit;text-decoration:none;display:block;">`] : []),
     ...(look?.logo
       ? [`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 6px;"><tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:8px;padding:6px 10px;"><img src="${escapeHtml(look.logo.src)}" height="48" alt="${escapeHtml(look.logo.alt)}" style="display:block;height:48px;width:auto;max-width:480px;border:0;" /></td></tr></table>`]
       : [`<div class="em-bar-name" style="font-size:18px;line-height:20px;font-weight:bold;color:${L.barInk};">${escapeHtml(look ? look.eventName : headerName)}</div>`]),
-    `<div class="em-bar-sub" style="font-size:12px;line-height:16px;color:${look ? L.barInk : L.barSub};">${escapeHtml(EMAIL_HEADER_SUBLINE)}</div>`,
+    ...(subline ? [`<div class="em-bar-sub" style="font-size:12px;line-height:16px;color:${look ? L.barInk : L.barSub};">${escapeHtml(subline)}</div>`] : []),
     ...(calendar ? ["</a>"] : []),
     "</td></tr></table>",
     "</td></tr>",
@@ -596,13 +637,16 @@ export type PlainBodyOptions = {
   codeBox?: { code: string; caption: string } | null;
   /** A line `Label: https://...` becomes a button only when its address is on one of these origins (the site's own). */
   buttonOrigins?: readonly string[];
+  /** The product's name from the settings: a closing line that is just this name is dropped (the footer says who sent it). */
+  productName?: string;
 };
 
 const CODE_BOX_PATTERN = /^[0-9A-Za-z ]{1,16}$/;
 const URL_PATTERN = /https?:\/\/[^\s<>"'()]+/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 const LABELLED_URL_LINE = /^(.{1,80}?):\s+(https?:\/\/[^\s<>"']+)$/i;
-const SIGNATURE_LINES = new Set(["IMAdventist", "IMSDA Events"]);
+/** Closing lines of older stored messages; the current product name is added from the settings. */
+const SIGNATURE_NAMES = ["IMAdventist", "IMSDA Events"];
 
 /** A line with the site's own web addresses turned into links. Plain text only: no Markdown, nothing else is linked. */
 function linkifyLine(line: string, origins: readonly string[] = []) {
@@ -656,7 +700,7 @@ export function plainTextToEmailBodyHtml(text: string, options: PlainBodyOptions
     .filter((lines) => lines.length > 0);
   while (paragraphs.length > 1) {
     const lastParagraph = paragraphs[paragraphs.length - 1];
-    if (lastParagraph.length === 1 && SIGNATURE_LINES.has(lastParagraph[0])) paragraphs.pop();
+    if (lastParagraph.length === 1 && (SIGNATURE_NAMES.includes(lastParagraph[0]) || lastParagraph[0] === options.productName)) paragraphs.pop();
     else break;
   }
   // "Open your private link:" with the address on the next line or in the next paragraph is one labelled address.

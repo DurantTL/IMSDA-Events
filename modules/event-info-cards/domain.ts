@@ -12,9 +12,6 @@ import { getPublicRegistrationStepPlan } from "@/modules/forms/public-registrati
  */
 
 export const CONFERENCE_EYEBROW = "Iowa-Missouri Conference of Seventh-day Adventists";
-import { DEFAULT_CLUB_HELP_EMAIL } from "./help-email";
-
-export { DEFAULT_CLUB_HELP_EMAIL };
 
 export type InfoCardLocation = {
   id: string;
@@ -76,6 +73,8 @@ export type InfoCardsInput = {
   sessions: InfoCardSession[];
   offerings: InfoCardOffering[];
   forms: InfoCardForm[];
+  /** The club help address from Platform settings, shown on a club event that set no help address of its own. */
+  clubHelpEmail?: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -581,12 +580,13 @@ export function buildRegisterStepsCard(input: InfoCardsInput): StepsCard | null 
 // ---------------------------------------------------------------------------
 // Help
 
-export function resolveHelpEmail(event: Pick<InfoCardsInput["event"], "helpEmail" | "audience">) {
-  return event.helpEmail?.trim() || (event.audience === "CLUB" ? DEFAULT_CLUB_HELP_EMAIL : null);
+/** The event's own help address; for a club event that set none, the club help address from Platform settings (#2026); else none. */
+export function resolveHelpEmail(event: Pick<InfoCardsInput["event"], "helpEmail" | "audience">, clubHelpEmail?: string | null) {
+  return event.helpEmail?.trim() || (event.audience === "CLUB" ? clubHelpEmail?.trim() || null : null);
 }
 
 export function buildHelpCard(input: InfoCardsInput): { email: string } | null {
-  const email = resolveHelpEmail(input.event);
+  const email = resolveHelpEmail(input.event, input.clubHelpEmail);
   return email ? { email } : null;
 }
 
