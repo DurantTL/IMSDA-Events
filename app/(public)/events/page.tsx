@@ -36,15 +36,19 @@ import { clubCapabilities } from "@/modules/organizations/director-grants-domain
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./events-directory.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Open for registration",
-  description: "Iowa-Missouri Conference events you can register for now or soon, for clubs and for everyone.",
-  alternates: { canonical: "/events" },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Open for registration",
+    description: `${branding.shortName} events you can register for now or soon, for clubs and for everyone.`,
+    alternates: { canonical: "/events" },
+    robots: { index: true, follow: true },
+  };
+}
 
 const filterLabels: Record<OpenRegistrationFilter, string> = { all: "All", clubs: "Club events", everyone: "Everyone" };
 const emptyWording: Record<OpenRegistrationFilter, string> = {

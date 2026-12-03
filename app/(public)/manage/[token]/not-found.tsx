@@ -1,8 +1,11 @@
-import { Link2Off, Mail } from "lucide-react";
+import { Link2Off } from "lucide-react";
 import Link from "next/link";
+import { BrandContactLink } from "@/components/brand-contact-link";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { BrandLink } from "@/components/brand-link";
 
-export default function PublicManageNotFound() {
+export default async function PublicManageNotFound() {
+  const branding = await loadBranding();
   return (
     <main className="public-registration-page public-manage-page">
       <header className="public-registration-header">
@@ -21,13 +24,7 @@ export default function PublicManageNotFound() {
         <Link className="primary-button" href="/recover-registration">
           Recover this registration
         </Link>
-        <a
-          className="public-event-not-found-link"
-          href="https://imsda.org/contact/"
-          rel="noreferrer"
-        >
-          <Mail size={16} aria-hidden="true" /> Contact IMSDA
-        </a>
+        <BrandContactLink branding={branding} className="public-event-not-found-link" />
       </section>
     </main>
   );

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PublicEventLandingView } from "@/components/public-event-landing-view";
 import { publicEventAssetUrl } from "@/components/event-content-blocks";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import { getPublicEventLanding, isArchivedPublicEventSlug } from "@/modules/events/public-repository";
@@ -16,11 +18,11 @@ export async function generateMetadata({
   params,
 }: PublicEventPageProps): Promise<Metadata> {
   const { eventSlug } = await params;
-  const landing = await getPublicEventLanding(eventSlug);
+  const [landing, branding] = await Promise.all([getPublicEventLanding(eventSlug), loadBranding()]);
   if (!landing) {
     return {
       title: "Event registration unavailable",
-      description: "This IMSDA event registration page is not available.",
+      description: `This ${branding.shortName} event registration page is not available.`,
       robots: { index: false, follow: false },
     };
   }
@@ -37,7 +39,7 @@ export async function generateMetadata({
       title: `${landing.event.name} registration`,
       description,
       type: "website",
-      siteName: "IMAdventist",
+      siteName: branding.productName,
       url: `/events/${encodeURIComponent(eventSlug)}`,
     },
   };
@@ -54,6 +56,7 @@ export default async function PublicEventPage({
     notFound();
   }
   const hubContent = await getPublishedHubContent();
+  const contact = brandingContactLink(await loadBranding());
   // Auto-built info cards (#651) are for club events only; every other event's
   // page renders exactly as before, without even reading the card data.
   const autoCards = landing.event.audience === "CLUB"
@@ -64,6 +67,7 @@ export default async function PublicEventPage({
       landing={landing}
       hubContent={hubContent}
       autoCards={autoCards}
+      contact={contact}
       assetUrl={(assetId) => publicEventAssetUrl(landing.event.slug, assetId)}
     />
   );

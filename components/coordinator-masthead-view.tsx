@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@/lib/brand";
 import { PortalMastheadActions } from "@/components/portal-masthead-actions";
 import { BrandLink } from "@/components/brand-link";
 import { systemRoleText } from "@/modules/access/role-descriptions";
@@ -53,7 +52,7 @@ export function CoordinatorMastheadView({ model, formsHelpContact }: { model: Co
   return (
     <header className="club-masthead coordinator-masthead">
       <div className="club-masthead-inner">
-        <BrandLink label="IMAdventist Club coordination, calendar" className="club-masthead-brand" wordmark={<span><small>{PRODUCT_NAME}</small><strong>Club coordination</strong></span>} />
+        <BrandLink labelSuffix="Club coordination, calendar" className="club-masthead-brand" section={{ text: "Club coordination" }} />
         <PortalMastheadActions
           formsHelpContact={formsHelpContact}
           signOut={model.signOut}

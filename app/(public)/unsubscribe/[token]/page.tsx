@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BrandLink } from "@/components/brand-link";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { getPrisma } from "@/lib/prisma";
 import { getAnnouncementOptOutState, resolveUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
 import {
@@ -10,19 +11,24 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Email preferences",
-  description: "Choose which IMAdventist announcements and reminders you receive.",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Email preferences",
+    description: `Choose which ${branding.productName} announcements and reminders you receive.`,
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
-const doneMessages: Record<string, string> = {
-  event: "You will not get more announcements or reminders for this event.",
-  club: "You will not get more messages from this club.",
-  all: "You will not get announcements or reminders for any IMSDA event.",
-  resubscribed: "You will get announcements and reminders again.",
-  resubscribedclub: "You will get messages from this club again.",
-};
+function doneMessagesFor(shortName: string): Record<string, string> {
+  return {
+    event: "You will not get more announcements or reminders for this event.",
+    club: "You will not get more messages from this club.",
+    all: `You will not get announcements or reminders for any ${shortName} event.`,
+    resubscribed: "You will get announcements and reminders again.",
+    resubscribedclub: "You will get messages from this club again.",
+  };
+}
 
 /**
  * The page behind an announcement's unsubscribe link (#838). Reading it changes nothing: each choice is a separate
@@ -38,6 +44,7 @@ export default async function UnsubscribePage({
   searchParams: Promise<{ done?: string | string[] }>;
 }) {
   const { token } = await params;
+  const branding = await loadBranding();
   const subject = await resolveUnsubscribeToken(token);
   if (!subject) notFound();
   // A club message's link names its club (#2085). A link with neither event nor club (sent before that) has only the
@@ -56,7 +63,7 @@ export default async function UnsubscribePage({
     ? `You will get ${clubThing} from ${club.name} again.`
     : doneKey === "club" && club && calendar
       ? `You will not get more calendar reminders from ${club.name}.`
-      : doneMessages[doneKey];
+      : doneMessagesFor(branding.shortName)[doneKey];
   const optedOut = state.event || state.club || state.all;
   const action = unsubscribeApiPath(token);
 
@@ -68,13 +75,13 @@ export default async function UnsubscribePage({
           <p className="eyebrow">Email preferences</p>
           <h1>{event ? "Event announcements and reminders" : club ? (calendar ? "Club calendar reminders" : "Club messages") : "Club messages and announcements"}</h1>
           <p>
-            Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : club ? `${clubThing} from ${club.name}` : "messages from clubs and announcements from IMAdventist"}.
+            Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : club ? `${clubThing} from ${club.name}` : `messages from clubs and announcements from ${branding.productName}`}.
           </p>
         </div>
         {done && <p className="inline-notice success" role="status">{done}</p>}
         <p role="status">
           {state.all
-            ? (club ? "You are not getting club messages, calendar reminders or IMAdventist announcements." : "You are not getting announcements or reminders for any IMSDA event.")
+            ? (club ? `You are not getting club messages, calendar reminders or ${branding.productName} announcements.` : `You are not getting announcements or reminders for any ${branding.shortName} event.`)
             : state.event
               ? "You are not getting announcements or reminders for this event."
               : state.club && club
@@ -83,7 +90,7 @@ export default async function UnsubscribePage({
                   ? "You are getting announcements and reminders for this event."
                   : club
                     ? `You are getting ${clubThing} from ${club.name}.`
-                    : "You are getting club messages and IMAdventist announcements."}
+                    : `You are getting club messages and ${branding.productName} announcements.`}
         </p>
         {event && !state.event && !state.all && (
           <form method="post" action={action}>
@@ -100,7 +107,7 @@ export default async function UnsubscribePage({
         {!state.all && (
           <form method="post" action={action}>
             <input type="hidden" name="action" value="all" />
-            <button className="secondary-button" type="submit">Stop all IMAdventist announcements and reminders</button>
+            <button className="secondary-button" type="submit">Stop all {branding.productName} announcements and reminders</button>
           </form>
         )}
         {optedOut && (
@@ -113,8 +120,8 @@ export default async function UnsubscribePage({
           {event
             ? "This only covers announcements and reminders from the event team, such as a reminder to finish a club registration. "
             : club && !state.all
-              ? `Stopping ${clubThing} from ${club.name} does not change anything else you get from IMAdventist${calendar ? ", including that club's messages" : ""}. `
-              : "This covers messages from clubs and announcements from IMAdventist. "}
+              ? `Stopping ${clubThing} from ${club.name} does not change anything else you get from ${branding.productName}${calendar ? ", including that club's messages" : ""}. `
+              : `This covers messages from clubs and announcements from ${branding.productName}. `}
           You will still get messages about your registration: confirmations, receipts,
           balance reminders, waitlist and transfer notices, and safety or schedule changes.
         </p>

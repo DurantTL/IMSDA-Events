@@ -39,7 +39,9 @@ export const optionalEmail = optionalField(
   z.email().max(200).transform((value) => value.toLowerCase()),
 );
 
-const optionalUrl = optionalField(z.url().max(500));
+
+/** A web address that opens in a browser (#2026): http or https only, so a stored value can never be a script or data link. */
+const optionalWebUrl = optionalField(z.url({ protocol: /^https?$/, error: "Use a web address that starts with http:// or https://." }).max(500));
 
 /** An email header name (#1443): 1 to 40 characters on one line. Absent means "leave as it is", never "reset". */
 const emailHeaderNameField = z.string().transform((value, ctx) => {
@@ -53,7 +55,7 @@ const emailHeaderNameField = z.string().transform((value, ctx) => {
 
 export const platformSettingsInputSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
-  logoUrl: optionalUrl,
+  logoUrl: optionalWebUrl,
   /**
    * Branding (#2026). Absent means "leave as it is" (a client from before this setting), not "clear": a blank string clears.
    * Short name and product name fall back to the organization name; the descriptor, region line and club help address
@@ -64,7 +66,7 @@ export const platformSettingsInputSchema = z.object({
   productDescriptor: z.union([z.undefined(), optionalField(brandingLine(80))]),
   regionLine: z.union([z.undefined(), optionalField(brandingLine(80))]),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
-  publicWebsiteUrl: optionalUrl,
+  publicWebsiteUrl: optionalWebUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
   // The central email sender (name, address, reply-to) is edited on System management > Email only (#1043), so the
   // platform settings form cannot send it and `.strict()` refuses it.

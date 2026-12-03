@@ -407,6 +407,5 @@ export function publicEventWebsiteLinks(
     detailsUrl: configuredDetailsUrl
       || eventDetailsBySlug[eventSlug]
       || null,
-    supportUrl: "https://imsda.org/contact/",
   };
 }

@@ -1,8 +1,10 @@
 # IMAdventist branding inventory (#1549)
 
 The product name is **IMAdventist** and the logo is the approved symbol `public/brand/imadventist-symbol.png`.
-Both are defined once in `lib/brand.ts` (`PRODUCT_NAME`, `PRODUCT_DESCRIPTOR`, `BRAND_SYMBOL_PATH`,
-`BRAND_CALENDAR_LABEL`). `components/brand-link.tsx` always draws the symbol; the old capital-I mark
+Since #2026 the names, descriptor, region line, help addresses and logo are read from Platform settings through
+`loadBranding()` (`modules/system-admin/branding.ts`; rules in `branding-domain.ts`); `lib/brand.ts` holds only the file
+paths of the product's own symbol (the default when no logo is stored) and the older name constants that the email code
+still uses until part 3 of #2026 lands. `components/brand-link.tsx` draws the stored logo, or the symbol when none is set; the old capital-I mark
 (`BrandMark`, `.brand-mark`, `.brand-flame`, the yellow tile and purple dot) is removed.
 
 ## Changed
@@ -52,3 +54,36 @@ None of these were changed by this work. Each is a live data change.
 4. **Authenticator and passkey enrolments** already created under the old names.
 5. **Provider-side names** (Square application and item names, Cloudflare Turnstile widget name, Google OAuth consent
    screen): configured outside this repository.
+
+## #2026 part 2: public pages, page chrome and metadata
+
+Built on `loadBranding()`. Server pages call it; client components read it through `BrandingProvider`/`useBranding()`
+(`components/branding-provider.tsx`, set once in `app/layout.tsx`), and small copy uses `<BrandShortName />`,
+`<BrandProductName />` or `<BrandOrganizationName />`. Without a provider (a test) the neutral defaults apply.
+
+| Area | What changed |
+| --- | --- |
+| Logo and wordmark | `BrandLink` shows the stored product name and descriptor (a blank descriptor hides its line), the stored logo (falling back to the product symbol when none is set or the address cannot be loaded), and names itself "<product name> calendar" / "home". The club, coordinator, account and staff headers use its `section` and `labelSuffix` props instead of writing the name. |
+| Metadata | `app/layout.tsx` (title, template, description, application name, apple icon), `app/(workspace)/layout.tsx` (staff saved-app title), `app/page.tsx`, the calendar, events, event, clubs, club forms, register-a-club, manage, recover-registration, registrations, unsubscribe, sign-in, sign-up, forgot-password, certificate and authenticator-help pages are `generateMetadata` and read the settings. The root layout already renders per request (it reads the nonce), so reading settings there changes nothing about static generation. |
+| Saved app | `/site.webmanifest` and `/staff.webmanifest` build from the stored product name, region and logo (`lib/site-web-app.ts`, `lib/staff-web-app.ts`) and are `force-dynamic`. |
+| Public copy | "Contact <short name>" (event page, manage page, finish, not-found and unsubscribe pages) comes from the general help address, else the website, else it is hidden. "Browse events" goes to `<website>/events/` when a website is set, else to this site's `/events`. The calendar eyebrow and region sentence, event and club-form eyebrows, "<short name> event" labels, invite, scanner, directory and payment copy use the stored short name, region or organization name. The details link names the host of the event's own link. |
+| Examples and placeholders | `imsda.org` examples in staff form placeholders and help became `example.org`; copy that named IMSDA.org now says "the conference website". |
+| Seed | `prisma/seed.ts` also sets `publicWebsiteUrl` so the seeded site keeps its Contact link. |
+
+Visible differences on the seeded site (the visual baselines `public-calendar*.png` and `public-event-page.png` change by
+these words only): the calendar eyebrow and the event hero eyebrow read "IMSDA" and "IMSDA event" (were "Iowa-Missouri
+Conference" and "Iowa-Missouri Conference event"), and the event page's contact link goes to the website address.
+
+### Left for parts 3 and 4
+
+- Part 3 (emails and fallbacks): `components/error-boundary-view.tsx`, `components/email-header-preview.tsx` ("Iowa-Missouri
+  Conference" sample line), `components/communications-workspace.tsx` preview links on `events.imsda.org`,
+  `app/(workspace)/communications/page.tsx` empty-state sender names, `app/(workspace)/admin/system-report/email-tester-card.tsx`
+  ("IMAdventist test email"), the `DEFAULT_CLUB_HELP_EMAIL` and help-contact literals, `modules/**`.
+- Part 4 (PDFs, calendar feed, guard test): `modules/security/content-security-policy.ts` default frame origins
+  (`https://imsda.org`), `modules/club-certificates/logo.ts` ("IMAdventist" certificate logo choice), PDF and print headers,
+  `lib/brand.ts` name constants once the email code stops using them, and the guard test for literals.
+- Kept on purpose (named in #2026): authenticator issuer and passkey `rpName` ("IMSDA Events") in
+  `modules/access/` and `modules/attendee-accounts/`.
+- Known limit: the page Content-Security-Policy allows images from this site only, so a stored logo address on another
+  host does not load in the browser; the header then shows the product symbol. A logo served from this site works.

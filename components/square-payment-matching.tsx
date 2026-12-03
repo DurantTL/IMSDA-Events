@@ -13,6 +13,7 @@ import type { SquareReconciliationFinding } from "@/modules/payments/square-reco
 import { registrationMatchesSearch } from "@/modules/registrations/search";
 import { cappedNotice } from "@/lib/pagination";
 import { EmptyState } from "@/components/empty-state";
+import { BrandOrganizationName } from "@/components/branding-provider";
 
 /** How many registrations the match dialog lists: a short default, a wider cap once searching. */
 export const SQUARE_CANDIDATES_DEFAULT = 8;
@@ -303,8 +304,7 @@ export function SquarePaymentMatching({
         {outstanding.length === 0 && unavailable && (
           <>
             <EmptyState hint="Reload the page to check again once Square can be reached." icon={<CreditCard aria-hidden="true" size={24} />} title="Square payments were not checked">
-              This is not an all-clear. Any card payments taken outside IMSDA
-              Events, including in the Square app at check-in, are still
+              This is not an all-clear. Any card payments taken outside <BrandOrganizationName />, including in the Square app at check-in, are still
               unknown until Square can be reached.
             </EmptyState>
             <EventSetupHelp context="Square payments" id={/not configured/i.test(unavailable ?? "") ? "square-not-configured" : "square-unavailable"} />

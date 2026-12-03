@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLink } from "@/components/brand-link";
+import { loadBranding } from "@/modules/system-admin/branding";
 
-export const metadata: Metadata = {
-  title: "Setting up an authenticator app",
-  description: "How to install and use an authenticator app for IMAdventist two-step sign-in.",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Setting up an authenticator app",
+    description: `How to install and use an authenticator app for ${branding.productName} two-step sign-in.`,
+    robots: { index: false, follow: false },
+  };
+}
 
 /**
  * A short, static help page for the authenticator option in two-step
