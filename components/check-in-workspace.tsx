@@ -24,8 +24,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { formatCents } from "@/modules/payments/format-cents";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
@@ -34,6 +36,11 @@ import { BackgroundCheckBadge } from "@/components/background-check-flags";
 import { SterlingCheckInOverride } from "@/components/sterling-check-in-override";
 import { CheckInScanner } from "@/components/check-in-scanner";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import {
+  CheckInSelectedPanel,
+  CheckInSelectedSheet,
+  selectPersonButtonId,
+} from "@/components/check-in-selected-panel";
 import { ListPager } from "@/components/list-pager";
 import { paginate } from "@/lib/pagination";
 import {
@@ -66,6 +73,18 @@ export const ARRIVALS_PAGE_SIZE = 50;
 export const AWAITING_ARRIVAL_LABEL = "Awaiting arrival";
 
 type Arrival = CheckInArrival;
+
+/** From this width the selected person's panel sits beside the list; below it opens as a sheet (#1577). */
+const PANEL_BESIDE_QUERY = "(min-width: 1024px)";
+function subscribePanelBeside(onChange: () => void) {
+  if (typeof window === "undefined" || !window.matchMedia) return () => {};
+  const list = window.matchMedia(PANEL_BESIDE_QUERY);
+  list.addEventListener("change", onChange);
+  return () => list.removeEventListener("change", onChange);
+}
+function panelBesideSnapshot() {
+  return typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(PANEL_BESIDE_QUERY).matches;
+}
 
 export function CheckInWorkspace({
   eventName,
@@ -121,6 +140,12 @@ export function CheckInWorkspace({
     setRosterPageState(1);
   }
   const [undoPendingId, setUndoPendingId] = useState<string | null>(null);
+  // The person whose details panel is open (#1577). It follows the live list: arrivals is read at render.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const panelBeside = useSyncExternalStore(subscribePanelBeside, panelBesideSnapshot, () => false);
+  const searchFieldRef = useRef<HTMLLabelElement>(null);
+  const focusSearchOnCloseRef = useRef(false);
+  const panelHeadingId = useId();
   const [message, setMessage] = useState("");
   // Review before discarding saved offline data (#471): both are local,
   // device-only discards, so there's nothing to await and no busy guard
@@ -304,6 +329,9 @@ export function CheckInWorkspace({
     () => new Set(processingKeys),
     [processingKeys],
   );
+  const selectedArrival = selectedId ? arrivals.find((arrival) => arrival.id === selectedId) ?? null : null;
+  // A selected person who is no longer in the list is cleared.
+  if (selectedId && !selectedArrival) setSelectedId(null);
   const checkedIn = arrivals.filter((arrival) => arrival.checkedIn).length;
   const queued = queue.filter((item) => item.state === "QUEUED").length;
   const conflicts = queue.length - queued;
@@ -438,12 +466,89 @@ export function CheckInWorkspace({
     setConfirmingDiscardUnreadable(false);
   }
 
+  // One rule for whether a person's check-in / undo / retry button is disabled, shared by the roster row and the panel.
+  function actionDisabledFor(arrival: Arrival, processing: boolean) {
+    return !canCheckIn
+      || processing
+      || undoPendingId === arrival.id
+      || (arrival.checkedIn && !online)
+      || (!arrival.checkedIn && unreadableItemCount > 0)
+      // A club run in progress already sends this attendee's
+      // check-in through checkInSequentially if they're in that
+      // club; a second, independent request from this row would
+      // race it (reviewer leftover).
+      || (!arrival.checkedIn && bulkBusyCode !== null);
+  }
+
+  function overrideDisabledFor(processing: boolean) {
+    return processing || bulkBusyCode !== null || unreadableItemCount > 0 || !online;
+  }
+
+  function overrideFor(arrival: Arrival) {
+    return (reason: string) => requestSterlingOverrideCheckIn(arrival.id, reason).then((result) => {
+      setMessage(`${arrival.firstName} ${arrival.lastName}: ${result.message}`);
+      return result;
+    });
+  }
+
+  function selectPerson(attendeeId: string) {
+    focusSearchOnCloseRef.current = false;
+    setSelectedId(attendeeId);
+  }
+
+  function closePanel() {
+    setSelectedId(null);
+  }
+
+  // "Next person": clear the selection and go back to the search box for the next one in line.
+  function nextPerson() {
+    focusSearchOnCloseRef.current = true;
+    setSelectedId(null);
+    if (panelBeside) {
+      focusSearchOnCloseRef.current = false;
+      searchFieldRef.current?.querySelector("input")?.focus();
+    }
+  }
+
+  function sheetReturnFocus() {
+    if (focusSearchOnCloseRef.current) {
+      focusSearchOnCloseRef.current = false;
+      return searchFieldRef.current?.querySelector("input");
+    }
+    return selectedId ? document.getElementById(selectPersonButtonId(selectedId)) : null;
+  }
+
   function attendeeLabel(attendeeId: string) {
     const attendee = arrivals.find((arrival) => arrival.id === attendeeId);
     return attendee
       ? `${attendee.firstName} ${attendee.lastName}`
       : `Attendee reference …${attendeeId.slice(-6)}`;
   }
+
+  const selectedSavedItem = selectedArrival ? queueByAttendee.get(selectedArrival.id) : undefined;
+  const selectedProcessing = selectedSavedItem ? processingKeySet.has(selectedSavedItem.idempotencyKey) : false;
+  const panel = selectedArrival ? (
+    <CheckInSelectedPanel
+      actionDisabled={actionDisabledFor(selectedArrival, selectedProcessing)}
+      arrival={selectedArrival}
+      canCheckIn={canCheckIn}
+      eventId={eventId}
+      focusHeading={panelBeside}
+      headingId={panelHeadingId}
+      held={sterlingHeldIds.includes(selectedArrival.id)}
+      locationName={locationName}
+      onNextPerson={nextPerson}
+      onOverride={overrideFor(selectedArrival)}
+      onToggle={() => void toggleCheckIn(selectedArrival)}
+      online={online}
+      overrideDisabled={overrideDisabledFor(selectedProcessing)}
+      processing={selectedProcessing}
+      sameRegistrationCount={arrivals.filter((item) => item.confirmationCode === selectedArrival.confirmationCode).length}
+      savedAttempts={selectedSavedItem?.attempts}
+      savedState={selectedSavedItem?.state}
+      undoPending={undoPendingId === selectedArrival.id}
+    />
+  ) : null;
 
   return (
     <>
@@ -582,7 +687,7 @@ export function CheckInWorkspace({
             .filter((item) => item.state === "QUEUED")
             .map((item) => item.attendeeId)}
         />
-        <label className="search-field panel">
+        <label className="search-field panel" ref={searchFieldRef}>
           <Search aria-hidden="true" size={18} />
           <span className="sr-only">Search arrivals</span>
           <input
@@ -751,6 +856,8 @@ export function CheckInWorkspace({
           </span>
         </div>
         <SortOrderNote>{sortOrderText("registration", "desc", "date")}</SortOrderNote>
+        <div className={`${styles.split}${panelBeside ? ` ${styles.splitBeside}` : ""}`}>
+        <div className={styles.list}>
         {rosterSlice.items.map((arrival) => {
           const savedItem = queueByAttendee.get(arrival.id);
           const processing = savedItem
@@ -766,7 +873,7 @@ export function CheckInWorkspace({
                     : savedItem
                       ? styles.rowQueued
                       : styles.rowPending
-              }`}
+              }${selectedId === arrival.id ? ` ${styles.rowSelected}` : ""}`}
               key={arrival.id}
             >
               <span className={`person-avatar ${arrival.checkedIn ? "green" : "purple"}`}>
@@ -792,6 +899,16 @@ export function CheckInWorkspace({
                     </Link>
                   </small>
                 )}
+                <button
+                  aria-label={`Details for ${arrival.firstName} ${arrival.lastName}`}
+                  aria-pressed={selectedId === arrival.id}
+                  className={`text-button ${styles.detailsButton}`}
+                  id={selectPersonButtonId(arrival.id)}
+                  onClick={() => (selectedId === arrival.id ? closePanel() : selectPerson(arrival.id))}
+                  type="button"
+                >
+                  Details
+                </button>
               </span>
               <span className={`arrival-time${!arrival.checkedInAt && savedItem ? " is-queue-state" : ""}`}>
                 {arrival.checkedInAt
@@ -808,28 +925,14 @@ export function CheckInWorkspace({
               {!arrival.checkedIn && sterlingHeldIds.includes(arrival.id) ? (
                 <SterlingCheckInOverride
                   canOverride={canCheckIn}
-                  disabled={processing || bulkBusyCode !== null || unreadableItemCount > 0 || !online}
-                  onOverride={(reason) => requestSterlingOverrideCheckIn(arrival.id, reason).then((result) => {
-                    setMessage(`${arrival.firstName} ${arrival.lastName}: ${result.message}`);
-                    return result;
-                  })}
+                  disabled={overrideDisabledFor(processing)}
+                  onOverride={overrideFor(arrival)}
                   personLabel={`${arrival.firstName} ${arrival.lastName}`}
                 />
               ) : (
               <button
                 className={arrival.checkedIn ? "undo-button" : ""}
-                disabled={
-                  !canCheckIn
-                  || processing
-                  || undoPendingId === arrival.id
-                  || (arrival.checkedIn && !online)
-                  || (!arrival.checkedIn && unreadableItemCount > 0)
-                  // A club run in progress already sends this attendee's
-                  // check-in through checkInSequentially if they're in that
-                  // club; a second, independent request from this row would
-                  // race it (reviewer leftover).
-                  || (!arrival.checkedIn && bulkBusyCode !== null)
-                }
+                disabled={actionDisabledFor(arrival, processing)}
                 onClick={() => void toggleCheckIn(arrival)}
                 title={arrival.checkedIn && !online
                   ? "Reconnect before undoing a confirmed check-in."
@@ -858,6 +961,14 @@ export function CheckInWorkspace({
             </div>
           );
         })}
+        </div>
+        {panelBeside && (
+          <aside aria-label="Selected person" className={styles.panelColumn}>
+            {panel
+              ?? <p className={styles.panelEmpty}>Select Details on a row to see the person here. A row&rsquo;s own button still checks them in.</p>}
+          </aside>
+        )}
+        </div>
         <ListPager label="Arrival roster pages" noun="arrivals" nounOne="arrival" onPage={setRosterPage} slice={rosterSlice} />
         {visible.length === 0 && (
           <>
@@ -869,6 +980,12 @@ export function CheckInWorkspace({
         )}
       </section>
     </section>
+
+    {!panelBeside && selectedArrival && (
+      <CheckInSelectedSheet headingId={panelHeadingId} onClose={closePanel} returnFocus={sheetReturnFocus}>
+        {panel}
+      </CheckInSelectedSheet>
+    )}
 
     <ConfirmDialog
       busy={false}
