@@ -60,6 +60,8 @@ describe("sealed column registry (#1516)", () => {
       "BackgroundCheckEntry.sealedBirthDate",
       "CalendarFeed.sealedUrl",
       "ClubFormSubmission.sealedSensitiveAnswers",
+      "ClubPaymentConnection.sealedAccessToken",
+      "ClubPaymentConnection.sealedRefreshToken",
       "ClubRosterMember.sealedBirthDate",
       "HealthRecordField.sealedValue",
       "HealthRecordSnapshotField.sealedValue",
@@ -101,5 +103,7 @@ describe("sealed column registry (#1516)", () => {
     expect(purposeOf("AttendeeStepUpCode.sealedCode", { purpose: "TWO_STEP_RECOVERY" })).toBe("attendee-two-step-recovery");
     expect(purposeOf("AttendeeStepUpCode.sealedCode", { purpose: "REGISTRATION_EDIT" })).toBe("attendee-step-up-code");
     expect(purposeOf("CalendarFeed.sealedUrl", {})).toBe("calendar-feed-url");
+    expect(purposeOf("ClubPaymentConnection.sealedAccessToken", { id: "c1" })).toBe("club-payment:access-token:c1");
+    expect(purposeOf("ClubPaymentConnection.sealedRefreshToken", { id: "c1" })).toBe("club-payment:refresh-token:c1");
   });
 });

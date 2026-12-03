@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import type { CurrentRequirementSet, RequirementImportStep } from "@/modules/requirements/requirements-csv";
+import { REQUIREMENT_SEARCH_FETCH_LIMIT, requirementSnippet, type HonorRequirementMatch } from "@/modules/requirements/search";
 import { groupRequirements, type RequirementCredit, type RequirementSection } from "@/modules/requirements/domain";
 
 /** Two imports raced for the same honor: the partial unique index allows one current set per honor and language. */
@@ -103,10 +104,51 @@ export async function getHonorRequirements(honorId: string, language = "en"): Pr
   };
 }
 
-/** One honor for its requirements page: name, code, category, and whether it is active. */
+/**
+ * One honor for its requirements page: name, code, category, whether it is
+ * active, its wiki facts (#2111), and the active master awards it counts
+ * toward (read from the master award rules; nothing extra is stored).
+ */
 export async function getHonorSummary(honorId: string) {
-  return getPrisma().honor.findUnique({
+  const honor = await getPrisma().honor.findUnique({
     where: { id: honorId },
-    select: { id: true, code: true, name: true, description: true, category: true, isActive: true },
+    select: {
+      id: true, code: true, name: true, description: true, category: true, isActive: true,
+      skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true,
+      masterAwardGroupHonors: {
+        where: { group: { rule: { status: "ACTIVE" } } },
+        select: { group: { select: { rule: { select: { id: true, name: true } } } } },
+      },
+    },
   });
+  if (!honor) return null;
+  const { masterAwardGroupHonors, ...rest } = honor;
+  const awards = new Map(masterAwardGroupHonors.map((link) => [link.group.rule.id, link.group.rule.name]));
+  return {
+    ...rest,
+    masterAwards: [...awards.values()].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+/**
+ * Honors whose current English requirements contain every typed word as a word start (#2112), at most
+ * `REQUIREMENT_SEARCH_FETCH_LIMIT` (more than the 8 a picker shows, as it drops honors it does not offer), by honor name, each with a snippet of the first requirement line that has the first
+ * word. The words are bound parameters, with pattern characters escaped; retired sets never match.
+ */
+export async function searchHonorRequirements(words: readonly string[]): Promise<HonorRequirementMatch[]> {
+  if (words.length === 0) return [];
+  // `\m` is the start of a word in a Postgres regular expression; any pattern character in a word is escaped, so a word is only ever text.
+  const pattern = (word: string) => `\\m${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+  const hasWord = (word: string) => Prisma.sql`EXISTS (SELECT 1 FROM "Requirement" r WHERE r."setId" = s."id" AND r."text" ~* ${pattern(word)})`;
+  const rows = await getPrisma().$queryRaw<Array<{ honorId: string; text: string | null }>>(Prisma.sql`
+    SELECT s."honorId" AS "honorId",
+      (SELECT r."text" FROM "Requirement" r WHERE r."setId" = s."id" AND r."text" ~* ${pattern(words[0]!)} ORDER BY r."position" LIMIT 1) AS "text"
+    FROM "RequirementSet" s
+    JOIN "Honor" h ON h."id" = s."honorId"
+    WHERE h."isActive" = true AND s."subject" = 'HONOR' AND s."language" = 'en' AND s."retiredAt" IS NULL
+      AND ${Prisma.join(words.map(hasWord), " AND ")}
+    ORDER BY h."name" ASC
+    LIMIT ${REQUIREMENT_SEARCH_FETCH_LIMIT}
+  `);
+  return rows.map((row) => ({ honorId: row.honorId, snippet: requirementSnippet(row.text ?? "", words) }));
 }

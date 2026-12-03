@@ -671,6 +671,8 @@ enum MessageTemplateKey {
   /// The single-use private link to fill in a club form (#610). The body
   /// carries a sentinel; the link is minted when the email is delivered.
   CLUB_FORM_LINK
+  /// A club-made form's private link (#2098); carries a sentinel, minted at delivery like CLUB_FORM_LINK.
+  CLUB_MADE_FORM_LINK
   HEALTH_RECORD_LINK
   /// An event admin asked for an event module to be turned on (#741 slice 3):
   /// sent to the conference office address.
@@ -3380,6 +3382,8 @@ model Organization {
   clubEventPointAwards ClubEventPointAward[]
   baptismFollowUps BaptismFollowUp[]
   clubOptionalFeatures ClubOptionalFeature[]
+  clubPaymentConnections ClubPaymentConnection[]
+  clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCalendarItems ClubCalendarItem[]
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
@@ -3478,6 +3482,9 @@ model Organization {
   clubFormLinks       ClubFormLink[]
   clubFormOutings     ClubFormOuting[]
   clubFormYearStarts  ClubFormYearStart[]
+  clubMadeForms       ClubMadeForm[]
+  clubMadeFormLinks   ClubMadeFormLink[]
+  clubMadeFormReplies ClubMadeFormReply[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -6460,6 +6467,13 @@ model Honor {
   catalogNumber  String?
   /// The General Conference honor category (#531).
   category       HonorCategory?
+  /// Facts from the Pathfinder Wiki page (#2111), all optional: skill level
+  /// 1 to 3, the year introduced, who approved it, and the wiki's Answer Key
+  /// page address (a recorded requirement source only; no answer text is kept).
+  skillLevel        Int?
+  yearIntroduced    Int?
+  approvalAuthority String?
+  answerKeyUrl      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -7092,6 +7106,8 @@ model ClubRosterMember {
   /// Submissions added or linked to this member with "Add to roster" (#721).
   clubFormRosterActions ClubFormSubmission[] @relation("ClubFormSubmissionRosterAction")
   clubFormLinks       ClubFormLink[]
+  clubMadeFormLinks   ClubMadeFormLink[]
+  clubMadeFormReplies ClubMadeFormReply[]
   meetingAttendance   ClubMeetingAttendance[]
   /// Up to two guardian contacts (#510). Deleted with the member's removal.
   guardians           ClubRosterGuardian[]
@@ -7222,6 +7238,77 @@ model ClubOptionalFeature {
   @@unique([organizationId, featureKey])
 }
 
+/// Which payment company a club's card-payment connection is with (#2093). Square ships first; Stripe (#2096) and PayPal
+/// (#2102) plug in later through the same record.
+enum ClubPaymentProvider {
+  SQUARE
+  STRIPE
+  PAYPAL
+}
+
+/// Where a club's card-payment connection stands (#2093). Only APPROVED can take card payments (#2094).
+enum ClubPaymentConnectionStatus {
+  PENDING_APPROVAL
+  APPROVED
+  PAUSED
+  DISCONNECTED
+}
+
+/// A club's connection to its local church's own payment account (#2093). One row per connection; a club has at most one
+/// that is not DISCONNECTED (a partial unique index in the migration SQL, which Prisma cannot express). The sealed token
+/// columns hold the provider's OAuth tokens under the personal-data key (registered in
+/// `modules/security/sealed-columns.ts`); they are never read into a page, a log, an export or an audit entry, and are
+/// wiped to null when the connection is disconnected. `providerAccountId` and `providerLocationId` are the provider's
+/// own ids (for Square, the merchant and its main location), so other providers keep their details in the same columns.
+model ClubPaymentConnection {
+  id                      String                      @id
+  organizationId          String
+  provider                ClubPaymentProvider
+  status                  ClubPaymentConnectionStatus @default(PENDING_APPROVAL)
+  providerAccountId       String?
+  providerLocationId      String?
+  businessName            String?
+  sealedAccessToken       String?
+  sealedRefreshToken      String?
+  tokenExpiresAt          DateTime?
+  connectedByAccountId    String?
+  connectedByUserId       String?
+  approvedAt              DateTime?
+  approvedByUserId        String?
+  pausedAt                DateTime?
+  pausedByUserId          String?
+  disconnectedAt          DateTime?
+  disconnectedByAccountId String?
+  disconnectedByUserId    String?
+  /// Whether the provider confirmed the access was revoked when it was disconnected: REVOKED, FAILED or NOT_ATTEMPTED.
+  revokeOutcome           String?
+  createdAt               DateTime                    @default(now())
+  updatedAt               DateTime                    @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([status, tokenExpiresAt])
+}
+
+/// One in-flight "Connect" click (#2093): only a hash of the state sent to the provider is kept, bound to the club, the
+/// person and the provider, used once, and good for about ten minutes.
+model ClubPaymentOAuthState {
+  id             String              @id @default(cuid())
+  stateHash      String              @unique
+  organizationId String
+  provider       ClubPaymentProvider
+  accountId      String?
+  userId         String?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime            @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
 /// What a club calendar item is (#1700, optional feature `club-calendar`).
 enum ClubCalendarItemKind {
   MEETING
@@ -7257,12 +7344,14 @@ model ClubCalendarItem {
 }
 
 /// A club's reminder choice for its calendar (#1700). No row means off, so a deploy never sends anything. `daysBefore` is
-/// 1 to 14, checked in code.
+/// 1 to 14, checked in code. `includeRegistrarsAndReporters` also sends the reminder to the club's active registrars
+/// and reporters; off by default so a deploy changes nothing.
 model ClubCalendarReminderSetting {
   id                 String   @id @default(cuid())
   organizationId     String   @unique
   enabled            Boolean  @default(false)
   daysBefore         Int      @default(2)
+  includeRegistrarsAndReporters Boolean @default(false)
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt
@@ -9082,6 +9171,87 @@ model ClubFormOuting {
   links        ClubFormLink[]
 
   @@index([organizationId, clubYear, status])
+}
+
+/// A club-made form's state (#2098): DRAFT can be edited, OPEN has been sent (questions are locked), CLOSED stops its links.
+enum ClubMadeFormStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+/// A form a club's director built (#2098): a name, a note to families and up to 20 questions. It belongs to one club and
+/// is kept apart from the conference club forms on purpose: no conference form table, list or export reads it. Its
+/// replies are read only by the club's own director and deputies (see `modules/club-made-forms/README.md`).
+model ClubMadeForm {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  clubYear           String
+  name               String
+  note               String             @default("")
+  questions          Json               @default("[]")
+  status             ClubMadeFormStatus @default(DRAFT)
+  closedAt           DateTime?
+  createdByAccountId String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  links        ClubMadeFormLink[]
+  replies      ClubMadeFormReply[]
+
+  @@index([organizationId, clubYear, status])
+}
+
+/// One family's single-use private link to a club-made form (#2098). Only the SHA-256 of the token is stored.
+model ClubMadeFormLink {
+  id                 String             @id @default(cuid())
+  formId             String
+  organizationId     String
+  clubYear           String
+  rosterMemberId     String?
+  recipientEmail     String
+  status             ClubFormLinkStatus @default(OPEN)
+  tokenHash          String?            @unique
+  expiresAt          DateTime
+  usedAt             DateTime?
+  revokedAt          DateTime?
+  /// The outbox message that carries the link, for delivery-time minting.
+  messageId          String?            @unique
+  createdByAccountId String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  form         ClubMadeForm       @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember?  @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  reply        ClubMadeFormReply?
+
+  @@index([formId, status])
+  @@index([organizationId, status])
+  @@index([status, expiresAt])
+}
+
+/// A family's answers to a club-made form (#2098), one per link. `paidAt` is the director's manual Paid tick.
+model ClubMadeFormReply {
+  id              String    @id @default(cuid())
+  formId          String
+  organizationId  String
+  linkId          String    @unique
+  rosterMemberId  String?
+  answers         Json
+  submittedAt     DateTime
+  paidAt          DateTime?
+  paidByAccountId String?
+  createdAt       DateTime  @default(now())
+
+  form         ClubMadeForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  link         ClubMadeFormLink  @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+
+  @@index([formId])
+  @@index([organizationId])
 }
 
 /// A club's "Start the new year" on the Forms page (#1323): once a row exists for

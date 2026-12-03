@@ -160,7 +160,7 @@ describe("the check-in roster (F-S4, F-S5)", () => {
 
   it("renders one page of the roster, not all 120 arrivals", () => {
     const html = render();
-    expect(html.match(/class="arrival-row"/g)).toHaveLength(ARRIVALS_PAGE_SIZE);
+    expect(html.match(/class="arrival-row[ "]/g)).toHaveLength(ARRIVALS_PAGE_SIZE);
     expect(html).toContain("Page 1 of 3");
     expect(html).toContain("120 match");
   });

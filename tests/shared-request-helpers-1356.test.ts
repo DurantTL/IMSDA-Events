@@ -72,6 +72,8 @@ describe("email checks", () => {
 describe("server search helpers", () => {
   it("contains helpers build the previous Prisma shapes", () => {
     expect(insensitiveContains("x")).toEqual({ contains: "x", mode: "insensitive" });
+    // Typed "%", "_" and "\\" are literal text, not pattern characters.
+    expect(insensitiveContains("50%_a\\")).toEqual({ contains: "50\\%\\_a\\\\", mode: "insensitive" });
     expect(containsAnyOf(["email", "name"], "ab")).toEqual({
       OR: [{ email: { contains: "ab", mode: "insensitive" } }, { name: { contains: "ab", mode: "insensitive" } }],
     });

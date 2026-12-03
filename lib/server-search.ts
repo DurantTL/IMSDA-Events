@@ -7,9 +7,22 @@
 
 export type InsensitiveContains = { contains: string; mode: "insensitive" };
 
-/** `{ contains: term, mode: "insensitive" }` for one Prisma string field. */
+/**
+ * Prisma passes `contains` and `startsWith` text to ILIKE unescaped, so "%" and "_" would act as pattern characters.
+ * Escaping them (and the escape character) makes a typed word only ever literal text.
+ */
+export function escapeLikePattern(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}
+
+/** `{ contains: term, mode: "insensitive" }` for one Prisma string field; the term is matched as literal text. */
 export function insensitiveContains(term: string): InsensitiveContains {
-  return { contains: term, mode: "insensitive" };
+  return { contains: escapeLikePattern(term), mode: "insensitive" };
+}
+
+/** `{ startsWith: term, mode: "insensitive" }`; the term is matched as literal text. */
+export function insensitiveStartsWith(term: string): { startsWith: string; mode: "insensitive" } {
+  return { startsWith: escapeLikePattern(term), mode: "insensitive" };
 }
 
 /** `{ OR: [{ field: contains }, ...] }`: the term in at least one of the flat string `fields`. */

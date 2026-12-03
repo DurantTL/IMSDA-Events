@@ -1,3 +1,4 @@
+import { escapeLikePattern } from "@/lib/server-search";
 import type { Prisma } from "@prisma/client";
 import type { EventPermission } from "@/modules/access/permissions";
 import { sortOrderText, type SortKind } from "@/lib/list-sort";
@@ -609,14 +610,7 @@ export type SearchWhereContext = {
 
 const insensitive = "insensitive" as const;
 
-/**
- * Prisma passes `contains` text to ILIKE unescaped, so a typed "%" or "_" would
- * match everything. Escape them (and the escape character) so a person's text
- * is only ever literal text.
- */
-export function escapeLikePattern(text: string) {
-  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
-}
+export { escapeLikePattern };
 
 function personFieldMatches(raw: string): Prisma.PersonWhereInput {
   const token = escapeLikePattern(raw);

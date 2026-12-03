@@ -7,7 +7,7 @@ import { useConfirm } from "@/components/use-confirm";
 import { staffPageTitles } from "@/components/staff-navigation";
 import styles from "@/components/catalog-workspace.module.css";
 import { cardCell } from "@/components/table-card-labels";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SortOrderNote, SortableHeader } from "@/components/list-sort";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
@@ -19,6 +19,7 @@ import { useEditedForms } from "@/components/use-edited-forms";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { HonorCategoryLabel } from "@/components/honor-category-label";
 import { honorCategoryLabels } from "@/modules/honors/domain";
+import { searchHonors } from "@/modules/honors/honor-search";
 
 /** Sorts from the headers, in the address (#1458); the catalog stays in the order the server gave until a column is chosen. */
 const HONOR_CATALOG_SORT = {
@@ -55,10 +56,9 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
     return () => registerAction(null);
   }, [registerAction]);
 
-  const query = search.term.trim().toLowerCase();
-  const visible = query
-    ? honors.filter((honor) => `${honor.code} ${honor.name}`.toLowerCase().includes(query))
-    : honors;
+  const query = search.term.trim();
+  // Ranked like the pickers (#2112): the best name match first, then similar names, then code matches, until a column sort is chosen.
+  const visible = useMemo(() => (query ? searchHonors(honors, query).map((match) => match.option) : honors), [honors, query]);
   const sorted = useTableSort(visible, HONOR_CATALOG_SORT, "catalog");
 
   /** Close, Cancel, Escape and the backdrop all come here: a form with typed work asks first, and a save in flight waits. */
@@ -123,8 +123,8 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
       eyebrow="Honor catalog CSV"
       help={(
         <p>
-          Fill in the CSV template (Code, Name, Description, Active, and optionally Catalog Number and Category) and save it
-          as CSV. Honors are matched by code: new codes are added, known codes are updated with what the file fills in.
+          Fill in the CSV template (Code, Name, Description, Active, and optionally Catalog Number, Category, Skill Level, Year Introduced,
+          Approval Authority and Answer Key URL) and save it as CSV. A blank cell keeps the stored value. Honors are matched by code: new codes are added, known codes are updated with what the file fills in.
           Honors missing from the file are left alone; nothing is deleted.
         </p>
       )}

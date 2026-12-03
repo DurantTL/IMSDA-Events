@@ -57,7 +57,7 @@ beforeEach(() => {
 
 describe("honor catalog CSV (#385)", () => {
   it("offers a template with the catalog's columns", () => {
-    expect(honorCsvTemplate().trim()).toBe('"Code","Name","Description","Active","Catalog Number","Category"');
+    expect(honorCsvTemplate().trim()).toBe('"Code","Name","Description","Active","Catalog Number","Category","Skill Level","Year Introduced","Approval Authority","Answer Key URL"');
   });
 
   it("accepts optional Catalog Number and Category columns (#531), keeping leading zeros", () => {
@@ -91,6 +91,59 @@ describe("honor catalog CSV (#385)", () => {
       where: { id: "h-1" },
       data: expect.objectContaining({ catalogNumber: "005850", category: "OUTDOOR_INDUSTRIES" }),
     });
+  });
+
+  it("reads the optional wiki fact columns (#2111) and gives a plain message for each invalid value", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    const thisYear = 2026;
+    const rows = parseHonorCsv([
+      "Code,Name,Skill Level,Year Introduced,Approval Authority,Answer Key URL",
+      "AC-001,Knot Tying,2,1928,General Conference,https://wiki.pathfindersonline.org/w/AY_Honors/Knot_Tying/Answer_Key",
+      "HM-010,Camping Skills I,,,,",
+      "NA-020,Birds,4,,,",
+      "NA-021,Bats,,1899,,",
+      `NA-022,Bears,,${thisYear + 1},,`,
+      "NA-023,Bees,,19x0,,",
+      "NA-024,Bugs,,,,https://example.com/answers",
+      "NA-025,Owls,,,,http://wiki.pathfindersonline.org/w/AY_Honors/Owls/Answer_Key",
+      `NA-026,Ants,1,${thisYear},North American Division,`,
+      `NA-027,Eels,,,${"x".repeat(121)},`,
+    ].join("\n"));
+    vi.useRealTimers();
+    expect(rows[9].problems[0]).toBe("Approval authority should be 120 characters or fewer.");
+    expect(rows[0]).toMatchObject({ skillLevel: 2, yearIntroduced: 1928, approvalAuthority: "General Conference", problems: [] });
+    expect(rows[0].answerKeyUrl).toBe("https://wiki.pathfindersonline.org/w/AY_Honors/Knot_Tying/Answer_Key");
+    expect(rows[1]).toMatchObject({ problems: [] });
+    expect(rows[1].skillLevel).toBeUndefined();
+    expect(rows[1].yearIntroduced).toBeUndefined();
+    expect(rows[1].approvalAuthority).toBeUndefined();
+    expect(rows[1].answerKeyUrl).toBeUndefined();
+    expect(rows[2].problems[0]).toBe('Skill level "4" should be 1, 2, or 3.');
+    for (const index of [3, 4, 5]) expect(rows[index].problems[0]).toMatch(/Year introduced .* should be a four-digit year from 1900 to this year\./);
+    for (const index of [6, 7]) expect(rows[index].problems[0]).toMatch(/should be an https page address on the Pathfinder Wiki/);
+    expect(rows[8]).toMatchObject({ skillLevel: 1, yearIntroduced: thisYear, problems: [] });
+  });
+
+  it("keeps stored wiki facts when the cells are blank, and updates them when they change", () => {
+    const stored = [{ ...existing[0], skillLevel: 2, yearIntroduced: 1928, approvalAuthority: "General Conference", answerKeyUrl: null }];
+    const blank = planHonorImport(parseHonorCsv("Code,Name,Skill Level,Year Introduced,Approval Authority,Answer Key URL\nAC-001,Knot Tying,,,,"), stored);
+    expect(blank[0].action).toBe("SKIP");
+    const same = planHonorImport(parseHonorCsv("Code,Name,Skill Level\nAC-001,Knot Tying,2"), stored);
+    expect(same[0].action).toBe("SKIP");
+    const changed = planHonorImport(parseHonorCsv("Code,Name,Skill Level\nAC-001,Knot Tying,3"), stored);
+    expect(changed[0].action).toBe("UPDATE");
+    const added = planHonorImport(parseHonorCsv("Code,Name,Approval Authority\nAC-001,Knot Tying,North American Division"), stored);
+    expect(added[0].action).toBe("UPDATE");
+  });
+
+  it("saves only the filled wiki facts on add and update", async () => {
+    const body = "Code,Name,Skill Level,Year Introduced\nAC-001,Knot Tying,3,\nNA-020,Birds,1,1928";
+    expect((await POST(request({ csv: body, confirm: true }))).status).toBe(200);
+    expect(mocks.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ code: "NA-020", skillLevel: 1, yearIntroduced: 1928, approvalAuthority: null, answerKeyUrl: null })] });
+    const data = mocks.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ skillLevel: 3 });
+    expect(data).not.toHaveProperty("yearIntroduced");
   });
 
   it("matches by code, updates only what changed, and never guesses", () => {

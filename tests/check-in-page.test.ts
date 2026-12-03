@@ -198,7 +198,7 @@ describe("check-in page payload (#757)", () => {
     dependencies.listRegistrations.mockResolvedValue([fullRegistration()]);
     const element = await CheckInPage({ searchParams: Promise.resolve({ event: "event_a" }) });
     const children = (element as { props: { children: Array<{ props: Record<string, unknown> }> } }).props.children;
-    return children[1].props;
+    return children[0].props;
   }
 
   it.each([
@@ -222,7 +222,7 @@ describe("check-in page payload (#757)", () => {
     dependencies.findActiveMembership.mockResolvedValue({ eventId: "event_a", userId: "user_one", role: "CHECK_IN_STAFF", status: "ACTIVE", permissions: ["MANAGE_CHECK_IN"] });
     dependencies.listRegistrations.mockResolvedValue([fullRegistration()]);
     const element = await CheckInPage({ searchParams: Promise.resolve({ event: "event_a" }) });
-    const props = (element as { props: { children: Array<{ props: { initialArrivals: Array<{ balanceCents: number }> } }> } }).props.children[1].props;
+    const props = (element as { props: { children: Array<{ props: { initialArrivals: Array<{ balanceCents: number }> } }> } }).props.children[0].props;
     expect(props.initialArrivals.map((arrival) => arrival.balanceCents)).toEqual([0, 0]);
   });
 });
@@ -234,7 +234,9 @@ describe("check-in desk location (#413)", () => {
     dependencies.findActiveMembership.mockResolvedValue({ eventId: "event_a", userId: "user_one", role: "CHECK_IN_STAFF", status: "ACTIVE", permissions: ["MANAGE_CHECK_IN"] });
     vi.mocked(resolveLocationFilter).mockResolvedValueOnce({ locations, locationId: "loc_b", selected: locations[1] });
     const element = await CheckInPage({ searchParams: Promise.resolve({ event: "event_a", location: "loc_b" }) });
-    const [filter, workspace] = (element as { props: { children: Array<{ type: { name: string }; props: Record<string, unknown> }> } }).props.children;
+    const [workspace] = (element as { props: { children: Array<{ type: { name: string }; props: Record<string, unknown> }> } }).props.children;
+    // The select is drawn inside the workspace's status bar (#1577), so the page hands it over as `locationSlot`.
+    const filter = workspace.props.locationSlot as { type: { name: string }; props: Record<string, unknown> };
     expect(filter.type.name).toBe("DeskLocationSelect");
     expect(filter.props.selectedId).toBe("loc_b");
     expect(workspace.props.locationName).toBe("Old Campus (inactive)");
@@ -247,7 +249,7 @@ describe("check-in desk location (#413)", () => {
     const keyFor = async (locationId: string | null) => {
       vi.mocked(resolveLocationFilter).mockResolvedValueOnce({ locations, locationId, selected: locationId ? locations[0] : null });
       const element = await CheckInPage({ searchParams: Promise.resolve({ event: "event_a", location: locationId ?? undefined }) });
-      return (element as { props: { children: Array<{ key: string | null }> } }).props.children[1].key;
+      return (element as { props: { children: Array<{ key: string | null }> } }).props.children[0].key;
     };
     const [all, filtered] = [await keyFor(null), await keyFor("loc_a")];
     expect(all).toBe("event_a:all");

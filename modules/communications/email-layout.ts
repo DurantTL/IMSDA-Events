@@ -83,6 +83,7 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   MEMBER_TRANSFER_STARTED: "club",
   MEMBER_TRANSFER_COMPLETED: "club",
   CLUB_FORM_LINK: "club",
+  CLUB_MADE_FORM_LINK: "club",
   STAFF_REGISTRATION_DRAFT_LINK: "general",
   HEALTH_RECORD_LINK: "club",
   MODULE_REQUEST_SUBMITTED: "general",
@@ -225,6 +226,7 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   MEMBER_TRANSFER_STARTED: "You got this because a member transfer involving your club was started.",
   MEMBER_TRANSFER_COMPLETED: "You got this because a member transfer involving your club was completed.",
   CLUB_FORM_LINK: "You got this because a club asked you to fill in a form.",
+  CLUB_MADE_FORM_LINK: "You got this because a club asked you to fill in a form.",
   STAFF_REGISTRATION_DRAFT_LINK: "You got this because event staff started a registration for you.",
   HEALTH_RECORD_LINK: "You got this because a club asked you to fill in a health record.",
   MODULE_REQUEST_SUBMITTED: "You got this because you are on the list for event module requests.",
@@ -262,6 +264,9 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_CALENDAR_REMINDER: "You got this because you are the director or deputy of a club that turned on calendar reminders, and a meeting, outing or deadline on its calendar is coming up. You can turn these reminders off on the club calendar page.",
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
 };
+
+/** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
+export const CLUB_CALENDAR_STAFF_WHY_LINE = "You got this because your club's director or deputy turned on calendar reminders for registrars and reporters, and something on its calendar is coming up. You can stop them from the link in this email.";
 
 const GENERIC_WHY = "You got this because of something you did on {product}.";
 const PRODUCT = "{product}";
@@ -306,6 +311,8 @@ export function emailLayoutContent(input: {
   replyToEmail?: string | null;
   /** True when the message belongs to an event (an event outbox row), whose own contact is its reply-to address. */
   eventScoped?: boolean;
+  /** Replaces the why line for a message whose reason differs by recipient. */
+  whyLineOverride?: string | null;
 }): EmailFooterContent {
   const settings = input.settings ?? DEFAULT_EMAIL_LAYOUT_SETTINGS;
   const context = input.templateKey ? emailHeaderContext(input.templateKey, { clubRegistration: input.clubRegistration }) : "general";
@@ -317,7 +324,7 @@ export function emailLayoutContent(input: {
   return {
     context,
     headerName,
-    whyLine: emailWhyLine(input.templateKey, input.recipientEmail, settings.productName),
+    whyLine: input.whyLineOverride ?? emailWhyLine(input.templateKey, input.recipientEmail, settings.productName),
     helpLine,
     organizationName: settings.organizationName,
     subline: emailHeaderSubline(headerName, settings),

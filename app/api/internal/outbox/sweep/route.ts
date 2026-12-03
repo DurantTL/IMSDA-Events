@@ -21,6 +21,7 @@ import { expireStalePendingTeams } from "@/modules/general-link-registrations/re
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
+import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
 import {
   ALERT_SCAN_JOB,
@@ -39,6 +40,7 @@ import {
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
+  CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
   RETENTION_CLEANUP_JOB,
 } from "@/modules/operations/sweep-heartbeat";
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
@@ -185,6 +187,19 @@ async function postHandler(request: Request) {
       "Pay on Square link sweep",
       hostedLinks !== null,
       hostedLinks ? { withdrawn: hostedLinks.withdrawn, deleted: hostedLinks.deleted, failed: hostedLinks.failed } : undefined,
+    );
+    // Club card payment connections (#2093): renew the tokens that are close to expiring, a few per sweep. A failed
+    // renewal is counted and tried again next time. The step records counts only; its failure must not make a
+    // successful sweep look failed.
+    const clubPaymentTokens = await renewDueClubPaymentTokens().catch((error) => {
+      logError("The club card payment token renewal failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
+      "club card payment token renewal",
+      clubPaymentTokens !== null && clubPaymentTokens.failed === 0,
+      clubPaymentTokens ? { checked: clubPaymentTokens.checked, renewed: clubPaymentTokens.renewed, failed: clubPaymentTokens.failed } : undefined,
     );
     // Event page sections scheduled to publish (#1514): each due section is published once (a repeated run finds
     // nothing left to do). Its failure must not make a successful sweep look failed.
