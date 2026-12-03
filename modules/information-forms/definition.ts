@@ -13,7 +13,7 @@ function sensitiveText(text: string): boolean {
   return !allowedVerbatim(text) && isSensitiveFieldText(text);
 }
 
-/** An allowlisted text whose name placeholders hold plain names: a name that would itself read as sensitive brings the check back. */
+/** An allowlisted text whose name placeholders hold any name the setting allows: a name that would itself read as sensitive brings the check back. */
 function allowedVerbatim(text: string | undefined | null): boolean {
   return isVerbatimAllowedText(text, (name) => !isSensitiveFieldText(name));
 }

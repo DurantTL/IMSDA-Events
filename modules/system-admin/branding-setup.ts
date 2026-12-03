@@ -189,7 +189,20 @@ export type BrandingSetupClient = {
     findUnique: (args: { where: { id: string } }) => Promise<Partial<Record<keyof BrandingColumns, string | null>> | null>;
     upsert: (args: { where: { id: string }; create: Record<string, unknown>; update: Record<string, unknown> }) => Promise<unknown>;
   };
+  auditLog: { create: (args: { data: BrandingSetupAuditData }) => Promise<unknown> };
 };
+
+/** The audit entry a forced run writes: no staff account runs the script, so the actor is named in the metadata. */
+export type BrandingSetupAuditData = {
+  action: string;
+  entityType: string;
+  entityId: string;
+  correlationId: string;
+  summary: string;
+  metadata: { actor: string; forced: true; before: Record<string, string | null>; after: Record<string, string | null> };
+};
+
+export const BRANDING_SETUP_ACTOR = "branding setup script";
 
 export type BrandingSetupChange = { field: keyof BrandingColumns; before: string | null; after: string | null };
 
@@ -199,7 +212,7 @@ export type BrandingSetupResult =
     status: "applied" | "dry-run";
     changes: BrandingSetupChange[];
     unchanged: Array<keyof BrandingColumns>;
-    /** Built-in form templates already stored under earlier names: they are not rewritten. */
+    /** Built-in form templates already stored: they keep the names they were created with. */
     existingTemplates: number;
     forced: boolean;
   };
@@ -232,6 +245,24 @@ export async function applyBrandingSetup(
   const [clubTemplates, formTemplates] = await Promise.all([client.clubFormTemplate.count(), client.seededFormTemplate.count()]);
   if (!options.dryRun) {
     await client.platformSettings.upsert({ where: { id: "platform" }, create: { id: "platform", ...data }, update: data });
+    // A first-run setup on a new database has no one to answer to; changing a live site's settings is recorded, like the Platform settings page does.
+    if (options.force && changes.length > 0) {
+      await client.auditLog.create({
+        data: {
+          action: "PLATFORM_SETTINGS_UPDATED",
+          entityType: "PlatformSettings",
+          entityId: "platform",
+          correlationId: `branding-setup:${Date.now()}`,
+          summary: "Updated platform settings with the branding setup script (--force).",
+          metadata: {
+            actor: BRANDING_SETUP_ACTOR,
+            forced: true,
+            before: Object.fromEntries(changes.map((change) => [change.field, change.before])),
+            after: Object.fromEntries(changes.map((change) => [change.field, change.after])),
+          },
+        },
+      });
+    }
   }
   return {
     status: options.dryRun ? "dry-run" : "applied",

@@ -150,15 +150,19 @@ It checks every value with the same rules as the Platform settings page, prints
 each field it changed (old value, new value), and can be run again. It refuses
 to run on a database that already has a registration or an account, so it cannot
 overwrite a working site by mistake; `--force` runs it anyway, and then every
-field you did not give is cleared. It does not write an audit entry (a new
-database has no administrator yet). Change values later on **Platform settings**.
+field you did not give is cleared. A `--force` run writes an audit entry
+(actor "branding setup script", with the old and new value of each field it
+changed); a run on a new database does not, since there is no administrator yet.
+Change values later on **Platform settings**.
 
 **Why before the first start.** The built-in forms (club waiver, permission slip,
 photo releases, the TLT application and the Adventurer forms) take your names
-from Platform settings when the app first creates them, and are not rewritten
-when a name changes later. If the app was started first, the setup step tells you
-how many forms already hold the earlier names; edit those in the app, or start
-again on a fresh database.
+from Platform settings when the app first creates them. A stored built-in
+template keeps the names it was created with, even when a name changes later (the
+team form and other text read at request time follow Platform settings
+immediately). If the app was started first, the setup step tells you how many
+built-in forms are already stored; edit those in the app, or start again on a
+fresh database.
 
 ### Settings that are not in Platform settings
 

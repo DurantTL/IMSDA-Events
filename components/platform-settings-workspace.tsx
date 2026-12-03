@@ -368,7 +368,7 @@ export function PlatformSettingsWorkspace({
           <label>
             Conference abbreviation
             <input maxLength={12} autoComplete="off" {...field("conferenceAbbreviation")} {...invalidProps("conferenceAbbreviation")} />
-            <small>The short form your printed forms use in their wording, such as &ldquo;EX-CO&rdquo;. Up to 12 characters. Blank uses the short name.</small>
+            <small>The short form your printed forms use in their wording, such as &ldquo;EX-CO&rdquo;. Up to 12 characters. Blank uses the short name without a trailing &ldquo;Conference&rdquo; (or its capitals when that is long).</small>
             {fieldError("conferenceAbbreviation")}
           </label>
           <label>

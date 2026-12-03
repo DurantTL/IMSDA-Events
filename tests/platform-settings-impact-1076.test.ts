@@ -72,7 +72,7 @@ describe("platform settings change preview (#1076)", () => {
   });
 
   it("states each effect once", () => {
-    const changes = platformSettingsChanges(saved, { ...saved, organizationName: "New", publicWebsiteUrl: "https://other.test" });
+    const changes = platformSettingsChanges(saved, { ...saved, logoUrl: "https://other.test/logo.png", publicWebsiteUrl: "https://other.test" });
     expect(platformSettingsEffects(changes)).toEqual(["Shown everywhere the organization appears, right away."]);
   });
 });

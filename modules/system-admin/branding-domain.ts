@@ -72,9 +72,9 @@ export type Branding = {
   /** One line for paper forms such as the team form ("Youth Department, PO Box 1, City, ST 00000"); null leaves it off. */
   youthOfficeMailingAddress: string | null;
   /**
-   * The short abbreviation the conference's printed forms use ("IA-MO"), at most 12 characters. Never blank: with none stored it
-   * is the short name without a trailing "Conference" (so "<abbreviation> Conference" reads as the short name), or the capitals
-   * of its words when that is too long.
+   * The short abbreviation the conference's printed forms use ("IA-MO"), at most 12 characters when stored. Never blank: with none
+   * stored it is the short name without a trailing "Conference" (so "<abbreviation> Conference" reads as the short name) when
+   * that is up to 17 characters, else the capitals of its words.
    */
   conferenceAbbreviation: string;
   /** The stored logo address, or null when none is set. */
@@ -119,13 +119,17 @@ function cleanAddress(value: string | null | undefined): string | null {
 /** The longest abbreviation a form's wording takes: some built-in form text has a length limit that a long one would pass. */
 export const MAX_CONFERENCE_ABBREVIATION_LENGTH = 12;
 
+/** The longest abbreviation worked out from the short name. Beyond it the form text would pass its 500-character limit. */
+const MAX_DERIVED_ABBREVIATION_LENGTH = 17;
+
 /**
- * "Iowa-Missouri" from "Iowa-Missouri Conference": the short name without a trailing "Conference". A name too long to use as an
- * abbreviation becomes the capitals of its words ("Southwestern Missouri Valley" is "SMV"), and failing that its first letters.
+ * "Iowa-Missouri" from "Iowa-Missouri Conference": the short name without a trailing "Conference", when that is up to 17
+ * characters. A longer name becomes the capitals of its words ("Southwestern Missouri Valley" is "SMV"), and failing that its
+ * first letters.
  */
 function abbreviationFromName(name: string): string {
   const base = name.replace(/\s+Conference$/i, "").trim() || name;
-  if (base.length <= MAX_CONFERENCE_ABBREVIATION_LENGTH) return base;
+  if (base.length <= MAX_DERIVED_ABBREVIATION_LENGTH) return base;
   const initials = base.split(/[\s-]+/).map((word) => word.charAt(0)).join("").toUpperCase().replace(/[^A-Z0-9]/g, "");
   return (initials || base).slice(0, MAX_CONFERENCE_ABBREVIATION_LENGTH);
 }

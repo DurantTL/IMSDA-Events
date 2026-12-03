@@ -36,6 +36,11 @@ export function codeFormTemplates(branding: Branding): CodeFormTemplate[] {
   return formTemplates.map((template) => ({ ...fillBrandingDeep(template, branding), version: bundledSeededFormTemplates.find((seed) => seed.key === template.key)?.version }));
 }
 
+/** The templates as the code writes them, placeholders unfilled: what a content-versioned template's version is decided from. */
+export function rawCodeFormTemplates(): CodeFormTemplate[] {
+  return formTemplates.map((template) => ({ ...template, version: bundledSeededFormTemplates.find((seed) => seed.key === template.key)?.version }));
+}
+
 export function codeFormTemplate(key: string, branding: Branding): CodeFormTemplate | null {
   return codeFormTemplates(branding).find((template) => template.key === key) ?? null;
 }

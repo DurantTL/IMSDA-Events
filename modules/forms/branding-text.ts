@@ -89,3 +89,37 @@ export function remainingPlaceholders(value: unknown): string[] {
   walk(value);
   return [...found];
 }
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether a stored string is the raw text with each known placeholder holding any name (an unfilled-placeholder match). */
+function stringMatchesRaw(stored: string, raw: string): boolean {
+  const names = new Set(BRANDING_TEXT_PLACEHOLDERS);
+  let source = "";
+  let last = 0;
+  for (const match of raw.matchAll(PLACEHOLDER)) {
+    if (!names.has(match[1]!)) continue;
+    source += escapeRegex(raw.slice(last, match.index)) + "[\\s\\S]*?";
+    last = match.index + match[0].length;
+  }
+  source += escapeRegex(raw.slice(last));
+  return new RegExp(`^${source}$`).test(stored);
+}
+
+/**
+ * Whether a stored value is the raw (unfilled) value with the names left open: the same shape and words, each placeholder
+ * holding whatever name was stored. A built-in template versioned by content uses this, so a changed name never counts as
+ * changed content (#2026): only a change to the code's own wording does.
+ */
+export function matchesUnfilledTemplate(stored: unknown, raw: unknown): boolean {
+  if (typeof raw === "string") return typeof stored === "string" && stringMatchesRaw(stored, raw);
+  if (Array.isArray(raw)) return Array.isArray(stored) && stored.length === raw.length && raw.every((item, index) => matchesUnfilledTemplate(stored[index], item));
+  if (raw && typeof raw === "object") {
+    if (!stored || typeof stored !== "object" || Array.isArray(stored)) return false;
+    const rawEntries = Object.entries(raw).filter(([, value]) => value !== undefined);
+    const storedRecord = stored as Record<string, unknown>;
+    const storedKeys = Object.keys(storedRecord).filter((key) => storedRecord[key] !== undefined);
+    return storedKeys.length === rawEntries.length && rawEntries.every(([key, value]) => matchesUnfilledTemplate(storedRecord[key], value));
+  }
+  return stored === raw;
+}

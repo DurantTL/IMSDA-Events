@@ -40,6 +40,7 @@ function ok(values: Parameters<typeof planBrandingSetup>[0]) {
 
 function fakeClient(counts: { registrations?: number; users?: number; accounts?: number; templates?: number } = {}, row: Record<string, string | null> | null = { ...MIGRATION_ROW }) {
   const writes: Array<{ create: Record<string, unknown>; update: Record<string, unknown> }> = [];
+  const audits: Array<Record<string, unknown>> = [];
   const client: BrandingSetupClient = {
     registration: { count: async () => counts.registrations ?? 0 },
     user: { count: async () => counts.users ?? 0 },
@@ -50,8 +51,9 @@ function fakeClient(counts: { registrations?: number; users?: number; accounts?:
       findUnique: async () => row,
       upsert: async (args) => { writes.push({ create: args.create, update: args.update }); return {}; },
     },
+    auditLog: { create: async (args) => { audits.push(args.data as unknown as Record<string, unknown>); return {}; } },
   };
-  return { client, writes };
+  return { client, writes, audits };
 }
 
 describe("branding setup values (#2026 4d)", () => {
@@ -161,6 +163,25 @@ describe("applying the setup", () => {
     expect(writes).toHaveLength(1);
   });
 
+  it("writes an audit entry for a forced run only, with the actor and both sides of each changed field", async () => {
+    const forced = fakeClient({ registrations: 3 });
+    await applyBrandingSetup(forced.client, ok(EXAMPLE), { force: true });
+    expect(forced.audits).toHaveLength(1);
+    const entry = forced.audits[0] as { action: string; metadata: { actor: string; forced: boolean; before: Record<string, string | null>; after: Record<string, string | null> } };
+    expect(entry.action).toBe("PLATFORM_SETTINGS_UPDATED");
+    expect(entry.metadata.actor).toBe("branding setup script");
+    expect(entry.metadata.before.shortName).toBe("IMSDA");
+    expect(entry.metadata.after.shortName).toBe("Example Conference");
+    expect(Object.keys(entry.metadata.before)).toEqual(Object.keys(entry.metadata.after));
+    expect(entry.metadata.before).not.toHaveProperty("logoUrl");
+    const plain = fakeClient();
+    await applyBrandingSetup(plain.client, ok(EXAMPLE));
+    expect(plain.audits).toEqual([]);
+    const dry = fakeClient({ registrations: 3 });
+    await applyBrandingSetup(dry.client, ok(EXAMPLE), { force: true, dryRun: true });
+    expect(dry.audits).toEqual([]);
+  });
+
   it("never clears a passkey domain it was not given, and sets one it was", async () => {
     const stored = { ...MIGRATION_ROW, passkeyRpId: "events.example.org" };
     const kept = fakeClient({}, stored);
@@ -171,7 +192,7 @@ describe("applying the setup", () => {
     expect(set.writes[0]!.update).toMatchObject({ passkeyRpId: "events.example.org" });
   });
 
-  it("warns when built-in form templates already exist under earlier names", async () => {
+  it("counts built-in form templates already stored, which keep the names they were created with", async () => {
     const { client } = fakeClient({ templates: 10 });
     const result = await applyBrandingSetup(client, ok(EXAMPLE));
     expect(result.status === "applied" && result.existingTemplates).toBe(10);

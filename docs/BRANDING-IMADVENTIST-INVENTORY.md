@@ -187,8 +187,8 @@ are replaced; any other brace text is left as it is and a filled value is never 
 - **New setting `conferenceAbbreviation`** (Platform settings, up to 12 characters; migration
   `20270200300000_conference_abbreviation`, no default, no data written; the seed sets "IA-MO"). It exists because the paper
   Bible Experience form and release use "IA-MO" and "IA/MO", which are not the short name, and the seeded text had to stay
-  byte-identical. Blank uses the short name without a trailing "Conference" ("Iowa-Missouri"), or the capitals of its words
-  when that is over 12 characters. The limit keeps the longest filled text inside the form schema's length limits
+  byte-identical. Blank uses the short name without a trailing "Conference" ("Iowa-Missouri") when that is up to 17
+  characters (what keeps the longest filled text inside the 500-character limit), else the capitals of its words. The limit keeps the longest filled text inside the form schema's length limits
   (a test fills every template with the longest names the settings allow).
 - **Where it is filled.** Club form seeds: `filledClubFormTemplateSeeds(branding)`, used by `syncClubFormTemplates` (one settings
   read per sync). Other templates: `codeFormTemplates(branding)` and `codeFormTemplate(key, branding)` (now take the branding),
@@ -196,14 +196,16 @@ are replaced; any other brace text is left as it is and a filled value is never 
   when none is given, so a placeholder never reaches a page. The team form fills its own paragraph and release notice.
 - **The lock** (`template-lock.ts`) compares versions and sensitive keys, never wording, so it needed no change. The sync writes
   a template when it is missing or the code's version is newer, as before: a template already stored is **not** rewritten when
-  a name changes. The exception is a template without a seed-file version (the TLT Application and most others), which the sync
-  already versions by content: it takes the filled text, so a changed name writes a new version, and a copy saved in the app is
-  never touched.
+  a name changes. A template without a seed-file version (the TLT Application and most others) is versioned by content, but
+  its sync compares the stored text with the code's text before the names are filled in (names left open), so a changed name
+  never writes a version; only a change to the code's own wording does. A first creation gets the filled names, and a copy
+  saved in the app is never touched. A test and a scratch-database run (migrate, sync, change the names, sync again) show no
+  new version.
 - **The hash pins** (`tests/seeded-form-templates-153.test.ts`) hash the template filled with the seeded settings; the pinned
   values did not change.
 - **The exact-text allowlist** (`information-forms/verbatim-texts.ts`) holds the Adventurer photo release with its placeholder.
-  A text is allowed when its words are exactly the allowlisted words, each placeholder holds a plain name (up to 150
-  characters, no sentence marks, brackets or colons), and the same name is used at every place; the information-form check also
+  A text is allowed when its words are exactly the allowlisted words, each placeholder holds a name (up to 150
+  characters of anything the organization name setting allows, except line breaks and `{ } < >`), and the same name is used at every place; the information-form check also
   refuses a name that would itself read as sensitive. A form made under an earlier name keeps passing. Any edit to the wording
   still brings the sensitive-text check back.
 - **Byte-identity with the seeded settings** is proved by `tests/branding-form-text-2026-4d.test.ts`: the SHA-256 of every club
@@ -275,9 +277,9 @@ content. Each is a name a visitor never reads, or one that data already saved de
 
 - A site that frames embeds must set `EMBED_ALLOWED_ORIGINS`; the `Dockerfile`, `docker-compose.yml` and the image workflow still
   carry this deployment's defaults (they are deploy configuration, now documented for a new conference).
-- Built-in forms already stored are not rewritten when a name changes (a wording change is a reviewed version bump), except the
-  forms versioned by content, as described above. On this deployment, if Platform settings hold a short name other than
-  "Iowa-Missouri Conference", the next form-templates sync writes a new version of the TLT Application with that short name.
+- Built-in forms already stored keep the names they were created with, however the settings change (a wording change is a
+  reviewed version bump), including the forms versioned by content. On this deployment the next deploy writes nothing new for
+  them, whatever names are stored. The team form and other request-time text follow Platform settings immediately.
 - Docs, scripts, tests, the seed and migrations keep their own examples; `docs/platform-documentation/` still names IMAdventist.
 
 ## #2026 part 2: public pages, page chrome and metadata

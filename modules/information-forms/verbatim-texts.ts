@@ -8,10 +8,11 @@
  * types, options and every other refusal are unaffected. No imports, so the templates and the check can share it.
  *
  * The conference's own name is a named placeholder in the wording (`{theOrganizationName}`, #2026), because the name comes
- * from Platform settings. A text matches when its words are exactly the allowlisted words and each placeholder holds a plain
- * name: up to 150 characters with no sentence marks, brackets or colons, and the same name at every place the placeholder
- * appears (a form made under one name or an earlier one keeps passing; a different name in each place does not). The caller
- * may also refuse a name that would itself read as sensitive (`isVerbatimAllowedText`'s second argument).
+ * from Platform settings. A text matches when its words are exactly the allowlisted words and each placeholder holds a name:
+ * up to 150 characters of anything the organization name setting allows (so full stops, colons and brackets are fine) except
+ * line breaks and the characters { } < >. The same name must appear at every place the placeholder appears: a form made under
+ * an earlier name keeps passing, a different name in each place does not. The caller may also refuse a name that would itself
+ * read as sensitive (`isVerbatimAllowedText`'s second argument).
  */
 
 export const ADVENTURER_PURPOSE_STATEMENT = "The purpose of having an Adventurer Program is to provide opportunities for parents and children to work together for the purpose of bonding, nurturing, and strengthening the family unit for the good of its children. The program is designed for children pre-school age through grade 4 along with their parents. We, the undersigned, have read, understand, and are in full agreement with the purpose of Adventuring and agree to support this program throughout those means with which the Lord has blessed this church including finances, staff volunteers, securing a place to meet, transportation on outings, and other such needs as may arise in the fulfillment of this ministry and to assist and support the work of the Adventurer ministry in the conference.";
@@ -38,8 +39,8 @@ function normalizeWhitespace(text: string) {
 }
 
 const PLACEHOLDER = /\{([A-Za-z]+)\}/g;
-/** What a name placeholder may hold: a plain name, never sentence marks, brackets, colons or a line break. */
-const NAME = "[^!?;:<>{}()\\n]{1,150}?";
+/** What a name placeholder may hold: any character the organization name setting allows, except line breaks and { } < >. */
+const NAME = "[^\\r\\n<>{}]{1,150}?";
 /** `{theOrganizationName}` always holds the word "the" first. */
 const SLOT_SOURCE: Record<string, string> = { theOrganizationName: `the ${NAME}` };
 

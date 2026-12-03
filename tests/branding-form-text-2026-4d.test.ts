@@ -11,6 +11,7 @@ import { syncClubFormTemplates } from "@/modules/club-forms/templates";
 import { buildTeamForm, type TeamFormInput } from "@/modules/club-teams/team-form";
 import { BRANDING_TEXT_PLACEHOLDERS, fillBrandingDeep, fillBrandingText, remainingPlaceholders, theName, youthDepartmentContactLine } from "@/modules/forms/branding-text";
 import { PBE_RELEASE_NOTICE, formTemplateDefinitionSchema, formTemplates, getFormTemplate, registrationFormDefinitionSchema } from "@/modules/forms/definition";
+import { rawCodeFormTemplates } from "@/modules/forms/form-template-library-domain";
 import { syncSeededFormTemplates } from "@/modules/forms/seeded-templates";
 import { adventurerInformationTemplates, ADVENTURER_YOUTH_CONTACT } from "@/modules/information-forms/adventurer-templates";
 import { informationFormDefinitionIssues, ADVENTURER_PHOTO_RELEASE_TEXT, isVerbatimAllowedText } from "@/modules/information-forms/definition";
@@ -174,10 +175,23 @@ describe("the longest names the settings allow still fit every form's length lim
     }
   });
 
+  it("with the longest abbreviation worked out from a short name (17 characters), every template still fits", () => {
+    const derived = resolveBranding({
+      organizationName: "O".repeat(120), shortName: "Seventeen Letters Conference",
+      clubHelpEmail: `${"e".repeat(64)}@${"d".repeat(180)}.org`, emailHelpPhone: "1".repeat(40),
+    });
+    expect(derived.conferenceAbbreviation).toHaveLength(17);
+    for (const template of formTemplates) {
+      expect(formTemplateDefinitionSchema.safeParse(getFormTemplate(template.key, derived)!.definition).success, template.key).toBe(true);
+    }
+  });
+
   it("a name with no abbreviation stored gets a short one, never one that is too long", () => {
     expect(resolveBranding({ shortName: "Southwestern Missouri Valley Conference" }).conferenceAbbreviation).toBe("SMV");
     expect(resolveBranding({ shortName: "Grace Conference" }).conferenceAbbreviation).toBe("Grace");
-    expect(resolveBranding({ shortName: "Iowa-Missouri Conference" }).conferenceAbbreviation).toBe("IM");
+    expect(resolveBranding({ shortName: "Iowa-Missouri Conference" }).conferenceAbbreviation).toBe("Iowa-Missouri");
+    expect(resolveBranding({ shortName: "Seventeen Letters Conference" }).conferenceAbbreviation).toBe("Seventeen Letters");
+    expect(resolveBranding({ shortName: "Seventeen Letters! Conference" }).conferenceAbbreviation).toBe("SL");
     expect(resolveBranding({ shortName: "Grace Conference", conferenceAbbreviation: "x".repeat(30) }).conferenceAbbreviation).toBe("Grace");
     expect(resolveBranding({ shortName: "Grace Conference", conferenceAbbreviation: " GC " }).conferenceAbbreviation).toBe("GC");
   });
@@ -192,6 +206,12 @@ describe("the Adventurer forms still pass the information form check and the exa
     expect(isVerbatimAllowedText(fillBrandingText(ADVENTURER_PHOTO_RELEASE_TEXT, branding))).toBe(true);
   });
 
+  it.each(["Example Conference (Churches)", "Example Conference: North", "St. Mary's & Sons Conference, Inc."])("accepts the name %s in every place", (name) => {
+    const text = ADVENTURER_PHOTO_RELEASE_TEXT.replaceAll("{theOrganizationName}", `the ${name}`);
+    expect(isVerbatimAllowedText(text)).toBe(true);
+    expect(isVerbatimAllowedText(text.replace(`the ${name}`, "the Another Conference"))).toBe(false);
+  });
+
   it("refuses an edited release, a different name in each place, a name that reads as sensitive, and an unfilled placeholder", () => {
     const filled = fillBrandingText(ADVENTURER_PHOTO_RELEASE_TEXT, EXAMPLE);
     expect(isVerbatimAllowedText(filled.replace("and/or", "or"))).toBe(false);
@@ -201,8 +221,10 @@ describe("the Adventurer forms still pass the information form check and the exa
     const sensitive = filled.replaceAll("the Synthetic Conference of Churches", "the Medical Insurance Health Conference");
     expect(isVerbatimAllowedText(sensitive)).toBe(true);
     expect(isVerbatimAllowedText(sensitive, () => false)).toBe(false);
-    const sentence = filled.replaceAll("the Synthetic Conference of Churches", "the Group! Release everything. Conference");
-    expect(isVerbatimAllowedText(sentence)).toBe(false);
+    for (const name of ["Group {Conference}", "Group <b>Conference</b>"]) {
+      expect(isVerbatimAllowedText(filled.replaceAll("the Synthetic Conference of Churches", `the ${name}`)), JSON.stringify(name)).toBe(false);
+    }
+    expect(isVerbatimAllowedText(filled.replaceAll("the Synthetic Conference of Churches", `the ${"N".repeat(151)}`))).toBe(false);
   });
 });
 
@@ -273,5 +295,97 @@ describe("a sync fills the names from Platform settings", () => {
     expect((await run({ organizationName: "Synthetic Conference of Churches", shortName: "Synthetic Conference" })).definition.description).toBe("Synthetic Conference Pathfinders. Apply for the Conference TLT Program.");
     expect((await run(SEEDED_BRANDING_ROW)).definition.description).toBe("Iowa-Missouri Conference Pathfinders. Apply for the Conference TLT Program.");
     expect((await run(null)).definition.description).toBe("Events Pathfinders. Apply for the Conference TLT Program.");
+  });
+});
+
+describe("a changed name never writes a new version of a stored built-in template (#2026 4d)", () => {
+  type Row = { id: string; key: string; version: number; latestSource: string; name: string; description: string; audience: string; definition: unknown };
+  function database() {
+    const rows = new Map<string, Row>();
+    const calls = { create: 0, update: 0, version: 0 };
+    let settings: Record<string, unknown> | null = null;
+    const tx = {
+      $executeRaw: vi.fn(),
+      seededFormTemplate: {
+        findUnique: vi.fn().mockImplementation(async ({ where }: { where: { key: string } }) => rows.get(where.key) ?? null),
+        create: vi.fn().mockImplementation(async ({ data }: { data: Omit<Row, "id"> }) => {
+          calls.create += 1;
+          const row = { id: `id_${data.key}`, ...structuredClone(data) };
+          rows.set(data.key, row);
+          return row;
+        }),
+        update: vi.fn().mockImplementation(async ({ where, data }: { where: { id: string }; data: Partial<Row> }) => {
+          calls.update += 1;
+          const row = [...rows.values()].find((candidate) => candidate.id === where.id)!;
+          Object.assign(row, structuredClone(data));
+          return row;
+        }),
+      },
+      seededFormTemplateVersion: { upsert: vi.fn().mockImplementation(async () => { calls.version += 1; }) },
+    };
+    const client = {
+      platformSettings: { findUnique: vi.fn().mockImplementation(async () => settings) },
+      $transaction: async (callback: (client: typeof tx) => Promise<void>) => callback(tx),
+    };
+    return {
+      rows, calls,
+      setNames: (next: Record<string, unknown> | null) => { settings = next; },
+      sync: () => syncSeededFormTemplates(client as never),
+    };
+  }
+  const OTHER = { organizationName: "Synthetic Conference of Churches", shortName: "Synthetic Conference", conferenceAbbreviation: "SC", clubHelpEmail: "youth@example.test", emailHelpPhone: "(515) 555-0100" };
+  const contentVersioned = rawCodeFormTemplates().filter((template) => template.version === undefined).map((template) => template.key);
+
+  it("covers the Bible Experience, TLT and Adventurer templates among others", () => {
+    for (const key of ["pbe_registration", "tlt_application", "adventurer_photo_video_release", "adventurer_club_application"]) {
+      expect(contentVersioned, key).toContain(key);
+    }
+  });
+
+  it("creates with the filled names on a new database, then writes nothing when the names change, either way round", async () => {
+    const db = database();
+    db.setNames(OTHER);
+    const first = await db.sync();
+    expect(first.created.length).toBeGreaterThan(contentVersioned.length - 1);
+    expect(JSON.stringify(db.rows.get("tlt_application")!.definition)).toContain("Synthetic Conference Pathfinders");
+    const written = db.calls.create;
+    const stored = JSON.stringify([...db.rows.values()]);
+    // The Music Festival is event content that names its own festival, so the check is for the conference's names and the placeholders.
+    expect(stored).not.toMatch(/Iowa-Missouri Conference|IMSDA|IA-MO|\{theOrganizationName\}|\{shortName\}|\{abbreviation/);
+
+    for (const next of [SEEDED_BRANDING_ROW, null, { organizationName: "A Different Union", shortName: "Different" }, OTHER]) {
+      db.setNames(next as Record<string, unknown> | null);
+      const again = await db.sync();
+      expect(again.updated, JSON.stringify(next)).toEqual([]);
+      expect(again.created).toEqual([]);
+      for (const key of contentVersioned) expect(again.unchanged.map((entry) => entry.key), key).toContain(key);
+    }
+    expect(db.calls.create).toBe(written);
+    expect(db.calls.update).toBe(0);
+    expect(db.calls.version).toBe(written);
+    expect(JSON.stringify([...db.rows.values()])).toBe(stored);
+  });
+
+  it("still writes a new version when the code's own wording is different from what is stored", async () => {
+    const db = database();
+    db.setNames(SEEDED_BRANDING_ROW);
+    await db.sync();
+    const row = db.rows.get("tlt_application")!;
+    row.description = "An earlier wording of the description.";
+    db.setNames(OTHER);
+    const result = await db.sync();
+    expect(result.updated.map((entry) => entry.key)).toEqual(["tlt_application"]);
+    expect(db.calls.update).toBe(1);
+  });
+
+  it("leaves a copy saved in the app alone", async () => {
+    const db = database();
+    db.setNames(SEEDED_BRANDING_ROW);
+    await db.sync();
+    db.rows.get("tlt_application")!.latestSource = "APP";
+    db.setNames(OTHER);
+    const result = await db.sync();
+    expect(result.appOwned.map((entry) => entry.key)).toEqual(["tlt_application"]);
+    expect(db.calls.update).toBe(0);
   });
 });

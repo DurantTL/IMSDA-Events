@@ -84,9 +84,9 @@ Any value not given is asked for when this runs in a terminal, and left blank ot
     if (result.changes.length === 0) console.log("  (nothing to change)");
     if (result.unchanged.length > 0) console.log(`Already as given: ${result.unchanged.join(", ")}.`);
     if (result.existingTemplates > 0) {
-      console.log(`Note: ${result.existingTemplates} built-in form template(s) were already created, under the earlier names. Their saved wording is not rewritten; edit them in the app, or set up a fresh database and run this before the first start.`);
+      console.log(`Note: ${result.existingTemplates} built-in form template(s) are already stored. Stored built-in templates keep the names they were created with; the team form and other text read at request time follow these settings right away. To rename a stored template, edit it in the app, or run this on a fresh database before the first start.`);
     }
-    if (result.forced) console.log("Note: --force was used. Fields not given were cleared.");
+    if (result.forced) console.log(`Note: --force was used. Fields not given were cleared.${result.changes.length > 0 && result.status === "applied" ? " An audit entry (actor \"branding setup script\") records the change." : ""}`);
     console.log("Next: open Platform settings to check the values, then start the app (it creates the built-in forms with these names).");
   } finally {
     await prisma.$disconnect();
