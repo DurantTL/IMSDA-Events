@@ -19,6 +19,7 @@
 .cisBar h1 { color: var(--card); }
 .cisBar .cisEyebrow { text-transform: uppercase; letter-spacing: 0.06em; }
 .cisBarActions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cisBar > .cisBarActions { flex: 0 0 auto; margin-left: auto; }
 /* Connection chip: word and icon, not color alone (#1577). */
 .cisConnChip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; border: 1px solid var(--imsda-navy-soft); border-radius: var(--radius-pill); padding: 0 12px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .cisConnOnline { background: var(--green-soft); border-color: var(--green); color: var(--green); }
