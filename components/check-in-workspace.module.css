@@ -55,7 +55,7 @@
   .bar { gap: 8px; padding: 10px 12px; }
   .status { padding: 6px 10px; }
   /* Online with nothing saved: the explanation shows one line (the whole sentence stays in the page for screen readers). */
-  .quietNote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+  .statusText .quietNote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
   .tallies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .tallies span { flex-direction: column; align-items: flex-start; gap: 0; padding: 4px 8px; min-width: 0; }
   .tallies small { overflow-wrap: anywhere; line-height: 1.2; }
