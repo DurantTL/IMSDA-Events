@@ -37,6 +37,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const NOT_FOUND = () => new ClubFormError("MADE_FORM_NOT_FOUND", "That form could not be found.");
 const CHILD_TYPES = new Set(["YOUTH", "UNDERAGE"]);
 
+/** A draft belongs to the year it is first sent in, so one started in August sends to the new year's roster. */
+const effectiveClubYear = (row: { status: string; clubYear: string }, now: Date) => (row.status === "DRAFT" ? clubYearFor(now) : row.clubYear);
+
 const formSelect = { id: true, organizationId: true, clubYear: true, name: true, note: true, questions: true, status: true, closedAt: true, createdAt: true } as const;
 
 async function findForm(organizationId: string, formId: string) {
@@ -97,6 +100,29 @@ export async function updateMadeForm(viewer: ClubFormsViewer, organizationId: st
       entityId: formId,
       summary: "Saved a club-made form draft.",
       metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+    }, tx);
+    return { formId };
+  });
+}
+
+/** Deletes a form that has never been sent. Once sent (or closed) it stays. */
+export async function deleteMadeFormDraft(viewer: ClubFormsViewer, organizationId: string, formId: string) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const deleted = await tx.clubMadeForm.deleteMany({ where: { id: formId, organizationId, status: "DRAFT", links: { none: {} } } });
+    if (deleted.count === 0) {
+      const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
+      if (!exists) throw NOT_FOUND();
+      throw new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so it can't be deleted. Close it instead.");
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_DRAFT_DELETED",
+      entityType: "ClubMadeForm",
+      entityId: formId,
+      summary: "Deleted a club-made form draft.",
+      metadata: { ...who.metadata, organizationId },
     }, tx);
     return { formId };
   });
@@ -292,6 +318,7 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, now
   parseMadeFormInput(form);
   const member = await prisma.clubRosterMember.findFirst({ where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" }, select: { id: true } });
   if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
+  const clubYear = effectiveClubYear(row, now);
   const days = clampLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
@@ -315,12 +342,12 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, now
     if (live.length > 0 && !input.resend) throw new ClubFormError("MADE_FORM_ALREADY_SENT", "This family already has this form to answer. Use Resend to send it again.");
     await tx.clubMadeFormLink.updateMany({ where: { formId: row.id, rosterMemberId: input.rosterMemberId, status: "OPEN" }, data: { status: "REVOKED", revokedAt: now } });
     // The first send locks the questions.
-    await tx.clubMadeForm.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { status: "OPEN" } });
+    await tx.clubMadeForm.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { status: "OPEN", clubYear } });
     const link = await tx.clubMadeFormLink.create({
       data: {
         formId: row.id,
         organizationId: input.organizationId,
-        clubYear: row.clubYear,
+        clubYear,
         rosterMemberId: input.rosterMemberId,
         recipientEmail,
         expiresAt,
@@ -384,7 +411,7 @@ export async function sendMadeForm(
   const prisma = getPrisma();
   const memberIds = [...new Set(input.memberIds)];
   const members = await prisma.clubRosterMember.findMany({
-    where: { id: { in: memberIds }, organizationId, status: "ACTIVE", clubYear: row.clubYear },
+    where: { id: { in: memberIds }, organizationId, status: "ACTIVE", clubYear: effectiveClubYear(row, now) },
     select: {
       id: true,
       attendeeType: true,
@@ -463,7 +490,7 @@ export async function listMadeFormRosterChoices(viewer: ClubFormsViewer, organiz
   const prisma = getPrisma();
   const [members, sent] = await Promise.all([
     prisma.clubRosterMember.findMany({
-      where: { organizationId, clubYear: row.clubYear, status: "ACTIVE", attendeeType: { in: ["YOUTH", "UNDERAGE"] }, personId: { not: null } },
+      where: { organizationId, clubYear: effectiveClubYear(row, new Date()), status: "ACTIVE", attendeeType: { in: ["YOUTH", "UNDERAGE"] }, personId: { not: null } },
       select: { id: true, person: { select: { firstName: true, lastName: true } }, parents: { orderBy: { position: "asc" }, select: { email: true } }, guardians: { orderBy: { position: "asc" }, select: { email: true } } },
     }),
     prisma.clubMadeFormLink.findMany({ where: { formId: row.id }, select: { rosterMemberId: true } }),

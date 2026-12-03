@@ -28,7 +28,7 @@ const linkSelect = {
   organizationId: true,
   formId: true,
   rosterMemberId: true,
-  rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
+  rosterMember: { select: { status: true, person: { select: { firstName: true, lastName: true } } } },
   organization: { select: { name: true, isActive: true, type: true } },
   form: { select: { id: true, organizationId: true, name: true, note: true, questions: true, status: true } },
 } satisfies Prisma.ClubMadeFormLinkSelect;
@@ -44,6 +44,9 @@ async function findUsableLink(token: string, now: Date) {
     // The form, the link and the club must all agree, so a link can only ever open its own club's form.
     || link.form.id !== link.formId
     || link.form.organizationId !== link.organizationId
+    // The child must still be an active member of this club.
+    || !link.rosterMember
+    || link.rosterMember.status !== "ACTIVE"
     || !link.organization.isActive
     || link.organization.type !== "CLUB"
   ) {

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   formFindMany: vi.fn(),
   formUpdate: vi.fn(),
   formUpdateMany: vi.fn(),
+  formDeleteMany: vi.fn(),
   linkCreate: vi.fn(),
   linkUpdate: vi.fn(),
   linkUpdateMany: vi.fn(),
@@ -31,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 
 const client = {
   $queryRaw: mocks.queryRaw,
-  clubMadeForm: { create: mocks.formCreate, findFirst: mocks.formFindFirst, findMany: mocks.formFindMany, update: mocks.formUpdate, updateMany: mocks.formUpdateMany },
+  clubMadeForm: { create: mocks.formCreate, findFirst: mocks.formFindFirst, findMany: mocks.formFindMany, update: mocks.formUpdate, updateMany: mocks.formUpdateMany, deleteMany: mocks.formDeleteMany },
   clubMadeFormLink: { create: mocks.linkCreate, update: mocks.linkUpdate, updateMany: mocks.linkUpdateMany, findUnique: mocks.linkFindUnique, findFirst: mocks.linkFindFirst, findMany: mocks.linkFindMany },
   clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, updateMany: mocks.replyUpdateMany },
   messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },
@@ -58,6 +59,7 @@ import { resolveMadeFormLinkForFill, submitMadeFormViaLink } from "@/modules/clu
 import {
   closeMadeForm,
   createMadeForm,
+  deleteMadeFormDraft,
   getMadeFormForEdit,
   getMadeFormTracking,
   listMadeFormRosterChoices,
@@ -130,6 +132,7 @@ describe("who can reach a club-made form", () => {
     ["tick Paid", (viewer) => setMadeFormReplyPaid(viewer, "club-a", "form-1", "reply-1", true)],
     ["revoke a link", (viewer) => revokeMadeFormLink(viewer, "club-a", "form-1", "link-1")],
     ["close", (viewer) => closeMadeForm(viewer, "club-a", "form-1")],
+    ["delete a draft", (viewer) => deleteMadeFormDraft(viewer, "club-a", "form-1")],
   ];
 
   for (const [action, run] of actions) {
@@ -211,7 +214,7 @@ describe("sending", () => {
     expect(message.bodyTextSnapshot).toContain("Riverton Pathfinders has asked you to fill in this form: Camp-out sign-up.");
     expect(JSON.stringify(mocks.linkCreate.mock.calls[0][0])).not.toContain("tokenHash");
     // The first send locks the questions.
-    expect(mocks.formUpdateMany).toHaveBeenCalledWith({ where: { id: "form-1", status: "DRAFT" }, data: { status: "OPEN" } });
+    expect(mocks.formUpdateMany).toHaveBeenCalledWith({ where: { id: "form-1", status: "DRAFT" }, data: { status: "OPEN", clubYear: "2026-27" } });
     const audit = mocks.writeAuditLog.mock.calls.at(-1)![0];
     expect(JSON.stringify(audit)).not.toContain("parent@example.test");
   });
@@ -267,6 +270,32 @@ describe("sending", () => {
   });
 });
 
+describe("first send and deleting a draft", () => {
+  it("puts a draft in the year it is first sent in", async () => {
+    mocks.formFindFirst.mockResolvedValue(formRow({ status: "DRAFT", clubYear: "2025-26" }));
+    mocks.rosterFindMany.mockResolvedValue([rosterChild("member-1")]);
+    mocks.linkFindMany.mockResolvedValue([]);
+    await sendMadeForm(director, "club-a", "form-1", { memberIds: ["member-1"] }, {}, now);
+    expect(mocks.rosterFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ clubYear: "2026-27" }) }));
+    expect(mocks.formUpdateMany).toHaveBeenCalledWith({ where: { id: "form-1", status: "DRAFT" }, data: { status: "OPEN", clubYear: "2026-27" } });
+    expect(mocks.linkCreate.mock.calls[0][0].data.clubYear).toBe("2026-27");
+  });
+
+  it("deletes a never-sent draft with ids only in the audit row", async () => {
+    mocks.formDeleteMany.mockResolvedValue({ count: 1 });
+    await expect(deleteMadeFormDraft(director, "club-a", "form-1")).resolves.toEqual({ formId: "form-1" });
+    expect(mocks.formDeleteMany).toHaveBeenCalledWith({ where: { id: "form-1", organizationId: "club-a", status: "DRAFT", links: { none: {} } } });
+    expect(JSON.stringify(mocks.writeAuditLog.mock.calls[0][0])).not.toContain("Camp-out");
+  });
+
+  it("refuses to delete a form that was sent, and another club's form is not found", async () => {
+    mocks.formDeleteMany.mockResolvedValue({ count: 0 });
+    await expect(deleteMadeFormDraft(director, "club-a", "form-1")).rejects.toMatchObject({ code: "MADE_FORM_LOCKED" });
+    mocks.formFindFirst.mockResolvedValue(null);
+    await expect(deleteMadeFormDraft(director, "club-a", "form-of-b")).rejects.toMatchObject({ code: "MADE_FORM_NOT_FOUND" });
+  });
+});
+
 describe("tracking, Paid and closing", () => {
   it("reports answered, waiting and expired, totals and each reply, never an address", async () => {
     mocks.linkFindMany.mockResolvedValue([
@@ -307,7 +336,7 @@ describe("the parent's private link", () => {
     organizationId: "club-a",
     formId: "form-1",
     rosterMemberId: "member-1",
-    rosterMember: { person: { firstName: "Sam", lastName: "Sample" } },
+    rosterMember: { status: "ACTIVE", person: { firstName: "Sam", lastName: "Sample" } },
     organization: { name: "Riverton Pathfinders", isActive: true, type: "CLUB" },
     form: { id: "form-1", organizationId: "club-a", name: input.name, note: input.note, questions: ok, status: "OPEN" },
     ...overrides,
@@ -331,6 +360,8 @@ describe("the parent's private link", () => {
       ["draft form", openLink({ form: { ...openLink().form, status: "DRAFT" } })],
       ["closed form", openLink({ form: { ...openLink().form, status: "CLOSED" } })],
       ["form of another club", openLink({ form: { ...openLink().form, organizationId: "club-b" } })],
+      ["child removed from the roster", openLink({ rosterMember: { status: "REMOVED", person: { firstName: "Sam", lastName: "Sample" } } })],
+      ["child no longer linked", openLink({ rosterMember: null })],
       ["inactive club", openLink({ organization: { name: "x", isActive: false, type: "CLUB" } })],
     ];
     for (const [name, row] of cases) {

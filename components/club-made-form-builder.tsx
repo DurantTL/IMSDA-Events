@@ -111,7 +111,7 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
         <FieldError id={errorId("note")}>{problems.note}</FieldError>
       </label>
 
-      <h2>Questions</h2>
+      <h2 id="made-form-questions">Questions</h2>
       <p className={`field-help ${styles.help}`}>
         Up to {MADE_FORM_MAX_QUESTIONS} questions. Questions can&apos;t ask for birth dates or ages, medical, allergy, medicine or diet details, or insurance, social security, ID or card numbers: the conference&apos;s health forms and the roster already cover those.
       </p>

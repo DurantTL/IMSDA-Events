@@ -31,5 +31,7 @@ admin, exports, the public Club forms page or the staff workspace reads the new 
 - `link-email.ts`: the `CLUB_MADE_FORM_LINK` email. The body holds a sentinel; the token is minted at delivery and only
   its SHA-256 is stored. A definitive delivery failure retires the link.
 
+Send limits share the outing-slip buckets on purpose: one set of rules for every email a club sends to families by private link.
+
 Audit rows hold counts and ids only, never a question, an answer or an address. The send uses the same rate limits as
 outing permission slips.

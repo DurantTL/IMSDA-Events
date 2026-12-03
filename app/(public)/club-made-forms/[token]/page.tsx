@@ -58,9 +58,9 @@ export default async function PublicClubMadeFormPage({ params }: { params: Promi
       <section className="public-registration-hero public-manage-hero">
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
-          <h1 translate="no">{view.formName}</h1>
+          <h1>{view.formName}</h1>
           {view.childName && <p>For <strong translate="no">{view.childName}</strong></p>}
-          {view.note && <p translate="no" data-testid="made-form-note">{view.note}</p>}
+          {view.note && <p data-testid="made-form-note">{view.note}</p>}
           <p>This link works once. After you send your answers, it stops working.</p>
         </div>
       </section>

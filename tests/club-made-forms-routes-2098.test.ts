@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   requireClubLeaderViewer: vi.fn(),
   createMadeForm: vi.fn(),
   updateMadeForm: vi.fn(),
+  deleteMadeFormDraft: vi.fn(),
   closeMadeForm: vi.fn(),
   sendMadeForm: vi.fn(),
   revokeMadeFormLink: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/modules/club-forms/access", () => ({ requireClubLeaderViewer: mocks.r
 vi.mock("@/modules/club-made-forms/repository", () => ({
   createMadeForm: mocks.createMadeForm,
   updateMadeForm: mocks.updateMadeForm,
+  deleteMadeFormDraft: mocks.deleteMadeFormDraft,
   closeMadeForm: mocks.closeMadeForm,
   sendMadeForm: mocks.sendMadeForm,
   revokeMadeFormLink: mocks.revokeMadeFormLink,
@@ -47,7 +49,7 @@ vi.mock("@/modules/club-rosters/api-errors", () => ({
 }));
 
 import { POST as CREATE } from "@/app/api/attendee/clubs/[organizationId]/forms/made/route";
-import { PATCH as SAVE } from "@/app/api/attendee/clubs/[organizationId]/forms/made/[formId]/route";
+import { DELETE as DELETE_DRAFT, PATCH as SAVE } from "@/app/api/attendee/clubs/[organizationId]/forms/made/[formId]/route";
 import { POST as CLOSE } from "@/app/api/attendee/clubs/[organizationId]/forms/made/[formId]/close/route";
 import { POST as SEND } from "@/app/api/attendee/clubs/[organizationId]/forms/made/[formId]/send/route";
 import { POST as REVOKE } from "@/app/api/attendee/clubs/[organizationId]/forms/made/[formId]/links/[linkId]/revoke/route";
@@ -65,6 +67,7 @@ const reply = () => ({ params: Promise.resolve({ organizationId: "club-a", formI
 const calls: Array<[string, () => Promise<Response>]> = [
   ["create", () => CREATE(request("POST"), club())],
   ["save", () => SAVE(request("PATCH"), form())],
+  ["delete", () => DELETE_DRAFT(request("DELETE"), form())],
   ["close", () => CLOSE(request("POST"), form())],
   ["send", () => SEND(request("POST", { memberIds: ["m1"] }), form())],
   ["revoke", () => REVOKE(request("POST"), link())],
@@ -80,6 +83,7 @@ beforeEach(() => {
   mocks.createMadeForm.mockResolvedValue({ formId: "form-1" });
   mocks.updateMadeForm.mockResolvedValue({ formId: "form-1" });
   mocks.closeMadeForm.mockResolvedValue({ closedLinks: 2 });
+  mocks.deleteMadeFormDraft.mockResolvedValue({ formId: "form-1" });
   mocks.setMadeFormReplyPaid.mockResolvedValue({ paid: true });
   mocks.sendMadeForm.mockResolvedValue({ sent: 1, messageIds: ["message-1"], results: [{ memberId: "m1", name: "Riley Sample", outcome: "SENT" }] });
 });
@@ -90,7 +94,7 @@ describe("the club-made form routes (#2098)", () => {
       mocks.requireClubLeaderViewer.mockResolvedValue(actingStaff);
       const response = await call();
       expect(response.status).toBe(403);
-      for (const mock of [mocks.createMadeForm, mocks.updateMadeForm, mocks.closeMadeForm, mocks.sendMadeForm, mocks.revokeMadeFormLink, mocks.setMadeFormReplyPaid]) expect(mock).not.toHaveBeenCalled();
+      for (const mock of [mocks.createMadeForm, mocks.updateMadeForm, mocks.deleteMadeFormDraft, mocks.closeMadeForm, mocks.sendMadeForm, mocks.revokeMadeFormLink, mocks.setMadeFormReplyPaid]) expect(mock).not.toHaveBeenCalled();
     });
 
     it(`${name}: refuses a cross-origin request`, async () => {
@@ -118,6 +122,8 @@ describe("the club-made form routes (#2098)", () => {
   it("answers a locked form 409 and another club's form 404", async () => {
     mocks.updateMadeForm.mockRejectedValue(new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so its questions can't be changed."));
     expect((await SAVE(request("PATCH", {}), form())).status).toBe(409);
+    mocks.deleteMadeFormDraft.mockRejectedValueOnce(new ClubFormError("MADE_FORM_LOCKED", "x"));
+    expect((await DELETE_DRAFT(request("DELETE"), form())).status).toBe(409);
     mocks.closeMadeForm.mockRejectedValue(new ClubFormError("MADE_FORM_NOT_FOUND", "That form could not be found."));
     expect((await CLOSE(request("POST"), form())).status).toBe(404);
   });

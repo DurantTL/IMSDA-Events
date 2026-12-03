@@ -55,7 +55,10 @@ export type MadeFormInput = z.infer<typeof madeFormInputSchema>;
 
 /** Insurance, social security and ID-number wording, on top of the shared birth-date and medical checks. */
 const IDENTIFIER_PATTERN =
-  /\b(?:insurance|insured|policy\s*(?:number|no)|ssn|social\s+security|passport|driver'?s?\s+licen[sc]e|(?:id|identification|tax|member|account|card|routing)\s*(?:number|no|num)|(?:credit|debit)\s+card)\b/i;
+  /\b(?:insurance|insured|ssn|social\s+security|last\s*(?:4|four)\s+of\s+(?:the\s+)?social|passport|driver'?s?\s+licen[sc]e|(?:policy|group)\s*(?:number|no|num|#|id)|(?:id|identification|tax|member|account|card|routing)\s*(?:number|no|num|#)|(?:state|student|member|card|government|photo)\s*id|(?:credit|debit)\s+card)(?![a-z])/i;
+
+/** More health wording than the shared check knows: doctors, shots and diets. */
+const EXTRA_HEALTH_PATTERN = /\b(?:pediatric\w*|paediatric\w*|shots?|vaccin\w*|immuni[sz]\w*|booster\w*|gluten\w*|lactose|vegan|vegetarian|kosher|halal)\b/i;
 
 /** Why a question can't be asked, or null. The wording and every choice count; the type does not matter. */
 export function madeFormQuestionProblem(question: Pick<MadeFormQuestion, "label" | "options">, key = "made_form_question"): string | null {
@@ -63,6 +66,7 @@ export function madeFormQuestionProblem(question: Pick<MadeFormQuestion, "label"
   const kind = clubQuestionRefusalKind(texts, key);
   if (kind === "BIRTH") return "can't ask for a birth date or age. The roster already has it.";
   if (kind === "MEDICAL") return "can't ask for medical, health, allergy, medicine or dietary details. Keep those on the conference's health forms.";
+  if (texts.some((text) => EXTRA_HEALTH_PATTERN.test(text))) return "can't ask for medical, health, allergy, medicine or dietary details. Keep those on the conference's health forms.";
   if (texts.some((text) => IDENTIFIER_PATTERN.test(text))) return "can't ask for insurance, social security, ID or card numbers.";
   return null;
 }

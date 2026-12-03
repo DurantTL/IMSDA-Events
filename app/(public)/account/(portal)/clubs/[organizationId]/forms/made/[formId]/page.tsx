@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
-import { CloseMadeFormButton, SendMadeFormPanel } from "@/components/club-made-form-actions";
+import { CloseMadeFormButton, DeleteMadeFormDraftButton, SendMadeFormPanel } from "@/components/club-made-form-actions";
 import { MadeFormReplies, MadeFormTotals, MadeFormTrackingTable } from "@/components/club-made-form-tables";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -51,15 +51,16 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
       <BackLink href={base}>Back to club forms</BackLink>
       <section className="public-manage-card" aria-labelledby="made-form-heading">
         <p className="public-registration-eyebrow">{`${access.club.name} · Club year ${tracking.clubYear}`}</p>
-        <h2 id="made-form-heading" translate="no">{tracking.name}</h2>
+        <h2 id="made-form-heading">{tracking.name}</h2>
         <p className="field-help">{statusText[tracking.status]}</p>
-        {tracking.note && <p translate="no">{tracking.note}</p>}
+        {tracking.note && <p>{tracking.note}</p>}
         <h3>Questions</h3>
         <ol>
-          {tracking.questions.map((question, index) => <li key={index} translate="no">{question.label} <small className="field-help">({madeFormQuestionTypeLabel[question.type]}{question.required ? ", required" : ""})</small></li>)}
+          {tracking.questions.map((question, index) => <li key={index}>{question.label} <small className="field-help">({madeFormQuestionTypeLabel[question.type]}{question.required ? ", required" : ""})</small></li>)}
         </ol>
         <div className="intro-actions">
           {tracking.status === "DRAFT" && <Link className="secondary-button" href={`${base}/made/${formId}/edit`}><Pencil aria-hidden="true" size={14} /> Edit draft</Link>}
+          {tracking.status === "DRAFT" && <DeleteMadeFormDraftButton formId={formId} formsHref={base} organizationId={organizationId} />}
           {tracking.status === "OPEN" && <CloseMadeFormButton formId={formId} organizationId={organizationId} waitingCount={tracking.counts.WAITING} />}
         </div>
       </section>

@@ -234,20 +234,28 @@ export function CloseMadeFormButton({ organizationId, formId, waitingCount }: { 
 /** The director's own Paid tick for one reply. It records what the director collected by hand; no money moves here. */
 export function PaidTick({ organizationId, formId, replyId, paid, name }: { organizationId: string; formId: string; replyId: string; paid: boolean; name: string }) {
   const router = useRouter();
+  // Moves at once, is held while saving and goes back if the save fails.
+  const [checked, setChecked] = useState(paid);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   async function change(next: boolean) {
+    if (saving) return;
+    const before = checked;
+    setChecked(next);
     setSaving(true);
     setError("");
     try {
       const { ok, result } = await post(`${apiBase(organizationId, formId)}/replies/${encodeURIComponent(replyId)}/paid`, { paid: next });
       if (!ok) {
+        setChecked(before);
         setError(result.message ?? "Paid could not be saved.");
         return;
       }
+      announceClubForms("Saved.");
       router.refresh();
     } catch {
+      setChecked(before);
       setError("Paid could not be saved. Check your connection and try again.");
     } finally {
       setSaving(false);
@@ -257,9 +265,50 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
   return (
     <>
       <label className="checkbox-label">
-        <input checked={paid} disabled={saving} onChange={(event) => void change(event.target.checked)} type="checkbox" />
+        <input checked={checked} disabled={saving} onChange={(event) => void change(event.target.checked)} type="checkbox" />
         Paid<span className="sr-only"> by {name}</span>
       </label>
+      {error && <small className="club-report-problem" role="alert">{error}</small>}
+    </>
+  );
+}
+
+/** Deletes a draft that was never sent. The server refuses once it has been sent. */
+export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }: { organizationId: string; formId: string; formsHref: string }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
+
+  async function remove() {
+    if (!(await askConfirm({
+      title: "Delete this draft",
+      body: <p>The draft and its questions will be deleted. This can&apos;t be undone.</p>,
+      confirmLabel: "Delete draft",
+      destructive: true,
+    }))) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(apiBase(organizationId, formId), { method: "DELETE" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { message?: string };
+        setError(result.message ?? "The draft could not be deleted.");
+        return;
+      }
+      announceClubForms("Draft deleted.");
+      router.push(formsHref);
+    } catch {
+      setError("The draft could not be deleted. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {confirmDialog}
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete draft"}</button>
       {error && <small className="club-report-problem" role="alert">{error}</small>}
     </>
   );

@@ -57,7 +57,7 @@ describe("parseMadeFormInput", () => {
   });
 
   it("refuses birth-date, medical, medicine, diet, insurance and ID-number wording, naming the question number", () => {
-    for (const label of ["Child's date of birth", "How old is your child?", "Any allergies?", "Does she take medicine?", "Dietary needs", "Insurance company", "Social security number", "Driver's license number", "Passport number", "Credit card number"]) {
+    for (const label of ["Child's date of birth", "How old is your child?", "Any allergies?", "Does she take medicine?", "Dietary needs", "Insurance company", "Social security number", "Driver's license number", "Passport number", "Credit card number", "Policy #", "Group number", "Member ID", "State ID", "Student ID", "Last 4 of social", "Pediatrician", "Covid shot", "Gluten free?"]) {
       const issue = refusal(label);
       expect(issue, label).not.toBeNull();
       expect(issue?.key).toBe("question:1");
@@ -71,7 +71,7 @@ describe("parseMadeFormInput", () => {
   });
 
   it("allows ordinary event wording", () => {
-    for (const label of ["T-shirt size", "Can you drive on Friday?", "Which camp-out are you coming to?", "Seats in your car"]) expect(refusal(label), label).toBeNull();
+    for (const label of ["T-shirt size", "Can you drive on Friday?", "Which camp-out are you coming to?", "Seats in your car", "T-shirt size", "Can you drive?", "Which honors?", "Social hour snacks", "Bring a card game?", "Which group are you in?"]) expect(refusal(label), label).toBeNull();
   });
 
   it("refuses a name that asks for a refused detail", () => {
