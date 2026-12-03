@@ -275,6 +275,11 @@ function EntryRow({ organizationId, entry, onVoided }: { organizationId: string;
 export function ClubLedger({ organizationId, view }: { organizationId: string; view: ClubLedgerPageView }) {
   const base = `/account/clubs/${organizationId}/ledger`;
   const [announcement, setAnnouncement] = useState("");
+  // Cleared first, so a second void is announced even if the text matches the last one.
+  const announce = (text: string) => {
+    setAnnouncement("");
+    window.setTimeout(() => setAnnouncement(text), 50);
+  };
   return (
     <>
       <dl aria-label={`Totals for ${view.year}`} className={styles.summary}>
@@ -283,11 +288,11 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
         <div className={styles.stat}><dt className={styles.statLabel}>Money out</dt><dd className={styles.statValue}>{formatCents(view.summary.expenseCents)}</dd></div>
         <div className={styles.stat}><dt className={styles.statLabel}>{`Balance at end of ${view.year}`}</dt><dd className={styles.statValue}>{formatCents(view.closingBalanceCents)}</dd></div>
       </dl>
-      {/* One year picker, as on the Clubs year selector: with no ?year the current year shows, so there is nothing to clear. Keyed by the year so the select follows the address. */}
-      <GetFilterForm action={base} className={styles.filter} key={view.year}>
+      {/* One year picker, as on the Clubs year selector: with no ?year the current year shows, so there is nothing to clear. Only the select is keyed by the year, so it follows the address after Back without the form losing focus. */}
+      <GetFilterForm action={base} className={styles.filter}>
         <div className={styles.filterField}>
           <label htmlFor="club-ledger-year">Year</label>
-          <select defaultValue={String(view.year)} id="club-ledger-year" name="year">
+          <select defaultValue={String(view.year)} id="club-ledger-year" key={view.year} name="year">
             {view.years.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
         </div>
@@ -298,7 +303,7 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
         ? <p className="inline-notice">{`Nothing recorded for ${view.year}.`} Add a line below.</p>
         : (
           <ul aria-label={`Ledger lines for ${view.year}, newest first`} className={styles.list}>
-            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onVoided={() => setAnnouncement("Line voided.")} organizationId={organizationId} />)}
+            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onVoided={() => announce(`Line voided: ${entry.description}.`)} organizationId={organizationId} />)}
           </ul>
         )}
       <details className={`${styles.panel} ${styles.add}`}>
