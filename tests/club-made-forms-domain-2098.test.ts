@@ -71,7 +71,7 @@ describe("parseMadeFormInput", () => {
   });
 
   it("allows ordinary event wording", () => {
-    for (const label of ["T-shirt size", "Can you drive on Friday?", "Which camp-out are you coming to?", "Seats in your car", "T-shirt size", "Can you drive?", "Which honors?", "Social hour snacks", "Bring a card game?", "Which group are you in?"]) expect(refusal(label), label).toBeNull();
+    for (const label of ["T-shirt size", "Can you drive on Friday?", "Which camp-out are you coming to?", "Seats in your car", "T-shirt size", "Can you drive?", "Which honors?", "Social hour snacks", "Bring a card game?", "Which group are you in?", "Which tent group number are you in?", "Is your group no bigger than 4?", "Can we take a group shot?", "Shots on goal"]) expect(refusal(label), label).toBeNull();
   });
 
   it("refuses a name that asks for a refused detail", () => {

@@ -42,9 +42,9 @@ export default async function ClubFormsPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ member?: string }>;
+  searchParams: Promise<{ member?: string; draftDeleted?: string }>;
 }) {
-  const [{ organizationId }, { member }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { member, draftDeleted }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) {
@@ -91,6 +91,7 @@ export default async function ClubFormsPage({
           and deputy and the conference office can open them.
         </p>
         <ClubFormsStatus />
+        {draftDeleted === "1" && <p className="inline-notice success" role="status" data-testid="made-form-draft-deleted">Draft deleted.</p>}
       </section>
 
       {requiredItems.length > 0 && (

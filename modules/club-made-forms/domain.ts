@@ -55,10 +55,10 @@ export type MadeFormInput = z.infer<typeof madeFormInputSchema>;
 
 /** Insurance, social security and ID-number wording, on top of the shared birth-date and medical checks. */
 const IDENTIFIER_PATTERN =
-  /\b(?:insurance|insured|ssn|social\s+security|last\s*(?:4|four)\s+of\s+(?:the\s+)?social|passport|driver'?s?\s+licen[sc]e|(?:policy|group)\s*(?:number|no|num|#|id)|(?:id|identification|tax|member|account|card|routing)\s*(?:number|no|num|#)|(?:state|student|member|card|government|photo)\s*id|(?:credit|debit)\s+card)(?![a-z])/i;
+  /\b(?:insurance|insured|ssn|social\s+security|last\s*(?:4|four)\s+of\s+(?:the\s+)?social|passport|driver'?s?\s+licen[sc]e|(?:policy|(?:insurance|health[- ]?plan|medical)\s+group)\s*(?:number|no|num|#|id)|^\s*group\s*(?:number|no|num|#|id)|(?:id|identification|tax|member|account|card|routing)\s*(?:number|no|num|#)|(?:state|student|member|card|government|photo)\s*id|(?:credit|debit)\s+card)(?![a-z])/i;
 
 /** More health wording than the shared check knows: doctors, shots and diets. */
-const EXTRA_HEALTH_PATTERN = /\b(?:pediatric\w*|paediatric\w*|shots?|vaccin\w*|immuni[sz]\w*|booster\w*|gluten\w*|lactose|vegan|vegetarian|kosher|halal)\b/i;
+const EXTRA_HEALTH_PATTERN = /\b(?:pediatric\w*|paediatric\w*|(?:covid|flu|tetanus|booster|measles|vaccine)\s+shots?|shots?\s+(?:record|history|up\s+to\s+date)|vaccin\w*|immuni[sz]\w*|booster\w*|gluten\w*|lactose|vegan|vegetarian|kosher|halal)\b/i;
 
 /** Why a question can't be asked, or null. The wording and every choice count; the type does not matter. */
 export function madeFormQuestionProblem(question: Pick<MadeFormQuestion, "label" | "options">, key = "made_form_question"): string | null {

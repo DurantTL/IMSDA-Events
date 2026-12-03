@@ -29,10 +29,9 @@ export default async function EditClubMadeFormPage({ params }: { params: Promise
     );
   }
   const loaded = await getMadeFormForEdit(made.viewer, organizationId, formId).catch((error: unknown) => {
-    if (error instanceof ClubFormError && error.code === "MADE_FORM_NOT_FOUND") return null;
+    if (error instanceof ClubFormError && error.code === "MADE_FORM_NOT_FOUND") notFound();
     throw error;
   });
-  if (!loaded) notFound();
   if (loaded.status !== "DRAFT") redirect(`${base}/made/${formId}`);
   return (
     <>

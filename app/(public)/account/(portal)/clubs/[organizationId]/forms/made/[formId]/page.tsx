@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { ClubFormsStatus } from "@/components/club-forms-status";
 import { CloseMadeFormButton, DeleteMadeFormDraftButton, SendMadeFormPanel } from "@/components/club-made-form-actions";
 import { MadeFormReplies, MadeFormTotals, MadeFormTrackingTable } from "@/components/club-made-form-tables";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
@@ -39,10 +40,9 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
     );
   }
   const tracking = await getMadeFormTracking(made.viewer, organizationId, formId).catch((error: unknown) => {
-    if (error instanceof ClubFormError && error.code === "MADE_FORM_NOT_FOUND") return null;
+    if (error instanceof ClubFormError && error.code === "MADE_FORM_NOT_FOUND") notFound();
     throw error;
   });
-  if (!tracking) notFound();
   const sendable = tracking.status !== "CLOSED";
   const choices = sendable ? await listMadeFormRosterChoices(made.viewer, organizationId, formId) : [];
 
@@ -53,6 +53,7 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
         <p className="public-registration-eyebrow">{`${access.club.name} · Club year ${tracking.clubYear}`}</p>
         <h2 id="made-form-heading">{tracking.name}</h2>
         <p className="field-help">{statusText[tracking.status]}</p>
+        <ClubFormsStatus />
         {tracking.note && <p>{tracking.note}</p>}
         <h3>Questions</h3>
         <ol>

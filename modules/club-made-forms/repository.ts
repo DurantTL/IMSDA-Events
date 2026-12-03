@@ -162,7 +162,7 @@ export async function listMadeForms(viewer: ClubFormsViewer, organizationId: str
     if (!form) return [];
     const counts: MadeFormCounts = { ANSWERED: 0, WAITING: 0, EXPIRED: 0 };
     for (const link of latestPerMember(row.links)) counts[madeFormLinkState(link, now)] += 1;
-    return [{ id: row.id, name: row.name, clubYear: row.clubYear, status: row.status, questionCount: form.questions.length, counts, createdAt: row.createdAt.toISOString() }];
+    return [{ id: row.id, name: row.name, clubYear: effectiveClubYear(row, now), status: row.status, questionCount: form.questions.length, counts, createdAt: row.createdAt.toISOString() }];
   });
 }
 
@@ -216,7 +216,7 @@ export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationI
   return {
     id: row.id,
     status: row.status,
-    clubYear: row.clubYear,
+    clubYear: effectiveClubYear(row, now),
     name: form.name,
     note: form.note,
     questions: form.questions,

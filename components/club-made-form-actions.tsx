@@ -4,6 +4,7 @@ import { Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { announceClubForms } from "@/components/club-forms-status";
+import { savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -252,7 +253,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
         setError(result.message ?? "Paid could not be saved.");
         return;
       }
-      announceClubForms("Saved.");
+      announceClubForms(savedMessage());
       router.refresh();
     } catch {
       setChecked(before);
@@ -296,8 +297,7 @@ export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }:
         setError(result.message ?? "The draft could not be deleted.");
         return;
       }
-      announceClubForms("Draft deleted.");
-      router.push(formsHref);
+      router.push(`${formsHref}?draftDeleted=1`);
     } catch {
       setError("The draft could not be deleted. Check your connection and try again.");
     } finally {
