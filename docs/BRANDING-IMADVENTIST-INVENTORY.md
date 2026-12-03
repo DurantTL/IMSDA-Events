@@ -115,7 +115,7 @@ each builder.
 | `invoices/invoice-pdf.ts`, `delivery-repository.ts`, `registration-pdf/render.ts`, `repository.ts`, `registration-form-notifications/after-commit.ts` | PDF creator, producer and (registration PDF) author are the product name. The invoice stores it with its layout inputs so a rebuild gives the same bytes; an invoice stored before this change has no `layoutInputs.productName`, and a rebuild then uses the old creator text "IMAdventist" so it comes out byte-identical (`legacyInvoiceProductName`). |
 | `club-certificates/logo.ts` and the two certificate print pages | The first logo choice is labelled with the product name and prints the stored logo when its address is on this site (else the symbol). Its stored value stays "imadventist" so saved links keep working. |
 
-### Not built in 4b: needs a decision
+### Not built in 4b: needs a decision (built in 4d, see "Form templates and the setup step")
 
 These hold the conference's own wording as a fixed constant that is stored or checked as an exact text, so branding them is a design
 question, not a one-line change:
@@ -159,18 +159,126 @@ literals and builds the new wording with the seeded, an example and the blank se
 - **Account email sender** (`lib/env.ts`, `communications/account-email.ts`): `ACCOUNT_EMAIL_SENDER_NAME` has no default now. `getAccountEmailSender(branding?)` stays synchronous and uses the env value when set, else the central sender name (`defaultSenderName`, "IMSDA Events" on the live site and in the seed, read with the same branding), else the product name, else "Events". Every call site passes the branding it already read for the message body, on the same transaction client inside a transaction (one settings read per send). This was the least invasive of the two choices: an async twin would have needed the same edit at each of the 26 call sites. `docker-compose.yml` no longer defaults the variable to "IMSDA Events" (the central sender name gives the same name), and `.env.example` leaves it blank.
 - **Content Security Policy** (`security/content-security-policy.ts`): the policy is built per request in `proxy.ts`, which cannot read Platform settings, so the list of sites that may frame `/embed/*` comes from `EMBED_ALLOWED_ORIGINS` alone. With none set, only this site may frame an embed (`'self'`); this is stricter than before (it named `imsda.org` and its subdomains). `.env.example` documents the variable with `example.org`. A site that frames embeds must set it. This deployment's `docker-compose.yml` still lists `imsda.org` as the default for both the build argument and the runtime value (deploy files are per-deployment configuration), so a plain compose deploy behaves as before; the `Dockerfile` ARG and the image workflow carry the same default.
 
-### Left for 4d
+### Left for 4d (all built or listed in "Part 4d", below)
 
-- Operations text: `operations/alerting.ts` (webhook text) and `discord-alerts-domain.ts` (bot name, test message): operator-only, left on purpose.
-- Legal and fixed texts: `club-forms/definitions.ts`, `information-forms/adventurer-templates.ts`, `verbatim-texts.ts`, `PBE_RELEASE_NOTICE` in `forms/definition.ts`, the team form dates paragraph, and the items under "Not built in 4b".
-- The TLT Application form template (`forms/definition.ts`) still says "Iowa-Missouri Conference Pathfinders" in its description: the built-in form templates are pinned by a content hash (`tests/seeded-form-templates-153.test.ts`) and saved copies are compared with it, so changing the text is a saved-template update for a human to review.
-- Event starters (`event-templates/starters.ts`) still name the "Iowa-Missouri Music Festival" and carry the real event dates and venues: the name must match the seeded form template (`prisma/seed-data/form-templates/music-festival.json`), so it moves with that data.
-- Deploy defaults: `Dockerfile` (`ARG EMBED_ALLOWED_ORIGINS`) and `docker-compose.yml` (`EMBED_ALLOWED_ORIGINS` build and runtime defaults) still list `imsda.org`; `deploy/xcloud/*`, `docker-entrypoint.sh` and the READMEs and docs keep technical names.
-- `communications/email-layout.ts` `SIGNATURE_NAMES` lists the old closing names so they are stripped from earlier saved messages; it is a clean-up list, not display text.
-- The guard test for literals, the new-conference setup step, and the "later update" note on Platform settings.
-- Technical ids stay by design: the calendar `UID` ending, CSS class names and `--imsda-*` tokens, storage and cookie keys, token prefixes, the `User-Agent`, the GitHub repository links (`helpDocsBaseUrl`, `ISSUE_BASE_URL`, the roadmap link), `imadventist` file and stored-logo-choice names, `Content-Disposition` file names.
+Operations text, the legal and fixed texts, the TLT Application description, the event starters, the deploy defaults, the
+`SIGNATURE_NAMES` clean-up list, the guard test, the new-conference setup step and the "later update" note were the 4d list.
+Each is dealt with in the "Part 4d" section.
 
 Pages whose visual-check pictures may change on the seeded site: Home (staff, "Loading ..." fallback is unchanged), `/` public home (eyebrow now "Iowa-Missouri Conference" with a hyphen, was an en dash), `/events` and `/clubs` (same eyebrow; the clubs sentence is unchanged), `/clubs/forms` (eyebrow), the public event page's header card if it shows the info cards (unchanged text), and the Communications page (sender name sample is unchanged for the seeded product name).
+
+## Part 4d: built-in form text, the setup step and the guard (#2026, last part)
+
+#2026 is complete with this part, except what is listed under "Remaining" and "Event content, not branding" below.
+
+### Form templates and the setup step
+
+**Design.** The conference's names in built-in form text are named placeholders in the code's text; the text is filled from
+`loadBranding()` where a template is synced or a form is made from it (`modules/forms/branding-text.ts`, pure). Only these names
+are replaced; any other brace text is left as it is and a filled value is never read for placeholders again:
+
+| Placeholder | Filled with | Seeded value |
+| --- | --- | --- |
+| `{theOrganizationName}` | "the" + the organization name (never "the the") | the Iowa-Missouri Conference of Seventh-day Adventists |
+| `{shortName}` | the short name | Iowa-Missouri Conference |
+| `{abbreviation}`, `{abbreviationSlash}` | the new conference abbreviation setting ("EX-CO"), and the same with slashes when it is all capitals and hyphenated ("EX/CO") | IA-MO, IA/MO |
+| `{youthDepartmentContactLine}` | "Questions? Call the Youth Department at <phone> or email <club help email>", with the call or email half left out when unset and the whole line (an empty description) when neither is | the line as before |
+
+- **New setting `conferenceAbbreviation`** (Platform settings, up to 12 characters; migration
+  `20270200300000_conference_abbreviation`, no default, no data written; the seed sets "IA-MO"). It exists because the paper
+  Bible Experience form and release use "IA-MO" and "IA/MO", which are not the short name, and the seeded text had to stay
+  byte-identical. Blank uses the short name without a trailing "Conference" ("Iowa-Missouri"), or the capitals of its words
+  when that is over 12 characters. The limit keeps the longest filled text inside the form schema's length limits
+  (a test fills every template with the longest names the settings allow).
+- **Where it is filled.** Club form seeds: `filledClubFormTemplateSeeds(branding)`, used by `syncClubFormTemplates` (one settings
+  read per sync). Other templates: `codeFormTemplates(branding)` and `codeFormTemplate(key, branding)` (now take the branding),
+  read by the sync, the picker, the library and the editor; `getFormTemplate(key, branding)` fills with the neutral branding
+  when none is given, so a placeholder never reaches a page. The team form fills its own paragraph and release notice.
+- **The lock** (`template-lock.ts`) compares versions and sensitive keys, never wording, so it needed no change. The sync writes
+  a template when it is missing or the code's version is newer, as before: a template already stored is **not** rewritten when
+  a name changes. The exception is a template without a seed-file version (the TLT Application and most others), which the sync
+  already versions by content: it takes the filled text, so a changed name writes a new version, and a copy saved in the app is
+  never touched.
+- **The hash pins** (`tests/seeded-form-templates-153.test.ts`) hash the template filled with the seeded settings; the pinned
+  values did not change.
+- **The exact-text allowlist** (`information-forms/verbatim-texts.ts`) holds the Adventurer photo release with its placeholder.
+  A text is allowed when its words are exactly the allowlisted words, each placeholder holds a plain name (up to 150
+  characters, no sentence marks, brackets or colons), and the same name is used at every place; the information-form check also
+  refuses a name that would itself read as sensitive. A form made under an earlier name keeps passing. Any edit to the wording
+  still brings the sensitive-text check back.
+- **Byte-identity with the seeded settings** is proved by `tests/branding-form-text-2026-4d.test.ts`: the SHA-256 of every club
+  form seed, every built-in form template, the Bible Experience release notice, the Adventurer photo release and the youth
+  contact line, taken from the text before the change. `tests/team-form.test.ts` already pinned the dates paragraph.
+
+**Every text change** (names only; no body wording changed):
+
+| Text | Before | After |
+| --- | --- | --- |
+| Pathfinder membership application, waiver of claims (1) | "the Iowa-Missouri Conference of Seventh-day Adventists" | `{theOrganizationName}` |
+| Pathfinder photo and video release, two notes (6) | same | `{theOrganizationName}` |
+| Adventurer photo and video release (6) | same | `{theOrganizationName}` |
+| Off-premises permission slip, title | "Iowa-Missouri Conference, Pathfinder/Adventurer Club, ..." | `{shortName}, Pathfinder/Adventurer Club, ...` |
+| TLT program recommendation, applicant note | "Iowa-Missouri Conference TLT leadership" | `{shortName} TLT leadership` |
+| TLT Application (`tlt_application`) description | "Iowa-Missouri Conference Pathfinders. Apply for ..." | `{shortName} Pathfinders. Apply for ...` |
+| Adventurer club application, first section description | "Questions? Call the Youth Department at (515) 223-1197 or email youth@imsda.org" | `{youthDepartmentContactLine}` |
+| Bible Experience release notice (`PBE_RELEASE_NOTICE`, 2) | "IA-MO Conference Youth Department" | `{abbreviation} Conference Youth Department` |
+| Team form dates paragraph | "The IA/MO Conference Area Bible Experiences ..." and "The IA-MO Conference dates are different ..." | `{abbreviationSlash}` and `{abbreviation}` |
+
+**Event content, not branding** (left as it is, by design):
+
+- `Camp Heritage` in the Bible Experience release notice, and the real dates, places and the "Mid-America Union Bible Experience"
+  line in the team form's dates paragraph: they describe the event, and come from it.
+- The generic words "Conference" and "Union" in those texts ("the Conference Bible Experience", "the other Conferences in this
+  Union").
+- `modules/event-templates/starters.ts`: the "Iowa-Missouri Music Festival" name (it must match the seeded form template,
+  `prisma/seed-data/form-templates/music-festival.json`) and the festival's dates and venues; the guard lists it as event content.
+- The Camp Meeting, Women's Retreat and Spring Camporee content and the lodging and supply templates the entrypoint syncs.
+
+**New-conference setup** (`npm run branding:setup`, `scripts/setup-branding.ts`, `modules/system-admin/branding-setup.ts`):
+sets every branding field from flags (or prompts in a terminal) and clears each one not given. A fresh database holds
+these IMSDA values from older migrations, all in the Platform settings row: `organizationName` "IMSDA Events",
+`defaultSenderName`, `emailHeaderName` and `emailClubHeaderName` "IMSDA Events", `emailHelpEmail` `support@imsda.org`,
+`emailHelpPhone` `(515) 223-1197`, `shortName` "IMSDA", `productName` "IMAdventist", `productDescriptor` "Events & Club
+Ministry", `regionLine` "Iowa and Missouri" and `clubHelpEmail` `youth@imsda.org`; no other table holds one (checked by
+migrating a scratch database with no seed). Each value is checked with the Platform settings rules. It refuses to run when the
+database has a registration, a staff account or a registrant account unless given `--force`, supports `--dry-run`, prints each
+field it changed, never clears an existing passkey domain, and warns when built-in form templates already exist under the
+earlier names. It must run before the first start, because the built-in forms take their names when first created. Documented
+in `docs/SETUP-FOR-ANOTHER-ORGANIZATION.md` ("New conference setup": the flags, `EMBED_ALLOWED_ORIGINS`,
+`ACCOUNT_EMAIL_SENDER_NAME`, the passkey domain and the deploy defaults that name the conference's host).
+
+### Other changes in 4d
+
+- **Operator alerts** (`operations/alerting.ts`, `discord-alerts-domain.ts`, `discord-alert-settings.ts`): the webhook text, the
+  Discord bot name and the Discord test message name the site by the host of `APP_BASE_URL` (`alert-site-name.ts`) instead of
+  "IMAdventist". They run from the server's configuration, so they do not read the database (an alert may be about the
+  database). The webhook text now reads "[URGENT] <host>: ...", was "[URGENT] IMAdventist: ...". `buildDiscordPayload` and the
+  test message take the site name.
+- **Platform settings page**: the "Saved now; pages and emails start using it in a later update." effect note is now "Shown on
+  pages, emails and printed forms right away." (no similar note remained), and the new abbreviation field is on the page.
+- **Examples**: the abbreviation help uses "EX-CO"; the SNS topic example in an environment error is `example-ses-events`.
+- **`scripts/refresh-local-demo.ts`** reads the template through `getFormTemplate`.
+
+### The guard (`tests/branding-literal-guard-2026-4d.test.ts`)
+
+Reads every string, template and JSX text (not comments or identifiers) in `app/`, `components/`, `modules/` and `lib/` and
+fails on IMSDA, Iowa-Missouri (hyphen or dash), IA-MO, IA/MO, imsda.org or IMAdventist. The allowlist is by file and pattern with
+a reason, and an entry that matches nothing fails, so it cannot go stale. It allows: browser storage keys, cookie and header
+names, token prefixes, signing and key-derivation labels and stored reference prefixes, database session settings that triggers
+read, the password denylist words, the calendar UID suffix and Content-ID domain, the calendar-import `User-Agent`, the
+`imsda-embed` class, `imsda-message-body` and the `--imsda-*` tokens, the `imadventist-*` image paths and the stored logo
+choice value, the QR and calendar download file names, `SIGNATURE_NAMES`, the legacy invoice product name, GitHub repository
+links, the conference host's own server file and variable names in the heartbeat and backup steps, and the Music Festival event
+content. Each is a name a visitor never reads, or one that data already saved depends on.
+
+### Remaining
+
+- A site that frames embeds must set `EMBED_ALLOWED_ORIGINS`; the `Dockerfile`, `docker-compose.yml` and the image workflow still
+  carry this deployment's defaults (they are deploy configuration, now documented for a new conference).
+- Built-in forms already stored are not rewritten when a name changes (a wording change is a reviewed version bump), except the
+  forms versioned by content, as described above. On this deployment, if Platform settings hold a short name other than
+  "Iowa-Missouri Conference", the next form-templates sync writes a new version of the TLT Application with that short name.
+- Docs, scripts, tests, the seed and migrations keep their own examples; `docs/platform-documentation/` still names IMAdventist.
 
 ## #2026 part 2: public pages, page chrome and metadata
 

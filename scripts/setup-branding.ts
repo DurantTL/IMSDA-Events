@@ -40,12 +40,14 @@ Any value not given is asked for when this runs in a terminal, and left blank ot
     const arg = args[index]!;
     if (arg === "--help" || arg === "-h") usage();
     if (!arg.startsWith("--")) usage(`Unexpected argument: ${arg}`);
-    const [name, inline] = arg.slice(2).split(/=(.*)/s, 2);
+    const equals = arg.indexOf("=");
+    const name = equals === -1 ? arg.slice(2) : arg.slice(2, equals);
+    const inline = equals === -1 ? undefined : arg.slice(equals + 1);
     if (name === "force" || name === "dry-run" || name === "no-prompt") {
       flags.add(name);
       continue;
     }
-    const key = byFlag.get(name!);
+    const key = byFlag.get(name);
     if (!key) usage(`Unknown flag: --${name}`);
     const value = inline ?? args[++index];
     if (value === undefined) usage(`--${name} needs a value.`);
@@ -67,7 +69,7 @@ Any value not given is asked for when this runs in a terminal, and left blank ot
   }
 
   const plan = planBrandingSetup(values);
-  if (!plan.ok) usage(plan.errors.map((error) => `- ${error}`).join("\n"));
+  if (!plan.ok) return usage(plan.errors.map((error) => `- ${error}`).join("\n"));
 
   const prisma = getPrisma();
   try {
