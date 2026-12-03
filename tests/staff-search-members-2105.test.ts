@@ -223,6 +223,14 @@ describe("the 3-letter minimum", () => {
   });
 });
 
+describe("search words are literal text", () => {
+  it.each(["ab%cd", "___xyz", "abc%"])("%s reaches the roster query escaped", async (word) => {
+    await searchStaffRecords(sysadmin, word, now);
+    const where = JSON.stringify(database.calls[0].where);
+    expect(where).toContain(JSON.stringify(word.replace(/[\\%_]/g, (c) => `\\${c}`)).slice(1, -1));
+  });
+});
+
 describe("past members", () => {
   it("are hidden by default, including last year's roster and removed people", async () => {
     database.ignoreTake = true;

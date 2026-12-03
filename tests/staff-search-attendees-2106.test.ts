@@ -49,7 +49,7 @@ const attendee = (id: string, first: string, last: string, ev: Row, extra: { sta
 
 const database = vi.hoisted(() => ({
   attendees: [] as Row[], calls: [] as { where: Row; select: Row; take: number }[], membershipCalls: 0,
-  ignoreTake: false, read: [] as string[], clubsAdmins: new Set<string>(), audits: [] as Row[],
+  ignoreTake: false, marked: [] as string[], read: [] as string[], clubsAdmins: new Set<string>(), audits: [] as Row[],
 }));
 
 const prisma = {
@@ -88,6 +88,8 @@ vi.mock("@/modules/events/repository", () => ({ eventAccessFilter: vi.fn(async (
 import { STAFF_SEARCH_ATTENDEE_FIELDS, STAFF_SEARCH_ATTENDEE_SELECT, STAFF_SEARCH_GROUP_LIMIT, staffSearchTermsAllowed } from "@/modules/staff-search/domain";
 import { rolesThatViewPeople, searchStaffRecords } from "@/modules/staff-search/service";
 import { openAttendeeFromSearch } from "@/modules/staff-search/attendee-open";
+vi.mock("@/lib/clubs-administrator-access-record", () => ({ recordClubsAdministratorAccess: (userId: string, eventId: string) => { database.marked.push(`${userId}:${eventId}`); } }));
+
 import { rolePermissions } from "@/modules/access/permissions";
 
 const now = new Date("2027-02-01T12:00:00.000Z");
@@ -123,6 +125,7 @@ beforeEach(() => {
   database.membershipCalls = 0;
   database.ignoreTake = false;
   database.audits.length = 0;
+  database.marked.length = 0;
   database.clubsAdmins = new Set([clubsAdmin.id]);
   database.attendees = [
     attendee("a_open", "Mara", "Quillby", evOpen),
@@ -311,9 +314,7 @@ describe("limit and See all", () => {
     expect(JSON.stringify((database.calls[0] as unknown as { orderBy: unknown }).orderBy)).toBe('[{"person":{"lastName":"asc"}},{"person":{"firstName":"asc"}},{"id":"asc"}]');
   });
 
-  it("See all is that event's People page with the same words when every match is in one event, else none", async () => {
-    expect((await searchStaffRecords(sysadmin, "pine", now)).attendees.seeAllHref).toBe("/people?event=ev_open&q=pine");
-    database.attendees[1] = attendee("a_1", "Pine1", "Person", evOther);
+  it("offers no See all link yet, even when every match is in one event (the full results page, #2109, supplies it)", async () => {
     expect((await searchStaffRecords(sysadmin, "pine", now)).attendees.seeAllHref).toBeNull();
   });
 
@@ -327,7 +328,7 @@ describe("limit and See all", () => {
 
 describe("opening an attendee from search", () => {
   it("writes one audit entry (who, which attendee, event and registration) and returns the People page with the registration", async () => {
-    const path = await openAttendeeFromSearch(registrar, "a_open", now);
+    const path = await openAttendeeFromSearch(registrar, "a_open");
     expect(path).toBe("/people?event=ev_open&registration=reg_a_open");
     expect(database.audits).toHaveLength(1);
     expect(database.audits[0]).toMatchObject({
@@ -338,39 +339,71 @@ describe("opening an attendee from search", () => {
   });
 
   it("every open is audited, an adult's as well", async () => {
-    await openAttendeeFromSearch(sysadmin, "a_open", now);
-    await openAttendeeFromSearch(sysadmin, "a_open", now);
+    await openAttendeeFromSearch(sysadmin, "a_open");
+    await openAttendeeFromSearch(sysadmin, "a_open");
     expect(database.audits).toHaveLength(2);
   });
 
   it("opens a cancelled registration (the full results page can list one) but never a draft", async () => {
     database.attendees.push(attendee("a_cancelled", "Pina", "Cancelled", evOpen, { status: "CANCELLED" }), attendee("a_draft", "Pina", "Drafty", evOpen, { status: "DRAFT" }));
-    expect(await openAttendeeFromSearch(sysadmin, "a_cancelled", now)).toBe("/people?event=ev_open&registration=reg_a_cancelled");
-    expect(await openAttendeeFromSearch(sysadmin, "a_draft", now)).toBeNull();
+    expect(await openAttendeeFromSearch(sysadmin, "a_cancelled")).toBe("/people?event=ev_open&registration=reg_a_cancelled");
+    expect(await openAttendeeFromSearch(sysadmin, "a_draft")).toBeNull();
   });
 
   it("a request from another site writes no entry and goes to the event's People page without the registration", async () => {
-    expect(await openAttendeeFromSearch(sysadmin, "a_open", now, { sameOrigin: false })).toBe("/people?event=ev_open");
+    expect(await openAttendeeFromSearch(sysadmin, "a_open", { sameOrigin: false })).toBe("/people?event=ev_open");
     expect(database.audits).toHaveLength(0);
     // Still nothing for someone who may not open it.
-    expect(await openAttendeeFromSearch(nobody, "a_open", now, { sameOrigin: false })).toBeNull();
+    expect(await openAttendeeFromSearch(nobody, "a_open", { sameOrigin: false })).toBeNull();
   });
 
   it.each([["read-only staff", readOnly], ["kitchen-only staff", kitchen], ["nobody", nobody], ["a registrar of another event", { id: "u_someone_else", globalRole: null }]])("%s: not found and no audit entry", async (_name, viewer) => {
     const outside = viewer.id === "u_someone_else" ? "a_club" : "a_open";
-    expect(await openAttendeeFromSearch(viewer, outside, now)).toBeNull();
+    expect(await openAttendeeFromSearch(viewer, outside)).toBeNull();
     expect(database.audits).toHaveLength(0);
   });
 
   it("an event outside the viewer's scope, an archived event, an unknown or malformed id: not found and not audited", async () => {
-    expect(await openAttendeeFromSearch(registrar, "a_other", now)).toBeNull();
-    for (const id of ["a_archived", "a_billing", "nope", "../x", ""]) expect(await openAttendeeFromSearch(sysadmin, id, now)).toBeNull();
+    expect(await openAttendeeFromSearch(registrar, "a_other")).toBeNull();
+    for (const id of ["a_archived", "a_billing", "nope", "../x", ""]) expect(await openAttendeeFromSearch(sysadmin, id)).toBeNull();
     expect(database.audits).toHaveLength(0);
   });
 
+  it("marks the audit row's role when access came only from the Clubs Administrator role", async () => {
+    await openAttendeeFromSearch(clubsAdmin, "a_club");
+    expect(database.marked).toEqual(["u_clubsadmin:ev_club"]);
+    expect(database.audits).toHaveLength(1);
+  });
+
+  it("does not mark it for a system administrator, an event assignment, or a club event the viewer is assigned on", async () => {
+    await openAttendeeFromSearch(sysadmin, "a_club");
+    await openAttendeeFromSearch(registrar, "a_open");
+    expect(database.marked).toEqual([]);
+  });
+
   it("a Clubs Administrator opens club-event attendees only", async () => {
-    expect(await openAttendeeFromSearch(clubsAdmin, "a_club", now)).toBe("/people?event=ev_club&registration=reg_a_club");
-    expect(await openAttendeeFromSearch(clubsAdmin, "a_open", now)).toBeNull();
+    expect(await openAttendeeFromSearch(clubsAdmin, "a_club")).toBe("/people?event=ev_club&registration=reg_a_club");
+    expect(await openAttendeeFromSearch(clubsAdmin, "a_open")).toBeNull();
+  });
+});
+
+describe("search words are literal text", () => {
+  it.each(["ab%cd", "___xyz", "abc%", "100%_abc", "back\\slash"])("%s reaches the query escaped, for names", async (word) => {
+    await searchStaffRecords(sysadmin, word, now);
+    const where = JSON.stringify(database.calls[0].where);
+    const escaped = word.replace(/[\\%_]/g, (c) => `\\${c}`);
+    expect(where).toContain(JSON.stringify(escaped).slice(1, -1));
+  });
+
+  it("a confirmation code prefix is escaped too, so '_' and '%' match only themselves", async () => {
+    database.attendees = [attendee("a_one", "Zed", "Alpha", evOpen, { code: "REG-AB12CD34" })];
+    expect((await searchStaffRecords(sysadmin, "REG-AB__CD34", now)).attendees.items).toEqual([]);
+    expect(JSON.stringify(database.calls.at(-1)!.where)).toContain('"startsWith":"REG-AB\\\\_\\\\_CD34"');
+  });
+
+  it("words with no real letters never search, whatever the symbols", async () => {
+    for (const query of ["%%%", "___", "%_%_%", "a%b"]) expect((await searchStaffRecords(sysadmin, query, now)).attendees.items).toEqual([]);
+    expect(prisma.registrationAttendee.findMany).not.toHaveBeenCalled();
   });
 });
 

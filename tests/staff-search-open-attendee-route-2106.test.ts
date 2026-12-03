@@ -31,7 +31,7 @@ describe("GET /api/staff/search/open/attendee/[attendeeId]", () => {
   it("opens as the signed-in account and redirects to the People page, uncached", async () => {
     mocks.open.mockResolvedValue("/people?event=ev_1&registration=reg_1");
     const response = await call("a_1");
-    expect(mocks.open).toHaveBeenCalledWith(staff, "a_1", expect.any(Date), { sameOrigin: true });
+    expect(mocks.open).toHaveBeenCalledWith(staff, "a_1", { sameOrigin: true });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/people?event=ev_1&registration=reg_1");
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -40,7 +40,7 @@ describe("GET /api/staff/search/open/attendee/[attendeeId]", () => {
   it.each([["same-origin", true], ["none", true], ["cross-site", false], ["same-site", false]])("Sec-Fetch-Site %s: same origin is %s", async (value, expected) => {
     mocks.open.mockResolvedValue("/people?event=ev_1");
     await call("a_1", { "sec-fetch-site": value });
-    expect(mocks.open).toHaveBeenCalledWith(staff, "a_1", expect.any(Date), { sameOrigin: expected });
+    expect(mocks.open).toHaveBeenCalledWith(staff, "a_1", { sameOrigin: expected });
   });
 
   it("answers 429 with Retry-After and opens nothing when the account goes too fast", async () => {

@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
-import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/server-search";
+import { containsAnyOf, everyTermMatches, insensitiveContains, insensitiveStartsWith } from "@/lib/server-search";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
 import { eventAccessFilter } from "@/modules/events/repository";
@@ -23,7 +23,6 @@ import {
   staffChurchHref,
   staffClubHref,
   staffClubMemberOpenHref,
-  staffPeopleHref,
   staffPersonHref,
   staffSearchAttendeeStatus,
   staffSearchMemberType,
@@ -237,7 +236,7 @@ function attendeeTermMatches(term: string): Prisma.RegistrationAttendeeWhereInpu
     OR: [
       { person: { is: { firstName: contains } } },
       { person: { is: { lastName: contains } } },
-      ...(term.length >= STAFF_SEARCH_CODE_MIN_CHARACTERS ? [{ registration: { is: { confirmationCode: { startsWith: term, mode: "insensitive" as const } } } }] : []),
+      ...(term.length >= STAFF_SEARCH_CODE_MIN_CHARACTERS ? [{ registration: { is: { confirmationCode: insensitiveStartsWith(term) } } }] : []),
     ],
   };
 }
@@ -267,7 +266,7 @@ export async function hasAttendeeSearchAccess(access: AttendeeAccess): Promise<b
 }
 
 /** Attendees for the box. The caller has already checked the access and the 3-letter minimum. */
-async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean, query: string): Promise<StaffSearchGroup<StaffSearchAttendee>> {
+async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean): Promise<StaffSearchGroup<StaffSearchAttendee>> {
   const rows = await getPrisma().registrationAttendee.findMany({
     where: { AND: [attendeeSearchWhere(access, includeCancelled), ...terms.map(attendeeTermMatches)] },
     orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
@@ -286,10 +285,8 @@ async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, i
     status: staffSearchAttendeeStatus(row.registration.status),
     href: staffAttendeeOpenHref(row.id),
   }));
-  // No page searches attendees across events yet. When every match is in one event, that event's People page takes the same words.
-  const oneEvent = attendees.length > 0 && attendees.every((attendee) => attendee.eventId === attendees[0].eventId) ? attendees[0].eventId : null;
-  const seeAllHref = oneEvent ? `${staffPeopleHref(oneEvent)}&${new URLSearchParams({ q: query }).toString()}` : null;
-  return group(attendees, seeAllHref);
+  // No "See all" link yet: the full results page (#2109) supplies it.
+  return group(attendees, null);
 }
 
 /** The permissions this account holds on an event, as `resolveEventContext` computes them. */
@@ -357,7 +354,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     // No people query at all for anyone who has no People & access.
     peopleScope ? findPeopleForSearch(terms, peopleScope, now, staffSearchSeeAllHref({ group: "people", query, systemAdmin, clubsAdministration })) : Promise.resolve(group<StaffSearchPerson>([], null)),
     memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast)) : Promise.resolve(group<StaffSearchClubMember>([], null)),
-    staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled), query) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
+    staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled)) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
   ]);
 
   const eventRows = events.flatMap((event) => {

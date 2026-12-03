@@ -1,9 +1,10 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { recordClubsAdministratorAccess } from "@/lib/clubs-administrator-access-record";
 import { hasActiveClubsAdministratorGrant } from "@/modules/access/club-event-access";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { attendeeSearchWhere, hasAttendeeSearchAccess, type AttendeeAccess } from "@/modules/staff-search/service";
+import { attendeeSearchWhere, hasAttendeeSearchAccess, rolesThatViewPeople, type AttendeeAccess } from "@/modules/staff-search/service";
 import { staffPeopleHref } from "@/modules/staff-search/domain";
 
 /**
@@ -14,8 +15,7 @@ import { staffPeopleHref } from "@/modules/staff-search/domain";
  * authorization. A request that did not come from this site (`sameOrigin: false`) writes no entry and goes to the event's
  * People page without the registration.
  */
-export async function openAttendeeFromSearch(user: { id: string; globalRole?: string | null }, attendeeId: string, now = new Date(), options: { sameOrigin?: boolean } = {}): Promise<string | null> {
-  void now;
+export async function openAttendeeFromSearch(user: { id: string; globalRole?: string | null }, attendeeId: string, options: { sameOrigin?: boolean } = {}): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(attendeeId)) return null;
   const systemAdmin = user.globalRole === "SYSTEM_ADMIN";
   const access: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator: systemAdmin ? false : await hasActiveClubsAdministratorGrant(user.id) };
@@ -23,10 +23,26 @@ export async function openAttendeeFromSearch(user: { id: string; globalRole?: st
   // A link may open a cancelled registration too (the full results page can list them); the filter is otherwise the search's own.
   const attendee = await getPrisma().registrationAttendee.findFirst({
     where: { AND: [{ id: attendeeId }, attendeeSearchWhere(access, true)] },
-    select: { id: true, eventId: true, registrationId: true },
+    select: {
+      id: true,
+      eventId: true,
+      registrationId: true,
+      event: {
+        select: {
+          audience: true,
+          // The viewer's own qualifying assignment, if any: without one the access came only from the Clubs Administrator role.
+          memberships: {
+            where: { userId: user.id, status: "ACTIVE", OR: [{ role: { in: rolesThatViewPeople } }, { permissions: { has: "VIEW_SENSITIVE_DATA" } }] },
+            select: { id: true },
+          },
+        },
+      },
+    },
   });
   if (!attendee) return null;
   if (options.sameOrigin === false) return staffPeopleHref(attendee.eventId);
+  // Access through the Clubs Administrator role alone is marked on the audit row, as for other club-event access.
+  if (access.clubsAdministrator && attendee.event.audience === "CLUB" && attendee.event.memberships.length === 0) recordClubsAdministratorAccess(user.id, attendee.eventId);
   await writeAuditLog({
     actorUserId: user.id,
     eventId: attendee.eventId,

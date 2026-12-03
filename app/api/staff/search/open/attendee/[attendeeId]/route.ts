@@ -30,7 +30,7 @@ async function getHandler(request: Request, context: { params: Promise<{ attende
       );
     }
     const { attendeeId } = await context.params;
-    const path = await openAttendeeFromSearch(user, attendeeId, new Date(), { sameOrigin: sameSite(request.headers.get("sec-fetch-site")) });
+    const path = await openAttendeeFromSearch(user, attendeeId, { sameOrigin: sameSite(request.headers.get("sec-fetch-site")) });
     if (!path) return Response.json({ error: "NOT_FOUND", message: "Not found." }, { status: 404, headers });
     return new Response(null, { status: 303, headers: { ...headers, location: path } });
   } catch (error) {
