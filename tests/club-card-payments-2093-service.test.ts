@@ -279,9 +279,10 @@ describe("finishing a connection", () => {
     const { redirectUrl } = await startClubPaymentConnection(CLUB_A, "SQUARE", director, { now: NOW });
     db.failCreate = true;
     await expect(completeClubPaymentConnection({ state: stateFrom(redirectUrl), code: "c", actor: director, organizationId: CLUB_A }, { now: NOW })).rejects.toThrow("synthetic database failure");
-    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: false });
+    // The token was never stored, so only it is revoked, without a lookup that could fail too.
+    expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: true });
     expect(db.connections).toHaveLength(0);
-    // With another club on the same account, only this token is revoked.
+    // With another club on the same account, still only this token is revoked.
     db.failCreate = false;
     await connect(director, CLUB_B);
     stub.revoke.mockClear();

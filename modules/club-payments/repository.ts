@@ -228,11 +228,10 @@ export async function completeClubPaymentConnection(
   try {
     await recordConnection(record.organizationId, provider, details, input.actor);
   } catch (error) {
-    // Whatever went wrong, the access Square just granted is not kept: give it back. A second connection finishing at
-    // once always revokes just this token; otherwise only when another club shares the same account.
+    // Whatever went wrong, the access Square just granted is not kept: give it back. This token was never stored, so
+    // only it is revoked, with no database lookup first (the save may have failed because the database is down).
     const race = error instanceof ClubPaymentError;
-    const onlyThisToken = race || (await accountInUse(provider, details.accountId));
-    await adapter.revoke(details.accessToken, { onlyThisToken }).catch(() => "FAILED");
+    await adapter.revoke(details.accessToken, { onlyThisToken: true }).catch(() => "FAILED");
     if (race) return { outcome: "failed", organizationId: record.organizationId };
     throw error;
   }
