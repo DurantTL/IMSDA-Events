@@ -7257,12 +7257,14 @@ model ClubCalendarItem {
 }
 
 /// A club's reminder choice for its calendar (#1700). No row means off, so a deploy never sends anything. `daysBefore` is
-/// 1 to 14, checked in code.
+/// 1 to 14, checked in code. `includeRegistrarsAndReporters` also sends the reminder to the club's active registrars
+/// and reporters; off by default so a deploy changes nothing.
 model ClubCalendarReminderSetting {
   id                 String   @id @default(cuid())
   organizationId     String   @unique
   enabled            Boolean  @default(false)
   daysBefore         Int      @default(2)
+  includeRegistrarsAndReporters Boolean @default(false)
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt

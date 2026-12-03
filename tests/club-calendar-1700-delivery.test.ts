@@ -133,6 +133,18 @@ describe("club calendar reminders at delivery (#1700)", () => {
     expect(JSON.stringify(state.auditRows)).not.toMatch(/director@example\.test|Canoe/);
   });
 
+  it("skips a registrar or reporter's reminder with the clear switched-off note when the switch was turned off before delivery (#1999)", async () => {
+    const STAFF_NOTE = "Reminders for registrars and reporters were turned off, so the reminder was not sent.";
+    obsolete.check.mockResolvedValueOnce({ kind: "OBSOLETE", note: STAFF_NOTE });
+    const state = store();
+    const { sendEmail, done } = run(state);
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("CANCELLED");
+    expect(state.message.lastError).toBe(STAFF_NOTE);
+    expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_CANCELLED" })]);
+  });
+
   it("checks again just before the provider call, so an item deleted while the body was prepared is not reminded", async () => {
     obsolete.check.mockResolvedValueOnce(null).mockResolvedValueOnce({ kind: "OBSOLETE", note: NOTE });
     const state = store();
