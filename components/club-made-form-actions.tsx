@@ -22,8 +22,8 @@ async function post(url: string, body?: Record<string, unknown>) {
 }
 
 /**
- * Sends the form to the chosen members' parents (#2098). Each family gets its own private link in its own email. A
- * member with no parent or emergency contact email on the roster can't be picked.
+ * Sends the form to the chosen members (#2098): a child's parent or guardian, or an adult's own email. Each address gets its own email. A
+ * member with no email to send to can't be picked.
  */
 export function SendMadeFormPanel({ organizationId, formId, choices, defaultDays, rosterHref }: {
   organizationId: string;
@@ -145,7 +145,7 @@ export function ResendMadeFormButton({ organizationId, formId, memberId, name }:
   return (
     <>
       <button className="secondary-button" disabled={saving} onClick={resend} type="button">
-        <Send aria-hidden="true" size={13} /> {saving ? "Sending…" : "Resend"}<span className="sr-only"> to the parent of {name}</span>
+        <Send aria-hidden="true" size={13} /> {saving ? "Sending…" : "Resend"}<span className="sr-only"> for {name}</span>
       </button>
       {message && <small className={failed ? "club-report-problem" : "field-help"} role={failed ? "alert" : "status"}>{message}</small>}
     </>

@@ -164,7 +164,7 @@ export const madeFormSendOutcomeText: Record<MadeFormSendOutcome, string> = {
   NO_PARENT_EMAIL: "No parent or emergency contact email on the roster",
   NO_EMAIL: "No email on file",
   NOT_ELIGIBLE: "Not on the roster as a person",
-  RATE_LIMITED: "This parent's address has been sent this form 3 times in the last hour, or 12 club emails in all: try again later",
+  RATE_LIMITED: "This address has been sent this form 3 times in the last hour, or 12 club emails in all: try again later",
   CLUB_LIMIT: "Your club's daily limit of emails is used up: try again tomorrow",
   NOT_FOUND: "Not on the roster",
   FAILED: "Could not be sent",

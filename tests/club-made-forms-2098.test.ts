@@ -288,6 +288,25 @@ describe("sending", () => {
   });
 });
 
+describe("the send picker", () => {
+  it("lists children and adults with yes/no email flags and never an address", async () => {
+    mocks.rosterFindMany.mockResolvedValue([
+      rosterChild("member-1"),
+      rosterChild("member-2", ""),
+      { id: "member-3", attendeeType: "STAFF", person: { firstName: "Ada", lastName: "Leader", normalizedEmail: "ada@example.test" }, parents: [], guardians: [], contact: null },
+      { id: "member-4", attendeeType: "ADULT", person: { firstName: "Ben", lastName: "Helper", normalizedEmail: null }, parents: [], guardians: [], contact: null },
+    ]);
+    mocks.linkFindMany.mockResolvedValue([]);
+    const choices = await listMadeFormRosterChoices(director, "club-a", "form-1");
+    const byId = Object.fromEntries(choices.map((choice) => [choice.id, choice]));
+    expect(byId["member-1"]).toMatchObject({ adult: false, hasEmail: true });
+    expect(byId["member-2"]).toMatchObject({ adult: false, hasEmail: false });
+    expect(byId["member-3"]).toMatchObject({ adult: true, hasEmail: true });
+    expect(byId["member-4"]).toMatchObject({ adult: true, hasEmail: false });
+    expect(JSON.stringify(choices)).not.toContain("@");
+  });
+});
+
 describe("first send and deleting a draft", () => {
   it("puts a draft in the year it is first sent in", async () => {
     mocks.formFindFirst.mockResolvedValue(formRow({ status: "DRAFT", clubYear: "2025-26" }));
