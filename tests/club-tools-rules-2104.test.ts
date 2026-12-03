@@ -38,5 +38,7 @@ describe("Club tools rules match each feature's own rule", () => {
     expect(clubToolRoleAllows("master-guide-tracking", caps)).toBe(canManageMasterGuide(caps));
     expect(clubToolRoleAllows("club-messages", caps)).toBe(caps.guardians && canSendClubMessages(caps));
     expect(clubToolRoleAllows("club-calendar", caps)).toBe(true);
+    // The Card payments page opens for the roles that can edit the club profile (loadClubCardPaymentsPage).
+    expect(clubToolRoleAllows("card-payments", caps)).toBe(caps.editProfile);
   });
 });
