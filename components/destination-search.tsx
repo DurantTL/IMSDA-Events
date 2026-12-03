@@ -118,7 +118,10 @@ export function DestinationSearch<R extends { query: string } = StaffSearchResul
       guard: guardedNavigate,
       reset,
       navigate: (href) => {
-        router.push(href);
+        // An API link (a club member's audited open route) answers with a redirect, so the browser follows it itself; the
+        // client router would fetch it once and then load it again.
+        if (href.startsWith("/api/")) window.location.assign(href);
+        else router.push(href);
         onNavigated?.();
       },
     });

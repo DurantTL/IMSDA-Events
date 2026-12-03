@@ -3,20 +3,28 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/server-search";
-import { hasActiveClubsAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
+import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission } from "@/modules/access/permissions";
 import { eventAccessFilter } from "@/modules/events/repository";
+import { clubYearFor } from "@/modules/club-rosters/domain";
+import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { clubPeopleWhere, mergePeopleCandidates, type PeopleCandidate } from "@/modules/system-admin/people-directory-model";
 import {
   STAFF_SEARCH_GROUP_LIMIT,
+  STAFF_SEARCH_MEMBER_SELECT,
   cleanStaffSearchQuery,
+  clubMemberTermsAllowed,
   emptyStaffSearchResult,
   staffChurchHref,
   staffClubHref,
+  staffClubMemberOpenHref,
   staffPersonHref,
+  staffSearchMemberType,
+  youthDirectoryClubHref,
   staffSearchSeeAllHref,
   staffSearchTerms,
   yearRange,
+  type StaffSearchClubMember,
   type StaffSearchGroup,
   type StaffSearchPerson,
   type StaffSearchResult,
@@ -38,6 +46,12 @@ import {
  *   and website account; an active Clubs Administrator only club people (`clubPeopleWhere`, put inside the query for both
  *   tables, as `findPeople` does). Anyone else gets an empty group and no people query is run. A staff login and its linked
  *   website account are one row. Only the name (the email when there is none), the kind and the link are returned.
+ *
+ * - Club members (#2105): people on club rosters, who mostly have no account. A system administrator or an active Clubs
+ *   Administrator (the roles that open every staff club page) searches every club's current roster; an active Youth Admin only
+ *   the youth the Youth directory lists (`youthRosterWhere`); anyone else gets an empty group and no roster query runs. Each
+ *   search word needs 3 letters. Only the name, club and member type are selected; the link goes through an audited open
+ *   route. Past members are included only when the search asks (`includePast`), never for a Youth Admin.
  *
  * Only the fields shown are selected. A club's director name is used to match and is never selected.
  */
@@ -120,6 +134,56 @@ async function findPeopleForSearch(terms: string[], scope: "full" | "clubs", now
   return group(people, seeAllHref);
 }
 
+export type MemberScope = "full" | "youth";
+
+/** Which roster rows this viewer may open from search: all (system administrator, Clubs Administrator), youth only (Youth Admin), or none. Read from the database. */
+export async function resolveMemberSearchScope(user: Viewer, clubsAdministrator?: boolean): Promise<MemberScope | null> {
+  if (user.globalRole === "SYSTEM_ADMIN") return "full";
+  if (clubsAdministrator ?? await hasActiveClubsAdministratorGrant(user.id)) return "full";
+  return (await hasActiveYouthAdministratorGrant(user.id)) ? "youth" : null;
+}
+
+/**
+ * The roster rows a scope may open, as one Prisma filter put inside the query. Youth scope is exactly the Youth
+ * directory's rows (`listYouthDirectoryRows`): active youth of an active conference club, this club year, never past members.
+ */
+export function memberScopeWhere(scope: MemberScope, now: Date, includePast: boolean): Prisma.ClubRosterMemberWhereInput {
+  if (scope === "youth") return { clubYear: clubYearFor(now), status: "ACTIVE", attendeeType: "YOUTH", organization: conferenceClubWhere() };
+  return {
+    organization: { type: "CLUB" },
+    attendeeType: { in: ["YOUTH", "STAFF", "ADULT"] },
+    ...(includePast ? { status: { in: ["ACTIVE", "INACTIVE"] } } : { clubYear: clubYearFor(now), status: "ACTIVE" }),
+  };
+}
+
+function memberTermMatches(term: string): Prisma.ClubRosterMemberWhereInput {
+  const contains = insensitiveContains(term);
+  return { person: { is: { anonymizedAt: null, OR: [{ firstName: contains }, { lastName: contains }] } } };
+}
+
+/** Club members for the box. The caller has already checked the scope and the 3-letter minimum. */
+async function findClubMembersForSearch(terms: string[], scope: MemberScope, now: Date, includePast: boolean): Promise<StaffSearchGroup<StaffSearchClubMember>> {
+  const rows = await getPrisma().clubRosterMember.findMany({
+    where: { AND: [memberScopeWhere(scope, now, includePast), ...terms.map(memberTermMatches)] },
+    orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
+    take,
+    select: STAFF_SEARCH_MEMBER_SELECT,
+  });
+  const members = rows.map((row): StaffSearchClubMember => ({
+    id: row.id,
+    name: `${row.person?.firstName ?? ""} ${row.person?.lastName ?? ""}`.trim(),
+    clubId: row.organization.id,
+    club: row.organization.name,
+    memberType: staffSearchMemberType({ attendeeType: row.attendeeType, clubKind: row.organization.clubKind }),
+    href: staffClubMemberOpenHref(row.id),
+  }));
+  // No page searches members by name across clubs. When every match is in one club that club's page (or the Youth directory
+  // for that club) shows the rest; otherwise the Youth Admin gets the directory and the others get no link.
+  const oneClub = members.length > 0 && members.every((member) => member.clubId === members[0].clubId) ? members[0].clubId : null;
+  const seeAllHref = scope === "youth" ? (oneClub ? youthDirectoryClubHref(oneClub) : "/admin/youth") : oneClub ? staffClubHref(oneClub) : null;
+  return group(members, seeAllHref);
+}
+
 /** The permissions this account holds on an event, as `resolveEventContext` computes them. */
 function permissionsOnEvent(input: {
   systemAdmin: boolean;
@@ -134,7 +198,7 @@ function permissionsOnEvent(input: {
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
 
-export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date()): Promise<StaffSearchResult> {
+export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean } = {}): Promise<StaffSearchResult> {
   const query = cleanStaffSearchQuery(rawQuery);
   const terms = staffSearchTerms(query);
   if (terms.length === 0) return emptyStaffSearchResult();
@@ -146,7 +210,9 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   const seeAll = (key: "clubs" | "events" | "churches") => staffSearchSeeAllHref({ group: key, query, systemAdmin, clubsAdministration });
 
   const peopleScope = systemAdmin ? "full" : clubsAdministrator ? "clubs" : null;
-  const [clubs, events, churches, people] = await Promise.all([
+  // The roster is read only for a viewer with a scope and words of 3 letters or more; the grant lookups wait for the words.
+  const memberScope = clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
+  const [clubs, events, churches, people, members] = await Promise.all([
     clubsAdministration
       ? prisma.organization.findMany({
         where: { type: "CLUB", ...everyTermMatches(terms, (term) => clubTermMatches(term, now)) },
@@ -180,6 +246,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
       : Promise.resolve([]),
     // No people query at all for anyone who has no People & access.
     peopleScope ? findPeopleForSearch(terms, peopleScope, now, staffSearchSeeAllHref({ group: "people", query, systemAdmin, clubsAdministration })) : Promise.resolve(group<StaffSearchPerson>([], null)),
+    memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast)) : Promise.resolve(group<StaffSearchClubMember>([], null)),
   ]);
 
   const eventRows = events.flatMap((event) => {
@@ -199,5 +266,6 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     events: group(eventRows, seeAll("events")),
     churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches")),
     people,
+    members,
   };
 }

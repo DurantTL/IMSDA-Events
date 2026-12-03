@@ -13,7 +13,7 @@ const MAX_TERMS = 4;
 /** Requests one signed-in account may make per minute (the box is debounced; this only stops a runaway script). */
 export const STAFF_SEARCH_REQUESTS_PER_MINUTE = 240;
 
-export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people";
+export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members";
 
 export type StaffSearchClub = {
   id: string;
@@ -53,6 +53,59 @@ export type StaffSearchPerson = {
   href: string;
 };
 
+/** What a person on a club roster is, in words (#2105). Underage children are not club members and are never searched. */
+export const staffSearchMemberTypes = ["Pathfinder", "Adventurer", "Staff or adult"] as const;
+
+/**
+ * One person on a club roster (#2105). The whole list of what a result may hold is `STAFF_SEARCH_MEMBER_FIELDS`: the name,
+ * the club and the member type, and the link. Never a birth date, age, grade, school, guardian, address, phone, email,
+ * photo, note, form answer or health detail.
+ */
+export type StaffSearchClubMember = {
+  /** The roster row id. */
+  id: string;
+  name: string;
+  clubId: string;
+  club: string;
+  memberType: (typeof staffSearchMemberTypes)[number];
+  /** The audited open route, never the destination itself. */
+  href: string;
+};
+
+/** Every field a club member result may hold; the guard test checks results hold nothing else. */
+export const STAFF_SEARCH_MEMBER_FIELDS = ["id", "name", "clubId", "club", "memberType", "href"] as const;
+
+/** Every column the roster read may select for this group (plus the club kind, used only to say Pathfinder or Adventurer). */
+export const STAFF_SEARCH_MEMBER_SELECT = {
+  id: true,
+  attendeeType: true,
+  person: { select: { firstName: true, lastName: true } },
+  organization: { select: { id: true, name: true, clubKind: true } },
+} as const;
+
+/** The fewest letters a search word needs before club members are searched (#2105). */
+export const STAFF_SEARCH_MEMBER_MIN_LETTERS = 3;
+
+/** Whether every word has enough letters to search people on rosters. One short word means no member search at all. */
+export function clubMemberTermsAllowed(terms: readonly string[]): boolean {
+  return terms.length > 0 && terms.every((term) => (term.match(/\p{L}/gu)?.length ?? 0) >= STAFF_SEARCH_MEMBER_MIN_LETTERS);
+}
+
+export function staffSearchMemberType(input: { attendeeType: string; clubKind: string }): (typeof staffSearchMemberTypes)[number] {
+  if (input.attendeeType === "YOUTH") return input.clubKind === "ADVENTURER" ? "Adventurer" : "Pathfinder";
+  return "Staff or adult";
+}
+
+/** Where a club member result links: the route that checks the viewer again, writes the audit entry and redirects. */
+export const staffClubMemberOpenHref = (memberId: string) => `/api/staff/search/open/club-member/${encodeURIComponent(memberId)}`;
+
+/** The anchor on the staff club page's roster row. */
+export const staffClubMemberRowHref = (organizationId: string, memberId: string, clubYear?: string | null, currentClubYear?: string) =>
+  `${staffClubHref(organizationId)}${clubYear && clubYear !== currentClubYear ? `?year=${encodeURIComponent(clubYear)}` : ""}#member-${encodeURIComponent(memberId)}`;
+
+/** The Youth directory filtered to one club (it has no name filter). */
+export const youthDirectoryClubHref = (organizationId: string) => withQuery("/admin/youth", { club: organizationId });
+
 export type StaffSearchGroup<T> = {
   items: T[];
   /** True when more than `STAFF_SEARCH_GROUP_LIMIT` records match. */
@@ -67,11 +120,12 @@ export type StaffSearchResult = {
   events: StaffSearchGroup<StaffSearchEvent>;
   churches: StaffSearchGroup<StaffSearchChurch>;
   people: StaffSearchGroup<StaffSearchPerson>;
+  members: StaffSearchGroup<StaffSearchClubMember>;
 };
 
 export function emptyStaffSearchResult(query = ""): StaffSearchResult {
   const empty = <T,>(): StaffSearchGroup<T> => ({ items: [], more: false, seeAllHref: null });
-  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty() };
+  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty() };
 }
 
 /** The query as searched: NFKC-normalised, length-capped, whitespace collapsed. Blank when it holds no letter or digit. */
@@ -111,6 +165,8 @@ export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query
     if (input.systemAdmin) return withQuery("/admin/organizations", { kind: "CLUB", q: query });
     return input.clubsAdministration ? withQuery("/admin/clubs", { q: query }) : null;
   }
+  // Club members have no page that searches by name across clubs; the service offers the club page or the Youth directory.
+  if (group === "members") return null;
   if (group === "churches") return input.systemAdmin ? withQuery("/admin/organizations", { kind: "CHURCH", q: query }) : null;
   // The assigned-events page takes no words, so only the system-wide directory is offered.
   return input.systemAdmin ? withQuery("/admin/events", { q: query }) : null;

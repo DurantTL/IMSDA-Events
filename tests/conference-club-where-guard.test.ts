@@ -41,7 +41,7 @@ const LOOSE_ALLOWED: Record<string, { count: number; reason: string }> = {
   "modules/system-admin/people-directory.ts": { count: 2, reason: "Staff people view scoped to club roles of any club, so a visiting club's people stay findable" },
   "modules/system-admin/people-directory-model.ts": { count: 2, reason: "People scope filter for club roles of any club, visiting clubs included" },
   "modules/organizations/director-access.ts": { count: 1, reason: "A person's own grants: a visiting club's director keeps their portal" },
-  "modules/staff-search/service.ts": { count: 1, reason: "Staff search finds a visiting club by name like any club" },
+  "modules/staff-search/service.ts": { count: 2, reason: "Staff search finds a visiting club by name like any club, and its roster members for the roles that open every staff club page (#2105)" },
 };
 
 function sourceFiles(dir: string): string[] {
