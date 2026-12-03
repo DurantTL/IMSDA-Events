@@ -71,3 +71,34 @@
 }
 /* Long names wrap inside their row rather than pushing the row wider than the screen. */
 .roster :global(.meta-stack) { min-width: 0; overflow-wrap: anywhere; }
+
+/* Selected person (#1577): at 1024px and wider the list and a sticky panel sit side by side; below that the panel is a bottom sheet. */
+.split { display: block; }
+.splitBeside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 16px; align-items: start; }
+.list { min-width: 0; }
+.rowSelected.row { background: var(--imsda-purple-soft); box-shadow: inset 4px 0 0 var(--imsda-purple); }
+.detailsButton { justify-self: start; min-height: var(--touch-target, 44px); margin-top: 2px; border: 0; background: transparent; color: var(--imsda-purple); padding: 0 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; text-decoration: underline; cursor: pointer; }
+.row.row .detailsButton.detailsButton { border: 0; background: transparent; color: var(--imsda-purple); }
+.detailsButton[aria-pressed="true"] { text-decoration-thickness: 2px; }
+
+.panelColumn { position: sticky; top: 16px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--card); padding: 16px; }
+.panelEmpty { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.5; }
+.panelBody { display: grid; gap: 12px; min-width: 0; }
+.panelBody :global(.eyebrow) { margin: 0; }
+.panelName { margin: 0; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 1.25rem); line-height: 1.25; overflow-wrap: anywhere; }
+.panelName:focus-visible { outline: 3px solid var(--imsda-purple); outline-offset: 2px; border-radius: var(--radius-element); }
+.panelFacts { display: grid; gap: 6px; margin: 0; }
+.panelFacts div { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.panelFacts dt { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.panelFacts dd { margin: 0; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; overflow-wrap: anywhere; }
+.panelReady { display: grid; gap: 10px; border: 1px solid var(--imsda-purple); border-radius: var(--radius-element); background: var(--imsda-purple-soft); padding: 12px; }
+.panelReady h3 { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.panelState { margin: 0; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; overflow-wrap: anywhere; }
+.panelPrimary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; text-align: center; overflow-wrap: anywhere; }
+.panelPrimary:global(.undo-button) { border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.panelLink { display: inline-flex; align-items: center; min-height: var(--touch-target, 44px); color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); text-decoration: underline; }
+.panelNext { width: 100%; min-height: var(--touch-target, 44px); }
+.panelNote { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.4; }
+.sheet { position: relative; padding-top: 52px; }
+.sheetClose { position: absolute; top: 8px; right: 8px; min-width: var(--touch-target, 44px); min-height: var(--touch-target, 44px); }
+.row.row .detailsButton.detailsButton { grid-column: auto; justify-self: start; align-self: start; width: auto; min-height: var(--touch-target, 44px); }
