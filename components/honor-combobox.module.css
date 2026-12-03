@@ -12,3 +12,19 @@
 .label {
   min-width: 0;
 }
+
+/* The heading over honors found by what their requirements say (#2112). */
+.groupHeading {
+  color: var(--muted);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 600;
+  padding: 8px 12px 4px;
+  pointer-events: none;
+}
+
+.snippet {
+  color: var(--muted);
+  display: block;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  margin-top: 2px;
+}
