@@ -129,7 +129,7 @@ export function HonorCombobox({
     const controller = new AbortController();
     (async () => {
       try {
-        const response = await fetch(`/api/honors/requirement-search?q=${encodeURIComponent(settledQuery.trim())}`, { signal: controller.signal });
+        const response = await fetch(`/api/honors/requirement-search?q=${encodeURIComponent(settledQuery.trim())}`, { cache: "no-store", signal: controller.signal });
         // Not allowed to ask (a staff role without the catalog): stop asking; the name matches carry on alone.
         if (response.status === 401 || response.status === 403) { requirementsRefused.current = true; return; }
         if (!response.ok) return;
