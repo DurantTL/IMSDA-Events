@@ -14,7 +14,7 @@ import styles from "@/components/club-certificates.module.css";
 
 /**
  * The award name, the date and the clubs to print for (#2052). It is a plain form that opens the print page (a GET), so it
- * works the same with or without scripts; the browser holds the name to one line and the limit. The server checks again,
+ * shows a preview and records nothing, and works the same with or without scripts; the browser holds the name to one line and the limit. The server checks again,
  * and only an active conference club gets a certificate. Nothing is sent to anyone.
  */
 export function ClubAwardForm({ clubs }: { clubs: ClubAwardClubOption[] }) {
@@ -133,7 +133,7 @@ function WithdrawButton({ row }: { row: IssuedClubAwardRow }) {
 
 /** The club award certificates issued so far (#2052), newest first, each valid one with a Withdraw button that asks first. */
 export function IssuedClubAwards({ rows, total }: { rows: IssuedClubAwardRow[]; total: number }) {
-  if (rows.length === 0) return <p className="inline-notice">No club award certificates have been printed yet. Each one you print gets a verification number and shows up here.</p>;
+  if (rows.length === 0) return <p className="inline-notice">No club award certificates have been printed yet. Each one you record gets a verification number and shows up here.</p>;
   return (
     <>
       <p className={styles.meta}>{total > rows.length ? `The latest ${rows.length} are listed; ${total} certificates have been printed in all.` : `${total} printed ${total === 1 ? "certificate" : "certificates"}.`}</p>

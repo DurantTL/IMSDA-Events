@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   },
   isClubFeatureEnabled: vi.fn(),
   loadClubCertificates: vi.fn(),
-  loadCertificateSheets: vi.fn(),
+  loadCertificatePreview: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
@@ -40,7 +40,7 @@ vi.mock("@/modules/club-features/repository", () => ({ isClubFeatureEnabled: moc
 vi.mock("@/modules/club-rosters/home-view", () => ({ yearLabel: (year: string) => year }));
 vi.mock("@/modules/club-certificates/repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/club-certificates/repository")>("@/modules/club-certificates/repository");
-  return { ...actual, loadClubCertificates: mocks.loadClubCertificates, loadCertificateSheets: mocks.loadCertificateSheets };
+  return { ...actual, loadClubCertificates: mocks.loadClubCertificates, loadCertificatePreview: mocks.loadCertificatePreview };
 });
 
 import CertificatesPage, { metadata } from "@/app/(public)/account/(portal)/clubs/[organizationId]/certificates/page";
@@ -81,7 +81,7 @@ beforeEach(() => {
   mocks.passkeysConfigured.mockResolvedValue(false);
   mocks.isClubFeatureEnabled.mockResolvedValue(true);
   mocks.loadClubCertificates.mockImplementation(async (_id: string, capabilities: { editProfile: boolean }) => (capabilities.editProfile ? list : null));
-  mocks.loadCertificateSheets.mockImplementation(async (_id: string, capabilities: { editProfile: boolean }) => (capabilities.editProfile ? { clubName: "Test Pathfinders", sheets: [{ ...candidate, code: "ABCD2345" }] } : null));
+  mocks.loadCertificatePreview.mockImplementation(async (_id: string, capabilities: { editProfile: boolean }) => (capabilities.editProfile ? { clubName: "Test Pathfinders", sheets: [{ ...candidate, code: "ABCD2345" }] } : null));
 });
 
 describe("the certificates page", () => {
@@ -155,9 +155,9 @@ describe("the print page", () => {
   it.each(["DIRECTOR", "DEPUTY"] as const)("shows the certificates to a club %s", async (role) => {
     signedInAs(role);
     expect(await PrintPage(printProps())).not.toBeNull();
-    expect(mocks.loadCertificateSheets.mock.calls[0]![0]).toBe("club-1");
-    expect(mocks.loadCertificateSheets.mock.calls[0]![2]).toBe("h:m1:h1");
-    expect(mocks.loadCertificateSheets.mock.calls[0]![3]).toEqual({ accountId: "account-1" });
+    expect(mocks.loadCertificatePreview.mock.calls[0]![0]).toBe("club-1");
+    expect(mocks.loadCertificatePreview.mock.calls[0]![2]).toBe("h:m1:h1");
+    expect(mocks.loadCertificatePreview.mock.calls[0]).toHaveLength(3); // no actor: the page only reads
   });
 
   it("shows one certificate per item with only the name, what was completed, the date and the club", async () => {
@@ -176,7 +176,7 @@ describe("the print page", () => {
     const six = () => {
       signedInAs("DIRECTOR");
       const sheets = Array.from({ length: 6 }, (_, i) => ({ ...candidate, key: `h:m${i}:h1`, code: `ABCD234${i}` }));
-      mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Pathfinders", sheets });
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", sheets });
     };
     const render = async (layout?: string) => renderToStaticMarkup((await PrintPage(printProps("h:m1:h1", "club-1", layout))) as ReactElement);
 
@@ -206,14 +206,65 @@ describe("the print page", () => {
 
     it("shows no layout choice when nothing is left to print", async () => {
       signedInAs("DIRECTOR");
-      mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Pathfinders", sheets: [] });
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", sheets: [] });
       expect(await render("4")).not.toContain("Four per sheet");
+    });
+  });
+
+  describe("the preview and Record and print (#2052)", () => {
+    it("shows unrecorded certificates with a placeholder, a summary and the record button, and no Print button or QR code", async () => {
+      signedInAs("DIRECTOR");
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", clubKind: null, sheets: [{ ...candidate, code: null }, { ...candidate, key: "h:m2:h1", code: null }] });
+      const html = renderToStaticMarkup((await PrintPage(printProps("h:m1:h1,h:m2:h1", "club-1", "2"))) as ReactElement);
+      expect(html).toContain("These 2 certificates are not recorded yet.");
+      expect(html).toContain("Number given when recorded");
+      expect(html).toContain("Record and print");
+      expect(html).toContain('action="/api/attendee/clubs/club-1/certificates/record"');
+      expect(html).toContain('method="post"');
+      expect(html).toContain('type="hidden" name="items" value="h:m1:h1,h:m2:h1"');
+      expect(html).toContain('type="hidden" name="layout" value="2"');
+      expect(html).not.toContain("report-print-button");
+      expect(html).not.toContain("<svg aria-label=\"QR code");
+      expect(html).toContain("_unrecorded_");
+      expect(html).toContain("are not printed");
+    });
+
+    it("keeps the logo choice in the record form", async () => {
+      signedInAs("DIRECTOR");
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", clubKind: null, sheets: [{ ...candidate, code: null }] });
+      const html = renderToStaticMarkup((await PrintPage({ params: Promise.resolve({ organizationId: "club-1" }), searchParams: Promise.resolve({ items: "h:m1:h1", logo: "tlt" }) })) as ReactElement);
+      expect(html).toContain('type="hidden" name="logo" value="tlt"');
+    });
+
+    it("shows the normal Print button and no record button when every certificate is already recorded", async () => {
+      signedInAs("DIRECTOR");
+      const html = renderToStaticMarkup((await PrintPage(printProps())) as ReactElement);
+      expect(html).toContain("report-print-button");
+      expect(html).not.toContain("Record and print");
+      expect(html).not.toContain("Number given when recorded");
+      expect(html).not.toContain("_unrecorded_");
+    });
+
+    it("counts a mix, still shows the numbers of the recorded ones and asks to record", async () => {
+      signedInAs("DIRECTOR");
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", clubKind: null, sheets: [{ ...candidate, code: null }, { ...candidate, key: "h:m2:h1", code: "ABCD2345" }] });
+      const html = renderToStaticMarkup((await PrintPage(printProps("h:m1:h1,h:m2:h1"))) as ReactElement);
+      expect(html).toContain("This certificate is not recorded yet.");
+      expect(html).toContain("ABCD-2345");
+      expect(html).toContain("Number given when recorded");
+    });
+
+    it("says so when recording failed", async () => {
+      signedInAs("DIRECTOR");
+      mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", clubKind: null, sheets: [{ ...candidate, code: null }] });
+      const html = renderToStaticMarkup((await PrintPage({ params: Promise.resolve({ organizationId: "club-1" }), searchParams: Promise.resolve({ items: "h:m1:h1", problem: "1" }) })) as ReactElement);
+      expect(html).toContain("could not be recorded");
     });
   });
 
   it("shows a notice and no print button when nothing is left to print", async () => {
     signedInAs("DIRECTOR");
-    mocks.loadCertificateSheets.mockResolvedValue({ clubName: "Test Pathfinders", sheets: [] });
+    mocks.loadCertificatePreview.mockResolvedValue({ clubName: "Test Pathfinders", sheets: [] });
     const html = renderToStaticMarkup((await PrintPage(printProps("junk"))) as ReactElement);
     expect(html).toContain("Nothing to print");
     expect(html).not.toContain("<section");
@@ -228,7 +279,7 @@ describe("the print page", () => {
     signedInAs("REGISTRAR");
     await expect(PrintPage(printProps())).rejects.toThrow("NEXT_NOT_FOUND");
     signedInAs("DIRECTOR");
-    mocks.loadCertificateSheets.mockResolvedValue(null);
+    mocks.loadCertificatePreview.mockResolvedValue(null);
     await expect(PrintPage(printProps())).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
@@ -239,6 +290,6 @@ describe("the print page", () => {
   ])("loads nothing for %s", async (_name, arrange) => {
     arrange();
     expect(await PrintPage(printProps())).toBeNull();
-    expect(mocks.loadCertificateSheets).not.toHaveBeenCalled();
+    expect(mocks.loadCertificatePreview).not.toHaveBeenCalled();
   });
 });

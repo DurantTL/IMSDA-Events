@@ -110,10 +110,19 @@ async function listIssuedCertificates(organizationId: string): Promise<{ total: 
   };
 }
 
-export type CertificateSheet = CertificateCandidate & { code: string };
+/** A certificate to print: its verification number once recorded, or null while it is only a preview. */
+export type CertificateSheet = CertificateCandidate & { code: string | null };
 export type ClubCertificateSheets = { clubName: string; clubKind: string | null; sheets: CertificateSheet[] };
 
 export const CODE_ATTEMPTS = 6;
+
+/** A certificate number could not be made after several tries; the person is told to try again. */
+export class CertificateRecordError extends Error {
+  constructor() {
+    super("A certificate number could not be made. Try recording again.");
+    this.name = "CertificateRecordError";
+  }
+}
 
 export function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -129,9 +138,20 @@ function actorMetadata(actor: ClubFeatureActor) {
     : { ...(actor.actAsId ? { actAsId: actor.actAsId } : {}), ...(actor.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {}) };
 }
 
+/** The picked completions, re-checked on the server against this club's current completions; anything else is dropped without a word. */
+async function chosenCandidates(organizationId: string, items: string | string[] | undefined, now: Date): Promise<CertificateCandidate[]> {
+  const keys = parseCertificateItems(items);
+  return keys.length === 0 ? [] : selectCertificates(keys, await loadCandidates(organizationId, now));
+}
+
+async function clubForSheets(organizationId: string) {
+  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true, clubKind: true } });
+  return { clubName: club?.name ?? "", clubKind: club?.clubKind ?? null };
+}
+
 /**
  * The record of each sheet: the valid one for this completion when there is one (a reprint keeps its number), otherwise
- * a new one with a fresh verification number. A voided certificate is never reused. Two prints at once end in one row:
+ * a new one with a fresh verification number. A voided certificate is never reused. Two records at once end in one row:
  * the loser of the unique key re-reads the winner's, and a number that collides is drawn again.
  */
 async function issueSheets(organizationId: string, clubName: string, candidates: CertificateCandidate[], actor: ClubFeatureActor): Promise<{ sheets: CertificateSheet[]; createdIds: string[] }> {
@@ -165,24 +185,44 @@ async function issueSheets(organizationId: string, clubName: string, candidates:
         code = created.code;
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
-        // Either another print made this certificate first (use theirs) or the number collided (draw another).
+        // Either another record made this certificate first (use theirs) or the number collided (draw another).
         const winner = await prisma.clubCertificate.findUnique({ where: { activeKey }, select: { code: true } });
         if (winner) code = winner.code;
       }
     }
-    if (!code) throw new Error("A certificate number could not be made. Try printing again.");
+    if (!code) throw new CertificateRecordError();
     sheets.push({ ...candidate, code });
   }
   return { sheets, createdIds };
 }
 
 /**
- * The certificates to print. Each requested item is re-checked on the server against this club's current completions;
- * anything else (another club's member, a voided or replaced entry, a made-up key) is dropped without a word. Each kept
- * one is recorded with its verification number, or gets the number it already has (#2052). Null when this viewer or
- * club may not use certificates.
+ * The certificates to show before anything is recorded (read only). Each requested item is re-checked on the server
+ * against this club's current completions; anything else (another club's member, a voided or replaced entry, a made-up
+ * key) is dropped without a word. A completion that is already recorded shows the number it has; the rest show none
+ * (#2052). Null when this viewer or club may not use certificates.
  */
-export async function loadCertificateSheets(
+export async function loadCertificatePreview(
+  organizationId: string,
+  capabilities: Pick<ClubCapabilities, "editProfile">,
+  items: string | string[] | undefined,
+  now = new Date(),
+): Promise<ClubCertificateSheets | null> {
+  if (!(await clubCertificatesAvailable(organizationId, capabilities))) return null;
+  const { clubName, clubKind } = await clubForSheets(organizationId);
+  const chosen = await chosenCandidates(organizationId, items, now);
+  const keyOf = (candidate: CertificateCandidate) => certificateActiveKey({ organizationId, personId: candidate.personId, kind: candidate.kind, refId: certificateRefId(candidate), completedOn: candidate.completedOn });
+  const existing = chosen.length === 0 ? [] : await getPrisma().clubCertificate.findMany({ where: { activeKey: { in: chosen.map(keyOf) } }, select: { activeKey: true, code: true } });
+  const codeByKey = new Map(existing.flatMap((row) => (row.activeKey ? [[row.activeKey, row.code] as const] : [])));
+  return { clubName, clubKind, sheets: chosen.map((candidate) => ({ ...candidate, code: codeByKey.get(keyOf(candidate)) ?? null })) };
+}
+
+/**
+ * Records the picked certificates, only when asked (the "Record and print" button). The same re-check as the preview;
+ * each kept one is recorded with its verification number, or keeps the number it already has, so asking twice records
+ * once (#2052). Null when this viewer or club may not use certificates.
+ */
+export async function recordCertificateSheets(
   organizationId: string,
   capabilities: Pick<ClubCapabilities, "editProfile">,
   items: string | string[] | undefined,
@@ -190,10 +230,8 @@ export async function loadCertificateSheets(
   now = new Date(),
 ): Promise<ClubCertificateSheets | null> {
   if (!(await clubCertificatesAvailable(organizationId, capabilities))) return null;
-  const keys = parseCertificateItems(items);
-  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true, clubKind: true } });
-  const clubName = club?.name ?? "";
-  const chosen = keys.length === 0 ? [] : selectCertificates(keys, await loadCandidates(organizationId, now));
+  const { clubName, clubKind } = await clubForSheets(organizationId);
+  const chosen = await chosenCandidates(organizationId, items, now);
   const { sheets, createdIds } = await issueSheets(organizationId, clubName, chosen, actor);
   if (createdIds.length > 0) {
     await writeAuditLog({
@@ -205,7 +243,7 @@ export async function loadCertificateSheets(
       metadata: { organizationId, certificateIds: createdIds, count: createdIds.length, ...actorMetadata(actor) },
     });
   }
-  return { clubName, clubKind: club?.clubKind ?? null, sheets };
+  return { clubName, clubKind, sheets };
 }
 
 /**
