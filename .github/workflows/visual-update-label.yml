@@ -1,0 +1,107 @@
+name: Visual update (label)
+
+# Refreshes the visual check's saved pictures for a pull request that carries the `visual-update` label
+# (docs/VISUAL-CHECK.md, "Change a look on purpose"). It replaces the manual run, download and commit.
+#
+# How it works:
+#  1. Adding the label calls visual-check.yml with `update`, on the pull request's own head commit. That run
+#     takes new pictures and uploads them as the `visual-baselines` artifact. It has read-only access.
+#  2. A second, small job commits those pictures to the pull request's branch, so they show in the pull
+#     request's changed files as a before and after image diff. The reviewer still looks at them there.
+#     This job is the only one that can write to the repository, and it runs no code from the branch.
+#  3. Pushes made with the workflow's own token start no new runs, so the job starts "CI" and "Visual check"
+#     on the branch by hand: CI holds the required checks, and the visual check shows green on the new commit.
+#  4. The job removes the label again, whatever happened. The label is a button, not a setting: a later push
+#     is compared with these pictures as usual, and adding the label again takes new ones.
+#
+# There is no loop: the workflow runs only when the label is added, and its own push starts nothing by itself.
+# Pull requests from forks are skipped, because their branch can't be written to; use the manual route there.
+# If the branch moves while the pictures are taken, nothing is committed (the pictures are of an older commit).
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-update-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  baselines:
+    # Only for the `visual-update` label, and only for a branch in this repository.
+    if: github.event.label.name == 'visual-update' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/visual-check.yml
+    with:
+      update: true
+      ref: ${{ github.event.pull_request.head.sha }}
+
+  commit:
+    name: Commit the new pictures
+    needs: baselines
+    if: always() && github.event.label.name == 'visual-update' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the pictures to this pull request's branch
+      actions: write # start CI and the visual check on the new commit
+      pull-requests: write # remove the label
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Stop if the pictures could not be taken
+        if: needs.baselines.result != 'success'
+        run: |
+          echo "The visual check's update run did not finish (${{ needs.baselines.result }}), so nothing was committed." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - name: Stop if the branch moved while the pictures were taken
+        run: |
+          now=$(git rev-parse HEAD)
+          if [ "$now" != "$HEAD_SHA" ]; then
+            echo "The branch moved from $HEAD_SHA to $now while the pictures were taken, so they are of an older commit and nothing was committed. Add the label again." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Replace the saved pictures
+        # Removing the folder first keeps --update's behavior of dropping the pictures of pages no longer listed.
+        run: rm -rf tests/visual/baselines
+      - uses: actions/download-artifact@v4
+        with:
+          name: visual-baselines
+          path: tests/visual/baselines
+      - name: Commit and push the new pictures
+        id: push
+        run: |
+          git add -A tests/visual/baselines
+          if git diff --cached --quiet; then
+            echo "The saved pictures already match this branch; nothing to commit." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "### New pictures committed to \`$HEAD_REF\`"
+            echo
+            git diff --cached --name-status | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh the visual check's pictures (visual-update label)" -m "Taken by the Visual check on $HEAD_SHA for pull request #$PR_NUMBER."
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Start CI and the visual check on the new commit
+        # A push made with the workflow's token starts no runs by itself, and CI holds the required checks.
+        if: steps.push.outputs.pushed == 'true'
+        run: |
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF"
+          gh workflow run visual-check.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" -f update=false
+      - name: Remove the label
+        if: always()
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/visual-update" --silent || true
