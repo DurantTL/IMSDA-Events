@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   items: [] as Row[],
   logs: [] as Row[],
   grants: [] as Row[],
+  grantRoleQueries: [] as string[][],
   optOuts: [] as Row[],
   outbox: [] as Row[],
   audit: [] as Row[],
@@ -53,7 +54,7 @@ vi.mock("@/lib/prisma", () => {
           .filter((row) => row.enabled === true)
           .flatMap((row) => {
             const club = state.clubs.find((candidate) => candidate.id === row.organizationId);
-            return club && club.isActive === true && hasFeature(row.organizationId) ? [{ organizationId: row.organizationId, daysBefore: row.daysBefore, organization: { name: club.name } }] : [];
+            return club && club.isActive === true && hasFeature(row.organizationId) ? [{ organizationId: row.organizationId, daysBefore: row.daysBefore, includeRegistrarsAndReporters: row.includeRegistrarsAndReporters === true, organization: { name: club.name } }] : [];
           });
       },
       findUnique: async ({ where }: { where: { organizationId: string } }) => state.settings.find((row) => row.organizationId === where.organizationId) ?? null,
@@ -78,7 +79,10 @@ vi.mock("@/lib/prisma", () => {
     },
     clubDirectorGrant: { findMany: async ({ where }: { where: { organizationId: { in: string[] }; role: { in: string[] }; attendeeAccount?: unknown } }) => {
       // The query must ask for all four roles and active accounts only; the stand-in then applies exactly that filter.
-      expect([...where.role.in].sort()).toEqual(["DEPUTY", "DIRECTOR"]);
+      // Only the director and deputy, unless a club switched on its registrars and reporters (then all four roles).
+      const asked = [...where.role.in].sort().join();
+      expect([["DEPUTY", "DIRECTOR"].join(), ["DEPUTY", "DIRECTOR", "REGISTRAR", "REPORTER"].join()]).toContain(asked);
+      state.grantRoleQueries.push([...where.role.in].sort());
       const allowed = where.role.in;
       expect(where.attendeeAccount).toEqual({ disabledAt: null, status: "ACTIVE" });
       return state.grants.filter((grant) => where.organizationId.in.includes(grant.organizationId as string) && allowed.includes(grant.role as string) && activeAccount(grant.attendeeAccount));
@@ -108,7 +112,7 @@ vi.mock("@/modules/communications/email-preferences-repository", () => ({
     && (row.scope === "ALL" || (row.scope === "CLUB_CALENDAR" && organizationIds.includes(row.organizationId as string)))),
 }));
 
-import { clubCalendarReminderCheck, sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
+import { CLUB_CALENDAR_REMINDER_STAFF_OFF_NOTE, clubCalendarReminderCheck, sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
 
 const past = new Date("2026-01-01T00:00:00.000Z");
 const account = (email: string, over: Row = {}) => ({ displayName: email.split("@")[0]!, email, disabledAt: null, status: "ACTIVE", ...over });
@@ -130,7 +134,7 @@ beforeEach(() => {
       grant("club-1", "REGISTRAR", "registrar@example.test"),
       grant("club-1", "REPORTER", "reporter@example.test"),
     ],
-    optOuts: [], outbox: [], audit: [], delivered: [], emailConfigured: true, failOutboxFor: null, nextId: 1,
+    optOuts: [], outbox: [], audit: [], delivered: [], grantRoleQueries: [], emailConfigured: true, failOutboxFor: null, nextId: 1,
   });
 });
 
@@ -153,6 +157,90 @@ describe("what is sent", () => {
     expect(state.logs).toEqual([expect.objectContaining({ itemId: "item-1", itemDate: "2026-11-12", organizationId: "club-1", recipients: 2 })]);
     expect(state.audit).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_SENT", metadata: { organizationId: "club-1", itemId: "item-1", kind: "OUTING", recipients: 2 } })]);
     expect(JSON.stringify(state.audit)).not.toMatch(/example\.test|Canoe|Private/);
+  });
+});
+
+describe("registrars and reporters (#1999)", () => {
+  const staffOn = () => { state.settings[0]!.includeRegistrarsAndReporters = true; };
+  const sent = () => state.outbox.map((row) => row.recipientEmail).sort();
+  it("queues only the director and deputy while the switch is off, and nothing changes for them", async () => {
+    await run();
+    expect(state.grantRoleQueries).toEqual([["DEPUTY", "DIRECTOR"]]);
+    expect(sent()).toEqual(["deputy@example.test", "director@example.test"]);
+    expect(state.outbox.every((row) => !String(row.bodyTextSnapshot).includes("registrars and reporters"))).toBe(true);
+  });
+  it("also queues the registrar and reporter when the switch is on, each with the role-aware line", async () => {
+    staffOn();
+    expect(await run()).toMatchObject({ reminded: 1, delivered: 4 });
+    expect(sent()).toEqual(["deputy@example.test", "director@example.test", "registrar@example.test", "reporter@example.test"]);
+    expect(state.logs[0]).toMatchObject({ recipients: 4 });
+    const registrar = String(state.outbox.find((row) => row.recipientEmail === "registrar@example.test")!.bodyTextSnapshot);
+    expect(state.outbox.find((row) => row.recipientEmail === "registrar@example.test")!.metadata).toMatchObject({ staffRecipient: true });
+    expect(state.outbox.find((row) => row.recipientEmail === "director@example.test")!.metadata).not.toHaveProperty("staffRecipient");
+    expect(registrar).toContain("stop these reminders from the link in this email");
+    expect(registrar).not.toMatch(/as (a )?director/i);
+    expect(String(state.outbox.find((row) => row.recipientEmail === "director@example.test")!.bodyTextSnapshot)).toContain("A club director or deputy can turn these reminders off");
+  });
+  it("emails an address once when it is a director and a registrar, as a leader", async () => {
+    staffOn();
+    state.grants = [grant("club-1", "REGISTRAR", "Both@Example.test"), grant("club-1", "DIRECTOR", "both@example.test")];
+    await run();
+    expect(sent()).toEqual(["both@example.test"]);
+    expect(String(state.outbox[0]!.bodyTextSnapshot)).toContain("A club director or deputy can turn these reminders off");
+  });
+  it("does not email a revoked, ended, scheduled or disabled registrar or reporter", async () => {
+    staffOn();
+    state.grants = [
+      grant("club-1", "DIRECTOR", "director@example.test"),
+      grant("club-1", "REGISTRAR", "revoked@example.test", { revokedAt: new Date("2026-11-01T00:00:00.000Z") }),
+      grant("club-1", "REPORTER", "ended@example.test", { effectiveTo: new Date("2026-11-01T00:00:00.000Z") }),
+      grant("club-1", "REPORTER", "later@example.test", { effectiveFrom: new Date("2026-12-01T00:00:00.000Z") }),
+      grant("club-1", "REGISTRAR", "disabled@example.test", {}, { disabledAt: new Date("2026-10-01T00:00:00.000Z") }),
+      grant("club-1", "REGISTRAR", "current@example.test"),
+    ];
+    await run();
+    expect(sent()).toEqual(["current@example.test", "director@example.test"]);
+  });
+  it("honours the one-club calendar opt-out and the global opt-out for a registrar and reporter", async () => {
+    staffOn();
+    state.optOuts = [
+      { normalizedEmail: "registrar@example.test", scope: "CLUB_CALENDAR", eventId: null, organizationId: "club-1" },
+      { normalizedEmail: "reporter@example.test", scope: "ALL", eventId: null },
+    ];
+    await run();
+    expect(sent()).toEqual(["deputy@example.test", "director@example.test"]);
+  });
+  it("still emails a registrar who stopped only another club's calendar reminders or this club's messages", async () => {
+    staffOn();
+    state.optOuts = [
+      { normalizedEmail: "registrar@example.test", scope: "CLUB_CALENDAR", eventId: null, organizationId: "club-2" },
+      { normalizedEmail: "reporter@example.test", scope: "CLUB", eventId: null, organizationId: "club-1" },
+    ];
+    await run();
+    expect(sent()).toContain("registrar@example.test");
+    expect(sent()).toContain("reporter@example.test");
+  });
+  it("reminds a club with only a registrar when the switch is on, and leaves the item unclaimed when it is off", async () => {
+    state.grants = [grant("club-1", "REGISTRAR", "registrar@example.test")];
+    expect(await run()).toMatchObject({ reminded: 0, noRecipient: 1 });
+    expect(state.logs).toEqual([]);
+    staffOn();
+    expect(await run()).toMatchObject({ reminded: 1 });
+    expect(sent()).toEqual(["registrar@example.test"]);
+  });
+  it("does not remind registrars and reporters when the switch was turned off after the first read", async () => {
+    staffOn();
+    const original = state.settings;
+    const real = (await import("@/lib/prisma")).getPrisma() as unknown as { clubCalendarReminderSetting: { findUnique: (arg: { where: { organizationId: string } }) => Promise<Row | null> } };
+    const findUnique = real.clubCalendarReminderSetting.findUnique;
+    real.clubCalendarReminderSetting.findUnique = async (arg) => { state.settings = original.map((row) => ({ ...row, includeRegistrarsAndReporters: false })); return findUnique(arg); };
+    try {
+      await run();
+    } finally {
+      real.clubCalendarReminderSetting.findUnique = findUnique;
+    }
+    expect(sent()).toEqual(["deputy@example.test", "director@example.test"]);
+    expect(state.logs[0]).toMatchObject({ recipients: 2 });
   });
 });
 
@@ -336,6 +424,37 @@ describe("the re-check at delivery", () => {
   ])("cancels when %s", async (_name, change) => {
     change();
     expect(await clubCalendarReminderCheck(message, NOW, await client())).toMatchObject({ kind: "OBSOLETE" });
+  });
+  describe("registrars and reporters (#1999)", () => {
+    const registrar = { recipientEmail: "registrar@example.test", metadata: message.metadata };
+    it("lets a registrar or reporter's reminder go while the switch is on and their grant is active", async () => {
+      state.settings[0]!.includeRegistrarsAndReporters = true;
+      expect(await clubCalendarReminderCheck(registrar, NOW, await client())).toBeNull();
+      expect(await clubCalendarReminderCheck({ ...registrar, recipientEmail: "Reporter@Example.test" }, NOW, await client())).toBeNull();
+    });
+    it("skips with its own note when the switch was turned off before delivery", async () => {
+      state.settings[0]!.includeRegistrarsAndReporters = false;
+      expect(await clubCalendarReminderCheck(registrar, NOW, await client())).toEqual({ kind: "OBSOLETE", note: CLUB_CALENDAR_REMINDER_STAFF_OFF_NOTE });
+    });
+    it.each([
+      ["the grant was revoked", () => { state.grants[2]!.revokedAt = new Date("2026-11-09T00:00:00.000Z"); }],
+      ["the grant ended", () => { state.grants[2]!.effectiveTo = new Date("2026-11-09T00:00:00.000Z"); }],
+      ["the account was disabled", () => { (state.grants[2]!.attendeeAccount as Row).disabledAt = new Date("2026-11-09T00:00:00.000Z"); }],
+    ])("cancels when %s", async (_name, change) => {
+      state.settings[0]!.includeRegistrarsAndReporters = true;
+      change();
+      expect(await clubCalendarReminderCheck(registrar, NOW, await client())).toMatchObject({ kind: "OBSOLETE" });
+    });
+    it("leaves the director's and deputy's reminders alone when the switch is off", async () => {
+      state.settings[0]!.includeRegistrarsAndReporters = false;
+      expect(await clubCalendarReminderCheck(message, NOW, await client())).toBeNull();
+      expect(await clubCalendarReminderCheck({ ...message, recipientEmail: "deputy@example.test" }, NOW, await client())).toBeNull();
+    });
+    it("keeps a person who is both director and registrar when the switch is off", async () => {
+      state.grants.push(grant("club-1", "REGISTRAR", "director@example.test"));
+      state.settings[0]!.includeRegistrarsAndReporters = false;
+      expect(await clubCalendarReminderCheck(message, NOW, await client())).toBeNull();
+    });
   });
   it("cancels once the item's date has passed, and when the message has no item ids", async () => {
     expect(await clubCalendarReminderCheck(message, new Date("2026-11-13T15:00:00.000Z"), await client())).toMatchObject({ kind: "OBSOLETE" });

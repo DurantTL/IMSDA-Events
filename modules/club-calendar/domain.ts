@@ -135,7 +135,7 @@ const longDate = (date: string) =>
  * The email for one item: the club, the kind, the title, the date, the time, the place and a link to the calendar page.
  * The item's notes are never part of it, and nothing about a person but the greeting name.
  */
-export function calendarReminderEmail(input: { recipientName: string; clubName: string; item: ReminderItem; calendarUrl: string }) {
+export function calendarReminderEmail(input: { recipientName: string; clubName: string; item: ReminderItem; calendarUrl: string; recipientIsStaff?: boolean }) {
   const { item } = input;
   const kind = clubCalendarKindLabels[item.kind];
   const greeting = input.recipientName.trim() ? `Hello ${input.recipientName.trim()},` : "Hello,";
@@ -150,7 +150,9 @@ export function calendarReminderEmail(input: { recipientName: string; clubName: 
   const when = timeRangeLabel(item.startTime, item.endTime);
   if (when) lines.push(`Time: ${when} (Central time)`);
   if (item.location) lines.push(`Where: ${item.location}`);
-  lines.push("", `Open the club calendar: ${input.calendarUrl}`, "", "A club director or deputy can turn these reminders off on the calendar page.");
+  lines.push("", `Open the club calendar: ${input.calendarUrl}`, "", input.recipientIsStaff
+    ? "Your club's director or deputy turned on reminders for registrars and reporters. You can stop these reminders from the link in this email."
+    : "A club director or deputy can turn these reminders off on the calendar page.");
   return { subject: `${input.clubName}: ${kind} on ${longDate(item.date)}: ${item.title}`, bodyText: lines.join("\n") };
 }
 

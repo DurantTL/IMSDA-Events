@@ -265,6 +265,9 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
 };
 
+/** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
+export const CLUB_CALENDAR_STAFF_WHY_LINE = "You got this because your club's director or deputy turned on calendar reminders for registrars and reporters, and something on its calendar is coming up. You can stop them from the link in this email.";
+
 const GENERIC_WHY = "You got this because of something you did on IMAdventist.";
 
 export function emailWhyLine(templateKey: MessageTemplateKey | string | null | undefined, recipientEmail?: string | null) {
@@ -298,6 +301,8 @@ export function emailLayoutContent(input: {
   replyToEmail?: string | null;
   /** True when the message belongs to an event (an event outbox row), whose own contact is its reply-to address. */
   eventScoped?: boolean;
+  /** Replaces the why line for a message whose reason differs by recipient. */
+  whyLineOverride?: string | null;
 }): EmailFooterContent {
   const settings = input.settings ?? DEFAULT_EMAIL_LAYOUT_SETTINGS;
   const context = input.templateKey ? emailHeaderContext(input.templateKey, { clubRegistration: input.clubRegistration }) : "general";
@@ -308,7 +313,7 @@ export function emailLayoutContent(input: {
   return {
     context,
     headerName: emailHeaderName(settings, context),
-    whyLine: emailWhyLine(input.templateKey, input.recipientEmail),
+    whyLine: input.whyLineOverride ?? emailWhyLine(input.templateKey, input.recipientEmail),
     helpLine,
   };
 }

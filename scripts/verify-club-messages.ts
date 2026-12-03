@@ -39,7 +39,7 @@ async function cleanup() {
   await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.emailAddressSuppression.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.organization.deleteMany({ where: { id: { startsWith: P } } });
-  await prisma.attendeeAccount.deleteMany({ where: { id: { in: [accountId, `${P}_acct_cal1`, `${P}_acct_cal2`, `${P}_acct_cal3`] } } });
+  await prisma.attendeeAccount.deleteMany({ where: { id: { in: [accountId, `${P}_acct_cal1`, `${P}_acct_cal2`, `${P}_acct_cal3`, `${P}_acct_cal4`, `${P}_acct_cal5`, `${P}_acct_cal6`] } } });
 }
 
 async function main() {
@@ -247,6 +247,51 @@ async function main() {
   assert(!queued.some((row) => row.recipientEmail === email("cal1")), "the sweep queues nothing for the address that stopped the club's calendar reminders");
   assert(queued.some((row) => row.recipientEmail === email("cal2")) && queued.some((row) => row.recipientEmail === email("cal3")), "and still queues for one who stopped only the club's messages, or another club's reminders");
   console.log("ok  the sweep skips an address that stopped the club's calendar reminders");
+
+  // Registrars and reporters (#1999): off by default, then on with the switch. One of each, plus a registrar who is also
+  // a director (listed once) and a registrar who stopped this club's calendar reminders.
+  const staffSpecs = [["cal4", "REGISTRAR"], ["cal5", "REPORTER"], ["cal6", "REGISTRAR"]] as const;
+  for (const [name, role] of staffSpecs) {
+    await prisma.attendeeAccount.create({ data: { id: `${P}_acct_${name}`, email: email(name), displayName: `Synthetic ${name}`, status: "ACTIVE" } });
+    await prisma.clubDirectorGrant.create({ data: { organizationId: clubC, attendeeAccountId: `${P}_acct_${name}`, role, effectiveFrom: new Date(Date.now() - 24 * 60 * 60 * 1000), reason: "Synthetic grant" } });
+  }
+  await prisma.clubDirectorGrant.create({ data: { organizationId: clubC, attendeeAccountId: `${P}_acct_cal3`, role: "REGISTRAR", effectiveFrom: new Date(Date.now() - 24 * 60 * 60 * 1000), reason: "Synthetic grant" } });
+  await recordAnnouncementOptOut({ email: email("cal6"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  const staffRowsBefore = await clubCRows();
+  assert(!staffRowsBefore.some((row) => row.recipientEmail === email("cal4") || row.recipientEmail === email("cal5")), "registrars and reporters are not reminded while the switch is off");
+  const staffSetting = await prisma.clubCalendarReminderSetting.findUnique({ where: { organizationId: clubC }, select: { includeRegistrarsAndReporters: true } });
+  assert(staffSetting?.includeRegistrarsAndReporters === false, "the switch defaults to off");
+  // A second item on the next day, so the first item's claim does not hide it.
+  const itemDate2 = new Date(Date.parse(`${itemDate}T12:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const secondItem = await prisma.clubCalendarItem.create({ data: { organizationId: clubC, kind: "MEETING", title: "Synthetic second meeting", date: itemDate2 }, select: { id: true } });
+  await prisma.clubCalendarReminderSetting.update({ where: { organizationId: clubC }, data: { includeRegistrarsAndReporters: true } });
+  await sendDueClubCalendarReminders({ now: sweepNow });
+  const staffQueued = (await clubCRows()).filter((row) => row.id && !staffRowsBefore.some((old) => old.id === row.id));
+  const staffTo = staffQueued.map((row) => row.recipientEmail);
+  assert(staffTo.includes(email("cal4")) && staffTo.includes(email("cal5")), "registrars and reporters are reminded once the switch is on");
+  assert(!staffTo.includes(email("cal6")), "a registrar who stopped the club's calendar reminders is skipped");
+  assert(staffTo.filter((to) => to === email("cal3")).length === 1, "a director who is also a registrar is reminded once");
+  const staffRow = staffQueued.find((row) => row.recipientEmail === email("cal4"))!;
+  await prisma.clubCalendarReminderSetting.update({ where: { organizationId: clubC }, data: { includeRegistrarsAndReporters: false } });
+  await prisma.messageOutbox.updateMany({ where: { id: staffRow.id }, data: { status: "PENDING", availableAt: new Date(), attemptCount: 0, lastError: null, lockedAt: null, lockToken: null, sentAt: null } });
+  sentTo.length = 0;
+  await processAccountEmailQueue({
+    messageIds: [staffRow.id],
+    dependencies: {
+      sendEmail: stubSend as never,
+      configuration: { apiKey: "synthetic-key-not-a-secret", apiUrl: "https://email.invalid" },
+      preflight: async () => undefined,
+      prepareBodyText: async (input: { bodyText: string; bodyHtml?: string | null }) => ({ bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null, revokeOnDefinitiveFailure: async () => undefined }),
+    },
+  });
+  const staffAfter = await prisma.messageOutbox.findUnique({ where: { id: staffRow.id }, select: { status: true, lastError: true } });
+  assert(staffAfter?.status === "CANCELLED" && /registrars and reporters were turned off/i.test(staffAfter.lastError ?? ""), `delivery skips a registrar when the switch was turned off (got ${staffAfter?.status}: ${staffAfter?.lastError})`);
+  assert(!sentTo.includes(email("cal4")), "and nothing is sent to the registrar");
+  // Take the second item's rows out again so the checks below see only the first item's.
+  await prisma.auditLog.deleteMany({ where: { entityType: "MessageOutbox", entityId: { in: staffQueued.map((row) => row.id) } } });
+  await prisma.messageOutbox.deleteMany({ where: { id: { in: staffQueued.map((row) => row.id) } } });
+  await prisma.clubCalendarItem.delete({ where: { id: secondItem.id } });
+  console.log("ok  registrar and reporter reminders follow the switch at the sweep and at delivery");
 
   // Delivery re-checks: cal2 now stops the club's calendar reminders after its row was queued.
   await recordAnnouncementOptOut({ email: email("cal2"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
