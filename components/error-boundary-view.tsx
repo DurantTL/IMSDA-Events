@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { recordErrorId } from "@/lib/recent-error-ids";
 import { CircleAlert, RotateCw } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
+import { withThe } from "@/modules/system-admin/branding-domain";
 
 type ErrorBoundaryViewProps = {
   error: Error & { digest?: string };
@@ -20,14 +21,22 @@ type ErrorBoundaryViewProps = {
    * read the settings itself; without an address it tells the person to contact whoever runs the site, naming no one.
    */
   supportEmail?: string | null;
+  /** Who the address belongs to, such as "the Example Conference youth office"; see `supportOfficeName`. */
+  supportOffice?: string | null;
 };
+
+/** "the {short name} youth office" (club pages) or "the {short name}" (public pages), never doubling "the". */
+export function supportOfficeName(shortName: string, kind: "youth" | "general") {
+  const name = withThe(shortName.trim());
+  return kind === "youth" ? `${name} youth office` : name;
+}
 
 /**
  * Branded error state for a route segment. It never shows the error's message or
  * digest on the page. The error is logged to the console for whoever has the browser open, and only its digest (the
  * server's error id, never the message) is kept in a short browser-side list for the problem report's technical details (#1715).
  */
-export function ErrorBoundaryView({ error, retry, variant, supportEmail }: ErrorBoundaryViewProps) {
+export function ErrorBoundaryView({ error, retry, variant, supportEmail, supportOffice }: ErrorBoundaryViewProps) {
   useEffect(() => {
     console.error(error);
     recordErrorId(error.digest);
@@ -39,12 +48,12 @@ export function ErrorBoundaryView({ error, retry, variant, supportEmail }: Error
       <span className="app-error-icon"><CircleAlert size={30} aria-hidden="true" /></span>
       <p className="eyebrow">Something went wrong</p>
       <Heading>This page couldn&apos;t load</Heading>
-      <p>It&apos;s not your fault. Try again, and if it keeps happening, {supportEmail ? "email the support team" : "tell the people who run this site"}.</p>
+      <p>It&apos;s not your fault. Try again, and if it keeps happening, {supportEmail ? `email ${supportOffice || "the support team"}` : "tell the people who run this site"}.</p>
       <div className="app-error-actions">
         <button className="primary-button app-error-action" onClick={() => retry()} type="button">
           <RotateCw size={16} aria-hidden="true" /> Try again
         </button>
-        {supportEmail ? <a className="app-error-support" href={`mailto:${supportEmail}`}>Email support at <ExactValue>{supportEmail}</ExactValue></a> : null}
+        {supportEmail ? <a className="app-error-support" href={`mailto:${supportEmail}`}>Email {supportOffice ? "us" : "support"} at <ExactValue>{supportEmail}</ExactValue></a> : null}
       </div>
     </section>
   );

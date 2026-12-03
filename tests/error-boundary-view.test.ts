@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ErrorBoundaryView } from "@/components/error-boundary-view";
+import { ErrorBoundaryView, supportOfficeName } from "@/components/error-boundary-view";
 
 /** Branded error boundaries (#688, audit F23). Synthetic error text only. */
 
@@ -82,12 +82,33 @@ describe("ErrorBoundaryView", () => {
     expect(css).toMatch(/\.app-error-support \{[^}]*min-height: 44px/);
   });
 
+  it("names the office and address it is given, and drops the line without an address (#2026)", () => {
+    const markup = renderToStaticMarkup(createElement(ErrorBoundaryView, {
+      error: secretError, retry: vi.fn(), variant: "portal", supportEmail: "youth@example.test", supportOffice: supportOfficeName("Example Conference", "youth"),
+    }));
+    expect(markup).toContain("email the Example Conference youth office");
+    expect(markup).toContain("mailto:youth@example.test");
+    const none = renderToStaticMarkup(createElement(ErrorBoundaryView, {
+      error: secretError, retry: vi.fn(), variant: "portal", supportEmail: null, supportOffice: supportOfficeName("Example Conference", "youth"),
+    }));
+    expect(none).not.toContain("youth office");
+    expect(none).not.toContain("mailto:");
+  });
+
+  it("never doubles the article, and leaves a plain name alone", () => {
+    expect(supportOfficeName("the Example Conference", "youth")).toBe("the Example Conference youth office");
+    expect(supportOfficeName("Grace Church", "general")).toBe("the Grace Church");
+    expect(supportOfficeName("Example Events", "youth")).toBe("Example Events youth office");
+  });
+
   for (const [file, variant] of BOUNDARIES) {
     it(`${file} passes retry through with the ${variant} variant`, () => {
       const source = readFileSync(file, "utf8");
       expect(source).toContain("{ error, retry }");
       expect(source).toContain("retry={retry}");
       expect(source).toContain(`variant="${variant}"`);
+      expect(source).toContain("useBranding()");
+      expect(source).toContain(variant === "workspace" || variant === "portal" ? "branding.clubHelpEmail" : "branding.generalHelpEmail");
     });
   }
 });

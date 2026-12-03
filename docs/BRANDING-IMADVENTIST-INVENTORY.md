@@ -76,7 +76,7 @@ Still hard-coded after this part (later parts or a separate change): product nam
 `calendar/deadlines`, `event-debriefs`, `payments`, health-record and club-form link emails and others), the event info
 card eyebrow (`event-info-cards/domain.ts`), the printed forms (`club-teams/team-form.ts`, `club-forms/definitions.ts`,
 `information-forms/*`), the authenticator and passkey names, `components/club-report-form.tsx`'s change-request address,
-and the four `app/**/error.tsx` boundaries (they do not pass `supportEmail` yet).
+The four `app/**/error.tsx` boundaries now pass `supportEmail` from `useBranding()` (the club help address for staff and account pages, the general help address for public pages) with "email the {short name} youth office".
 
 
 ## #2026 part 2: public pages, page chrome and metadata
