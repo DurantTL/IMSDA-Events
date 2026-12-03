@@ -279,7 +279,7 @@ function ResultOption({ active, entry, id, onChoose, onHover }: { active: boolea
       onMouseMove={onHover}
       role="option"
     >
-      <span className="destination-search-label">{entry.label}</span>
+      <span className="destination-search-label" translate={entry.labelIsCode ? "no" : undefined}>{entry.label}</span>
       <span className="destination-search-scope" data-scope={entry.badge.toLowerCase()}>
         <span className="sr-only">{entry.badgeSpoken}. </span>
         <span aria-hidden="true">{entry.badge}</span>

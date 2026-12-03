@@ -17,6 +17,7 @@ import type { EventPermission } from "@/modules/access/permissions";
 import { alwaysOnModuleKeys, disabledModuleCardKeys } from "@/modules/event-modules/catalog";
 import { visibleGuides } from "@/modules/help/visibility";
 import type { StaffSearchResult } from "@/modules/staff-search/domain";
+import { formatCents } from "@/modules/payments/format-cents";
 
 /**
  * Destination search (#1177, slice A of #1074). It searches the canonical
@@ -614,15 +615,17 @@ export type ResultEntry = {
   badgeSpoken: string;
   /** The page destination behind a "page" entry. */
   destination?: SearchDestination;
+  /** The label is an invoice number or code: shown exactly, never translated. */
+  labelIsCode?: boolean;
 };
 
 export type ResultSection = { id: string; heading: string; start: number; entries: ResultEntry[] };
 
 export const pagesSectionHeading = "Pages and tasks";
-export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People", members: "Club members", attendees: "Attendees" };
-const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people", "members", "attendees"];
-const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person", members: "club member", attendees: "attendee" };
-const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people", members: "club members", attendees: "attendees" };
+export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People", members: "Club members", attendees: "Attendees", money: "Money" };
+const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people", "members", "attendees", "money"];
+const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person", members: "club member", attendees: "attendee", money: "money result" };
+const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people", members: "club members", attendees: "attendees", money: "money results" };
 const recordBadges: Record<RecordGroupKey, { badge: string; spoken: string }> = {
   clubs: { badge: "Club", spoken: "Club" },
   events: { badge: "Event", spoken: "Event" },
@@ -630,9 +633,11 @@ const recordBadges: Record<RecordGroupKey, { badge: string; spoken: string }> = 
   people: { badge: "Person", spoken: "Person" },
   members: { badge: "Member", spoken: "Club member" },
   attendees: { badge: "Attendee", spoken: "Attendee" },
+  // Each row says Invoice or Payment itself (below); this is only the fallback.
+  money: { badge: "Money", spoken: "Money" },
 };
 
-export type RecordGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees";
+export type RecordGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees" | "money";
 
 /** "Jul 14, 2027" or "Jul 14, 2027 to Jul 17, 2027", in the event's own time zone (UTC if the zone is not valid). */
 export function formatEventDates(startsAt: string, endsAt: string, timezone: string): string {
@@ -716,6 +721,17 @@ function staffRecordGroups(result: StaffSearchResult): RecordGroupView[] {
         href: attendee.href,
         badge,
         badgeSpoken: spoken,
+      }))
+      : group === "money"
+      ? result.money.items.map((item) => ({
+        key: `money:${item.kind.toLowerCase()}:${item.id}`,
+        kind: "record" as const,
+        label: item.number,
+        description: `${item.payer} · ${formatCents(item.amountCents)} · ${item.state} · ${item.eventName}`,
+        href: item.href,
+        badge: item.kind,
+        badgeSpoken: item.kind,
+        labelIsCode: true,
       }))
       : group === "members"
       ? result.members.items.map((member) => ({
