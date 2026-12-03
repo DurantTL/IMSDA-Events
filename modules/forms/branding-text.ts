@@ -100,7 +100,11 @@ const DEFAULT_SLOT_LIMIT = 150;
  * Whether a stored string is the raw text with each known placeholder holding a value. A placeholder's value is read from its
  * first place in the template (`values` is shared by every string of one template); every later place must hold the same
  * value, so the stored text equals the raw text filled with those values, word for word. Text deleted beside a placeholder
- * therefore never matches.
+ * that appears more than once therefore never matches.
+ *
+ * Limit: a placeholder used only once in a template (for example `{shortName}` in the TLT Application description) has no
+ * second place to tie its value to, so words removed right beside it are read as part of the name. When changing the wording
+ * next to a single-use placeholder, also bump that template's version by hand so the sync writes it.
  */
 function stringMatchesRaw(stored: string, raw: string, values: Map<string, string>): boolean {
   const names = new Set(BRANDING_TEXT_PLACEHOLDERS);
