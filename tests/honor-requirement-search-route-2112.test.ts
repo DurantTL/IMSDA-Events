@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   hasClubsAdministration: vi.fn(),
   getCurrentAttendee: vi.fn(),
   listDirectedClubs: vi.fn(),
+  attendeeSecondStepPending: vi.fn(),
   searchHonorRequirements: vi.fn(),
 }));
 
@@ -13,6 +14,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/admin-roles", () => ({ hasClubsAdministration: mocks.hasClubsAdministration }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
+vi.mock("@/modules/club-rosters/access", () => ({ attendeeSecondStepPending: mocks.attendeeSecondStepPending }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/requirements/repository", () => ({ searchHonorRequirements: mocks.searchHonorRequirements }));
 
@@ -26,6 +28,7 @@ beforeEach(() => {
   mocks.hasClubsAdministration.mockResolvedValue(false);
   mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
   mocks.listDirectedClubs.mockResolvedValue([]);
+  mocks.attendeeSecondStepPending.mockResolvedValue(false);
   mocks.searchHonorRequirements.mockResolvedValue([{ honorId: "h-knots", snippet: "Tie three sample knots." }]);
 });
 
@@ -49,6 +52,17 @@ describe("honor requirement search route (#2112)", () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct-1" }, via: "attendee", sessionId: "s-1" });
     mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", role: "REPORTER" }]);
     expect((await ask("knots")).status).toBe(403);
+    expect(mocks.searchHonorRequirements).not.toHaveBeenCalled();
+  });
+
+  it("answers 403 to a club leader whose second sign-in step is still pending, and reads nothing", async () => {
+    mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct-1" }, via: "attendee", sessionId: "s-1" });
+    mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", role: "DIRECTOR" }]);
+    mocks.attendeeSecondStepPending.mockResolvedValue(true);
+    const response = await ask("knots");
+    expect(response.status).toBe(403);
+    expect((await response.json()).message).toContain("two-step");
+    expect(mocks.attendeeSecondStepPending).toHaveBeenCalledWith("acct-1", "attendee", "s-1", expect.any(Date));
     expect(mocks.searchHonorRequirements).not.toHaveBeenCalled();
   });
 

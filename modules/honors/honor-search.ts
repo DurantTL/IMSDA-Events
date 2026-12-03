@@ -49,7 +49,9 @@ function canonicalWord(word: string) {
   return word.length > 3 && word.endsWith("s") && !word.endsWith("ss") ? word.slice(0, -1) : word;
 }
 
-const canonicalWordsOf = (value: string) => wordsOf(value.replace(/&/g, " and ")).map(canonicalWord);
+const rawWordsOf = (value: string) => wordsOf(value.replace(/&/g, " and "));
+/** A typed word's alternatives: as typed, and folded. A name word is matched by either, so folding never hides a real word ("adv" still finds "Adventist"). */
+const alternativesOf = (value: string) => rawWordsOf(value).map((word) => [...new Set([word, canonicalWord(word)])]);
 const compactOf = (value: string | null | undefined) =>
   (value ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase("en-US").replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -76,12 +78,16 @@ function isSimilarWord(typed: string, candidate: string) {
   return editDistance(typed, candidate) <= allowed || (candidate.length > typed.length && editDistance(typed, candidate.slice(0, typed.length)) <= allowed);
 }
 
-function classify(option: HonorSearchable, typed: string[], typedCompact: string): HonorSearchKind | null {
-  const words = canonicalWordsOf(option.name);
-  if (words.join(" ") === typed.join(" ")) return "exact";
-  if (typed.length <= words.length && typed.every((word, index) => words[index]!.startsWith(word))) return "starts";
-  if (typed.every((word) => words.some((candidate) => candidate.startsWith(word)))) return "words";
-  if (typed.every((word) => words.some((candidate) => candidate.startsWith(word) || isSimilarWord(word, candidate)))) return "similar";
+function classify(option: HonorSearchable, typed: string[][], typedCompact: string): HonorSearchKind | null {
+  const words = rawWordsOf(option.name.replace(/&/g, " and "));
+  const folded = words.map(canonicalWord);
+  // A name word is the raw or the folded form, so either spelling of a typed word can start it.
+  const starts = (alternatives: string[], index: number) => alternatives.some((word) => words[index]!.startsWith(word) || folded[index]!.startsWith(word));
+  const startsAny = (alternatives: string[]) => words.some((_, index) => starts(alternatives, index));
+  if (typed.length === words.length && typed.every((alternatives, index) => alternatives.some((word) => word === folded[index] || word === words[index]))) return "exact";
+  if (typed.length <= words.length && typed.every((alternatives, index) => starts(alternatives, index))) return "starts";
+  if (typed.every(startsAny)) return "words";
+  if (typed.every((alternatives) => startsAny(alternatives) || alternatives.some((word) => folded.some((candidate) => isSimilarWord(word, candidate))))) return "similar";
   if (typedCompact.length >= 2 && [option.code, option.catalogNumber].some((value) => compactOf(value).includes(typedCompact))) return "code";
   return null;
 }
@@ -94,7 +100,7 @@ const KIND_ORDER: Record<HonorSearchKind, number> = { all: 0, exact: 0, starts: 
  * name); similar and code matches sort by name. Never mutates the input.
  */
 export function searchHonors<T extends HonorSearchable>(options: readonly T[], query: string | undefined): HonorSearchMatch<T>[] {
-  const typed = canonicalWordsOf(query ?? "");
+  const typed = alternativesOf(query ?? "");
   if (typed.length === 0) return options.map((option) => ({ option, kind: "all" as const }));
   const typedCompact = compactOf(query);
   const matches: Array<HonorSearchMatch<T> & { index: number }> = [];

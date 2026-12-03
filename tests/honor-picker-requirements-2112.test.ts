@@ -45,7 +45,7 @@ describe("honor picker requirement matches (#2112)", () => {
     reply([]);
     mounted = await mount(createElement(Harness));
     await typeAndSettle("knott");
-    expect(texts()).toEqual(["Knots Similar name"]);
+    expect(texts()).toEqual(["Knots, similar name Similar name"]);
   });
 
   it("lists honors whose requirements match after the name matches, only those the picker offers, without duplicates", async () => {
@@ -59,17 +59,30 @@ describe("honor picker requirement matches (#2112)", () => {
     await typeAndSettle("bird");
     expect(fetchMock).toHaveBeenCalledWith("/api/honors/requirement-search?q=bird", expect.anything());
     // "Birds" is a name match, so it is not repeated; "Knots" is added with its snippet.
-    expect(texts()).toEqual(["Birds", "KnotsTie a bird knot."]);
+    expect(texts()).toEqual(["Birds", "Knots, requirements: Tie a bird knot."]);
     expect(mounted.container.textContent).toContain("Requirements mention “bird”");
+    // The group sits inside the listbox and is named by its heading.
+    const group = mounted.container.querySelector("[role=listbox] [role=group]")!;
+    expect(group.querySelectorAll("[role=option]")).toHaveLength(1);
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)!.textContent).toBe("Requirements mention “bird”");
     expect(texts().join()).not.toContain("Must never show");
     expect(status()).toBe("2 honors match");
+  });
+
+  it("shows at most 8 requirement matches", async () => {
+    const many = Array.from({ length: 12 }, (_, index) => ({ id: `h${index}`, name: `Zed ${index}` }));
+    reply(many.map((honor) => ({ honorId: honor.id, snippet: "A bird line." })));
+    const Big = () => createElement(HonorCombobox, { label: "Honor", onChange: vi.fn(), options: many, value: "" });
+    mounted = await mount(createElement(Big));
+    await typeAndSettle("bird");
+    expect(items()).toHaveLength(8);
   });
 
   it("moves through the group with the arrow keys and chooses from it", async () => {
     reply([{ honorId: "stars", snippet: "Draw a bird in the stars." }]);
     mounted = await mount(createElement(Harness));
     await typeAndSettle("bird");
-    expect(texts()).toEqual(["Birds", "StarsDraw a bird in the stars."]);
+    expect(texts()).toEqual(["Birds", "Stars, requirements: Draw a bird in the stars."]);
     const key = (name: string) => act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); });
     await key("ArrowDown");
     expect(items()[1]!.getAttribute("aria-selected")).toBe("true");

@@ -14,7 +14,7 @@
  *  - the honor catalog counts top-level requirements only;
  *  - the import is audited with counts and codes, never the text;
  *  - the requirement text search (#2112) matches word starts across current text only, ignores retired
- *    versions, and returns at most 8 honors with a snippet.
+ *    versions, and returns at most 24 active honors with a snippet (a picker shows 8).
  *
  *   npm run test:honor-requirements
  */
@@ -101,22 +101,25 @@ async function main() {
   assert(await prisma.requirementSet.count({ where: { honorId: honorIds.knots } }) === 2, "and the refused import saved nothing");
   console.log("ok  a racing import is refused and saves nothing");
 
-  const search = async (...words: string[]) => searchHonorRequirements(words);
+  // Only this script's honors count, so other requirement text in the database cannot change the answer.
+  const search = async (...words: string[]) => (await searchHonorRequirements(words)).filter((match) => match.honorId.startsWith(P));
   assert((await search("tie", "four")).map((match) => match.honorId).join() === honorIds.knots, "the search finds an honor whose current text has every word");
   assert((await search("hitch"))[0]?.snippet === "Tie a sample hitch.", "the snippet is the first line with the first word");
   assert((await search("KNO"))[0]?.honorId === honorIds.knots, "a word start matches, in any case");
   assert((await search("nots")).length === 0 && (await search("amp")).length === 0, "the middle of a word does not match");
   assert((await search("three")).length === 0, "a retired version is never searched");
-  assert((await search("tie", "zebra")).length === 0, "every word has to match");
+  assert((await search("tie", "zebrafishqx")).length === 0, "every word has to match");
   assert((await search("a.*", "b")).length === 0 && (await search("(")).length === 0, "typed characters are data, never a pattern");
-  for (let index = 0; index < 10; index += 1) {
-    const id = `${P}_cap${index}`;
+  for (let index = 0; index < 30; index += 1) {
+    const id = `${P}_cap${String(index).padStart(2, "0")}`;
     await prisma.honor.create({ data: { id, code: `HRT-CAP${index}`, name: `Sample Zebra ${String(index).padStart(2, "0")}`, normalizedName: `${P} zebra ${index}`, category: "NATURE" } });
-    await prisma.requirementSet.create({ data: { subject: "HONOR", honorId: id, retrievedOn: "2026-11-27", sourceKey: "pathfinder-wiki", sourceName: "Sample", sourceUrl: WIKI, license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/", requirements: { create: [{ position: 0, number: 1, text: "Draw a zebra." }] } } });
+    await prisma.requirementSet.create({ data: { subject: "HONOR", honorId: id, retrievedOn: "2026-11-27", sourceKey: "pathfinder-wiki", sourceName: "Sample", sourceUrl: WIKI, license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/", requirements: { create: [{ position: 0, number: 1, text: "Draw a zebrafishqx." }] } } });
   }
-  const capped = await search("zebra");
-  assert(capped.length === 8 && capped[0]!.honorId === `${P}_cap0` && capped[7]!.honorId === `${P}_cap7`, `at most 8 honors, by name, got ${capped.length}`);
-  console.log("ok  the requirement search matches word starts in current text, skips retired versions and caps at 8");
+  const capped = await searchHonorRequirements(["zebrafishqx"]);
+  assert(capped.length === 24 && capped[0]!.honorId === `${P}_cap00` && capped[23]!.honorId === `${P}_cap23`, `at most 24 honors, by name, got ${capped.length}`);
+  await prisma.honor.update({ where: { id: `${P}_cap00` }, data: { isActive: false } });
+  assert(!(await searchHonorRequirements(["zebrafishqx"])).some((match) => match.honorId === `${P}_cap00`), "an inactive honor is never returned");
+  console.log("ok  the requirement search matches word starts in current text, skips retired versions and inactive honors and caps at 24");
 
   const base = { subject: "HONOR" as const, retrievedOn: "2026-11-27", sourceKey: "pathfinder-wiki", sourceName: "Sample", sourceUrl: WIKI, license: "CC BY-SA 3.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/3.0/" };
   await refused(prisma.requirementSet.create({ data: { ...base, honorId: honorIds.knots } }), "a second current version for the same honor and language");

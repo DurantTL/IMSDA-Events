@@ -7,7 +7,8 @@
 export const REQUIREMENT_SEARCH_MAX_LENGTH = 80;
 /** Most words used; a longer search keeps its first words. */
 export const REQUIREMENT_SEARCH_MAX_WORDS = 5;
-export const REQUIREMENT_SEARCH_MAX_RESULTS = 8;
+/** What the route returns. A picker keeps the first 8 that it offers and does not already show. */
+export const REQUIREMENT_SEARCH_FETCH_LIMIT = 24;
 const SNIPPET_LENGTH = 140;
 
 /** The typed words (letters and digits, lower case), or null when there is nothing worth searching (no word of 3+ characters). */

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import type { CurrentRequirementSet, RequirementImportStep } from "@/modules/requirements/requirements-csv";
-import { REQUIREMENT_SEARCH_MAX_RESULTS, requirementSnippet, type HonorRequirementMatch } from "@/modules/requirements/search";
+import { REQUIREMENT_SEARCH_FETCH_LIMIT, requirementSnippet, type HonorRequirementMatch } from "@/modules/requirements/search";
 import { groupRequirements, type RequirementCredit, type RequirementSection } from "@/modules/requirements/domain";
 
 /** Two imports raced for the same honor: the partial unique index allows one current set per honor and language. */
@@ -114,7 +114,7 @@ export async function getHonorSummary(honorId: string) {
 
 /**
  * Honors whose current English requirements contain every typed word as a word start (#2112), at most
- * `REQUIREMENT_SEARCH_MAX_RESULTS`, by honor name, each with a snippet of the first requirement line that has the first
+ * `REQUIREMENT_SEARCH_FETCH_LIMIT` (more than the 8 a picker shows, as it drops honors it does not offer), by honor name, each with a snippet of the first requirement line that has the first
  * word. The words are bound parameters, with pattern characters escaped; retired sets never match.
  */
 export async function searchHonorRequirements(words: readonly string[]): Promise<HonorRequirementMatch[]> {
@@ -127,10 +127,10 @@ export async function searchHonorRequirements(words: readonly string[]): Promise
       (SELECT r."text" FROM "Requirement" r WHERE r."setId" = s."id" AND r."text" ~* ${pattern(words[0]!)} ORDER BY r."position" LIMIT 1) AS "text"
     FROM "RequirementSet" s
     JOIN "Honor" h ON h."id" = s."honorId"
-    WHERE s."subject" = 'HONOR' AND s."language" = 'en' AND s."retiredAt" IS NULL
+    WHERE h."isActive" = true AND s."subject" = 'HONOR' AND s."language" = 'en' AND s."retiredAt" IS NULL
       AND ${Prisma.join(words.map(hasWord), " AND ")}
     ORDER BY h."name" ASC
-    LIMIT ${REQUIREMENT_SEARCH_MAX_RESULTS}
+    LIMIT ${REQUIREMENT_SEARCH_FETCH_LIMIT}
   `);
   return rows.map((row) => ({ honorId: row.honorId, snippet: requirementSnippet(row.text ?? "", words) }));
 }

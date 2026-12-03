@@ -14,6 +14,9 @@ const honors = [
   { id: "8", name: "First Aid - Advanced" },
   { id: "9", name: "Knots" },
   { id: "10", name: "Hiker's Guide" },
+  { id: "11", name: "Adventist Heritage" },
+  { id: "12", name: "Insects" },
+  { id: "13", name: "Basic Rescue" },
 ];
 const names = (query: string) => searchHonors(honors, query).map((match) => match.option.name);
 const kinds = (query: string) => searchHonors(honors, query).map((match) => `${match.option.name}:${match.kind}`);
@@ -57,6 +60,16 @@ describe("honor ranking (#2112)", () => {
     expect(names("knot")).toEqual(["Knots"]);
     expect(names("first aid adv")).toEqual(["First Aid - Advanced"]);
     expect(names("hikers guide")).toEqual(["Hiker's Guide"]);
+  });
+
+  it("keeps the typed word as well as its folded form, so folding never hides a real word", () => {
+    expect(names("adv")).toEqual(expect.arrayContaining(["Adventist Heritage", "Abseiling - Advanced", "First Aid - Advanced"]));
+    expect(names("ad")).toEqual(expect.arrayContaining(["Adventist Heritage", "Abseiling - Advanced"]));
+    expect(names("i")).toEqual(expect.arrayContaining(["Insects", "Camping Skills I", "Camping Skills II"]));
+    expect(names("ii")).toEqual(expect.arrayContaining(["Camping Skills II"]));
+    expect(names("ii")).not.toContain("Insects");
+    expect(names("basi")).toEqual(["Basic Rescue"]);
+    expect(names("adventist")).toEqual(["Adventist Heritage"]);
   });
 
   it("ignores punctuation and accents", () => {

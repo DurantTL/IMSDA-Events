@@ -113,7 +113,7 @@ export function HonorCombobox({
   const query = typed ?? "";
   const found = useMemo(() => searchHonors(options, query), [options, query]);
   // Honors whose requirements mention what was typed (#2112): only for honors, only ones this picker offers, after the name matches.
-  const requirementWords = noun === "honor" ? requirementSearchWords(query) : null;
+  const requirementWords = useMemo(() => (noun === "honor" ? requirementSearchWords(query) : null), [noun, query]);
   // The name list narrows on every keystroke; the requirement lookup waits for a short pause after the last one.
   const [settledQuery, setSettledQuery] = useState(query);
   useEffect(() => {
@@ -152,6 +152,7 @@ export function HonorCombobox({
       if (!option || shown.has(option.id) || seen.has(option.id)) continue;
       seen.add(option.id);
       listed.push({ ...option, snippet: match.snippet });
+      if (listed.length === 8) break;
     }
     return listed;
   }, [requirementWords, requirementMatches, settledQuery, query, found, options]);
@@ -251,6 +252,35 @@ export function HonorCombobox({
     if (!result.open && event.key === "Escape" && result.handled) setTyped(null);
   }
 
+  function renderChoice(choice: Choice, index: number) {
+    const unavailable = isUnavailable(choice);
+    const note = choice.unavailableReason ?? choice.detail;
+    return (
+      <li
+        aria-disabled={unavailable ? "true" : undefined}
+        aria-selected={!unavailable && index === safeActive}
+        className={[!unavailable && index === safeActive ? "active" : "", unavailable ? styles.unavailable : ""].filter(Boolean).join(" ") || undefined}
+        id={optionId(index)}
+        key={choice.id || "all"}
+        // mousedown, not click: the input's blur would otherwise close the list first. An unavailable choice only keeps focus in the input.
+        onMouseDown={(event) => { event.preventDefault(); choose(choice); }}
+        role="option"
+      >
+        {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
+        {note || choice.similar || choice.snippet ? (
+          <span className={styles.label}>
+            {choice.name}
+            {note && <span className={styles.detail}>{" "}({note})</span>}
+            {choice.similar && <><span className="sr-only">, similar name</span><span aria-hidden="true" className={styles.detail}>{" "}Similar name</span></>}
+            {choice.snippet && <><span className="sr-only">, requirements: </span><span className={styles.snippet}>{choice.snippet}</span></>}
+          </span>
+        ) : (
+          choice.name
+        )}
+      </li>
+    );
+  }
+
   return (
     <div className="honor-combobox">
       <label htmlFor={`${baseId}-input`}>{label}</label>
@@ -295,38 +325,15 @@ export function HonorCombobox({
         role="listbox"
         style={placement.side === "above" ? { maxHeight: placement.maxHeight, top: "auto", bottom: placement.lift } : { maxHeight: placement.maxHeight }}
       >
-        {choices.map((choice, index) => {
-          const unavailable = isUnavailable(choice);
-          const note = choice.unavailableReason ?? choice.detail;
-          return (
-            <Fragment key={choice.id || "all"}>
-              {choice.snippet !== undefined && index === firstRequirementIndex && (
-                <li className={styles.groupHeading} role="presentation">Requirements mention &ldquo;{query.trim()}&rdquo;</li>
-              )}
-              <li
-                aria-disabled={unavailable ? "true" : undefined}
-                aria-selected={!unavailable && index === safeActive}
-                className={[!unavailable && index === safeActive ? "active" : "", unavailable ? styles.unavailable : ""].filter(Boolean).join(" ") || undefined}
-                id={optionId(index)}
-                // mousedown, not click: the input's blur would otherwise close the list first. An unavailable choice only keeps focus in the input.
-                onMouseDown={(event) => { event.preventDefault(); choose(choice); }}
-                role="option"
-              >
-                {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
-                {note || choice.similar || choice.snippet ? (
-                  <span className={styles.label}>
-                    {choice.name}
-                    {note && <span className={styles.detail}>{" "}({note})</span>}
-                    {choice.similar && <span className={styles.detail}>{" "}Similar name</span>}
-                    {choice.snippet && <span className={styles.snippet}>{choice.snippet}</span>}
-                  </span>
-                ) : (
-                  choice.name
-                )}
-              </li>
-            </Fragment>
-          );
-        })}
+        {choices.slice(0, firstRequirementIndex).map((choice, index) => renderChoice(choice, index))}
+        {requirementChoices.length > 0 && (
+          <li role="presentation">
+            <ul aria-labelledby={`${baseId}-req-heading`} className={styles.group} role="group">
+              <li aria-hidden="true" className={styles.groupHeading} id={`${baseId}-req-heading`}>Requirements mention &ldquo;{query.trim()}&rdquo;</li>
+              {requirementChoices.map((choice, offset) => renderChoice(choice, firstRequirementIndex + offset))}
+            </ul>
+          </li>
+        )}
         {choices.length === 0 && <li className="honor-combobox-empty" role="presentation">No {noun} matches</li>}
       </ul>
       <span aria-live="polite" className="sr-only" role="status">
