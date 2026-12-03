@@ -322,8 +322,8 @@ describe("limit and See all", () => {
     expect(JSON.stringify((database.calls[0] as unknown as { orderBy: unknown }).orderBy)).toBe('[{"person":{"lastName":"asc"}},{"person":{"firstName":"asc"}},{"id":"asc"}]');
   });
 
-  it("offers no See all link yet, even when every match is in one event (the full results page, #2109, supplies it)", async () => {
-    expect((await searchStaffRecords(sysadmin, "pine", now)).attendees.seeAllHref).toBeNull();
+  it("offers See all as the full results page with Attendees chosen (#2109)", async () => {
+    expect((await searchStaffRecords(sysadmin, "pine", now)).attendees.seeAllHref).toBe("/search?q=pine&type=attendees");
   });
 
   it("offers no See all when nothing more matches", async () => {

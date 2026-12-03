@@ -291,16 +291,10 @@ describe("limit and See all", () => {
     expect(database.calls[0].take).toBe(STAFF_SEARCH_GROUP_LIMIT + 1);
   });
 
-  it("Clubs Administrator: See all is that club's page when every match is in one club, else none", async () => {
-    expect((await searchStaffRecords(clubsAdmin, "pine", now)).members.seeAllHref).toBe("/admin/organizations/club_a/club");
+  it("See all is the full results page with Club members chosen, for every role that sees the group (#2109)", async () => {
+    for (const viewer of [sysadmin, clubsAdmin, youthAdmin]) expect((await searchStaffRecords(viewer, "pine", now)).members.seeAllHref).toBe("/search?q=pine&type=members");
     database.members[1] = member("m_1", "Pine1", "Person", adventurers);
-    expect((await searchStaffRecords(clubsAdmin, "pine", now)).members.seeAllHref).toBeNull();
-  });
-
-  it("Youth Admin: See all is the Youth directory, filtered to the club when every match is in one", async () => {
-    expect((await searchStaffRecords(youthAdmin, "pine", now)).members.seeAllHref).toBe("/admin/youth?club=club_a");
-    database.members[1] = member("m_1", "Pine1", "Person", adventurers);
-    expect((await searchStaffRecords(youthAdmin, "pine", now)).members.seeAllHref).toBe("/admin/youth");
+    expect((await searchStaffRecords(clubsAdmin, "pine", now)).members.seeAllHref).toBe("/search?q=pine&type=members");
   });
 
   it("offers no See all when nothing more matches", async () => {

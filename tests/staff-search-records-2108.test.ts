@@ -256,7 +256,7 @@ describe("limits and the dropdown group", () => {
     expect(database.calls.every((call) => call.take === STAFF_SEARCH_GROUP_LIMIT + 1)).toBe(true);
     expect(result.items).toHaveLength(STAFF_SEARCH_GROUP_LIMIT);
     expect(result.more).toBe(true);
-    expect(result.seeAllHref).toBeNull();
+    expect(result.seeAllHref).toBe("/search?q=synth&type=records");
   });
 
   it("one kind with many matches does not push the other kinds out of the rows", async () => {

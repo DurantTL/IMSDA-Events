@@ -6,6 +6,6 @@
 export function opensWithoutEvent(target: string): boolean {
   const path = target.split("?", 1)[0].split("#", 1)[0].replace(/\/+$/, "");
   const within = (root: string) => path === root || path.startsWith(`${root}/`);
-  // Help (#1077) and Home (#1568) are open to every staff member; the site content editor (#111) is open to a grant holder.
-  return within("/help") || within("/home") || within("/admin/site-content");
+  // Help (#1077) and Home (#1568) are open to every staff member, and Search (#2109) to anyone signed in (it lists only what the account may search); the site content editor (#111) is open to a grant holder.
+  return within("/help") || within("/home") || within("/search") || within("/admin/site-content");
 }

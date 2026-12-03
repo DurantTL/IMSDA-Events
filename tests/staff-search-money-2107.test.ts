@@ -375,7 +375,7 @@ describe("limits and the dropdown group", () => {
     expect(database.calls.every((call) => call.take === STAFF_SEARCH_GROUP_LIMIT + 1)).toBe(true);
     expect(result.money.items).toHaveLength(STAFF_SEARCH_GROUP_LIMIT);
     expect(result.money.more).toBe(true);
-    expect(result.money.seeAllHref).toBeNull();
+    expect(result.money.seeAllHref).toBe("/search?q=SC27&type=money");
   });
 });
 

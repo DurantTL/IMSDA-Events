@@ -12,6 +12,7 @@ export type PageOwnsHeaderRoute = { pattern: string; notSegments?: readonly stri
 
 export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/admin/events" },
+  { pattern: "/search" },
   { pattern: "/communications" },
   { pattern: "/communications/scheduled" },
   { pattern: "/community" },

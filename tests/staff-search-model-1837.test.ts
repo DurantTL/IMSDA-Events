@@ -169,25 +169,12 @@ describe("formatEventDates", () => {
   });
 });
 
-describe("See all targets by role", () => {
-  const base = { query: "synth" };
-  it("system administrator", () => {
-    const viewer = { systemAdmin: true, clubsAdministration: true };
-    expect(staffSearchSeeAllHref({ group: "clubs", ...base, ...viewer })).toBe("/admin/organizations?kind=CLUB&q=synth");
-    expect(staffSearchSeeAllHref({ group: "churches", ...base, ...viewer })).toBe("/admin/organizations?kind=CHURCH&q=synth");
-    expect(staffSearchSeeAllHref({ group: "events", ...base, ...viewer })).toBe("/admin/events?q=synth");
-    expect(staffSearchSeeAllHref({ group: "people", ...base, ...viewer })).toBe("/admin/people?q=synth");
-  });
-  it("Clubs Administrator gets the Clubs dashboard search only", () => {
-    const viewer = { systemAdmin: false, clubsAdministration: true };
-    expect(staffSearchSeeAllHref({ group: "clubs", ...base, ...viewer })).toBe("/admin/clubs?q=synth");
-    expect(staffSearchSeeAllHref({ group: "churches", ...base, ...viewer })).toBeNull();
-    expect(staffSearchSeeAllHref({ group: "events", ...base, ...viewer })).toBeNull();
-    expect(staffSearchSeeAllHref({ group: "people", ...base, ...viewer })).toBe("/admin/people?q=synth");
-  });
-  it("event staff get none", () => {
-    const viewer = { systemAdmin: false, clubsAdministration: false };
-    for (const group of ["clubs", "events", "churches", "people"] as const) expect(staffSearchSeeAllHref({ group, ...base, ...viewer })).toBeNull();
+describe("See all targets (#2109)", () => {
+  it("every group points at the full results page with that group chosen", () => {
+    for (const group of ["clubs", "events", "churches", "people", "members", "attendees", "money", "records"] as const) {
+      expect(staffSearchSeeAllHref({ group, query: "synth" })).toBe(`/search?q=synth&type=${group}`);
+    }
+    expect(staffSearchSeeAllHref({ group: "people", query: "dir person" })).toBe("/search?q=dir+person&type=people");
   });
 });
 

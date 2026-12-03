@@ -217,6 +217,8 @@ const subpageRules: readonly SubpageRule[] = [
   // Home (#1568): Needs you and Coming up are the two tabs of one area, so the header names the area.
   ["/home", "prefix", "Home"],
   // Help & learning (#1077) is not a nav item; the sidebar draws its own link.
+  // Search (#2109): the full results page behind the header search.
+  ["/search", "prefix", "Search"],
   ["/help/glossary", "prefix", "Glossary"],
   ["/help", "prefix", helpPageTitle],
   // Attendee community (#1596): a Communications tab, so the header names it rather than falling back to Event home.
