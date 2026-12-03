@@ -1,4 +1,5 @@
 import { searchTerms as splitSearchTerms } from "@/lib/server-search";
+import { registrationStatusWord } from "@/modules/registrations/status-words";
 
 /**
  * Staff record search (#1837), pure parts: limits, the query, and the shapes the header search shows. No database,
@@ -13,7 +14,7 @@ const MAX_TERMS = 4;
 /** Requests one signed-in account may make per minute (the box is debounced; this only stops a runaway script). */
 export const STAFF_SEARCH_REQUESTS_PER_MINUTE = 240;
 
-export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members";
+export type StaffSearchGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees";
 
 export type StaffSearchClub = {
   id: string;
@@ -83,6 +84,56 @@ export const STAFF_SEARCH_MEMBER_SELECT = {
   organization: { select: { id: true, name: true, clubKind: true } },
 } as const;
 
+/**
+ * One person on an event registration (#2106). The whole list of what a result may hold is `STAFF_SEARCH_ATTENDEE_FIELDS`: the
+ * name, the event and its dates, the registration's status word, and the link. Never a birth date, age, contact, form answer,
+ * health detail, payment or the profile snapshot.
+ */
+export type StaffSearchAttendee = {
+  /** The registration attendee row id. */
+  id: string;
+  name: string;
+  registrationId: string;
+  eventId: string;
+  eventName: string;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  /** The status word staff pages use ("Confirmed", "Waitlisted"). */
+  status: string;
+  /** The audited open route, never the destination itself. */
+  href: string;
+};
+
+/** Every field an attendee result may hold; the guard test checks results hold nothing else. */
+export const STAFF_SEARCH_ATTENDEE_FIELDS = ["id", "name", "registrationId", "eventId", "eventName", "startsAt", "endsAt", "timezone", "status", "href"] as const;
+
+/** Every column the attendee read may select. */
+export const STAFF_SEARCH_ATTENDEE_SELECT = {
+  id: true,
+  person: { select: { firstName: true, lastName: true } },
+  registration: { select: { id: true, status: true } },
+  event: { select: { id: true, name: true, startsAt: true, endsAt: true, timezone: true } },
+} as const;
+
+/** The fewest characters a search word needs to be tried as the start of a confirmation code (so "REG-" alone matches nothing). */
+export const STAFF_SEARCH_CODE_MIN_CHARACTERS = 6;
+
+/** The registration statuses an attendee search may show: never drafts (not real registrations yet), and cancelled ones only when asked. */
+export function attendeeSearchStatuses(includeCancelled: boolean): ("SUBMITTED" | "CONFIRMED" | "WAITLISTED" | "CANCELLED")[] {
+  return includeCancelled ? ["SUBMITTED", "CONFIRMED", "WAITLISTED", "CANCELLED"] : ["SUBMITTED", "CONFIRMED", "WAITLISTED"];
+}
+
+/** The status word an attendee result shows. */
+export const staffSearchAttendeeStatus = (status: "DRAFT" | "SUBMITTED" | "CONFIRMED" | "WAITLISTED" | "CANCELLED"): string => registrationStatusWord({ status });
+
+/** Where an attendee result links: the route that checks the viewer again, writes the audit entry and redirects. */
+export const staffAttendeeOpenHref = (attendeeId: string) => `/api/staff/search/open/attendee/${encodeURIComponent(attendeeId)}`;
+
+/** The People page for one event, with the registration selected when there is one. */
+export const staffPeopleHref = (eventId: string, registrationId?: string | null) =>
+  withQuery("/people", { event: eventId, ...(registrationId ? { registration: registrationId } : {}) });
+
 /** The fewest letters a search word needs before club members are searched (#2105). */
 export const STAFF_SEARCH_MEMBER_MIN_LETTERS = 3;
 
@@ -90,6 +141,9 @@ export const STAFF_SEARCH_MEMBER_MIN_LETTERS = 3;
 export function clubMemberTermsAllowed(terms: readonly string[]): boolean {
   return terms.some((term) => (term.match(/\p{L}/gu)?.length ?? 0) >= STAFF_SEARCH_MEMBER_MIN_LETTERS);
 }
+
+/** The same minimum, under a name that fits every group that searches people (#2106: attendees). */
+export const staffSearchTermsAllowed = clubMemberTermsAllowed;
 
 export function staffSearchMemberType(input: { attendeeType: string; clubKind: string }): (typeof staffSearchMemberTypes)[number] {
   if (input.attendeeType === "YOUTH") return input.clubKind === "ADVENTURER" ? "Adventurer" : "Pathfinder";
@@ -121,11 +175,12 @@ export type StaffSearchResult = {
   churches: StaffSearchGroup<StaffSearchChurch>;
   people: StaffSearchGroup<StaffSearchPerson>;
   members: StaffSearchGroup<StaffSearchClubMember>;
+  attendees: StaffSearchGroup<StaffSearchAttendee>;
 };
 
 export function emptyStaffSearchResult(query = ""): StaffSearchResult {
   const empty = <T,>(): StaffSearchGroup<T> => ({ items: [], more: false, seeAllHref: null });
-  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty() };
+  return { query, clubs: empty(), events: empty(), churches: empty(), people: empty(), members: empty(), attendees: empty() };
 }
 
 /** The query as searched: NFKC-normalised, length-capped, whitespace collapsed. Blank when it holds no letter or digit. */
@@ -167,6 +222,8 @@ export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query
   }
   // Club members have no page that searches by name across clubs; the service offers the club page or the Youth directory.
   if (group === "members") return null;
+  // Attendees: the service offers one event's People page when every match is in that event (#2109 adds the full results page).
+  if (group === "attendees") return null;
   if (group === "churches") return input.systemAdmin ? withQuery("/admin/organizations", { kind: "CHURCH", q: query }) : null;
   // The assigned-events page takes no words, so only the system-wide directory is offered.
   return input.systemAdmin ? withQuery("/admin/events", { q: query }) : null;

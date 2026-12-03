@@ -5,26 +5,34 @@ import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/server-search";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
-import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission } from "@/modules/access/permissions";
+import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
 import { eventAccessFilter } from "@/modules/events/repository";
 import { clubYearFor, staffClubYearView } from "@/modules/club-rosters/domain";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { clubPeopleWhere, mergePeopleCandidates, type PeopleCandidate } from "@/modules/system-admin/people-directory-model";
 import {
+  STAFF_SEARCH_ATTENDEE_SELECT,
+  STAFF_SEARCH_CODE_MIN_CHARACTERS,
   STAFF_SEARCH_GROUP_LIMIT,
   STAFF_SEARCH_MEMBER_SELECT,
+  attendeeSearchStatuses,
   cleanStaffSearchQuery,
   clubMemberTermsAllowed,
   emptyStaffSearchResult,
+  staffAttendeeOpenHref,
   staffChurchHref,
   staffClubHref,
   staffClubMemberOpenHref,
+  staffPeopleHref,
   staffPersonHref,
+  staffSearchAttendeeStatus,
   staffSearchMemberType,
+  staffSearchTermsAllowed,
   youthDirectoryClubHref,
   staffSearchSeeAllHref,
   staffSearchTerms,
   yearRange,
+  type StaffSearchAttendee,
   type StaffSearchClubMember,
   type StaffSearchGroup,
   type StaffSearchPerson,
@@ -53,6 +61,16 @@ import {
  *   the youth the Youth directory lists (`youthRosterWhere`); anyone else gets an empty group and no roster query runs. Each
  *   search word needs 3 letters. Only the name, club and member type are selected; the link goes through an audited open
  *   route. Past members are included only when the search asks (`includePast`), never for a Youth Admin.
+ *
+ * - Attendees (#2106): people on event registrations, across events. Visible exactly where the event's People page opens
+ *   (`VIEW_SENSITIVE_DATA` on the event, as `resolveEventContext` computes it): a system administrator on every event that
+ *   is not archived; anyone else on events where an ACTIVE assignment holds it (a role that carries it, or an extra grant);
+ *   an active Clubs Administrator also on club events (they hold the Event Admin set there). The rule is one Prisma filter on
+ *   the event (`attendeeEventScope`), so an event the viewer cannot open is never read; a viewer with no such assignment gets
+ *   an empty group and no registration query runs. Each search word needs 3 letters. A word matches the person's first or
+ *   last name, or the start of the registration's confirmation code (never the middle). Drafts and anonymised people are never
+ *   found; cancelled registrations only when the search asks (`includeCancelled`). Only the name, event, dates, status word and
+ *   link are selected; the link goes through an audited open route.
  *
  * Only the fields shown are selected. A club's director name is used to match and is never selected.
  */
@@ -186,6 +204,94 @@ async function findClubMembersForSearch(terms: string[], scope: MemberScope, now
   return group(members, seeAllHref);
 }
 
+export type AttendeeAccess = { userId: string; systemAdmin: boolean; clubsAdministrator: boolean };
+
+/** The roles whose permission set includes `VIEW_SENSITIVE_DATA` (what the People page needs), read from `rolePermissions`. */
+export const rolesThatViewPeople = (Object.keys(rolePermissions) as EventRole[]).filter((role) => rolePermissions[role].includes("VIEW_SENSITIVE_DATA"));
+
+/**
+ * The events whose registrations this viewer may search, as one filter on the event. It mirrors `resolveEventContext`: a
+ * system administrator holds every permission; anyone else needs an ACTIVE membership whose role or extra grants include
+ * `VIEW_SENSITIVE_DATA`, and an active Clubs Administrator is raised to Event Admin on club events. Archived events and the
+ * hidden billing container are always left out.
+ */
+export function attendeeEventScope(access: AttendeeAccess): Prisma.EventWhereInput {
+  const base = { archivedAt: null, isBillingContainer: false };
+  if (access.systemAdmin) return base;
+  const viaMembership: Prisma.EventWhereInput = {
+    memberships: {
+      some: {
+        userId: access.userId,
+        status: "ACTIVE",
+        OR: [{ role: { in: rolesThatViewPeople } }, { permissions: { has: "VIEW_SENSITIVE_DATA" } }],
+      },
+    },
+  };
+  return { ...base, OR: [viaMembership, ...(access.clubsAdministrator ? [{ audience: "CLUB" as const }] : [])] };
+}
+
+/** One search word against an attendee: the person's first or last name, or (6 or more characters) the start of the confirmation code. */
+function attendeeTermMatches(term: string): Prisma.RegistrationAttendeeWhereInput {
+  const contains = insensitiveContains(term);
+  return {
+    OR: [
+      { person: { is: { firstName: contains } } },
+      { person: { is: { lastName: contains } } },
+      ...(term.length >= STAFF_SEARCH_CODE_MIN_CHARACTERS ? [{ registration: { is: { confirmationCode: { startsWith: term, mode: "insensitive" as const } } } }] : []),
+    ],
+  };
+}
+
+/** The attendee rows a viewer may open from search: the event scope, real registrations, and not anonymised people. */
+export function attendeeSearchWhere(access: AttendeeAccess, includeCancelled: boolean): Prisma.RegistrationAttendeeWhereInput {
+  return {
+    event: { is: attendeeEventScope(access) },
+    person: { is: { anonymizedAt: null } },
+    registration: { is: { status: { in: attendeeSearchStatuses(includeCancelled) } } },
+  };
+}
+
+/** Whether this viewer holds the access at all, checked cheaply so a viewer with none triggers no registration query. */
+export async function hasAttendeeSearchAccess(access: AttendeeAccess): Promise<boolean> {
+  if (access.systemAdmin || access.clubsAdministrator) return true;
+  const found = await getPrisma().eventMembership.findFirst({
+    where: {
+      userId: access.userId,
+      status: "ACTIVE",
+      OR: [{ role: { in: rolesThatViewPeople } }, { permissions: { has: "VIEW_SENSITIVE_DATA" } }],
+      event: { archivedAt: null, isBillingContainer: false },
+    },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
+/** Attendees for the box. The caller has already checked the access and the 3-letter minimum. */
+async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean, query: string): Promise<StaffSearchGroup<StaffSearchAttendee>> {
+  const rows = await getPrisma().registrationAttendee.findMany({
+    where: { AND: [attendeeSearchWhere(access, includeCancelled), ...terms.map(attendeeTermMatches)] },
+    orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
+    take,
+    select: STAFF_SEARCH_ATTENDEE_SELECT,
+  });
+  const attendees = rows.map((row): StaffSearchAttendee => ({
+    id: row.id,
+    name: formatPersonName({ firstName: row.person.firstName, lastName: row.person.lastName }),
+    registrationId: row.registration.id,
+    eventId: row.event.id,
+    eventName: row.event.name,
+    startsAt: row.event.startsAt.toISOString(),
+    endsAt: row.event.endsAt.toISOString(),
+    timezone: row.event.timezone,
+    status: staffSearchAttendeeStatus(row.registration.status),
+    href: staffAttendeeOpenHref(row.id),
+  }));
+  // No page searches attendees across events yet. When every match is in one event, that event's People page takes the same words.
+  const oneEvent = attendees.length > 0 && attendees.every((attendee) => attendee.eventId === attendees[0].eventId) ? attendees[0].eventId : null;
+  const seeAllHref = oneEvent ? `${staffPeopleHref(oneEvent)}&${new URLSearchParams({ q: query }).toString()}` : null;
+  return group(attendees, seeAllHref);
+}
+
 /** The permissions this account holds on an event, as `resolveEventContext` computes them. */
 function permissionsOnEvent(input: {
   systemAdmin: boolean;
@@ -200,7 +306,7 @@ function permissionsOnEvent(input: {
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
 
-export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean } = {}): Promise<StaffSearchResult> {
+export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean; includeCancelled?: boolean } = {}): Promise<StaffSearchResult> {
   const query = cleanStaffSearchQuery(rawQuery);
   const terms = staffSearchTerms(query);
   if (terms.length === 0) return emptyStaffSearchResult();
@@ -214,7 +320,9 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   const peopleScope = systemAdmin ? "full" : clubsAdministrator ? "clubs" : null;
   // The roster is read only for a viewer with a scope and words of 3 letters or more; the grant lookups wait for the words.
   const memberScope = clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
-  const [clubs, events, churches, people, members] = await Promise.all([
+  // Attendees (#2106): the same 3-letter minimum, and a viewer with no access to any event's People page triggers no read.
+  const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
+  const [clubs, events, churches, people, members, attendees] = await Promise.all([
     clubsAdministration
       ? prisma.organization.findMany({
         where: { type: "CLUB", ...everyTermMatches(terms, (term) => clubTermMatches(term, now)) },
@@ -249,6 +357,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     // No people query at all for anyone who has no People & access.
     peopleScope ? findPeopleForSearch(terms, peopleScope, now, staffSearchSeeAllHref({ group: "people", query, systemAdmin, clubsAdministration })) : Promise.resolve(group<StaffSearchPerson>([], null)),
     memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast)) : Promise.resolve(group<StaffSearchClubMember>([], null)),
+    staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled), query) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
   ]);
 
   const eventRows = events.flatMap((event) => {
@@ -269,5 +378,6 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches")),
     people,
     members,
+    attendees,
   };
 }

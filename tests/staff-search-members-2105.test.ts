@@ -61,6 +61,9 @@ const prisma = {
   attendeeAccount: { findMany: vi.fn(async () => []) },
   clubsAdministratorGrant: { findFirst: vi.fn(async (args: { where: { userId: string } }) => (database.clubsAdmins.has(args.where.userId) ? { id: "g" } : null)) },
   youthAdministratorGrant: { findFirst: vi.fn(async (args: { where: { userId: string } }) => (database.youthAdmins.has(args.where.userId) ? { id: "g" } : null)) },
+  // Attendees (#2106) are tested in staff-search-attendees-2106.test.ts; here nobody has registrations to find.
+  registrationAttendee: { findMany: vi.fn(async () => []) },
+  eventMembership: { findFirst: vi.fn(async () => null) },
   siteContentEditorGrant: { findFirst: vi.fn(async () => null) },
   auditLog: { create: vi.fn(async (args: { data: Row }) => { database.audits.push(args.data); return args.data; }) },
 };

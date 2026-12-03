@@ -619,19 +619,20 @@ export type ResultEntry = {
 export type ResultSection = { id: string; heading: string; start: number; entries: ResultEntry[] };
 
 export const pagesSectionHeading = "Pages and tasks";
-export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People", members: "Club members" };
-const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people", "members"];
-const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person", members: "club member" };
-const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people", members: "club members" };
+export const recordGroupHeadings: Record<RecordGroupKey, string> = { clubs: "Clubs", events: "Events", churches: "Churches", people: "People", members: "Club members", attendees: "Attendees" };
+const recordGroupOrder: readonly RecordGroupKey[] = ["clubs", "events", "churches", "people", "members", "attendees"];
+const recordSingular: Record<RecordGroupKey, string> = { clubs: "club", events: "event", churches: "church", people: "person", members: "club member", attendees: "attendee" };
+const recordPlural: Record<RecordGroupKey, string> = { clubs: "clubs", events: "events", churches: "churches", people: "people", members: "club members", attendees: "attendees" };
 const recordBadges: Record<RecordGroupKey, { badge: string; spoken: string }> = {
   clubs: { badge: "Club", spoken: "Club" },
   events: { badge: "Event", spoken: "Event" },
   churches: { badge: "Church", spoken: "Church" },
   people: { badge: "Person", spoken: "Person" },
   members: { badge: "Member", spoken: "Club member" },
+  attendees: { badge: "Attendee", spoken: "Attendee" },
 };
 
-export type RecordGroupKey = "clubs" | "events" | "churches" | "people" | "members";
+export type RecordGroupKey = "clubs" | "events" | "churches" | "people" | "members" | "attendees";
 
 /** "Jul 14, 2027" or "Jul 14, 2027 to Jul 17, 2027", in the event's own time zone (UTC if the zone is not valid). */
 export function formatEventDates(startsAt: string, endsAt: string, timezone: string): string {
@@ -703,6 +704,16 @@ function staffRecordGroups(result: StaffSearchResult): RecordGroupView[] {
         label: church.name,
         description: church.city ?? "Church",
         href: church.href,
+        badge,
+        badgeSpoken: spoken,
+      }))
+      : group === "attendees"
+      ? result.attendees.items.map((attendee) => ({
+        key: `attendee:${attendee.id}`,
+        kind: "record" as const,
+        label: attendee.name,
+        description: `${attendee.eventName} · ${formatEventDates(attendee.startsAt, attendee.endsAt, attendee.timezone)} · ${attendee.status}`,
+        href: attendee.href,
         badge,
         badgeSpoken: spoken,
       }))
