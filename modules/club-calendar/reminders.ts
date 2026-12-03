@@ -194,7 +194,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
               replyToEmailSnapshot: sender.replyTo,
               subjectSnapshot: content.subject,
               bodyTextSnapshot: content.bodyText,
-              metadata: { trigger: CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: item.organizationId, itemId: item.id, itemDate: item.date } satisfies Prisma.InputJsonObject,
+              metadata: { trigger: CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: item.organizationId, itemId: item.id, itemDate: item.date, ...(recipient.staff ? { staffRecipient: true } : {}) } satisfies Prisma.InputJsonObject,
               idempotencyKey: calendarReminderIdempotencyKey(item.id, item.date, recipient.email),
               correlationId,
               status: "PENDING",

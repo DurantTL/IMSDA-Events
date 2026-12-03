@@ -313,6 +313,10 @@ describe("writes (POST, PATCH, DELETE, PUT) are checked on the server", () => {
     mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
     await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: false }, "/reminders"), orgParams);
     expect(mocks.writeAuditLog.mock.calls[1]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDER_STAFF_TURNED_OFF" });
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: false, daysBefore: 2, includeRegistrarsAndReporters: false });
+    await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true }, "/reminders"), orgParams);
+    expect(mocks.writeAuditLog.mock.calls[2]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDERS_TURNED_ON", summary: "Turned on club calendar reminder emails. Also turned on reminders for registrars and reporters." });
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
     const writes = mocks.writeAuditLog.mock.calls.length;
     const kept = await PUT(json("PUT", { enabled: true, daysBefore: 2 }, "/reminders"), orgParams);
     expect((await kept.json()).reminder.includeRegistrarsAndReporters).toBe(true);

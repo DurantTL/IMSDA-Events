@@ -7,7 +7,7 @@ const obsolete = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock("@/modules/club-calendar/reminders", () => ({ clubCalendarReminderCheck: obsolete.check }));
 
 import { processExternalEmailQueue } from "@/modules/communications/email-delivery";
-import { EMAIL_HEADER_RULES, EMAIL_WHY_LINES } from "@/modules/communications/email-layout";
+import { CLUB_CALENDAR_STAFF_WHY_LINE, EMAIL_HEADER_RULES, EMAIL_WHY_LINES } from "@/modules/communications/email-layout";
 
 /**
  * The club calendar reminder at the delivery step (#1700): re-checked right before the provider call, and it honours an
@@ -21,7 +21,7 @@ const now = () => new Date("2026-11-10T15:00:00.000Z");
 
 type Row = Record<string, unknown> & { id: string; status: string };
 
-function store() {
+function store(metadataOver: Record<string, unknown> = {}) {
   const message: Row = {
     id: "message-1",
     eventId: null,
@@ -37,7 +37,7 @@ function store() {
     subjectSnapshot: "Test Pathfinders: Outing on Thursday, November 12, 2026: Canoe trip",
     bodyTextSnapshot: "Hello,\n\nAn outing is coming up on the Test Pathfinders calendar.",
     bodyHtmlSnapshot: null,
-    metadata: { trigger: "CLUB_CALENDAR_REMINDER", organizationId: "club-1", itemId: "item-1", itemDate: "2026-11-12" },
+    metadata: { trigger: "CLUB_CALENDAR_REMINDER", organizationId: "club-1", itemId: "item-1", itemDate: "2026-11-12", ...metadataOver },
     status: "PENDING",
     attemptCount: 0,
     availableAt: new Date("2026-11-10T15:00:00.000Z"),
@@ -208,5 +208,23 @@ describe("club calendar reminders at delivery (#1700)", () => {
   it("has a club header and a why line", () => {
     expect(EMAIL_HEADER_RULES.CLUB_CALENDAR_REMINDER).toBe("club");
     expect(EMAIL_WHY_LINES.CLUB_CALENDAR_REMINDER).toMatch(/^You got this because/);
+  });
+
+  it("tells a director or deputy they can turn the reminders off on the calendar page (#1999)", async () => {
+    const { sendEmail, done } = run(store());
+    await done;
+    const sent = sendEmail.mock.calls[0]![0] as { bodyText: string };
+    expect(sent.bodyText).toContain("the director or deputy of a club that turned on calendar reminders");
+    expect(sent.bodyText).toContain("turn these reminders off on the club calendar page");
+    expect(sent.bodyText).not.toContain(CLUB_CALENDAR_STAFF_WHY_LINE);
+  });
+
+  it("tells a registrar or reporter why, and that the email's link stops it, not the director line (#1999)", async () => {
+    const { sendEmail, done } = run(store({ staffRecipient: true }));
+    await done;
+    const sent = sendEmail.mock.calls[0]![0] as { bodyText: string };
+    expect(sent.bodyText).toContain(CLUB_CALENDAR_STAFF_WHY_LINE);
+    expect(sent.bodyText).not.toContain("you are the director or deputy");
+    expect(sent.bodyText).not.toContain("on the club calendar page");
   });
 });

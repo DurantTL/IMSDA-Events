@@ -263,7 +263,7 @@ export async function setClubCalendarReminders(
       action,
       entityType: "ClubCalendarReminderSetting",
       entityId: organizationId,
-      summary: summaries[action]!,
+      summary: summaries[action]! + (action.startsWith("CLUB_CALENDAR_REMINDER_STAFF") || before.includeRegistrarsAndReporters === staff ? "" : ` Also turned ${staff ? "on" : "off"} reminders for registrars and reporters.`),
       metadata: {
         organizationId, enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff,
         previousEnabled: before.enabled, previousDaysBefore: before.daysBefore, previousIncludeRegistrarsAndReporters: before.includeRegistrarsAndReporters,

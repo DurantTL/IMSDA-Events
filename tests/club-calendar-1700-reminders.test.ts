@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   items: [] as Row[],
   logs: [] as Row[],
   grants: [] as Row[],
+  grantRoleQueries: [] as string[][],
   optOuts: [] as Row[],
   outbox: [] as Row[],
   audit: [] as Row[],
@@ -81,6 +82,7 @@ vi.mock("@/lib/prisma", () => {
       // Only the director and deputy, unless a club switched on its registrars and reporters (then all four roles).
       const asked = [...where.role.in].sort().join();
       expect([["DEPUTY", "DIRECTOR"].join(), ["DEPUTY", "DIRECTOR", "REGISTRAR", "REPORTER"].join()]).toContain(asked);
+      state.grantRoleQueries.push([...where.role.in].sort());
       const allowed = where.role.in;
       expect(where.attendeeAccount).toEqual({ disabledAt: null, status: "ACTIVE" });
       return state.grants.filter((grant) => where.organizationId.in.includes(grant.organizationId as string) && allowed.includes(grant.role as string) && activeAccount(grant.attendeeAccount));
@@ -132,7 +134,7 @@ beforeEach(() => {
       grant("club-1", "REGISTRAR", "registrar@example.test"),
       grant("club-1", "REPORTER", "reporter@example.test"),
     ],
-    optOuts: [], outbox: [], audit: [], delivered: [], emailConfigured: true, failOutboxFor: null, nextId: 1,
+    optOuts: [], outbox: [], audit: [], delivered: [], grantRoleQueries: [], emailConfigured: true, failOutboxFor: null, nextId: 1,
   });
 });
 
@@ -163,6 +165,7 @@ describe("registrars and reporters (#1999)", () => {
   const sent = () => state.outbox.map((row) => row.recipientEmail).sort();
   it("queues only the director and deputy while the switch is off, and nothing changes for them", async () => {
     await run();
+    expect(state.grantRoleQueries).toEqual([["DEPUTY", "DIRECTOR"]]);
     expect(sent()).toEqual(["deputy@example.test", "director@example.test"]);
     expect(state.outbox.every((row) => !String(row.bodyTextSnapshot).includes("registrars and reporters"))).toBe(true);
   });
@@ -172,6 +175,8 @@ describe("registrars and reporters (#1999)", () => {
     expect(sent()).toEqual(["deputy@example.test", "director@example.test", "registrar@example.test", "reporter@example.test"]);
     expect(state.logs[0]).toMatchObject({ recipients: 4 });
     const registrar = String(state.outbox.find((row) => row.recipientEmail === "registrar@example.test")!.bodyTextSnapshot);
+    expect(state.outbox.find((row) => row.recipientEmail === "registrar@example.test")!.metadata).toMatchObject({ staffRecipient: true });
+    expect(state.outbox.find((row) => row.recipientEmail === "director@example.test")!.metadata).not.toHaveProperty("staffRecipient");
     expect(registrar).toContain("stop these reminders from the link in this email");
     expect(registrar).not.toMatch(/as (a )?director/i);
     expect(String(state.outbox.find((row) => row.recipientEmail === "director@example.test")!.bodyTextSnapshot)).toContain("A club director or deputy can turn these reminders off");
