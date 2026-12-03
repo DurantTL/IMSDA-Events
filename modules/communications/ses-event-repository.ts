@@ -4,6 +4,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import type { SesFeedback } from "@/integrations/email/ses-sns";
 import { getPrisma } from "@/lib/prisma";
 import { retireClubFormLinkForMessage } from "@/modules/club-forms/link-email";
+import { retireClubMadeFormLinkForMessage } from "@/modules/club-made-forms/link-email";
 import { suppressAddress } from "@/modules/communications/email-suppression";
 import {
   mapSesDeliveryEvent,
@@ -84,6 +85,7 @@ export async function recordSesFeedbackEvent(
         // really applied. A complaint arrives after delivery and must not kill the parent's link.
         if (applied.count > 0 && transition.status === "BOUNCED") {
           await retireClubFormLinkForMessage(tx, message.id, feedback.occurredAt);
+          await retireClubMadeFormLinkForMessage(tx, message.id, feedback.occurredAt);
         }
       }
       let suppressedCount = 0;
