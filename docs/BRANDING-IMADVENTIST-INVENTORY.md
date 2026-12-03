@@ -72,7 +72,7 @@ no code fallback names an organization. The seeded site (`prisma/seed.ts`) holds
 | `components/club-report-form.tsx` | The closed-report note uses the club help address from branding (hidden when empty), like the server message. |
 | `prisma/schema.prisma`, migration `20270199800000_email_help_neutral_defaults` | The footer help email and phone lose their column defaults. A fresh database still gets the IMSDA values from older migrations (the email layout settings and the part 1 backfill); a new conference's setup step (part 4) clears them. The seed sets them for the sample site. |
 
-Still hard-coded after part 4a: see "Left for 4b and 4c" in the part 4a section below.
+Still hard-coded after part 4b: see "Left for 4c" in the part 4b section below.
 
 ## Email and message text reads Platform settings (#2026, part 4a)
 
@@ -98,12 +98,41 @@ neutral "Events", so a closing line reads "Events" and "Set up your Events accou
 | `honors/` (class change, restore, waitlist, watch), `lodging/notices.ts`, `general-link-registrations/repository.ts`, `staff-invitations/repository.ts` | Honors notices and the sender-name fallbacks. |
 | `payments/repository.ts` | "Card refunds must be issued in Square. This site will update automatically ..." names no product. |
 
-### Left for 4b and 4c
+## Calendar, printed forms, PDFs and certificates read Platform settings (#2026, part 4b)
 
-- Printed forms and PDFs: `club-teams/team-form.ts` (conference name, PO Box, `youth@imsda.org`), `club-forms/definitions.ts`,
-  `information-forms/adventurer-templates.ts` and `verbatim-texts.ts`, `invoices/invoice-pdf.ts` and `registration-pdf/render.ts`
-  (PDF metadata), `reporting/club-packet-repository.ts` (`CONFERENCE_NAME`), `club-certificates/logo.ts`.
-- Calendar feed, widget and subscribe: `calendar/domain.ts` (`PRODID`, `X-WR-CALNAME`), `subscribe.ts`, `widget.ts`, `feed-fetch.ts`.
+Each builder below is pure and takes the branding as a parameter; the caller reads `loadBranding()` once per render (on the
+transaction client inside a transaction). With blank settings the wording reads naturally: no "undefined", no doubled
+"the", and no empty line or label alone on a printed form. `tests/` cover the seeded, an example and the blank settings for
+each builder.
+
+| Where | What changed |
+| --- | --- |
+| `calendar/domain.ts` (`buildCalendarIcs`, `calendarFeedName`), `subscribe.ts`, `public-feed.ts`, the single-event `event.ics` route, the public calendar page | The feed's visible name (`X-WR-CALNAME`) and the "add to calendar" names are the branding's "<product name> calendar" (seeded: "IMAdventist calendar"; was "IMSDA conference calendar"; blank: "Events calendar"). `PRODID` is "-//<product name>//Calendar feed//EN". The event `UID` ending `@imsda-events` is kept on purpose: calendar apps match a repeat download to held events by UID, so changing it would show every event twice to current subscribers. |
+| `calendar/widget.ts`, `app/(workspace)/admin/calendar/page.tsx` | The embed code's frame title is "<short name> upcoming events" ("Upcoming events" with no short name). The `imsda-embed` class is a technical hook for the embed script and stays. |
+| `calendar/feed-fetch.ts` | Unchanged: the `User-Agent` of outgoing calendar imports names the software to the other site, is shown to no one, and some hosts allow or limit by it. |
+| `club-teams/team-form.ts`, `team-form-repository.ts` | The form's heading is "<short name> Pathfinder" ("Pathfinder" with no short name); the "where to send it" line is the organization name and the club help address and is left out when no club help address is set; "register online from your club's page in <product name>". The PO Box line is gone: Platform settings has no mailing address for this office (its only address is the invoice header's, the finance office's), so none is printed. |
+| `reporting/club-packet-repository.ts` | The packet header is the product name (the `CONFERENCE_NAME` constant is gone). |
+| `invoices/invoice-pdf.ts`, `delivery-repository.ts`, `registration-pdf/render.ts`, `repository.ts`, `registration-form-notifications/after-commit.ts` | PDF creator, producer and (registration PDF) author are the product name. The invoice stores it with its layout inputs so a rebuild gives the same bytes. |
+| `club-certificates/logo.ts` and the two certificate print pages | The first logo choice is labelled with the product name and prints the stored logo when its address is on this site (else the symbol). Its stored value stays "imadventist" so saved links keep working. |
+
+### Not built in 4b: needs a decision
+
+These hold the conference's own wording as a fixed constant that is stored or checked as an exact text, so branding them is a design
+question, not a one-line change:
+
+- `club-forms/definitions.ts`: the seeded club form templates are written to the database by `club-forms:sync` and compared with
+  the code's version (`template-lock.ts`); the waiver, off-premises permission slip, photo release and TLT recommendation name
+  the Iowa-Missouri Conference of Seventh-day Adventists (legal text).
+- `information-forms/adventurer-templates.ts` and `verbatim-texts.ts`: static starting points (`formTemplates`) whose photo release
+  must match an allowlist exactly, plus the "Youth Department at (515) 223-1197 or youth@imsda.org" line.
+- `club-teams/team-form.ts` dates paragraph: "IA/MO Conference", "Mid-America Union" and "IA-MO Conference dates are different
+  from the other Conferences in this Union" are the paper form's wording.
+
+A likely design: name placeholders in the text, filled from `loadBranding()` when a template is synced or instantiated, with the
+allowlist and the lock comparing the filled text.
+
+### Left for 4c
+
 - Event info cards (`event-info-cards/domain.ts`), `events/` readiness and settings wording, `events/public-domain.ts` (a
   per-event web address), `access/no-access-copy.ts`, `access/request-security.ts`.
 - Passkey and authenticator names (`access/` and `attendee-accounts/`), Square descriptions and the in-app payment log text
@@ -115,6 +144,7 @@ neutral "Events", so a closing line reads "Events" and "Set up your Events accou
 - Starters, help guides and setup help copy (`event-templates/starters.ts`, `setup-help/*`, `help/guides.ts`, `forms/*`),
   the READMEs, `lib/brand.ts` name constants, `lib/env.ts` (`ACCOUNT_EMAIL_SENDER_NAME` default), the guard test for literals
   and the new-conference setup step.
+- The items under "Not built in 4b" above, once decided.
 
 ## #2026 part 2: public pages, page chrome and metadata
 

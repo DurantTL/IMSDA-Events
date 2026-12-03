@@ -3,14 +3,18 @@ import "server-only";
 import { addDays, buildCalendarIcs } from "@/modules/calendar/domain";
 import { conferenceToday, listPublicCalendarItems } from "@/modules/calendar/repository";
 import { siteBaseUrl } from "@/modules/calendar/subscribe";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { REACHABILITY_TIMEOUT_MS, type ReachabilityResult } from "@/modules/operations/reachability";
 
 /** The public calendar as iCalendar text: the last two months and the next eighteen. Shared by the feed route and its test. */
 export async function buildPublicCalendarFeedBody() {
   const now = new Date();
   const today = conferenceToday(now);
-  const items = await listPublicCalendarItems(addDays(today, -60), addDays(today, 548), now, { expandRepeats: false });
-  return buildCalendarIcs(items, { baseUrl: siteBaseUrl(), now });
+  const [items, branding] = await Promise.all([
+    listPublicCalendarItems(addDays(today, -60), addDays(today, 548), now, { expandRepeats: false }),
+    loadBranding(),
+  ]);
+  return buildCalendarIcs(items, { baseUrl: siteBaseUrl(), now, branding });
 }
 
 /**

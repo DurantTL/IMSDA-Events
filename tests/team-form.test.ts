@@ -9,6 +9,7 @@ vi.mock("@/modules/registrations/amendments-repository", () => ({ currentRegistr
 
 import { TeamFormSheet } from "@/components/team-form-sheet";
 import { buildTeamForm, type TeamFormFilled, type TeamFormInput } from "@/modules/club-teams/team-form";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
 import { loadBlankTeamForm, loadFilledTeamForm } from "@/modules/club-teams/team-form-repository";
 
 /** The printable team form (#809): the 4-1 wording with the event's own dates. Synthetic names only. */
@@ -21,7 +22,11 @@ const settings = {
     { level: "UNION" as const, date: "2027-03-27", place: "Lincoln, NE" },
   ],
 };
+const seededBranding = resolveBranding({
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist", clubHelpEmail: "youth@imsda.org",
+});
 const base: TeamFormInput = {
+  branding: seededBranding,
   areaDate: "2027-01-16",
   areaPlaces: [{ name: "Missouri", address: null }, { name: "Iowa", address: null }],
   registrationClosesOn: "2026-12-18",
@@ -76,6 +81,40 @@ describe("the team form's wording", () => {
     const seven = buildTeamForm({ ...base, filled: { ...filled, members: Array.from({ length: 7 }, (_, index) => `Member ${index + 1}`), alternate: "" } });
     expect(seven.memberSlots).toHaveLength(7);
     expect(seven.memberSlots[6]).toEqual({ number: 7, name: "Member 7" });
+  });
+});
+
+describe("the form's names and contact lines come from the settings (#2026)", () => {
+  it("keeps the seeded wording, without the mailing address that Platform settings does not hold", () => {
+    const model = buildTeamForm(base);
+    expect(model.conference).toBe("Iowa-Missouri Conference Pathfinder");
+    expect(model.contactLines).toEqual([
+      "Iowa-Missouri Conference of Seventh-day Adventists  Email: youth@imsda.org",
+      "Or register online from your club's page in IMAdventist.",
+      "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
+    ]);
+    expect(JSON.stringify(model)).not.toContain("PO Box");
+  });
+
+  it("reads an example organization's names and help address", () => {
+    const branding = resolveBranding({ organizationName: "Example Union Conference", shortName: "Example Union", productName: "Example Hub", clubHelpEmail: "clubs@example.test" });
+    const model = buildTeamForm({ ...base, branding });
+    expect(model.conference).toBe("Example Union Pathfinder");
+    expect(model.contactLines[0]).toBe("Example Union Conference  Email: clubs@example.test");
+    expect(model.contactLines[1]).toBe("Or register online from your club's page in Example Hub.");
+    expect(JSON.stringify(model)).not.toMatch(/imsda|youth@|IMAdventist/i);
+  });
+
+  it("reads naturally with blank settings: no name, no empty or label-only line", () => {
+    const model = buildTeamForm({ ...base, branding: resolveBranding(null) });
+    expect(model.conference).toBe("Pathfinder");
+    expect(model.contactLines).toEqual([
+      "Or register online from your club's page in Events.",
+      "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
+    ]);
+    for (const line of model.contactLines) expect(line).not.toMatch(/undefined|null|Email:\s*$/);
+    const html = renderToStaticMarkup(createElement(TeamFormSheet, { model }));
+    expect(html).not.toMatch(/undefined|null|<p><\/p>/);
   });
 });
 

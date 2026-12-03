@@ -284,14 +284,14 @@ async function main() {
   // Regenerating from the same inputs gives the same bytes (what makes "never regenerated" checkable).
   const versionRow = await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: v1 }, include: { event: true } });
   const docRow = await prisma.invoiceVersionDocument.findUniqueOrThrow({ where: { invoiceVersionId: v1 } });
-  const layoutInputs = docRow.layoutInputs as unknown as { header: InvoiceHeader; billToAddressLines: string[]; clubType: string | null; paymentsCreditsCents: number };
+  const layoutInputs = docRow.layoutInputs as unknown as { header: InvoiceHeader; productName: string; billToAddressLines: string[]; clubType: string | null; paymentsCreditsCents: number };
   assert(docRow.generatorVersion === INVOICE_PDF_GENERATOR_VERSION && layoutInputs.header.organizationName === docRow.headerName, "the document records the layout version and the header it used");
   const rebuilt = await renderInvoicePdf({
     header: layoutInputs.header, billToAddressLines: layoutInputs.billToAddressLines,
     layout: buildInvoiceLayout({ snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, manualLines: parseManualLines(versionRow.manualLines), clubType: layoutInputs.clubType, paymentsCreditsCents: layoutInputs.paymentsCreditsCents }),
     number: versionRow.number!, issuedAt: versionRow.finalizedAt!, timezone: versionRow.event.timezone, supersedesNumber: null,
     contact: { name: versionRow.contactName!, email: versionRow.contactEmail!, roleLabel: versionRow.contactRoleLabel ?? "" }, organizationName: versionRow.organizationName, groupTitle: versionRow.groupTitle,
-    snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, paymentInstructions: docRow.paymentInstructions,
+    snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, paymentInstructions: docRow.paymentInstructions, productName: layoutInputs.productName,
   });
   assert(sha(rebuilt) === doc.sha256, "rebuilding the PDF from the same snapshot gives the same bytes");
   // The database refuses a rewrite, a delete, a wrong hash and a document for a draft.

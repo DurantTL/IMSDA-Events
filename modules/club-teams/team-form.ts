@@ -1,6 +1,7 @@
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import type { TeamSettings } from "@/modules/club-teams/domain";
 import { PBE_RELEASE_NOTICE } from "@/modules/forms/definition";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * The printable team registration form (#809): the paper Pathfinder Bible Experience form (4-1) as data. Pure, so the
@@ -9,7 +10,6 @@ import { PBE_RELEASE_NOTICE } from "@/modules/forms/definition";
  */
 
 export const TEAM_FORM_NUMBER = "4-1";
-export const TEAM_FORM_CONFERENCE = "Iowa-Missouri Conference Pathfinder";
 export const TEAM_FORM_TITLE = "Bible Experience Participating Form";
 
 /** The team the filled form shows. Absent for the blank form. */
@@ -38,6 +38,8 @@ export type TeamFormInput = {
   registrationClosesOn: string | null;
   settings: Pick<TeamSettings, "minTeamMembers" | "maxTeamMembers" | "maxAlternates" | "maxMemberAge" | "ageAsOf" | "booksLine" | "levelInfo"> | null;
   filled: TeamFormFilled | null;
+  /** The organization's names and club help address from Platform settings (#2026), loaded once by the caller. */
+  branding: Pick<Branding, "organizationName" | "shortName" | "productName" | "clubHelpEmail">;
 };
 
 export type TeamFormModel = {
@@ -77,6 +79,24 @@ function listNames(names: readonly string[]) {
 }
 
 const MAX_SLOTS_WITHOUT_ALTERNATE = 6;
+
+/** "Iowa-Missouri Conference Pathfinder" from the short name; just "Pathfinder" when no short name is stored. */
+export function teamFormConference(branding: Pick<Branding, "shortName">) {
+  return branding.shortName === NEUTRAL_ORGANIZATION_NAME ? "Pathfinder" : `${branding.shortName} Pathfinder`;
+}
+
+/**
+ * The paper form's "where to send it" lines. The organization name and the club help address come from Platform settings;
+ * a line with no address to show is left out rather than printed as a label alone. There is no mailing address here:
+ * Platform settings holds only the invoice header's address, which is the finance office's, so none is printed.
+ */
+export function teamFormContactLines(branding: TeamFormInput["branding"]) {
+  return [
+    branding.clubHelpEmail ? `${branding.organizationName}  Email: ${branding.clubHelpEmail}` : "",
+    `Or register online from your club's page in ${branding.productName}.`,
+    "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
+  ].filter(Boolean);
+}
 
 export function buildTeamForm(input: TeamFormInput): TeamFormModel {
   const settings = input.settings;
@@ -129,7 +149,7 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
     : "";
   return {
     formNumber: TEAM_FORM_NUMBER,
-    conference: TEAM_FORM_CONFERENCE,
+    conference: teamFormConference(input.branding),
     title: TEAM_FORM_TITLE,
     dueNote: input.registrationClosesOn ? `Due ${monthDay(input.registrationClosesOn)}` : "",
     booksLine: settings?.booksLine ?? "",
@@ -142,11 +162,7 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
     confirmationText: `Every team member is an inducted Pathfinder in good standing, has not graduated from high school${confirmedAge}.`,
     releaseText: PBE_RELEASE_NOTICE,
     mailLine: "Please mail or email this form in as soon as possible!",
-    contactLines: [
-      "YOUTH DEPARTMENT, PO Box 65665, West Des Moines, IA 50265  Email: youth@imsda.org",
-      "Or register online from your club's page in IMAdventist.",
-      "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
-    ],
+    contactLines: teamFormContactLines(input.branding),
     filled,
   };
 }

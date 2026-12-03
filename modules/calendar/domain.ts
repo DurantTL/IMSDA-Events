@@ -8,6 +8,7 @@ import { publicStatusLine, type PublicCapacityStatus } from "@/modules/events/pu
 import { CONFERENCE_TIME_ZONE, formatInTimeZone, shortZoneName } from "@/modules/calendar/conference-format";
 
 import type { CalendarMapPoint } from "@/modules/calendar/map-point";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 
 export { CONFERENCE_TIME_ZONE };
 
@@ -422,16 +423,34 @@ function icsStamp(date: Date) {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 
-/** A subscribable iCalendar feed of all-day items. */
-export function buildCalendarIcs(items: CalendarItem[], options: { baseUrl: string; now: Date }) {
+/** The part of the branding a calendar feed reads. */
+export type CalendarBranding = Pick<Branding, "productName" | "calendarLabel">;
+
+/** The name a subscriber sees for the feed, "<product name> calendar" (#2026); the same text the subscribe links carry. */
+export function calendarFeedName(branding: Pick<Branding, "calendarLabel">) {
+  return branding.calendarLabel;
+}
+
+/** The product id: the product name, without the characters that would end a field ("/") or a line. Only calendar software reads it. */
+function icsProductId(branding: CalendarBranding) {
+  const name = branding.productName.replace(/[/\\\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  return `-//${escapeIcsText(name || "Events")}//Calendar feed//EN`;
+}
+
+/**
+ * A subscribable iCalendar feed of all-day items. The product id and the feed's name come from the branding. Each event's
+ * UID keeps its old "@imsda-events" ending on purpose: calendar apps match a repeat download to the events they already
+ * hold by UID, so changing it would show every event twice to people who already subscribe.
+ */
+export function buildCalendarIcs(items: CalendarItem[], options: { baseUrl: string; now: Date; branding: CalendarBranding }) {
   const base = options.baseUrl.replace(/\/$/, "");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//IMSDA//Events calendar//EN",
+    `PRODID:${icsProductId(options.branding)}`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:IMSDA conference calendar",
+    `X-WR-CALNAME:${escapeIcsText(calendarFeedName(options.branding))}`,
     `X-WR-TIMEZONE:${CONFERENCE_TIME_ZONE}`,
   ];
   for (const item of sortCalendarItems(items)) {

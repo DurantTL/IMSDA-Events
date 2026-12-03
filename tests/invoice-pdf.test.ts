@@ -65,6 +65,7 @@ const baseInputWithoutLayout = (overrides: Partial<InvoicePdfInput> = {}): Invoi
     registration("r2", "Hawks", [person("d", true)]),
   ]),
   paymentInstructions: "Please remit by check to the Synthetic Conference.",
+  productName: "IMAdventist",
   ...overrides,
 });
 
@@ -107,6 +108,15 @@ describe("invoice PDF (#168)", () => {
     const { doc } = await pdfText(await renderInvoicePdf(baseInput()));
     expect(doc.getCreationDate()?.toISOString()).toBe("2027-04-12T15:30:00.000Z");
     expect(doc.getModificationDate()?.toISOString()).toBe("2027-04-12T15:30:00.000Z");
+  });
+
+  it("writes the product name from the settings into the creator and producer, and nothing else names a product (#2026)", async () => {
+    for (const productName of ["IMAdventist", "Example Events Hub", "Events"]) {
+      const { doc } = await pdfText(await renderInvoicePdf(baseInput({ productName })));
+      expect(doc.getCreator()).toBe(productName);
+      expect(doc.getProducer()).toBe(productName);
+      expect(doc.getAuthor()).toBe("Synthetic Test Conference");
+    }
   });
 
   it("shows the header, number, issue date, event, billed-to church, snapshot contact, lines, total and payment text", async () => {

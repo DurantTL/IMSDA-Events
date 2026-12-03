@@ -229,8 +229,8 @@ describe("registration PDF versions and names (#1082)", () => {
 describe("registration PDF drawing (#1082)", () => {
   it("makes a valid, multi-page, repeatable PDF for the Spring Camporee club", async () => {
     const model = buildRegistrationPdfModel(springCamporeeSource({ attendees: springCamporeeAttendees(60) }));
-    const first = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago" });
-    const again = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago" });
+    const first = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName: "IMAdventist" });
+    const again = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName: "IMAdventist" });
     expect(Buffer.from(first).subarray(0, 5).toString()).toBe("%PDF-");
     expect(Buffer.from(first).equals(Buffer.from(again))).toBe(true);
     const parsed = await PDFDocument.load(first);
@@ -238,17 +238,25 @@ describe("registration PDF drawing (#1082)", () => {
     expect(first.byteLength).toBeLessThan(10 * 1024 * 1024);
   });
 
+  it("writes the product name from the settings into the author, creator and producer (#2026)", async () => {
+    const model = buildRegistrationPdfModel(selfPaySource());
+    for (const productName of ["IMAdventist", "Example Events Hub", "Events"]) {
+      const parsed = await PDFDocument.load(await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName }), { updateMetadata: false });
+      expect([parsed.getAuthor(), parsed.getCreator(), parsed.getProducer()]).toEqual([productName, productName, productName]);
+    }
+  });
+
   it("marks an updated copy so it differs from the original", async () => {
     const model = buildRegistrationPdfModel(selfPaySource());
-    const original = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago" });
-    const updated = await renderRegistrationPdf({ model, updated: true, generatedAt: GENERATED_AT, timezone: "America/Chicago" });
+    const original = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName: "IMAdventist" });
+    const updated = await renderRegistrationPdf({ model, updated: true, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName: "IMAdventist" });
     expect(Buffer.from(original).equals(Buffer.from(updated))).toBe(false);
     expect((await PDFDocument.load(updated)).getTitle()).toBe("Updated registration: Synthetic Honors Weekend");
   });
 
   it("does not fail on text the standard fonts cannot draw, or on a very long unbroken answer", async () => {
     const model = buildRegistrationPdfModel(selfPaySource({ registrationResponses: { email: "x".repeat(5000), payment_method: "Card" }, registrantName: "Zoë ☃ Example" }));
-    const bytes = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "Not/AZone" });
+    const bytes = await renderRegistrationPdf({ model, updated: false, generatedAt: GENERATED_AT, timezone: "Not/AZone", productName: "IMAdventist" });
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThanOrEqual(1);
   });
 

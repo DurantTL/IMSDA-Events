@@ -41,6 +41,8 @@ export type InvoicePdfInput = {
   /** The line-item table and the footer totals (#780). */
   layout: InvoiceLayout;
   paymentInstructions: string;
+  /** The product name from Platform settings (#2026), written into the document's creator and producer. Kept with the stored layout inputs so a rebuild gives the same bytes. */
+  productName: string;
 };
 
 export const PAGE = { width: 612, height: 792 } as const;
@@ -167,8 +169,8 @@ export async function renderInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arr
   doc.setTitle(`Invoice ${input.number}`);
   doc.setSubject(`Invoice for ${input.organizationName}`);
   doc.setAuthor(input.header.organizationName);
-  doc.setCreator("IMAdventist");
-  doc.setProducer("IMAdventist");
+  doc.setCreator(input.productName);
+  doc.setProducer(input.productName);
   doc.setCreationDate(input.issuedAt);
   doc.setModificationDate(input.issuedAt);
   const regular = await doc.embedFont(StandardFonts.Helvetica);

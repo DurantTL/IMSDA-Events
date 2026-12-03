@@ -5,9 +5,10 @@
  */
 
 import { getServerEnv } from "@/lib/env";
+import { calendarFeedName } from "@/modules/calendar/domain";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 
 export const calendarFeedPath = "/calendar/feed.ics";
-export const calendarFeedName = "IMSDA conference calendar";
 
 /** The canonical site origin, without a trailing slash. */
 export function siteBaseUrl() {
@@ -25,10 +26,10 @@ export type CalendarSubscribeLinks = {
   apple: string;
 };
 
-export function buildSubscribeLinks(baseUrl: string): CalendarSubscribeLinks {
+export function buildSubscribeLinks(baseUrl: string, branding: Pick<Branding, "calendarLabel">): CalendarSubscribeLinks {
   const feedUrl = `${baseUrl.replace(/\/+$/, "")}${calendarFeedPath}`;
   const webcalUrl = feedUrl.replace(/^https?:/i, "webcal:");
-  const name = encodeURIComponent(calendarFeedName);
+  const name = encodeURIComponent(calendarFeedName(branding));
   const addFromWeb = `url=${encodeURIComponent(feedUrl)}&name=${name}`;
   return {
     feedUrl,

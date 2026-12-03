@@ -4,9 +4,8 @@ import { getPrisma } from "@/lib/prisma";
 import { effectiveLocationDates } from "@/modules/event-locations/domain";
 import { getClubEventRecords } from "@/modules/reporting/club-event-reports-repository";
 import { assignmentKey } from "@/modules/reporting/club-event-reports";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { buildClubPacket, withClubPacketAssignment, type ClubPacket } from "@/modules/reporting/club-packet";
-
-export const CONFERENCE_NAME = "IMAdventist";
 
 /**
  * One club's printable packet (Q1, #411): the same active-registration data
@@ -16,12 +15,13 @@ export const CONFERENCE_NAME = "IMAdventist";
  * mistyped organization id never renders an empty packet.
  */
 export async function getClubPacketData(eventId: string, organizationId: string, teamKey = ""): Promise<ClubPacket | null> {
-  const [event, { clubs, assignments, earlyBirdDeadline }] = await Promise.all([
+  const [event, { clubs, assignments, earlyBirdDeadline }, branding] = await Promise.all([
     getPrisma().event.findUnique({
       where: { id: eventId },
       select: { name: true, startsAt: true, endsAt: true, timezone: true },
     }),
     getClubEventRecords(eventId),
+    loadBranding(),
   ]);
   if (!event) return null;
   // One club's registration: with teams (#809) a club has several, so the team's key picks the one.
@@ -40,7 +40,8 @@ export async function getClubPacketData(eventId: string, organizationId: string,
 
   const packet = buildClubPacket(club, {
     name: event.name,
-    conferenceName: CONFERENCE_NAME,
+    // The packet header names the product, from Platform settings (the field keeps its older name).
+    conferenceName: branding.productName,
     // A date-only day at midday UTC reads as the same calendar day in the event's time zone.
     startsOn: dates ? `${dates.firstDay}T12:00:00.000Z` : event.startsAt.toISOString(),
     endsOn: dates ? `${dates.lastDay}T12:00:00.000Z` : event.endsAt.toISOString(),
