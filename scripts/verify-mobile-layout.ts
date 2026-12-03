@@ -2385,6 +2385,11 @@ async function seedMultiHonorClass(prisma: PrismaClient) {
       create: { id, code: `MOBILECHECK-${index + 1}`, name: `Mobilecheck ${long} ${index + 1}`, normalizedName: `mobilecheck honor ${index + 1}`, category: index === 0 ? "SPIRITUAL_GROWTH_OUTREACH_AND_HERITAGE" : null },
     });
   }
+  // Wiki facts and an answer key link (#2111), so the honor's About panel shows every fact.
+  await prisma.honor.update({
+    where: { id: multiHonorIds[0]! },
+    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
+  });
   // Requirement text with long lines, lettered and deeper parts and a second section (#2054), for the honor's requirements pages.
   if (!(await prisma.requirementSet.findFirst({ where: { honorId: multiHonorIds[0]!, retiredAt: null } }))) {
     const lines = [

@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLUB_SUPPLY_CSV_HEADERS } from "../modules/club-supplies/catalog-csv";
 import { clubSupplySectionLabels, honorCategoryForSection, normalizeClubSupplyName, resolveClubSupplySection } from "../modules/club-supplies/domain";
-import { HONOR_CSV_HEADERS } from "../modules/honors/catalog-csv";
+import { HONOR_CSV_HEADERS, HONOR_FACT_COLUMNS } from "../modules/honors/catalog-csv";
 import { type HonorCategory, honorCategoryLabels, resolveHonorCategory } from "../modules/honors/domain";
 import { parseMasterAwardRulesFile } from "../modules/earned-awards/master-award-import";
 import { parseCsvMatrix } from "../modules/imports/csv-parser";
@@ -142,8 +142,9 @@ export function buildHonorsCsv(sourceCsv: string, ledgerCsv?: string) {
     seen.set(honor.code, honor.name);
   }
   return toCsv([
-    [...HONOR_CSV_HEADERS],
-    ...coded.map((honor) => [honor.code, honor.name, "", "", honor.catalogNumber, honorCategoryLabels[honor.category]]),
+    [...HONOR_CSV_HEADERS, ...HONOR_FACT_COLUMNS],
+    // The wiki fact columns (#2111) stay blank here; staff fill them with the facts file from requirements:fetch.
+    ...coded.map((honor) => [honor.code, honor.name, "", "", honor.catalogNumber, honorCategoryLabels[honor.category], "", "", "", ""]),
   ]);
 }
 

@@ -130,7 +130,7 @@ generator's output or when the real import parser reports any error.
 
 | File | Rows | Upload on | Import |
 |---|---|---|---|
-| `imports/honors.csv` | 546 honors (531 honors and 15 Master Awards) | Admin → Honors (`app/(workspace)/admin/honors/page.tsx`) | `POST /api/admin/honors/import`, columns `Code,Name,Description,Active,Catalog Number,Category` |
+| `imports/honors.csv` | 546 honors (531 honors and 15 Master Awards) | Admin → Honors (`app/(workspace)/admin/honors/page.tsx`) | `POST /api/admin/honors/import`, columns `Code,Name,Description,Active,Catalog Number,Category`, then the optional wiki facts `Skill Level,Year Introduced,Approval Authority,Answer Key URL` (a blank cell keeps the stored value) |
 | `imports/club-supply-catalog.csv` | 850 items | Admin → Club supply catalog (`app/(workspace)/admin/club-supplies/page.tsx`) | `POST /api/admin/club-supplies/import`, columns `Section,Item,Catalog Number,Active` |
 | `imports/master-award-rules.json` | 15 rules (412 honor names) | Admin → Master Award rules (`app/(workspace)/admin/master-award-rules/page.tsx`) | `POST /api/admin/master-award-rules/import` |
 
