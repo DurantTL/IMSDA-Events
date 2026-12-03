@@ -192,8 +192,8 @@ describe("what a result holds", () => {
 });
 
 describe("the 3-letter minimum", () => {
-  it("returns nothing, and reads nothing, when any word has fewer than 3 letters", async () => {
-    for (const query of ["ma", "mar q", "q mara", "12", "m."]) {
+  it("returns nothing, and reads nothing, when no word has 3 letters", async () => {
+    for (const query of ["ma", "a b", "12", "m.", "ma qu"]) {
       const result = await searchStaffRecords(sysadmin, query, now);
       expect(result.members.items).toEqual([]);
     }
@@ -204,8 +204,14 @@ describe("the 3-letter minimum", () => {
   it("counts letters, not characters", () => {
     expect(clubMemberTermsAllowed(["mar"])).toBe(true);
     expect(clubMemberTermsAllowed(["ma1"])).toBe(false);
-    expect(clubMemberTermsAllowed(["mara", "qu"])).toBe(false);
+    expect(clubMemberTermsAllowed(["ma", "qu"])).toBe(false);
+    expect(clubMemberTermsAllowed(["ma", "qui"])).toBe(true);
     expect(clubMemberTermsAllowed([])).toBe(false);
+  });
+
+  it("a short word beside a long one still has to match: every word must match the name", async () => {
+    expect(ids((await searchStaffRecords(sysadmin, "mara qu", now)).members)).toEqual(["m_youth"]);
+    expect((await searchStaffRecords(sysadmin, "mara zz", now)).members.items).toEqual([]);
   });
 
   it("needs every word to match the name", async () => {

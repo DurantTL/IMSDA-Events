@@ -86,9 +86,9 @@ export const STAFF_SEARCH_MEMBER_SELECT = {
 /** The fewest letters a search word needs before club members are searched (#2105). */
 export const STAFF_SEARCH_MEMBER_MIN_LETTERS = 3;
 
-/** Whether every word has enough letters to search people on rosters. One short word means no member search at all. */
+/** Whether at least one word has enough letters to search people on rosters. Every word must still match, so a short word only narrows the search. */
 export function clubMemberTermsAllowed(terms: readonly string[]): boolean {
-  return terms.length > 0 && terms.every((term) => (term.match(/\p{L}/gu)?.length ?? 0) >= STAFF_SEARCH_MEMBER_MIN_LETTERS);
+  return terms.some((term) => (term.match(/\p{L}/gu)?.length ?? 0) >= STAFF_SEARCH_MEMBER_MIN_LETTERS);
 }
 
 export function staffSearchMemberType(input: { attendeeType: string; clubKind: string }): (typeof staffSearchMemberTypes)[number] {
