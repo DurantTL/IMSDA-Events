@@ -582,6 +582,8 @@ const pages: PageSpec[] = [
   staff("club-transfers", "/admin/clubs/transfers", "system-admin"),
   // Club award certificates (#2052): the form with the club checklist, for a conference admin.
   { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
+  // Club card payments (#2093): the conference list of connected church payment accounts.
+  { ...staff("club-card-payments", "/admin/clubs/card-payments", "system-admin"), expectText: /Club card payments/ },
   staff("youth-directory", "/admin/youth", "system-admin"),
   staff("youth-directory-filtered", "/admin/youth?grade=GRADE_7&schoolType=PUBLIC_SCHOOL&sort=grade", "system-admin"),
   staff("club-transfers-overdue", "/admin/clubs/transfers?view=overdue", "system-admin"),

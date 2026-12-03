@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -44,6 +44,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-messages": {
     title: "Club messages",
     description: "Lets your director and deputy email your club's parents or guardians and club staff, all of them or only some classes, one message a day for the whole club. You see how many people it will reach before you send, never anyone's address. People who opted out of announcements or whose address can't receive email are left out. Every message sent is kept in a history on the Messages page. It is off until you turn it on.",
+  },
+  "card-payments": {
+    title: "Card payments",
+    description: "Lets your director and deputy connect your local church's own Square account, so your club can take card payments later. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing, and nothing can be charged yet. It adds a Card payments page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
