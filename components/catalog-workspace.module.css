@@ -8,6 +8,7 @@
 .links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--imsda-purple); text-decoration: underline; text-underline-offset: 3px; }
 .linksLabel { color: var(--muted); }
 .name { overflow-wrap: anywhere; }
+.name a { display: inline-flex; align-items: center; min-height: 44px; }
 .detail { display: block; font-weight: 400; margin-top: 2px; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.5; overflow-wrap: anywhere; }
 .editorNote { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.55; }
 .editorError { margin: 0; overflow-wrap: anywhere; }
