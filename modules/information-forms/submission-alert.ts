@@ -77,15 +77,16 @@ export async function queueInformationFormSubmittedEmails(client: Client, input:
   const form = await client.informationForm.findUnique({ where: { id: input.formId }, select: { id: true, name: true, scope: true, eventId: true, submissionNotifyEmails: true } });
   const recipients = [...new Set((form?.submissionNotifyEmails ?? []).map((email) => email.trim().toLowerCase()).filter(Boolean))];
   if (!form || recipients.length === 0) return [];
+  const branding = await loadBranding(client);
   let from;
   try {
-    from = getAccountEmailSender(await loadBranding());
+    from = getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;
   }
   const path = informationResponseStaffPath(form, input.responseId);
-  const content = informationFormSubmittedContent({ formName: form.name, submittedAt: input.submittedAt, path, productName: (await loadBranding(client)).productName });
+  const content = informationFormSubmittedContent({ formName: form.name, submittedAt: input.submittedAt, path, productName: branding.productName });
   const keyFor = (email: string) => `information-form-submitted:${input.responseId}:${email}`;
   // A retry for the same response finds its rows and adds nothing.
   const already = await client.messageOutbox.findMany({ where: { idempotencyKey: { in: recipients.map(keyFor) } }, select: { idempotencyKey: true } });

@@ -12,6 +12,7 @@ import {
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 
 /**
@@ -51,9 +52,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender(await loadBranding());
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -91,9 +92,10 @@ export async function queueRequestSubmittedEmail(client: OutboxAndFeed, officeEm
     return [];
   }
   if (!enabled) return [];
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
-  const { productName } = await loadBranding(client);
+  const { productName } = branding;
   const message = await client.messageOutbox.create({
     data: {
       eventId: null,
@@ -155,9 +157,10 @@ export async function queueRequestDecidedEmail(client: Outbox, rawInput: Decided
     eventName: neutralizePlaceholders(rawInput.eventName),
     declineReason: rawInput.declineReason === undefined ? undefined : neutralizePlaceholders(rawInput.declineReason),
   };
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
-  const { productName } = await loadBranding(client);
+  const { productName } = branding;
   const approved = input.decision === "APPROVED";
   const name = neutralizePlaceholders(input.requester.displayName.trim()) || "there";
   const message = await client.messageOutbox.create({

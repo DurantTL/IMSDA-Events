@@ -25,7 +25,7 @@ export async function queueAccountInviteMessage(
     correlationId?: string;
   },
 ) {
-  const sender = getAccountEmailSender(await loadBranding());
+  const sender = getAccountEmailSender(await loadBranding(tx));
   const message = await tx.messageOutbox.create({
     data: {
       eventId: null,

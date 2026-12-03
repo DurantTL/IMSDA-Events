@@ -88,7 +88,7 @@ describe("account email configuration", () => {
     expect(isAccountEmailConfigured()).toBe(false);
   });
 
-  it("names the sender from the env override, else the product name from the settings, else a neutral name (#2026)", () => {
+  it("names the sender from the env override, else the central sender name, else the product name, else \"Events\" (#2026)", () => {
     expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
     expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("IMAdventist");
     const unset = { ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: undefined };

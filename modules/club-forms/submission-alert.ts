@@ -149,9 +149,10 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
   const directorSet = new Set(directors);
   const recipients = [...new Set((template.submissionNotifyEmails ?? []).map((email) => email.trim().toLowerCase()).filter(Boolean))].filter((email) => !directorSet.has(email));
   if (recipients.length === 0 && directors.length === 0) return [];
+  const branding = await loadBranding(client);
   let from;
   try {
-    from = getAccountEmailSender(await loadBranding());
+    from = getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;
@@ -159,7 +160,7 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
   const organization = input.organizationId
     ? await client.organization.findUnique({ where: { id: input.organizationId }, select: { name: true } })
     : null;
-  const { productName } = await loadBranding(client);
+  const { productName } = branding;
   const content = clubFormSubmittedContent({
     productName,
     formName: template.name,

@@ -70,7 +70,8 @@ export async function queueClubRoleGivenEmail(tx: Prisma.TransactionClient, inpu
   twoStepOn: boolean;
 }): Promise<string | null> {
   if (!isAccountEmailConfigured()) return null;
-  const sender = getAccountEmailSender(await loadBranding());
+  const branding = await loadBranding(tx);
+  const sender = getAccountEmailSender(branding);
   const content = clubRoleGivenEmail({
     role: input.role,
     clubName: input.clubName,
@@ -78,7 +79,7 @@ export async function queueClubRoleGivenEmail(tx: Prisma.TransactionClient, inpu
     startsOn: input.startsOn,
     portalUrl: new URL(`/account/clubs/${encodeURIComponent(input.organizationId)}`, getServerEnv().APP_BASE_URL).toString(),
     twoStepOn: input.twoStepOn,
-    productName: (await loadBranding(tx)).productName,
+    productName: branding.productName,
   });
   const message = await tx.messageOutbox.create({
     data: {

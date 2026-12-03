@@ -35,8 +35,9 @@ export async function sendProblemReportCopy(request: Request, input: {
       logInfo("A problem report copy was not sent because its rate limit was reached.", { reference: input.reference });
       return "skipped";
     }
-    const sender = getAccountEmailSender(await loadBranding());
-    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: (await loadBranding()).productName });
+    const branding = await loadBranding();
+    const sender = getAccountEmailSender(branding);
+    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: branding.productName });
     const message = await getPrisma().messageOutbox.create({
       data: {
         eventId: null,

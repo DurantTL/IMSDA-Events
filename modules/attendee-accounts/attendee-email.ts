@@ -329,8 +329,9 @@ export async function enqueueAttendeeEmail(input: {
   correlationId?: string;
   requestKey?: string;
 }): Promise<{ messageId: string }> {
-  const sender = getAccountEmailSender(await loadBranding());
-  const content = contentFor(await loadBranding(), input.selection, input.displayName);
+  const branding = await loadBranding();
+  const sender = getAccountEmailSender(branding);
+  const content = contentFor(branding, input.selection, input.displayName);
 
   const message = await getPrisma().messageOutbox.create({
     data: {
