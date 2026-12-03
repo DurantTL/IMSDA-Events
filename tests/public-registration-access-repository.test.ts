@@ -596,7 +596,6 @@ describe("private registration access repository", () => {
     });
 
     expect(view?.event.detailsUrl).toBeNull();
-    expect(view?.event.supportUrl).toBe("https://imsda.org/contact/");
   });
 
   it("shows a church-billed registrant the per-person price and no total, paid, due or balance (#621)", async () => {

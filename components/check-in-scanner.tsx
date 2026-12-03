@@ -50,6 +50,7 @@ import {
   sequentialCheckInSummary,
 } from "@/modules/checkin/bulk-check-in";
 import { formatPersonName } from "@/lib/person-name";
+import { BrandShortName } from "@/components/branding-provider";
 
 type ResolvedAttendee = {
   id: string;
@@ -675,7 +676,7 @@ export function CheckInScanner({
                   </button>
                 )}
                 {cameraState === "active" && (
-                  <span role="status">Point the camera at one IMSDA attendee QR pass.</span>
+                  <span role="status">Point the camera at one <BrandShortName /> attendee QR pass.</span>
                 )}
               </div>
               {cameraMessage(cameraState) && (

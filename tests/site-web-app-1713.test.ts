@@ -13,18 +13,24 @@ vi.mock("@/modules/access/current-session", () => ({
 }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: async () => session.attendee }));
 
+vi.mock("@/modules/system-admin/branding", async () => {
+  const domain = await import("@/modules/system-admin/branding-domain");
+  return { loadBranding: async () => domain.resolveBranding({ organizationName: "IMSDA Events", productName: "IMAdventist", regionLine: "Iowa and Missouri" }) };
+});
+
 import { GET as getManifest } from "@/app/site.webmanifest/route";
 import { GET as getLaunch } from "@/app/launch/route";
-import { metadata as rootMetadata, viewport as rootViewport } from "@/app/layout";
+import { generateMetadata as rootGenerateMetadata, viewport as rootViewport } from "@/app/layout";
 import { metadata as embedMetadata } from "@/app/(public)/embed/layout";
-import { metadata as workspaceMetadata } from "@/app/(workspace)/layout";
+import { generateMetadata as workspaceGenerateMetadata } from "@/app/(workspace)/layout";
 import { buildSiteManifest, SITE_APP_COLOR, SITE_LAUNCH_PATH, SITE_MANIFEST_PATH } from "@/lib/site-web-app";
 import { STAFF_MANIFEST_PATH } from "@/lib/staff-web-app";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
 
 const root = process.cwd();
 
 describe("site manifest (#1713)", () => {
-  const manifest = buildSiteManifest();
+  const manifest = buildSiteManifest(resolveBranding({ organizationName: "IMSDA Events", productName: "IMAdventist", regionLine: "Iowa and Missouri" }));
 
   it("has a stable id, standalone display and the launch route as start_url", () => {
     expect(manifest).toMatchObject({ id: "/", start_url: SITE_LAUNCH_PATH, scope: "/", display: "standalone", name: "IMAdventist" });
@@ -40,13 +46,15 @@ describe("site manifest (#1713)", () => {
   });
 
   it("is served as public brand data with no cookie", async () => {
-    const response = getManifest();
+    const response = await getManifest();
     expect(response.headers.get("content-type")).toContain("application/manifest+json");
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.json()).toEqual(manifest);
   });
 
-  it("is linked from the root layout, replaced in the staff workspace and removed from embed pages", () => {
+  it("is linked from the root layout, replaced in the staff workspace and removed from embed pages", async () => {
+    const rootMetadata = await rootGenerateMetadata();
+    const workspaceMetadata = await workspaceGenerateMetadata();
     expect(rootMetadata.manifest).toBe(SITE_MANIFEST_PATH);
     expect(rootMetadata.appleWebApp).toMatchObject({ capable: true, title: "IMAdventist" });
     expect(rootViewport.themeColor).toBe(SITE_APP_COLOR);

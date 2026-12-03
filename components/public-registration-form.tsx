@@ -3666,7 +3666,7 @@ export function PublicRegistrationForm({
                 </a>
                 {embedded && (
                   <small>
-                    Opens the secure events.imsda.org page in a new tab.
+                    Opens the secure payment page in a new tab.
                   </small>
                 )}
                 {formatManageLinkExpiry(confirmation.manageLinkExpiresAt) && (

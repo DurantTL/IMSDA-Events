@@ -172,16 +172,16 @@ export function EmailDeliverySection({
         <label>
           Sender name
           <input required minLength={2} maxLength={120} {...field("name")} />
-          <small>The default display name. An event can use its own, for example &quot;IMSDA Women&apos;s Retreat&quot;.</small>
+          <small>The default display name. An event can use its own, for example &quot;Women&apos;s Retreat Team&quot;.</small>
         </label>
         <label>
           Sender email (From address)
-          <input type="email" placeholder="registration@imsda.org" {...field("email")} />
+          <input type="email" placeholder="registration@example.org" {...field("email")} />
           <small>Every event sends from this address; an event cannot change it. It must be verified with the email provider.</small>
         </label>
         <label>
           Reply-to address
-          <input type="email" placeholder="registration@imsda.org" {...field("replyTo")} />
+          <input type="email" placeholder="registration@example.org" {...field("replyTo")} />
           <small>Where replies go unless an event sets its own reply-to.</small>
         </label>
         <div className="form-actions">

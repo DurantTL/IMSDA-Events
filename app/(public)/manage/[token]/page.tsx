@@ -24,6 +24,8 @@ import { PublicRegistrationContactForm } from "@/components/public-registration-
 import { PublicShirtSizeConfirmation } from "@/components/public-shirt-size-confirmation";
 import { AttendeeRegistrationAnswersForm } from "@/components/attendee-registration-answers-form";
 import { PublicSquarePayment } from "@/components/public-square-payment";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { ClubClassPicker } from "@/components/club-class-picker";
@@ -44,15 +46,18 @@ import { formatInTimeZone } from "@/modules/calendar/conference-format";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Manage event registration",
-  description: "View and update the contact details for a private IMSDA event registration.",
-  robots: {
-    index: false,
-    follow: false,
-    nocache: true,
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Manage event registration",
+    description: `View and update the contact details for a private ${branding.shortName} event registration.`,
+    robots: {
+      index: false,
+      follow: false,
+      nocache: true,
+    },
+  };
+}
 
 type PublicManagePageProps = {
   params: Promise<{ token: string }>;
@@ -83,6 +88,7 @@ export default async function PublicManagePage({
   await connection();
   const { token } = await params;
   const nonce = await getRequestNonce();
+  const contact = brandingContactLink(await loadBranding());
   // A balance reminder links here with `?pay=balance` (#415): it opens the pay page on the whole balance rather than
   // on the deposit the registrant chose on the form.
   const { pay } = await searchParams;
@@ -408,9 +414,11 @@ export default async function PublicManagePage({
             {view.event.supportContact && (
               <strong>{view.event.supportContact}</strong>
             )}
-            <a href={view.event.supportUrl} rel="noreferrer">
-              Contact IMSDA <ExternalLink size={15} aria-hidden="true" />
-            </a>
+            {contact && (
+              <a href={contact.href} rel="noreferrer">
+                {contact.label} <ExternalLink size={15} aria-hidden="true" />
+              </a>
+            )}
           </section>
 
           {accountPromptVisible({ signedIn: Boolean(signedInAccount), clubRegistration: view.isClub }) && (

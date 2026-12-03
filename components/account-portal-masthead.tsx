@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@/lib/brand";
 import { AccountHeaderActions } from "@/components/account-header-actions";
 import { BrandLink } from "@/components/brand-link";
 import type { AccountSignOutMode, WorkspaceContext } from "@/modules/access/workspace-contexts";
@@ -12,7 +11,7 @@ export function AccountPortalMasthead({ identity, contexts, signOut, staffSignIn
   return (
     <header className="club-masthead account-masthead">
       <div className="club-masthead-inner">
-        <BrandLink label="IMAdventist My account, calendar" className="club-masthead-brand" wordmark={<span><small>{PRODUCT_NAME}</small><strong>My account</strong></span>} />
+        <BrandLink labelSuffix="My account, calendar" className="club-masthead-brand" section={{ text: "My account" }} />
         <AccountHeaderActions identity={identity} contexts={contexts} signOut={signOut} staffSignInEnded={staffSignInEnded} />
       </div>
     </header>

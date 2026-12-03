@@ -38,6 +38,8 @@ import { getServerEnv } from "@/lib/env";
 import { directionsTargets } from "@/modules/events/directions";
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
 import homeStyles from "@/components/public-home-page.module.css";
+import { BrandShortName } from "@/components/branding-provider";
+import { websiteHost } from "@/modules/system-admin/branding-domain";
 import styles from "@/app/(public)/events/[eventSlug]/event-page.module.css";
 
 type HubContent = Awaited<ReturnType<typeof getPublishedHubContent>>;
@@ -51,6 +53,7 @@ export function PublicEventLandingView({
   hubContent,
   autoCards,
   assetUrl,
+  contact = null,
   preview = false,
   banner = null,
 }: {
@@ -59,6 +62,8 @@ export function PublicEventLandingView({
   autoCards: Awaited<ReturnType<typeof getAutoEventInfoCards>>;
   /** Where a block's picture or a tile's file is served from. */
   assetUrl: (assetId: string) => string;
+  /** The "Contact <organization>" link from the stored branding (#2026); null hides it. */
+  contact?: { href: string; label: string } | null;
   /** A preview counts no page view and offers no share link. */
   preview?: boolean;
   banner?: ReactNode;
@@ -232,11 +237,11 @@ export function PublicEventLandingView({
           {landing.event.supportContact && (
             <p><strong className="public-event-support-contact">{landing.event.supportContact}</strong></p>
           )}
-          <a href={landing.links.supportUrl}>Contact IMSDA <ExternalLink size={15} aria-hidden="true" /></a>
+          {contact && <a href={contact.href}>{contact.label} <ExternalLink size={15} aria-hidden="true" /></a>}
         </>
       )}
       {landing.links.detailsUrl && (
-        <a href={landing.links.detailsUrl}>Schedule, speakers, and full details on imsda.org <ExternalLink size={15} aria-hidden="true" /></a>
+        <a href={landing.links.detailsUrl}>Schedule, speakers, and full details on {websiteHost(landing.links.detailsUrl) ?? "the conference website"} <ExternalLink size={15} aria-hidden="true" /></a>
       )}
     </section>
   ) : null;
@@ -291,7 +296,7 @@ export function PublicEventLandingView({
         <EventCardTransition name={cardTransitionName}>
         <section className="public-registration-hero public-event-hero">
           <div>
-            <p className="public-registration-eyebrow">Iowa-Missouri Conference event</p>
+            <p className="public-registration-eyebrow"><BrandShortName /> event</p>
             <h1>{landing.event.name}</h1>
             <EventWhenWhere dateLabel={landing.event.dateLabel} timeLabel={landing.event.timeLabel} location={landing.event.location} {...whereProps} />
           </div>

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Check a certificate",
-  description: "Check the verification number printed on an IMAdventist club certificate.",
+  description: "Check the verification number printed on a club certificate.",
   robots: { index: false, follow: false, nocache: true },
 };
 

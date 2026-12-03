@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@/lib/brand";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { BrandLink } from "@/components/brand-link";
 import { PortalMastheadActions } from "@/components/portal-masthead-actions";
@@ -47,7 +46,7 @@ export function ClubPortalMastheadView({ model, role, formsHelpContact }: { mode
   return (
     <header className="club-masthead">
       <div className="club-masthead-inner">
-        <BrandLink label="IMAdventist Club portal, calendar" className="club-masthead-brand" wordmark={<span><small>{PRODUCT_NAME}</small><strong>Club portal</strong></span>} />
+        <BrandLink labelSuffix="Club portal, calendar" className="club-masthead-brand" section={{ text: "Club portal" }} />
         <PortalMastheadActions
           formsHelpContact={formsHelpContact}
           signOut={model.signOut}

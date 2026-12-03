@@ -24,5 +24,5 @@ export default async function RegisterEventPage({ params }: RegisterEventPagePro
   const landing = await getPublicEventLanding(eventSlug);
   if (landing) redirect(`/events/${encodeURIComponent(landing.event.slug)}`);
   if (await isArchivedPublicEventSlug(eventSlug)) redirect("/events?ended=1");
-  return <PublicEventSlugNotFound slug={eventSlug} />;
+  return PublicEventSlugNotFound({ slug: eventSlug });
 }

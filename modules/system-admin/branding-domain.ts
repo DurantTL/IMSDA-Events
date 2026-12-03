@@ -113,7 +113,7 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
     productDescriptor: clean(row?.productDescriptor),
     regionLine: clean(row?.regionLine),
     logoUrl,
-    publicWebsiteUrl: cleanAddress(row?.publicWebsiteUrl),
+    publicWebsiteUrl: websiteHost(row?.publicWebsiteUrl) ? cleanAddress(row?.publicWebsiteUrl) : null,
     generalHelpEmail,
     generalHelpPhone: clean(row?.publicHelpPhone) ?? clean(row?.emailHelpPhone),
     clubHelpEmail: cleanAddress(row?.clubHelpEmail) ?? generalHelpEmail,
@@ -139,6 +139,53 @@ export function resolveBranding(row: BrandingRow | null | undefined): Branding {
         iconMaskable512Src: BRAND_ICON_MASKABLE_512_PATH,
       },
   };
+}
+
+/**
+ * A name ready to follow "from", "for" or "with": "the" is added in front of a name that ends like a body ("Iowa-Missouri
+ * Conference" becomes "the Iowa-Missouri Conference"), and never doubled. A product or brand name ("Events") is left alone.
+ */
+export function withThe(name: string): string {
+  if (/^the\s/i.test(name)) return name;
+  return /\b(Conference|Union|Mission|Association|Division|Field|Church|Churches|Ministries|Department)$/i.test(name) ? `the ${name}` : name;
+}
+
+/** "imsda.org" from "https://www.imsda.org/x": the host a visitor would recognise, or null when the address is not a web address. */
+export function websiteHost(url: string | null | undefined): string | null {
+  try {
+    const parsed = new URL(url ?? "");
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.hostname.replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The "Contact <short name>" link on public event and manage pages: the general help address when one is set, else the
+ * organization's website, else null (the link is hidden). It never names an organization the settings do not.
+ */
+export function brandingContactLink(branding: Pick<Branding, "shortName" | "generalHelpEmail" | "publicWebsiteUrl">): { href: string; label: string } | null {
+  const label = `Contact ${branding.shortName}`;
+  if (branding.generalHelpEmail) return { href: `mailto:${branding.generalHelpEmail}`, label };
+  if (branding.publicWebsiteUrl && websiteHost(branding.publicWebsiteUrl)) return { href: branding.publicWebsiteUrl, label };
+  return null;
+}
+
+/**
+ * Where "browse events" goes when an event is not found: the organization's own events page when a website is set,
+ * else this site's list of events.
+ */
+export function brandingEventsLink(branding: Pick<Branding, "publicWebsiteUrl">): { href: string; label: string; external: boolean } {
+  const host = websiteHost(branding.publicWebsiteUrl);
+  if (host && branding.publicWebsiteUrl) {
+    try {
+      return { href: new URL("/events/", branding.publicWebsiteUrl).toString(), label: `Browse events on ${host}`, external: true };
+    } catch {
+      // Falls through to this site's own list.
+    }
+  }
+  return { href: "/events", label: "Browse upcoming events", external: false };
 }
 
 /** The branding when nothing can be read. */
