@@ -1,0 +1,40 @@
+import type { ClubPaymentProviderKey } from "@/modules/club-payments/domain";
+
+/**
+ * What a payment company has to offer for a club connection (#2093). Square implements it now; Stripe (#2096) and PayPal
+ * (#2102) implement the same few calls later, so the connection record, the approval steps and the staff page do not
+ * change. Everything a provider returns that is a secret is a token string handed straight to the sealed store; an error
+ * here never carries what the provider sent back.
+ */
+export type ProviderTokens = {
+  accessToken: string;
+  refreshToken: string | null;
+  expiresAt: Date | null;
+};
+
+export type ProviderConnection = ProviderTokens & {
+  accountId: string;
+  locationId: string | null;
+  businessName: string | null;
+};
+
+export class ClubPaymentProviderError extends Error {
+  constructor(public readonly code: "NOT_CONFIGURED" | "REJECTED" | "UNAVAILABLE", message: string) {
+    super(message);
+    this.name = "ClubPaymentProviderError";
+  }
+}
+
+export interface ClubPaymentProviderAdapter {
+  readonly provider: ClubPaymentProviderKey;
+  /** Whether the server has what it needs to start a connection (the conference's developer app settings). */
+  isConfigured(): boolean;
+  /** The provider's own sign-in address for this state. */
+  authorizeUrl(state: string): string;
+  /** Turns the one-time code from the redirect into tokens, and reads the business name and location. */
+  completeConnection(code: string): Promise<ProviderConnection>;
+  /** Swaps the refresh token for fresh tokens. */
+  renew(refreshToken: string): Promise<ProviderTokens>;
+  /** Tells the provider to stop honoring the access. Never throws: a failure is reported as FAILED. */
+  revoke(accessToken: string): Promise<"REVOKED" | "FAILED">;
+}
