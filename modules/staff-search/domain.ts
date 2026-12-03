@@ -151,7 +151,7 @@ export const STAFF_SEARCH_INVOICE_SELECT = {
     where: { status: "FINALIZED" },
     orderBy: { revision: "desc" },
     take: 1,
-    select: { number: true, amountDueCents: true, organizationName: true },
+    select: { number: true, amountDueCents: true, groupTitle: true },
   },
   payments: { select: { id: true, kind: true, amountCents: true, reversesPaymentId: true } },
 } as const;

@@ -230,7 +230,7 @@ describe("what a result holds", () => {
     expect(database.calls.find((call) => call.kind === "invoice")?.select).toEqual(STAFF_SEARCH_INVOICE_SELECT);
     expect(database.calls.find((call) => call.kind === "payment")?.select).toEqual(STAFF_SEARCH_PAYMENT_SELECT);
     expect(Object.keys(STAFF_SEARCH_INVOICE_SELECT).sort()).toEqual(["baseNumber", "createdAt", "event", "id", "payments", "versions"]);
-    expect(Object.keys(STAFF_SEARCH_INVOICE_SELECT.versions.select).sort()).toEqual(["amountDueCents", "number", "organizationName"]);
+    expect(Object.keys(STAFF_SEARCH_INVOICE_SELECT.versions.select).sort()).toEqual(["amountDueCents", "groupTitle", "number"]);
     expect(Object.keys(STAFF_SEARCH_INVOICE_SELECT.payments.select).sort()).toEqual(["amountCents", "id", "kind", "reversesPaymentId"]);
     expect(Object.keys(STAFF_SEARCH_PAYMENT_SELECT).sort()).toEqual(["amount", "createdAt", "event", "id", "refunds", "registration"]);
     expect(Object.keys(STAFF_SEARCH_PAYMENT_SELECT.registration.select).sort()).toEqual(["accountHolderPerson", "confirmationCode", "id"]);
@@ -340,6 +340,14 @@ describe("payer names", () => {
     expect(await moneyFor(sysadmin, "quillby")).toEqual(["p_open"]);
     expect(await moneyFor(sysadmin, "mara quillby")).toEqual(["p_open"]);
     expect(await moneyFor(sysadmin, "ma qu")).toEqual([]);
+  });
+
+  it("an invoice shows its group title as the payer, so a match on a club billed to its church reads right", async () => {
+    database.payments = [];
+    database.invoices = [invoice("i_grouped", "SC27-0007", evOpen, { org: "Synth Valley Church", title: "Synth Valley Rangers" })];
+    database.ignoreTake = true;
+    const result = await searchStaffRecords(sysadmin, "rangers", now);
+    expect(result.money.items.map((item) => item.payer)).toEqual(["Synth Valley Rangers"]);
   });
 
   it("every word must match: a name word with a number prefix narrows", async () => {

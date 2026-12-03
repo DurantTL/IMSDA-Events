@@ -389,7 +389,7 @@ async function findMoneyForSearch(terms: string[], access: AttendeeAccess): Prom
           number: live.number,
           amountCents: live.amountDueCents,
           state: settlementLabel(settlementStatus(figures)),
-          payer: live.organizationName,
+          payer: live.groupTitle,
           eventId: invoice.event.id,
           eventName: invoice.event.name,
           href: staffInvoiceHref(invoice.id, invoice.event.id),
