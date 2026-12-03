@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { EventSetupHelp } from "@/components/event-setup-help";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { SortOrderNote } from "@/components/list-sort";
@@ -75,6 +76,7 @@ export function CheckInWorkspace({
   clubs = [],
   locationName,
   loadedAt,
+  locationSlot,
 }: {
   eventName: string;
   eventId: string;
@@ -89,6 +91,8 @@ export function CheckInWorkspace({
   locationName?: string;
   /** The server's clock when this page was rendered (#825): where the live list starts asking for other devices' changes. */
   loadedAt?: string;
+  /** The desk location select, drawn by the page; it sits at the start of the status bar (#1577). */
+  locationSlot?: ReactNode;
 }) {
   const [arrivals, setArrivals] = useState<Arrival[]>(initialArrivals);
   // Built from the live arrivals, so a payment taken at a check-in station or on the Money tab updates the owing count
@@ -443,9 +447,122 @@ export function CheckInWorkspace({
 
   return (
     <>
-    <section className="page-stack">
-      {/* Search and Scan come first (#743): the desk opens on the two things staff do all day. */}
-      <div className="checkin-tools">
+    <section className={`page-stack ${styles.page}`} data-quiet={connectionState !== "OFFLINE" && queue.length === 0 ? "" : undefined}>
+      <StaffPageHeader
+        description="Scan a pass or search, check the person, then confirm."
+        tools={[
+          { href: `/check-in/passes?event=${encodeURIComponent(eventId)}`, label: "Print attendee passes", icon: Printer },
+          { href: `/check-in/badges?event=${encodeURIComponent(eventId)}`, label: "Print name badges", icon: ContactRound },
+          { href: `/check-in/assets?event=${encodeURIComponent(eventId)}`, label: "Issue keys and items", icon: KeyRound },
+        ]}
+      />
+
+      <section aria-label="Desk status" className={styles.bar}>
+        {locationSlot}
+        <div
+          aria-live="polite"
+          className={`${styles.status} ${connectionState === "CHECKING" ? styles.isChecking : online ? styles.isOnline : styles.isOffline}`}
+          role="status"
+        >
+          {online
+            ? <Wifi aria-hidden="true" size={18} />
+            : <WifiOff aria-hidden="true" size={18} />}
+          <div className={styles.statusText}>
+            <strong>
+              {connectionState === "CHECKING"
+                ? "Checking the connection"
+                : online
+                  ? "Online"
+                  : "Offline"}
+            </strong>
+            <span className={connectionState !== "CHECKING" && online && queue.length === 0 ? styles.quietNote : undefined}>
+              {connectionState === "CHECKING"
+                ? "Saved actions will appear here after this page loads."
+                : online
+                  ? queue.length > 0
+                    ? "Check-ins saved on this device can now be retried and retry automatically while online. They are not confirmed until the server accepts them."
+                    : "New check-ins are confirmed with the server immediately. Offline check-ins stay queued until the server confirms them."
+                  : "New check-ins are saved on this device only and are queued, not confirmed. Undo is unavailable."}
+            </span>
+          </div>
+          {ready && queue.length > 0 && (
+            <button
+              className="secondary-button"
+              disabled={
+                !online
+                || processingKeys.length > 0
+                || unreadableItemCount > 0
+              }
+              onClick={() => void retryAll(true)}
+              type="button"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={processingKeys.length > 0 ? "is-spinning" : ""}
+                size={16}
+              />
+              Retry all
+            </button>
+          )}
+        </div>
+        <div aria-label={`Arrivals for ${eventName}`} className={styles.tallies} role="group">
+          <span><strong>{checkedIn}</strong><small>Confirmed</small></span>
+          <span><strong>{arrivals.length - checkedIn}</strong><small>{AWAITING_ARRIVAL_LABEL}</small></span>
+          <span><strong>{queue.length}</strong><small>Saved on this device</small></span>
+        </div>
+      </section>
+
+      {queue.length > 0 && (
+        <p className={styles.waiting}>
+          <span>
+            {queue.length} {queue.length === 1 ? "check-in" : "check-ins"} saved on this device, not confirmed yet.
+            {conflicts > 0 ? ` ${conflicts} ${conflicts === 1 ? "needs" : "need"} review.` : ""}
+          </span>
+          <a href="#saved-check-ins-title">Review saved check-ins</a>
+        </p>
+      )}
+
+      <div className={styles.alerts}>
+      {signedOutByIdle && (
+        <div className="inline-notice error" role="alert">
+          <AlertTriangle aria-hidden="true" size={17} />
+          <span>
+            Signed out for inactivity &mdash;{" "}
+            <Link href={`/login?next=${encodeURIComponent(`/check-in?event=${eventId}`)}`}>sign in again</Link>.
+            Check-ins saved on this device stay queued and retry on their own once you are signed in.
+          </span>
+        </div>
+      )}
+
+      {liveStale && !signedOutByIdle && (
+        <div className="inline-notice" role="status">
+          <WifiOff aria-hidden="true" size={17} />
+          <span>
+            Other devices&rsquo; check-ins are not updating right now. Your own
+            check-ins still save. This list keeps trying.
+          </span>
+        </div>
+      )}
+
+      {storageError && (
+        <div className="inline-notice error check-in-storage-warning" role="alert">
+          <AlertTriangle aria-hidden="true" size={17} />
+          <span>{storageError}</span>
+          {unreadableItemCount > 0 && (
+            <button
+              className="text-button danger-text"
+              onClick={discardUnreadableSavedData}
+              type="button"
+            >
+              <Trash2 aria-hidden="true" size={15} />
+              Discard unreadable data
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Search and Scan sit right under the status bar and alerts (#1577): the two things staff do all day. */}
+      <div className={`checkin-tools ${styles.tools}`}>
         <CheckInScanner
           conflictAttendeeIds={queue
             .filter((item) => item.state === "CONFLICT")
@@ -526,119 +643,7 @@ export function CheckInWorkspace({
           />
         );
       })}
-
-      <StaffPageHeader
-        tools={[
-          { href: `/check-in/passes?event=${encodeURIComponent(eventId)}`, label: "Print attendee passes", icon: Printer },
-          { href: `/check-in/badges?event=${encodeURIComponent(eventId)}`, label: "Print name badges", icon: ContactRound },
-          { href: `/check-in/assets?event=${encodeURIComponent(eventId)}`, label: "Issue keys and items", icon: KeyRound },
-        ]}
-      />
-
-      <div className={`checkin-hero ${styles.tally}`}>
-        <div>
-          <p className="hero-eyebrow">On-site operations</p>
-          <h2>Ready for arrivals</h2>
-          <p>
-            Search by first or last name, club, or confirmation code and record
-            arrivals for {eventName}. Offline check-ins stay clearly queued
-            until the server confirms them.
-          </p>
-        </div>
-        <div className="checkin-tallies">
-          <span><strong>{checkedIn}</strong><small>Confirmed</small></span>
-          <span>
-            <strong>{arrivals.length - checkedIn}</strong>
-            <small>{AWAITING_ARRIVAL_LABEL}</small>
-          </span>
-          <span><strong>{queue.length}</strong><small>Saved on this device</small></span>
-        </div>
       </div>
-
-      <div
-        aria-live="polite"
-        className={`check-in-network-status is-${connectionState.toLowerCase()}`}
-        role="status"
-      >
-        {online
-          ? <Wifi aria-hidden="true" size={18} />
-          : <WifiOff aria-hidden="true" size={18} />}
-        <div>
-          <strong>
-            {connectionState === "CHECKING"
-              ? "Checking the connection"
-              : online
-                ? "Online"
-                : "Offline"}
-          </strong>
-          <span>
-            {connectionState === "CHECKING"
-              ? "Saved actions will appear here after this page loads."
-              : online
-                ? queue.length > 0
-                  ? "Check-ins saved on this device can now be retried and retry automatically while online. They are not confirmed until the server accepts them."
-                  : "New check-ins are confirmed with the server immediately."
-                : "New check-ins are saved on this device only and are queued, not confirmed. Undo is unavailable."}
-          </span>
-        </div>
-        {ready && queue.length > 0 && (
-          <button
-            className="secondary-button"
-            disabled={
-              !online
-              || processingKeys.length > 0
-              || unreadableItemCount > 0
-            }
-            onClick={() => void retryAll(true)}
-            type="button"
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={processingKeys.length > 0 ? "is-spinning" : ""}
-              size={16}
-            />
-            Retry all
-          </button>
-        )}
-      </div>
-
-      {signedOutByIdle && (
-        <div className="inline-notice error" role="alert">
-          <AlertTriangle aria-hidden="true" size={17} />
-          <span>
-            Signed out for inactivity &mdash;{" "}
-            <Link href={`/login?next=${encodeURIComponent(`/check-in?event=${eventId}`)}`}>sign in again</Link>.
-            Check-ins saved on this device stay queued and retry on their own once you are signed in.
-          </span>
-        </div>
-      )}
-
-      {liveStale && !signedOutByIdle && (
-        <div className="inline-notice" role="status">
-          <WifiOff aria-hidden="true" size={17} />
-          <span>
-            Other devices&rsquo; check-ins are not updating right now. Your own
-            check-ins still save. This list keeps trying.
-          </span>
-        </div>
-      )}
-
-      {storageError && (
-        <div className="inline-notice error check-in-storage-warning" role="alert">
-          <AlertTriangle aria-hidden="true" size={17} />
-          <span>{storageError}</span>
-          {unreadableItemCount > 0 && (
-            <button
-              className="text-button danger-text"
-              onClick={discardUnreadableSavedData}
-              type="button"
-            >
-              <Trash2 aria-hidden="true" size={15} />
-              Discard unreadable data
-            </button>
-          )}
-        </div>
-      )}
 
       {queue.length > 0 && (
         <section
@@ -752,7 +757,18 @@ export function CheckInWorkspace({
             ? processingKeySet.has(savedItem.idempotencyKey)
             : false;
           return (
-            <div className="arrival-row" key={arrival.id}>
+            <div
+              className={`arrival-row ${styles.row} ${
+                arrival.checkedInAt || arrival.checkedIn
+                  ? styles.rowConfirmed
+                  : savedItem?.state === "CONFLICT"
+                    ? styles.rowReview
+                    : savedItem
+                      ? styles.rowQueued
+                      : styles.rowPending
+              }`}
+              key={arrival.id}
+            >
               <span className={`person-avatar ${arrival.checkedIn ? "green" : "purple"}`}>
                 {arrival.firstName[0]}{arrival.lastName[0]}
               </span>
