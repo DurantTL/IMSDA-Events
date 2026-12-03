@@ -28,7 +28,7 @@ export function parseHonorFactsHtml(html: string): HonorFacts {
   if (level) facts.skillLevel = Number(level[0]);
   const year = /^\d{4}$/.exec(headerValue(html, "honoryear"));
   if (year) facts.yearIntroduced = Number(year[0]);
-  const authority = headerValue(html, "honorinstitution").slice(0, 120);
+  const authority = headerValue(html, "honorinstitution");
   if (authority) facts.approvalAuthority = authority;
   return facts;
 }

@@ -103,7 +103,11 @@ export function parseHonorCsv(text: string): HonorCsvRow[] {
       if (/^\d{4}$/.test(year) && Number(year) >= 1900 && Number(year) <= new Date().getFullYear()) row.yearIntroduced = Number(year);
       else row.problems.push(`Year introduced "${year}" should be a four-digit year from 1900 to this year.`);
     }
-    if (approvalAuthority >= 0 && clean(cells[approvalAuthority])) row.approvalAuthority = clean(cells[approvalAuthority]).slice(0, 120);
+    if (approvalAuthority >= 0 && clean(cells[approvalAuthority])) {
+      const authority = clean(cells[approvalAuthority]);
+      if (authority.length <= 120) row.approvalAuthority = authority;
+      else row.problems.push("Approval authority should be 120 characters or fewer.");
+    }
     if (answerKeyUrl >= 0 && clean(cells[answerKeyUrl])) {
       const address = clean(cells[answerKeyUrl]);
       if (address.length <= 500 && requirementSourceForUrl(address)) row.answerKeyUrl = address;

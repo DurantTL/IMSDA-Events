@@ -29,7 +29,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseCsvMatrix } from "../modules/imports/csv-parser";
 import { toCsv } from "../modules/reporting/csv";
 import { HONOR_FACTS_CSV_HEADERS } from "../modules/honors/catalog-csv";
-import { parseHonorFactsHtml, wikiAnswerKeyTitle, wikiAnswerKeyUrl, wikiHonorTitle, wikiPageExists, wikiPageExistsApiUrl } from "../modules/requirements/honor-facts";
+import { parseHonorFactsHtml, wikiPageExists, wikiPageExistsApiUrl } from "../modules/requirements/honor-facts";
 import { REQUIREMENT_CSV_HEADERS } from "../modules/requirements/requirements-csv";
 import { PATHFINDER_WIKI } from "../modules/requirements/sources";
 import { parseWikiRequirementsHtml, wikiPageUrl, wikiParseApiUrl, wikiRequirementsTitle } from "../modules/requirements/wiki-parser";
@@ -87,22 +87,39 @@ async function main() {
   const rows: string[][] = [[...REQUIREMENT_CSV_HEADERS]];
   const missing: string[] = [];
   const empty: string[] = [];
+  const noFacts: string[] = [];
+  const failed: string[] = [];
   const factRows: string[][] = [[...HONOR_FACTS_CSV_HEADERS]];
 
   for (const [index, honor] of honors.entries()) {
     if (index > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     if (factsOut) {
-      const main = await fetchPage(wikiHonorTitle(honor.name));
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      const hasAnswerKey = await pageExists(wikiAnswerKeyTitle(honor.name));
-      await new Promise((resolve) => setTimeout(resolve, delay));
-      const facts = main ? parseHonorFactsHtml(main.html) : {};
-      const answerKeyUrl = hasAnswerKey ? wikiAnswerKeyUrl(honor.name) : "";
-      if (Object.keys(facts).length > 0 || answerKeyUrl) {
-        factRows.push([honor.code, honor.name, String(facts.skillLevel ?? ""), String(facts.yearIntroduced ?? ""), facts.approvalAuthority ?? "", answerKeyUrl]);
+      // The facts come from the main page: the requirements page's title (or the Wiki Page override) without "/Requirements".
+      const mainTitle = honor.title.replace(/\/Requirements$/i, "");
+      const answerKeyTitle = `${mainTitle}/Answer Key`;
+      try {
+        const main = await fetchPage(mainTitle);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        const hasAnswerKey = await pageExists(answerKeyTitle);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        const facts = main ? parseHonorFactsHtml(main.html) : {};
+        const answerKeyUrl = hasAnswerKey ? wikiPageUrl(answerKeyTitle) : "";
+        if (Object.keys(facts).length > 0 || answerKeyUrl) {
+          factRows.push([honor.code, honor.name, String(facts.skillLevel ?? ""), String(facts.yearIntroduced ?? ""), facts.approvalAuthority ?? "", answerKeyUrl]);
+        } else {
+          noFacts.push(`${honor.code} (${mainTitle})`);
+        }
+      } catch (error) {
+        failed.push(`${honor.code} facts: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    const page = await fetchPage(honor.title);
+    let page: Awaited<ReturnType<typeof fetchPage>>;
+    try {
+      page = await fetchPage(honor.title);
+    } catch (error) {
+      failed.push(`${honor.code} requirements: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
     if (!page) {
       missing.push(`${honor.code} (${honor.title})`);
       continue;
@@ -126,6 +143,8 @@ async function main() {
   }
   process.stdout.write(`\nWrote ${rows.length - 1} rows for ${honors.length - missing.length - empty.length} honors to ${out}.\n`);
   if (missing.length > 0) process.stdout.write(`\nNo wiki page (add a Wiki Page column to the honors file to point at the right one):\n  ${missing.join("\n  ")}\n`);
+  if (noFacts.length > 0) process.stdout.write(`\nNo facts or answer key found (check by hand):\n  ${noFacts.join("\n  ")}\n`);
+  if (failed.length > 0) process.stdout.write(`\nCould not fetch (run again with --only for these):\n  ${failed.join("\n  ")}\n`);
   if (empty.length > 0) process.stdout.write(`\nA page with no requirements the reader could find (check by hand):\n  ${empty.join("\n  ")}\n`);
 }
 

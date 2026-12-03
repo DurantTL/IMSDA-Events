@@ -94,7 +94,9 @@ describe("honor catalog CSV (#385)", () => {
   });
 
   it("reads the optional wiki fact columns (#2111) and gives a plain message for each invalid value", () => {
-    const thisYear = new Date().getFullYear();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    const thisYear = 2026;
     const rows = parseHonorCsv([
       "Code,Name,Skill Level,Year Introduced,Approval Authority,Answer Key URL",
       "AC-001,Knot Tying,2,1928,General Conference,https://wiki.pathfindersonline.org/w/AY_Honors/Knot_Tying/Answer_Key",
@@ -106,7 +108,10 @@ describe("honor catalog CSV (#385)", () => {
       "NA-024,Bugs,,,,https://example.com/answers",
       "NA-025,Owls,,,,http://wiki.pathfindersonline.org/w/AY_Honors/Owls/Answer_Key",
       `NA-026,Ants,1,${thisYear},North American Division,`,
+      `NA-027,Eels,,,${"x".repeat(121)},`,
     ].join("\n"));
+    vi.useRealTimers();
+    expect(rows[9].problems[0]).toBe("Approval authority should be 120 characters or fewer.");
     expect(rows[0]).toMatchObject({ skillLevel: 2, yearIntroduced: 1928, approvalAuthority: "General Conference", problems: [] });
     expect(rows[0].answerKeyUrl).toBe("https://wiki.pathfindersonline.org/w/AY_Honors/Knot_Tying/Answer_Key");
     expect(rows[1]).toMatchObject({ problems: [] });
