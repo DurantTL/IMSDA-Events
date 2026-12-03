@@ -78,7 +78,7 @@
 .list { min-width: 0; }
 .rowSelected.row { background: var(--imsda-purple-soft); box-shadow: inset 4px 0 0 var(--imsda-purple); }
 .detailsButton { justify-self: start; min-height: var(--touch-target, 44px); margin-top: 2px; border: 0; background: transparent; color: var(--imsda-purple); padding: 0 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; text-decoration: underline; cursor: pointer; }
-.row.row .detailsButton { border: 0; background: transparent; color: var(--imsda-purple); }
+.row.row .detailsButton.detailsButton { border: 0; background: transparent; color: var(--imsda-purple); }
 .detailsButton[aria-pressed="true"] { text-decoration-thickness: 2px; }
 
 .panelColumn { position: sticky; top: 16px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--card); padding: 16px; }
@@ -101,3 +101,4 @@
 .panelNote { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.4; }
 .sheet { position: relative; padding-top: 52px; }
 .sheetClose { position: absolute; top: 8px; right: 8px; min-width: var(--touch-target, 44px); min-height: var(--touch-target, 44px); }
+.row.row .detailsButton.detailsButton { grid-column: auto; justify-self: start; align-self: start; width: auto; min-height: var(--touch-target, 44px); }

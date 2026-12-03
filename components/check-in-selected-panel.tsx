@@ -7,6 +7,7 @@ import { BackgroundCheckBadge } from "@/components/background-check-flags";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
 import { SterlingCheckInOverride } from "@/components/sterling-check-in-override";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
+import { formatPersonName } from "@/lib/person-name";
 import type { CheckInArrival } from "@/modules/checkin/arrival-view";
 import styles from "@/components/check-in-workspace.module.css";
 
@@ -34,6 +35,8 @@ export type SelectedPanelProps = {
   /** The same disabled rule the roster row uses for the override. */
   overrideDisabled: boolean;
   locationName?: string;
+  /** The checked-in time, already formatted by the workspace (the one place the desk formats it). */
+  checkedInTime?: string;
   sameRegistrationCount: number;
   eventId: string;
   headingId: string;
@@ -59,6 +62,7 @@ export function CheckInSelectedPanel({
   actionDisabled,
   overrideDisabled,
   locationName,
+  checkedInTime = "",
   sameRegistrationCount,
   eventId,
   headingId,
@@ -67,16 +71,13 @@ export function CheckInSelectedPanel({
   onOverride,
   onNextPerson,
 }: SelectedPanelProps) {
-  const name = `${arrival.firstName} ${arrival.lastName}`;
+  const name = formatPersonName(arrival);
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusHeading) headingRef.current?.focus({ preventScroll: true });
   }, [focusHeading, arrival.id]);
 
   const busyLabel = savedAttempts === 0 ? "Confirming…" : "Retrying…";
-  const checkedInTime = arrival.checkedInAt
-    ? new Date(arrival.checkedInAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : "";
   const readyLine = arrival.checkedIn
     ? `Checked in${checkedInTime ? ` at ${checkedInTime}` : ""}.`
     : savedState === "CONFLICT"

@@ -29,6 +29,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { formatPersonName } from "@/lib/person-name";
 import { formatCents } from "@/modules/payments/format-cents";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
@@ -515,7 +516,9 @@ export function CheckInWorkspace({
       focusSearchOnCloseRef.current = false;
       return searchFieldRef.current?.querySelector("input");
     }
-    return selectedId ? document.getElementById(selectPersonButtonId(selectedId)) : null;
+    const rowButton = selectedId ? document.getElementById(selectPersonButtonId(selectedId)) : null;
+    // The row may have left the page (a new search or page); fall back to Search.
+    return rowButton ?? searchFieldRef.current?.querySelector("input");
   }
 
   function attendeeLabel(attendeeId: string) {
@@ -529,6 +532,10 @@ export function CheckInWorkspace({
   const selectedProcessing = selectedSavedItem ? processingKeySet.has(selectedSavedItem.idempotencyKey) : false;
   const panel = selectedArrival ? (
     <CheckInSelectedPanel
+      key={selectedArrival.id}
+      checkedInTime={selectedArrival.checkedInAt
+        ? new Date(selectedArrival.checkedInAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+        : ""}
       actionDisabled={actionDisabledFor(selectedArrival, selectedProcessing)}
       arrival={selectedArrival}
       canCheckIn={canCheckIn}
@@ -900,7 +907,7 @@ export function CheckInWorkspace({
                   </small>
                 )}
                 <button
-                  aria-label={`Details for ${arrival.firstName} ${arrival.lastName}`}
+                  aria-label={`Details for ${formatPersonName(arrival)}`}
                   aria-pressed={selectedId === arrival.id}
                   className={`text-button ${styles.detailsButton}`}
                   id={selectPersonButtonId(arrival.id)}
@@ -922,7 +929,9 @@ export function CheckInWorkspace({
                       ? (processing ? (savedItem.attempts === 0 ? "Confirming…" : "Retrying…") : "Queued — not confirmed")
                       : AWAITING_ARRIVAL_LABEL}
               </span>
-              {!arrival.checkedIn && sterlingHeldIds.includes(arrival.id) ? (
+              {!arrival.checkedIn && sterlingHeldIds.includes(arrival.id) && panelBeside && selectedId === arrival.id ? (
+                <small>Use the panel to override.</small>
+              ) : !arrival.checkedIn && sterlingHeldIds.includes(arrival.id) ? (
                 <SterlingCheckInOverride
                   canOverride={canCheckIn}
                   disabled={overrideDisabledFor(processing)}
