@@ -23,6 +23,7 @@ import {
   type LedgerEntryView,
 } from "@/modules/club-ledger/domain";
 import type { ClubLedgerPageView } from "@/modules/club-ledger/repository";
+import { Money } from "@/components/exact-value";
 import { formatCents } from "@/modules/payments/format-cents";
 import styles from "./club-ledger.module.css";
 
@@ -261,11 +262,11 @@ function EntryRow({ organizationId, entry, onVoided }: { organizationId: string;
       <p className={styles.label}>{entry.isVoided ? `Voided, was ${clubLedgerKindLabels[kind].toLowerCase()}` : clubLedgerKindLabels[kind]}</p>
       <h3 className={styles.title} ref={headingRef} tabIndex={-1}>{entry.description}</h3>
       <p className={`${styles.amount} ${entry.isVoided ? styles.struck : ""}`}>
-        <span className="sr-only">{`${clubLedgerKindLabels[kind]}: `}</span>{`${sign}${formatCents(entry.amountCents)}`}
+        <span className="sr-only">{`${clubLedgerKindLabels[kind]}: `}</span>{sign}<Money cents={entry.amountCents} />
       </p>
       <p className={styles.meta}>{`${dayLabel(entry.occurredOn)}, ${entry.category}`}</p>
       {entry.counterparty ? <p className={styles.meta}>{`${kind === "INCOME" ? "From" : "To"} ${entry.counterparty}`}</p> : null}
-      {entry.runningBalanceCents !== null ? <p className={styles.meta}>{`Balance after this line: ${formatCents(entry.runningBalanceCents)}`}</p> : null}
+      {entry.runningBalanceCents !== null ? <p className={styles.meta}>Balance after this line: <Money cents={entry.runningBalanceCents} /></p> : null}
       {entry.isVoided && entry.voidReason ? <p className={styles.meta}>{`Reason: ${entry.voidReason}`}</p> : null}
       {entry.isVoided ? null : <EntryActions entry={entry} onVoided={() => { focusAfterVoid.current = true; onVoided(); }} organizationId={organizationId} />}
     </li>
@@ -283,10 +284,10 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
   return (
     <>
       <dl aria-label={`Totals for ${view.year}`} className={styles.summary}>
-        <div className={styles.stat}><dt className={styles.statLabel}>Carried in from earlier years</dt><dd className={styles.statValue}>{formatCents(view.openingBalanceCents)}</dd></div>
-        <div className={styles.stat}><dt className={styles.statLabel}>Money in</dt><dd className={styles.statValue}>{formatCents(view.summary.incomeCents)}</dd></div>
-        <div className={styles.stat}><dt className={styles.statLabel}>Money out</dt><dd className={styles.statValue}>{formatCents(view.summary.expenseCents)}</dd></div>
-        <div className={styles.stat}><dt className={styles.statLabel}>{`Balance at end of ${view.year}`}</dt><dd className={styles.statValue}>{formatCents(view.closingBalanceCents)}</dd></div>
+        <div className={styles.stat}><dt className={styles.statLabel}>Carried in from earlier years</dt><dd className={styles.statValue}><Money cents={view.openingBalanceCents} /></dd></div>
+        <div className={styles.stat}><dt className={styles.statLabel}>Money in</dt><dd className={styles.statValue}><Money cents={view.summary.incomeCents} /></dd></div>
+        <div className={styles.stat}><dt className={styles.statLabel}>Money out</dt><dd className={styles.statValue}><Money cents={view.summary.expenseCents} /></dd></div>
+        <div className={styles.stat}><dt className={styles.statLabel}>{`Balance at end of ${view.year}`}</dt><dd className={styles.statValue}><Money cents={view.closingBalanceCents} /></dd></div>
       </dl>
       {/* One year picker, as on the Clubs year selector: with no ?year the current year shows, so there is nothing to clear. Only the select is keyed by the year, so it follows the address after Back without the form losing focus. */}
       <GetFilterForm action={base} className={styles.filter}>

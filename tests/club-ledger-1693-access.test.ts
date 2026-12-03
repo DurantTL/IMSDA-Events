@@ -116,7 +116,7 @@ describe("the ledger page", () => {
     expect(page).toContain("$100.00"); // money in
     expect(page).toContain("$25.00"); // money out; the voided $9.00 is not counted
     expect(page).toContain("$75.00"); // balance
-    expect(page).toContain("Balance after this line: $75.00");
+    expect(page).toContain(`Balance after this line: <span translate="no">$75.00</span>`);
     expect(page).toContain("Voided, was money out");
     expect(page).toContain("Reason: Duplicate");
     expect(page).toContain("Add money in or money out");
