@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { fillBrandingDeep } from "@/modules/forms/branding-text";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
 import { ACKNOWLEDGMENT_PLACEHOLDER_TEXT, formTemplates, type FormTemplate, type RegistrationFormDefinition } from "@/modules/forms/definition";
 
@@ -26,13 +28,21 @@ export class FormTemplateError extends Error {
 /** A code-defined form template and, for the seeded ones, the version its seed file declares. Templates without one are versioned by content. */
 export type CodeFormTemplate = FormTemplate & { version: number | undefined };
 
-/** Every template the code defines, in the picker's order: the seeded ones carry their seed-file version. */
-export function codeFormTemplates(): CodeFormTemplate[] {
+/**
+ * Every template the code defines, in the picker's order: the seeded ones carry their seed-file version. Placeholders for the
+ * conference's names are filled from the branding (#2026), so a caller reads one text, the one this site's settings give.
+ */
+export function codeFormTemplates(branding: Branding): CodeFormTemplate[] {
+  return formTemplates.map((template) => ({ ...fillBrandingDeep(template, branding), version: bundledSeededFormTemplates.find((seed) => seed.key === template.key)?.version }));
+}
+
+/** The templates as the code writes them, placeholders unfilled: what a content-versioned template's version is decided from. */
+export function rawCodeFormTemplates(): CodeFormTemplate[] {
   return formTemplates.map((template) => ({ ...template, version: bundledSeededFormTemplates.find((seed) => seed.key === template.key)?.version }));
 }
 
-export function codeFormTemplate(key: string): CodeFormTemplate | null {
-  return codeFormTemplates().find((template) => template.key === key) ?? null;
+export function codeFormTemplate(key: string, branding: Branding): CodeFormTemplate | null {
+  return codeFormTemplates(branding).find((template) => template.key === key) ?? null;
 }
 
 function sortKeys(value: unknown): unknown {

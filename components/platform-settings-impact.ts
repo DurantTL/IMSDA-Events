@@ -6,6 +6,8 @@ export type PlatformSettingsDraft = {
   productName: string;
   productDescriptor: string;
   regionLine: string;
+  youthOfficeMailingAddress: string;
+  conferenceAbbreviation: string;
   clubHelpEmail: string;
   publicWebsiteUrl: string;
   defaultTimezone: string;
@@ -25,20 +27,23 @@ export type PlatformSettingsDraft = {
 
 export type PlatformSettingsField = keyof PlatformSettingsDraft;
 
-const brandingEffect = "Saved now; pages and emails start using it in a later update.";
+const brandingEffect = "Shown on pages, emails and printed forms right away.";
 const identityEffect = "Shown everywhere the organization appears, right away.";
+const organizationNameEffect = "Shown on pages, emails and the team form right away. Built-in forms already stored keep the name they were created with.";
 const newEventEffect = "Newly created events start from this; existing events and already sent messages keep their own values.";
 const homepageEffect = "Shown on the public front page right away.";
 const emailLayoutEffect = "Applies to email sent after saving; messages already sent keep their header and footer.";
 const invoiceEffect = "Applies to invoice PDFs made after saving; earlier PDFs keep their header.";
 
 export const platformSettingsFieldInfo: Record<PlatformSettingsField, { label: string; effect: string }> = {
-  organizationName: { label: "Organization name", effect: identityEffect },
+  organizationName: { label: "Organization name", effect: organizationNameEffect },
   logoUrl: { label: "Logo URL", effect: identityEffect },
   shortName: { label: "Short name", effect: brandingEffect },
   productName: { label: "Product name", effect: brandingEffect },
   productDescriptor: { label: "Product descriptor", effect: brandingEffect },
   regionLine: { label: "Region line", effect: brandingEffect },
+  youthOfficeMailingAddress: { label: "Youth office mailing address", effect: "Applies to paper forms printed after saving." },
+  conferenceAbbreviation: { label: "Conference abbreviation", effect: "Applies to built-in forms created after saving and to the team form; forms already stored keep their wording." },
   clubHelpEmail: { label: "Club help email", effect: brandingEffect },
   publicWebsiteUrl: { label: "Public website", effect: identityEffect },
   defaultTimezone: { label: "Default timezone", effect: newEventEffect },

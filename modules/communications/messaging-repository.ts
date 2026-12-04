@@ -154,16 +154,19 @@ import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
 import { emailIsClubLinked } from "@/modules/communications/email-layout";
 import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
-import { loadBranding } from "@/modules/system-admin/branding";
-import type { Branding } from "@/modules/system-admin/branding-domain";
+import { loadBranding, type BrandingReader } from "@/modules/system-admin/branding";
+import { BRANDING_SELECT, resolveBranding, type Branding } from "@/modules/system-admin/branding-domain";
 
-const fallbackSettings = {
-  deliveryMode: "LOCAL_CAPTURE" as const,
-  senderName: "IMAdventist",
-  senderEmail: null,
-  replyToEmail: null,
-  internalNotificationEmails: [] as string[],
-};
+/** Settings for an event that has no row yet: captured locally, sent under the product's name from Platform settings (#2026). */
+async function fallbackSettings(client: BrandingReader) {
+  return {
+    deliveryMode: "LOCAL_CAPTURE" as const,
+    senderName: (await loadBranding(client)).productName,
+    senderEmail: null,
+    replyToEmail: null,
+    internalNotificationEmails: [] as string[],
+  };
+}
 
 const outboxStatuses: MessageOutboxStatusValue[] = [
   "PENDING",
@@ -512,8 +515,10 @@ export async function ensureEventMessagingDefaults(eventId: string) {
   // because somebody edited the platform later.
   const platform = await prisma.platformSettings.findUnique({
     where: { id: "platform" },
-    select: { defaultSenderName: true },
+    select: { ...BRANDING_SELECT, defaultSenderName: true },
   });
+  // The display name for a new event: the platform's, else the product's name, read here so nothing is read in the transaction.
+  const defaultSenderName = platform?.defaultSenderName || resolveBranding(platform).productName;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await prisma.$transaction(async (tx) => {
@@ -522,7 +527,7 @@ export async function ensureEventMessagingDefaults(eventId: string) {
           update: {},
           create: {
             eventId,
-            senderName: platform?.defaultSenderName || fallbackSettings.senderName,
+            senderName: defaultSenderName,
             // The reply-to is the event's own override (#1043); blank follows the platform's. Not paused: real email is on
             // for a new event wherever this environment has email configured.
             replyToEmail: null,
@@ -654,7 +659,7 @@ async function loadBalanceReminderState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: BalanceReminderCandidate[] = registrations.map((registration) => {
     const contact = recordFromJson(registration.contactSnapshot);
@@ -811,7 +816,7 @@ async function loadShirtSizeRequestState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: ShirtSizeCandidate[] = registrations.map((registration) => {
     const contact = recordFromJson(registration.contactSnapshot);
@@ -2401,7 +2406,7 @@ async function loadClubAssignmentState(
     throw new MessagingError("MESSAGE_NOT_FOUND", "That event is no longer available.");
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: ClubAssignmentCandidate[] = registrations.map((row) => {
     const contact = recordFromJson(row.registration.contactSnapshot);
@@ -3631,7 +3636,7 @@ export async function enqueuePublicRegistrationMessages(
         replyToEmail: settingsRow.replyToEmail,
         internalNotificationEmails: stringArrayFromJson(settingsRow.internalNotificationEmails),
       }
-    : fallbackSettings;
+    : await fallbackSettings(tx);
   const registrantName = formatPersonName(input.identity);
   const attendeeSummary = registrationSummary(
     input.definition,
@@ -3925,7 +3930,7 @@ async function loadSelectedAudienceState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const staticTemplate = templates[0] ?? null;
   const staticVersion = staticTemplate?.versions[0] ?? null;
   const confirmationTemplates = Object.fromEntries(templates.map((template) => {

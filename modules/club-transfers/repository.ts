@@ -45,6 +45,7 @@ import type { RequestTransferInput } from "@/modules/club-transfers/schemas";
 import { lockRegistrationsForClassChange, seatHoldingEnrollment } from "@/modules/honors/enrollment-repository";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Club member transfer storage (#489, decisions of Sept 28). One
@@ -232,16 +233,18 @@ export function transferNotificationEmail(input: {
   toClubName: string;
   /** The same person leads both clubs (#489 N6): conference staff complete it, so the club isn't asked to answer. */
   staffCompletes?: boolean;
+  /** The product's name from Platform settings: "on X" and the closing line. */
+  productName: string;
 }) {
   if (input.templateKey === "MEMBER_TRANSFER_STARTED" && input.staffCompletes) {
     return {
       subject: `${input.toClubName} asked to transfer a member`,
       bodyText: [
-        `${input.toClubName} has asked to transfer ${input.memberName} from ${input.fromClubName} on IMAdventist.`,
+        `${input.toClubName} has asked to transfer ${input.memberName} from ${input.fromClubName} on ${input.productName}.`,
         "",
         "The same person leads both clubs, so conference staff will complete this transfer. There is nothing for you to accept or decline. Sign in to see the details.",
         "",
-        "IMAdventist",
+        input.productName,
       ].join("\n"),
     };
   }
@@ -249,22 +252,22 @@ export function transferNotificationEmail(input: {
     return {
       subject: `${input.toClubName} asked to transfer a member`,
       bodyText: [
-        `${input.toClubName} has asked to transfer ${input.memberName} from ${input.fromClubName} on IMAdventist.`,
+        `${input.toClubName} has asked to transfer ${input.memberName} from ${input.fromClubName} on ${input.productName}.`,
         "",
         `Sign in to see the details and accept or decline it from ${input.fromClubName}'s roster. If it isn't answered within 14 days, conference staff will follow up.`,
         "",
-        "IMAdventist",
+        input.productName,
       ].join("\n"),
     };
   }
   return {
     subject: `${input.memberName} has transferred to ${input.toClubName}`,
     bodyText: [
-      `${input.memberName} has moved from ${input.fromClubName} to ${input.toClubName} on IMAdventist.`,
+      `${input.memberName} has moved from ${input.fromClubName} to ${input.toClubName} on ${input.productName}.`,
       "",
       "Sign in to see the details.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -296,7 +299,7 @@ async function queueTransferNotification(
   if (!enabled) return [];
   const unique = dedupeNotificationRecipients(recipients.filter((recipient) => Boolean(recipient.email)));
   if (unique.length === 0) return [];
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding(tx));
   const created = await tx.messageOutbox.createManyAndReturn({
     select: { id: true },
     skipDuplicates: true,
@@ -487,6 +490,7 @@ async function requestTransferOnce(toOrganizationId: string, input: RequestTrans
     // transaction, so it commits with the request and is never lost; only
     // delivery runs after the response (see the route). Unmatched requests
     // email no one.
+    const { productName } = await loadBranding(tx);
     const messageIds = status === "PENDING" && person
       ? await queueTransferNotification(
         tx,
@@ -499,6 +503,7 @@ async function requestTransferOnce(toOrganizationId: string, input: RequestTrans
           fromClubName: fromClub.name,
           toClubName: toClub.name,
           staffCompletes: staffReason === "SAME_DIRECTOR",
+          productName,
         }),
         notifyStarted,
       )
@@ -692,6 +697,7 @@ async function completeTransfer(
       memberName: formatPersonName(person),
       fromClubName: fromClub.name,
       toClubName: toClub.name,
+      productName: (await loadBranding(tx)).productName,
     }),
     options.notifyCompleted,
   );

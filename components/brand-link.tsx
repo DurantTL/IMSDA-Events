@@ -50,8 +50,8 @@ function BrandSymbol({ src, isDefault, className }: { src: string; isDefault: bo
 }
 
 /**
- * The one way to draw the IMAdventist symbol (#1496). It is a link to `/calendar` with the accessible name
- * "IMAdventist calendar", a 44px minimum tap target, and the shared focus ring from `a:focus-visible`.
+ * The one way to draw the product symbol (#1496). It is a link to `/calendar` with the accessible name
+ * "<product name> calendar", a 44px minimum tap target, and the shared focus ring from `a:focus-visible`.
  *
  * Unsaved-changes guard (#1452): every dirty form goes through `useUnsavedChangesGuard`, whose capture-phase
  * document click listener asks before any plain `a[href]` click leaves the page, so this link is guarded on a page

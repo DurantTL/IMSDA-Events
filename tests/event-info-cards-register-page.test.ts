@@ -51,6 +51,7 @@ const experience = {
 };
 
 const cards = buildEventInfoCards({
+  organizationName: "Synthetic Conference",
   event: {
     name: "Synthetic Event", location: null, dateLabel: "November 6 – 8, 2026", tagline: null, subtitle: null, helpEmail: null,
     audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE", registrationClosesOn: "2026-10-30",

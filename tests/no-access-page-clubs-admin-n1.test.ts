@@ -14,6 +14,7 @@ vi.mock("@/modules/events/repository", () => ({ listEventsForUser: mocks.events 
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: vi.fn() }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: vi.fn() }));
 vi.mock("@/components/sign-out-button", () => ({ SignOutButton: () => null }));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 
 import NoAccessPage from "@/app/no-access/page";
 
@@ -31,7 +32,7 @@ describe("/no-access for a Clubs Administrator (N1, B14)", () => {
   it("says System management needs a system administrator only for from=system, with a link to Club administration", async () => {
     const html = await render("system");
     expect(html).toContain("System management needs a system administrator");
-    expect(html).toContain("Ask an IMSDA system administrator if you need access.");
+    expect(html).toContain("Ask an Iowa-Missouri Conference system administrator if you need access.");
     expect(html).toContain('href="/admin/clubs"');
     expect(html).not.toContain("No events are assigned");
   });
@@ -60,11 +61,11 @@ describe("club-scoped refusals give a Clubs Administrator a reason (B14)", () =>
   it.each([
     ["club-only", "Only club organizations are managed from Club administration."],
     ["site-content", "Website content needs the site-content permission"],
-    ["health-access", "managed by IMSDA system administrators"],
+    ["health-access", "managed by Iowa-Missouri Conference system administrators"],
   ])("says why for from=%s, names who to ask and links back to Club administration", async (from, words) => {
     const html = await render(from);
     expect(html).toContain(words);
-    expect(html).toContain("Ask an IMSDA system administrator if you need access.");
+    expect(html).toContain("Ask an Iowa-Missouri Conference system administrator if you need access.");
     expect(html).toContain('href="/admin/clubs"');
     expect(html).not.toContain("No events are assigned");
   });

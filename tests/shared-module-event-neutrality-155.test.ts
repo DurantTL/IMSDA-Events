@@ -69,9 +69,9 @@ const grandfatheredFiles = new Set<string>();
  */
 const grandfatheredLiterals: Record<string, string[]> = {
   "checkin/domain.ts": ['"WR26-…"'],
-  "event-clones/private-links.ts": ["`https://imsda.org/camp-meeting-2027/photos`"],
+  "event-clones/private-links.ts": ["`https://example.org/camp-meeting-2027/photos`"],
   "events/last-used-event-cookie.ts": ["`evt_wr26`"],
-  "events/public-domain.ts": ['"womens-retreat-2026"', '"https://imsda.org/event/womens-retreat-3/"'],
+  "events/public-domain.ts": ['"womens-retreat-2026"', '"/event/womens-retreat-3/"'],
   "organizations/domain.ts": ['"WR26"'],
   "organizations/schemas.ts": ['"WR26"'],
   "payments/square-match-repository.ts": ["`wr26-bundle.ts`"],

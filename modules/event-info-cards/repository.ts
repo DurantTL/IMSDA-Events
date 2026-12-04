@@ -135,6 +135,7 @@ async function loadAutoEventInfoCards(eventSlug: string): Promise<EventInfoCards
     })),
     forms,
     clubHelpEmail: branding.clubHelpEmail,
+    organizationName: branding.organizationName,
   });
 }
 

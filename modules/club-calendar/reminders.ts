@@ -9,6 +9,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { announcementOptOutFor, CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, normalizeEmailAddress } from "@/modules/communications/email-preferences";
@@ -37,7 +38,7 @@ import {
  * queues nothing; a failed run rolls both back, so the next sweep retries. Moving an item to a new date is a new claim.
  * The outbox keys are also unique per item, date and address. An item with nobody to email is left unclaimed.
  *
- * Opt-outs: an address that opted out of ALL IMAdventist announcements is skipped here and again at delivery. Delivery
+ * Opt-outs: an address that opted out of ALL announcements is skipped here and again at delivery. Delivery
  * also re-checks (`clubCalendarReminderCheck`) that the item, the switches and the recipient's role still stand.
  */
 
@@ -107,7 +108,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
   if (!isAccountEmailConfigured()) return empty("EMAIL_NOT_CONFIGURED");
   const prisma = getPrisma();
   const result = empty("RAN");
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const baseUrl = getServerEnv().APP_BASE_URL;
 
   // Only active clubs with the calendar on AND reminders on. No setting row means off.
@@ -137,7 +138,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
 
   const clubIds = [...new Set(unreminded.map((item) => item.organizationId))];
   const recipientsByClub = await loadRecipients(prisma, clubIds, now, new Set(clubIds.filter((id) => settingByClub.get(id)?.includeRegistrarsAndReporters === true)));
-  // Opted out of ALL IMAdventist announcements, or of this club's calendar reminders (#2088): skipped here, and again at
+  // Opted out of ALL announcements, or of this club's calendar reminders (#2088): skipped here, and again at
   // delivery. An event-less message has no event id, so no event opt-out can match, and a club-message opt-out never does.
   const everyone = [...recipientsByClub.values()].flat().map((person) => person.email);
   const optOuts = await loadClubCalendarOptOuts(prisma, everyone, clubIds);

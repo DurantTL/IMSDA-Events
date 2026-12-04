@@ -10,6 +10,7 @@ import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules
 import { visitingClubInvitePath } from "@/modules/visiting-clubs/domain";
 import { conferenceRef } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * Visiting club email (#835). Three messages, all queued in the account slice of the outbox (no event, sender from
@@ -37,9 +38,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -50,9 +51,9 @@ export async function queueVisitingInviteEmail(
   client: Outbox,
   input: { inviteId: string; email: string; name: string; eventName: string; days: number },
 ): Promise<string | null> {
-  const from = await sender();
-  if (!from) return null;
   const branding = await loadBranding(client);
+  const from = sender(branding);
+  if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
   const eventName = neutralizePlaceholders(input.eventName);
   const message = await client.messageOutbox.create({
@@ -93,9 +94,9 @@ export async function queueVisitingApprovedEmail(
   client: Outbox,
   input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string },
 ): Promise<string[]> {
-  const from = await sender();
-  if (!from) return [];
   const branding = await loadBranding(client);
+  const from = sender(branding);
+  if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);
@@ -133,9 +134,9 @@ export async function queueVisitingDeclinedEmail(
   client: Outbox,
   input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string; reason: string | null },
 ): Promise<string[]> {
-  const from = await sender();
-  if (!from) return [];
   const branding = await loadBranding(client);
+  const from = sender(branding);
+  if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);

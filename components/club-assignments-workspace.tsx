@@ -10,6 +10,7 @@ import { CircleAlert, Mail, Pencil, Send } from "lucide-react";
 import type { ClubAssignmentRow } from "@/modules/club-registrations/assignments-repository";
 import { CLUB_ASSIGNMENT_EMAIL_NOT_SENT_WORD, clubAssignmentStatusLabels } from "@/modules/club-registrations/assignments";
 import type { ClubAssignmentPreview } from "@/modules/communications/club-assignment-audience";
+import { useBranding } from "@/components/branding-provider";
 
 type EditableFields = ClubAssignmentRow["fields"];
 
@@ -60,11 +61,11 @@ function preferenceLines(preferences: ClubAssignmentRow["preferences"]) {
 
 const NO_RECIPIENTS: PreviewRecipient[] = [];
 
-const deliveryModeLabels: Record<ClubAssignmentPreview["deliveryMode"], string> = {
+const deliveryModeLabels = (productName: string): Record<ClubAssignmentPreview["deliveryMode"], string> => ({
   EXTERNAL_EMAIL: "Emails are queued, not sent; Process email queue in the Delivery log sends them.",
-  LOCAL_CAPTURE: "Local capture: messages are captured inside IMAdventist and no email is sent.",
+  LOCAL_CAPTURE: `Local capture: messages are captured inside ${productName} and no email is sent.`,
   DISABLED: "Delivery is off: rows are recorded as suppressed and no email is sent.",
-};
+});
 
 function sendButtonLabel(preview: ClubAssignmentPreview) {
   const count = preview.includedCount;
@@ -111,6 +112,7 @@ export function ClubAssignmentsWorkspace({
   initialAssignments: ClubAssignmentRow[];
   canSend: boolean;
 }) {
+  const { productName } = useBranding();
   const [assignments, setAssignments] = useState(initialAssignments);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditableFields>(emptyEdit);
@@ -362,7 +364,7 @@ export function ClubAssignmentsWorkspace({
               <p>
                 <strong>{preview.includedCount}</strong> club{preview.includedCount === 1 ? "" : "s"} included
                 {preview.skippedCount > 0 ? `, ${preview.skippedCount} skipped` : ""}.
-                {" "}{deliveryModeLabels[preview.deliveryMode]}
+                {" "}{deliveryModeLabels(productName)[preview.deliveryMode]}
               </p>
               {!preview.templateEnabled && (
                 <p className="form-error" role="alert">
@@ -437,7 +439,7 @@ export function ClubAssignmentsWorkspace({
                     />
                     <span>
                       <strong>{`I reviewed all ${preview.includedCount} club${preview.includedCount === 1 ? "" : "s"} and the sample message above.`}</strong>
-                      <small>If an assignment, contact, template, or sender setting changes before this is created, IMAdventist will stop and require a new review.</small>
+                      <small>If an assignment, contact, template, or sender setting changes before this is created, {productName} will stop and require a new review.</small>
                     </span>
                   </label>
                   <button type="submit" className="primary-button" disabled={loadingPreview || !confirmed}>

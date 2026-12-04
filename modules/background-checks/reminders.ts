@@ -38,6 +38,7 @@ import { processAccountEmailQueue } from "@/modules/communications/email-deliver
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { clubRosterAttendeeTypeLabels, clubYearFor } from "@/modules/club-rosters/domain";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Sterling Volunteers reminders (#1844): the staff list of people who need action, the preview of exactly what would
@@ -237,7 +238,7 @@ async function buildPlan(selection: ReminderSelection, now: Date) {
     ownEmail: row.ownEmail,
   }));
   const directors = await directorsByClub([...new Set(people.map((person) => person.organizationId))], now);
-  const plan = planSterlingReminders({ people, directorsByClub: directors, clubUrl: clubUrlFor });
+  const plan = planSterlingReminders({ people, directorsByClub: directors, clubUrl: clubUrlFor, productName: (await loadBranding()).productName });
   const sendable = people.filter((person) => plan.outcomes.some((outcome) => outcome.rosterMemberId === person.rosterMemberId && (outcome.directorRecipients > 0 || outcome.volunteerEmailed)));
   const recent = await recentReminders(getPrisma(), sendable, now);
   return { plan, people, sendable, recent, fingerprint: fingerprintOf(plan) };
@@ -303,7 +304,7 @@ export async function sendSterlingReminders(
   if (plan.messages.length === 0) {
     throw new BackgroundCheckOperationError("NOTHING_TO_SEND", "There is nobody to send these reminders to.");
   }
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const batchId = randomUUID();
   const clubYear = clubYearFor(now);
 

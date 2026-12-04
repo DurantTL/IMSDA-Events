@@ -13,9 +13,12 @@ export const SEEDED_BRANDING_ROW = {
   shortName: "Iowa-Missouri Conference",
   productName: "IMAdventist",
   productDescriptor: "Events & Club Ministry",
+  defaultSenderName: "IMSDA Events",
   regionLine: "Iowa and Missouri",
   publicWebsiteUrl: "https://imsda.org",
+  youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
   clubHelpEmail: "youth@imsda.org",
+  conferenceAbbreviation: "IA-MO",
 };
 
 export const seededBranding = resolveBranding(SEEDED_BRANDING_ROW);

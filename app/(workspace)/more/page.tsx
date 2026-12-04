@@ -25,6 +25,7 @@ import { eventKindFromAudience, selectActivity } from "@/modules/events/settings
 import { resolveClubOversight } from "@/modules/club-rosters/event-oversight";
 import { canAccessOperationalHealth, operationalHealthAccessFor } from "@/modules/operations/access";
 import { getOperationalHealth } from "@/modules/operations/repository";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * `/more` is the Event setup page (#1586, #741): everything the event is set up with as grouped cards, each opening its own
@@ -35,6 +36,7 @@ import { getOperationalHealth } from "@/modules/operations/repository";
 export const metadata: Metadata = { title: staffPageTitles.eventSetup };
 
 export default async function MorePage({ searchParams }: { searchParams: Promise<{ event?: string; activity?: string }> }) {
+  const { productName } = await loadBranding();
   const { event: requested, activity: activityFilter } = await searchParams;
   const { event, permissions, user } = await resolveEventContext(requested);
   // Event data needs the event view permission; kitchen staff (#1029) hold only the kitchen counts permission.
@@ -168,7 +170,7 @@ export default async function MorePage({ searchParams }: { searchParams: Promise
       )}
 
       {permissions.includes("VIEW_REPORTS") && <EventActivityPanel eventId={event.id} kind={kind} selection={activity} showAll={showAllActivity} />}
-      {process.env.NODE_ENV !== "production" && <section className="panel review-gate"><div><p className="eyebrow">Testing status</p><h2>This local workspace uses test data</h2><p>Changes stay in the local IMAdventist database. Live card charging and external delivery remain off until their configured test connections are ready.</p></div><span className="review-badge">Local testing</span></section>}
+      {process.env.NODE_ENV !== "production" && <section className="panel review-gate"><div><p className="eyebrow">Testing status</p><h2>This local workspace uses test data</h2><p>Changes stay in the local {productName} database. Live card charging and external delivery remain off until their configured test connections are ready.</p></div><span className="review-badge">Local testing</span></section>}
     </section>
   );
 }

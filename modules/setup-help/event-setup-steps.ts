@@ -69,7 +69,7 @@ export function eventSetupFor(id: EventSetupId, ctx: EventSetupContext = {}): Ro
       return { setup: howTo(["Open the Billing mode field in event settings.", "Choose Bill the responsible organization later.", "Choose Save event settings."], "The row shows a check mark."), guideId: "finish-event-setup", guideScope: staff };
     case "readiness-public-info":
       return {
-        setup: howTo(["Open the IMSDA.org information page field in event settings.", "Type a full web address that starts with http:// or https://, or clear the field.", "Choose Save event settings."], "The row shows a check mark. This never blocks publishing."),
+        setup: howTo(["Open the Public information link field in event settings.", "Type a full web address that starts with http:// or https://, or clear the field.", "Choose Save event settings."], "The row shows a check mark. This never blocks publishing."),
         guideId: "finish-event-setup",
         guideScope: staff,
       };

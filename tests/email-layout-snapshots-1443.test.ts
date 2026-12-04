@@ -128,7 +128,7 @@ describe("saved snapshots of the four mockup emails (#1443)", () => {
   });
 
   it("club role given", async () => {
-    const content = clubRoleGivenEmail({ role: "DIRECTOR", clubName: "Riverton Pathfinders", displayName: "Morgan Reed", startsOn: new Date("2026-11-09T18:00:00Z"), portalUrl: `${SITE}/account/clubs/riverton`, twoStepOn: false });
+    const content = clubRoleGivenEmail({ role: "DIRECTOR", clubName: "Riverton Pathfinders", displayName: "Morgan Reed", startsOn: new Date("2026-11-09T18:00:00Z"), portalUrl: `${SITE}/account/clubs/riverton`, twoStepOn: false, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const built = build({ templateKey: "CLUB_TEAM_ROLE_NOTIFICATION", subject: content.subject, text: content.bodyText, recipientEmail: "director@example.org", replyToEmail: "help@example.org", preheader: "You've been given the Director role for Riverton Pathfinders." });
     expect(built.html).toContain("Button not working?");
     expect(built.html).toContain(`href="${SITE}/account/clubs/riverton"`);
@@ -137,7 +137,7 @@ describe("saved snapshots of the four mockup emails (#1443)", () => {
   });
 
   it("club form link", async () => {
-    const content = clubFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Annual consent form", days: 7, expiresOn: "November 16, 2026" });
+    const content = clubFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Annual consent form", days: 7, expiresOn: "November 16, 2026", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const text = content.bodyText.replace(CLUB_FORM_LINK_SENTINEL, `${SITE}/club-forms/synthetic-token`);
     const built = build({ templateKey: "CLUB_FORM_LINK", subject: content.subject, text, recipientEmail: "director@example.org", replyToEmail: "help@example.org" });
     expect(built.html).toContain("Button not working?");

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { reconcileEvent, type GroupSource, type PersonSource, type RegistrationSource } from "@/modules/attendance-reconciliation/domain";
 import { buildInvoiceFigures } from "@/modules/invoices/domain";
 import { buildInvoiceLayout, resolveInvoiceHeader } from "@/modules/invoices/invoice-layout";
-import { renderInvoicePdf, type InvoicePdfInput } from "@/modules/invoices/invoice-pdf";
+import { legacyInvoiceProductName, renderInvoicePdf, type InvoicePdfInput } from "@/modules/invoices/invoice-pdf";
 
 const person = (id: string, checkedIn: boolean): PersonSource => ({
   attendeeId: id, name: `Person ${id}`, checkedIn, correction: null, addedAfterSubmission: false, substituted: false, chargeCents: 2500, lateRate: false, adjustmentCents: 0,
@@ -65,6 +65,7 @@ const baseInputWithoutLayout = (overrides: Partial<InvoicePdfInput> = {}): Invoi
     registration("r2", "Hawks", [person("d", true)]),
   ]),
   paymentInstructions: "Please remit by check to the Synthetic Conference.",
+  productName: "IMAdventist",
   ...overrides,
 });
 
@@ -107,6 +108,25 @@ describe("invoice PDF (#168)", () => {
     const { doc } = await pdfText(await renderInvoicePdf(baseInput()));
     expect(doc.getCreationDate()?.toISOString()).toBe("2027-04-12T15:30:00.000Z");
     expect(doc.getModificationDate()?.toISOString()).toBe("2027-04-12T15:30:00.000Z");
+  });
+
+  it("writes the product name from the settings into the creator and producer, and nothing else names a product (#2026)", async () => {
+    for (const productName of ["IMAdventist", "Example Events Hub", "Events"]) {
+      const { doc } = await pdfText(await renderInvoicePdf(baseInput({ productName })));
+      expect(doc.getCreator()).toBe(productName);
+      expect(doc.getProducer()).toBe(productName);
+      expect(doc.getAuthor()).toBe("Synthetic Test Conference");
+    }
+  });
+
+  it("rebuilds an invoice stored before the product name was kept with the creator text it was made with", async () => {
+    expect(legacyInvoiceProductName({})).toBe("IMAdventist");
+    expect(legacyInvoiceProductName(null)).toBe("IMAdventist");
+    expect(legacyInvoiceProductName({ productName: "" })).toBe("IMAdventist");
+    expect(legacyInvoiceProductName({ productName: "Example Hub" })).toBe("Example Hub");
+    const old = await renderInvoicePdf(baseInput({ productName: legacyInvoiceProductName({}) }));
+    const sameAsBefore = await renderInvoicePdf(baseInput({ productName: "IMAdventist" }));
+    expect(Buffer.from(old).equals(Buffer.from(sameAsBefore))).toBe(true);
   });
 
   it("shows the header, number, issue date, event, billed-to church, snapshot contact, lines, total and payment text", async () => {

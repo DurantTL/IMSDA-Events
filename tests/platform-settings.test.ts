@@ -477,9 +477,13 @@ describe("platform settings branding fields (#2026)", () => {
     expect(left.productName).toBeUndefined();
     expect(left.clubHelpEmail).toBeUndefined();
     const blank = platformSettingsInputSchema.parse(validInput({
-      shortName: " ", productName: "", productDescriptor: "", regionLine: " ", clubHelpEmail: "",
+      shortName: " ", productName: "", productDescriptor: "", regionLine: " ", youthOfficeMailingAddress: " ", clubHelpEmail: "",
     }));
-    expect(blank).toMatchObject({ shortName: null, productName: null, productDescriptor: null, regionLine: null, clubHelpEmail: null });
+    expect(blank).toMatchObject({ shortName: null, productName: null, productDescriptor: null, regionLine: null, youthOfficeMailingAddress: null, clubHelpEmail: null });
+    expect(left.youthOfficeMailingAddress).toBeUndefined();
+    expect(left.conferenceAbbreviation).toBeUndefined();
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: " " })).conferenceAbbreviation).toBeNull();
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: " IA-MO " })).conferenceAbbreviation).toBe("IA-MO");
   });
 
   it("keeps trimmed values and a lower-cased club help address", () => {
@@ -488,6 +492,7 @@ describe("platform settings branding fields (#2026)", () => {
       productName: "Example Events",
       productDescriptor: "Events & Club Ministry",
       regionLine: "North and South",
+      youthOfficeMailingAddress: " Youth Office, 1 Example Road, Testville, ZZ 00000 ",
       clubHelpEmail: " Youth@Example.test ",
     }));
     expect(parsed).toMatchObject({
@@ -495,15 +500,32 @@ describe("platform settings branding fields (#2026)", () => {
       productName: "Example Events",
       productDescriptor: "Events & Club Ministry",
       regionLine: "North and South",
+      youthOfficeMailingAddress: "Youth Office, 1 Example Road, Testville, ZZ 00000",
       clubHelpEmail: "youth@example.test",
     });
   });
 
   it("refuses line breaks and control characters in the one-line names", () => {
-    for (const field of ["shortName", "productName", "productDescriptor", "regionLine"]) {
+    for (const field of ["shortName", "productName", "productDescriptor", "regionLine", "youthOfficeMailingAddress", "conferenceAbbreviation"]) {
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Line one\nLine two" })).success).toBe(false);
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Tab\there" })).success).toBe(false);
       expect(platformSettingsInputSchema.safeParse(validInput({ [field]: "Bell\u0007" })).success).toBe(false);
+    }
+  });
+
+  it("keeps the conference abbreviation short enough for the forms that print it", () => {
+    expect(platformSettingsInputSchema.safeParse(validInput({ conferenceAbbreviation: "a".repeat(13) })).success).toBe(false);
+    expect(platformSettingsInputSchema.parse(validInput({ conferenceAbbreviation: "a".repeat(12) })).conferenceAbbreviation).toHaveLength(12);
+  });
+
+  it("says what is wrong with a one-line value in words, never a bare 'Invalid input'", () => {
+    for (const [field, max] of [["shortName", 40], ["productName", 60], ["productDescriptor", 80], ["regionLine", 80], ["youthOfficeMailingAddress", 160]] as const) {
+      for (const bad of ["a".repeat(max + 1), "Line one\nLine two", "Tab\there"]) {
+        const result = platformSettingsInputSchema.safeParse(validInput({ [field]: bad }));
+        expect(result.success).toBe(false);
+        const messages = !result.success ? result.error.issues.filter((issue) => issue.path[0] === field).map((issue) => issue.message) : [];
+        expect(messages).toEqual([`Use one line with no tabs, up to ${max} characters.`]);
+      }
     }
   });
 
@@ -512,6 +534,8 @@ describe("platform settings branding fields (#2026)", () => {
     expect(() => platformSettingsInputSchema.parse(validInput({ productName: "a".repeat(61) }))).toThrow();
     expect(() => platformSettingsInputSchema.parse(validInput({ productDescriptor: "a".repeat(81) }))).toThrow();
     expect(() => platformSettingsInputSchema.parse(validInput({ regionLine: "a".repeat(81) }))).toThrow();
+    expect(() => platformSettingsInputSchema.parse(validInput({ youthOfficeMailingAddress: "a".repeat(161) }))).toThrow();
+    expect(platformSettingsInputSchema.parse(validInput({ youthOfficeMailingAddress: "a".repeat(160) })).youthOfficeMailingAddress).toHaveLength(160);
     expect(() => platformSettingsInputSchema.parse(validInput({ clubHelpEmail: "not-an-address" }))).toThrow();
   });
 
@@ -525,6 +549,7 @@ describe("platform settings branding fields (#2026)", () => {
           productName: "Synthetic Events",
           productDescriptor: null,
           regionLine: "North and South",
+          youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000",
           clubHelpEmail: "youth@example.test",
           defaultTimezone: "America/Chicago",
           defaultAttendeeEditPolicy: "VERIFY_EVERY_EDIT",
@@ -540,6 +565,8 @@ describe("platform settings branding fields (#2026)", () => {
       platformSettings: { upsert: vi.fn().mockResolvedValue({ organizationName: "Synthetic Conference", updatedAt: new Date("2026-09-25T00:00:00Z"), updatedBy: null }) },
     });
     await updatePlatformSettings(platformSettingsInputSchema.parse(validInput({ regionLine: "East and West", clubHelpEmail: "" })), "admin-1");
+    expect(tx.auditLog.create.mock.calls[0][0].data.metadata.before).toMatchObject({ youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000" });
+    expect(tx.auditLog.create.mock.calls[0][0].data.metadata.after).toMatchObject({ youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000" });
     const audit = tx.auditLog.create.mock.calls[0][0].data.metadata;
     expect(audit.before).toMatchObject({ regionLine: "North and South", clubHelpEmail: "youth@example.test" });
     expect(audit.after).toMatchObject({ regionLine: "East and West", clubHelpEmail: null, shortName: "Synthetic", productName: "Synthetic Events" });

@@ -3,7 +3,7 @@ import { BrandLink } from "@/components/brand-link";
 import type { AccountSignOutMode, WorkspaceContext } from "@/modules/access/workspace-contexts";
 
 /**
- * The attendee account's header (#1555): the club portal's masthead row (`club-masthead`), the IMAdventist
+ * The attendee account's header (#1555): the club portal's masthead row (`club-masthead`), the brand
  * wordmark over "My account", the signed-in name and the shared outlined buttons. Chrome only. The portal layout hides it
  * on club and coordinator pages, which draw their own masthead.
  */

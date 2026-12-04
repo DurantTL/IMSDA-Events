@@ -1925,6 +1925,11 @@ model PlatformSettings {
   productDescriptor         String?
   /// For example "Iowa and Missouri".
   regionLine                String?
+  /// One line printed on paper forms such as the team form (#2026). Blank leaves it off; no default.
+  youthOfficeMailingAddress String?
+  /// The short abbreviation the conference's own printed forms use in their wording, such as "IA-MO" (#2026). Blank uses
+  /// the short name without a trailing "Conference". No default.
+  conferenceAbbreviation    String?
   /// The help address on club pages and club email. Blank uses the general help address.
   clubHelpEmail             String?
   supportContact            String?

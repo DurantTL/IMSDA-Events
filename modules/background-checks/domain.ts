@@ -721,7 +721,7 @@ export function backgroundCheckIdentityKey(input: {
   site: string | null;
 }): string {
   if (input.sourceUserId) return userIdIdentityKey(input.sourceUserId);
-  // Name as well as email: IMSDA households routinely share one adult's
+  // Name as well as email: Households routinely share one adult's
   // email, so a spouse on the same address is a different entry (#527 B4).
   if (input.email) return `email:${input.email}|${input.normalizedName}`;
   if (input.birthDate) return `name-birth:${input.normalizedName}|${input.birthDate}`;

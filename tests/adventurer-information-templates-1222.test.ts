@@ -1,13 +1,20 @@
+import { DEFAULT_BRANDING, resolveBranding } from "@/modules/system-admin/branding-domain";
+import { fillBrandingDeep, fillBrandingText } from "@/modules/forms/branding-text";
 import { describe, expect, it } from "vitest";
 import { clubFormDraftSchema, clubFormDraftShapeSchema } from "@/modules/club-forms/builder-domain";
 import { prepareLibraryFragment } from "@/modules/question-library/domain";
 import { codeFormTemplates } from "@/modules/forms/form-template-library-domain";
 import { formFieldTypes, formTemplateDefinitionSchema, formTemplates, informationFormFieldTypes, memberListProblems, registrationFormDefinitionSchema, templatesForPicker, validateTestResponses, type RegistrationFormField } from "@/modules/forms/definition";
 import { isInformationTemplateAudience } from "@/modules/forms/information-audience";
-import { adventurerInformationTemplates, ADVENTURER_LEVELS } from "@/modules/information-forms/adventurer-templates";
-import { ADVENTURER_ANNUAL_INTRO, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL, ADVENTURER_PHOTO_RELEASE_TEXT, ADVENTURER_PURPOSE_STATEMENT, informationFormDefinitionIssues, informationFormDefinitionSchema, informationFormFields } from "@/modules/information-forms/definition";
+import { adventurerInformationTemplates as rawAdventurerTemplates, ADVENTURER_LEVELS } from "@/modules/information-forms/adventurer-templates";
+import { ADVENTURER_ANNUAL_INTRO, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL, ADVENTURER_PHOTO_RELEASE_TEXT as RAW_PHOTO_RELEASE_TEXT, ADVENTURER_PURPOSE_STATEMENT, informationFormDefinitionIssues, informationFormDefinitionSchema, informationFormFields } from "@/modules/information-forms/definition";
 
 /** #1222: the four Adventurer club forms as information form templates, and the one narrow member list exception. */
+
+// The conference's names in the wording are placeholders filled from Platform settings (#2026): these tests read the wording the seeded settings give.
+const BRANDING = resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", clubHelpEmail: "youth@imsda.org", emailHelpPhone: "(515) 223-1197" });
+const adventurerInformationTemplates = rawAdventurerTemplates.map((template) => fillBrandingDeep(template, BRANDING));
+const ADVENTURER_PHOTO_RELEASE_TEXT = fillBrandingText(RAW_PHOTO_RELEASE_TEXT, BRANDING);
 
 const byKey = (key: string) => adventurerInformationTemplates.find((template) => template.key === key)!;
 const annual = () => structuredClone(byKey("adventurer_annual_registration").definition);
@@ -27,7 +34,7 @@ describe("the four Adventurer templates (#1222)", () => {
     for (const template of adventurerInformationTemplates) {
       expect(isInformationTemplateAudience(template.audience), template.key).toBe(true);
       expect(formTemplates.some((candidate) => candidate.key === template.key), template.key).toBe(true);
-      expect(codeFormTemplates().some((candidate) => candidate.key === template.key), template.key).toBe(true);
+      expect(codeFormTemplates(DEFAULT_BRANDING).some((candidate) => candidate.key === template.key), template.key).toBe(true);
       expect(informationFormDefinitionIssues(formTemplateDefinitionSchema.parse(template.definition)), template.key).toEqual([]);
       expect(informationFormDefinitionSchema.safeParse(template.definition).success, template.key).toBe(true);
     }
@@ -47,7 +54,7 @@ describe("the four Adventurer templates (#1222)", () => {
   });
 
   it("never show in a registration form's template picker", () => {
-    const picked = templatesForPicker(codeFormTemplates(), "Individual").map((template) => template.key);
+    const picked = templatesForPicker(codeFormTemplates(DEFAULT_BRANDING), "Individual").map((template) => template.key);
     for (const template of adventurerInformationTemplates) expect(picked).not.toContain(template.key);
   });
 
@@ -58,7 +65,7 @@ describe("the four Adventurer templates (#1222)", () => {
     expect(fields.map((field) => field.type)).toContain("ADDRESS");
     expect(fields.find((field) => field.key === "signature_club_director")?.required).toBe(true);
     expect(fields.find((field) => field.key === "signature_board_member_4")?.required).toBe(false);
-    expect(JSON.stringify(definition)).toContain("(515) 223-1197");
+    expect(JSON.stringify(definition)).toContain("Questions? Call the Youth Department at (515) 223-1197 or email youth@imsda.org");
   });
 
   it("monthly report: points are typed numbers, nothing is calculated, and the online event list is used", () => {

@@ -51,9 +51,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -105,7 +105,7 @@ export async function queueSubmittedEmail(client: OutboxAndFeed, notifyEmail: st
     return [];
   }
   if (!enabled) return [];
-  const from = await sender();
+  const from = sender(branding);
   if (!from) return [];
   const content = submittedEmailContent(input, branding);
   const message = await client.messageOutbox.create({
@@ -146,9 +146,9 @@ export type DeclinedEmailInput = {
 };
 
 export async function queueDeclinedEmail(client: Outbox, input: DeclinedEmailInput): Promise<string[]> {
-  const from = await sender();
-  if (!from) return [];
   const branding = await loadBranding(client);
+  const from = sender(branding);
+  if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
   const reason = input.reason ? neutralizePlaceholders(input.reason) : null;
@@ -187,9 +187,9 @@ export async function queueInviteLinkEmail(
   client: Outbox,
   input: { inviteId: string; email: string; name: string; days: number },
 ): Promise<string | null> {
-  const from = await sender();
-  if (!from) return null;
   const branding = await loadBranding(client);
+  const from = sender(branding);
+  if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
   const message = await client.messageOutbox.create({
     data: {

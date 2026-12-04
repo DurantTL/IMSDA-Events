@@ -24,6 +24,7 @@ import { buildClubOrdersInvoiceFigures, clubOrderInvoiceLine } from "@/modules/c
 import { resolveConferenceOrdersEmail } from "@/modules/club-orders/conference-email";
 import { adventSourceOrderCsv, buildOrderLines as buildAdventSourceLines } from "@/modules/club-orders/domain";
 import { rowsForLine } from "@/modules/invoices/invoice-layout";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const items = [
   { itemId: "pin", name: "Pathfinder Conference Pin", unitPriceCents: 275 },
@@ -106,6 +107,7 @@ describe("the emails", () => {
     patchesToExchange: 7,
     itemsTotalCents: 2500,
     reviewUrl: "https://events.imsda.test/admin/club-supplies/conference-orders",
+    productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
   };
 
   it("the order email lists the club, church, director, items, exchanges and total, and says postage is not included", () => {

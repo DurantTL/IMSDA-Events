@@ -30,11 +30,18 @@ function optionalField<T extends z.ZodType<string>>(inner: T) {
   ).nullable().optional().transform((value) => (value ? value : null));
 }
 
-/** A one-line branding name: no line breaks or control characters (like an email header name). Blank is handled by `optionalField`. */
-const brandingLine = (max: number) => z.string().max(max).refine(
-  (value) => !/[\u0000-\u001f\u007f]/.test(value),
-  "Use letters, numbers and punctuation on one line.",
-);
+/**
+ * A one-line branding value: no line breaks, tabs or other control characters, up to `max` characters. Absent stays
+ * undefined (leave as it is), blank or null clears it. One check with one readable message, so the form never shows a
+ * bare "Invalid input" for a value that is too long or has a line break.
+ */
+const brandingField = (max: number) => {
+  const message = `Use one line with no tabs, up to ${max} characters.`;
+  return z.preprocess(
+    (value) => (typeof value === "string" ? value.trim() : value),
+    z.string().max(max, message).refine((value) => !/[\u0000-\u001f\u007f]/.test(value), message).nullable().optional(),
+  ).transform((value) => (value === undefined ? undefined : value ? value : null));
+};
 
 export const optionalEmail = optionalField(
   z.email().max(200).transform((value) => value.toLowerCase()),
@@ -62,10 +69,14 @@ export const platformSettingsInputSchema = z.object({
    * Short name and product name fall back to the organization name; the descriptor, region line and club help address
    * are left out when blank (the club help address then uses the general help address).
    */
-  shortName: z.union([z.undefined(), optionalField(brandingLine(40))]),
-  productName: z.union([z.undefined(), optionalField(brandingLine(60))]),
-  productDescriptor: z.union([z.undefined(), optionalField(brandingLine(80))]),
-  regionLine: z.union([z.undefined(), optionalField(brandingLine(80))]),
+  shortName: brandingField(40),
+  productName: brandingField(60),
+  productDescriptor: brandingField(80),
+  regionLine: brandingField(80),
+  /** One line printed on paper forms such as the team form; blank leaves it off. */
+  youthOfficeMailingAddress: brandingField(160),
+  /** The short abbreviation the conference's printed forms use in their wording, such as "IA-MO"; blank uses the short name. */
+  conferenceAbbreviation: brandingField(12),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
   publicWebsiteUrl: optionalWebUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
@@ -77,7 +88,7 @@ export const platformSettingsInputSchema = z.object({
   /** The site's own domain, with no https:// or path. Blank keeps passkeys off. */
   passkeyRpId: optionalField(
     z.string().max(253).transform((value) => value.toLowerCase())
-      .refine(isValidRelyingPartyId, "Enter just the domain, like events.imsda.org."),
+      .refine(isValidRelyingPartyId, "Enter just the domain, like events.example.org."),
   ),
   /**
    * The header block of the church invoice PDF (#780): the department line, the organization name, the mailing
@@ -129,7 +140,7 @@ export const platformSettingsRequestSchema = platformSettingsInputSchema.extend(
  * - `newClubApplicationEmail`: gets the "a new club applied" notice (#817).
  *   Blank means no notice is sent; applications still wait in the queue.
  * - `conferenceOrdersEmail`: gets the order email when a club orders patches and pins (#1688).
- *   Blank sends it to the youth department address, youth@imsda.org.
+ *   Blank sends it to the youth department address set in Platform settings.
  */
 export const platformAddressesInputSchema = z.object({
   supportContact: optionalEmail,
@@ -146,6 +157,8 @@ export type PlatformSettingsRecord = PlatformSettingsInput & PlatformAddressesIn
   productName: string | null;
   productDescriptor: string | null;
   regionLine: string | null;
+  youthOfficeMailingAddress: string | null;
+  conferenceAbbreviation: string | null;
   clubHelpEmail: string | null;
   /** The central sender, read-only here; `central-sender.ts` writes it. */
   defaultSenderName: string;
@@ -180,6 +193,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
     productName: row.productName,
     productDescriptor: row.productDescriptor,
     regionLine: row.regionLine,
+    youthOfficeMailingAddress: row.youthOfficeMailingAddress,
+    conferenceAbbreviation: row.conferenceAbbreviation,
     clubHelpEmail: row.clubHelpEmail,
     supportContact: row.supportContact,
     publicWebsiteUrl: row.publicWebsiteUrl,
@@ -288,6 +303,8 @@ const BASELINE_FIELDS = [
   "productName",
   "productDescriptor",
   "regionLine",
+  "youthOfficeMailingAddress",
+  "conferenceAbbreviation",
   "clubHelpEmail",
   "publicWebsiteUrl",
   "defaultTimezone",
@@ -395,6 +412,8 @@ export async function updatePlatformSettings(
               productName: before.productName,
               productDescriptor: before.productDescriptor,
               regionLine: before.regionLine,
+              youthOfficeMailingAddress: before.youthOfficeMailingAddress,
+              conferenceAbbreviation: before.conferenceAbbreviation,
               clubHelpEmail: before.clubHelpEmail,
               defaultTimezone: before.defaultTimezone,
               defaultAttendeeEditPolicy: before.defaultAttendeeEditPolicy,
@@ -417,6 +436,8 @@ export async function updatePlatformSettings(
             productName: input.productName === undefined ? before?.productName ?? null : input.productName,
             productDescriptor: input.productDescriptor === undefined ? before?.productDescriptor ?? null : input.productDescriptor,
             regionLine: input.regionLine === undefined ? before?.regionLine ?? null : input.regionLine,
+            youthOfficeMailingAddress: input.youthOfficeMailingAddress === undefined ? before?.youthOfficeMailingAddress ?? null : input.youthOfficeMailingAddress,
+            conferenceAbbreviation: input.conferenceAbbreviation === undefined ? before?.conferenceAbbreviation ?? null : input.conferenceAbbreviation,
             clubHelpEmail: input.clubHelpEmail === undefined ? before?.clubHelpEmail ?? null : input.clubHelpEmail,
             defaultTimezone: input.defaultTimezone,
             defaultAttendeeEditPolicy: input.defaultAttendeeEditPolicy,

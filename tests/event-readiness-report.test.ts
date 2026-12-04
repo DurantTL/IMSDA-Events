@@ -134,7 +134,7 @@ describe("collectEventReadinessReport", () => {
     expect(check(club, "PUBLISH_CANCELLATION_POLICY")).toBeUndefined();
   });
 
-  it("never blocks publish on the optional IMSDA.org information page (#467)", async () => {
+  it("never blocks publish on the optional public information link (#467)", async () => {
     const { prisma } = dataSource({ event: { publicInfoUrl: null } });
     const withoutUrl = await collectEventReadinessReport(prisma, "synthetic-retreat", readyEnv);
     expect(withoutUrl?.summary).toEqual({ blockers: 0, warnings: 0, isReady: true });

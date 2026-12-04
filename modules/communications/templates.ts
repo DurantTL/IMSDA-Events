@@ -124,7 +124,7 @@ export const OPTIONAL_MESSAGE_TEMPLATE_TOKENS: ReadonlySet<MessageTemplateToken>
  * escaping alone does not stop Markdown injection: a registrant named
  * `[Review your registration](https://malicious.example)` would otherwise get a
  * trusted-looking link, and `![](…)` a tracking pixel, into mail sent from the
- * IMSDA address.
+ * conference address.
  *
  * Membership here means "this string is composed by us or by staff, at the same
  * trust level as the template body itself":
@@ -226,7 +226,7 @@ export const DEFAULT_MESSAGE_TEMPLATE_DESCRIPTIONS: Readonly<
   WORKER_CONFIRMATION:
     "Sent for a worker registration, regardless of the current recorded balance.",
   INTERNAL_NEW_REGISTRATION:
-    "Sent to configured IMSDA recipients when a new registration is submitted.",
+    "Sent to the configured internal recipients when a new registration is submitted.",
   WAITLIST_JOINED:
     "Confirms a waitlist position and clearly states that no payment is due.",
   WAITLIST_PROMOTED:
@@ -1035,7 +1035,7 @@ export const SAMPLE_MESSAGE_TEMPLATE_CONTEXT: Readonly<
 > = Object.freeze({
   recipient_name: "Avery Johnson",
   registrant_name: "Avery Johnson",
-  event_name: "IMSDA Sample Event 2026",
+  event_name: "Sample Event 2026",
   event_dates: "October 9 – 11, 2026",
   event_location: "Des Moines, Iowa",
   confirmation_code: "REG-DEMO123",
@@ -1076,7 +1076,7 @@ export const SAMPLE_MESSAGE_TEMPLATE_CONTEXT: Readonly<
     "",
     "- Reserve online: [Book your room](https://events.example.test/sample-hotel-booking)",
     "- By phone: (515) 287-2400",
-    "- Ask for the group: IMSDA Sample Event",
+    "- Ask for the group: Sample Event",
     "- Group rate: $120 per night plus tax",
     "",
     "Pro tip: share a room with a friend and split the cost.",

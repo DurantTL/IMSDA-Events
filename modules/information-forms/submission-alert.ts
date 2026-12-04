@@ -10,6 +10,7 @@ import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailCo
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * "Information form response received" alert (#1222), after the club form alert (#1017). One internal email per address
@@ -25,7 +26,7 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 export const INFORMATION_FORM_SUBMITTED_TEMPLATE_KEY = "INFORMATION_FORM_SUBMITTED";
 
-type Client = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem" | "informationForm">;
+type Client = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem" | "informationForm" | "platformSettings">;
 
 export type InformationFormSubmittedInput = {
   responseId: string;
@@ -49,7 +50,7 @@ function staffLink(path: string) {
 }
 
 /** What the alert says. It takes a form name, a time and a link only, so there is nowhere for an answer to get in. */
-export function informationFormSubmittedContent(input: { formName: string; submittedAt: Date; path: string }) {
+export function informationFormSubmittedContent(input: { formName: string; submittedAt: Date; path: string; productName: string }) {
   const formName = neutralizePlaceholders(input.formName);
   const when = formatInConferenceTime(input.submittedAt, { dateStyle: "long", timeStyle: "short" });
   return {
@@ -65,7 +66,7 @@ export function informationFormSubmittedContent(input: { formName: string; submi
       "",
       "The answers are not in this email.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -76,15 +77,16 @@ export async function queueInformationFormSubmittedEmails(client: Client, input:
   const form = await client.informationForm.findUnique({ where: { id: input.formId }, select: { id: true, name: true, scope: true, eventId: true, submissionNotifyEmails: true } });
   const recipients = [...new Set((form?.submissionNotifyEmails ?? []).map((email) => email.trim().toLowerCase()).filter(Boolean))];
   if (!form || recipients.length === 0) return [];
+  const branding = await loadBranding(client);
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;
   }
   const path = informationResponseStaffPath(form, input.responseId);
-  const content = informationFormSubmittedContent({ formName: form.name, submittedAt: input.submittedAt, path });
+  const content = informationFormSubmittedContent({ formName: form.name, submittedAt: input.submittedAt, path, productName: branding.productName });
   const keyFor = (email: string) => `information-form-submitted:${input.responseId}:${email}`;
   // A retry for the same response finds its rows and adds nothing.
   const already = await client.messageOutbox.findMany({ where: { idempotencyKey: { in: recipients.map(keyFor) } }, select: { idempotencyKey: true } });

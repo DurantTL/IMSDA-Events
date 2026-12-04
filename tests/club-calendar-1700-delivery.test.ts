@@ -172,7 +172,7 @@ describe("club calendar reminders at delivery (#1700)", () => {
     expect(findAnnouncementOptOut).toHaveBeenCalledWith("director@example.test", "", "club-1", true);
     expect(sendEmail).not.toHaveBeenCalled();
     expect(state.message.status).toBe("SUPPRESSED");
-    expect(String(state.message.lastError)).toMatch(/opted out of all IMAdventist announcements.*club calendar reminder was not sent/i);
+    expect(String(state.message.lastError)).toMatch(/opted out of all announcements.*club calendar reminder was not sent/i);
     expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "ALL" } })]);
     expect(JSON.stringify(state.auditRows)).not.toContain("director@example.test");
   });

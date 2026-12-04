@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
-import { FALLBACK_CENTRAL_SENDER_NAME, pauseFields } from "@/modules/communications/effective-delivery";
+import { loadCentralSender, pauseFields } from "@/modules/communications/effective-delivery";
 
 /**
  * Pausing and resuming one event's email (#1043). Only a system administrator may do either; the check is here, in the
@@ -57,11 +57,11 @@ export async function setEventEmailPaused(input: {
       });
     } else {
       // An event with no settings yet: create the row so the choice is stored. It uses the platform's display name.
-      const platform = await tx.platformSettings.findUnique({ where: { id: "platform" }, select: { defaultSenderName: true } });
+      const central = await loadCentralSender(tx);
       await tx.eventMessageSettings.create({
         data: {
           eventId: input.eventId,
-          senderName: platform?.defaultSenderName?.trim() || FALLBACK_CENTRAL_SENDER_NAME,
+          senderName: central.name,
           ...pauseFields(input.paused, actorUserId, now),
         },
       });

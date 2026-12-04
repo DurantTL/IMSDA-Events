@@ -11,6 +11,8 @@ import { ClubFormError } from "@/modules/club-forms/errors";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import type { ClubFormOutingRecipientLimit } from "@/modules/rate-limit/service";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { madeFormsLeaderOnly, type MadeFormsViewer } from "@/modules/club-made-forms/access";
 import {
   MADE_FORM_MAX_SEND,
@@ -306,7 +308,7 @@ export type MadeFormSendResult = { memberId: string; name: string; outcome: Made
 
 type LinkInput = { organizationId: string; formId: string; recipientEmail: string; rosterMemberId: string; resend: boolean; expiresInDays?: number };
 
-async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, now: Date) {
+async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, branding: Branding, now: Date) {
   if (!isAccountEmailConfigured()) {
     throw new ClubFormError("EMAIL_NOT_CONFIGURED", "Email isn't set up on this server, so a link can't be sent yet. Ask a system administrator at the conference office.");
   }
@@ -322,10 +324,11 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, now
   const days = clampLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(branding);
   const content = clubMadeFormLinkEmailContent({
     clubName: club.name,
     formName: form.name,
+    productName: branding.productName,
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
   });
@@ -458,6 +461,7 @@ export async function sendMadeForm(
   // A family is one address: charged once per send, however many children share it.
   const families = new Map<string, typeof pending>();
   for (const entry of pending) families.set(entry.email, [...(families.get(entry.email) ?? []), entry]);
+  const branding = await loadBranding(prisma);
   for (const [email, children] of families) {
     const limit = options.allowRecipient ? await options.allowRecipient(email, children.length) : null;
     for (const { memberId, name } of children) {
@@ -467,7 +471,7 @@ export async function sendMadeForm(
         continue;
       }
       try {
-        const created = await createMadeFormLink(leader, { organizationId, formId: row.id, recipientEmail: email, rosterMemberId: memberId, resend: input.resend, ...(input.expiresInDays ? { expiresInDays: input.expiresInDays } : {}) }, now);
+        const created = await createMadeFormLink(leader, { organizationId, formId: row.id, recipientEmail: email, rosterMemberId: memberId, resend: input.resend, ...(input.expiresInDays ? { expiresInDays: input.expiresInDays } : {}) }, branding, now);
         messageIds.push(created.messageId);
         done("SENT");
       } catch (error) {

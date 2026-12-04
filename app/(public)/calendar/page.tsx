@@ -187,7 +187,7 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
             <h1>Calendar</h1>
             <p>Camps, conventions, and ministry dates{branding.regionLine ? ` across ${branding.regionLine}` : ""}. <Link href="/events">See all events open for registration</Link>.</p>
           </div>
-          <CalendarSubscribe links={buildSubscribeLinks(siteBaseUrl())} variant="button" />
+          <CalendarSubscribe links={buildSubscribeLinks(siteBaseUrl(), branding)} variant="button" />
       </section>
 
       <div className="calendar-layout">

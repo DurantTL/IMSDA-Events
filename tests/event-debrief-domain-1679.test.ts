@@ -14,6 +14,7 @@ import { parseInformationFormDefinition } from "@/modules/information-forms/defi
 import { eventModuleDefinition, isEventModuleKey, scopedToggleModuleKeys } from "@/modules/event-modules/catalog";
 import { projectSchedule, scheduledEmailContentSchema } from "@/modules/communications/scheduled-email-domain";
 import { SCHEDULED_EMAIL_TRIGGERS } from "@/modules/communications/scheduled-email-options";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 /** Event ends the evening of Saturday 2027-03-13 in Chicago (22:00Z is 4 p.m. CST). */
 const springEnd = new Date("2027-03-13T22:00:00.000Z");
@@ -136,12 +137,12 @@ describe("who is on the list and who is reminded", () => {
 describe("the email", () => {
   it("links to the form, names the event, and carries no question or answer", () => {
     const url = `https://events.imsda.test${debriefFillPath("sample-spring-camporee", "DEBRIEF")}`;
-    const invite = debriefEmailContent({ kind: "INVITE", purpose: "DEBRIEF", eventName: "Sample Spring Camporee", recipientName: "Pat Sample", url });
+    const invite = debriefEmailContent({ kind: "INVITE", purpose: "DEBRIEF", eventName: "Sample Spring Camporee", recipientName: "Pat Sample", url, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(invite.subject).toBe("Debrief for Sample Spring Camporee");
     expect(invite.bodyText).toContain(url);
     expect(invite.bodyText).not.toContain("Ideas for next year");
     expect(invite.bodyText).not.toContain("What should we do better?");
-    const reminder = debriefEmailContent({ kind: "REMINDER", purpose: "DEBRIEF", eventName: "Sample Spring Camporee", recipientName: "", url });
+    const reminder = debriefEmailContent({ kind: "REMINDER", purpose: "DEBRIEF", eventName: "Sample Spring Camporee", recipientName: "", url, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(reminder.subject).toBe("Reminder: debrief for Sample Spring Camporee");
     expect(reminder.bodyText.startsWith("Hello,")).toBe(true);
     expect(debriefFillPath("a b", "DIRECTOR_EVALUATION")).toBe("/events/a%20b/forms/director-evaluation");

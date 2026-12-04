@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { InstallCardAudience } from "@/lib/install-card";
 import styles from "./saved-app-guide.module.css";
+import { useBranding } from "@/components/branding-provider";
 
 const QUERY = "(display-mode: standalone)";
 
@@ -43,16 +44,17 @@ const GUIDE_COPY: Record<InstallCardAudience, { standalone: string; lead: string
 };
 
 /**
- * Help: how to save IMAdventist to the Home Screen (#1567, #1713). In the saved app it says so instead.
+ * Help: how to save the app to the Home Screen (#1567, #1713). In the saved app it says so instead.
  * There is no install button: Safari does not offer one to a page, and an embedded preview may not offer the menu at all.
  * The card on Home (staff) or the account overview offers the button where the browser supports it.
  */
 export function SavedAppGuide({ audience }: { audience: InstallCardAudience }) {
+  const { productName } = useBranding();
   const standalone = useStandalone();
   const copy = GUIDE_COPY[audience];
   return (
     <section className={styles.card} aria-labelledby="saved-app-heading">
-      <h2 id="saved-app-heading" className={styles.heading}>Save IMAdventist to your Home Screen</h2>
+      <h2 id="saved-app-heading" className={styles.heading}>Save {productName} to your Home Screen</h2>
       {standalone ? (
         <p className={styles.status} role="status">{copy.standalone}</p>
       ) : (

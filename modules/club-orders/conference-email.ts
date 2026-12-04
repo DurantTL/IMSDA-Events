@@ -5,6 +5,8 @@ import type { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { logError, logInfo } from "@/lib/logger";
 import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import {
   conferenceOrderDirectorEmail,
@@ -20,7 +22,7 @@ import {
  * no member data.
  */
 
-type Outbox = Pick<Prisma.TransactionClient, "messageOutbox">;
+type Outbox = Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings">;
 
 /**
  * The address the order email goes to: the "conference orders email" platform setting, else the club help address
@@ -41,9 +43,9 @@ function link(path: string) {
 
 export const CONFERENCE_ORDERS_STAFF_PATH = "/admin/club-supplies/conference-orders";
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -60,7 +62,8 @@ export type QueueConferenceOrderEmailsInput = Omit<ConferenceOrderEmailInput, "r
 
 /** Queues the order email and the director's confirmation in the caller's transaction. Returns the outbox ids to deliver after it commits. */
 export async function queueConferenceOrderEmails(client: Outbox, input: QueueConferenceOrderEmailsInput): Promise<string[]> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) {
     logInfo("A conference club order was submitted but account email is not configured; no email was queued.", { orderId: input.orderId });
     return [];

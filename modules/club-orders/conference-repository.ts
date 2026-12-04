@@ -237,6 +237,7 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
       lines: lines.map((line) => ({ name: line.name, quantity: line.quantity, unitPriceCents: line.unitPriceCents })),
       patchesToExchange,
       itemsTotalCents: total,
+      productName: branding.productName,
     });
     return { order: created, messageIds: queued };
   });

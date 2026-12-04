@@ -176,7 +176,7 @@ async function recordOptOutOnce(
         entityId: row.id,
         correlationId: randomUUID(),
         summary: input.scope === "ALL"
-          ? "A recipient opted out of all IMAdventist announcements."
+          ? "A recipient opted out of all announcements."
           : input.scope === "CLUB"
             ? "A recipient opted out of one club's messages."
             : input.scope === "CLUB_CALENDAR"

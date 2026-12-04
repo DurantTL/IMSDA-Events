@@ -16,6 +16,7 @@ import { LodgingError } from "@/modules/lodging/errors";
 import { lodgingTransactionTimeoutMs } from "@/modules/lodging/service";
 import type { Client, Tx } from "@/modules/lodging/preferences-service";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Lodging email (#200): a waitlist offer and a room notice. Both are written to the existing transactional outbox
@@ -96,7 +97,7 @@ export async function enqueueLodgingMessage(tx: Tx, input: {
   ]);
   if (!recipient) return { messageId: null, pending: false, skipped: "NO_REGISTRATION", recipientMasked: null };
   if (!recipient.email) return { messageId: null, pending: false, skipped: "NO_RECIPIENT", recipientMasked: null };
-  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: "IMAdventist", senderEmail: null, replyToEmail: null };
+  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: (await loadBranding(tx)).productName, senderEmail: null, replyToEmail: null };
   const rendered = renderLodgingMessage(input.content, recipient.name);
   const holdNote = suppressionNote(settings);
   const suppressed = holdNote !== null;

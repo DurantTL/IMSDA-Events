@@ -182,7 +182,7 @@ export function blockSummary(id: SettingsBlockId, values: SummaryValues, extra?:
       return join([
         extra?.publicState ?? "",
         text(values.supportContact) ? `Support: ${text(values.supportContact)}` : "No support contact yet",
-        text(values.publicInfoUrl) ? "IMSDA.org page linked" : "",
+        text(values.publicInfoUrl) ? "Information page linked" : "",
       ]);
     case "lodging":
       return hotelSummary(values);

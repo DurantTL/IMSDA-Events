@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
 import { renderWithSeededBranding } from "./support/seeded-branding";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarItem } from "@/modules/calendar/domain";
@@ -119,16 +120,24 @@ describe("multi-day rendering (#107)", () => {
 
 describe("embed code (#107)", () => {
   it("builds the iframe and host script with params", () => {
-    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org/", filter: "camps", limit: 99 });
+    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org/", filter: "camps", limit: 99, branding: { shortName: "IMSDA" } });
     expect(code).toContain('src="https://events.imsda.org/embed/calendar?filter=camps&amp;limit=12"');
     expect(code).toContain('title="IMSDA upcoming events"');
     expect(code).toContain('height="480"');
     expect(code).toContain('<script src="https://events.imsda.org/embed/embed-host.js" async></script>');
-    expect(buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org" })).toContain('src="https://events.imsda.org/embed/calendar"');
+    expect(buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", branding: { shortName: "IMSDA" } })).toContain('src="https://events.imsda.org/embed/calendar"');
+  });
+
+  it("names the frame from the short name, read naturally with none (#2026)", () => {
+    const title = (shortName: string) => buildCalendarWidgetEmbedCode({ origin: "https://events.example.test", branding: { shortName } }).match(/title="([^"]*)"/)![1];
+    expect(title("Example Union")).toBe("Example Union upcoming events");
+    expect(title(resolveBranding(null).shortName)).toBe("Upcoming events");
+    expect(title('A "Quoted" <Name>')).not.toMatch(/["<>]\w/);
+    expect(title(resolveBranding(null).shortName)).not.toMatch(/undefined|IMSDA/);
   });
 
   it("escapes a hostile category", () => {
-    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", category: '"><script>x</script>' });
+    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", category: '"><script>x</script>', branding: { shortName: "IMSDA" } });
     expect(code).not.toContain('"><script>');
     expect(code).toContain("category=%22%3E%3Cscript%3Ex%3C%2Fscript%3E");
     expect(code.split("\n")[1]).toMatch(/^ {8}src="[^"]+"$/);

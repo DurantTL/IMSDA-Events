@@ -89,6 +89,7 @@ function EventCard({ item, directsClub, featured }: { item: CalendarItem; direct
 
 /** Events people can register for now or soon (#1217): exactly what the public calendar shows, narrowed by status. */
 export default async function OpenForRegistrationPage({ searchParams }: { searchParams: Promise<EventDirectorySearchParams> }) {
+  const branding = await loadBranding();
   const rawParams = await searchParams;
   // `?ended=1` (#1514) only shows a notice; it is read here and never passed to the filters or echoed.
   const ended = firstParam(rawParams.ended) === "1";
@@ -142,7 +143,7 @@ export default async function OpenForRegistrationPage({ searchParams }: { search
 
       <section className="public-registration-hero calendar-hero public-home-banner">
         <div>
-          <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+          <p className="public-registration-eyebrow">{branding.shortName}</p>
           <h1>Open for registration</h1>
           <p className={styles.heroDescription}>Find a gathering for your family, your club, or your community.</p>
         </div>

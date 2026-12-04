@@ -27,6 +27,8 @@ export function clubFormLinkEmailContent(input: {
   expiresOn: string;
   /** An outing permission slip (#1672): the activity and date the parent is asked to sign for. */
   outing?: { activity: string; dateLabel: string };
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 }) {
   return {
     subject: input.outing ? `Permission slip for ${input.outing.activity} with ${input.clubName}` : `A form to fill in for ${input.clubName}`,
@@ -45,7 +47,7 @@ export function clubFormLinkEmailContent(input: {
       "",
       "Please don't forward this email: anyone who has the link can fill in the form. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the form in.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

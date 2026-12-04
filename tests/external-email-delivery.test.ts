@@ -873,7 +873,7 @@ describe("account email queue", () => {
       "",
       "IMAdventist",
     ].join("\n");
-    const content = problemReportCopyEmailContent({ reference: "P-12", message: hostile });
+    const content = problemReportCopyEmailContent({ reference: "P-12", message: hostile, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const store = fakeDeliveryStore({
       eventId: null,
       accountUserId: null,

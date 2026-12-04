@@ -39,13 +39,21 @@ export function conferenceRef(branding: NameParts, options: { capital?: boolean 
   return options.capital ? ref.charAt(0).toUpperCase() + ref.slice(1) : ref;
 }
 
-/** The organization as a modifier ("the IMSDA youth department", "the Grace Church event office"): always with "the". */
-export function conferenceModifier(branding: NameParts) {
+/** The bare modifier before a role ("IMSDA" in "an IMSDA system administrator", "conference" when no short name is stored). */
+export function conferenceAdjective(branding: NameParts) {
   const name = isNeutral(branding) ? "conference" : branding.shortName.trim();
-  return `the ${name.replace(/^the\s+/i, "")}`;
+  return name.replace(/^the\s+/i, "");
 }
 
-/** "a" or "an" before a name, by its first letter ("an Events app", "a Camp app"). */
+/** The organization as a modifier ("the IMSDA youth department", "the Grace Church event office"): always with "the". */
+export function conferenceModifier(branding: NameParts) {
+  return `the ${conferenceAdjective(branding)}`;
+}
+
+/** "a" or "an" before a name, by its first sound ("an Events app", "a Camp app", "a Union app"). */
 export function withArticle(name: string) {
-  return `${/^[aeiou]/i.test(name.trim()) ? "an" : "a"} ${name}`;
+  const text = name.trim();
+  // A vowel letter said as a consonant ("Union", "Unity", "Use", "Europe", "One") takes "a".
+  const consonantSound = /^(uni|use|usu|uti|eu|ew|one|once)/i.test(text);
+  return `${/^[aeiou]/i.test(text) && !consonantSound ? "an" : "a"} ${name}`;
 }

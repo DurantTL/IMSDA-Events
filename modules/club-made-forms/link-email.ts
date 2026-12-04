@@ -18,7 +18,13 @@ export function clubMadeFormLinkPath(token: string) {
   return `/club-made-forms/${encodeURIComponent(token)}`;
 }
 
-export function clubMadeFormLinkEmailContent(input: { clubName: string; formName: string; days: number; expiresOn: string }) {
+export function clubMadeFormLinkEmailContent(input: {
+  clubName: string;
+  formName: string;
+  days: number;
+  expiresOn: string;
+  productName: string;
+}) {
   return {
     subject: `${input.formName} from ${input.clubName}`,
     bodyText: [
@@ -34,7 +40,7 @@ export function clubMadeFormLinkEmailContent(input: { clubName: string; formName
       "",
       "Please don't forward this email: anyone who has the link can answer for the person it names. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the form in.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

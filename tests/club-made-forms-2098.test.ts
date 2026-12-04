@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   rosterFindFirst: vi.fn(),
   rosterFindMany: vi.fn(),
   configured: vi.fn(),
+  platformSettingsFindUnique: vi.fn(),
 }));
 
 const client = {
@@ -37,6 +38,7 @@ const client = {
   clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, updateMany: mocks.replyUpdateMany },
   messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },
   organization: { findUnique: mocks.organizationFindUnique },
+  platformSettings: { findUnique: mocks.platformSettingsFindUnique },
   clubRosterMember: { findFirst: mocks.rosterFindFirst, findMany: mocks.rosterFindMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
@@ -205,12 +207,14 @@ describe("sending", () => {
   it("gives each family its own link and email, with a sentinel and no token or answer in the email", async () => {
     mocks.rosterFindMany.mockResolvedValue([rosterChild("member-1")]);
     mocks.linkFindMany.mockResolvedValue([]);
+    mocks.platformSettingsFindUnique.mockResolvedValueOnce({ productName: "Example Events" });
     const result = await send();
     expect(result.sent).toBe(1);
     expect(result.messageIds).toEqual(["msg-1"]);
     const message = mocks.outboxCreate.mock.calls[0][0].data;
     expect(message.templateKey).toBe("CLUB_MADE_FORM_LINK");
     expect(message.bodyTextSnapshot).toContain(CLUB_MADE_FORM_LINK_SENTINEL);
+    expect(message.bodyTextSnapshot).toMatch(/\n\nExample Events$/);
     expect(message.bodyTextSnapshot).toContain("Riverton Pathfinders has asked you to fill in this form: Camp-out sign-up.");
     expect(JSON.stringify(mocks.linkCreate.mock.calls[0][0])).not.toContain("tokenHash");
     // The first send locks the questions.
@@ -440,7 +444,7 @@ describe("the parent's private link", () => {
 
 describe("the link email", () => {
   it("names the club and the form and holds no answer", () => {
-    const content = clubMadeFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Camp-out sign-up", days: 14, expiresOn: "November 24, 2026" });
+    const content = clubMadeFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Camp-out sign-up", days: 14, expiresOn: "November 24, 2026", productName: "Example Events" });
     expect(content.bodyText).toContain("Riverton Pathfinders has asked you to fill in this form: Camp-out sign-up.");
     expect(content.bodyText).toContain(CLUB_MADE_FORM_LINK_SENTINEL);
   });
