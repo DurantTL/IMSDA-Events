@@ -73,6 +73,8 @@ import {
 import { readTypedInTeam, requestHash, rosterOverMaximumMessage, typedInPersonId, withoutRetiredAnswers } from "@/modules/general-link-registrations/typed-team";
 import { normalizeOrganizationName } from "@/modules/organizations/domain";
 import { isLooseEmail } from "@/lib/field-validation";
+import { eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -369,7 +371,7 @@ export async function queueNotices(tx: Tx, input: { eventId: string; registratio
         recipientKind: notice.recipientKind,
         recipientEmail: notice.email,
         recipientName: notice.name,
-        senderNameSnapshot: settings?.senderName ?? "IMAdventist",
+        senderNameSnapshot: settings?.senderName ?? (await loadBranding(tx)).productName,
         senderEmailSnapshot: settings?.senderEmail ?? null,
         replyToEmailSnapshot: settings?.replyToEmail ?? null,
         subjectSnapshot: notice.subject,
@@ -893,6 +895,8 @@ async function createPending(input: {
         // Staff get one digest per event per 15 minutes, with the count, never one email per team.
         const staff = notifyStaff ? await staffEmails(tx, input.event.id) : [];
         const waitingCount = await tx.generalLinkSubmission.count({ where: { eventId: input.event.id, status: "PENDING" } });
+        // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
+        const branding = await loadBranding(tx);
         const reviewUrl = `${getServerEnv().APP_BASE_URL.replace(/\/+$/, "")}/people/pending-teams?event=${encodeURIComponent(input.event.id)}`;
         const window = staffDigestWindow(input.now);
         const pendingKinds = new Set<string>();
@@ -913,7 +917,7 @@ async function createPending(input: {
               kind: "STAFF_PENDING_DIGEST",
               recipientKind: "INTERNAL" as const,
               email,
-              name: "IMSDA event team",
+              name: eventTeamName(branding),
               dedupeKey: `general-link:STAFF_PENDING_DIGEST:${input.event.id}:${window}:${email}`,
               skipIfQueued: true,
               ...staffPendingDigestNotice({ eventName: input.event.name, waitingCount, reviewUrl }),

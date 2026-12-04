@@ -108,7 +108,7 @@ function addressCheck(
       code: `${role}_ADDRESS`,
       label: `${label} address is a placeholder`,
       severity: "BLOCKER",
-      detail: "The configured address uses a reserved domain that cannot send or receive real mail. Replace it with an IMSDA address on a domain you control (the sender on System management > Email).",
+      detail: "The configured address uses a reserved domain that cannot send or receive real mail. Replace it with an address on a domain you control (the sender on System management > Email).",
     };
   }
   return {

@@ -12,14 +12,15 @@ import {
   PROBLEM_REPORT_FAILED_TEXT,
   problemReportInputSchema,
 } from "@/modules/support/problem-report-domain";
+import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
 import { sendProblemReportCopy } from "@/modules/support/problem-report-copy";
 import { createProblemReport, storedProblemReportDetails } from "@/modules/support/problem-reports";
 
 /**
  * Report a problem from the Forms help popup (#1483). Public: anyone who hits a problem can send one, signed in or not.
  *
- * GET gives the popup what it cannot know on its own: the public Security check site key (null while the check is off)
- * and the signed-in person's email to prefill. Never a secret.
+ * GET gives the popup what it cannot know on its own: the public Security check site key (null while the check is off),
+ * the signed-in person's email to prefill and the office contact for a blocked check. Never a secret.
  *
  * POST order: same-origin, the body (its hidden `website` field is the honeypot, checked before the Security check
  * fallback can apply), the rate limit, the Security check with the #1480 fallback for a blocked check, then the write and the emailed copy (#1715).
@@ -35,7 +36,8 @@ async function getHandler() {
   } catch (error) {
     logError("The problem report popup could not read the signed-in email", error);
   }
-  return Response.json({ siteKey: turnstileSiteKeyForPage(), email });
+  // The office contact the Security check shows when it is blocked (#2026): the same one the Forms help popup lists.
+  return Response.json({ siteKey: turnstileSiteKeyForPage(), email, contact: await getFormsHelpContact() });
 }
 
 async function postHandler(request: Request) {

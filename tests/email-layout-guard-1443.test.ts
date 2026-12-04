@@ -6,6 +6,7 @@ import { resetServerEnvCache } from "@/lib/env";
 vi.mock("@/modules/communications/effective-delivery", async () => (await import("./support/effective-delivery-double")).effectiveDeliveryDouble);
 vi.mock("server-only", () => ({}));
 
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import { processAccountEmailQueue, processExternalEmailQueue } from "@/modules/communications/email-delivery";
 import {
   EMAIL_HEADER_RULES,
@@ -26,6 +27,7 @@ const CLUB_KEYS: MessageTemplateKey[] = [
   "CLUB_ASSIGNMENTS",
   "CLUB_TEAM_ROLE_NOTIFICATION",
   "CLUB_FORM_LINK",
+  "CLUB_MADE_FORM_LINK",
   "CLUB_FORM_SUBMITTED",
   "HEALTH_RECORD_LINK",
   "NEW_CLUB_APPLICATION_SUBMITTED",
@@ -83,7 +85,7 @@ describe("every template key has a header context and a why line (#1443)", () =>
   });
 
   it("picks the header name by context from the settings", () => {
-    const settings = { headerName: "IMAdventist", clubHeaderName: "IMSDA Club Ministry", helpEmail: null, helpPhone: null };
+    const settings = { ...SEEDED_EMAIL_LAYOUT_SETTINGS, headerName: "IMAdventist", clubHeaderName: "IMSDA Club Ministry", helpEmail: null, helpPhone: null };
     expect(emailHeaderName(settings, "general")).toBe("IMAdventist");
     expect(emailHeaderName(settings, "club")).toBe("IMSDA Club Ministry");
   });
@@ -198,7 +200,7 @@ describe("delivery picks the header for the message's context (#1443)", () => {
         { id: "m3", templateKey: "REGISTRATION_CONFIRMATION_PAID", registration: { clubRegistration: { id: "club-reg-1" } } },
         { id: "m4", templateKey: "REGISTRATION_CONFIRMATION_PAID", registration: { clubRegistration: null } },
       ],
-      { emailHeaderName: "IMAdventist", emailClubHeaderName: "IMSDA Club Ministry", emailHelpEmail: "help@example.org", emailHelpPhone: null, defaultSenderEmail: "registration@imsda.org" },
+      { organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", emailHeaderName: "IMAdventist", emailClubHeaderName: "IMSDA Club Ministry", emailHelpEmail: "help@example.org", emailHelpPhone: null, defaultSenderEmail: "registration@imsda.org" },
     );
     const sent: Record<string, { html: string; text: string }> = {};
     const sendEmail = vi.fn(async (input: { toEmail: string; bodyHtml?: string | null; bodyText: string }) => {
@@ -220,8 +222,8 @@ describe("delivery picks the header for the message's context (#1443)", () => {
     expect(header("m3")).toBe("IMSDA Club Ministry");
     expect(header("m4")).toBe("IMAdventist");
     // The footer in the text part agrees with the header, and the event's own contact wins for event mail.
-    expect(sent.m1.text).toContain("Sent by IMSDA Club Ministry for the Iowa-Missouri Conference");
-    expect(sent.m4.text).toContain("Sent by IMAdventist for the Iowa-Missouri Conference");
+    expect(sent.m1.text).toContain("Sent by IMSDA Club Ministry · Iowa-Missouri Conference");
+    expect(sent.m4.text).toContain("Sent by IMAdventist · Iowa-Missouri Conference");
     expect(sent.m4.text).toContain("Questions about this event? Email events@example.org.");
     // One read of the layout settings for four messages.
     const layoutReads = store.platformSettings.findUnique.mock.calls.filter(
@@ -243,7 +245,7 @@ function deps(store: ReturnType<typeof multiStore>, sent: Array<{ html: string |
     ...extra,
   };
 }
-const SETTINGS_ROW = { emailHeaderName: "IMAdventist", emailClubHeaderName: "IMSDA Club Ministry", emailHelpEmail: "help@example.org", emailHelpPhone: null, defaultSenderEmail: "registration@imsda.org" };
+const SETTINGS_ROW = { organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", emailHeaderName: "IMAdventist", emailClubHeaderName: "IMSDA Club Ministry", emailHelpEmail: "help@example.org", emailHelpPhone: null, defaultSenderEmail: "registration@imsda.org" };
 
 describe("club invoices and every scope get the layout (#1443)", () => {
   it("gives an invoice to a club director the club header, and a billing contact the general one", async () => {
@@ -298,7 +300,7 @@ describe("club invoices and every scope get the layout (#1443)", () => {
 
 describe("the staff preview picks the header delivery sends (#1443)", () => {
   it("agrees for a club-registration confirmation and a club-director invoice, and for their general twins", async () => {
-    const settings = { headerName: "IMAdventist", clubHeaderName: "IMSDA Club Ministry", helpEmail: "help@example.org", helpPhone: null };
+    const settings = { ...SEEDED_EMAIL_LAYOUT_SETTINGS, headerName: "IMAdventist", clubHeaderName: "IMSDA Club Ministry", helpEmail: "help@example.org", helpPhone: null };
     const store = multiStore(
       [
         { id: "m1", templateKey: "REGISTRATION_CONFIRMATION_PAID", registration: { clubRegistration: { id: "c1" } } },

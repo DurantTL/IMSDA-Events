@@ -1,4 +1,6 @@
-import { Mail, MailX } from "lucide-react";
+import { MailX } from "lucide-react";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { BrandContactLink } from "@/components/brand-contact-link";
 import { BrandLink } from "@/components/brand-link";
 
 /**
@@ -6,7 +8,8 @@ import { BrandLink } from "@/components/brand-link";
  * is only what that 404 shows. The words are the same whatever the reason (a mistyped, cut-off, old or replaced link), so
  * they never say whether an address or a subscription exists.
  */
-export default function UnsubscribeNotFound() {
+export default async function UnsubscribeNotFound() {
+  const branding = await loadBranding();
   return (
     <main className="public-registration-page">
       <header className="public-registration-header">
@@ -22,12 +25,10 @@ export default function UnsubscribeNotFound() {
           The link may be cut off, out of date, or no longer valid. Nothing was changed.
         </p>
         <p>
-          To stop announcements, open the unsubscribe link in the most recent announcement email from IMAdventist. If that
-          link does not work either, contact IMSDA and we will help.
+          To stop announcements, open the unsubscribe link in the most recent announcement email from {branding.productName}. If that
+          link does not work either, contact {branding.shortName} and we will help.
         </p>
-        <a className="primary-button" href="https://imsda.org/contact/" rel="noreferrer">
-          <Mail size={16} aria-hidden="true" /> Contact IMSDA
-        </a>
+        <BrandContactLink branding={branding} className="primary-button" />
       </section>
     </main>
   );

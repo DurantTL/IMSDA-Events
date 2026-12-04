@@ -44,6 +44,7 @@ import { getAttendeeRosterConfig, registrationFormDefinitionSchema } from "@/mod
 import { getSquareConfiguration } from "@/modules/payments/square-config-domain";
 import { currentPricingSnapshot, isChurchBilledBillingMode, perPersonPriceFromSnapshot } from "@/modules/club-registrations/per-person-price";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export { REGISTRATION_MANAGE_LINK_SENTINEL } from "@/modules/communications/manage-link";
 
@@ -309,6 +310,7 @@ function jsonRecord(value: unknown): Record<string, unknown> {
 function serializeRegistrationAccess(
   access: RegistrationAccessRecord,
   now: Date,
+  websiteUrl: string | null,
 ) {
   const registration = access.registration;
   const event = registration.event;
@@ -317,7 +319,7 @@ function serializeRegistrationAccess(
     event.endsAt,
     event.timezone,
   );
-  const links = publicEventWebsiteLinks(event.slug, event.publicInfoUrl);
+  const links = publicEventWebsiteLinks(event.slug, event.publicInfoUrl, websiteUrl);
   const waitlistPosition = registration.status === "WAITLISTED"
     && registration.waitlistEntry?.status === "WAITING"
     ? registration.waitlistEntry.position
@@ -507,7 +509,6 @@ function serializeRegistrationAccess(
       dateLabel: schedule.dateLabel,
       timeLabel: schedule.timeLabel,
       detailsUrl: links.detailsUrl,
-      supportUrl: links.supportUrl,
       supportContact: event.supportContact,
       refundPolicy: event.refundPolicy,
       shirtSizesAvailable: eventCollectsShirtSizes(event),
@@ -967,7 +968,7 @@ export async function resolveRegistrationAccessToken(
   const now = options.now ?? new Date();
   const client = options.client ?? getPrisma();
   const access = await loadActiveAccessRecord(client, token, now);
-  return access ? serializeRegistrationAccess(access, now) : null;
+  return access ? serializeRegistrationAccess(access, now, (await loadBranding(client)).publicWebsiteUrl) : null;
 }
 
 /**
@@ -1048,7 +1049,7 @@ async function updateRegistrationContactWithClient(
   });
   return {
     registration: {
-      ...serializeRegistrationAccess(access, now),
+      ...serializeRegistrationAccess(access, now, (await loadBranding(client)).publicWebsiteUrl),
       contact: { ...input, phone },
     },
     pendingMessageIds: queued.pendingMessageIds,

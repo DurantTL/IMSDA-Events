@@ -10,7 +10,7 @@
  * 2. HTML escaping alone does not stop *Markdown* injection. A registrant whose
  *    name is `[Review your registration](https://malicious.example)` would
  *    otherwise get a trusted-looking link — or a tracking pixel via `![](…)` —
- *    into mail sent from the IMSDA address. So untrusted token values are
+ *    into mail sent from the conference address. So untrusted token values are
  *    Markdown-escaped before substitution (`escapeMarkdown`), and only the
  *    server-generated block tokens are allowed to carry live Markdown. The
  *    escapes are dropped again while rendering, so the reader sees the literal

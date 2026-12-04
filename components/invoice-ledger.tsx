@@ -1,7 +1,7 @@
 import { ExportLink } from "@/components/export-link";
 import { PaymentInstructionsForm, PostToArForm, RecordPaymentForm, VoidPaymentButton } from "@/components/invoice-ledger-controls";
 import { invoiceMoney, invoiceWhen } from "@/components/invoices";
-import { DEFAULT_PAYMENT_INSTRUCTIONS, deliveryStatusLabel, settlementLabel } from "@/modules/invoices/delivery-domain";
+import { deliveryStatusLabel, settlementLabel } from "@/modules/invoices/delivery-domain";
 import type { DeliveryHistoryEntry } from "@/modules/invoices/delivery-repository";
 import type { FinanceReport, LedgerInvoice, LedgerPayment, PartyStatement, StatementParty, StatementTotals } from "@/modules/invoices/ledger-repository";
 
@@ -268,7 +268,7 @@ export function FinanceReportPanel({ eventId, report, paymentInstructions }: { e
       </section>
       <section className="panel billing-settings" aria-label="Payment instruction">
         <div className="section-heading"><h3>Payment instruction</h3></div>
-        <PaymentInstructionsForm defaultText={DEFAULT_PAYMENT_INSTRUCTIONS} eventId={eventId} value={paymentInstructions} />
+        <PaymentInstructionsForm defaultText={report.defaultPaymentInstructions} eventId={eventId} value={paymentInstructions} />
       </section>
     </>
   );

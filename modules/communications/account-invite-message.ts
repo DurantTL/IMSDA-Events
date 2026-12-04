@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getAccountEmailSender } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Queues one invite email in the outbox, inside the caller's transaction. Every conference invite that is accepted
@@ -24,7 +25,7 @@ export async function queueAccountInviteMessage(
     correlationId?: string;
   },
 ) {
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding(tx));
   const message = await tx.messageOutbox.create({
     data: {
       eventId: null,

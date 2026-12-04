@@ -21,7 +21,7 @@ export function healthRecordLinkPath(token: string) {
   return `/health-records/${encodeURIComponent(token)}`;
 }
 
-export function healthRecordLinkEmailContent(input: { clubName: string; days: number; expiresOn: string }) {
+export function healthRecordLinkEmailContent(input: { clubName: string; days: number; expiresOn: string; /** The product's name from Platform settings, the closing line. */ productName: string }) {
   return {
     subject: `A health record form from ${input.clubName}`,
     bodyText: [
@@ -37,7 +37,7 @@ export function healthRecordLinkEmailContent(input: { clubName: string; days: nu
       "",
       "Please don't forward this email: anyone who has the link can fill in the form. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the form in.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

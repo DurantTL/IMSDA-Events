@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { ActAsBanner } from "@/components/act-as-banner";
 import { AppShell } from "@/components/app-shell";
 import { removableModuleKeys } from "@/components/event-modules-page-model";
@@ -97,11 +98,12 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
     await findSwitchableAttendeeAccountForStaff(user.email, user.id),
   );
   const acting = await currentStaffActingContext();
+  const { productName } = await loadBranding();
   // The header's round photo (#1640): one indexed lookup. A failed lookup shows the usual icon rather than breaking the shell.
   const accountPhotoUrl = photoUrlFor(user.id, (await getProfilePhotoState(user.id).catch(() => null))?.version);
 
   return (
-    <Suspense fallback={<div className="shell-loading">Loading IMAdventist…</div>}>
+    <Suspense fallback={<div className="shell-loading">Loading {productName}…</div>}>
       <ActAsBanner acting={acting} inShell />
       <AppShell
         attendeeAccountAvailable={attendeeAccountAvailable}

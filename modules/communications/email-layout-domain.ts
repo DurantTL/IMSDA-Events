@@ -5,19 +5,19 @@
  */
 
 import { validateEmail, validatePhone } from "@/lib/field-validation";
+import { DEFAULT_BRANDING, NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
-export const DEFAULT_EMAIL_HEADER_NAME = "IMAdventist";
-export const DEFAULT_EMAIL_CLUB_HEADER_NAME = "IMAdventist";
-export const DEFAULT_EMAIL_HELP_EMAIL = "support@imsda.org";
-export const DEFAULT_EMAIL_HELP_PHONE = "(515) 223-1197";
+/**
+ * What a blank or missing value becomes (#2026). None of these names an organization: a header name falls back to the
+ * organization name from Platform settings (the neutral name when nothing is stored), and a help contact that is not set
+ * is left out of the footer.
+ */
+export const DEFAULT_EMAIL_HEADER_NAME = NEUTRAL_ORGANIZATION_NAME;
+export const DEFAULT_EMAIL_CLUB_HEADER_NAME = NEUTRAL_ORGANIZATION_NAME;
 
 /** A header name is one short line: it sits next to the mark and must not wrap the header bar. */
 export const EMAIL_HEADER_NAME_MAX_LENGTH = 40;
 export const EMAIL_HELP_EMAIL_MAX_LENGTH = 200;
-
-/** The text under the name in the header, the same in every email. */
-export const EMAIL_HEADER_SUBLINE = "Iowa-Missouri Conference";
-export const EMAIL_SENDER_ORGANIZATION = "Iowa-Missouri Conference of Seventh-day Adventists";
 
 /**
  * What the layout reads. `helpEmail` and `helpPhone` are null when the administrator cleared them, which is different
@@ -30,14 +30,42 @@ export type EmailLayoutSettings = {
   clubHeaderName: string;
   helpEmail: string | null;
   helpPhone: string | null;
+  /** The organization's full name, for "Sent by <header name> · <organization>" and the header's second line. */
+  organizationName: string;
+  /** The region line ("Iowa and Missouri"); the header's second line when the organization name is the header name. Null hides it. */
+  regionLine: string | null;
+  /** A stored logo address for the header; null uses the product's own symbol. */
+  logoUrl: string | null;
+  /** The product's name, which closes the account emails; the footer replaces that closing line. */
+  productName: string;
 };
 
 export const DEFAULT_EMAIL_LAYOUT_SETTINGS: EmailLayoutSettings = {
   headerName: DEFAULT_EMAIL_HEADER_NAME,
   clubHeaderName: DEFAULT_EMAIL_CLUB_HEADER_NAME,
-  helpEmail: DEFAULT_EMAIL_HELP_EMAIL,
-  helpPhone: DEFAULT_EMAIL_HELP_PHONE,
+  helpEmail: null,
+  helpPhone: null,
+  organizationName: DEFAULT_BRANDING.organizationName,
+  regionLine: null,
+  logoUrl: null,
+  productName: DEFAULT_BRANDING.productName,
 };
+
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** `· <organization>` is left out when the organization is the header name itself ("Sent by Events"). */
+export function emailSentByOrganization(headerName: string, organizationName: string) {
+  return sameText(headerName, organizationName) ? null : organizationName;
+}
+
+/**
+ * The line under the name in the header: the organization name, or the region line when the name already is the
+ * organization; nothing when neither adds anything.
+ */
+export function emailHeaderSubline(headerName: string, settings: Pick<EmailLayoutSettings, "organizationName" | "regionLine">) {
+  if (!sameText(headerName, settings.organizationName)) return settings.organizationName;
+  return settings.regionLine && !sameText(headerName, settings.regionLine) ? settings.regionLine : null;
+}
 
 /** The two settings columns' names are `email*`; this is the one place that maps them to the layout's words. */
 export type EmailLayoutSettingsRow = {
@@ -56,16 +84,26 @@ function nameOrDefault(value: string | null | undefined, fallback: string) {
  * A stored row to the settings the layout uses. A field that is absent (undefined: the row or column is not there)
  * takes its default; one that is null was cleared on purpose and stays empty. A name can never be empty.
  */
-export function emailLayoutSettingsFromRow(row: EmailLayoutSettingsRow | null | undefined): EmailLayoutSettings {
-  if (!row) return DEFAULT_EMAIL_LAYOUT_SETTINGS;
+export function emailLayoutSettingsFromRow(
+  row: EmailLayoutSettingsRow | null | undefined,
+  branding: Pick<Branding, "organizationName" | "regionLine" | "logoUrl" | "productName"> = DEFAULT_BRANDING,
+): EmailLayoutSettings {
+  const base = {
+    organizationName: branding.organizationName,
+    regionLine: branding.regionLine,
+    logoUrl: branding.logoUrl,
+    productName: branding.productName,
+  };
+  if (!row) return { ...DEFAULT_EMAIL_LAYOUT_SETTINGS, ...base, headerName: nameOrDefault(null, branding.organizationName), clubHeaderName: nameOrDefault(null, branding.organizationName) };
   const contact = (value: string | null | undefined, fallback: string | null) => (
     value === undefined ? fallback : value?.trim() || null
   );
   return {
-    headerName: nameOrDefault(row.emailHeaderName, DEFAULT_EMAIL_HEADER_NAME),
-    clubHeaderName: nameOrDefault(row.emailClubHeaderName, DEFAULT_EMAIL_CLUB_HEADER_NAME),
-    helpEmail: contact(row.emailHelpEmail, DEFAULT_EMAIL_HELP_EMAIL),
-    helpPhone: contact(row.emailHelpPhone, DEFAULT_EMAIL_HELP_PHONE),
+    ...base,
+    headerName: nameOrDefault(row.emailHeaderName, branding.organizationName),
+    clubHeaderName: nameOrDefault(row.emailClubHeaderName, branding.organizationName),
+    helpEmail: contact(row.emailHelpEmail, null),
+    helpPhone: contact(row.emailHelpPhone, null),
   };
 }
 

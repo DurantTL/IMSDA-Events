@@ -2,6 +2,9 @@ import "server-only";
 
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
 import { withPlainLeadNote } from "@/modules/communications/email-html";
+import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { MessagingError } from "@/modules/communications/messaging-error";
@@ -133,6 +136,8 @@ type TransactionalMessageInput = {
   holdUntil?: Date;
   /** The staff copy of a changed registration (#1082): the subject starts "Updated:" and the default heading says "Updated registration". */
   updatedCopy?: boolean;
+  /** The organization's names, when the caller already read them; read here when absent (#2026). */
+  branding?: Branding;
 };
 
 export type RegistrationUpdateCategory =
@@ -151,12 +156,15 @@ export type QueuedTransactionalMessage = {
   skippedReason: "NO_REGISTRATION" | "NO_RECIPIENT" | null;
 };
 
-const fallbackSettings = {
-  deliveryMode: "LOCAL_CAPTURE" as const,
-  senderName: "IMAdventist",
-  senderEmail: null,
-  replyToEmail: null,
-};
+/** Settings for an event that has no row yet: captured locally, sent under the product's name from Platform settings (#2026). */
+function fallbackSettings(branding: Pick<Branding, "productName">) {
+  return {
+    deliveryMode: "LOCAL_CAPTURE" as const,
+    senderName: branding.productName,
+    senderEmail: null,
+    replyToEmail: null,
+  };
+}
 
 const SEMINAR_TOKEN_PATTERN = /\{\{\s*seminar\\?_preferences\s*\}\}/;
 
@@ -410,7 +418,9 @@ async function enqueueTransactionalMessage(
       },
     }),
   ]);
-  const settings = settingsRow ?? fallbackSettings;
+  // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
+  const branding = input.branding ?? await loadBranding(tx);
+  const settings = settingsRow ?? fallbackSettings(branding);
   if (!registration) {
     return {
       messageIds: [],
@@ -493,7 +503,7 @@ async function enqueueTransactionalMessage(
   const eventContactEmail = registration.event.supportContact?.trim()
     || settings.replyToEmail
     || settings.senderEmail
-    || "the IMSDA event office";
+    || eventOfficeLabel(branding);
   // A "Group" (#650) is billed to its contact and is shown its price and total;
   // only a church-billed club registrant sees the per-person price alone (#621).
   const billedToGroup = isDeferredOrganizationBilling && Boolean(registration.groupRegistration);
@@ -583,7 +593,7 @@ async function enqueueTransactionalMessage(
       settings.replyToEmail
       || settings.senderEmail
       || registration.event.supportContact
-      || "the IMSDA event office",
+      || eventOfficeLabel(branding),
     waitlist_position: waitlistPosition > 0 ? String(waitlistPosition) : "Not assigned yet",
     waitlist_removal_reason: safeWaitlistRemovalReason(input.waitlistRemovalReason),
     contact_email: eventContactEmail,
@@ -817,15 +827,19 @@ export function enqueueRegistrationUpdatedMessage(
  * The staff copy of a registration that was changed (#1082): the "new registration" notice to one team address, re-sent
  * as "Updated" with the new registration PDF attached. One message per address and change.
  */
-export function enqueueStaffRegistrationUpdatedMessage(
+export async function enqueueStaffRegistrationUpdatedMessage(
   tx: Prisma.TransactionClient,
   input: Pick<TransactionalMessageInput, "eventId" | "registrationId" | "correlationId" | "transitionKey" | "recipientEmail" | "attachmentId" | "pricingSnapshot" | "leadNote">,
+  /** Read once by the caller when it queues one message per staff address; read here when absent. */
+  loadedBranding?: Branding,
 ) {
+  const branding = loadedBranding ?? await loadBranding(tx);
   return enqueueTransactionalMessage(tx, {
     ...input,
     templateKey: "INTERNAL_NEW_REGISTRATION",
-    recipientName: "IMSDA event team",
+    recipientName: eventTeamName(branding),
     updatedCopy: true,
+    branding,
   });
 }
 

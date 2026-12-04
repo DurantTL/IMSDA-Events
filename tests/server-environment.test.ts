@@ -145,11 +145,15 @@ describe("server environment contract", () => {
     ]);
   });
 
-  it("names the account sender by default so the recipient recognises it", () => {
+  it("leaves the account sender name unset by default: it is the product name from Platform settings when email is sent (#2026)", () => {
     const result = validateServerEnv(productionEnv);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.env.ACCOUNT_EMAIL_SENDER_NAME).toBe("IMAdventist");
+    expect(result.env.ACCOUNT_EMAIL_SENDER_NAME).toBeUndefined();
+    const blank = validateServerEnv({ ...productionEnv, ACCOUNT_EMAIL_SENDER_NAME: "  " });
+    expect(blank.ok && blank.env.ACCOUNT_EMAIL_SENDER_NAME).toBeUndefined();
+    const named = validateServerEnv({ ...productionEnv, ACCOUNT_EMAIL_SENDER_NAME: " Example Events " });
+    expect(named.ok && named.env.ACCOUNT_EMAIL_SENDER_NAME).toBe("Example Events");
   });
 
   it("leaves the same secrets optional outside production", () => {

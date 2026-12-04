@@ -11,15 +11,19 @@ import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { splitVerse } from "@/modules/site-content/hub-content-domain";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./public-clubs.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Find a club",
-  description: "Pathfinder and Adventurer clubs across the Iowa-Missouri Conference that have chosen to be listed publicly.",
-  alternates: { canonical: "/clubs" },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Find a club",
+    description: `Pathfinder and Adventurer clubs across ${branding.regionLine ?? branding.shortName} that have chosen to be listed publicly.`,
+    alternates: { canonical: "/clubs" },
+    robots: { index: true, follow: true },
+  };
+}
 
 /**
  * The public club directory and map (#437): only clubs whose own director
@@ -30,7 +34,7 @@ export const metadata: Metadata = {
 export default async function PublicClubsPage({ searchParams }: { searchParams?: Promise<{ q?: string | string[] }> } = {}) {
   const { q } = searchParams ? await searchParams : { q: undefined };
   const initialSearch = (Array.isArray(q) ? q[0] : q) ?? "";
-  const [clubs, hubContent] = await Promise.all([listPublicClubs(), getPublishedHubContent()]);
+  const [clubs, hubContent, branding] = await Promise.all([listPublicClubs(), getPublishedHubContent(), loadBranding()]);
   const verse = hubContent.footer.verse ? splitVerse(hubContent.footer.verse) : null;
 
   return (
@@ -44,9 +48,9 @@ export default async function PublicClubsPage({ searchParams }: { searchParams?:
       </header>
       <section className={`public-registration-hero calendar-hero public-home-banner ${styles.hero}`}>
         <div>
-          <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+          <p className="public-registration-eyebrow">{branding.shortName}</p>
           <h1>Club ministry</h1>
-          <p>Grow in faith, friendship and service with Pathfinder and Adventurer clubs across Iowa and Missouri.</p>
+          <p>Grow in faith, friendship and service with Pathfinder and Adventurer clubs across {branding.regionLine ?? branding.shortName}.</p>
           <div className={styles.heroActions}>
             <a className="primary-button" href="#find-a-club">Find a club</a>
             <Link className="secondary-button" href="/clubs/forms">Club forms</Link>

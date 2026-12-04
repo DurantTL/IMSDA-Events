@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { logError } from "@/lib/logger";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
 import type { SquareRuntimeConfiguration } from "@/modules/payments/square-config";
@@ -283,7 +284,7 @@ async function checkLink(fetcher: Fetcher, configuration: SquareRuntimeConfigura
       currency: "USD",
       locationId: configuration.locationId,
       referenceId: `system-test-${ref}`,
-      itemName: "IMAdventist System report test (never paid)",
+      itemName: `${(await loadBranding()).productName} System report test (never paid)`,
       paymentNote: "System report test. Not a real payment.",
       redirectUrl: new URL("/", configuration.webhookNotificationUrl).toString(),
     }, fetcher);

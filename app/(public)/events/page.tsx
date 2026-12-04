@@ -36,15 +36,19 @@ import { clubCapabilities } from "@/modules/organizations/director-grants-domain
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./events-directory.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Open for registration",
-  description: "Iowa-Missouri Conference events you can register for now or soon, for clubs and for everyone.",
-  alternates: { canonical: "/events" },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Open for registration",
+    description: `${branding.shortName} events you can register for now or soon, for clubs and for everyone.`,
+    alternates: { canonical: "/events" },
+    robots: { index: true, follow: true },
+  };
+}
 
 const filterLabels: Record<OpenRegistrationFilter, string> = { all: "All", clubs: "Club events", everyone: "Everyone" };
 const emptyWording: Record<OpenRegistrationFilter, string> = {
@@ -85,6 +89,7 @@ function EventCard({ item, directsClub, featured }: { item: CalendarItem; direct
 
 /** Events people can register for now or soon (#1217): exactly what the public calendar shows, narrowed by status. */
 export default async function OpenForRegistrationPage({ searchParams }: { searchParams: Promise<EventDirectorySearchParams> }) {
+  const branding = await loadBranding();
   const rawParams = await searchParams;
   // `?ended=1` (#1514) only shows a notice; it is read here and never passed to the filters or echoed.
   const ended = firstParam(rawParams.ended) === "1";
@@ -138,7 +143,7 @@ export default async function OpenForRegistrationPage({ searchParams }: { search
 
       <section className="public-registration-hero calendar-hero public-home-banner">
         <div>
-          <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+          <p className="public-registration-eyebrow">{branding.shortName}</p>
           <h1>Open for registration</h1>
           <p className={styles.heroDescription}>Find a gathering for your family, your club, or your community.</p>
         </div>

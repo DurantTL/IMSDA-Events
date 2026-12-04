@@ -22,6 +22,7 @@ import {
 } from "@/modules/club-calendar/domain";
 import type { ClubCalendarView } from "@/modules/club-calendar/repository";
 import styles from "./club-calendar.module.css";
+import { useBranding } from "@/components/branding-provider";
 
 /**
  * The club calendar page's body (#1700): month links, the agenda (each entry says in words whether it is the club's or the
@@ -221,10 +222,12 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
   );
 }
 
-function ReminderSettings({ organizationId, initial }: { organizationId: string; initial: { enabled: boolean; daysBefore: number } }) {
+function ReminderSettings({ organizationId, initial }: { organizationId: string; initial: { enabled: boolean; daysBefore: number; includeRegistrarsAndReporters: boolean } }) {
+  const { productName } = useBranding();
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [days, setDays] = useState(String(initial.daysBefore));
+  const [staff, setStaff] = useState(initial.includeRegistrarsAndReporters);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const [saved, setSaved] = useState("");
@@ -242,7 +245,7 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
     }
     setBusy(true);
     try {
-      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/reminders`, { method: "PUT", body: JSON.stringify({ enabled, daysBefore }) });
+      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/reminders`, { method: "PUT", body: JSON.stringify({ enabled, daysBefore, includeRegistrarsAndReporters: staff }) });
       setDirty(false);
       setSaved(savedMessage());
       router.refresh();
@@ -257,14 +260,21 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
     <form aria-labelledby="club-calendar-reminders-heading" className={styles.panel} noValidate onSubmit={(event) => void submit(event)}>
       <h3 className={styles.panelHeading} id="club-calendar-reminders-heading">Reminder emails</h3>
       <p className={styles.meta}>
-        Off until you turn them on. When on, your club&apos;s director and deputy each get one email for an item,
+        Off until you turn them on. When on, your club&apos;s director and deputy (and its registrars and reporters, if you choose below) each get one email for an item,
         from 8 a.m. Central time, within the number of days you choose before it. The email names the item, date, time and place. It never includes notes.
-        A person who opted out of IMAdventist announcements is skipped.
+        A person who opted out of {productName} announcements is skipped.
       </p>
       <label className={styles.check}>
         <input checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setDirty(true); setSaved(""); }} type="checkbox" />
         Send reminder emails
       </label>
+      <div className={styles.field}>
+        <label className={styles.check}>
+          <input aria-describedby="club-calendar-staff-help" checked={staff} onChange={(event) => { setStaff(event.target.checked); setDirty(true); setSaved(""); }} type="checkbox" />
+          Also remind registrars and reporters
+        </label>
+        <small id="club-calendar-staff-help">They can stop these reminders from the link in each email.</small>
+      </div>
       <div className={styles.field}>
         <label htmlFor="club-calendar-days">Days before</label>
         <input id="club-calendar-days" inputMode="numeric" max={REMINDER_DAYS_MAX} min={REMINDER_DAYS_MIN} onChange={(event) => { setDays(event.target.value); setDirty(true); setSaved(""); }} type="number" value={days} />

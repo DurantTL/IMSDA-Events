@@ -51,12 +51,13 @@ const experience = {
 };
 
 const cards = buildEventInfoCards({
+  organizationName: "Synthetic Conference",
   event: {
     name: "Synthetic Event", location: null, dateLabel: "November 6 – 8, 2026", tagline: null, subtitle: null, helpEmail: null,
     audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE", registrationClosesOn: "2026-10-30",
     startsAt: new Date("2026-11-06T15:00:00Z"), endsAt: new Date("2026-11-08T18:00:00Z"), timezone: "America/Chicago",
   },
-  locations: [], sessions: [], offerings: [], forms: [],
+  locations: [], clubHelpEmail: "youth@imsda.org", sessions: [], offerings: [], forms: [],
 });
 
 const render = async () => renderToStaticMarkup(await RegisterPage({

@@ -577,7 +577,7 @@ describe("private registration access repository", () => {
     });
   });
 
-  it("renders no event details link when no IMSDA.org information page is set (#467)", async () => {
+  it("renders no event details link when no public information link is set (#467)", async () => {
     const token = createOpaqueToken();
     const record = accessRecord();
     const event = record.registration.event as unknown as {
@@ -596,7 +596,6 @@ describe("private registration access repository", () => {
     });
 
     expect(view?.event.detailsUrl).toBeNull();
-    expect(view?.event.supportUrl).toBe("https://imsda.org/contact/");
   });
 
   it("shows a church-billed registrant the per-person price and no total, paid, due or balance (#621)", async () => {

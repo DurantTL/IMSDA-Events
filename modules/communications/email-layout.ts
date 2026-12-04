@@ -15,13 +15,13 @@
  */
 
 import type { MessageTemplateKey } from "@prisma/client";
-import { BRAND_CALENDAR_LABEL, BRAND_EMAIL_SYMBOL_PATH } from "@/lib/brand";
+import { BRAND_EMAIL_SYMBOL_PATH } from "@/lib/brand";
 import { EMAIL_LOOK_HEX, type EmailLook } from "@/modules/registration-themes/email-look";
 import { escapeHtml, renderEmailBodyHtml, renderPreheaderHtml } from "@/modules/communications/email-html";
 import {
   DEFAULT_EMAIL_LAYOUT_SETTINGS,
-  EMAIL_HEADER_SUBLINE,
-  EMAIL_SENDER_ORGANIZATION,
+  emailHeaderSubline,
+  emailSentByOrganization,
   emailHelpLine,
   type EmailLayoutSettings,
 } from "@/modules/communications/email-layout-domain";
@@ -83,6 +83,7 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   MEMBER_TRANSFER_STARTED: "club",
   MEMBER_TRANSFER_COMPLETED: "club",
   CLUB_FORM_LINK: "club",
+  CLUB_MADE_FORM_LINK: "club",
   STAFF_REGISTRATION_DRAFT_LINK: "general",
   HEALTH_RECORD_LINK: "club",
   MODULE_REQUEST_SUBMITTED: "general",
@@ -203,28 +204,29 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   SHIRT_SIZE_REQUEST: "You got this because your registration needs a shirt size.",
   REGISTRATION_ACCESS_RECOVERY: `You got this because someone asked for a link to a registration using ${WHO}.`,
   EVENT_ANNOUNCEMENT: "You got this because you are registered for an event. Event staff send these updates to everyone registered.",
-  ACCOUNT_ACTIVATION: "You got this because an account was set up for you on IMAdventist.",
-  ACCOUNT_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on IMAdventist.`,
-  ATTENDEE_EMAIL_VERIFICATION: `You got this because someone asked to create an IMAdventist account with ${WHO}.`,
-  ATTENDEE_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on IMAdventist.`,
-  ATTENDEE_EDIT_VERIFICATION: "You got this because someone asked to change a registration while signed in to your IMAdventist account.",
-  ATTENDEE_SIGN_IN_CODE: `You got this because someone asked to sign in to IMAdventist with ${WHO}.`,
-  ATTENDEE_TWO_STEP_RECOVERY_CODE: `You got this because someone signed in to IMAdventist as ${WHO} and asked to recover two-step sign-in.`,
-  ATTENDEE_TWO_STEP_RECOVERY_NOTICE: `You got this because two-step sign-in was reset on the IMAdventist account for ${WHO}.`,
-  SECURITY_CHECK_CODE: `You got this because someone asked for a security code on IMAdventist using ${WHO}.`,
+  ACCOUNT_ACTIVATION: "You got this because an account was set up for you on {product}.",
+  ACCOUNT_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on {product}.`,
+  ATTENDEE_EMAIL_VERIFICATION: `You got this because someone asked to create an account on {product} with ${WHO}.`,
+  ATTENDEE_PASSWORD_RESET: `You got this because someone asked to reset the password for ${WHO} on {product}.`,
+  ATTENDEE_EDIT_VERIFICATION: "You got this because someone asked to change a registration while signed in to your {product} account.",
+  ATTENDEE_SIGN_IN_CODE: `You got this because someone asked to sign in to {product} with ${WHO}.`,
+  ATTENDEE_TWO_STEP_RECOVERY_CODE: `You got this because someone signed in to {product} as ${WHO} and asked to recover two-step sign-in.`,
+  ATTENDEE_TWO_STEP_RECOVERY_NOTICE: `You got this because two-step sign-in was reset on the {product} account for ${WHO}.`,
+  SECURITY_CHECK_CODE: `You got this because someone asked for a security code on {product} using ${WHO}.`,
   REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED: "You got this because you registered for an event and your church or organization is being billed.",
-  CLUB_INVITE: "You got this because you were invited to a club role in IMAdventist.",
-  CLUB_ASSIGNMENTS: "You got this because you have a club role in IMAdventist.",
-  CUSTOM_MESSAGE: "You got this because event staff sent you a message through IMAdventist.",
-  CLUB_TEAM_ROLE_NOTIFICATION: "You got this because you were given a club role in IMAdventist.",
-  ACCOUNT_LOCKOUT: "You got this because sign-in to your IMAdventist account was locked after too many failed tries.",
-  ATTENDEE_LOCKOUT: "You got this because sign-in to your IMAdventist account was locked after too many failed tries.",
+  CLUB_INVITE: "You got this because you were invited to a club role in {product}.",
+  CLUB_ASSIGNMENTS: "You got this because you have a club role in {product}.",
+  CUSTOM_MESSAGE: "You got this because event staff sent you a message through {product}.",
+  CLUB_TEAM_ROLE_NOTIFICATION: "You got this because you were given a club role in {product}.",
+  ACCOUNT_LOCKOUT: "You got this because sign-in to your {product} account was locked after too many failed tries.",
+  ATTENDEE_LOCKOUT: "You got this because sign-in to your {product} account was locked after too many failed tries.",
   LOCATION_WAITLIST_DIGEST: "You got this because you coordinate or staff a location with a waitlist.",
   DEADLINE_REMINDER: "You got this because you are a club director or Area Coordinator and a conference deadline is coming up.",
   TEAM_PERMISSION_REQUEST: "You got this because you are the Area Coordinator, or event staff, for a team that needs permission.",
   MEMBER_TRANSFER_STARTED: "You got this because a member transfer involving your club was started.",
   MEMBER_TRANSFER_COMPLETED: "You got this because a member transfer involving your club was completed.",
   CLUB_FORM_LINK: "You got this because a club asked you to fill in a form.",
+  CLUB_MADE_FORM_LINK: "You got this because a club asked you to fill in a form.",
   STAFF_REGISTRATION_DRAFT_LINK: "You got this because event staff started a registration for you.",
   HEALTH_RECORD_LINK: "You got this because a club asked you to fill in a health record.",
   MODULE_REQUEST_SUBMITTED: "You got this because you are on the list for event module requests.",
@@ -263,12 +265,19 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
 };
 
-const GENERIC_WHY = "You got this because of something you did on IMAdventist.";
+/** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
+export const CLUB_CALENDAR_STAFF_WHY_LINE = "You got this because your club's director or deputy turned on calendar reminders for registrars and reporters, and something on its calendar is coming up. You can stop them from the link in this email.";
 
-export function emailWhyLine(templateKey: MessageTemplateKey | string | null | undefined, recipientEmail?: string | null) {
-  const line = templateKey ? (EMAIL_WHY_LINES as Record<string, string | undefined>)[templateKey] : undefined;
-  if (!line) return GENERIC_WHY;
-  return line.replace(WHO, recipientEmail?.trim() || "this address");
+const GENERIC_WHY = "You got this because of something you did on {product}.";
+const PRODUCT = "{product}";
+
+export function emailWhyLine(
+  templateKey: MessageTemplateKey | string | null | undefined,
+  recipientEmail?: string | null,
+  productName: string = DEFAULT_EMAIL_LAYOUT_SETTINGS.productName,
+) {
+  const line = (templateKey ? (EMAIL_WHY_LINES as Record<string, string | undefined>)[templateKey] : undefined) ?? GENERIC_WHY;
+  return line.replace(WHO, recipientEmail?.trim() || "this address").split(PRODUCT).join(productName);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -281,6 +290,12 @@ export type EmailFooterContent = {
   whyLine: string;
   /** Null when there is nothing honest to say (see `emailHelpLine`). */
   helpLine: string | null;
+  /** The organization the message is sent for, and the header's second line (null hides it); the stored logo address, if any (#2026). */
+  organizationName: string;
+  subline: string | null;
+  logoUrl: string | null;
+  /** The product's name: an account email's closing line is dropped because the footer says who sent it. */
+  productName: string;
 };
 
 /**
@@ -296,6 +311,8 @@ export function emailLayoutContent(input: {
   replyToEmail?: string | null;
   /** True when the message belongs to an event (an event outbox row), whose own contact is its reply-to address. */
   eventScoped?: boolean;
+  /** Replaces the why line for a message whose reason differs by recipient. */
+  whyLineOverride?: string | null;
 }): EmailFooterContent {
   const settings = input.settings ?? DEFAULT_EMAIL_LAYOUT_SETTINGS;
   const context = input.templateKey ? emailHeaderContext(input.templateKey, { clubRegistration: input.clubRegistration }) : "general";
@@ -303,11 +320,16 @@ export function emailLayoutContent(input: {
   const helpLine = input.eventScoped && replyTo
     ? `Questions about this event? Email ${replyTo}.`
     : emailHelpLine({ email: settings.helpEmail, phone: settings.helpPhone, replyToEmail: replyTo });
+  const headerName = emailHeaderName(settings, context);
   return {
     context,
-    headerName: emailHeaderName(settings, context),
-    whyLine: emailWhyLine(input.templateKey, input.recipientEmail),
+    headerName,
+    whyLine: input.whyLineOverride ?? emailWhyLine(input.templateKey, input.recipientEmail, settings.productName),
     helpLine,
+    organizationName: settings.organizationName,
+    subline: emailHeaderSubline(headerName, settings),
+    logoUrl: settings.logoUrl,
+    productName: settings.productName,
   };
 }
 
@@ -323,22 +345,31 @@ export function emailPreviewLayout(
   clubLinked = false,
 ) {
   const layout = emailLayoutContent({ templateKey, settings, clubRegistration: clubLinked, replyToEmail, recipientEmail, eventScoped: true });
-  return { headerName: layout.headerName, whyLine: layout.whyLine, helpLine: layout.helpLine };
+  return {
+    headerName: layout.headerName,
+    whyLine: layout.whyLine,
+    helpLine: layout.helpLine,
+    organizationName: layout.organizationName,
+    subline: layout.subline,
+    logoUrl: layout.logoUrl,
+    productName: layout.productName,
+  };
 }
 
-/** `Sent by <name> for the Iowa-Missouri Conference of Seventh-day Adventists.` */
-export function emailSentByLine(headerName: string) {
-  return `Sent by ${headerName} for the ${EMAIL_SENDER_ORGANIZATION}.`;
+/** `Sent by <name> · <organization>`; just `Sent by <name>` when the name is the organization or there is none. */
+export function emailSentByLine(headerName: string, organizationName = "") {
+  const organization = organizationName ? emailSentByOrganization(headerName, organizationName) : null;
+  return organization ? `Sent by ${headerName} \u00b7 ${organization}` : `Sent by ${headerName}`;
 }
 
 /**
  * The block appended to the plain-text part: `--`, who sent it, why, and help. With `separator: false` the text already
  * ends in its own `--` block (an announcement's unsubscribe line), so the lines continue that one.
  */
-export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine">, options: { separator?: boolean } = {}) {
+export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine"> & Partial<Pick<EmailFooterContent, "organizationName" | "productName">>, options: { separator?: boolean } = {}) {
   return [
     ...(options.separator === false ? [] : ["--"]),
-    emailSentByLine(content.headerName),
+    emailSentByLine(content.headerName, content.organizationName),
     content.whyLine,
     ...(content.helpLine ? [content.helpLine] : []),
   ].join("\n");
@@ -347,11 +378,12 @@ export function emailPlainTextFooter(content: Pick<EmailFooterContent, "headerNa
 /** The text part with the footer block under it. */
 export function appendEmailPlainTextFooter(
   bodyText: string,
-  content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine">,
+  content: Pick<EmailFooterContent, "headerName" | "whyLine" | "helpLine"> & Partial<Pick<EmailFooterContent, "organizationName" | "productName">>,
   options: { separator?: boolean } = {},
 ) {
   // The closing "IMAdventist" line of the account emails is the footer's job now, and would contradict a renamed header.
-  const body = bodyText.replace(/\s+$/, "").replace(/(^|\n\n)(?:IMAdventist|IMSDA Events)$/, "");
+  const closings = [...SIGNATURE_NAMES, content.productName ?? ""].filter(Boolean).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const body = bodyText.replace(/\s+$/, "").replace(new RegExp(`(^|\\n\\n)(?:${closings.join("|")})$`), "");
   return `${body.replace(/\s+$/, "")}\n\n${emailPlainTextFooter(content, options)}\n`;
 }
 
@@ -481,6 +513,14 @@ export type EmailLayoutInput = {
   preheader?: string | null;
   /** The name in the header bar and the "Sent by" line. Defaults to the platform default. */
   headerName?: string;
+  /** The organization named in "Sent by <name> for <organization>" and under the name in the header (#2026). Absent leaves both out. */
+  organizationName?: string;
+  /** The line under the name in the header. Undefined shows the organization name; null hides the line. */
+  subline?: string | null;
+  /** The organization's stored logo address (#2026): used in the header in place of the product symbol. Only a web address, or a path on the calendar's site, is used. */
+  logoUrl?: string | null;
+  /** The product's name, for the header link's label ("<product> calendar"); the header name when absent. */
+  productName?: string;
   /** "Why you got this". Defaults to a generic line. */
   whyLine?: string | null;
   /** The help sentence. Undefined takes the platform default contact; null leaves the line out. */
@@ -513,7 +553,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
   const barColor = look?.primary ?? L.bar;
   const barBorder = look?.accent ?? L.gold;
   const linkColor = look?.primary ?? L.link;
-  const whyLine = input.whyLine === undefined || input.whyLine === null ? GENERIC_WHY : oneLine(input.whyLine);
+  const whyLine = input.whyLine === undefined || input.whyLine === null ? GENERIC_WHY.replace(PRODUCT, oneLine(input.productName ?? "") || headerName) : oneLine(input.whyLine);
   const helpLine = input.helpLine === undefined
     ? emailHelpLine({ email: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpEmail, phone: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpPhone })
     : input.helpLine;
@@ -529,12 +569,26 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
       ? `<a href="${calendar}"${label ? ` aria-label="${label}"` : ""} style="color:${ink};color:inherit;text-decoration:none;">${inner}</a>`
       : inner;
   // The approved symbol is served from the same site as the calendar link; without that address there is no absolute image URL, so only the name shows.
-  const symbolUrl = calendar ? `${new URL(calendar.replace(/&amp;/g, "&")).origin}${BRAND_EMAIL_SYMBOL_PATH}` : null;
+  const calendarOrigin = calendar ? new URL(calendar.replace(/&amp;/g, "&")).origin : null;
+  const organizationName = oneLine(input.organizationName ?? "");
+  const subline = input.subline === undefined
+    ? (organizationName ? emailHeaderSubline(headerName, { organizationName, regionLine: null }) : null)
+    : input.subline;
+  const sentByOrganization = organizationName ? emailSentByOrganization(headerName, organizationName) : null;
+  const storedLogo = input.logoUrl?.trim() ?? "";
+  // A stored logo is used as it is when it is a web address; a path is served from the site's own address; the product's symbol is the fallback.
+  const symbolUrl = /^https?:\/\/[^\s<>"']+$/i.test(storedLogo)
+    ? escapeHtml(storedLogo)
+    : calendarOrigin
+      ? `${calendarOrigin}${storedLogo.startsWith("/") && !storedLogo.startsWith("//") && !/[\s<>"']/.test(storedLogo) ? escapeHtml(storedLogo) : BRAND_EMAIL_SYMBOL_PATH}`
+      : null;
+  // Outlook ignores a CSS width, so the default symbol (square) keeps its width attribute; a stored logo has its own shape.
+  const defaultSymbol = Boolean(symbolUrl && symbolUrl.endsWith(BRAND_EMAIL_SYMBOL_PATH));
   const preheaderHtml = renderPreheaderHtml(input.preheader);
   const restyledBody = restyleRenderedButtons(input.bodyHtml ?? renderEmailBodyHtml(input.body ?? ""));
   const bodyHtml = look ? applyLookToBody(restyledBody, look.primary) : restyledBody;
   const footerLines = [
-    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b> for the ${escapeHtml(EMAIL_SENDER_ORGANIZATION)}.</p>`,
+    `<p class="em-muted" style="margin:0 0 6px;">Sent by <b class="em-ink" style="color:${L.ink};">${escapeHtml(headerName)}</b>${sentByOrganization ? ` &middot; ${escapeHtml(sentByOrganization)}` : ""}</p>`,
     ...(whyLine ? [footerParagraph(whyLine)] : []),
     ...(helpLine ? [footerParagraph(helpLine, !unsubscribe && !input.footer?.trim())] : []),
     ...(unsubscribe
@@ -560,13 +614,13 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">',
     `<tr><td bgcolor="${barColor}" class="em-bar" style="background:${barColor};border-radius:12px 12px 0 0;border-bottom:4px solid ${barBorder};padding:16px 24px;">`,
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
-    ...(symbolUrl && !look?.logo ? [`<td width="34" height="34" valign="middle" style="width:34px;height:34px;">${brandLink(`<img src="${symbolUrl}" width="34" height="34" alt="" style="display:block;width:34px;height:34px;border:0;" />`, L.barInk, BRAND_CALENDAR_LABEL)}</td>`] : []),
+    ...(symbolUrl && !look?.logo ? [`<td height="34" valign="middle" style="height:34px;">${brandLink(`<img src="${symbolUrl}" ${defaultSymbol ? 'width="34" ' : ""}height="34" alt="" style="display:block;height:34px;${defaultSymbol ? "width:34px;" : "width:auto;max-width:160px;"}border:0;" />`, L.barInk, escapeHtml(`${oneLine(input.productName ?? "") || headerName} calendar`))}</td>`] : []),
     `<td style="padding-left:${symbolUrl && !look?.logo ? 12 : 0}px;font-family:${FONT};">`,
     ...(calendar ? [`<a href="${calendar}" style="color:${L.barInk};color:inherit;text-decoration:none;display:block;">`] : []),
     ...(look?.logo
       ? [`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 6px;"><tr><td bgcolor="#ffffff" style="background:#ffffff;border-radius:8px;padding:6px 10px;"><img src="${escapeHtml(look.logo.src)}" height="48" alt="${escapeHtml(look.logo.alt)}" style="display:block;height:48px;width:auto;max-width:480px;border:0;" /></td></tr></table>`]
       : [`<div class="em-bar-name" style="font-size:18px;line-height:20px;font-weight:bold;color:${L.barInk};">${escapeHtml(look ? look.eventName : headerName)}</div>`]),
-    `<div class="em-bar-sub" style="font-size:12px;line-height:16px;color:${look ? L.barInk : L.barSub};">${escapeHtml(EMAIL_HEADER_SUBLINE)}</div>`,
+    ...(subline ? [`<div class="em-bar-sub" style="font-size:12px;line-height:16px;color:${look ? L.barInk : L.barSub};">${escapeHtml(subline)}</div>`] : []),
     ...(calendar ? ["</a>"] : []),
     "</td></tr></table>",
     "</td></tr>",
@@ -596,13 +650,16 @@ export type PlainBodyOptions = {
   codeBox?: { code: string; caption: string } | null;
   /** A line `Label: https://...` becomes a button only when its address is on one of these origins (the site's own). */
   buttonOrigins?: readonly string[];
+  /** The product's name from the settings: a closing line that is just this name is dropped (the footer says who sent it). */
+  productName?: string;
 };
 
 const CODE_BOX_PATTERN = /^[0-9A-Za-z ]{1,16}$/;
 const URL_PATTERN = /https?:\/\/[^\s<>"'()]+/gi;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 const LABELLED_URL_LINE = /^(.{1,80}?):\s+(https?:\/\/[^\s<>"']+)$/i;
-const SIGNATURE_LINES = new Set(["IMAdventist", "IMSDA Events"]);
+/** Closing lines of older stored messages; the current product name is added from the settings. */
+const SIGNATURE_NAMES = ["IMAdventist", "IMSDA Events"];
 
 /** A line with the site's own web addresses turned into links. Plain text only: no Markdown, nothing else is linked. */
 function linkifyLine(line: string, origins: readonly string[] = []) {
@@ -656,7 +713,7 @@ export function plainTextToEmailBodyHtml(text: string, options: PlainBodyOptions
     .filter((lines) => lines.length > 0);
   while (paragraphs.length > 1) {
     const lastParagraph = paragraphs[paragraphs.length - 1];
-    if (lastParagraph.length === 1 && SIGNATURE_LINES.has(lastParagraph[0])) paragraphs.pop();
+    if (lastParagraph.length === 1 && (SIGNATURE_NAMES.includes(lastParagraph[0]) || lastParagraph[0] === options.productName)) paragraphs.pop();
     else break;
   }
   // "Open your private link:" with the address on the next line or in the next paragraph is one labelled address.

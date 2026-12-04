@@ -105,12 +105,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listPublishedRegistrationInfoCards.mockResolvedValue([]);
   mocks.getAutoEventInfoCards.mockResolvedValue(buildEventInfoCards({
+    organizationName: "Synthetic Conference",
     event: {
       name: "Synthetic Honors Weekend", location: null, dateLabel: "March 12 – 14, 2027", tagline: null, subtitle: null, helpEmail: null,
       audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE", registrationClosesOn: "2027-03-01",
       startsAt: new Date("2027-03-12T22:00:00Z"), endsAt: new Date("2027-03-14T17:00:00Z"), timezone: "America/Chicago",
     },
-    locations: [], sessions: [], offerings: [], forms: [],
+    locations: [], clubHelpEmail: "youth@imsda.org", sessions: [], offerings: [], forms: [],
   }));
 });
 

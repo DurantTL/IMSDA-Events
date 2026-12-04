@@ -1,4 +1,6 @@
 import type { RosterMapping } from "@/modules/club-forms/roster-mapping";
+import { fillBrandingDeep } from "@/modules/forms/branding-text";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { buildYearNominationTemplate, tltApplicationTemplate, type FormTemplate, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { SLIP_MEDICAL_NOTE_AFTER } from "@/modules/club-forms/plain-emergency";
 
@@ -153,7 +155,7 @@ const membershipApplication: ClubFormTemplateSeed = {
     ],
     sec_approval: [
       "Parent or guardian approval. The applicant is at least in the 5th grade.",
-      "Waiver of claims. We waive and release any claim against the club, its sponsoring church and the Iowa-Missouri Conference of Seventh-day Adventists, and their leaders and volunteers, for injury, illness or loss that happens during club activities, except where the law does not allow a claim to be waived.",
+      "Waiver of claims. We waive and release any claim against the club, its sponsoring church and {theOrganizationName}, and their leaders and volunteers, for injury, illness or loss that happens during club activities, except where the law does not allow a claim to be waived.",
       "We agree to cooperate with the club in these five ways: (1) to see that the applicant attends meetings and activities on time and prepared; (2) to support the club's rules, the Pathfinder Pledge and the Pathfinder Law; (3) to keep the club leaders informed of changes in health, contact details or family circumstances; (4) to pick up the applicant promptly after activities, or to arrange safe transportation; (5) to pay the fees listed for registration, club dues and insurance.",
     ],
   },
@@ -371,7 +373,7 @@ const permissionSlip: ClubFormTemplateSeed = {
     sec_medical: [SLIP_MEDICAL_NOTE_AFTER],
   },
   definition: {
-    title: "Iowa-Missouri Conference, Pathfinder/Adventurer Club, Permission Slip for Off-Premises Activities",
+    title: "{shortName}, Pathfinder/Adventurer Club, Permission Slip for Off-Premises Activities",
     description: "Permission Slip for Off-Premises Activities.",
     confirmationMessage: "Thank you. The permission slip has been received.",
     sections: [
@@ -538,7 +540,7 @@ const tltRecommendation: ClubFormTemplateSeed = {
   sectionNotes: {
     sec_affirmation: ["I affirm that this is my honest evaluation of the applicant, offered in support of their participation in the TLT Program."],
     sec_applicant: [
-      "Please complete this recommendation on behalf of the applicant named below. Your honest evaluation helps the Iowa-Missouri Conference TLT leadership.",
+      "Please complete this recommendation on behalf of the applicant named below. Your honest evaluation helps the {shortName} TLT leadership.",
       "TLT Pledge: Loving the Lord Jesus, I promise to take an active part in the work of the Teen Leadership Training program, doing what I can to help others and to finish the work of the gospel in all the world.",
     ],
   },
@@ -625,8 +627,8 @@ const photoRelease: ClubFormTemplateSeed = {
     // Caleb's text, verbatim (issue #1221 comment). It is over the 2,000-character note limit, so it is two notes
     // split at a sentence break; the two joined with one space are the original text.
     sec_release: [
-      "I hereby grant permission and authorize the Iowa-Missouri Conference of Seventh-day Adventists and its affiliated Pathfinder Clubs the irrevocable right to use, reproduce and publish photographs and videos taken of me and/or the undersigned minor children, and our names, for use for all purposes, in any form, and in any and all media, including, without limitation, printed publications, websites, and outreach purposes, in any manner or in any medium. I understand that such photographs and video recordings of me may be placed on the Internet. I release the Iowa-Missouri Conference of Seventh-day Adventists and its affiliated Pathfinder Clubs from any expectation of confidentiality for the undersigned minor children and myself and attest that I am the parent or legal guardian of the children listed below and that I have the authority to consent and allow the Iowa-Missouri Conference of Seventh-day Adventists and its affiliated Pathfinder Clubs to use their photographs, videos, and names.",
-      "I acknowledge that since participation is voluntary, neither the minor children nor I will receive any financial compensation. I agree that participation in any publication and website produced by the Iowa-Missouri Conference of Seventh-day Adventists and its affiliated Pathfinder Clubs confers no rights of ownership to me whatsoever and I hereby waive the right to approve the final product. I release the Iowa-Missouri Conference of Seventh-day Adventists, its affiliated Pathfinder Clubs, its contractors, and its employees from liability for any claims by me or any third party in connection with my participation or the participation of the undersigned minor children. I agree that all such portraits, pictures, photographs, video and audio recordings, and any reproductions thereof, and all plates, negatives, recording tape and digital files are and shall remain the property of the Iowa-Missouri Conference of Seventh-day Adventists and its affiliated Pathfinder Clubs. This release is binding on me and my heirs, assigns and personal representatives."
+      "I hereby grant permission and authorize {theOrganizationName} and its affiliated Pathfinder Clubs the irrevocable right to use, reproduce and publish photographs and videos taken of me and/or the undersigned minor children, and our names, for use for all purposes, in any form, and in any and all media, including, without limitation, printed publications, websites, and outreach purposes, in any manner or in any medium. I understand that such photographs and video recordings of me may be placed on the Internet. I release {theOrganizationName} and its affiliated Pathfinder Clubs from any expectation of confidentiality for the undersigned minor children and myself and attest that I am the parent or legal guardian of the children listed below and that I have the authority to consent and allow {theOrganizationName} and its affiliated Pathfinder Clubs to use their photographs, videos, and names.",
+      "I acknowledge that since participation is voluntary, neither the minor children nor I will receive any financial compensation. I agree that participation in any publication and website produced by {theOrganizationName} and its affiliated Pathfinder Clubs confers no rights of ownership to me whatsoever and I hereby waive the right to approve the final product. I release {theOrganizationName}, its affiliated Pathfinder Clubs, its contractors, and its employees from liability for any claims by me or any third party in connection with my participation or the participation of the undersigned minor children. I agree that all such portraits, pictures, photographs, video and audio recordings, and any reproductions thereof, and all plates, negatives, recording tape and digital files are and shall remain the property of {theOrganizationName} and its affiliated Pathfinder Clubs. This release is binding on me and my heirs, assigns and personal representatives."
     ],
   },
   definition: {
@@ -657,3 +659,12 @@ export const clubFormTemplateSeeds: readonly ClubFormTemplateSeed[] = [
   canCollecting,
   photoRelease,
 ];
+
+/**
+ * The seeds with the conference's names filled in from the branding (#2026): the text the sync writes. The seeds above hold
+ * `{shortName}`, `{theOrganizationName}` and the like where a name goes (`modules/forms/branding-text.ts`); nothing else in
+ * them changes. Keys, versions, sensitive and birth-date keys and fill modes are the same whatever the settings.
+ */
+export function filledClubFormTemplateSeeds(branding: Branding): readonly ClubFormTemplateSeed[] {
+  return clubFormTemplateSeeds.map((seed) => fillBrandingDeep(seed, branding));
+}

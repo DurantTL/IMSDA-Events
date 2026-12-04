@@ -134,10 +134,14 @@ describe("public event landing domain", () => {
   });
 
   it("uses the known legacy event page and drops the link when none exists (#467)", () => {
-    expect(publicEventWebsiteLinks("womens-retreat-2026")).toEqual({
+    // A legacy page is a path on the organization's own website from Platform settings, never a fixed host (#2026).
+    expect(publicEventWebsiteLinks("womens-retreat-2026", null, "https://imsda.org")).toEqual({
       detailsUrl: "https://imsda.org/event/womens-retreat-3/",
-      supportUrl: "https://imsda.org/contact/",
     });
+    expect(publicEventWebsiteLinks("womens-retreat-2026", null, "https://www.example.org/").detailsUrl)
+      .toBe("https://www.example.org/event/womens-retreat-3/");
+    expect(publicEventWebsiteLinks("womens-retreat-2026").detailsUrl).toBeNull();
+    expect(publicEventWebsiteLinks("womens-retreat-2026", null, "not a web address").detailsUrl).toBeNull();
     expect(publicEventWebsiteLinks("womens-retreat-2026", "https://imsda.org/custom-event/").detailsUrl)
       .toBe("https://imsda.org/custom-event/");
     // An event with no configured information URL and no known legacy page

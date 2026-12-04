@@ -38,6 +38,7 @@ import { formatPdfMoney, renderInvoicePdf } from "@/modules/invoices/invoice-pdf
 import { billToAddressLines, buildInvoiceLayout, resolveInvoiceHeader } from "@/modules/invoices/invoice-layout";
 import { parseManualLines } from "@/modules/invoices/manual-lines";
 import { InvoiceError, contactOfGroup } from "@/modules/invoices/repository";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Delivering a finalized invoice (#168). Caleb's decisions (Oct 4, 2026): an email with the invoice PDF attached,
@@ -114,7 +115,8 @@ export async function ensureInvoiceDocument(eventId: string, versionId: string, 
     ? await client.invoiceVersion.findUnique({ where: { id: version.supersedesVersionId }, select: { number: true } })
     : null;
   const platform = await getPlatformSettings();
-  const paymentInstructions = effectivePaymentInstructions(version.event.invoicePaymentInstructions);
+  const branding = await loadBranding(client);
+  const paymentInstructions = effectivePaymentInstructions(version.event.invoicePaymentInstructions, branding.organizationName);
   const snapshot = version.snapshot as unknown as InvoiceSnapshot;
   // The church's address as it is now (the PDF is made once and stored, so it shows what was on file then), and the
   // payments recorded on the invoice so far, less voided ones (Payments/Credits; the ledger screen is always current).
@@ -143,6 +145,7 @@ export async function ensureInvoiceDocument(eventId: string, versionId: string, 
     groupTitle: version.groupTitle,
     snapshot,
     paymentInstructions,
+    productName: branding.productName,
   });
   const sha256 = sha256Hex(bytes);
   const filename = invoicePdfFilename(version.number);
@@ -154,7 +157,7 @@ export async function ensureInvoiceDocument(eventId: string, versionId: string, 
         select: { id: true },
       });
       return tx.invoiceVersionDocument.create({
-        data: { eventId, invoiceId: version.invoiceId, invoiceVersionId: version.id, attachmentId: attachment.id, sha256, generatorVersion: INVOICE_PDF_GENERATOR_VERSION, paymentInstructions, headerName: header.organizationName, layoutInputs: { header, billToAddressLines: billToLines, clubType: version.event.invoiceClubType, paymentsCreditsCents: layout.paymentsCreditsCents } },
+        data: { eventId, invoiceId: version.invoiceId, invoiceVersionId: version.id, attachmentId: attachment.id, sha256, generatorVersion: INVOICE_PDF_GENERATOR_VERSION, paymentInstructions, headerName: header.organizationName, layoutInputs: { header, productName: branding.productName, billToAddressLines: billToLines, clubType: version.event.invoiceClubType, paymentsCreditsCents: layout.paymentsCreditsCents } },
         select: { id: true, attachmentId: true, createdAt: true },
       });
     });

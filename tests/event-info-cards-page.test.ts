@@ -1,4 +1,3 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getAutoEventInfoCards: vi.fn(),
 }));
 
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({
   getPublicEventLanding: mocks.getPublicEventLanding,
 }));
@@ -20,6 +20,7 @@ vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSession
 
 import PublicEventPage from "@/app/(public)/events/[eventSlug]/page";
 import { buildEventInfoCards } from "@/modules/event-info-cards/domain";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 
 const landing = (audience: "GENERAL" | "CLUB") => ({
   event: {
@@ -48,11 +49,12 @@ const landing = (audience: "GENERAL" | "CLUB") => ({
   },
   forms: [],
   contentSections: [],
-  links: { detailsUrl: null, supportUrl: "https://imsda.org/contact/" },
+  links: { detailsUrl: null },
   announcements: [],
 });
 
 const cards = buildEventInfoCards({
+  organizationName: "Synthetic Conference",
   event: {
     name: "Synthetic Event",
     location: "Synthetic Camp",
@@ -65,7 +67,7 @@ const cards = buildEventInfoCards({
     registrationClosesOn: "2026-10-30",
     startsAt: new Date("2026-11-06T15:00:00Z"), endsAt: new Date("2026-11-08T18:00:00Z"), timezone: "America/Chicago",
   },
-  locations: [],
+  locations: [], clubHelpEmail: "youth@imsda.org",
   sessions: [],
   offerings: [],
   forms: [],
@@ -76,7 +78,7 @@ beforeEach(() => {
   mocks.getAutoEventInfoCards.mockResolvedValue(cards);
 });
 
-const render = async () => renderToStaticMarkup(await PublicEventPage({
+const render = async () => renderWithSeededBranding(await PublicEventPage({
   params: Promise.resolve({ eventSlug: "synthetic-event" }),
 }));
 
@@ -85,7 +87,7 @@ describe("auto info cards on the public event page", () => {
     mocks.getPublicEventLanding.mockResolvedValue(landing("CLUB"));
     const markup = await render();
     expect(mocks.getAutoEventInfoCards).toHaveBeenCalledWith("synthetic-event");
-    expect(markup).toContain("Iowa-Missouri Conference of Seventh-day Adventists");
+    expect(markup).toContain("Synthetic Conference");
     expect(markup).toContain("Synthetic Theme");
     expect(markup).toContain("One form for your whole club");
     expect(markup).toContain("Registration deadlines");

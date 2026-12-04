@@ -5,6 +5,7 @@ import { cache } from "react";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { formatPublicEventSchedule } from "@/modules/events/public-domain";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
@@ -85,6 +86,7 @@ async function loadAutoEventInfoCards(eventSlug: string): Promise<EventInfoCards
     },
   });
   if (!event) return null;
+  const branding = await loadBranding();
 
   const forms = event.registrationForms.flatMap((form): InfoCardForm[] => {
     const version = form.versions[0];
@@ -132,6 +134,8 @@ async function loadAutoEventInfoCards(eventSlug: string): Promise<EventInfoCards
       locationId: offering.locationId,
     })),
     forms,
+    clubHelpEmail: branding.clubHelpEmail,
+    organizationName: branding.organizationName,
   });
 }
 

@@ -6,9 +6,6 @@
  */
 export type ConfirmationEmailStatus = "PENDING" | "CAPTURED" | "SENT" | "FAILED" | "DISABLED";
 
-/** Where a club is pointed when its confirmation email was not delivered. */
-export const CLUB_SUPPORT_FALLBACK_EMAIL = "youth@imsda.org";
-
 /**
  * Collapses outbox row statuses (newest first) into one display status.
  * The newest confirmation message speaks for the registration; no message,
@@ -52,9 +49,11 @@ export type ClubConfirmationEmailNotice = {
 export function describeClubConfirmationEmail(
   status: ConfirmationEmailStatus,
   eventSupportContact: string | null | undefined,
+  /** The club help address from Platform settings (#2026): where a club is pointed when the event has no address of its own. Null shows none. */
+  clubHelpEmail?: string | null,
 ): ClubConfirmationEmailNotice {
   const contact = eventSupportContact?.trim() ?? "";
-  const supportEmail = contact.includes("@") && !/\s/.test(contact) ? contact : CLUB_SUPPORT_FALLBACK_EMAIL;
+  const supportEmail = contact.includes("@") && !/\s/.test(contact) ? contact : clubHelpEmail?.trim() || null;
   const email = status === "SENT"
     ? "A confirmation email was accepted for delivery to the contact on the registration."
     : status === "CAPTURED"

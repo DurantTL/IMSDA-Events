@@ -41,6 +41,7 @@ import {
 } from "@/modules/health-records/domain";
 import { HEALTH_LINK_UNAVAILABLE_MESSAGE, HEALTH_MEMBER_NOT_FOUND_MESSAGE, HealthRecordError } from "@/modules/health-records/errors";
 import { healthRecordsEnabled, requireHealthRecordsEnabled } from "@/modules/health-records/flag";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { HEALTH_RECORD_LINK_TEMPLATE_KEY, healthRecordLinkEmailContent } from "@/modules/health-records/link-email";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
@@ -667,11 +668,12 @@ export async function createHealthRecordLink(viewer: HealthViewer, input: Create
   const days = clampHealthLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = healthRecordLinkEmailContent({
     clubName: member.organization.name,
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+    productName: (await loadBranding(prisma)).productName,
   });
   const who = healthAuditActor(viewer);
 

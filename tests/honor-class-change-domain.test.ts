@@ -11,6 +11,7 @@ import {
   netClassChanges,
   type LoggedClassChange,
 } from "@/modules/honors/class-change-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 let counter = 0;
 function change(kind: "JOINED" | "LEFT", at: string, overrides: Partial<LoggedClassChange> = {}): LoggedClassChange {
@@ -113,6 +114,7 @@ describe("the emails' wording (#1098)", () => {
       recipientName: "Ira Instructor",
       eventName: "Synthetic Honors Weekend",
       baseUrl: "https://events.imsda-events.test",
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
       classes: [
         { ...klass, joined: [{ youthName: "Pat Example", clubName: "Synthetic Pathfinders", ageOnEventDate: 12 }], left: [{ youthName: "Sam Sample", clubName: "Synthetic Adventurers", ageOnEventDate: 10 }] },
         { offeringId: "class-birds", className: "Birds", session: "All sessions", enrolled: 13, capacity: 12, joined: [{ youthName: "Lee Fiction", clubName: null, ageOnEventDate: 14 }], left: [] },
@@ -136,6 +138,7 @@ describe("the emails' wording (#1098)", () => {
       recipientName: "Ira Instructor",
       eventName: "Synthetic Honors Weekend",
       baseUrl: "https://events.imsda-events.test",
+      productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
       change: { ...klass, kind: "LEFT", youthName: "Sam Sample", clubName: "Synthetic Adventurers", ageOnEventDate: 10, joined: [], left: [] },
     });
     expect(content.subject).toBe("Sam Sample left Knot Tying");

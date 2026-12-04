@@ -17,6 +17,7 @@ import {
   type NotRestoredPick,
 } from "@/modules/honors/restore-domain";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Re-takes a registration's Honors Weekend class seats when it becomes active again (#880): a staff reactivation of a
@@ -234,13 +235,14 @@ async function queueNotice(
   if (!registration) return null;
   const { email, name } = contactOf(registration);
   if (!email) return null;
-  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: "IMAdventist", senderEmail: null, replyToEmail: null };
+  const { productName } = await loadBranding(tx);
+  const settings = settingsRow ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: productName, senderEmail: null, replyToEmail: null };
   // A club director opens the club's page; a group contact has no account, so the private link to their registration goes
   // in when the message is delivered (the sentinel is resolved there).
   const link = owner.kind === "club"
     ? `${getServerEnv().APP_BASE_URL}/account/clubs/${owner.organizationId}/events/${input.eventId}`
     : REGISTRATION_MANAGE_LINK_SENTINEL;
-  const notice = notRestoredNotice({ directorName: name, eventName, items, link, changesOpen, ownerKind: owner.kind });
+  const notice = notRestoredNotice({ directorName: name, eventName, items, link, changesOpen, ownerKind: owner.kind, productName });
   const idempotencyKey = `honor-class-picks-not-restored:${input.registrationId}:${input.correlationId}`;
   const holdNote = suppressionNote(settings);
   const suppressed = holdNote !== null;

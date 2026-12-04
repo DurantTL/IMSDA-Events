@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Check, Mail } from "lucide-react";
 import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { useBranding } from "@/components/branding-provider";
+import { withThe } from "@/modules/system-admin/branding-domain";
 
 type Invite = { id: string; role: ClubRole; clubId: string; clubName: string };
 type Fill = "all" | "first" | "none";
@@ -72,6 +74,7 @@ export function ClubInviteAccept({ invites, fill = "all" }: {
   /** Which Accept buttons are filled primaries: all (default), only the first, or none (another invite card above holds the page's one primary). */
   fill?: Fill;
 }) {
+  const { shortName } = useBranding();
   return (
     <InviteAcceptCard
       acceptUrl={(id) => `/api/attendee/club-invites/${encodeURIComponent(id)}/accept`}
@@ -84,7 +87,7 @@ export function ClubInviteAccept({ invites, fill = "all" }: {
       items={invites.map((invite) => ({
         id: invite.id,
         title: invite.clubName,
-        detail: `As ${clubDirectorRoleLabels[invite.role].toLocaleLowerCase("en-US")}, from the Iowa-Missouri Conference`,
+        detail: `As ${clubDirectorRoleLabels[invite.role].toLocaleLowerCase("en-US")}, from ${withThe(shortName)}`,
         translateTitle: true,
       }))}
       nextUrl={(result) => result.clubUrl}
@@ -94,6 +97,7 @@ export function ClubInviteAccept({ invites, fill = "all" }: {
 
 /** Area Coordinator invites waiting on this account (#1276), each with an Accept button. */
 export function AreaCoordinatorInviteAccept({ invites, fill = "all" }: { invites: Array<{ id: string }>; fill?: Fill }) {
+  const { shortName } = useBranding();
   return (
     <InviteAcceptCard
       acceptUrl={(id) => `/api/attendee/area-coordinator-invites/${encodeURIComponent(id)}/accept`}
@@ -103,7 +107,7 @@ export function AreaCoordinatorInviteAccept({ invites, fill = "all" }: { invites
       fill={fill}
       heading="You're invited to be an Area Coordinator"
       headingId="area-coordinator-invite-heading"
-      items={invites.map((invite) => ({ id: invite.id, title: "Area Coordinator", detail: "See the clubs of your ministry, view only, from the Iowa-Missouri Conference" }))}
+      items={invites.map((invite) => ({ id: invite.id, title: "Area Coordinator", detail: `See the clubs of your ministry, view only, from ${withThe(shortName)}` }))}
       nextUrl={(result) => result.nextUrl}
     />
   );

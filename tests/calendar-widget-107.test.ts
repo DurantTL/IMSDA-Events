@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { renderToStaticMarkup } from "react-dom/server";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarItem } from "@/modules/calendar/domain";
 import { formatDateRange } from "@/modules/calendar/domain";
@@ -9,6 +10,8 @@ import { buildCalendarWidgetEmbedCode, parseWidgetLimit, selectWidgetItems } fro
 // The widget reads the same chips as the calendar (#1611): the homepage tiles plus the fixed ones.
 const groups = buildCalendarFilterGroups([{ position: 1, name: "Camp Heritage", categories: ["Camps"] }]);
 const listPublicCalendarItems = vi.fn();
+vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/calendar/public-filters", async () => ({ loadCalendarFilterGroups: async () => groups }));
 vi.mock("@/modules/calendar/repository", async () => ({
   listPublicCalendarItems: (...args: unknown[]) => listPublicCalendarItems(...args),
@@ -117,16 +120,24 @@ describe("multi-day rendering (#107)", () => {
 
 describe("embed code (#107)", () => {
   it("builds the iframe and host script with params", () => {
-    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org/", filter: "camps", limit: 99 });
+    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org/", filter: "camps", limit: 99, branding: { shortName: "IMSDA" } });
     expect(code).toContain('src="https://events.imsda.org/embed/calendar?filter=camps&amp;limit=12"');
     expect(code).toContain('title="IMSDA upcoming events"');
     expect(code).toContain('height="480"');
     expect(code).toContain('<script src="https://events.imsda.org/embed/embed-host.js" async></script>');
-    expect(buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org" })).toContain('src="https://events.imsda.org/embed/calendar"');
+    expect(buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", branding: { shortName: "IMSDA" } })).toContain('src="https://events.imsda.org/embed/calendar"');
+  });
+
+  it("names the frame from the short name, read naturally with none (#2026)", () => {
+    const title = (shortName: string) => buildCalendarWidgetEmbedCode({ origin: "https://events.example.test", branding: { shortName } }).match(/title="([^"]*)"/)![1];
+    expect(title("Example Union")).toBe("Example Union upcoming events");
+    expect(title(resolveBranding(null).shortName)).toBe("Upcoming events");
+    expect(title('A "Quoted" <Name>')).not.toMatch(/["<>]\w/);
+    expect(title(resolveBranding(null).shortName)).not.toMatch(/undefined|IMSDA/);
   });
 
   it("escapes a hostile category", () => {
-    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", category: '"><script>x</script>' });
+    const code = buildCalendarWidgetEmbedCode({ origin: "https://events.imsda.org", category: '"><script>x</script>', branding: { shortName: "IMSDA" } });
     expect(code).not.toContain('"><script>');
     expect(code).toContain("category=%22%3E%3Cscript%3Ex%3C%2Fscript%3E");
     expect(code.split("\n")[1]).toMatch(/^ {8}src="[^"]+"$/);
@@ -140,12 +151,12 @@ describe("embedded calendar page (#107)", () => {
       item({ key: "entry-1", title: "Synthetic Rally", startsOn: "2026-11-25", endsOn: "2026-11-25", href: "https://example.org/rally", category: "Camps", status: "CANCELLED" }),
     ]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
     expect(listPublicCalendarItems).toHaveBeenCalledWith("2026-11-10", "2027-11-10");
     expect(html).toContain("Upcoming events");
     expect(html).toContain("Synthetic Camp Meeting");
     expect(html).toContain("November 20–22, 2026");
-    expect(html).toContain("IMSDA event");
+    expect(html).toContain("Iowa-Missouri Conference event");
     expect(html).toContain("Conference date");
     expect(html).toContain("Cancelled");
     expect(html).toContain('href="/events/synthetic-camp" target="_top"');
@@ -160,7 +171,7 @@ describe("embedded calendar page (#107)", () => {
   it("gives an external entry link target _top and rel", async () => {
     listPublicCalendarItems.mockResolvedValue([item({ key: "entry-2", title: "Synthetic Fair", href: "https://example.org/fair" })]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
     expect(html).toContain('rel="noopener noreferrer" target="_top"');
   });
 
@@ -171,7 +182,7 @@ describe("embedded calendar page (#107)", () => {
       item({ key: "entry-c", title: "Synthetic Cancelled Entry", status: "CANCELLED" }),
     ]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ filter: ["everything", "camps"], category: ["a", "b"] }) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({ filter: ["everything", "camps"], category: ["a", "b"] }) }));
     expect(html).toContain("Join the waitlist");
     expect(html).toContain("Postponed");
     const lis = html.split("<li ").slice(1);
@@ -188,7 +199,7 @@ describe("embedded calendar page (#107)", () => {
       item({ key: "b", ...linked, title: "B Friday session", startsOn: "2026-11-20", endsOn: "2026-11-20", timeLabel: "6:00 PM Friday", location: "Friday Hall" }),
     ]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
     expect(html.match(/<li /g)).toHaveLength(1);
     expect(html).toContain("Synthetic Convention");
     expect(html).not.toContain("Postponed");
@@ -200,7 +211,7 @@ describe("embedded calendar page (#107)", () => {
       item({ key: "c", kind: "EVENT", href: "/events/synthetic-retreat", eventTitle: "Synthetic Retreat", eventStartsOn: "2026-11-20", eventEndsOn: "2026-11-22", title: "Retreat session", startsOn: "2026-11-20", endsOn: "2026-11-20", status: "CANCELLED", registrationOpen: true }),
     ]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({ filter: "everything" }) }));
     expect(html).toContain('data-status="cancelled"');
     expect(html).toContain("Cancelled");
     expect(html).not.toContain("Register");
@@ -209,7 +220,7 @@ describe("embedded calendar page (#107)", () => {
   it("shows an empty state", async () => {
     listPublicCalendarItems.mockResolvedValue([]);
     const { default: Page } = await import("@/app/(public)/embed/calendar/page");
-    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({}) }));
+    const html = renderWithSeededBranding(await Page({ searchParams: Promise.resolve({}) }));
     expect(html).toContain("Nothing is on the calendar yet");
     expect(html).toContain("View full calendar");
   });

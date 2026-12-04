@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { Link2Off, Mail } from "lucide-react";
+import { Link2Off } from "lucide-react";
 import { redirect } from "next/navigation";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { BrandContactLink } from "@/components/brand-contact-link";
 import { BrandLink } from "@/components/brand-link";
 import { EventContentBlocks, publicEventAssetUrl } from "@/components/event-content-blocks";
 import { EventInfoCards } from "@/components/event-info-cards";
@@ -31,7 +33,8 @@ function serializeDate(value: Date | string) {
 }
 
 /** The same page for an unknown, used, withdrawn or expired link: it never says which. */
-function LinkUnavailable() {
+async function LinkUnavailable() {
+  const branding = await loadBranding();
   return (
     <main className="public-registration-page public-manage-page">
       <header className="public-registration-header">
@@ -43,9 +46,7 @@ function LinkUnavailable() {
         <span><Link2Off size={32} aria-hidden="true" /></span>
         <h1>This link has been used or has expired.</h1>
         <p>Contact the event office.</p>
-        <a className="public-event-not-found-link" href="https://imsda.org/contact/" rel="noreferrer">
-          <Mail size={16} aria-hidden="true" /> Contact IMSDA
-        </a>
+        <BrandContactLink branding={branding} className="public-event-not-found-link" />
       </section>
     </main>
   );
@@ -58,9 +59,9 @@ function LinkUnavailable() {
 export default async function FinishStaffRegistrationPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const link = await resolveStaffDraftLink(token);
-  if (!link) return <LinkUnavailable />;
+  if (!link) return LinkUnavailable();
   const experience = await getPublicRegistrationExperience(link.eventSlug, link.formSlug);
-  if (!experience) return <LinkUnavailable />;
+  if (!experience) return LinkUnavailable();
   const clubEntry = await clubEventEntryRedirect(link.eventSlug);
   if (clubEntry) redirect(clubEntry);
   // The same rule as the public form: a closed, not-yet-open or full event goes to the event page.

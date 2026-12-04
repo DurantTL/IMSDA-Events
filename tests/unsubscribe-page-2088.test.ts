@@ -1,8 +1,9 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 
 const mocks = vi.hoisted(() => ({ resolveUnsubscribeToken: vi.fn(), getAnnouncementOptOutState: vi.fn() }));
 vi.mock("@/modules/communications/email-preferences-repository", () => ({
@@ -22,7 +23,7 @@ async function render(subject: Record<string, unknown>, state: { event: boolean;
   mocks.resolveUnsubscribeToken.mockResolvedValue({ email: "avery@example.test", eventId: "", ...subject });
   mocks.getAnnouncementOptOutState.mockResolvedValue(state);
   const element = await UnsubscribePage({ params: Promise.resolve({ token: "t".repeat(43) }), searchParams: Promise.resolve({ done }) });
-  return renderToStaticMarkup(createElement("div", null, element));
+  return renderWithSeededBranding(createElement("div", null, element));
 }
 
 describe("the unsubscribe page for a club link (#2088)", () => {

@@ -2,7 +2,10 @@
 // It lives here, not in `next.config.ts`, because `script-src` carries a
 // per-request nonce and a response must never get two policies.
 
-export const DEFAULT_EMBED_ALLOWED_ORIGINS = "'self' https://imsda.org https://*.imsda.org";
+// Which sites may frame `/embed/*`. The policy is built in `proxy.ts`, which cannot read Platform settings, so the list comes
+// from `EMBED_ALLOWED_ORIGINS` alone (documented in `.env.example`). With none set, only this site may frame an embed: no
+// other organization's website is named in code.
+export const DEFAULT_EMBED_ALLOWED_ORIGINS = "'self'";
 
 const squareWebOrigins = [
   "https://web.squarecdn.com",

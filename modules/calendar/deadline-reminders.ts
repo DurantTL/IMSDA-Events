@@ -19,6 +19,7 @@ import {
 } from "@/modules/calendar/deadlines";
 import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { deadlineRemindersHonourAnnouncementOptOut } from "@/modules/communications/email-preferences";
 
 /**
@@ -412,7 +413,7 @@ function portalUrl(audience: ReminderAudience) {
   return `${siteBaseUrl()}${audience === "AREA" ? "/account/area-clubs/overview" : "/account/clubs"}`;
 }
 
-function messageFor(batch: { title: string; dueOn: string; linkUrl: string | null }, recipient: { name: string; audience: ReminderAudience }, today: string) {
+function messageFor(batch: { title: string; dueOn: string; linkUrl: string | null }, recipient: { name: string; audience: ReminderAudience }, today: string, productName: string) {
   return buildDeadlineReminderEmail({
     recipientName: recipient.name,
     title: batch.title,
@@ -421,6 +422,7 @@ function messageFor(batch: { title: string; dueOn: string; linkUrl: string | nul
     linkUrl: batch.linkUrl,
     portalUrl: portalUrl(recipient.audience),
     audience: recipient.audience,
+    productName,
   });
 }
 
@@ -439,11 +441,12 @@ export async function listPendingReminderBatches(now = new Date()): Promise<Pend
       where: { calendarEntryId: { in: batches.map((batch) => batch.calendarEntryId).filter((id): id is string => id !== null) }, status: { in: ["SENT", "DISMISSED"] } },
       orderBy: [{ decidedAt: "desc" }],
     });
+  const { productName } = await loadBranding(prisma);
   return {
     emailConfigured,
     batches: batches.map((batch) => {
-      const preview = messageFor(batch, { name: "[recipient name]", audience: "CLUB" }, today);
-      const areaPreview = messageFor(batch, { name: "[recipient name]", audience: "AREA" }, today);
+      const preview = messageFor(batch, { name: "[recipient name]", audience: "CLUB" }, today, productName);
+      const areaPreview = messageFor(batch, { name: "[recipient name]", audience: "AREA" }, today, productName);
       return {
         id: batch.id,
         title: batch.title,
@@ -494,7 +497,7 @@ export async function sendReminderBatch(
   if (!isAccountEmailConfigured()) {
     throw new DeadlineReminderError("EMAIL_NOT_CONFIGURED", "Account email isn't set up on this server, so reminders can't be sent yet.");
   }
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const today = calendarDateIn(now);
   const outcome = await getPrisma().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${reminderLockKey}))`;
@@ -548,8 +551,9 @@ export async function sendReminderBatch(
 
     const correlationId = randomUUID();
     const messageIds: string[] = [];
+    const { productName } = await loadBranding(tx);
     for (const recipient of audience.recipients) {
-      const content = messageFor(current, recipient, today);
+      const content = messageFor(current, recipient, today, productName);
       const message = await tx.messageOutbox.create({
         data: {
           eventId: null,

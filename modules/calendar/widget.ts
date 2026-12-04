@@ -7,6 +7,7 @@ import { escapeHtmlAttribute } from "@/modules/forms/embed";
 import { filterByCategory, firstPerSeries, type CalendarItem } from "@/modules/calendar/domain";
 import { filterByGroup, resolveCalendarFilter, type CalendarFilterGroup } from "@/modules/calendar/filter-groups";
 import { firstParam } from "@/lib/search-params";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
 export const defaultWidgetLimit = 5;
 export const minWidgetLimit = 1;
@@ -63,6 +64,8 @@ export function selectWidgetItems(items: CalendarItem[], options: WidgetOptions)
 
 export type CalendarWidgetEmbedInput = {
   origin: string;
+  /** The short name from Platform settings, for the frame's accessible title ("<short name> upcoming events"). */
+  branding: Pick<Branding, "shortName">;
   filter?: string;
   category?: string;
   limit?: number;
@@ -78,6 +81,11 @@ export function widgetQuery(input: { filter?: string; category?: string; limit?:
   return text ? `?${text}` : "";
 }
 
+/** "Iowa-Missouri Conference upcoming events"; just "Upcoming events" when neither a short name nor an organization name is stored (a blank short name takes the organization name). */
+export function widgetFrameTitle(branding: Pick<Branding, "shortName">) {
+  return branding.shortName === NEUTRAL_ORGANIZATION_NAME ? "Upcoming events" : `${branding.shortName} upcoming events`;
+}
+
 export function buildCalendarWidgetEmbedCode(input: CalendarWidgetEmbedInput) {
   const origin = new URL(input.origin).origin;
   const embedUrl = new URL(`/embed/calendar${widgetQuery(input)}`, origin).toString();
@@ -85,7 +93,7 @@ export function buildCalendarWidgetEmbedCode(input: CalendarWidgetEmbedInput) {
   return [
     '<iframe class="imsda-embed"',
     `        src="${escapeHtmlAttribute(embedUrl)}"`,
-    '        title="IMSDA upcoming events"',
+    `        title="${escapeHtmlAttribute(widgetFrameTitle(input.branding))}"`,
     '        width="100%" height="480" style="border:0;display:block"></iframe>',
     `<script src="${escapeHtmlAttribute(hostScriptUrl)}" async></script>`,
   ].join("\n");

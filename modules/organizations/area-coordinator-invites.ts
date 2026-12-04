@@ -1,5 +1,8 @@
 import "server-only";
 import { logError } from "@/lib/logger";
+import { conferenceModifier, conferenceRef, withArticle } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -56,16 +59,18 @@ export function inviteMinistries(values: readonly string[] | undefined): ClubKin
   return parsed;
 }
 
-export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string }) {
+export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string; branding?: Branding }) {
+  const branding = rawInput.branding ?? DEFAULT_BRANDING;
+  const product = branding.productName;
   const name = neutralizePlaceholders(rawInput.name.trim());
   const signUpUrl = clubInviteSignUpUrl(rawInput.email, "area");
   const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   return {
-    subject: "You're invited to be an Area Coordinator on IMAdventist",
+    subject: `You're invited to be an Area Coordinator on ${product}`,
     bodyText: [
       `Hello ${name || "there"},`,
       "",
-      "The Iowa-Missouri Conference has invited you as an Area Coordinator on IMAdventist, where clubs keep their rosters and register for conference events.",
+      `${conferenceRef(branding, { capital: true })} has invited you as an Area Coordinator on ${product}, where clubs keep their rosters and register for conference events.`,
       "",
       "Setting up takes about 10 minutes. Keep this email open and your phone nearby.",
       "",
@@ -78,7 +83,7 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
       "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
       "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
       "",
-      `Already have an IMAdventist account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What you'll see:",
@@ -88,19 +93,19 @@ export function areaCoordinatorInviteEmailContent(rawInput: { name: string; emai
       "",
       `This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`,
       "",
-      "Questions? Contact the Iowa-Missouri Conference youth department.",
+      `Questions? Contact ${conferenceModifier(branding)} youth department.`,
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",
-      "IMAdventist",
+      product,
     ].join("\n"),
   };
 }
 
-function queueMessage(tx: Prisma.TransactionClient, invite: { id: string; email: string; name: string }, correlationId?: string) {
+async function queueMessage(tx: Prisma.TransactionClient, invite: { id: string; email: string; name: string }, correlationId?: string) {
   return queueAccountInviteMessage(tx, {
     recipient: { email: invite.email, name: invite.name },
-    content: areaCoordinatorInviteEmailContent(invite),
+    content: areaCoordinatorInviteEmailContent({ name: invite.name, email: invite.email, branding: await loadBranding(tx) }),
     trigger: "AREA_COORDINATOR_INVITE_SENT",
     reference: { areaCoordinatorInviteId: invite.id },
     idempotencyPrefix: "area-coordinator-invite",

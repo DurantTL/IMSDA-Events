@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -23,7 +23,7 @@ beforeEach(() => {
 
 describe("public club-ministry front door (#1534)", () => {
   it("reuses public branding and keeps discovery, forms, new-club and account destinations", async () => {
-    const html = renderToStaticMarkup(await PublicClubsPage());
+    const html = renderWithSeededBranding(await PublicClubsPage());
     expect(html).toContain("<h1>Club ministry</h1>");
     expect(html).toContain('aria-label="IMAdventist home"');
     for (const href of ["/calendar", "/events", "#find-a-club", "/clubs/forms", "/clubs/register", "/account"]) {
@@ -40,7 +40,7 @@ describe("public club-ministry front door (#1534)", () => {
       { ...base, id: "a", clubName: "Prairie Pathfinders" },
       { ...base, id: "b", clubName: "River Adventurers" },
     ]);
-    const html = renderToStaticMarkup(await PublicClubsPage({ searchParams: Promise.resolve({ q: ["Prairie", "River"] }) }));
+    const html = renderWithSeededBranding(await PublicClubsPage({ searchParams: Promise.resolve({ q: ["Prairie", "River"] }) }));
     expect(html).toContain("Prairie Pathfinders");
     expect(html).not.toContain("River Adventurers");
     expect(html).toContain('action="/clubs"');

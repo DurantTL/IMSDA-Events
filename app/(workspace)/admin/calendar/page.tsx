@@ -10,6 +10,7 @@ import { listCalendarEntryPage, listCalendarEvents } from "@/modules/calendar/re
 import { loadCalendarCategoryChoices } from "@/modules/calendar/public-filters";
 import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { buildCalendarWidgetEmbedCode } from "@/modules/calendar/widget";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { PageHeader } from "@/components/page-header";
 import { CalendarDays } from "lucide-react";
@@ -25,7 +26,7 @@ export default async function CalendarAdminPage({ searchParams }: { searchParams
   const address = new URLSearchParams();
   for (const [name, value] of Object.entries(await searchParams)) if (typeof value === "string") address.set(name, value);
   const entryQuery = parseEntryQuery(address);
-  const [{ entries, ...entryList }, events, feeds, reminders, publicFilters] = await Promise.all([listCalendarEntryPage(entryQuery), listCalendarEvents(), listCalendarFeeds(), listPendingReminderBatches(), loadCalendarCategoryChoices()]);
+  const [{ entries, ...entryList }, events, feeds, reminders, publicFilters, branding] = await Promise.all([listCalendarEntryPage(entryQuery), listCalendarEvents(), listCalendarFeeds(), listPendingReminderBatches(), loadCalendarCategoryChoices(), loadBranding()]);
 
   return (
     <>
@@ -39,7 +40,7 @@ export default async function CalendarAdminPage({ searchParams }: { searchParams
         )}
         title="Conference calendar"
       />
-      <CalendarAdminWorkspace initialEntries={entries} initialEntryList={entryList} initialQueryKey={entryQueryParams(entryQuery).toString()} initialEvents={events} initialFeeds={feeds} initialReminders={reminders} publicFilters={publicFilters} widgetEmbedCode={buildCalendarWidgetEmbedCode({ origin: siteBaseUrl() })} />
+      <CalendarAdminWorkspace initialEntries={entries} initialEntryList={entryList} initialQueryKey={entryQueryParams(entryQuery).toString()} initialEvents={events} initialFeeds={feeds} initialReminders={reminders} publicFilters={publicFilters} widgetEmbedCode={buildCalendarWidgetEmbedCode({ origin: siteBaseUrl(), branding })} />
     </>
   );
 }

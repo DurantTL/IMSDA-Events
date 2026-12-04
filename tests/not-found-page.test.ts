@@ -1,11 +1,11 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { describe, expect, it } from "vitest";
 
 import NotFound from "@/app/not-found";
 
 describe("site-wide not-found page (#470)", () => {
   it("is branded and links to the events home and the calendar, never off-site", () => {
-    const html = renderToStaticMarkup(NotFound());
+    const html = renderWithSeededBranding(NotFound());
 
     expect(html).toContain("IMAdventist");
     expect(html).toContain("Events home");

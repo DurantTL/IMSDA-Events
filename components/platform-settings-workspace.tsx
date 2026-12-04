@@ -56,6 +56,8 @@ function draftFrom(settings: PlatformSettingsRecord): Draft {
     productName: settings.productName ?? "",
     productDescriptor: settings.productDescriptor ?? "",
     regionLine: settings.regionLine ?? "",
+    youthOfficeMailingAddress: settings.youthOfficeMailingAddress ?? "",
+    conferenceAbbreviation: settings.conferenceAbbreviation ?? "",
     clubHelpEmail: settings.clubHelpEmail ?? "",
     publicWebsiteUrl: settings.publicWebsiteUrl ?? "",
     defaultTimezone: settings.defaultTimezone,
@@ -358,14 +360,26 @@ export function PlatformSettingsWorkspace({
             {fieldError("regionLine")}
           </label>
           <label>
+            Youth office mailing address
+            <input maxLength={160} autoComplete="off" {...field("youthOfficeMailingAddress")} {...invalidProps("youthOfficeMailingAddress")} />
+            <small>Printed on paper forms such as the team form. Leave blank to leave it off.</small>
+            {fieldError("youthOfficeMailingAddress")}
+          </label>
+          <label>
+            Conference abbreviation
+            <input maxLength={12} autoComplete="off" {...field("conferenceAbbreviation")} {...invalidProps("conferenceAbbreviation")} />
+            <small>The short form your printed forms use in their wording, such as &ldquo;EX-CO&rdquo;. Up to 12 characters. Blank uses the short name without a trailing &ldquo;Conference&rdquo; (or its capitals when that is long).</small>
+            {fieldError("conferenceAbbreviation")}
+          </label>
+          <label>
             Logo URL
-            <input type="url" placeholder="https://imsda.org/logo.png" {...field("logoUrl")} {...invalidProps("logoUrl")} />
+            <input type="url" placeholder="https://example.org/logo.png" {...field("logoUrl")} {...invalidProps("logoUrl")} />
             <small>A link to an image already hosted somewhere you control. Leave blank to use the standard symbol.</small>
             {fieldError("logoUrl")}
           </label>
           <label>
             Public website
-            <input type="url" placeholder="https://imsda.org" {...field("publicWebsiteUrl")} {...invalidProps("publicWebsiteUrl")} />
+            <input type="url" placeholder="https://example.org" {...field("publicWebsiteUrl")} {...invalidProps("publicWebsiteUrl")} />
             <small>The organization&apos;s main website, linked from public pages.</small>
             {fieldError("publicWebsiteUrl")}
           </label>
@@ -453,10 +467,10 @@ export function PlatformSettingsWorkspace({
             Every email has the same header and a footer that says who sent it, why the person got it and how to get help.
             Registration and event emails keep using each event&apos;s own contact for help.
           </p>
-          <EmailHeaderPreview eventName={draft.emailHeaderName} clubName={draft.emailClubHeaderName} />
+          <EmailHeaderPreview eventName={draft.emailHeaderName} clubName={draft.emailClubHeaderName} organizationName={draft.organizationName} regionLine={draft.regionLine} />
           <label>Header name for event and general emails
             <input {...invalidProps("emailHeaderName", nameProblem)} autoComplete="off" maxLength={40} onBlur={() => setEmailLayoutTouched(true)} type="text" {...field("emailHeaderName")} />
-            <small>Up to 40 characters. Shown in the header bar and in &ldquo;Sent by&rdquo;. Default: IMAdventist.</small>
+            <small>Up to 40 characters. Shown in the header bar and in &ldquo;Sent by&rdquo;. A blank name uses the organization name.</small>
             {fieldError("emailHeaderName", nameProblem)}
           </label>
           <label>Header name for club emails
@@ -559,7 +573,7 @@ export function PlatformSettingsWorkspace({
               </p>
               <label>
                 Passkey domain
-                <input autoCapitalize="off" autoComplete="off" placeholder="events.imsda.org" spellCheck={false} {...field("passkeyRpId")} {...invalidProps("passkeyRpId")} />
+                <input autoCapitalize="off" autoComplete="off" placeholder="events.example.org" spellCheck={false} {...field("passkeyRpId")} {...invalidProps("passkeyRpId")} />
                 <small>
                   The site&apos;s own domain, with no https:// or path. Club directors can then use a passkey instead of an authenticator
                   code. Leave blank to keep passkeys off. Changing it later makes every existing passkey stop working.

@@ -150,7 +150,7 @@ export function debriefFillPath(eventSlug: string, purpose: DebriefFormPurpose, 
  * The invitation or the reminder as plain text. It names the event and links to the form, and says the answers go to event
  * staff. It never carries a question or an answer.
  */
-export function debriefEmailContent(input: { kind: DebriefBatchKind; purpose: DebriefFormPurpose; eventName: string; recipientName: string; url: string }) {
+export function debriefEmailContent(input: { kind: DebriefBatchKind; purpose: DebriefFormPurpose; eventName: string; recipientName: string; url: string; productName: string }) {
   const evaluation = input.purpose === "DIRECTOR_EVALUATION";
   const subject = input.kind === "REMINDER"
     ? `Reminder: ${evaluation ? "director evaluation" : "debrief"} for ${input.eventName}`
@@ -168,7 +168,7 @@ export function debriefEmailContent(input: { kind: DebriefBatchKind; purpose: De
     "",
     "Your answers are read by the event's staff and system administrators, and are kept with the event.",
     "",
-    "IMAdventist",
+    input.productName,
   ];
   return { subject, bodyText: lines.join("\n") };
 }

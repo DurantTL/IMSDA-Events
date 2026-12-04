@@ -8,6 +8,9 @@ import { getPrisma } from "@/lib/prisma";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
+import { conferenceRef } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * New club application email (#817). Three messages, all queued in the account
@@ -30,7 +33,7 @@ import { recordAlertFeedItem } from "@/modules/notifications/feed";
  * templates except the invite link's own.
  */
 
-type Outbox = Pick<Prisma.TransactionClient, "messageOutbox">;
+type Outbox = Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings">;
 type OutboxAndFeed = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem">;
 
 export const NEW_CLUB_APPLICATION_LINK_SENTINEL = "{{new_club_application_link}}";
@@ -48,9 +51,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -69,7 +72,7 @@ export type SubmittedEmailInput = {
 };
 
 /** What the notification says. Exported so a test can read exactly what would be sent. */
-export function submittedEmailContent(rawInput: SubmittedEmailInput) {
+export function submittedEmailContent(rawInput: SubmittedEmailInput, branding: Branding = DEFAULT_BRANDING) {
   const input = {
     clubName: neutralizePlaceholders(rawInput.clubName),
     churchName: neutralizePlaceholders(rawInput.churchName),
@@ -87,24 +90,24 @@ export function submittedEmailContent(rawInput: SubmittedEmailInput) {
       "Review it (sign-in required):",
       link("/admin/clubs/applications"),
       "",
-      "IMAdventist",
+      branding.productName,
     ].join("\n"),
   };
 }
 
 /**
- * `enabled` is the "New club application submitted" switch (#1016). The caller reads it before its transaction opens;
- * this is called inside one, so it must not read the database. Off: the application still waits in the queue.
+ * `enabled` is the "New club application submitted" switch (#1016), and `branding` the organization's names (#2026). The
+ * caller reads both before its transaction opens; this is called inside one, so it must not read the database. Off: the application still waits in the queue.
  */
-export async function queueSubmittedEmail(client: OutboxAndFeed, notifyEmail: string | null, input: SubmittedEmailInput, enabled: boolean): Promise<string[]> {
+export async function queueSubmittedEmail(client: OutboxAndFeed, notifyEmail: string | null, input: SubmittedEmailInput, enabled: boolean, branding: Branding = DEFAULT_BRANDING): Promise<string[]> {
   if (!notifyEmail) {
     logInfo("A new club application arrived but no notification address is set in system settings.", { applicationId: input.applicationId });
     return [];
   }
   if (!enabled) return [];
-  const from = await sender();
+  const from = sender(branding);
   if (!from) return [];
-  const content = submittedEmailContent(input);
+  const content = submittedEmailContent(input, branding);
   const message = await client.messageOutbox.create({
     data: {
       eventId: null,
@@ -143,7 +146,8 @@ export type DeclinedEmailInput = {
 };
 
 export async function queueDeclinedEmail(client: Outbox, input: DeclinedEmailInput): Promise<string[]> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
@@ -167,7 +171,7 @@ export async function queueDeclinedEmail(client: Outbox, input: DeclinedEmailInp
         "",
         "If you have questions, or things change, please contact the conference youth department.",
         "",
-        "IMAdventist",
+        branding.productName,
       ].join("\n"),
       metadata: { trigger: "NEW_CLUB_APPLICATION_DECLINED", applicationId: input.applicationId, accountEmail: true, realDelivery: true },
       idempotencyKey: `new-club-application:${input.applicationId}:declined`,
@@ -183,7 +187,8 @@ export async function queueInviteLinkEmail(
   client: Outbox,
   input: { inviteId: string; email: string; name: string; days: number },
 ): Promise<string | null> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
   const message = await client.messageOutbox.create({
@@ -196,11 +201,11 @@ export async function queueInviteLinkEmail(
       senderNameSnapshot: from.name,
       senderEmailSnapshot: from.address,
       replyToEmailSnapshot: from.replyTo,
-      subjectSnapshot: "Apply to start a new club on IMAdventist",
+      subjectSnapshot: `Apply to start a new club on ${branding.productName}`,
       bodyTextSnapshot: [
         `Hello ${name},`,
         "",
-        "The Iowa-Missouri Conference has invited you to apply to start a new Pathfinder club. Open your private link to fill in the application:",
+        `${conferenceRef(branding, { capital: true })} has invited you to apply to start a new Pathfinder club. Open your private link to fill in the application:`,
         "",
         NEW_CLUB_APPLICATION_LINK_SENTINEL,
         "",
@@ -208,7 +213,7 @@ export async function queueInviteLinkEmail(
         "",
         "Please don't forward this email: anyone who has the link can submit the application. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the application in.",
         "",
-        "IMAdventist",
+        branding.productName,
       ].join("\n"),
       metadata: { trigger: "NEW_CLUB_APPLICATION_INVITE", inviteId: input.inviteId, accountEmail: false, realDelivery: true },
       idempotencyKey: `new-club-application-invite:${input.inviteId}:${randomUUID()}`,

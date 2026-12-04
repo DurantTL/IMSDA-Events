@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import type { ComponentType } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -26,7 +26,7 @@ function render(
   user: { displayName: string; email: string; globalRole?: "SYSTEM_ADMIN" | null },
   extra: Record<string, unknown> = {},
 ) {
-  return renderToStaticMarkup(
+  return renderWithSeededBranding(
     createElement(
       AppShellElement,
       {

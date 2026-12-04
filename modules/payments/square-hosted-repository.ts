@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import { authorizeRegistrationAccessToken } from "@/modules/public-access/repository";
 import {
@@ -34,6 +35,7 @@ import {
   providerHostedLinkIdempotencyKey,
   type SquareHostedLinkView,
   type SquarePaymentLinkInput,
+  squarePaymentDescription,
 } from "@/modules/payments/square-domain";
 
 /**
@@ -493,6 +495,8 @@ async function createHostedLinkWithAuthorization(
   }
 
   const appBaseUrl = options.appBaseUrl ?? getServerEnv().APP_BASE_URL;
+  // What the payer sees on Square's page and the payment's note: "<short name> registration <code>".
+  const paymentDescription = squarePaymentDescription(await loadBranding(), prepared.attempt.registration.confirmationCode);
   let link: SquarePaymentLinkResult;
   try {
     link = await (options.createLink ?? createSquarePaymentLink)(configuration, {
@@ -501,8 +505,8 @@ async function createHostedLinkWithAuthorization(
       currency: "USD",
       locationId: configuration.locationId,
       referenceId: prepared.attempt.id,
-      itemName: `IMSDA registration ${prepared.attempt.registration.confirmationCode}`,
-      paymentNote: `IMSDA registration ${prepared.attempt.registration.confirmationCode}`,
+      itemName: paymentDescription,
+      paymentNote: paymentDescription,
       redirectUrl: redirectUrlFor(input.returnId, appBaseUrl),
     });
   } catch (error) {

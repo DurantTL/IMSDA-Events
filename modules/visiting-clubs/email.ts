@@ -8,6 +8,9 @@ import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { visitingClubInvitePath } from "@/modules/visiting-clubs/domain";
+import { conferenceRef } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * Visiting club email (#835). Three messages, all queued in the account slice of the outbox (no event, sender from
@@ -22,7 +25,7 @@ import { visitingClubInvitePath } from "@/modules/visiting-clubs/domain";
  * Free text goes into a body that delivery scans for `{{...}}` sentinels, so it is neutralized first.
  */
 
-type Outbox = Pick<Prisma.TransactionClient, "messageOutbox">;
+type Outbox = Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings">;
 
 export const VISITING_CLUB_LINK_SENTINEL = "{{visiting_club_link}}";
 export const VISITING_CLUB_INVITE_TEMPLATE_KEY = "VISITING_CLUB_INVITE";
@@ -35,9 +38,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -48,7 +51,8 @@ export async function queueVisitingInviteEmail(
   client: Outbox,
   input: { inviteId: string; email: string; name: string; eventName: string; days: number },
 ): Promise<string | null> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
   const eventName = neutralizePlaceholders(input.eventName);
@@ -66,7 +70,7 @@ export async function queueVisitingInviteEmail(
       bodyTextSnapshot: [
         `Hello ${name},`,
         "",
-        `The Iowa-Missouri Conference has invited your club to ${eventName} as a visiting club. Open your private link, sign in or create an account with this email address, and tell us about your club:`,
+        `${conferenceRef(branding, { capital: true })} has invited your club to ${eventName} as a visiting club. Open your private link, sign in or create an account with this email address, and tell us about your club:`,
         "",
         VISITING_CLUB_LINK_SENTINEL,
         "",
@@ -74,7 +78,7 @@ export async function queueVisitingInviteEmail(
         "",
         "Please don't forward this email. If you weren't expecting it, you can ignore it. Nothing happens unless you fill in the form.",
         "",
-        "IMAdventist",
+        branding.productName,
       ].join("\n"),
       metadata: { trigger: VISITING_CLUB_INVITE_TEMPLATE_KEY, inviteId: input.inviteId, accountEmail: false, realDelivery: true },
       idempotencyKey: `visiting-club-invite:${input.inviteId}:${randomUUID()}`,
@@ -90,7 +94,8 @@ export async function queueVisitingApprovedEmail(
   client: Outbox,
   input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string },
 ): Promise<string[]> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
@@ -113,7 +118,7 @@ export async function queueVisitingApprovedEmail(
         "",
         link("/account"),
         "",
-        "IMAdventist",
+        branding.productName,
       ].join("\n"),
       metadata: { trigger: "VISITING_CLUB_APPROVED", requestId: input.requestId, accountEmail: true, realDelivery: true },
       idempotencyKey: `visiting-club-request:${input.requestId}:approved`,
@@ -129,7 +134,8 @@ export async function queueVisitingDeclinedEmail(
   client: Outbox,
   input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string; reason: string | null },
 ): Promise<string[]> {
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
   const name = neutralizePlaceholders(input.directorName.trim()) || "there";
   const clubName = neutralizePlaceholders(input.clubName);
@@ -154,7 +160,7 @@ export async function queueVisitingDeclinedEmail(
         "",
         "If you have questions, or things change, please contact the conference youth department.",
         "",
-        "IMAdventist",
+        branding.productName,
       ].join("\n"),
       metadata: { trigger: "VISITING_CLUB_DECLINED", requestId: input.requestId, accountEmail: true, realDelivery: true },
       idempotencyKey: `visiting-club-request:${input.requestId}:declined`,

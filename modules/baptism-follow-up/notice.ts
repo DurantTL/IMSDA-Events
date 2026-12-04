@@ -16,6 +16,7 @@ import {
 import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { formatMessageDateRange } from "@/modules/communications/templates";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { currentRegistrationAnswers } from "@/modules/registrations/amendments-repository";
 
 /**
@@ -74,7 +75,7 @@ export async function queueBaptismFollowUpNotices(input: BaptismNoticeInput): Pr
 
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(await loadBranding());
   } catch (error) {
     // No sender configured: nothing is queued and nothing is remembered, so the names are still new at the next save.
     if (error instanceof AccountEmailNotConfiguredError) return { result: nothing, messageIds: [] };
@@ -87,6 +88,7 @@ export async function queueBaptismFollowUpNotices(input: BaptismNoticeInput): Pr
   ]);
   if (!event || !club) return { result: nothing, messageIds: [] };
   const dates = formatMessageDateRange(event.startsAt, event.endsAt, { timeZone: event.timezone });
+  const { productName } = await loadBranding(prisma);
 
   return prisma.$transaction(async (tx) => {
     // Only names this transaction is first to record are sent: a save racing this one finds them taken and adds nothing.
@@ -113,7 +115,7 @@ export async function queueBaptismFollowUpNotices(input: BaptismNoticeInput): Pr
     ];
     const messageIds: string[] = [];
     for (const recipient of recipients) {
-      const content = baptismNoticeContent({ names: displayNames, clubName: club.name, eventName: event.name, dates, role: recipient.role });
+      const content = baptismNoticeContent({ names: displayNames, clubName: club.name, eventName: event.name, dates, role: recipient.role, productName });
       const message = await tx.messageOutbox.create({
         data: {
           eventId: null,

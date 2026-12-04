@@ -157,6 +157,8 @@ export type NotificationEmailInput = {
   hasPdf: boolean;
   /** The chosen sections are not in this registration's form version: no PDF, and the email says why. */
   noMatchingSections?: boolean;
+  /** The product's name from Platform settings: "Open the registration in X". */
+  productName: string;
 };
 
 function oneLine(value: string) {
@@ -182,10 +184,10 @@ export function notificationEmailContent(input: NotificationEmailInput, escape: 
     `Includes: ${e(input.includes)}`,
     "",
     input.noMatchingSections
-      ? "None of the sections chosen for this notification were in this registration's form version, so there is no PDF. Open the registration in IMAdventist for the details."
+      ? `None of the sections chosen for this notification were in this registration's form version, so there is no PDF. Open the registration in ${e(input.productName)} for the details.`
       : input.hasPdf
       ? (input.updated ? "The attached PDF is the updated copy." : "The details are in the attached PDF.")
-      : "The PDF could not be attached. Open the registration in IMAdventist for the details.",
+      : `The PDF could not be attached. Open the registration in ${e(input.productName)} for the details.`,
   ];
   return { subject, source: lines.join("\n") };
 }

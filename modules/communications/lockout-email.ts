@@ -10,6 +10,7 @@ import { getServerEnv } from "@/lib/env";
 import { logError } from "@/lib/logger";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
 
@@ -82,12 +83,14 @@ function personBody(input: {
   kind: LockoutKind;
   displayName: string;
   when: string;
+  /** The product's name from Platform settings. */
+  productName: string;
 }) {
-  const subject = "Your IMAdventist account is temporarily locked";
+  const subject = `Your ${input.productName} account is temporarily locked`;
   const bodyText = [
     `Hello ${greeting(input.displayName)},`,
     "",
-    `Someone tried to sign in to this IMAdventist account with ${kindWording(input.kind)} at ${input.when}.`,
+    `Someone tried to sign in to this ${input.productName} account with ${kindWording(input.kind)} at ${input.when}.`,
     "",
     `For your security, the account is locked for ${LOCK_MINUTES} minutes.`,
     "",
@@ -97,7 +100,7 @@ function personBody(input: {
     "",
     "If it was you, wait a few minutes and try again.",
     "",
-    "IMAdventist",
+    input.productName,
   ].join("\n");
   return { subject, bodyText };
 }
@@ -107,6 +110,7 @@ function officeBody(input: {
   audience: LockoutAudience;
   accountEmail: string;
   when: string;
+  productName: string;
 }) {
   const who = input.audience === "STAFF" ? "staff" : "attendee/club";
   return {
@@ -116,7 +120,7 @@ function officeBody(input: {
       "",
       `It unlocks automatically in ${LOCK_MINUTES} minutes.`,
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -193,6 +197,7 @@ async function enqueueLockoutEmails(client: DbClient, input: LockoutEmailInput) 
   const personPrefix = capKeyPrefix("person", input, accountId);
   const officePrefix = capKeyPrefix("office", input, accountId);
   const settings = await getPlatformSettings();
+  const { productName } = await loadBranding(client);
   const personDue = !await sentWithin(client, personPrefix, input.now, PERSON_EMAIL_WINDOW_MS);
   // The office copy has its own switch (#1016). The account holder's email is never behind it.
   const officeDue = Boolean(settings.securityAlertEmail)
@@ -205,7 +210,7 @@ async function enqueueLockoutEmails(client: DbClient, input: LockoutEmailInput) 
   // and nothing to notify.
   if (!person) return [];
 
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const templateKey = input.audience === "STAFF" ? "ACCOUNT_LOCKOUT" : "ATTENDEE_LOCKOUT";
   const when = formatLockoutTime(input.now, settings.defaultTimezone);
   const correlationId = randomUUID();
@@ -217,6 +222,7 @@ async function enqueueLockoutEmails(client: DbClient, input: LockoutEmailInput) 
       kind: input.kind,
       displayName: person.displayName,
       when,
+      productName,
     });
     const idempotencyKey = capKey(personPrefix, input.now, PERSON_EMAIL_WINDOW_MS);
     const personMessage = await client.messageOutbox.upsert({
@@ -256,6 +262,7 @@ async function enqueueLockoutEmails(client: DbClient, input: LockoutEmailInput) 
       audience: input.audience,
       accountEmail: person.email,
       when,
+      productName,
     });
     const idempotencyKey = capKey(officePrefix, input.now, OFFICE_ALERT_WINDOW_MS);
     const officeAddress = settings.securityAlertEmail;

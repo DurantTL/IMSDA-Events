@@ -54,6 +54,7 @@ const input = {
   title: "Registration received",
   bodyHtml: '<p>Hello.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;"><tr><td align="center" bgcolor="#0f6f8c" style="background:#0f6f8c;"><a href="https://events.example.test/manage" target="_blank" style="color:#fff;">Manage</a></td></tr></table><p><a href="https://events.example.test/x" style="color:#0f6f8c;text-decoration:underline;">link</a></p>',
   headerName: "IMSDA Events",
+  organizationName: "Iowa-Missouri Conference of Seventh-day Adventists",
   whyLine: "You got this because you registered for an event.",
   helpLine: "Questions about this event? Email help@example.test.",
   unsubscribeUrl: "https://events.example.test/unsubscribe/abc",
@@ -123,10 +124,10 @@ describe("email layout with an event look", () => {
     expect(html).toContain("Questions about this event? Email help@example.test.");
     expect(html).toContain("Sent by <b");
     expect(html).toContain("IMSDA Events");
-    const content = { headerName: "IMSDA Events", whyLine: input.whyLine, helpLine: input.helpLine };
+    const content = { headerName: "IMSDA Events", organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", whyLine: input.whyLine, helpLine: input.helpLine };
     // The text part is written from the same footer content whether or not a look applies; the look is not an input to it.
     expect(appendEmailPlainTextFooter("Hello.", content)).toBe(
-      "Hello.\n\n--\nSent by IMSDA Events for the Iowa-Missouri Conference of Seventh-day Adventists.\nYou got this because you registered for an event.\nQuestions about this event? Email help@example.test.\n",
+      "Hello.\n\n--\nSent by IMSDA Events · Iowa-Missouri Conference of Seventh-day Adventists\nYou got this because you registered for an event.\nQuestions about this event? Email help@example.test.\n",
     );
   });
 });

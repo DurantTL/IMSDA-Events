@@ -153,14 +153,20 @@ import type { FormCalculation, RegistrationFormDefinition } from "@/modules/form
 import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
 import { emailIsClubLinked } from "@/modules/communications/email-layout";
+import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding, type BrandingReader } from "@/modules/system-admin/branding";
+import { BRANDING_SELECT, resolveBranding, type Branding } from "@/modules/system-admin/branding-domain";
 
-const fallbackSettings = {
-  deliveryMode: "LOCAL_CAPTURE" as const,
-  senderName: "IMAdventist",
-  senderEmail: null,
-  replyToEmail: null,
-  internalNotificationEmails: [] as string[],
-};
+/** Settings for an event that has no row yet: captured locally, sent under the product's name from Platform settings (#2026). */
+async function fallbackSettings(client: BrandingReader) {
+  return {
+    deliveryMode: "LOCAL_CAPTURE" as const,
+    senderName: (await loadBranding(client)).productName,
+    senderEmail: null,
+    replyToEmail: null,
+    internalNotificationEmails: [] as string[],
+  };
+}
 
 const outboxStatuses: MessageOutboxStatusValue[] = [
   "PENDING",
@@ -509,8 +515,10 @@ export async function ensureEventMessagingDefaults(eventId: string) {
   // because somebody edited the platform later.
   const platform = await prisma.platformSettings.findUnique({
     where: { id: "platform" },
-    select: { defaultSenderName: true },
+    select: { ...BRANDING_SELECT, defaultSenderName: true },
   });
+  // The display name for a new event: the platform's, else the product's name, read here so nothing is read in the transaction.
+  const defaultSenderName = platform?.defaultSenderName || resolveBranding(platform).productName;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await prisma.$transaction(async (tx) => {
@@ -519,7 +527,7 @@ export async function ensureEventMessagingDefaults(eventId: string) {
           update: {},
           create: {
             eventId,
-            senderName: platform?.defaultSenderName || fallbackSettings.senderName,
+            senderName: defaultSenderName,
             // The reply-to is the event's own override (#1043); blank follows the platform's. Not paused: real email is on
             // for a new event wherever this environment has email configured.
             replyToEmail: null,
@@ -651,7 +659,7 @@ async function loadBalanceReminderState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: BalanceReminderCandidate[] = registrations.map((registration) => {
     const contact = recordFromJson(registration.contactSnapshot);
@@ -808,7 +816,7 @@ async function loadShirtSizeRequestState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: ShirtSizeCandidate[] = registrations.map((registration) => {
     const contact = recordFromJson(registration.contactSnapshot);
@@ -1595,6 +1603,7 @@ export async function sendTestMessage(
     }),
   ]);
   const version = template?.versions[0];
+  const branding = await loadBranding(prisma);
   if (!event || !settings || !template || !version) {
     throw new MessagingError("TEMPLATE_NOT_FOUND", "That published message template is not available.");
   }
@@ -1634,11 +1643,11 @@ export async function sendTestMessage(
     event_name: event.name,
     event_dates: formatMessageDateRange(event.startsAt, event.endsAt, { timeZone: event.timezone }),
     event_location: event.location || "Location to be announced",
-    reply_to_email: settings.replyToEmail || settings.senderEmail || "the IMSDA event office",
+    reply_to_email: settings.replyToEmail || settings.senderEmail || eventOfficeLabel(branding),
     contact_email: event.supportContact
       || settings.replyToEmail
       || settings.senderEmail
-      || "the IMSDA event office",
+      || eventOfficeLabel(branding),
     // This event's own lodging rather than the sample's, so a preview never
     // pairs one event's dates and venue with another event's hotel.
     hotel_information: buildHotelInformationBlock(event),
@@ -1779,6 +1788,7 @@ export async function enqueueBalanceReminderBatch(
 ): Promise<BalanceReminderBatchOperation> {
   await ensureEventMessagingDefaults(eventId);
   const prisma = getPrisma();
+  const branding = await loadBranding(prisma);
   let transactionResult:
     | (Omit<BalanceReminderBatchOperation, "capturedCount"> & {
       existingCapturedCount: number;
@@ -1905,11 +1915,11 @@ export async function enqueueBalanceReminderBatch(
               reply_to_email: state.settings.replyToEmail
                 || state.settings.senderEmail
                 || state.event.supportContact
-                || "the IMSDA event office",
+                || eventOfficeLabel(branding),
               contact_email: state.event.supportContact
                 || state.settings.replyToEmail
                 || state.settings.senderEmail
-                || "the IMSDA event office",
+                || eventOfficeLabel(branding),
               registration_contact_email: recipient.recipientEmail,
               hotel_information: buildHotelInformationBlock(state.event),
               payment_instructions: state.event.billingMode === "ATTENDEE_PAY"
@@ -2078,6 +2088,7 @@ export async function enqueueShirtSizeRequestBatch(
 ): Promise<ShirtSizeRequestBatchOperation> {
   await ensureEventMessagingDefaults(eventId);
   const prisma = getPrisma();
+  const branding = await loadBranding(prisma);
   let transactionResult:
     | (Omit<ShirtSizeRequestBatchOperation, "capturedCount"> & {
       existingCapturedCount: number;
@@ -2215,11 +2226,11 @@ export async function enqueueShirtSizeRequestBatch(
               reply_to_email: state.settings.replyToEmail
                 || state.settings.senderEmail
                 || state.event.supportContact
-                || "the IMSDA event office",
+                || eventOfficeLabel(branding),
               contact_email: state.event.supportContact
                 || state.settings.replyToEmail
                 || state.settings.senderEmail
-                || "the IMSDA event office",
+                || eventOfficeLabel(branding),
               registration_contact_email: recipient.recipientEmail,
               hotel_information: buildHotelInformationBlock(state.event),
             },
@@ -2395,7 +2406,7 @@ async function loadClubAssignmentState(
     throw new MessagingError("MESSAGE_NOT_FOUND", "That event is no longer available.");
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const version = template?.versions[0] ?? null;
   const candidates: ClubAssignmentCandidate[] = registrations.map((row) => {
     const contact = recordFromJson(row.registration.contactSnapshot);
@@ -2445,9 +2456,10 @@ async function loadClubAssignmentState(
     body: version?.bodyTemplate ?? DEFAULT_MESSAGE_TEMPLATES.CLUB_ASSIGNMENTS.body,
   };
   const preview = computeClubAssignmentPreview(candidates, context, selection, now);
+  const branding = await loadBranding(client);
   const first = preview.recipients[0];
   if (first) {
-    const rendered = renderClubAssignmentMessage(source, event, settings, first);
+    const rendered = renderClubAssignmentMessage(source, event, settings, branding, first);
     // The link is the club portal page (sign-in required), not a private
     // token link, so the preview shows exactly what will be sent.
     preview.sample = {
@@ -2462,6 +2474,7 @@ async function loadClubAssignmentState(
     settings,
     source,
     preview,
+    branding,
   };
 }
 
@@ -2486,6 +2499,7 @@ function renderClubAssignmentMessage(
   source: { subject: string; body: string; preheader?: string | null },
   event: { id: string; name: string; supportContact: string | null },
   settings: { replyToEmail: string | null; senderEmail: string | null },
+  branding: Branding,
   recipient: Pick<ClubAssignmentRecipient, "organizationId" | "teamKey" | "recipientName" | "confirmationCode" | "assignmentBlock">,
 ) {
   return renderMessageTemplate(
@@ -2500,11 +2514,11 @@ function renderClubAssignmentMessage(
       reply_to_email: settings.replyToEmail
         || settings.senderEmail
         || event.supportContact
-        || "the IMSDA event office",
+        || eventOfficeLabel(branding),
       contact_email: event.supportContact
         || settings.replyToEmail
         || settings.senderEmail
-        || "the IMSDA event office",
+        || eventOfficeLabel(branding),
     },
   );
 }
@@ -2623,7 +2637,7 @@ export async function enqueueClubAssignmentBatch(
         let suppressedCount = 0;
 
         for (const recipient of state.preview.recipients) {
-          const rendered = renderClubAssignmentMessage(source, state.event, state.settings, recipient);
+          const rendered = renderClubAssignmentMessage(source, state.event, state.settings, state.branding, recipient);
           if (!rendered.isComplete) {
             throw new MessagingError(
               "INVALID_TEMPLATE",
@@ -3560,6 +3574,8 @@ export async function enqueuePublicRegistrationMessages(
   input: RegistrationMessageInput,
 ): Promise<QueuedRegistrationMessages> {
   const isDeferredOrganizationBilling = input.event.billingMode === "DEFERRED_ORGANIZATION_INVOICE";
+  // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
+  const branding = await loadBranding(tx);
   const billedToGroup = isDeferredOrganizationBilling && Boolean(input.billedToGroup);
   const registrantNote = input.registrantNote ?? null;
   const registrantTemplateKey = selectRegistrationMessageTemplate({
@@ -3620,7 +3636,7 @@ export async function enqueuePublicRegistrationMessages(
         replyToEmail: settingsRow.replyToEmail,
         internalNotificationEmails: stringArrayFromJson(settingsRow.internalNotificationEmails),
       }
-    : fallbackSettings;
+    : await fallbackSettings(tx);
   const registrantName = formatPersonName(input.identity);
   const attendeeSummary = registrationSummary(
     input.definition,
@@ -3669,11 +3685,11 @@ export async function enqueuePublicRegistrationMessages(
     ),
     payment_instructions: paymentInstructionsText,
     portal_url: REGISTRATION_MANAGE_LINK_SENTINEL,
-    reply_to_email: settings.replyToEmail || settings.senderEmail || "the IMSDA event office",
+    reply_to_email: settings.replyToEmail || settings.senderEmail || eventOfficeLabel(branding),
     contact_email: eventDetails?.supportContact
       || settings.replyToEmail
       || settings.senderEmail
-      || "the IMSDA event office",
+      || eventOfficeLabel(branding),
     registration_contact_email: input.identity.email.trim().toLowerCase(),
     hotel_information: buildHotelInformationBlock(eventDetails),
     // A public submission takes no payment inline, so the balance is the whole
@@ -3724,7 +3740,7 @@ export async function enqueuePublicRegistrationMessages(
       templateKey: "INTERNAL_NEW_REGISTRATION",
       kind: "INTERNAL",
       email,
-      name: "IMSDA event team",
+      name: eventTeamName(branding),
     });
   }
 
@@ -3914,7 +3930,7 @@ async function loadSelectedAudienceState(
     );
   }
 
-  const settings = settingsRow ?? fallbackSettings;
+  const settings = settingsRow ?? await fallbackSettings(client);
   const staticTemplate = templates[0] ?? null;
   const staticVersion = staticTemplate?.versions[0] ?? null;
   const confirmationTemplates = Object.fromEntries(templates.map((template) => {

@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@/lib/brand";
 import { PortalMastheadActions } from "@/components/portal-masthead-actions";
 import { BrandLink } from "@/components/brand-link";
 import { systemRoleText } from "@/modules/access/role-descriptions";
@@ -48,12 +47,12 @@ export function coordinatorMastheadModel(input: {
   };
 }
 
-/** The masthead markup: IMSDA identity, "Club coordination", the person and role. No staff or system links, no role picker. The same outlined buttons as the club masthead (#1555): the "Your account" drop-down (Profile and security live there), Forms help and Sign out. */
+/** The masthead markup: the brand link, "Club coordination", the person and role. No staff or system links, no role picker. The same outlined buttons as the club masthead (#1555): the "Your account" drop-down (Profile and security live there), Forms help and Sign out. */
 export function CoordinatorMastheadView({ model, formsHelpContact }: { model: CoordinatorMastheadModel; formsHelpContact?: FormsHelpContact }) {
   return (
     <header className="club-masthead coordinator-masthead">
       <div className="club-masthead-inner">
-        <BrandLink label="IMAdventist Club coordination, calendar" className="club-masthead-brand" wordmark={<span><small>{PRODUCT_NAME}</small><strong>Club coordination</strong></span>} />
+        <BrandLink labelSuffix="Club coordination, calendar" className="club-masthead-brand" section={{ text: "Club coordination" }} />
         <PortalMastheadActions
           formsHelpContact={formsHelpContact}
           signOut={model.signOut}

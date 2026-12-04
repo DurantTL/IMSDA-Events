@@ -103,7 +103,7 @@ export function transferReasonProblem(reason: string): string | null {
   return null;
 }
 
-/** A transfer is only ever within IMSDA, and only ever between two different clubs. */
+/** A transfer is only ever within the conference, and only ever between two different clubs. */
 export function transferOrganizationsProblem(fromOrganizationId: string, toOrganizationId: string): string | null {
   if (fromOrganizationId === toOrganizationId) return "Choose the member's current club, not your own.";
   return null;

@@ -9,6 +9,7 @@ import { HoneypotField } from "@/components/honeypot-field";
 import { SecurityCheck, securityCheckLoadFailed, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import formsHelpStyles from "@/components/forms-help.module.css";
 import styles from "@/components/problem-report-form.module.css";
+import type { FormsHelpContact } from "@/modules/system-admin/forms-help-contact";
 import {
   buildProblemReportDetails,
   PROBLEM_REPORT_EMAIL_MAX,
@@ -44,7 +45,7 @@ export function readBrowserFacts(): BrowserFacts {
   };
 }
 
-type Config = { siteKey: string | null; email: string | null };
+type Config = { siteKey: string | null; email: string | null; contact?: FormsHelpContact };
 
 export function ProblemReportSection() {
   const check = useRef<SecurityCheckHandle>(null);
@@ -79,7 +80,7 @@ export function ProblemReportSection() {
     try {
       const response = await fetch(ENDPOINT, { cache: "no-store" });
       const body = await response.json() as Partial<Config>;
-      setConfig({ siteKey: body.siteKey ?? null, email: body.email ?? null });
+      setConfig({ siteKey: body.siteKey ?? null, email: body.email ?? null, contact: body.contact ?? undefined });
       if (body.email) setEmail((current) => (emailTouched || current ? current : body.email ?? ""));
     } catch {
       // The form still works: without a site key the server decides (a blocked check never leaves anyone stuck).
@@ -191,7 +192,7 @@ export function ProblemReportSection() {
               </span>
             </label>
             <HoneypotField onChange={setWebsite} value={website} />
-            <SecurityCheck action="problem-report" config={config?.siteKey ? { siteKey: config.siteKey } : null} handleRef={check} />
+            <SecurityCheck action="problem-report" config={config?.siteKey ? { siteKey: config.siteKey, contact: config.contact } : null} handleRef={check} />
             {error && <p className={`form-error ${styles.error}`} role="alert">{error}</p>}
             <button className={`primary-button ${styles.send}`} disabled={busy} type="submit">{busy ? "Sending…" : "Send report"}</button>
           </form>

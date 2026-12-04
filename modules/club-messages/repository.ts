@@ -27,6 +27,7 @@ import {
 } from "@/modules/club-messages/domain";
 import type { ClubMessageSendInput } from "@/modules/club-messages/schemas";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Club messages (#1691). The callers (the page, the route handlers) have already checked the club role; every function
@@ -103,6 +104,7 @@ export async function previewClubMessage(
   const prisma = getPrisma();
   const { clubName } = await guard(prisma, organizationId, capabilities);
   const sender = await loadSender(prisma, actor);
+  const { productName } = await loadBranding(prisma);
   const [audience, sentToday] = await Promise.all([
     resolveClubMessageAudience(prisma, organizationId, input.audience, now),
     prisma.clubMessage.findUnique({ where: { organizationId_sentOn: { organizationId, sentOn: clubMessageDay(now) } }, select: { id: true } }),
@@ -111,7 +113,7 @@ export async function previewClubMessage(
     recipientCount: audience.recipients.length,
     leftOutCount: displayLeftOutCount(audience.skipped),
     alreadySentToday: sentToday !== null,
-    email: clubMessageEmail({ subject: input.subject, body: input.body, clubName, senderName: sender.name, canReply: sender.replyTo !== null }),
+    email: clubMessageEmail({ subject: input.subject, body: input.body, clubName, senderName: sender.name, canReply: sender.replyTo !== null, productName }),
   };
 }
 
@@ -152,7 +154,7 @@ export async function sendClubMessage(
   if (!isAccountEmailConfigured()) {
     throw new ClubMessageError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent and today's message is still available.");
   }
-  const accountSender = getAccountEmailSender();
+  const accountSender = getAccountEmailSender(await loadBranding());
   const prisma = getPrisma();
   const sentOn = clubMessageDay(now);
   const contentHash = clubMessageContentHash(input);
@@ -176,6 +178,7 @@ export async function sendClubMessage(
       throw new ClubMessageError("NO_RECIPIENTS", "No one in that choice can get an email, so nothing was sent and today's message is still available.");
     }
     const sender = await loadSender(tx, actor);
+    const { productName } = await loadBranding(tx);
     const who = actorFields(actor);
     const id = randomUUID();
     // The daily limit. ON CONFLICT DO NOTHING keeps the transaction usable: a conflict on (club, day) or on (club,
@@ -211,7 +214,7 @@ export async function sendClubMessage(
     const correlationId = randomUUID();
     const outboxIds: string[] = [];
     for (const recipient of audience.recipients) {
-      const content = clubMessageEmail({ subject: input.subject, body: input.body, clubName, senderName: sender.name, canReply: sender.replyTo !== null });
+      const content = clubMessageEmail({ subject: input.subject, body: input.body, clubName, senderName: sender.name, canReply: sender.replyTo !== null, productName });
       const message = await tx.messageOutbox.create({
         data: {
           eventId: null,

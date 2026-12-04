@@ -108,6 +108,13 @@ describe("outbox keys and the email", () => {
     expect(text).not.toContain("secret code");
     expect(text).not.toContain("12345");
   });
+  it("is role-aware: a registrar or reporter is told how to stop the reminders, and no director-only wording", () => {
+    const base = { recipientName: "Sam Example", clubName: "Test Pathfinders", item, calendarUrl: "https://events.example.test/x" };
+    expect(calendarReminderEmail(base).bodyText).toContain("A club director or deputy can turn these reminders off on the calendar page.");
+    const staff = calendarReminderEmail({ ...base, recipientIsStaff: true }).bodyText;
+    expect(staff).toContain("You can stop these reminders from the link in this email.");
+    expect(staff).not.toContain("A club director or deputy can turn");
+  });
   it("leaves out the time and place lines when there are none", () => {
     const email = calendarReminderEmail({ recipientName: "", clubName: "Test Pathfinders", item: { ...item, startTime: null, endTime: null, location: null }, calendarUrl: "https://events.example.test/x" });
     expect(email.bodyText).not.toMatch(/^Time:/m);
@@ -145,6 +152,11 @@ describe("times and the item form", () => {
     expect(() => clubCalendarReminderSettingSchema.parse({ enabled: true, daysBefore: 15 })).toThrow();
     expect(() => clubCalendarReminderSettingSchema.parse({ enabled: true, daysBefore: 1.5 })).toThrow();
     expect(() => clubCalendarReminderSettingSchema.parse({ enabled: "yes", daysBefore: 2 })).toThrow();
+  });
+  it("takes an optional registrar and reporter switch that must be true or false", () => {
+    expect(clubCalendarReminderSettingSchema.parse({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true })).toEqual({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
+    expect(clubCalendarReminderSettingSchema.parse({ enabled: true, daysBefore: 2 }).includeRegistrarsAndReporters).toBeUndefined();
+    expect(() => clubCalendarReminderSettingSchema.parse({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: "yes" })).toThrow();
   });
   it("reads ?month only in the form YYYY-MM", () => {
     expect(parseMonthQuery("2026-11")).toBe("2026-11");

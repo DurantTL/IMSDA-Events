@@ -2,14 +2,18 @@ import type { Metadata } from "next";
 import { BrandLink } from "@/components/brand-link";
 import { PublicRegistrationRecoveryForm } from "@/components/public-registration-recovery-form";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Manage your registration",
-  description: "Open or recover access to an IMSDA event registration.",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Manage your registration",
+    description: `Open or recover access to an event registration with ${branding.shortName}.`,
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
 export default async function RecoverRegistrationPage({
   searchParams,

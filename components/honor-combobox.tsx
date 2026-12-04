@@ -5,7 +5,8 @@ import { Search } from "lucide-react";
 import { focusSearchInput, SearchClearButton } from "@/components/search-clear-button";
 import { visibleBottomBarTop } from "@/components/fixed-bottom-bars";
 import styles from "@/components/honor-combobox.module.css";
-import { comboboxKeyResult, comboboxPopoverPlacement, filterHonorsByWordPrefix, type ComboboxPlacement } from "@/modules/honors/honor-search";
+import { comboboxKeyResult, comboboxPopoverPlacement, searchHonors, type ComboboxPlacement } from "@/modules/honors/honor-search";
+import { requirementSearchWords, type HonorRequirementMatch } from "@/modules/requirements/search";
 
 export type HonorComboboxOption = {
   id: string;
@@ -17,12 +18,21 @@ export type HonorComboboxOption = {
    * skipped by the arrow keys, ignored by click and Enter.
    */
   unavailableReason?: string;
+  /** Searched like the name, so a code or an AdventSource catalog number finds the honor (#2112). */
+  code?: string | null;
+  catalogNumber?: string | null;
 };
 
-const isUnavailable = (choice: HonorComboboxOption | undefined) => Boolean(choice?.unavailableReason);
+/** A listed choice with how it was found: a similar name, or a line of its requirements (#2112). */
+type Choice = HonorComboboxOption & { similar?: boolean; snippet?: string };
+
+/** The pause after the last keystroke before honors are looked up by what their requirements say (#2112). */
+const REQUIREMENT_SEARCH_PAUSE_MS = 300;
+
+const isUnavailable = (choice: Choice | undefined) => Boolean(choice?.unavailableReason);
 
 /** The index of the nearest pickable choice from `from`, stepping by `step` and wrapping; `from` itself when none can be picked. */
-function nextPickable(choices: readonly HonorComboboxOption[], from: number, step: 1 | -1) {
+function nextPickable(choices: readonly Choice[], from: number, step: 1 | -1) {
   for (let tried = 0, index = from; tried < choices.length; tried += 1, index = (index + step + choices.length) % choices.length) {
     if (!isUnavailable(choices[index])) return index;
   }
@@ -101,8 +111,57 @@ export function HonorCombobox({
   const [placement, setPlacement] = useState<ComboboxPlacement & { lift: number }>({ side: "below", maxHeight: 224, lift: 48 });
 
   const query = typed ?? "";
-  const matches = useMemo(() => filterHonorsByWordPrefix(options, query), [options, query]);
-  const choices: HonorComboboxOption[] = useMemo(
+  const found = useMemo(() => searchHonors(options, query), [options, query]);
+  // Honors whose requirements mention what was typed (#2112): only for honors, only ones this picker offers, after the name matches.
+  const requirementWords = useMemo(() => (noun === "honor" ? requirementSearchWords(query) : null), [noun, query]);
+  // The name list narrows on every keystroke; the requirement lookup waits for a short pause after the last one.
+  const [settledQuery, setSettledQuery] = useState(query);
+  useEffect(() => {
+    if (query === settledQuery) return;
+    const timer = setTimeout(() => setSettledQuery(query), REQUIREMENT_SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [query, settledQuery]);
+  const [requirementMatches, setRequirementMatches] = useState<{ query: string; matches: HonorRequirementMatch[] }>({ query: "", matches: [] });
+  const requirementsRefused = useRef(false);
+  useEffect(() => {
+    const words = noun === "honor" && open ? requirementSearchWords(settledQuery) : null;
+    if (!words || requirementsRefused.current) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch(`/api/honors/requirement-search?q=${encodeURIComponent(settledQuery.trim())}`, { cache: "no-store", signal: controller.signal });
+        // Not allowed to ask (a staff role without the catalog): stop asking; the name matches carry on alone.
+        if (response.status === 401 || response.status === 403) { requirementsRefused.current = true; return; }
+        if (!response.ok) return;
+        const body = await response.json() as { matches?: HonorRequirementMatch[] };
+        if (!controller.signal.aborted) setRequirementMatches({ query: settledQuery, matches: Array.isArray(body.matches) ? body.matches : [] });
+      } catch {
+        // A failed or cancelled request leaves the name matches as they are.
+      }
+    })();
+    return () => controller.abort();
+  }, [settledQuery, noun, open]);
+  const requirementChoices: Choice[] = useMemo(() => {
+    if (!requirementWords || requirementMatches.query !== settledQuery || settledQuery !== query) return [];
+    const shown = new Set(found.map((match) => match.option.id));
+    const byId = new Map(options.map((option) => [option.id, option]));
+    const seen = new Set<string>();
+    const listed: Choice[] = [];
+    for (const match of requirementMatches.matches) {
+      const option = byId.get(match.honorId);
+      if (!option || shown.has(option.id) || seen.has(option.id)) continue;
+      seen.add(option.id);
+      listed.push({ ...option, snippet: match.snippet });
+      if (listed.length === 8) break;
+    }
+    return listed;
+  }, [requirementWords, requirementMatches, settledQuery, query, found, options]);
+  const matches: Choice[] = useMemo(
+    () => [...found.map((match) => ({ ...match.option, similar: match.kind === "similar" })), ...requirementChoices],
+    [found, requirementChoices],
+  );
+  const firstRequirementIndex = (allLabel !== undefined && query.trim() === "" ? 1 : 0) + found.length;
+  const choices: Choice[] = useMemo(
     () => (allLabel !== undefined && query.trim() === "" ? [{ id: "", name: allLabel }, ...matches] : [...matches]),
     [allLabel, matches, query],
   );
@@ -164,7 +223,7 @@ export function HonorCombobox({
     else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
   }, [open, safeActive, baseId]);
 
-  function choose(choice: HonorComboboxOption | undefined) {
+  function choose(choice: Choice | undefined) {
     if (!choice || isUnavailable(choice)) return;
     onChange(choice.id);
     setTyped(null);
@@ -191,6 +250,35 @@ export function HonorCombobox({
     const step = event.key === "ArrowUp" ? -1 : 1;
     setActive(event.key === "ArrowDown" || event.key === "ArrowUp" ? nextPickable(choices, result.active, step) : result.active);
     if (!result.open && event.key === "Escape" && result.handled) setTyped(null);
+  }
+
+  function renderChoice(choice: Choice, index: number) {
+    const unavailable = isUnavailable(choice);
+    const note = choice.unavailableReason ?? choice.detail;
+    return (
+      <li
+        aria-disabled={unavailable ? "true" : undefined}
+        aria-selected={!unavailable && index === safeActive}
+        className={[!unavailable && index === safeActive ? "active" : "", unavailable ? styles.unavailable : ""].filter(Boolean).join(" ") || undefined}
+        id={optionId(index)}
+        key={choice.id || "all"}
+        // mousedown, not click: the input's blur would otherwise close the list first. An unavailable choice only keeps focus in the input.
+        onMouseDown={(event) => { event.preventDefault(); choose(choice); }}
+        role="option"
+      >
+        {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
+        {note || choice.similar || choice.snippet ? (
+          <span className={styles.label}>
+            {choice.name}
+            {note && <span className={styles.detail}>{" "}({note})</span>}
+            {choice.similar && <><span className="sr-only">, similar name</span><span aria-hidden="true" className={styles.detail}>{" "}Similar name</span></>}
+            {choice.snippet && <><span className="sr-only">, requirements: </span><span className={styles.snippet}>{choice.snippet}</span></>}
+          </span>
+        ) : (
+          choice.name
+        )}
+      </li>
+    );
   }
 
   return (
@@ -237,31 +325,15 @@ export function HonorCombobox({
         role="listbox"
         style={placement.side === "above" ? { maxHeight: placement.maxHeight, top: "auto", bottom: placement.lift } : { maxHeight: placement.maxHeight }}
       >
-        {choices.map((choice, index) => {
-          const unavailable = isUnavailable(choice);
-          return (
-            <li
-              aria-disabled={unavailable ? "true" : undefined}
-              aria-selected={!unavailable && index === safeActive}
-              className={[!unavailable && index === safeActive ? "active" : "", unavailable ? styles.unavailable : ""].filter(Boolean).join(" ") || undefined}
-              id={optionId(index)}
-              key={choice.id || "all"}
-              // mousedown, not click: the input's blur would otherwise close the list first. An unavailable choice only keeps focus in the input.
-              onMouseDown={(event) => { event.preventDefault(); choose(choice); }}
-              role="option"
-            >
-              {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
-              {choice.unavailableReason ?? choice.detail ? (
-                <span className={styles.label}>
-                  {choice.name}
-                  <span className={styles.detail}>{" "}({choice.unavailableReason ?? choice.detail})</span>
-                </span>
-              ) : (
-                choice.name
-              )}
-            </li>
-          );
-        })}
+        {choices.slice(0, firstRequirementIndex).map((choice, index) => renderChoice(choice, index))}
+        {requirementChoices.length > 0 && (
+          <li className={styles.groupWrap} role="presentation">
+            <ul aria-labelledby={`${baseId}-req-heading`} className={styles.group} role="group">
+              <li aria-hidden="true" className={styles.groupHeading} id={`${baseId}-req-heading`}>Requirements mention &ldquo;{query.trim()}&rdquo;</li>
+              {requirementChoices.map((choice, offset) => renderChoice(choice, firstRequirementIndex + offset))}
+            </ul>
+          </li>
+        )}
         {choices.length === 0 && <li className="honor-combobox-empty" role="presentation">No {noun} matches</li>}
       </ul>
       <span aria-live="polite" className="sr-only" role="status">

@@ -244,13 +244,13 @@ describe("calendar page wiring (#1202, #1203)", () => {
     expect(css).toMatch(/@media \(min-width: 1001px\) \{\s*\.calendar-board \{ grid-template-columns: minmax\(0, 1fr\) 320px; \}/);
   });
 
-  it("shows a colour key for the categories in the month, and IMSDA events", () => {
-    expect(page).toContain("monthKeyEntries(monthItems, toneMap)");
+  it("shows a colour key for the categories in the month, and the organization's events", () => {
+    expect(page).toContain("monthKeyEntries(monthItems, toneMap, branding.shortName)");
     expect(css).toMatch(/\.calendar-categories \{ display: flex; flex-wrap: wrap;/);
     expect(css).toMatch(/\.calendar-day-detail \{ max-height: calc\(100vh - 24px\); overflow-y: auto; overscroll-behavior: contain; \}/);
     expect(css).toMatch(/\.calendar-bar-title \{ flex: 0 0 auto; max-width: 100%;/);
     expect(page).toContain('<span aria-hidden="true" className="calendar-swatch" />');
-    expect(page).toContain("IMSDA event");
+    expect(page).toContain("`${shortName} event`");
     expect(css).toMatch(/\.calendar-categories a \{\s*flex: none; display: inline-flex; min-height: 44px;/);
   });
 

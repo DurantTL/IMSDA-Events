@@ -135,6 +135,8 @@ export function notRestoredNotice(input: {
   /** Whether class changes are still open for the registration's site. */
   changesOpen: boolean;
   ownerKind: "club" | "group";
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 }) {
   const dropped = input.items.filter((item) => !item.keptBecause);
   const kept = input.items.filter((item) => item.keptBecause);
@@ -169,7 +171,7 @@ export function notRestoredNotice(input: {
       lines.push("Class changes have closed, so please contact the event office about these picks.");
     }
   }
-  lines.push("", "IMAdventist");
+  lines.push("", input.productName);
   const total = input.items.length;
   const subject = dropped.length > 0
     ? `${dropped.length === 1 ? "A class pick was" : `${dropped.length} class picks were`} not restored for ${input.eventName}`

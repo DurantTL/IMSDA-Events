@@ -36,7 +36,7 @@ export class ClubCalendarError extends Error {
   }
 }
 
-export type ReminderSettingView = { enabled: boolean; daysBefore: number };
+export type ReminderSettingView = { enabled: boolean; daysBefore: number; includeRegistrarsAndReporters: boolean };
 
 export type ClubCalendarView = {
   month: CalendarMonth;
@@ -56,8 +56,8 @@ export async function clubCalendarAvailable(organizationId: string): Promise<boo
 }
 
 export async function readReminderSetting(organizationId: string): Promise<ReminderSettingView> {
-  const row = await getPrisma().clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true } });
-  return row ?? { enabled: false, daysBefore: REMINDER_DAYS_DEFAULT };
+  const row = await getPrisma().clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true, includeRegistrarsAndReporters: true } });
+  return row ?? { enabled: false, daysBefore: REMINDER_DAYS_DEFAULT, includeRegistrarsAndReporters: false };
 }
 
 /** The month agenda for this club, or null when the club has not switched the calendar on. */
@@ -223,7 +223,7 @@ export async function deleteClubCalendarItem(
   });
 }
 
-/** Turns reminders on or off and sets how many days before. Audited only when something changed. */
+/** Turns reminders on or off, sets how many days before and whether registrars and reporters are reminded too. Audited only when something changed. */
 export async function setClubCalendarReminders(
   organizationId: string,
   input: ClubCalendarReminderSettingInput,
@@ -232,32 +232,44 @@ export async function setClubCalendarReminders(
 ): Promise<ReminderSettingView> {
   return getPrisma().$transaction(async (tx) => {
     await guardWrite(tx, organizationId, capabilities);
-    const current = await tx.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true } });
-    const before = current ?? { enabled: false, daysBefore: REMINDER_DAYS_DEFAULT };
-    if (current && before.enabled === input.enabled && before.daysBefore === input.daysBefore) return before;
-    if (!current && !input.enabled && input.daysBefore === REMINDER_DAYS_DEFAULT) return before;
+    const current = await tx.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true, includeRegistrarsAndReporters: true } });
+    const before: ReminderSettingView = current
+      ? { enabled: current.enabled, daysBefore: current.daysBefore, includeRegistrarsAndReporters: current.includeRegistrarsAndReporters === true }
+      : { enabled: false, daysBefore: REMINDER_DAYS_DEFAULT, includeRegistrarsAndReporters: false };
+    const staff = input.includeRegistrarsAndReporters ?? before.includeRegistrarsAndReporters;
+    if (current && before.enabled === input.enabled && before.daysBefore === input.daysBefore && before.includeRegistrarsAndReporters === staff) return before;
+    if (!current && !input.enabled && input.daysBefore === REMINDER_DAYS_DEFAULT && !staff) return before;
     const who = actorFields(actor);
     await tx.clubCalendarReminderSetting.upsert({
       where: { organizationId },
-      update: { enabled: input.enabled, daysBefore: input.daysBefore, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
-      create: { organizationId, enabled: input.enabled, daysBefore: input.daysBefore, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
+      update: { enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
+      create: { organizationId, enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
     });
     const audit = auditActor(actor);
     const action = before.enabled !== input.enabled
       ? (input.enabled ? "CLUB_CALENDAR_REMINDERS_TURNED_ON" : "CLUB_CALENDAR_REMINDERS_TURNED_OFF")
-      : "CLUB_CALENDAR_REMINDER_DAYS_CHANGED";
+      : before.daysBefore !== input.daysBefore
+        ? "CLUB_CALENDAR_REMINDER_DAYS_CHANGED"
+        : (staff ? "CLUB_CALENDAR_REMINDER_STAFF_TURNED_ON" : "CLUB_CALENDAR_REMINDER_STAFF_TURNED_OFF");
+    const summaries: Record<string, string> = {
+      CLUB_CALENDAR_REMINDERS_TURNED_ON: "Turned on club calendar reminder emails.",
+      CLUB_CALENDAR_REMINDERS_TURNED_OFF: "Turned off club calendar reminder emails.",
+      CLUB_CALENDAR_REMINDER_DAYS_CHANGED: "Changed how many days before club calendar reminder emails go out.",
+      CLUB_CALENDAR_REMINDER_STAFF_TURNED_ON: "Turned on club calendar reminder emails for registrars and reporters.",
+      CLUB_CALENDAR_REMINDER_STAFF_TURNED_OFF: "Turned off club calendar reminder emails for registrars and reporters.",
+    };
     await writeAuditLog({
       ...("actorUserId" in audit ? { actorUserId: audit.actorUserId } : {}),
       action,
       entityType: "ClubCalendarReminderSetting",
       entityId: organizationId,
-      summary: action === "CLUB_CALENDAR_REMINDERS_TURNED_ON"
-        ? "Turned on club calendar reminder emails."
-        : action === "CLUB_CALENDAR_REMINDERS_TURNED_OFF"
-          ? "Turned off club calendar reminder emails."
-          : "Changed how many days before club calendar reminder emails go out.",
-      metadata: { organizationId, enabled: input.enabled, daysBefore: input.daysBefore, previousEnabled: before.enabled, previousDaysBefore: before.daysBefore, ...audit.metadata },
+      summary: summaries[action]! + (action.startsWith("CLUB_CALENDAR_REMINDER_STAFF") || before.includeRegistrarsAndReporters === staff ? "" : ` Also turned ${staff ? "on" : "off"} reminders for registrars and reporters.`),
+      metadata: {
+        organizationId, enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff,
+        previousEnabled: before.enabled, previousDaysBefore: before.daysBefore, previousIncludeRegistrarsAndReporters: before.includeRegistrarsAndReporters,
+        ...audit.metadata,
+      },
     }, tx);
-    return { enabled: input.enabled, daysBefore: input.daysBefore };
+    return { enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff };
   });
 }

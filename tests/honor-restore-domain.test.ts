@@ -7,6 +7,7 @@ import {
   type NotRestoredPick,
   type RestoreCounts,
 } from "@/modules/honors/restore-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const counts = (overrides: Partial<Record<keyof RestoreCounts, Record<string, number>>> = {}): RestoreCounts => ({
   taken: new Map(Object.entries(overrides.taken ?? {})),
@@ -124,7 +125,7 @@ describe("restoring class picks (#880): the staff report and the director's noti
     expect(notRestoredReport([])).toEqual([]);
   });
 
-  const open = { changesOpen: true, ownerKind: "club" as const };
+  const open = { changesOpen: true, ownerKind: "club" as const, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName };
 
   it("writes one notice naming every dropped class, what to do next, and the link", () => {
     const notice = notRestoredNotice({ directorName: "Pat Director", eventName: "Honors Weekend", items: [full, limited], link: "https://events.example.test/account/clubs/c/events/e", ...open });
@@ -144,14 +145,14 @@ describe("restoring class picks (#880): the staff report and the director's noti
   });
 
   it("offers no waitlist to a group, which has none", () => {
-    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [{ ...full, ownerKind: "group" }], link: "__LINK__", changesOpen: true, ownerKind: "group" });
+    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [{ ...full, ownerKind: "group" }], link: "__LINK__", changesOpen: true, ownerKind: "group", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(notice.text).toMatch(/choose another class for these youth on your registration page/);
     expect(notice.text).not.toMatch(/waitlist/);
     expect(notice.text).toContain("__LINK__");
   });
 
   it("promises no re-picking when class changes have closed", () => {
-    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [full], link: "https://events.example.test", changesOpen: false, ownerKind: "club" });
+    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [full], link: "https://events.example.test", changesOpen: false, ownerKind: "club", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(notice.text).toMatch(/Class changes have closed, so please contact the event office/);
     expect(notice.text).not.toMatch(/choose another class|join the class waitlist|https:\/\/events/);
   });
@@ -163,7 +164,7 @@ describe("restoring class picks (#880): the staff report and the director's noti
       "Test Youth: Knot Tying (Session One) kept over capacity after class changes closed (the class filled up while the registration was not active).",
       "Test Other: Birds kept over capacity: already has attendance or completion marks (the class allows 2 youth per club and that limit was already reached).",
     ]);
-    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [kept], link: "https://events.example.test", changesOpen: false, ownerKind: "club" });
+    const notice = notRestoredNotice({ directorName: "Pat", eventName: "Honors Weekend", items: [kept], link: "https://events.example.test", changesOpen: false, ownerKind: "club", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(notice.subject).toBe("A class pick needs follow-up for Honors Weekend");
     expect(notice.text).toMatch(/Staff will follow up/);
     expect(notice.text).not.toMatch(/could not come back|choose another class/);

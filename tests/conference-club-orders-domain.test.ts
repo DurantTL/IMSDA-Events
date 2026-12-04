@@ -24,6 +24,7 @@ import { buildClubOrdersInvoiceFigures, clubOrderInvoiceLine } from "@/modules/c
 import { resolveConferenceOrdersEmail } from "@/modules/club-orders/conference-email";
 import { adventSourceOrderCsv, buildOrderLines as buildAdventSourceLines } from "@/modules/club-orders/domain";
 import { rowsForLine } from "@/modules/invoices/invoice-layout";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const items = [
   { itemId: "pin", name: "Pathfinder Conference Pin", unitPriceCents: 275 },
@@ -106,6 +107,7 @@ describe("the emails", () => {
     patchesToExchange: 7,
     itemsTotalCents: 2500,
     reviewUrl: "https://events.imsda.test/admin/club-supplies/conference-orders",
+    productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName,
   };
 
   it("the order email lists the club, church, director, items, exchanges and total, and says postage is not included", () => {
@@ -127,10 +129,11 @@ describe("the emails", () => {
     expect(conferenceOrderStaffEmail({ ...input, clubName: "{{account_action_link}}" }).bodyText).not.toContain("{{");
   });
 
-  it("goes to the conference orders setting, else the youth department address", () => {
-    expect(resolveConferenceOrdersEmail("orders@imsda.test")).toBe("orders@imsda.test");
-    expect(resolveConferenceOrdersEmail("  ")).toBe("youth@imsda.org");
-    expect(resolveConferenceOrdersEmail(null)).toBe("youth@imsda.org");
+  it("goes to the conference orders setting, else the club help address, else nowhere (#2026)", () => {
+    expect(resolveConferenceOrdersEmail("orders@imsda.test", "clubs@imsda.test")).toBe("orders@imsda.test");
+    expect(resolveConferenceOrdersEmail("  ", "clubs@imsda.test")).toBe("clubs@imsda.test");
+    expect(resolveConferenceOrdersEmail(null, " clubs@imsda.test ")).toBe("clubs@imsda.test");
+    expect(resolveConferenceOrdersEmail(null)).toBeNull();
   });
 });
 

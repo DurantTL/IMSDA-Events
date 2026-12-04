@@ -6,6 +6,7 @@ import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { isValidRelyingPartyId } from "@/modules/attendee-accounts/passkey-domain";
 import { checkEmailHeaderName } from "@/modules/communications/email-layout-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { loadEmailLayoutSettings } from "@/modules/communications/email-layout-settings";
 import { resolveFormsHelpContact, type FormsHelpContact } from "@/modules/system-admin/forms-help-contact";
 
@@ -29,17 +30,26 @@ function optionalField<T extends z.ZodType<string>>(inner: T) {
   ).nullable().optional().transform((value) => (value ? value : null));
 }
 
-/** A one-line branding name: no line breaks or control characters (like an email header name). Blank is handled by `optionalField`. */
-const brandingLine = (max: number) => z.string().max(max).refine(
-  (value) => !/[\u0000-\u001f\u007f]/.test(value),
-  "Use letters, numbers and punctuation on one line.",
-);
+/**
+ * A one-line branding value: no line breaks, tabs or other control characters, up to `max` characters. Absent stays
+ * undefined (leave as it is), blank or null clears it. One check with one readable message, so the form never shows a
+ * bare "Invalid input" for a value that is too long or has a line break.
+ */
+const brandingField = (max: number) => {
+  const message = `Use one line with no tabs, up to ${max} characters.`;
+  return z.preprocess(
+    (value) => (typeof value === "string" ? value.trim() : value),
+    z.string().max(max, message).refine((value) => !/[\u0000-\u001f\u007f]/.test(value), message).nullable().optional(),
+  ).transform((value) => (value === undefined ? undefined : value ? value : null));
+};
 
 export const optionalEmail = optionalField(
   z.email().max(200).transform((value) => value.toLowerCase()),
 );
 
-const optionalUrl = optionalField(z.url().max(500));
+
+/** A web address that opens in a browser (#2026): http or https only, so a stored value can never be a script or data link. */
+const optionalWebUrl = optionalField(z.url({ protocol: /^https?$/, error: "Use a web address that starts with http:// or https://." }).max(500));
 
 /** An email header name (#1443): 1 to 40 characters on one line. Absent means "leave as it is", never "reset". */
 const emailHeaderNameField = z.string().transform((value, ctx) => {
@@ -53,18 +63,22 @@ const emailHeaderNameField = z.string().transform((value, ctx) => {
 
 export const platformSettingsInputSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
-  logoUrl: optionalUrl,
+  logoUrl: optionalWebUrl,
   /**
    * Branding (#2026). Absent means "leave as it is" (a client from before this setting), not "clear": a blank string clears.
    * Short name and product name fall back to the organization name; the descriptor, region line and club help address
    * are left out when blank (the club help address then uses the general help address).
    */
-  shortName: z.union([z.undefined(), optionalField(brandingLine(40))]),
-  productName: z.union([z.undefined(), optionalField(brandingLine(60))]),
-  productDescriptor: z.union([z.undefined(), optionalField(brandingLine(80))]),
-  regionLine: z.union([z.undefined(), optionalField(brandingLine(80))]),
+  shortName: brandingField(40),
+  productName: brandingField(60),
+  productDescriptor: brandingField(80),
+  regionLine: brandingField(80),
+  /** One line printed on paper forms such as the team form; blank leaves it off. */
+  youthOfficeMailingAddress: brandingField(160),
+  /** The short abbreviation the conference's printed forms use in their wording, such as "IA-MO"; blank uses the short name. */
+  conferenceAbbreviation: brandingField(12),
   clubHelpEmail: z.union([z.undefined(), optionalEmail]),
-  publicWebsiteUrl: optionalUrl,
+  publicWebsiteUrl: optionalWebUrl,
   defaultTimezone: z.string().trim().min(1).max(60),
   // The central email sender (name, address, reply-to) is edited on System management > Email only (#1043), so the
   // platform settings form cannot send it and `.strict()` refuses it.
@@ -74,7 +88,7 @@ export const platformSettingsInputSchema = z.object({
   /** The site's own domain, with no https:// or path. Blank keeps passkeys off. */
   passkeyRpId: optionalField(
     z.string().max(253).transform((value) => value.toLowerCase())
-      .refine(isValidRelyingPartyId, "Enter just the domain, like events.imsda.org."),
+      .refine(isValidRelyingPartyId, "Enter just the domain, like events.example.org."),
   ),
   /**
    * The header block of the church invoice PDF (#780): the department line, the organization name, the mailing
@@ -126,7 +140,7 @@ export const platformSettingsRequestSchema = platformSettingsInputSchema.extend(
  * - `newClubApplicationEmail`: gets the "a new club applied" notice (#817).
  *   Blank means no notice is sent; applications still wait in the queue.
  * - `conferenceOrdersEmail`: gets the order email when a club orders patches and pins (#1688).
- *   Blank sends it to the youth department address, youth@imsda.org.
+ *   Blank sends it to the youth department address set in Platform settings.
  */
 export const platformAddressesInputSchema = z.object({
   supportContact: optionalEmail,
@@ -143,6 +157,8 @@ export type PlatformSettingsRecord = PlatformSettingsInput & PlatformAddressesIn
   productName: string | null;
   productDescriptor: string | null;
   regionLine: string | null;
+  youthOfficeMailingAddress: string | null;
+  conferenceAbbreviation: string | null;
   clubHelpEmail: string | null;
   /** The central sender, read-only here; `central-sender.ts` writes it. */
   defaultSenderName: string;
@@ -177,6 +193,8 @@ export async function getPlatformSettings(): Promise<PlatformSettingsRecord> {
     productName: row.productName,
     productDescriptor: row.productDescriptor,
     regionLine: row.regionLine,
+    youthOfficeMailingAddress: row.youthOfficeMailingAddress,
+    conferenceAbbreviation: row.conferenceAbbreviation,
     clubHelpEmail: row.clubHelpEmail,
     supportContact: row.supportContact,
     publicWebsiteUrl: row.publicWebsiteUrl,
@@ -223,13 +241,17 @@ export async function getPublicHelpContact(): Promise<{ phone: string | null; em
 
 /**
  * The contact the "Forms help" popup shows (#1445): Platform settings → Email header and footer → footer help email and
- * phone (#1443), the same contact every email's footer shows. A field left blank still shows the IMSDA support default
- * here, because the popup always needs a way to reach someone. Never throws: any failure shows the defaults.
+ * phone (#1443), the same contact every email's footer shows. A field left blank falls back to the homepage help
+ * contact (#2026), and a line with neither is left out of the popup. Never throws: any failure shows what is available.
  */
 export async function getFormsHelpContact(): Promise<FormsHelpContact> {
   try {
-    const settings = await loadEmailLayoutSettings(getPrisma());
-    return resolveFormsHelpContact({ email: settings.helpEmail, phone: settings.helpPhone });
+    const branding = await loadBranding();
+    const settings = await loadEmailLayoutSettings(getPrisma(), branding);
+    return resolveFormsHelpContact(
+      { email: settings.helpEmail, phone: settings.helpPhone },
+      { email: branding.generalHelpEmail, phone: branding.generalHelpPhone },
+    );
   } catch (error) {
     // Getting the database client itself can fail (bad environment); the page still loads with the defaults.
     logError("Reading the Forms help contact failed", error);
@@ -281,6 +303,8 @@ const BASELINE_FIELDS = [
   "productName",
   "productDescriptor",
   "regionLine",
+  "youthOfficeMailingAddress",
+  "conferenceAbbreviation",
   "clubHelpEmail",
   "publicWebsiteUrl",
   "defaultTimezone",
@@ -388,6 +412,8 @@ export async function updatePlatformSettings(
               productName: before.productName,
               productDescriptor: before.productDescriptor,
               regionLine: before.regionLine,
+              youthOfficeMailingAddress: before.youthOfficeMailingAddress,
+              conferenceAbbreviation: before.conferenceAbbreviation,
               clubHelpEmail: before.clubHelpEmail,
               defaultTimezone: before.defaultTimezone,
               defaultAttendeeEditPolicy: before.defaultAttendeeEditPolicy,
@@ -410,6 +436,8 @@ export async function updatePlatformSettings(
             productName: input.productName === undefined ? before?.productName ?? null : input.productName,
             productDescriptor: input.productDescriptor === undefined ? before?.productDescriptor ?? null : input.productDescriptor,
             regionLine: input.regionLine === undefined ? before?.regionLine ?? null : input.regionLine,
+            youthOfficeMailingAddress: input.youthOfficeMailingAddress === undefined ? before?.youthOfficeMailingAddress ?? null : input.youthOfficeMailingAddress,
+            conferenceAbbreviation: input.conferenceAbbreviation === undefined ? before?.conferenceAbbreviation ?? null : input.conferenceAbbreviation,
             clubHelpEmail: input.clubHelpEmail === undefined ? before?.clubHelpEmail ?? null : input.clubHelpEmail,
             defaultTimezone: input.defaultTimezone,
             defaultAttendeeEditPolicy: input.defaultAttendeeEditPolicy,

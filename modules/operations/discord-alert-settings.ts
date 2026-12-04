@@ -2,13 +2,15 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
+import { getServerEnv } from "@/lib/env";
+import { alertSiteName } from "@/modules/operations/alert-site-name";
 import { openSecret, sealSecret } from "@/lib/secret-box";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
   buildDiscordPayload,
   checkDiscordWebhookAddress,
   DISCORD_GROUPS,
-  DISCORD_TEST_MESSAGE,
+  discordTestMessage,
   describeDiscordAttempt,
   webhookLast4,
   type DiscordGroup,
@@ -222,7 +224,7 @@ async function post(url: string, message: DiscordMessage, fetchImpl: typeof fetc
     const response = await fetchImpl(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildDiscordPayload(message)),
+      body: JSON.stringify(buildDiscordPayload(message, alertSiteName(getServerEnv().APP_BASE_URL))),
       // A redirect is never followed: the address is posted to exactly where it was saved.
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
@@ -263,7 +265,7 @@ export async function sendDiscordTestMessage(
 ): Promise<DiscordTestResult> {
   const url = await readDestination();
   if (!url) return { state: "not-connected", message: "Paste a Discord webhook address and save it first." };
-  const delivery = await post(url, DISCORD_TEST_MESSAGE, options.fetchImpl ?? fetch);
+  const delivery = await post(url, discordTestMessage(alertSiteName(getServerEnv().APP_BASE_URL)), options.fetchImpl ?? fetch);
   await recordDelivery(delivery.delivered, options.now ?? new Date());
   try {
     await writeAuditLog({ actorUserId, action: "DISCORD_ALERTS_TEST_SENT", entityType: "PlatformSettings", entityId: SETTINGS_ID, summary: "Sent a test message to the Discord alert channel." });

@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
+import { useBranding } from "@/components/branding-provider";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { CreditCard, ExternalLink, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import {
@@ -258,6 +259,7 @@ export function PublicSquarePayment({
   /** The request's CSP nonce for the Square script tag (#1401); `strict-dynamic` ignores hosts. */
   nonce?: string;
 }) {
+  const { productName } = useBranding();
   const manageEndpoint = explicitManageEndpoint
     ?? `/api/public/manage/${encodeURIComponent(token ?? "")}`;
   const paymentEndpoint = `${manageEndpoint}/payment`;
@@ -379,7 +381,7 @@ export function PublicSquarePayment({
           currencyCode: "USD",
           total: {
             amount: (checkout.amountCents / 100).toFixed(2),
-            label: "IMAdventist registration",
+            label: `${productName} registration`,
           },
         });
 
@@ -456,7 +458,7 @@ export function PublicSquarePayment({
       destroyPaymentMethod(applePay);
       destroyPaymentMethod(googlePay);
     };
-  }, [cardContainerId, checkout, googlePayContainerId, sdkReady, loadAttempt]);
+  }, [cardContainerId, checkout, googlePayContainerId, sdkReady, loadAttempt, productName]);
 
   // A blocker can hold Square's script request open without refusing it: after a while, say so instead of waiting forever.
   const squareWaiting = checkout?.state === "READY" && Boolean(checkout.square) && !sdkReady && !sdkFailed;
@@ -1016,7 +1018,7 @@ export function PublicSquarePayment({
           )}
           <p>
             Use an available digital wallet or enter a card. Payment details go
-            directly to Square and are never stored by IMAdventist.
+            directly to Square and are never stored by {productName}.
           </p>
         </div>
       </div>

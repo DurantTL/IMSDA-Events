@@ -57,7 +57,9 @@ describe("embeddable calendar widget (#107)", () => {
   it("sends the embed allow-list as frame-ancestors on /embed/calendar and no frame-src embed origins", () => {
     const policy = policyFor("/embed/calendar");
     expect(policy).toContain("frame-ancestors");
-    expect(policy).toContain("https://*.imsda.org");
+    // With no EMBED_ALLOWED_ORIGINS set, only this site may frame an embed; no other organization is named in code (#2026).
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(policy).not.toMatch(/imsda/i);
     expect(policy).not.toContain("frame-ancestors 'none'");
     expect(policy).toBe(policyFor("/embed/synthetic-event/general"));
     for (const origin of embedFrameOrigins) expect(frameSources(policy)).not.toContain(origin);

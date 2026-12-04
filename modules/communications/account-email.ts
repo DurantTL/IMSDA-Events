@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import type { AccountTokenPurpose, Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { withArticle } from "@/modules/communications/branding-copy";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 import {
   ACTIVATION_LIFETIME_MINUTES,
   RESET_LIFETIME_MINUTES,
@@ -59,7 +62,12 @@ export function isAccountEmailConfigured() {
     && getEmailAvailability().deliveryConfigured;
 }
 
-export function getAccountEmailSender(): AccountEmailSender {
+/**
+ * The account email's sender. The name is `ACCOUNT_EMAIL_SENDER_NAME` when an operator set one; otherwise the central sender name from Platform settings, else the product
+ * name, so pass the branding the caller already read for the message body. Called with none, the
+ * name is the neutral "Events" rather than any organization's name.
+ */
+export function getAccountEmailSender(branding?: Pick<Branding, "productName"> & Partial<Pick<Branding, "defaultSenderName">>): AccountEmailSender {
   const env = getServerEnv();
   if (!env.ACCOUNT_EMAIL_SENDER_ADDRESS) {
     throw new AccountEmailNotConfiguredError(
@@ -67,7 +75,7 @@ export function getAccountEmailSender(): AccountEmailSender {
     );
   }
   return {
-    name: env.ACCOUNT_EMAIL_SENDER_NAME,
+    name: env.ACCOUNT_EMAIL_SENDER_NAME ?? branding?.defaultSenderName ?? branding?.productName ?? NEUTRAL_ORGANIZATION_NAME,
     address: env.ACCOUNT_EMAIL_SENDER_ADDRESS,
     replyTo: env.ACCOUNT_EMAIL_REPLY_TO ?? null,
   };
@@ -87,17 +95,17 @@ function describeLifetime(minutes: number) {
 
 export function accountEmailContent(
   purpose: AccountEmailPurpose,
-  input: { displayName: string },
+  input: { displayName: string; /** The product's name from Platform settings. */ productName: string },
 ) {
   const name = input.displayName.trim() || "there";
   if (purpose === "ACCOUNT_ACTIVATION") {
     return {
       templateKey: "ACCOUNT_ACTIVATION" as const,
-      subject: "Set up your IMAdventist account",
+      subject: `Set up your ${input.productName} account`,
       bodyText: [
         `Hello ${name},`,
         "",
-        "An IMAdventist account has been created for you. Choose a password to activate it:",
+        `${withArticle(input.productName).replace(/^a/, "A")} account has been created for you. Choose a password to activate it:`,
         "",
         ACCOUNT_ACTION_LINK_SENTINEL,
         "",
@@ -106,17 +114,17 @@ export function accountEmailContent(
         "",
         "If you were not expecting this, you can ignore it — the account cannot be used until a password is set.",
         "",
-        "IMAdventist",
+        input.productName,
       ].join("\n"),
     };
   }
   return {
     templateKey: "ACCOUNT_PASSWORD_RESET" as const,
-    subject: "Reset your IMAdventist password",
+    subject: `Reset your ${input.productName} password`,
     bodyText: [
       `Hello ${name},`,
       "",
-      "Someone asked to reset the password for this IMAdventist account. Choose a new one here:",
+      `Someone asked to reset the password for this ${input.productName} account. Choose a new one here:`,
       "",
       ACCOUNT_ACTION_LINK_SENTINEL,
       "",
@@ -124,7 +132,7 @@ export function accountEmailContent(
       "",
       "If you did not ask for this, no action is needed — your current password still works and this link can only be used by whoever opens it first.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -146,8 +154,9 @@ export async function enqueueAccountEmail(input: {
   correlationId?: string;
   requestKey?: string;
 }): Promise<EnqueuedAccountEmail> {
-  const sender = getAccountEmailSender();
-  const content = accountEmailContent(input.purpose, { displayName: input.displayName });
+  const branding = await loadBranding();
+  const sender = getAccountEmailSender(branding);
+  const content = accountEmailContent(input.purpose, { displayName: input.displayName, productName: branding.productName });
   const message = await getPrisma().messageOutbox.create({
     data: {
       eventId: null,

@@ -14,6 +14,7 @@ import {
   titleSaysDue,
   toDeadlineListItem,
 } from "@/modules/calendar/deadlines";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 describe("which imported titles are deadlines (#910)", () => {
   it.each([
@@ -171,7 +172,7 @@ describe("the upcoming deadlines list (#910)", () => {
 });
 
 describe("the reminder email (#910)", () => {
-  const base = { title: "Spring Camporee Registration Due", dueOn: "2026-12-05", linkUrl: null, portalUrl: "https://events.example.test/account/clubs", audience: "CLUB" as const, recipientName: "Alex Example" };
+  const base = { title: "Spring Camporee Registration Due", dueOn: "2026-12-05", linkUrl: null, portalUrl: "https://events.example.test/account/clubs", audience: "CLUB" as const, recipientName: "Alex Example", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName };
 
   it("says what is due, when, how soon, and links the club portal", () => {
     const email = buildDeadlineReminderEmail({ ...base, today: "2026-11-21" });

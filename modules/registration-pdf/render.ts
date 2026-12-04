@@ -23,6 +23,8 @@ export type RegistrationPdfRenderInput = {
   generatedAt: Date;
   /** The event's own time zone, so the date reads as it did to staff. */
   timezone: string;
+  /** The product name from Platform settings (#2026), written into the document's author, creator and producer. */
+  productName: string;
 };
 
 const ACCENT = rgb(0.1, 0.32, 0.5);
@@ -78,9 +80,9 @@ export async function renderRegistrationPdf(input: RegistrationPdfRenderInput): 
   const subject = [model.clubName ?? model.registrantName, model.eventName].filter(Boolean).join(" - ");
   doc.setTitle(`${input.updated ? "Updated registration" : "Registration"}: ${model.eventName}`);
   doc.setSubject(subject);
-  doc.setAuthor("IMAdventist");
-  doc.setCreator("IMAdventist");
-  doc.setProducer("IMAdventist");
+  doc.setAuthor(input.productName);
+  doc.setCreator(input.productName);
+  doc.setProducer(input.productName);
   doc.setCreationDate(input.generatedAt);
   doc.setModificationDate(input.generatedAt);
   const regular = await doc.embedFont(StandardFonts.Helvetica);

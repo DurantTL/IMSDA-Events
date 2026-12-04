@@ -57,7 +57,7 @@ const SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render
 /** Any response body: only `code` and `error` are read. */
 type SecurityCheckBody = object | null | undefined;
 
-/** `contact` is the office contact shown when the check is blocked; the component falls back on the defaults without it. */
+/** `contact` is the office contact shown when the check is blocked; the component shows only what it is given. */
 export type SecurityCheckConfig = { siteKey: string; nonce?: string; contact?: FormsHelpContact } | null;
 
 export type SecurityCheckHandle = {
@@ -365,10 +365,26 @@ export function SecurityCheck({
       )}
       {unavailable && (
         <p className={styles.contact} data-testid="security-check-contact">
-          <span>Need help? Email</span>
-          <a href={`mailto:${contact.email}`} translate="no">{contact.email}</a>
-          <span>or call</span>
-          <a href={telHref(contact.phone)} translate="no">{contact.phone}</a>
+          {contact.email && contact.phone ? (
+            <>
+              <span>Need help? Email</span>
+              <a href={`mailto:${contact.email}`} translate="no">{contact.email}</a>
+              <span>or call</span>
+              <a href={telHref(contact.phone)} translate="no">{contact.phone}</a>
+            </>
+          ) : contact.email ? (
+            <>
+              <span>Need help? Email</span>
+              <a href={`mailto:${contact.email}`} translate="no">{contact.email}</a>
+            </>
+          ) : contact.phone ? (
+            <>
+              <span>Need help? Call</span>
+              <a href={telHref(contact.phone)} translate="no">{contact.phone}</a>
+            </>
+          ) : (
+            <span>Need help? Ask the people running this event.</span>
+          )}
         </p>
       )}
       {unavailable && codeKind && emailCode && (

@@ -21,6 +21,17 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import type { InvoiceSnapshot } from "@/modules/invoices/domain";
 import type { InvoiceHeader, InvoiceLayout } from "@/modules/invoices/invoice-layout";
 
+/**
+ * The creator text of invoices stored before the product name was kept with their layout inputs (#2026). A rebuild of one
+ * of those (`layoutInputs.productName` missing) passes this so it comes out byte-identical to the stored PDF.
+ */
+export const LEGACY_INVOICE_PRODUCT_NAME = "IMAdventist";
+
+/** The product name to rebuild a stored invoice with: the one saved with it, else the creator text it was made with. */
+export function legacyInvoiceProductName(layoutInputs: { productName?: string | null } | null | undefined) {
+  return layoutInputs?.productName || LEGACY_INVOICE_PRODUCT_NAME;
+}
+
 export type InvoicePdfInput = {
   /** The editable header block (#780), already resolved: the platform organization name stands in when the setting is empty. */
   header: InvoiceHeader;
@@ -41,6 +52,8 @@ export type InvoicePdfInput = {
   /** The line-item table and the footer totals (#780). */
   layout: InvoiceLayout;
   paymentInstructions: string;
+  /** The product name from Platform settings (#2026), written into the document's creator and producer. Kept with the stored layout inputs so a rebuild gives the same bytes. Invoices stored before this have none: use `legacyInvoiceProductName`. */
+  productName: string;
 };
 
 export const PAGE = { width: 612, height: 792 } as const;
@@ -167,8 +180,8 @@ export async function renderInvoicePdf(input: InvoicePdfInput): Promise<Uint8Arr
   doc.setTitle(`Invoice ${input.number}`);
   doc.setSubject(`Invoice for ${input.organizationName}`);
   doc.setAuthor(input.header.organizationName);
-  doc.setCreator("IMAdventist");
-  doc.setProducer("IMAdventist");
+  doc.setCreator(input.productName);
+  doc.setProducer(input.productName);
   doc.setCreationDate(input.issuedAt);
   doc.setModificationDate(input.issuedAt);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
