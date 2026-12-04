@@ -11,6 +11,7 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { openHealthField, sealSnapshotField } from "@/modules/health-records/crypto";
 import { isHealthFieldKey } from "@/modules/health-records/domain";
 import { healthRecordsEnabled } from "@/modules/health-records/flag";
+import { loadHealthRetentionPeriods } from "@/modules/health-records/retention-settings";
 import {
   HEALTH_SNAPSHOT_RETENTION_RUN_HOURS,
   HEALTH_SNAPSHOT_START_CATCH_UP_DAYS,
@@ -116,13 +117,15 @@ export async function sealHealthSnapshot(
       // Without the birth date the keep-until date would be a guess: take no copy now.
       if (opened?.locked) return { outcome: "DATA_KEY_UNAVAILABLE" as const };
       const typeRow = members.find((row) => row.clubYear === eventClubYear) ?? members[0];
+      // The periods a system administrator set (#2139); a copy sealed earlier keeps the expiry it was sealed with.
+      const periods = await loadHealthRetentionPeriods(tx);
       const expiry = computeSnapshotExpiry({
         eventStartDate,
         eventEndDate,
         birthDate: opened && !opened.locked ? opened.birthDate : null,
         reportedAge: reportedAgeAtEvent(members, eventClubYear),
         attendeeType: typeRow?.attendeeType ?? null,
-      });
+      }, periods);
       // Nothing is sealed only to be deleted at the next run.
       if (snapshotExpired(expiry.expiresAt, now)) return { outcome: "ALREADY_EXPIRED" as const };
 

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   listGrants: vi.fn(),
   listHolds: vi.fn(),
   requireViewer: vi.fn(),
+  viewRetention: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
 }));
 
@@ -26,6 +27,7 @@ vi.mock("@/modules/health-records/snapshot-access-repository", () => ({
   listSnapshotBreakGlassGrants: mocks.listGrants,
   listSnapshotHolds: mocks.listHolds,
   requireSnapshotAdminViewer: mocks.requireViewer,
+  viewRetentionSettings: mocks.viewRetention,
 }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
 
@@ -59,6 +61,7 @@ beforeEach(() => {
   mocks.hasAcknowledged.mockClear(); mocks.hasAcknowledged.mockResolvedValue(true);
   mocks.listGrants.mockReset().mockResolvedValue([grant("g1", "2026-11-10T20:00:00Z"), grant("g2", "2026-11-09T20:00:00Z")]);
   mocks.listHolds.mockReset().mockResolvedValue([hold("h1", null), hold("h2", new Date("2026-11-05T12:00:00Z"))]);
+  mocks.viewRetention.mockReset().mockResolvedValue({ minorKeepUntilAge: 26, adultYearsAfterEvent: 5, graceDays: 90, campStaffYearsAfterLeaving: 7, incidentMinorKeepUntilAge: 31, settledClaimYearsAfterSettlement: 7 });
   mocks.redirect.mockClear();
   mocks.requireViewer.mockReset().mockResolvedValue({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
 });
@@ -68,6 +71,8 @@ describe("who sees the page", () => {
     const html = await renderPage();
     expect(html).toContain("Break-glass grants");
     expect(html).toContain("Legal holds");
+    expect(html).toContain("Retention periods");
+    expect(mocks.viewRetention).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
     expect(mocks.listGrants).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
     expect(mocks.listHolds).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
   });

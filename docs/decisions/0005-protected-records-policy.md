@@ -776,8 +776,9 @@ ciphertext, and a copy is opened only through break-glass. It is **immutable in 
 refuse every update and every delete, except the daily retention job's and
 event deletion's.
 
-**How long (configuration, `modules/health-records/snapshot-retention.ts`; counsel
-can change the constants):**
+**How long (settings record, edited by a system administrator, #2139; the
+constants in `modules/health-records/snapshot-retention.ts` are the defaults and
+the fallback when the row is missing):**
 
 | Person on the event's first day | Kept until |
 | --- | --- |
@@ -797,6 +798,33 @@ Feb 29. The reported age (used only with no birth date) is taken from the
 roster row for the event's own club year; if only a later year has one, the
 year gap is subtracted (they were younger then); an earlier year's age is used
 as reported, which errs towards the longer keep.
+
+**Periods are now editable (#2139, owner decision 2026-12-04).** The periods live
+in one conference-wide settings record (`HealthRetentionSettings`), seeded with
+the values above, and a system administrator edits them in "Retention periods"
+on the health access page. Sealing reads the record (the constants are the
+fallback if the row is missing); a copy already sealed keeps its stored expiry
+and a change applies to copies sealed afterwards. Lowering any value needs a
+typed reason (same length rules as a hold reason), every change writes an audit
+row with the old value, new value, who and the reason, and values are whole
+numbers: minor age 18 to 40, years 1 to 50, grace days 0 to 365. The owner kept
+the minor rule at the 26th birthday, which is longer than the age 21 that was
+suggested, because it follows the Missouri claim limit.
+
+The record also holds three periods that nothing reads yet (recorded for later):
+
+| Record | Period | Default |
+| --- | --- | --- |
+| Camp staff health | Years after the person leaves | 7 |
+| Accident or injury report involving a minor | Kept until this birthday | 31 |
+| Settled accident report or claim | Years after settlement (NAD schedule) | 7 |
+
+The staff period is proposed Adventist Risk Management guidance. OSHA 29 CFR
+1910.1020 exposure records are kept 30 years; those are not routine health
+questionnaires, so they are not covered by the staff period. **These are
+proposed guidance from Adventist Risk Management, which varies by state, and
+not verified requirements; counsel is to confirm them.** Nothing new is deleted
+or cleared by this change.
 
 **When a copy actually expires (owner-chosen; counsel to confirm).** The
 keep-until day above is a calendar day. A copy is not deleted when that day

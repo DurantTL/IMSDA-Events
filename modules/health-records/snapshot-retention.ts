@@ -6,10 +6,11 @@ import { ageOn, parseCalendarDate } from "@/modules/club-rosters/domain";
  * Pure: no database, no secrets, no I/O.
  *
  * These periods are research, not legal advice. Adventist Risk Management or
- * conference counsel is to confirm them, and they are constants here so a
- * change is a one-line edit with no migration (each snapshot stores the
- * expiry computed from them when it was sealed; a changed rule applies to
- * snapshots sealed afterwards, or to a recompute counsel asks for).
+ * conference counsel is to confirm them. The constants here are the defaults
+ * and the fallback; a system administrator edits the live periods in the
+ * retention settings record (#2139), read by the repository and passed into
+ * the pure functions below. Each snapshot stores the expiry computed when it
+ * was sealed; a changed period applies to copies sealed afterwards.
  *
  * Sources (from the issue; the Missouri limit sets the period):
  * - RSMo 516.120 gives 5 years for a personal-injury claim, and RSMo 516.170
@@ -71,6 +72,64 @@ export const HEALTH_SNAPSHOT_RETENTION_RUN_HOURS = 20;
 export const HEALTH_SNAPSHOT_REASON_MIN = 10;
 export const HEALTH_SNAPSHOT_REASON_MAX = 500;
 
+/**
+ * The periods a system administrator can edit (#2139). The first three drive sealing today; the last three are
+ * recorded for later and nothing reads them yet (staff health, accident reports, settled claims). Proposed Adventist
+ * Risk Management guidance varies by state, so these are not verified requirements.
+ */
+export type HealthRetentionPeriods = {
+  /** A minor's copy is kept until this birthday. */
+  minorKeepUntilAge: number;
+  /** An adult's copy is kept this many years after the event's last day. */
+  adultYearsAfterEvent: number;
+  /** Extra days after the end of the keep-until day. */
+  graceDays: number;
+  /** Camp staff health: years after the person leaves. Recorded for later. */
+  campStaffYearsAfterLeaving: number;
+  /** An accident or injury report involving a minor: kept until this birthday. Recorded for later. */
+  incidentMinorKeepUntilAge: number;
+  /** A settled accident report or claim: years after settlement. Recorded for later. */
+  settledClaimYearsAfterSettlement: number;
+};
+
+export type HealthRetentionPeriodKey = keyof HealthRetentionPeriods;
+
+/** Today's values: the settings record is seeded with these and sealing falls back to them when the row is missing. */
+export const DEFAULT_HEALTH_RETENTION_PERIODS: HealthRetentionPeriods = {
+  minorKeepUntilAge: HEALTH_SNAPSHOT_RETENTION.minorKeepUntilAge,
+  adultYearsAfterEvent: HEALTH_SNAPSHOT_RETENTION.adultYearsAfterEvent,
+  graceDays: HEALTH_SNAPSHOT_GRACE_DAYS,
+  campStaffYearsAfterLeaving: 7,
+  incidentMinorKeepUntilAge: HEALTH_SNAPSHOT_RETENTION.incidentReportMinorKeepUntilAge,
+  settledClaimYearsAfterSettlement: 7,
+};
+
+/** Whole numbers within these bounds (inclusive). */
+export const HEALTH_RETENTION_BOUNDS: Record<HealthRetentionPeriodKey, { min: number; max: number }> = {
+  minorKeepUntilAge: { min: 18, max: 40 },
+  adultYearsAfterEvent: { min: 1, max: 50 },
+  graceDays: { min: 0, max: 365 },
+  campStaffYearsAfterLeaving: { min: 1, max: 50 },
+  incidentMinorKeepUntilAge: { min: 18, max: 40 },
+  settledClaimYearsAfterSettlement: { min: 1, max: 50 },
+};
+
+export const HEALTH_RETENTION_PERIOD_KEYS = Object.keys(DEFAULT_HEALTH_RETENTION_PERIODS) as HealthRetentionPeriodKey[];
+
+/** Pure check of a full set of periods: the keys that are not whole numbers within their bounds. */
+export function invalidRetentionPeriods(periods: HealthRetentionPeriods): HealthRetentionPeriodKey[] {
+  return HEALTH_RETENTION_PERIOD_KEYS.filter((key) => {
+    const value = periods[key];
+    const bounds = HEALTH_RETENTION_BOUNDS[key];
+    return typeof value !== "number" || !Number.isInteger(value) || value < bounds.min || value > bounds.max;
+  });
+}
+
+/** The keys whose new value is below the current one. Lowering needs a typed reason. */
+export function loweredRetentionPeriods(current: HealthRetentionPeriods, next: HealthRetentionPeriods): HealthRetentionPeriodKey[] {
+  return HEALTH_RETENTION_PERIOD_KEYS.filter((key) => next[key] < current[key]);
+}
+
 export type SnapshotAgeBasis = "MINOR" | "ADULT" | "UNKNOWN";
 
 /** Adds whole years to a calendar date (`YYYY-MM-DD`). A Feb 29 date lands on Mar 1 in a year with no Feb 29 (the later day, the safer one for keeping). */
@@ -91,8 +150,8 @@ export function addDaysToCalendarDate(date: string, days: number) {
  * The instant a copy whose keep-until day is `expiresOn` is deleted from: the start of the day AFTER that day in
  * Central time, plus the grace days (counted as calendar days, so a daylight saving change never shifts the hour).
  */
-export function snapshotDeleteFrom(expiresOn: string) {
-  const day = nextDateKey(addDaysToCalendarDate(expiresOn, HEALTH_SNAPSHOT_GRACE_DAYS));
+export function snapshotDeleteFrom(expiresOn: string, graceDays: number = HEALTH_SNAPSHOT_GRACE_DAYS) {
+  const day = nextDateKey(addDaysToCalendarDate(expiresOn, graceDays));
   return localMidnightInstant(day, HEALTH_SNAPSHOT_EXPIRY_TIME_ZONE);
 }
 
@@ -131,6 +190,7 @@ export type SnapshotExpiryInput = {
 /**
  * The keep-until day (`expiresOn`) and the instant the copy becomes deletable (`expiresAt`, see `snapshotDeleteFrom`:
  * the start of the next day in Central time plus the grace days). The keep-until day is worked out from the birth date at the event:
+ * (the numbers below are the defaults; `periods` carries the live ones, #2139):
  * - under 18 on the event's first day: their 26th birthday;
  * - 18 or over: 5 years after the event's last day;
  * - no usable birth date: the longer of 5 years after the event and the 26th
@@ -140,8 +200,11 @@ export type SnapshotExpiryInput = {
  *   on keeping the record the conference may need, and the decision is recorded
  *   in ADR 0005 Addendum B.
  */
-export function computeSnapshotExpiry(input: SnapshotExpiryInput): { ageBasis: SnapshotAgeBasis; expiresOn: string; expiresAt: Date } {
-  const rule = HEALTH_SNAPSHOT_RETENTION;
+export function computeSnapshotExpiry(
+  input: SnapshotExpiryInput,
+  periods: Pick<HealthRetentionPeriods, "minorKeepUntilAge" | "adultYearsAfterEvent" | "graceDays"> = DEFAULT_HEALTH_RETENTION_PERIODS,
+): { ageBasis: SnapshotAgeBasis; expiresOn: string; expiresAt: Date } {
+  const rule = { minorUnderAge: HEALTH_SNAPSHOT_RETENTION.minorUnderAge, ...periods };
   const adultExpiry = addYearsToCalendarDate(input.eventEndDate, rule.adultYearsAfterEvent);
   let ageBasis: SnapshotAgeBasis;
   let expiresOn: string;
@@ -165,7 +228,7 @@ export function computeSnapshotExpiry(input: SnapshotExpiryInput): { ageBasis: S
     const latestBirth = addYearsToCalendarDate(input.eventStartDate, -youngest);
     expiresOn = laterOf(addYearsToCalendarDate(latestBirth, rule.minorKeepUntilAge), adultExpiry);
   }
-  return { ageBasis, expiresOn, expiresAt: snapshotDeleteFrom(expiresOn) };
+  return { ageBasis, expiresOn, expiresAt: snapshotDeleteFrom(expiresOn, periods.graceDays) };
 }
 
 /** True once `expiresAt` has come (see `snapshotDeleteFrom`). */

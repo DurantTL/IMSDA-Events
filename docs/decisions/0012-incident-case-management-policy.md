@@ -82,7 +82,17 @@ default.
 
 ### 4. Retention, legal hold, and litigation/insurance preservation
 
-**Not proposed here.** Retention for an incident record plausibly needs to
+**Retention periods (recorded 2026-12-04, #2139; still draft).** The conference's
+health retention settings record (ADR 0005 Addendum B) holds two incident
+periods, editable by a system administrator and not read by anything yet,
+because incident records do not exist: an accident or injury report involving a
+minor is kept until that person's 31st birthday, and a settled accident report or
+claim is kept 7 years after settlement (NAD schedule). These are proposed
+Adventist Risk Management guidance, not verified requirements, and they vary by
+state; the legal/insurance owner is to confirm them. A legal hold still
+overrides any period.
+
+**The rest is not proposed here.** Retention for an incident record plausibly needs to
 outlast ordinary event data retention by a wide margin, and a legal hold must
 be able to override any configured deletion schedule outright. This is exactly
 the kind of decision ADR 0005 and ADR 0006 both declined to default, and the

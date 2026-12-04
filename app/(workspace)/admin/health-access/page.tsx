@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { HealthAccessGrants } from "@/components/health-access-grants";
 import { HealthAccessHolds, type HoldRow } from "@/components/health-access-holds";
+import { HealthRetentionSettings } from "@/components/health-retention-settings";
 import { HealthPrivacyAcknowledgment } from "@/components/health-privacy-acknowledgment";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
@@ -10,7 +11,7 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { hasAcknowledgedHealthPrivacy } from "@/modules/health-records/acknowledgment";
 import { HealthRecordError } from "@/modules/health-records/errors";
 import { healthRecordsEnabled } from "@/modules/health-records/flag";
-import { listSnapshotBreakGlassGrants, listSnapshotHolds, requireSnapshotAdminViewer } from "@/modules/health-records/snapshot-access-repository";
+import { listSnapshotBreakGlassGrants, listSnapshotHolds, requireSnapshotAdminViewer, viewRetentionSettings } from "@/modules/health-records/snapshot-access-repository";
 
 export const metadata: Metadata = { title: "Break-glass and legal holds", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ export default async function HealthAccessPage() {
       </>
     );
   }
-  const [grants, holds] = await Promise.all([listSnapshotBreakGlassGrants(viewer), listSnapshotHolds(viewer)]);
+  const [grants, holds, retention] = await Promise.all([listSnapshotBreakGlassGrants(viewer), listSnapshotHolds(viewer), viewRetentionSettings(viewer)]);
   const holdRows: HoldRow[] = holds.map((hold) => ({
     ...hold,
     placedAt: hold.placedAt.toISOString(),
@@ -54,6 +55,7 @@ export default async function HealthAccessPage() {
       <div className="page-stack">
         <HealthAccessGrants grants={grants} now={new Date()} />
         <HealthAccessHolds holds={holdRows} />
+        <HealthRetentionSettings periods={retention} />
       </div>
     </>
   );

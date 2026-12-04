@@ -13,10 +13,16 @@ import { openSnapshotField } from "@/modules/health-records/crypto";
 import { healthAuditActor, isHealthFieldKey, type HealthViewer } from "@/modules/health-records/domain";
 import { HEALTH_NOT_FOUND_MESSAGE, HealthRecordError } from "@/modules/health-records/errors";
 import { healthRecordsEnabled, requireHealthRecordsEnabled } from "@/modules/health-records/flag";
+import { HEALTH_RETENTION_SETTINGS_ID, loadHealthRetentionPeriods } from "@/modules/health-records/retention-settings";
 import {
+  HEALTH_RETENTION_BOUNDS,
+  HEALTH_RETENTION_PERIOD_KEYS,
   HEALTH_SNAPSHOT_BREAK_GLASS_HOURS,
   HEALTH_SNAPSHOT_REASON_MAX,
   HEALTH_SNAPSHOT_REASON_MIN,
+  invalidRetentionPeriods,
+  loweredRetentionPeriods,
+  type HealthRetentionPeriods,
 } from "@/modules/health-records/snapshot-retention";
 
 /**
@@ -388,5 +394,58 @@ export async function listSnapshotBreakGlassGrants(viewer: HealthViewer, options
       expiresAt: grant.expiresAt,
       uses: { total: rows.reduce((sum, row) => sum + row._count._all, 0), lastUsedAt, byKind },
     };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Retention periods (#2139).
+
+/** The live retention periods, for the system administrator page. System administrators only; works with the health records switch off. */
+export async function viewRetentionSettings(viewer: HealthViewer): Promise<HealthRetentionPeriods> {
+  await requireSystemAdmin(viewer, "VIEW_RETENTION_SETTINGS", null, { flagOptional: true });
+  return loadHealthRetentionPeriods(getPrisma());
+}
+
+/**
+ * Saves the retention periods. A system administrator only. Every value must be a whole number within its bounds.
+ * Lowering any value needs a typed reason (the hold reason rules); raising needs none. Writes one audit row with each
+ * changed value's old and new value, who, and the reason when one was given. Existing sealed copies keep their stored
+ * expiry; the change applies to copies sealed afterwards. A save that changes nothing writes nothing.
+ */
+export async function updateRetentionSettings(viewer: HealthViewer, input: { periods: unknown; reason?: unknown }) {
+  const admin = await requireSystemAdmin(viewer, "UPDATE_RETENTION_SETTINGS", null, { flagOptional: true });
+  const raw = input.periods && typeof input.periods === "object" ? (input.periods as Record<string, unknown>) : {};
+  const next = Object.fromEntries(HEALTH_RETENTION_PERIOD_KEYS.map((key) => [key, raw[key]])) as unknown as HealthRetentionPeriods;
+  const invalid = invalidRetentionPeriods(next);
+  if (invalid.length > 0) {
+    throw new HealthRecordError(
+      "VALIDATION_FAILED",
+      "Each period must be a whole number within its limits.",
+      invalid.map((key) => ({ field: key, message: `Use a whole number from ${HEALTH_RETENTION_BOUNDS[key].min} to ${HEALTH_RETENTION_BOUNDS[key].max}.` })),
+    );
+  }
+  const reasonGiven = typeof input.reason === "string" && input.reason.trim().length > 0;
+  const prisma = getPrisma();
+  return prisma.$transaction(async (tx) => {
+    const current = await loadHealthRetentionPeriods(tx);
+    const changes = HEALTH_RETENTION_PERIOD_KEYS.filter((key) => current[key] !== next[key]).map((key) => ({ field: key, from: current[key], to: next[key] }));
+    if (changes.length === 0) return { changed: false as const, periods: current };
+    const lowered = loweredRetentionPeriods(current, next);
+    // A reason is required to lower a period; one typed for a raise is kept too.
+    const reason = lowered.length > 0 || reasonGiven ? parseSnapshotReason(input.reason) : null;
+    await tx.healthRetentionSettings.upsert({
+      where: { id: HEALTH_RETENTION_SETTINGS_ID },
+      update: { ...next, updatedByUserId: admin.userId },
+      create: { id: HEALTH_RETENTION_SETTINGS_ID, ...next, updatedByUserId: admin.userId },
+    });
+    await writeAuditLog({
+      actorUserId: admin.userId,
+      action: "HEALTH_RETENTION_SETTINGS_CHANGED",
+      entityType: "HealthRetentionSettings",
+      entityId: HEALTH_RETENTION_SETTINGS_ID,
+      summary: "Changed the health record retention periods.",
+      metadata: { ...healthAuditActor(admin).metadata, changes, lowered, reason },
+    }, tx);
+    return { changed: true as const, periods: next };
   });
 }

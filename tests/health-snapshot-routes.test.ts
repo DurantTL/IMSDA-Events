@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
     placeSnapshotHold: vi.fn(),
     liftSnapshotHold: vi.fn(),
     listSnapshotHolds: vi.fn(),
+    viewRetentionSettings: vi.fn(),
+    updateRetentionSettings: vi.fn(),
   },
 }));
 
@@ -30,6 +32,7 @@ import * as breakGlassRoute from "@/app/api/staff/health-snapshots/break-glass/r
 import * as personRoute from "@/app/api/staff/health-snapshots/person/[personId]/route";
 import * as grantsRoute from "@/app/api/staff/health-snapshots/break-glass-grants/route";
 import * as holdsRoute from "@/app/api/staff/health-snapshots/holds/route";
+import * as retentionRoute from "@/app/api/staff/health-snapshots/retention-settings/route";
 import * as liftRoute from "@/app/api/staff/health-snapshots/holds/[holdId]/lift/route";
 import { HealthRecordError } from "@/modules/health-records/errors";
 
@@ -177,5 +180,42 @@ describe("holds", () => {
     expect(state.repo.liftSnapshotHold).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, "hold-1", REASON);
     const listed = await holdsRoute.GET(get());
     expect(await listed.json()).toEqual({ holds: [] });
+  });
+});
+
+describe("retention periods (#2139)", () => {
+  const put = (body: unknown) => new Request("https://events.imsda.test/api/staff/health-snapshots/retention-settings", {
+    method: "PUT",
+    headers: { "content-type": "application/json", origin: "https://events.imsda.test" },
+    body: JSON.stringify(body),
+  });
+  const periods = { minorKeepUntilAge: 26, adultYearsAfterEvent: 5, graceDays: 90, campStaffYearsAfterLeaving: 7, incidentMinorKeepUntilAge: 31, settledClaimYearsAfterSettlement: 7 };
+
+  it("refuses a non-administrator on both methods before reading a body", async () => {
+    state.repo.requireSnapshotAdminViewer.mockRejectedValue(new HealthRecordError("FORBIDDEN", "Sealed health copies can be opened only by a system administrator, with break-glass."));
+    expect((await retentionRoute.GET(get())).status).toBe(403);
+    expect((await retentionRoute.PUT(put({ periods }))).status).toBe(403);
+    expect(state.repo.viewRetentionSettings).not.toHaveBeenCalled();
+    expect(state.repo.updateRetentionSettings).not.toHaveBeenCalled();
+  });
+
+  it("answers an unknown-route 404 to a non-administrator with the switch off", async () => {
+    state.enabled = false;
+    state.repo.requireSnapshotAdminViewer.mockRejectedValue(new HealthRecordError("NOT_FOUND", "That page could not be found."));
+    expect((await retentionRoute.PUT(put({ periods }))).status).toBe(404);
+  });
+
+  it("reads and saves as a system administrator, with the switch optional", async () => {
+    state.enabled = false;
+    state.repo.viewRetentionSettings.mockResolvedValue(periods);
+    state.repo.updateRetentionSettings.mockResolvedValue({ changed: true, periods });
+    expect(await (await retentionRoute.GET(get())).json()).toEqual({ periods });
+    expect((await retentionRoute.PUT(put({ periods, reason: REASON }))).status).toBe(200);
+    expect(state.repo.updateRetentionSettings).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, { periods, reason: REASON });
+    for (const call of state.repo.requireSnapshotAdminViewer.mock.calls) expect(call[2]).toMatchObject({ flagOptional: true });
+  });
+
+  it("rejects an unknown body field", async () => {
+    expect((await retentionRoute.PUT(put({ periods, extra: 1 }))).status).toBe(400);
   });
 });

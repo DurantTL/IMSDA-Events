@@ -375,6 +375,8 @@ async function main() {
   const deleteFrom = (keepUntil: string) => retention.snapshotDeleteFrom(keepUntil).getTime();
   const ymdOf = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
   assert(retention.HEALTH_SNAPSHOT_GRACE_DAYS === 90, "the grace period is 90 days");
+  const settingsRow = await prisma.healthRetentionSettings.findUnique({ where: { id: "health-retention" } });
+  assert(settingsRow !== null && settingsRow.minorKeepUntilAge === 26 && settingsRow.adultYearsAfterEvent === 5 && settingsRow.graceDays === 90 && settingsRow.campStaffYearsAfterLeaving === 7 && settingsRow.incidentMinorKeepUntilAge === 31 && settingsRow.settledClaimYearsAfterSettlement === 7, "the retention settings record exists with today's values");
   assert(minorCopy.ageBasis === "MINOR" && minorCopy.expiresAt.getTime() === deleteFrom(ymdOf(birthY + 26, birthM, birthD)), "a minor's copy expires after their 26th birthday (plus the day and the grace)");
   assert(adultCopy.ageBasis === "ADULT" && adultCopy.expiresAt.getTime() === deleteFrom(ymdOf(endY + 5, endM, endD)), "an adult's copy expires after 5 years from the event's last day (plus the day and the grace)");
   assert(unknownCopy.ageBasis === "UNKNOWN" && unknownCopy.expiresAt.getTime() > adultCopy.expiresAt.getTime(), "with no birth date the longer reading applies (reported age 12: the 26th birthday on the latest reading)");

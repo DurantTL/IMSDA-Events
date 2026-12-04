@@ -114,6 +114,8 @@ describe("health data stays out of exports, the check-in book, communications an
       "app/api/staff/health-snapshots/holds/[holdId]/lift/route.ts",
       "app/api/staff/health-snapshots/holds/route.ts",
       "app/api/staff/health-snapshots/person/[personId]/route.ts",
+      // The retention periods (#2139): numbers and reasons only, system administrators only.
+      "app/api/staff/health-snapshots/retention-settings/route.ts",
     ]);
   });
 
