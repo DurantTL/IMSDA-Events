@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { writeAuditLog } from "@/modules/audit/audit-service";
 import { normalizeHonorText } from "@/modules/honors/domain";
 import {
   type HonorSyncPlan,
@@ -57,28 +58,32 @@ async function listCurrentSets(prisma: PrismaClient) {
   }).then((sets) => sets.map((set) => ({ honorId: set.honorId!, language: set.language })));
 }
 
+const FILL_BATCH = 100;
+
 async function applyHonors(prisma: PrismaClient, plan: HonorSyncPlan) {
   let created = 0;
-  if (plan.creates.length === 0 && plan.fills.length === 0) return created;
-  await prisma.$transaction(async (tx) => {
-    if (plan.creates.length > 0) {
-      // skipDuplicates: a staff import that adds the same code between the read and this write wins, and the sync leaves it.
-      created = (await tx.honor.createMany({
-        data: plan.creates.map((create) => ({ ...create, normalizedName: normalizeHonorText(create.name) })),
-        skipDuplicates: true,
-      })).count;
-    }
-    for (const fill of plan.fills) {
-      const { honorId, ...values } = fill;
-      delete (values as { code?: string }).code;
-      // The `null` / empty guards in the where clause make each fill a no-op if staff set the value after the read.
-      const data = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
-      for (const [key, value] of Object.entries(data)) {
-        const empty = key === "catalogNumber" ? { OR: [{ catalogNumber: null }, { catalogNumber: "" }] } : { [key]: null };
-        await tx.honor.updateMany({ where: { id: honorId, ...empty }, data: { [key]: value } });
+  if (plan.creates.length > 0) {
+    // skipDuplicates: a staff import that adds the same code between the read and this write wins, and the sync leaves it.
+    created = (await prisma.honor.createMany({
+      data: plan.creates.map((create) => ({ ...create, normalizedName: normalizeHonorText(create.name) })),
+      skipDuplicates: true,
+    })).count;
+  }
+  // Fills go in transactions of about 100 honors, so a first production load is never one long transaction.
+  for (let start = 0; start < plan.fills.length; start += FILL_BATCH) {
+    await prisma.$transaction(async (tx) => {
+      for (const fill of plan.fills.slice(start, start + FILL_BATCH)) {
+        const { honorId, ...values } = fill;
+        delete (values as { code?: string }).code;
+        // The `null` / empty guards in the where clause make each fill a no-op if staff set the value after the read.
+        for (const [key, value] of Object.entries(values)) {
+          if (value === undefined) continue;
+          const empty = key === "catalogNumber" ? { OR: [{ catalogNumber: null }, { catalogNumber: "" }] } : { [key]: null };
+          await tx.honor.updateMany({ where: { id: honorId, ...empty }, data: { [key]: value } });
+        }
       }
-    }
-  }, { timeout: 60_000 });
+    }, { timeout: 60_000 });
+  }
   return created;
 }
 
@@ -128,6 +133,16 @@ export async function syncHonors(prisma: PrismaClient, files: HonorSyncFiles): P
   const honors = await listHonors(prisma);
   const requirementPlan = planRequirementSync(files.requirements, honors, await listCurrentSets(prisma));
   const { created, raced } = await applyRequirementSets(prisma, requirementPlan);
+
+  if (honorsCreated > 0 || honorPlan.fills.length > 0 || created > 0) {
+    // A system entry (no acting user, shown as "System"): counts only, never the text.
+    await writeAuditLog({
+      action: "HONORS_SYNCED",
+      entityType: "Honor",
+      summary: `Deploy sync: ${honorsCreated} honors created, ${honorPlan.fills.length} filled, ${created} requirement sets added.`,
+      metadata: { honorsCreated, honorsFilled: honorPlan.fills.length, requirementSetsCreated: created, invalid: honorPlan.problems.length + requirementPlan.problems.length },
+    }, prisma);
+  }
 
   return {
     honorsCreated,

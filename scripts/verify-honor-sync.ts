@@ -28,6 +28,7 @@ import { toCsv } from "../modules/reporting/csv";
 loadEnvConfig(process.cwd());
 
 const prisma = new PrismaClient();
+const startedAt = new Date();
 const P = "honorsync";
 const WIKI = "https://wiki.pathfindersonline.org/w/AY_Honors/Sync_Sample/Requirements";
 const codes = { staff: `${P.toUpperCase()}-STAFF`, fresh: `${P.toUpperCase()}-FRESH`, alias: `${P.toUpperCase()}-ALIAS`, bad: `${P.toUpperCase()}-BAD` };
@@ -111,8 +112,23 @@ async function main() {
 
     // Part 2: the real command on the shipped files.
     const one = runScript();
-    // On a database that already has the catalog (a developer's own), the first run may have nothing left to add.
-    if (beforeIds.size <= 1) assert(one.created > 500 && one.setsCreated > 400, `the first real run loads the catalog and text (created ${one.created}, sets ${one.setsCreated})`);
+    // Whatever the database held before, every shipped honor now exists and every requirement group the plan accepts has a current set.
+    const { readFileSync } = await import("node:fs");
+    const { parseHonorCsv } = await import("../modules/honors/catalog-csv");
+    const { normalizeHonorText, stripZeroWidth } = await import("../modules/honors/domain");
+    const { planRequirementSync } = await import("../modules/honors/honor-sync");
+    const shippedCatalog = parseHonorCsv(stripZeroWidth(readFileSync("docs/reference/imports/honors.csv", "utf8")));
+    const stored = await prisma.honor.findMany({ select: { id: true, code: true, name: true } });
+    const storedCodes = new Set(stored.map((honor) => honor.code));
+    const storedNames = new Set(stored.map((honor) => normalizeHonorText(honor.name)));
+    const missing = shippedCatalog.filter((row) => row.problems.length === 0 && !storedCodes.has(row.code) && !storedNames.has(normalizeHonorText(row.name)));
+    assert(missing.length === 0, `every shipped honor is stored; missing: ${missing.slice(0, 5).map((row) => row.code).join(", ")}`);
+    const expected = planRequirementSync(readFileSync("prisma/seed-data/honors/honor-requirements.csv", "utf8"), stored, []);
+    assert(expected.adds.length > 400, `the shipped requirements give more than 400 valid sets (got ${expected.adds.length})`);
+    const current = new Set((await prisma.requirementSet.findMany({ where: { subject: "HONOR", retiredAt: null, language: "en" }, select: { honorId: true } })).map((set) => set.honorId));
+    const lacking = expected.adds.filter((step) => !current.has(step.honorId));
+    assert(lacking.length === 0, `every valid requirement group has a current set; missing: ${lacking.slice(0, 5).map((step) => step.code).join(", ")}`);
+    assert(await prisma.auditLog.count({ where: { action: "HONORS_SYNCED", createdAt: { gte: startedAt } } }) >= 1 || one.created + one.setsCreated + one.filled === 0, "a sync that changed something wrote a system audit row");
     const two = runScript();
     assert(two.created === 0 && two.filled === 0 && two.setsCreated === 0, `the second real run changes nothing (created ${two.created}, filled ${two.filled}, sets ${two.setsCreated})`);
     assert(two.setsKept >= one.setsCreated, "the second run keeps the sets the first made");
@@ -126,6 +142,7 @@ async function main() {
       const { id, ...values } = honor;
       await prisma.honor.update({ where: { id }, data: values });
     }
+    await prisma.auditLog.deleteMany({ where: { action: "HONORS_SYNCED", createdAt: { gte: startedAt } } });
     await cleanup();
   }
   console.log("Honor sync check passed.");
