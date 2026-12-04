@@ -1,10 +1,10 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const landingMocks = vi.hoisted(() => ({
   getPublicEventLanding: vi.fn(),
 }));
 
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({
   getPublicEventLanding: landingMocks.getPublicEventLanding,
 }));
@@ -25,6 +25,7 @@ vi.mock("@/modules/site-content/hub-content", async () => {
 });
 
 import PublicEventPage from "@/app/(public)/events/[eventSlug]/page";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 
 const landing = {
   event: {
@@ -55,7 +56,6 @@ const landing = {
   contentSections: [],
   links: {
     detailsUrl: "https://imsda.org/events/",
-    supportUrl: "https://imsda.org/contact/",
   },
   announcements: [{
     id: "announcement-db-id-is-not-public",
@@ -86,7 +86,7 @@ const existingSections = [
 describe("existing sections render exactly as before (#816)", () => {
   it("renders the public page for the five original kinds identically to the pre-blocks markup", async () => {
     landingMocks.getPublicEventLanding.mockResolvedValue({ ...landing, announcements: [], contentSections: existingSections });
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
     await expect(markup).toMatchFileSnapshot("./snapshots/event-page-existing-sections.html");

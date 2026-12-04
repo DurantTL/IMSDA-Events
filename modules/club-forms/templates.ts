@@ -3,7 +3,9 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { clubFormTemplateSeeds, type ClubFormFillMode } from "@/modules/club-forms/definitions";
+import { clubFormTemplateSeeds, filledClubFormTemplateSeeds, type ClubFormFillMode } from "@/modules/club-forms/definitions";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import {
   effectiveClubFormFillMode,
   parseClubFormTemplate,
@@ -69,18 +71,22 @@ function emptyCollected(): ClubFormSyncCollected {
  * still updated (so the live form stays available) and its draft is reported as
  * stale. For a customized one, sensitive or birth-date keys the code seed
  * has added are still sealed in existing answers (the definition is untouched).
+ * The conference's names in the seeds' wording come from Platform settings (#2026),
+ * read once per sync; a template already at the code's version is never rewritten
+ * for a changed name (a wording change is a reviewed version bump).
  * Safe to call often.
  */
 export async function syncClubFormTemplates(
   client: Client = getPrisma(),
-  options: { continueOnRefusal?: boolean; collect?: ClubFormSyncCollected } = {},
+  options: { continueOnRefusal?: boolean; collect?: ClubFormSyncCollected; branding?: Branding } = {},
 ) {
   // A caller may pass its own arrays (`collect`) to read what was done so far if a later template throws.
   const collected = options.collect ?? emptyCollected();
   const { refused, skipped, staleDrafts, updated, unchanged } = collected;
   const existing = await client.clubFormTemplate.findMany({ select: { id: true, key: true, version: true, sensitiveFieldKeys: true, birthDateFieldKeys: true, customizedAt: true, draftUpdatedAt: true, fillMode: true, fillModeChangedAt: true } });
   const stored = new Map(existing.map((row) => [row.key, row]));
-  for (const seed of clubFormTemplateSeeds) {
+  const seeds = filledClubFormTemplateSeeds(options.branding ?? await loadBranding(client));
+  for (const seed of seeds) {
     const row = stored.get(seed.key);
     // A setting, not part of the definition: written even for a template edited in the app, but never over a staff choice (#1229).
     if (row) await syncFillMode(client, seed, row);

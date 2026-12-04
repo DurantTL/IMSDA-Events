@@ -28,6 +28,16 @@ function result(overrides: Partial<StaffSearchResult> = {}): StaffSearchResult {
   return { ...base, ...overrides };
 }
 
+describe("attendees group (#2106)", () => {
+  it("shows name, then event, dates and status, links the audited route, and sits after Club members", () => {
+    const attendees = { items: [{ id: "a1", name: "Mara Quillby", registrationId: "r1", eventId: "e1", eventName: "Synth Camp 2027", startsAt: "2027-07-14T15:00:00.000Z", endsAt: "2027-07-17T15:00:00.000Z", timezone: "America/Chicago", status: "Confirmed", href: "/api/staff/search/open/attendee/a1" }], more: false, seeAllHref: null };
+    const layout = buildResultLayout({ pages: [], hasQuery: true, records: { enabled: true, result: result({ attendees }) } });
+    expect(layout.sections?.map((section) => section.heading)).toEqual(["Clubs", "Events", "Churches", "People", "Attendees"]);
+    const entry = layout.entries.find((item) => item.key === "attendee:a1");
+    expect(entry).toMatchObject({ label: "Mara Quillby", description: "Synth Camp 2027 · Jul 14, 2027 to Jul 17, 2027 · Confirmed", href: "/api/staff/search/open/attendee/a1", badge: "Attendee", badgeSpoken: "Attendee" });
+  });
+});
+
 describe("club members group (#2105)", () => {
   it("shows name, club and member type, links the audited route, and sits after People", () => {
     const withMembers = result({

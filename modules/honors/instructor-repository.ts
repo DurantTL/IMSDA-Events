@@ -34,6 +34,7 @@ import { type ClassChangeEmailChoice } from "@/modules/honors/class-change-domai
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { WRITE_BACK_TRANSACTION, writeBackInstructorCompletions, type HonorsWeekendWriteBackResult } from "@/modules/honors/weekend-completion-repository";
 import { formatPersonName } from "@/lib/person-name";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Honors Weekend class instructors (#833). Staff invite and assign; the
@@ -129,7 +130,8 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
       select: { offering: { select: { honors: offeringHonorsSelect } } },
     }),
   ]);
-  const sender = getAccountEmailSender();
+  const branding = await loadBranding(tx);
+  const sender = getAccountEmailSender(branding);
   // Names are typed by staff and the body is scanned for `{{...}}` sentinels at delivery: break braces up.
   const content = instructorInviteEmail({
     name: neutralizePlaceholders(instructor.name),
@@ -137,6 +139,7 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
     eventName: neutralizePlaceholders(event?.name ?? "the event"),
     classNames: classes.map((row) => neutralizePlaceholders(summarizeOfferingHonors(row.offering.honors).honorName)),
     ...eventInviteLinks(instructor.email),
+    branding,
   });
   const message = await tx.messageOutbox.create({
     data: {

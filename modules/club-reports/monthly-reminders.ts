@@ -29,6 +29,7 @@ import {
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clampPage, pageCountFor, type PageSlice } from "@/lib/pagination";
@@ -100,7 +101,7 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
   if (!isAccountEmailConfigured()) return empty("EMAIL_NOT_CONFIGURED", window.reportMonth);
 
   const result = empty("RAN", window.reportMonth);
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const baseUrl = getServerEnv().APP_BASE_URL;
 
   const orgs = await prisma.organization.findMany({

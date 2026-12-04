@@ -9,12 +9,15 @@ import { EmptyState } from "@/components/empty-state";
 import { ClubFormsStatus } from "@/components/club-forms-status";
 import { SendClubFormLink, StartClubFormsYearButton } from "@/components/club-forms-actions";
 import { ClubOutingsSection } from "@/components/club-outings-section";
+import { ClubMadeFormsSection } from "@/components/club-made-forms-section";
 import { ClubFormLinksTable, CollapsibleList, FilledFormsList, PastYearsSection } from "@/components/club-forms-lists";
 import { getServerEnv } from "@/lib/env";
 import { groupClubFormsByFillMode, openApplicationUrl } from "@/modules/club-forms/open-applications-domain";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
 import { listClubFormLinks } from "@/modules/club-forms/links";
+import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
+import { listMadeForms } from "@/modules/club-made-forms/repository";
 import { getOutingSlipAvailability, listOutings } from "@/modules/club-forms/outings";
 import { groupClubFormsByYear, showStartNewYear } from "@/modules/club-forms/past-years-domain";
 import { getClubFormsYearState } from "@/modules/club-forms/year-start";
@@ -39,9 +42,9 @@ export default async function ClubFormsPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ member?: string }>;
+  searchParams: Promise<{ member?: string; draftDeleted?: string }>;
 }) {
-  const [{ organizationId }, { member }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { member, draftDeleted }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) {
@@ -54,7 +57,9 @@ export default async function ClubFormsPage({
   }
   const viewer = clubLeaderViewerFromAccess(access);
   const clubYear = clubYearFor(new Date());
-  const [templates, rosterMembers, allSubmissions, allLinks, requiredStatus, yearState, outings, slip] = await Promise.all([
+  // Club-made forms (#2098) are the club's own: staff acting as the director get a plain refusal, never the list.
+  const made = madeFormsViewerFromAccess(access);
+  const [templates, rosterMembers, allSubmissions, allLinks, requiredStatus, yearState, outings, slip, madeForms] = await Promise.all([
     listEnabledClubFormTemplates(),
     listRosterChoices(organizationId),
     listSubmissionsForViewer(viewer, member ? { rosterMemberId: member } : {}),
@@ -63,6 +68,7 @@ export default async function ClubFormsPage({
     getClubFormsYearState(viewer, organizationId, clubYear),
     listOutings(viewer, organizationId),
     getOutingSlipAvailability(),
+    "viewer" in made ? listMadeForms(made.viewer, organizationId) : Promise.resolve([]),
   ]);
   const { currentLinks: links, currentSubmissions: submissions, pastYears } = groupClubFormsByYear({
     links: allLinks,
@@ -85,6 +91,7 @@ export default async function ClubFormsPage({
           and deputy and the conference office can open them.
         </p>
         <ClubFormsStatus />
+        {draftDeleted === "1" && <p className="inline-notice success" role="status" data-testid="made-form-draft-deleted">Draft deleted.</p>}
       </section>
 
       {requiredItems.length > 0 && (
@@ -163,6 +170,8 @@ export default async function ClubFormsPage({
       ) : null}
 
       <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />
+
+      <ClubMadeFormsSection base={base} forms={madeForms} refused={"refused" in made ? made.refused : undefined} />
 
       {(families.length > 0 || links.length > 0) && (
         <section aria-labelledby="club-forms-families" className="club-form-group">

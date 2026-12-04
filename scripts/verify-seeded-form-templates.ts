@@ -27,6 +27,7 @@
  *
  *   npm run test:seeded-form-templates
  */
+import { DEFAULT_BRANDING } from "../modules/system-admin/branding-domain";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { createRegistrationForm, createRegistrationFormFromTemplateInTransaction, dismissTemplateNotice, getRegistrationForm, listFormTemplates, replaceRegistrationFormDraftFromTemplate } from "../modules/forms/repository";
@@ -46,7 +47,7 @@ const P = "seedfm";
 const adminId = `${P}_admin`;
 const keys = bundledSeededFormTemplates.map((seed) => seed.key);
 /** Every template the code defines (#1064): the seeded ones and the rest of `formTemplates`. */
-const total = codeFormTemplates().length;
+const total = codeFormTemplates(DEFAULT_BRANDING).length;
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`FAILED: ${message}`);

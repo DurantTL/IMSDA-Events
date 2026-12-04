@@ -48,7 +48,8 @@ const database = vi.hoisted(() => {
     }),
   };
   const clubFormLink = { updateMany: vi.fn(async () => ({ count: 1 })) };
-  const tx = { messageProviderEvent, messageOutbox, clubFormLink };
+  const clubMadeFormLink = { updateMany: vi.fn(async () => ({ count: 0 })) };
+  const tx = { messageProviderEvent, messageOutbox, clubFormLink, clubMadeFormLink };
   const prisma = {
     messageProviderEvent,
     $transaction: vi.fn(async (operation: (client: typeof tx) => unknown) => operation(tx)),

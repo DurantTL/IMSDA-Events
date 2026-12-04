@@ -10,6 +10,7 @@ export default function robots(): MetadataRoute.Robots {
         "/api/",
         "/check-in",
         "/club-forms/",
+        "/club-made-forms/",
         "/communications",
         "/embed/",
         "/event-setup",

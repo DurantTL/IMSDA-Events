@@ -31,11 +31,11 @@ import { resolveEventBillingResponsibility } from "@/modules/billing-responsibil
 import { captureMessageIdsLocally, ensureEventMessagingDefaults } from "@/modules/communications/messaging-repository";
 import { processExternalEmailQueue } from "@/modules/communications/email-delivery";
 import { mapResendDeliveryEvent, providerTransitionUpdate } from "@/modules/communications/provider-events";
-import { DEFAULT_PAYMENT_INSTRUCTIONS, INVOICE_PDF_GENERATOR_VERSION, treasurerCsvRows } from "@/modules/invoices/delivery-domain";
+import { INVOICE_PDF_GENERATOR_VERSION, defaultPaymentInstructions, treasurerCsvRows } from "@/modules/invoices/delivery-domain";
 import { buildInvoiceLayout, type InvoiceHeader } from "@/modules/invoices/invoice-layout";
 import { parseManualLines } from "@/modules/invoices/manual-lines";
 import { ensureInvoiceDocument, getInvoiceDeliveryHistory, getInvoicePdfForDownload, getInvoiceSendPreview, readInvoiceDocumentBytes, sendInvoiceVersion } from "@/modules/invoices/delivery-repository";
-import { renderInvoicePdf } from "@/modules/invoices/invoice-pdf";
+import { legacyInvoiceProductName, renderInvoicePdf } from "@/modules/invoices/invoice-pdf";
 import {
   correctArPosting,
   getInvoiceFinanceReport,
@@ -51,6 +51,7 @@ import {
 import { InvoiceError, createInvoiceDrafts, finalizeInvoiceVersion, reviseInvoice } from "@/modules/invoices/repository";
 import type { InvoiceSnapshot } from "@/modules/invoices/domain";
 import { toCsv } from "@/modules/reporting/csv";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 loadEnvConfig(process.cwd());
 // Local-only, before any Prisma client or connection exists.
@@ -267,7 +268,7 @@ async function main() {
   assert(preview.canSend && preview.version.number === numA1 && preview.version.status === "FINALIZED" && preview.blockedReason === null, "a finalized version can be sent");
   assert(preview.recipients.map((recipient) => `${recipient.kind}:${recipient.email}`).join() === `BILLING_CONTACT:${EMAIL.tina},CLUB_DIRECTOR:${EMAIL.dir1},CLUB_DIRECTOR:${EMAIL.dir2}`, "recipients: the billing contact, then the active directors of the invoice's clubs (no deputy, no revoked grant, none from another church)");
   assert(!preview.contactChanged && preview.snapshotContact?.name === "Tina Treasurer" && preview.currentContact?.name === "Tina Treasurer", "contact not changed yet");
-  assert(preview.subject.includes(numA1) && preview.body.includes(numA1) && preview.body.includes(DEFAULT_PAYMENT_INSTRUCTIONS) && preview.isResend === false && preview.deliveryMode === "LOCAL_CAPTURE", "the default message names the invoice and the payment text");
+  assert(preview.subject.includes(numA1) && preview.body.includes(numA1) && preview.body.includes(defaultPaymentInstructions((await loadBranding()).organizationName)) && preview.isResend === false && preview.deliveryMode === "LOCAL_CAPTURE", "the default message names the invoice and the payment text");
   assert(!preview.recipients.some((recipient) => recipient.email === `${P}.holder@contact.test`), "the form submitter is never a recipient");
 
   // The PDF: made once, hash checked, deterministic.
@@ -283,14 +284,14 @@ async function main() {
   // Regenerating from the same inputs gives the same bytes (what makes "never regenerated" checkable).
   const versionRow = await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: v1 }, include: { event: true } });
   const docRow = await prisma.invoiceVersionDocument.findUniqueOrThrow({ where: { invoiceVersionId: v1 } });
-  const layoutInputs = docRow.layoutInputs as unknown as { header: InvoiceHeader; billToAddressLines: string[]; clubType: string | null; paymentsCreditsCents: number };
+  const layoutInputs = docRow.layoutInputs as unknown as { header: InvoiceHeader; productName?: string; billToAddressLines: string[]; clubType: string | null; paymentsCreditsCents: number };
   assert(docRow.generatorVersion === INVOICE_PDF_GENERATOR_VERSION && layoutInputs.header.organizationName === docRow.headerName, "the document records the layout version and the header it used");
   const rebuilt = await renderInvoicePdf({
     header: layoutInputs.header, billToAddressLines: layoutInputs.billToAddressLines,
     layout: buildInvoiceLayout({ snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, manualLines: parseManualLines(versionRow.manualLines), clubType: layoutInputs.clubType, paymentsCreditsCents: layoutInputs.paymentsCreditsCents }),
     number: versionRow.number!, issuedAt: versionRow.finalizedAt!, timezone: versionRow.event.timezone, supersedesNumber: null,
     contact: { name: versionRow.contactName!, email: versionRow.contactEmail!, roleLabel: versionRow.contactRoleLabel ?? "" }, organizationName: versionRow.organizationName, groupTitle: versionRow.groupTitle,
-    snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, paymentInstructions: docRow.paymentInstructions,
+    snapshot: versionRow.snapshot as unknown as InvoiceSnapshot, paymentInstructions: docRow.paymentInstructions, productName: legacyInvoiceProductName(layoutInputs),
   });
   assert(sha(rebuilt) === doc.sha256, "rebuilding the PDF from the same snapshot gives the same bytes");
   // The database refuses a rewrite, a delete, a wrong hash and a document for a draft.

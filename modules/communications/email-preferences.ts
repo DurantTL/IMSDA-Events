@@ -7,7 +7,7 @@ import { createHash, createHmac } from "node:crypto";
  * reminders and safety or schedule-change notices always go, so nothing here applies to any other template.
  *
  * The preference lives on the normalised email address, so it follows the address across registrations and events.
- * An opt-out covers one event's announcements, one club's messages (#2085), one club's calendar reminders (#2088), or all IMAdventist announcements.
+ * An opt-out covers one event's announcements, one club's messages (#2085), one club's calendar reminders (#2088), or all announcements.
  *
  * The unsubscribe link carries an opaque token: 32 bytes of HMAC-SHA256 output (keyed from the same secret as private
  * registration links, under its own domain prefix) and nothing readable. It holds no address, event, registration id or
@@ -25,7 +25,7 @@ export const CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY = "CLUB_DRAFT_REMINDER";
 
 /**
  * The reminder (#1700) to a club's role holders that a club calendar item is coming up. Event-less mail, like the deadline
- * reminder, and it honours an opt-out of ALL IMAdventist announcements or of that club's calendar reminders (#2088), never
+ * reminder, and it honours an opt-out of ALL announcements or of that club's calendar reminders (#2088), never
  * an event-scoped one (it has no event) and never the club's message opt-out, both when queued and again at delivery. Not in `isOptOutEligibleTemplate`: that list is for event-scoped mail
  * with an unsubscribe link and the audience picker.
  */
@@ -33,7 +33,7 @@ export const CLUB_CALENDAR_REMINDER_TEMPLATE_KEY = "CLUB_CALENDAR_REMINDER";
 
 /**
  * A message a club's director or deputy sent to the club's own people (#1691). Event-less mail like the calendar
- * reminder: it honours an opt-out of ALL IMAdventist announcements, when the audience is counted and again at delivery.
+ * reminder: it honours an opt-out of ALL announcements, when the audience is counted and again at delivery.
  * Not in `isOptOutEligibleTemplate`, for the same reason.
  */
 export const CLUB_MESSAGE_TEMPLATE_KEY = "CLUB_MESSAGE";
@@ -42,7 +42,7 @@ export const CLUB_MESSAGE_TEMPLATE_KEY = "CLUB_MESSAGE";
 export const DEADLINE_REMINDER_TEMPLATE_KEY = "DEADLINE_REMINDER";
 
 /**
- * Whether deadline reminders honour an opt-out of ALL IMAdventist announcements, both when staff preview and send a
+ * Whether deadline reminders honour an opt-out of ALL announcements, both when staff preview and send a
  * batch and again at delivery. The one switch for that decision. Deadlines count as essential (owner decision, #915),
  * so it is false: reminders go to everyone, and only provider suppression (bounces, complaints) stops one.
  */
@@ -109,7 +109,7 @@ export function announcementOptOutFor(
 
 export const ANNOUNCEMENT_OPT_OUT_REASON = {
   EVENT: "Opted out of this event's announcements",
-  ALL: "Opted out of all IMAdventist announcements",
+  ALL: "Opted out of all announcements",
   CLUB: "Opted out of this club's messages",
   CLUB_CALENDAR: "Opted out of this club's calendar reminders",
 } as const satisfies Record<AnnouncementOptOutScope, string>;

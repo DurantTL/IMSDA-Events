@@ -36,7 +36,7 @@ describe("proxy nonce Content-Security-Policy (#1401)", () => {
     expect(proxy(new NextRequest("http://localhost:3000/clubs")).headers.get("Content-Security-Policy"))
       .toContain("https://tile.openstreetmap.org");
     expect(proxy(new NextRequest("http://localhost:3000/embed/calendar")).headers.get("Content-Security-Policy"))
-      .toContain("https://*.imsda.org");
+      .toContain("frame-ancestors 'self'");
   });
 
   it("records the request target on staff and account paths only, and never trusts a client value", () => {

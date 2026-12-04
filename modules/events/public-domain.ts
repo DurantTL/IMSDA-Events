@@ -4,6 +4,7 @@ import {
   remainingEventCapacity,
   type EventRegistrationPhase,
 } from "@/modules/events/lifecycle";
+import { websiteHost } from "@/modules/system-admin/branding-domain";
 import { closesRegistration, effectiveLifecycleState, type EventLifecycleStateName } from "@/modules/events/lifecycle-state";
 import { publicStatusLine, resolvePublicCapacityStatus, resolvePublicRegistrationStatus } from "@/modules/events/public-registration-status";
 import { pluralAttendeeLabel } from "@/modules/forms/attendee-label";
@@ -389,24 +390,35 @@ export function formatPublicEventSchedule(
 }
 
 /**
- * The IMSDA.org information page is an optional setting (#467), not a
- * required one: event information now lives on IMAdventist. When neither a
+ * The organization-website information page is an optional setting (#467), not a
+ * required one: event information lives in this system. When neither a
  * configured `publicInfoUrl` nor a known legacy page exists for this event,
  * `detailsUrl` is `null` so a caller drops the "More information" link
- * instead of rendering one that points nowhere useful.
+ * instead of rendering one that points nowhere useful. A legacy page is a path
+ * on the organization's own website (Platform settings, #2026), so with no
+ * website set it is not linked.
  */
 export function publicEventWebsiteLinks(
   eventSlug: string,
   configuredDetailsUrl?: string | null,
+  websiteUrl?: string | null,
 ) {
-  const eventDetailsBySlug: Record<string, string> = {
-    "womens-retreat-2026": "https://imsda.org/event/womens-retreat-3/",
+  const legacyPathBySlug: Record<string, string> = {
+    "womens-retreat-2026": "/event/womens-retreat-3/",
   };
+  const legacyPath = legacyPathBySlug[eventSlug];
+  let legacyUrl: string | null = null;
+  if (legacyPath && websiteHost(websiteUrl)) {
+    try {
+      legacyUrl = new URL(legacyPath, websiteUrl ?? "").toString();
+    } catch {
+      legacyUrl = null;
+    }
+  }
 
   return {
     detailsUrl: configuredDetailsUrl
-      || eventDetailsBySlug[eventSlug]
+      || legacyUrl
       || null,
-    supportUrl: "https://imsda.org/contact/",
   };
 }

@@ -301,6 +301,16 @@ const pages: PageSpec[] = [
   club("registration-form", `/events/${clubEventId}`),
   club("class-tracking", "/class-tracking"),
   club("honors", "/honors"),
+  // The honor picker with a similar-name match and a requirement match open (#2112).
+  {
+    ...club("honors-picker-search", "/honors"),
+    prepare: async (page) => {
+      const box = page.getByRole("combobox", { name: "Honor" }).first();
+      await box.click();
+      await box.fill("samples");
+      await page.locator('[role="group"] [role="option"]').first().waitFor({ timeout: 5000 });
+    },
+  },
   // One honor's requirement text and credit (#2054).
   club("honor-requirements", `/honors/${multiHonorIds[0]}`),
   club("class-tracking-report", "/exports/class-tracking"),
@@ -626,6 +636,14 @@ const pages: PageSpec[] = [
   staff("form-template-editor", "/admin/form-templates/simple_rsvp", "system-admin"),
   staff("map-locations", "/admin/organizations/map-locations", "system-admin"),
   staff("honor-catalog", "/admin/honors", "system-admin"),
+  // A misspelt search still finds the honor (#2112).
+  {
+    ...staff("honor-catalog-similar", "/admin/honors", "system-admin"),
+    prepare: async (page) => {
+      await page.getByRole("searchbox").first().fill("Mobilechek");
+      await page.waitForTimeout(400);
+    },
+  },
   staff("honor-requirements", `/admin/honors/${multiHonorIds[0]}`, "system-admin"),
   staff("honor-no-requirements", `/admin/honors/${multiHonorIds[1]}`, "system-admin"),
   staff("master-award-rules", "/admin/master-award-rules", "system-admin"),

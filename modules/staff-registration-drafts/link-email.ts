@@ -5,6 +5,8 @@ import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
+import { conferenceRef } from "@/modules/communications/branding-copy";
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * The one email that hands a staff-started registration to its registrant (#1510). Like a club form's private link, the
@@ -20,7 +22,9 @@ export function staffDraftLinkPath(token: string) {
   return `/register/finish/${encodeURIComponent(token)}`;
 }
 
-export function staffDraftLinkEmailContent(input: { staffName: string; eventName: string; expiresOn: string }) {
+export function staffDraftLinkEmailContent(input: { staffName: string; eventName: string; expiresOn: string; branding?: Branding }) {
+  const branding = input.branding ?? DEFAULT_BRANDING;
+  const product = branding.productName;
   const staffName = neutralizePlaceholders(input.staffName.trim() || "A staff member");
   const eventName = neutralizePlaceholders(input.eventName);
   return {
@@ -28,7 +32,7 @@ export function staffDraftLinkEmailContent(input: { staffName: string; eventName
     bodyText: [
       "Hello,",
       "",
-      `${staffName} at the Iowa-Missouri Conference started your registration for ${eventName}. Open this private link to check your answers, add the rest and submit.`,
+      `${staffName} at ${conferenceRef(branding)} started your registration for ${eventName}. Open this private link to check your answers, add the rest and submit.`,
       "",
       STAFF_DRAFT_LINK_SENTINEL,
       "",
@@ -36,7 +40,7 @@ export function staffDraftLinkEmailContent(input: { staffName: string; eventName
       "",
       "Please don't forward this email: anyone who has the link can finish the registration. If you weren't expecting it, you can ignore it.",
       "",
-      "IMAdventist",
+      product,
     ].join("\n"),
   };
 }

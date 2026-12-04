@@ -6,6 +6,7 @@ import { getServerEnv } from "@/lib/env";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * The email a person gets when a club role is given to them (#1410), once per grant, through the account
@@ -29,6 +30,8 @@ export function clubRoleGivenEmail(input: {
   startsOn: Date | null;
   portalUrl: string;
   twoStepOn: boolean;
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 }) {
   const role = clubDirectorRoleLabels[input.role];
   const lines = [
@@ -46,7 +49,7 @@ export function clubRoleGivenEmail(input: {
   }
   lines.push(`Open ${input.clubName}: ${input.portalUrl}`, "");
   if (!input.twoStepOn) lines.push("Your own event registrations work without it.", "");
-  lines.push("IMAdventist");
+  lines.push(input.productName);
   return { subject: `You're now ${role} of ${input.clubName}`, bodyText: lines.join("\n") };
 }
 
@@ -67,7 +70,8 @@ export async function queueClubRoleGivenEmail(tx: Prisma.TransactionClient, inpu
   twoStepOn: boolean;
 }): Promise<string | null> {
   if (!isAccountEmailConfigured()) return null;
-  const sender = getAccountEmailSender();
+  const branding = await loadBranding(tx);
+  const sender = getAccountEmailSender(branding);
   const content = clubRoleGivenEmail({
     role: input.role,
     clubName: input.clubName,
@@ -75,6 +79,7 @@ export async function queueClubRoleGivenEmail(tx: Prisma.TransactionClient, inpu
     startsOn: input.startsOn,
     portalUrl: new URL(`/account/clubs/${encodeURIComponent(input.organizationId)}`, getServerEnv().APP_BASE_URL).toString(),
     twoStepOn: input.twoStepOn,
+    productName: branding.productName,
   });
   const message = await tx.messageOutbox.create({
     data: {

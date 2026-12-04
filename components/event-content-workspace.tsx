@@ -179,7 +179,7 @@ function LinksEditor({
                         ))}
                       </select>
                       {!link.assetId && (
-                        <input type={allowMail ? "text" : "url"} value={link.url ?? ""} placeholder={allowMail ? "https://… or mailto:office@example.org" : "https://imsda.org/flyer.pdf"} onChange={(event) => updateSection(index, {
+                        <input type={allowMail ? "text" : "url"} value={link.url ?? ""} placeholder={allowMail ? "https://… or mailto:office@example.org" : "https://example.org/flyer.pdf"} onChange={(event) => updateSection(index, {
                           links: section.links.map((entry, position) => position === linkIndex ? { ...entry, url: event.target.value } : entry),
                         })} />
                       )}

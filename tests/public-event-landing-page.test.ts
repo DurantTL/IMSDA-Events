@@ -1,10 +1,10 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const landingMocks = vi.hoisted(() => ({
   getPublicEventLanding: vi.fn(),
 }));
 
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({
   getPublicEventLanding: landingMocks.getPublicEventLanding,
 }));
@@ -33,6 +33,7 @@ import { describePublicEventLifecycle } from "@/modules/events/public-domain";
 import PublicEventPage, { generateMetadata } from "@/app/(public)/events/[eventSlug]/page";
 import PublicEventLoading from "@/app/(public)/events/[eventSlug]/loading";
 import PublicEventNotFound from "@/app/(public)/events/[eventSlug]/not-found";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 
 const landing = {
   event: {
@@ -63,7 +64,6 @@ const landing = {
   contentSections: [],
   links: {
     detailsUrl: "https://imsda.org/events/",
-    supportUrl: "https://imsda.org/contact/",
   },
   announcements: [{
     id: "announcement-db-id-is-not-public",
@@ -88,7 +88,7 @@ beforeEach(() => {
 describe("public event presentation (#1533)", () => {
   it("shows public navigation and footer while retaining canonical metadata", async () => {
     const params = Promise.resolve({ eventSlug: "public-retreat" });
-    const markup = renderToStaticMarkup(await PublicEventPage({ params }));
+    const markup = renderWithSeededBranding(await PublicEventPage({ params }));
     expect(markup).toContain('aria-label="IMAdventist home"');
     expect(markup).toContain('aria-label="Explore"');
     expect(markup).not.toContain("Unexpected category");
@@ -100,8 +100,8 @@ describe("public event presentation (#1533)", () => {
   });
 
   it("keeps loading and unavailable states branded without event data", () => {
-    const loading = renderToStaticMarkup(PublicEventLoading());
-    const unavailable = renderToStaticMarkup(PublicEventNotFound());
+    const loading = renderWithSeededBranding(PublicEventLoading());
+    const unavailable = renderWithSeededBranding(PublicEventNotFound());
     // The loading skeleton is the event page itself (logo goes Home); the unavailable page is an error page (calendar).
     expect(loading).toContain('aria-label="IMAdventist home"');
     expect(unavailable).toContain('aria-label="IMAdventist calendar"');
@@ -116,7 +116,7 @@ describe("public event presentation (#1533)", () => {
 
 describe("public event landing announcement feed", () => {
   it("renders the calm public projection without internal targeting data", async () => {
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 
@@ -140,7 +140,7 @@ describe("public event landing announcement feed", () => {
       announcements: [],
     });
 
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 
@@ -156,7 +156,7 @@ describe("public event page without an information URL (#467)", () => {
       links: { ...landing.links, detailsUrl: null },
     });
 
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 
@@ -164,7 +164,7 @@ describe("public event page without an information URL (#467)", () => {
     expect(markup).not.toContain("View on imsda.org");
     expect(markup).not.toContain('href=""');
     // The support link is unrelated and must still render.
-    expect(markup).toContain("Contact IMSDA");
+    expect(markup).toContain("Contact Iowa-Missouri Conference");
   });
 });
 
@@ -182,7 +182,7 @@ describe("public event extra information", () => {
       }],
     });
 
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 
@@ -212,7 +212,7 @@ describe("public event extra information", () => {
       }],
     });
 
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 
@@ -244,7 +244,7 @@ describe("public event page for a closed or ended event (#642)", () => {
       forms: [],
     });
 
-    const markup = renderToStaticMarkup(await PublicEventPage({
+    const markup = renderWithSeededBranding(await PublicEventPage({
       params: Promise.resolve({ eventSlug: "public-retreat" }),
     }));
 

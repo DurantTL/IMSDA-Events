@@ -7,7 +7,7 @@ import { STAFF_SEARCH_REQUESTS_PER_MINUTE } from "@/modules/staff-search/domain"
 import { searchStaffRecords } from "@/modules/staff-search/service";
 
 /**
- * GET /api/staff/search?q= (#1837): the header search's clubs, events, churches and people. Signed-in staff only; what each
+ * GET /api/staff/search?q= (#1837): the header search's clubs, events, churches, people, club members and attendees. Signed-in staff only; what each
  * group returns is decided in `modules/staff-search/service.ts`. Answers are never cached.
  */
 async function getHandler(request: Request) {
@@ -25,8 +25,8 @@ async function getHandler(request: Request) {
       );
     }
     const params = new URL(request.url).searchParams;
-    // The dropdown never sends `past`; only a full results page that offers "Include past members" does.
-    const result = await searchStaffRecords(user, params.get("q"), new Date(), { includePast: params.get("past") === "1" });
+    // The dropdown never sends `past` or `cancelled`; only a full results page that offers "Include past members" or "Include cancelled" does.
+    const result = await searchStaffRecords(user, params.get("q"), new Date(), { includePast: params.get("past") === "1", includeCancelled: params.get("cancelled") === "1" });
     return Response.json(result, { headers });
   } catch (error) {
     logError("Staff record search failed", error);

@@ -88,6 +88,7 @@ import {
   type MessageFileRecord,
 } from "@/modules/communications/message-file-rules";
 import { hasStandaloneCheckinQrUrl } from "@/modules/communications/checkin-qr-rule";
+import { useBranding } from "@/components/branding-provider";
 
 type SerializedMessageTokenNode = Spread<
   { type: "message-token"; version: 1 },
@@ -746,6 +747,7 @@ function EditorToolbar({ tokens, tokenLabels, imageLibrary, markChanged }: Edito
 }
 
 function VisualEditor({ value, tokens, tokenLabels, imageLibrary, onChange }: MessageBodyEditorProps) {
+  const { productName } = useBranding();
   const [mounted, setMounted] = useState(false);
   const userEdited = useRef(false);
 
@@ -803,7 +805,7 @@ function VisualEditor({ value, tokens, tokenLabels, imageLibrary, onChange }: Me
     >
       <EditorToolbar tokens={tokens} tokenLabels={tokenLabels} imageLibrary={imageLibrary} markChanged={() => { userEdited.current = true; }} />
       <div className="message-editor-email">
-        <div className="message-editor-email-header">IMAdventist</div>
+        <div className="message-editor-email-header">{productName}</div>
         <div className="message-editor-email-body">
           <RichTextPlugin
             contentEditable={(

@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarItem } from "@/modules/calendar/domain";
 
@@ -18,6 +18,7 @@ const items = [
 ];
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({
   listHomepageMinistries: async () => [
     { position: 1, name: "Pathfinders", description: null, linkHref: null, categories: ["Pathfinders"], icon: "Compass" },
@@ -41,7 +42,7 @@ async function render(searchParams: Record<string, string>) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-03-10T12:00:00Z"));
   const { default: Page } = await import("@/app/(public)/calendar/page");
-  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve(searchParams) }));
+  return renderWithSeededBranding(await Page({ searchParams: Promise.resolve(searchParams) }));
 }
 
 describe("public calendar month render (#1202)", () => {
@@ -85,7 +86,7 @@ describe("public calendar month render (#1202)", () => {
     const markup = await render({ month: "2026-03" });
     expect(markup).toContain("calendar-dots");
     expect(markup).toContain("calendar-chip");
-    expect(markup).toContain("IMSDA event");
+    expect(markup).toContain("Iowa-Missouri Conference event");
     expect(markup).toContain("calendar-swatch");
     expect(markup).toContain("Add to my calendar");
     expect(markup).toContain('id="subscribe"');

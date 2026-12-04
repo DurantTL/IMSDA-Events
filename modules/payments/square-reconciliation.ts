@@ -1,5 +1,5 @@
 /**
- * Read-only reconciliation between Square and IMAdventist: every payment
+ * Read-only reconciliation between Square and this site: every payment
  * Square accepted for the configured location in a window, checked against
  * what this database recorded.
  *
@@ -136,7 +136,7 @@ async function classify(
       ...base,
       code: "RECORDED",
       confirmationCode: recorded.registration.confirmationCode,
-      detail: "Recorded in IMAdventist.",
+      detail: "Recorded on this site.",
     };
   }
   const attempt = await prisma.paymentAttempt.findFirst({

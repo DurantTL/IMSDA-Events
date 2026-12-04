@@ -20,6 +20,7 @@ import {
 import type { OrganizationDeletionCheck, OrganizationRecord } from "@/modules/organizations/repository";
 import styles from "./organization-directory-workspace.module.css";
 import { EmptyState, NoMatchesState } from "@/components/empty-state";
+import { BrandShortName } from "@/components/branding-provider";
 
 type OrganizationEditor =
   | { kind: "create" }
@@ -324,7 +325,7 @@ export function OrganizationDirectoryWorkspace({
         <div className="section-heading">
           <div>
             <p className="eyebrow">Permanent directory</p>
-            <h2>IMSDA organizations</h2>
+            <h2><BrandShortName /> organizations</h2>
           </div>
           <span className="count-badge">{total} {total === 1 ? "record" : "records"}</span>
         </div>

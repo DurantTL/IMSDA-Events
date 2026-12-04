@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 vi.mock("server-only", () => ({}));
 
@@ -149,7 +150,7 @@ describe("health data stays out of exports, the check-in book, communications an
 
   it("builds the link email from the club name and expiry only", async () => {
     const { healthRecordLinkEmailContent } = await import("@/modules/health-records/link-email");
-    const content = healthRecordLinkEmailContent({ clubName: "Synthetic Pathfinders", days: 14, expiresOn: "October 19, 2026" });
+    const content = healthRecordLinkEmailContent({ clubName: "Synthetic Pathfinders", days: 14, expiresOn: "October 19, 2026", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(content.bodyText).toContain("{{health_record_link}}");
     expect(content.bodyText).not.toMatch(/allerg|medicat|insurance|diagnos|birth/i);
   });

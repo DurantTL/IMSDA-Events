@@ -124,9 +124,7 @@ describe("registration embed", () => {
   });
 
   it("uses CSP frame ancestors without a conflicting X-Frame-Options header", () => {
-    expect(cspModule).toContain(
-      `"'self' https://imsda.org https://*.imsda.org"`,
-    );
+    expect(cspModule).toContain(`DEFAULT_EMBED_ALLOWED_ORIGINS = "'self'"`);
     expect(cspModule).toContain("frame-ancestors");
     expect(nextConfig).not.toContain("X-Frame-Options");
   });
@@ -149,7 +147,7 @@ describe("registration embed", () => {
       "<a {...eventsSiteNavigation} href={confirmation.managePath}>",
     );
     expect(registrationForm).toContain(
-      "Opens the secure events.imsda.org page in a new tab.",
+      "Opens the secure payment page in a new tab.",
     );
   });
 });

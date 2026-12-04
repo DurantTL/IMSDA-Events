@@ -51,6 +51,8 @@ import { closesRegistration, effectiveLifecycleState } from "@/modules/events/li
 import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
 import { clampPage } from "@/lib/pagination";
+import { eventTeamName } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { segmentWindows } from "@/lib/segment-window";
 import {
   buildInvitationWhere,
@@ -561,7 +563,7 @@ export async function previewInvitationSend(eventId: string, ids: readonly strin
     willSend: toSend.length,
     skipped: found.length - toSend.length,
     deliveryMode: settings?.deliveryMode ?? "LOCAL_CAPTURE",
-    senderName: settings?.senderName ?? "IMAdventist",
+    senderName: settings?.senderName ?? (await loadBranding()).productName,
     /** False when the event is not published or is over: the links would not open yet (or any more). */
     linksOpen: eventAcceptsInvitationRegistration(event, now),
     digest: sendDigest(toSend),
@@ -624,7 +626,7 @@ export async function sendInvitations(eventId: string, actorUserId: string, inpu
           recipientKind: "REGISTRANT",
           recipientEmail: invitation.email,
           recipientName: formatPersonName(invitation) || null,
-          senderNameSnapshot: settings?.senderName ?? "IMAdventist",
+          senderNameSnapshot: settings?.senderName ?? (await loadBranding(tx)).productName,
           senderEmailSnapshot: settings?.senderEmail ?? null,
           replyToEmailSnapshot: settings?.replyToEmail ?? null,
           subjectSnapshot: content.subject,
@@ -716,7 +718,7 @@ export async function queueNotices(tx: Tx, input: { eventId: string; registratio
         recipientKind: notice.recipientKind,
         recipientEmail: notice.email,
         recipientName: notice.name,
-        senderNameSnapshot: settings?.senderName ?? "IMAdventist",
+        senderNameSnapshot: settings?.senderName ?? (await loadBranding(tx)).productName,
         senderEmailSnapshot: settings?.senderEmail ?? null,
         replyToEmailSnapshot: settings?.replyToEmail ?? null,
         subjectSnapshot: notice.subject,
@@ -943,6 +945,8 @@ export async function submitInvitationRegistration(token: string, rawInput: unkn
     });
     const staff = notifyOffice ? await officeEmails(tx, event.id) : [];
     const waitingCount = await tx.staffInvitation.count({ where: { eventId: event.id, approval: "WAITING" } });
+    // The organization's names for the wording below: one keyed read of the settings row, inside this transaction (#2026).
+    const branding = await loadBranding(tx);
     const reviewUrl = `${baseUrl().replace(/\/+$/, "")}/people/staff-invitations/approvals?event=${encodeURIComponent(event.id)}`;
     const window = officeDigestWindow(now);
     const windowEnd = new Date((window + 1) * OFFICE_DIGEST_WINDOW_MS);
@@ -964,7 +968,7 @@ export async function submitInvitationRegistration(token: string, rawInput: unkn
           kind: "OFFICE_DIGEST",
           recipientKind: "INTERNAL" as const,
           email,
-          name: "IMSDA event team",
+          name: eventTeamName(branding),
           idempotencyKey: `staff-invitation:office-digest:${event.id}:${window}:${email}`,
           registrationId: null,
           digestUntil: windowEnd,

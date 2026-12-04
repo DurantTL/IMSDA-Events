@@ -1,8 +1,8 @@
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ getPublicEventLanding: vi.fn(), getAutoEventInfoCards: vi.fn() }));
 
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({ getPublicEventLanding: mocks.getPublicEventLanding }));
 vi.mock("@/modules/event-info-cards/repository", () => ({ getAutoEventInfoCards: mocks.getAutoEventInfoCards }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }));
@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
 
 import PublicEventPage from "@/app/(public)/events/[eventSlug]/page";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 
 // Synthetic data only. One help block per club event page, without losing a support contact (#1005).
 const landing = (supportContact: string | null) => ({
@@ -24,14 +25,14 @@ const landing = (supportContact: string | null) => ({
     ctaEnabled: true, ended: false, formsHeading: "Choose how you’re registering", remainingSpots: 10,
   },
   forms: [], contentSections: [], announcements: [],
-  links: { detailsUrl: null, supportUrl: "https://imsda.org/contact/" },
+  links: { detailsUrl: null },
 });
 const autoCards = { header: { eyebrow: "Conference event", title: "Synthetic Club Event", tagline: null, meta: "January 17, 2027", subtitle: null }, classes: null, dates: null, deadlines: null, fees: null, steps: null, help: { email: "help@example.test" } };
 
 async function render(supportContact: string | null) {
   mocks.getPublicEventLanding.mockResolvedValue(landing(supportContact));
   mocks.getAutoEventInfoCards.mockResolvedValue(autoCards);
-  return renderToStaticMarkup(await PublicEventPage({ params: Promise.resolve({ eventSlug: "synthetic-club-event" }) }));
+  return renderWithSeededBranding(await PublicEventPage({ params: Promise.resolve({ eventSlug: "synthetic-club-event" }) }));
 }
 
 const helpBlocks = (markup: string) => markup.split("Need help?").length - 1;
@@ -40,7 +41,7 @@ describe("a club event's help blocks (#1005)", () => {
   it("keeps the sidebar contact when the event has its own support contact", async () => {
     const markup = await render("events@example.test");
     expect(markup).toContain("events@example.test");
-    expect(markup).toContain("https://imsda.org/contact/");
+    expect(markup).toContain(`href="https://imsda.org"`);
     expect(markup).toContain("help@example.test");
   });
 

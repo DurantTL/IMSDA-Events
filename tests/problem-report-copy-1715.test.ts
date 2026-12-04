@@ -43,6 +43,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { POST } from "@/app/api/support/problem-reports/route";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
 
 function post(body: unknown) {
@@ -131,7 +132,7 @@ describe("emailed copy of a problem report (#1715)", () => {
   });
 
   it("builds the words as one escaped quote block with a quoted text part", () => {
-    const content = problemReportCopyEmailContent({ reference: "P-7", message: "It <b>broke</b>.\n\nTwice." });
+    const content = problemReportCopyEmailContent({ reference: "P-7", message: "It <b>broke</b>.\n\nTwice.", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(content.bodyText).toContain("What you wrote:\n\n> It <b>broke</b>.\n>\n> Twice.");
     expect(content.bodyHtml).toContain("It &lt;b&gt;broke&lt;/b&gt;.<br><br>Twice.</blockquote>");
     expect(content.bodyHtml).not.toContain("<b>");

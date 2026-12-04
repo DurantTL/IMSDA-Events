@@ -1,6 +1,8 @@
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import type { TeamSettings } from "@/modules/club-teams/domain";
+import { fillBrandingText } from "@/modules/forms/branding-text";
 import { PBE_RELEASE_NOTICE } from "@/modules/forms/definition";
+import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * The printable team registration form (#809): the paper Pathfinder Bible Experience form (4-1) as data. Pure, so the
@@ -9,7 +11,6 @@ import { PBE_RELEASE_NOTICE } from "@/modules/forms/definition";
  */
 
 export const TEAM_FORM_NUMBER = "4-1";
-export const TEAM_FORM_CONFERENCE = "Iowa-Missouri Conference Pathfinder";
 export const TEAM_FORM_TITLE = "Bible Experience Participating Form";
 
 /** The team the filled form shows. Absent for the blank form. */
@@ -38,6 +39,8 @@ export type TeamFormInput = {
   registrationClosesOn: string | null;
   settings: Pick<TeamSettings, "minTeamMembers" | "maxTeamMembers" | "maxAlternates" | "maxMemberAge" | "ageAsOf" | "booksLine" | "levelInfo"> | null;
   filled: TeamFormFilled | null;
+  /** The organization's names and club help address from Platform settings (#2026), loaded once by the caller. */
+  branding: Pick<Branding, "organizationName" | "shortName" | "conferenceAbbreviation" | "productName" | "clubHelpEmail" | "youthOfficeMailingAddress">;
 };
 
 export type TeamFormModel = {
@@ -78,6 +81,30 @@ function listNames(names: readonly string[]) {
 
 const MAX_SLOTS_WITHOUT_ALTERNATE = 6;
 
+/** "Iowa-Missouri Conference Pathfinder" from the short name; just "Pathfinder" when neither a short name nor an organization name is stored (a blank short name takes the organization name). */
+export function teamFormConference(branding: Pick<Branding, "shortName">) {
+  return branding.shortName === NEUTRAL_ORGANIZATION_NAME ? "Pathfinder" : `${branding.shortName} Pathfinder`;
+}
+
+/**
+ * The paper form's "where to send it" lines. All three parts come from Platform settings: the line is
+ * "<organization name> · <youth office mailing address>  Email: <club help address>", and each part that is not set is left
+ * out with its separator, so no label or "·" is printed alone. The organization name is only an introduction, so it is not
+ * printed by itself or when no name is stored; with neither an address nor an email the line is left out.
+ */
+export function teamFormContactLines(branding: TeamFormInput["branding"]) {
+  const address = branding.youthOfficeMailingAddress;
+  const email = branding.clubHelpEmail ? `Email: ${branding.clubHelpEmail}` : "";
+  const name = branding.organizationName === NEUTRAL_ORGANIZATION_NAME ? "" : branding.organizationName;
+  const where = [name, address].filter(Boolean).join(" · ");
+  const contact = address || email ? [where, email].filter(Boolean).join("  ") : "";
+  return [
+    contact,
+    `Or register online from your club's page in ${branding.productName}.`,
+    "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
+  ].filter(Boolean);
+}
+
 export function buildTeamForm(input: TeamFormInput): TeamFormModel {
   const settings = input.settings;
   const level = (name: "CONFERENCE" | "UNION") => settings?.levelInfo.find((entry) => entry.level === name);
@@ -96,12 +123,13 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
   const venuesLater = input.areaPlaces.every((place) => place.address) && input.areaPlaces.length > 0 ? "" : " Locations will be provided at a later date.";
   const closing = input.registrationClosesOn ? ` The deadline for this registration form is ${monthDay(input.registrationClosesOn)}.` : "";
 
+  const fill = (text: string) => fillBrandingText(text, input.branding);
   const datesParagraph = [
-    `The IA/MO Conference Area Bible Experiences will be held ${formatCalendarDate(input.areaDate)}.`,
+    `${fill("The {abbreviationSlash} Conference Area Bible Experiences will be held")} ${formatCalendarDate(input.areaDate)}.`,
     placesSentence ? `${placesSentence}${venuesLater}` : venuesLater.trim(),
     levelSentence("The Conference Bible Experience", conference),
     levelSentence("The Mid-America Union Bible Experience", union),
-  ].filter(Boolean).join(" ") + `${closing} Do not use the NAD dates on their website. The IA-MO Conference dates are different from the other Conferences in this Union.`;
+  ].filter(Boolean).join(" ") + `${closing}${fill(" Do not use the NAD dates on their website. The {abbreviation} Conference dates are different from the other Conferences in this Union.")}`;
 
   const min = settings?.minTeamMembers ?? null;
   const max = settings?.maxTeamMembers ?? null;
@@ -129,7 +157,7 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
     : "";
   return {
     formNumber: TEAM_FORM_NUMBER,
-    conference: TEAM_FORM_CONFERENCE,
+    conference: teamFormConference(input.branding),
     title: TEAM_FORM_TITLE,
     dueNote: input.registrationClosesOn ? `Due ${monthDay(input.registrationClosesOn)}` : "",
     booksLine: settings?.booksLine ?? "",
@@ -140,13 +168,9 @@ export function buildTeamForm(input: TeamFormInput): TeamFormModel {
     alternate: filled?.alternate ?? "",
     coaches: filled?.coaches ?? [],
     confirmationText: `Every team member is an inducted Pathfinder in good standing, has not graduated from high school${confirmedAge}.`,
-    releaseText: PBE_RELEASE_NOTICE,
+    releaseText: fill(PBE_RELEASE_NOTICE),
     mailLine: "Please mail or email this form in as soon as possible!",
-    contactLines: [
-      "YOUTH DEPARTMENT, PO Box 65665, West Des Moines, IA 50265  Email: youth@imsda.org",
-      "Or register online from your club's page in IMAdventist.",
-      "Go to https://nadpbe.org/pbe-resources/ to assist you in your PBE preparation.",
-    ],
+    contactLines: teamFormContactLines(input.branding),
     filled,
   };
 }

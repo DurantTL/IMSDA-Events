@@ -34,7 +34,7 @@ const landing = (contentSections: unknown[]) => ({
   },
   forms: [],
   contentSections,
-  links: { detailsUrl: null, supportUrl: "https://imsda.org/contact/" },
+  links: { detailsUrl: null },
   announcements: [],
 });
 

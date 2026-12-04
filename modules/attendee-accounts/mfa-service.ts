@@ -3,6 +3,7 @@ import "server-only";
 import { randomInt } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { openSecret, sealSecret } from "@/lib/secret-box";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import { scheduleLockoutEmails } from "@/modules/communications/lockout-email";
@@ -37,11 +38,16 @@ export class AttendeeMfaError extends Error {
   }
 }
 
-function issuerName() {
+/**
+ * The label an authenticator app shows beside the code: this site's host name, or the product name from Platform settings
+ * when the address cannot be read. It is only a label inside the person's app: the code is made from the secret, never
+ * the label, so an entry saved earlier under another label keeps working and nothing needs to be enrolled again.
+ */
+async function issuerName() {
   try {
     return new URL(getServerEnv().APP_BASE_URL).hostname;
   } catch {
-    return "IMSDA Events";
+    return (await loadBranding()).productName;
   }
 }
 
@@ -118,7 +124,7 @@ export async function beginAttendeeMfaEnrollment(accountId: string) {
     otpauthUri: otpauthUri({
       secretBase32: secret,
       accountName: account.email,
-      issuer: issuerName(),
+      issuer: await issuerName(),
     }),
   };
 }

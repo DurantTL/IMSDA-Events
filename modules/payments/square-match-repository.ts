@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
 import { getSquarePayment } from "@/modules/payments/square-http";
 import {
@@ -299,7 +300,7 @@ export async function attachSquarePaymentToRegistration(
         entityType: "Payment",
         entityId: created.id,
         correlationId: randomUUID(),
-        summary: `Attached a Square payment taken outside IMAdventist to registration ${registration.confirmationCode}.`,
+        summary: `Attached a Square payment taken outside ${(await loadBranding(tx)).productName} to registration ${registration.confirmationCode}.`,
         metadata: {
           provider: "SQUARE",
           providerPaymentId: provider.id,

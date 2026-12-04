@@ -7,7 +7,7 @@ const obsolete = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock("@/modules/club-calendar/reminders", () => ({ clubCalendarReminderCheck: obsolete.check }));
 
 import { processExternalEmailQueue } from "@/modules/communications/email-delivery";
-import { EMAIL_HEADER_RULES, EMAIL_WHY_LINES } from "@/modules/communications/email-layout";
+import { CLUB_CALENDAR_STAFF_WHY_LINE, EMAIL_HEADER_RULES, EMAIL_WHY_LINES } from "@/modules/communications/email-layout";
 
 /**
  * The club calendar reminder at the delivery step (#1700): re-checked right before the provider call, and it honours an
@@ -21,7 +21,7 @@ const now = () => new Date("2026-11-10T15:00:00.000Z");
 
 type Row = Record<string, unknown> & { id: string; status: string };
 
-function store() {
+function store(metadataOver: Record<string, unknown> = {}) {
   const message: Row = {
     id: "message-1",
     eventId: null,
@@ -37,7 +37,7 @@ function store() {
     subjectSnapshot: "Test Pathfinders: Outing on Thursday, November 12, 2026: Canoe trip",
     bodyTextSnapshot: "Hello,\n\nAn outing is coming up on the Test Pathfinders calendar.",
     bodyHtmlSnapshot: null,
-    metadata: { trigger: "CLUB_CALENDAR_REMINDER", organizationId: "club-1", itemId: "item-1", itemDate: "2026-11-12" },
+    metadata: { trigger: "CLUB_CALENDAR_REMINDER", organizationId: "club-1", itemId: "item-1", itemDate: "2026-11-12", ...metadataOver },
     status: "PENDING",
     attemptCount: 0,
     availableAt: new Date("2026-11-10T15:00:00.000Z"),
@@ -133,6 +133,18 @@ describe("club calendar reminders at delivery (#1700)", () => {
     expect(JSON.stringify(state.auditRows)).not.toMatch(/director@example\.test|Canoe/);
   });
 
+  it("skips a registrar or reporter's reminder with the clear switched-off note when the switch was turned off before delivery (#1999)", async () => {
+    const STAFF_NOTE = "Reminders for registrars and reporters were turned off, so the reminder was not sent.";
+    obsolete.check.mockResolvedValueOnce({ kind: "OBSOLETE", note: STAFF_NOTE });
+    const state = store();
+    const { sendEmail, done } = run(state);
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("CANCELLED");
+    expect(state.message.lastError).toBe(STAFF_NOTE);
+    expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_CANCELLED" })]);
+  });
+
   it("checks again just before the provider call, so an item deleted while the body was prepared is not reminded", async () => {
     obsolete.check.mockResolvedValueOnce(null).mockResolvedValueOnce({ kind: "OBSOLETE", note: NOTE });
     const state = store();
@@ -160,7 +172,7 @@ describe("club calendar reminders at delivery (#1700)", () => {
     expect(findAnnouncementOptOut).toHaveBeenCalledWith("director@example.test", "", "club-1", true);
     expect(sendEmail).not.toHaveBeenCalled();
     expect(state.message.status).toBe("SUPPRESSED");
-    expect(String(state.message.lastError)).toMatch(/opted out of all IMAdventist announcements.*club calendar reminder was not sent/i);
+    expect(String(state.message.lastError)).toMatch(/opted out of all announcements.*club calendar reminder was not sent/i);
     expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "ALL" } })]);
     expect(JSON.stringify(state.auditRows)).not.toContain("director@example.test");
   });
@@ -196,5 +208,23 @@ describe("club calendar reminders at delivery (#1700)", () => {
   it("has a club header and a why line", () => {
     expect(EMAIL_HEADER_RULES.CLUB_CALENDAR_REMINDER).toBe("club");
     expect(EMAIL_WHY_LINES.CLUB_CALENDAR_REMINDER).toMatch(/^You got this because/);
+  });
+
+  it("tells a director or deputy they can turn the reminders off on the calendar page (#1999)", async () => {
+    const { sendEmail, done } = run(store());
+    await done;
+    const sent = sendEmail.mock.calls[0]![0] as { bodyText: string };
+    expect(sent.bodyText).toContain("the director or deputy of a club that turned on calendar reminders");
+    expect(sent.bodyText).toContain("turn these reminders off on the club calendar page");
+    expect(sent.bodyText).not.toContain(CLUB_CALENDAR_STAFF_WHY_LINE);
+  });
+
+  it("tells a registrar or reporter why, and that the email's link stops it, not the director line (#1999)", async () => {
+    const { sendEmail, done } = run(store({ staffRecipient: true }));
+    await done;
+    const sent = sendEmail.mock.calls[0]![0] as { bodyText: string };
+    expect(sent.bodyText).toContain(CLUB_CALENDAR_STAFF_WHY_LINE);
+    expect(sent.bodyText).not.toContain("you are the director or deputy");
+    expect(sent.bodyText).not.toContain("on the club calendar page");
   });
 });

@@ -22,6 +22,7 @@ import type { ClubReportInput } from "@/modules/club-reports/schemas";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { clubYearFor, rosterIsTltFor, type ClubClassLevel } from "@/modules/club-rosters/domain";
 import { loadClubEventPoints, noEventPoints } from "@/modules/event-points/awards";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Club monthly report storage (#377). Totals are always worked out here from
@@ -196,7 +197,7 @@ export async function saveClubReport(
     if (existing?.firstSubmittedAt && isClub && pastDue) {
       const returned = await returnedItemKeys(tx, { id: existing.id, clubYear });
       afterAreaReturn = mayChangeAfterReturn(true, returned.map(() => ({ outcome: "RETURNED" as const })));
-      if (!afterAreaReturn) throw new ClubReportError("CLUB_REPORT_LOCKED", clubReportClosedMessage(reportMonth));
+      if (!afterAreaReturn) throw new ClubReportError("CLUB_REPORT_LOCKED", clubReportClosedMessage(reportMonth, (await loadBranding(tx)).clubHelpEmail));
       // Only the returned items can change now (#1701); a draft save follows the same rule. The signature may always change.
       const locked = lockedChanges(
         { ...existing, classLevels: existing.classLevels as string[], points: (existing.points ?? {}) as PickedPoints, honors: (Array.isArray(existing.honors) ? existing.honors : []) as ReportHonor[] },
@@ -289,7 +290,7 @@ export async function reopenClubReport(organizationId: string, reportMonth: stri
     if (pastDue) {
       const report = await tx.clubMonthlyReport.findUnique({ where: { organizationId_reportMonth: { organizationId, reportMonth } }, select: { id: true } });
       afterAreaReturn = report ? await areaReturnAllowsChange(tx, { id: report.id, clubYear: clubYearFor(new Date(`${reportMonth}-15T12:00:00Z`)) }) : false;
-      if (!afterAreaReturn) throw new ClubReportError("CLUB_REPORT_LOCKED", clubReportClosedMessage(reportMonth));
+      if (!afterAreaReturn) throw new ClubReportError("CLUB_REPORT_LOCKED", clubReportClosedMessage(reportMonth, (await loadBranding(tx)).clubHelpEmail));
     }
     const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, name: true } });
     if (!club || club.type !== "CLUB") throw new ClubReportError("CLUB_NOT_FOUND", "That club could not be found.");

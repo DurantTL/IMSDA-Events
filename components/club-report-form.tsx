@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useBranding } from "@/components/branding-provider";
 import { SubmitButton } from "@/components/submit-button";
 import { useConfirm } from "@/components/use-confirm";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, FileText, RefreshCw, Save, Send, X } from "lucide-react";
 import {
   MAX_HONORS,
-  REPORT_CHANGE_REQUEST_EMAIL,
   pickedTotal,
   pointItems,
   reportProblems,
@@ -123,6 +123,7 @@ export function ClubReportForm({
   asDialog?: boolean;
 }) {
   const router = useRouter();
+  const changeRequestEmail = useBranding().clubHelpEmail;
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState(initial);
   const [points, setPoints] = useState<PickedPoints>(initial?.points ?? {});
@@ -305,8 +306,15 @@ export function ClubReportForm({
       <div className="inline-notice" role="status">
         {readOnlyNote ?? (
           <>
-            This report closed on {dueLabel}. You can&apos;t submit changes now — email{" "}
-            <a href={`mailto:${REPORT_CHANGE_REQUEST_EMAIL}`} translate="no">{REPORT_CHANGE_REQUEST_EMAIL}</a> to request a change.
+            This report closed on {dueLabel}. You can&apos;t submit changes now
+            {changeRequestEmail ? (
+              <>
+                {" "}— email{" "}
+                <a href={`mailto:${changeRequestEmail}`} translate="no">{changeRequestEmail}</a> to request a change.
+              </>
+            ) : (
+              <>. Contact the conference office to request a change.</>
+            )}
           </>
         )}
       </div>

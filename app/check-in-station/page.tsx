@@ -22,7 +22,7 @@ export default async function CheckInStationPage() {
   if (!station) {
     return (
       <main className={styles.cisShell}>
-        <section className={styles.cisCard}>
+        <section className={`${styles.cisCard} ${styles.cisSimple}`}>
           <h1>Check-in station</h1>
           <p>{STATION_INACTIVE_MESSAGE}</p>
           <p className={styles.cisActions}>

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), notFound: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 
 import PublicManageNotFound from "@/app/(public)/manage/[token]/not-found";
 import UnsubscribeNotFound from "@/app/(public)/unsubscribe/[token]/not-found";
@@ -12,6 +13,7 @@ import { AttendeeRegistrationContactForm } from "@/components/attendee-registrat
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { PublicRegistrationForm } from "@/components/public-registration-form";
 import { PublicRegistrationRecoveryForm } from "@/components/public-registration-recovery-form";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import { perPersonPrice } from "@/modules/club-registrations/per-person-price";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
@@ -200,9 +202,9 @@ describe("Monthly Records (item 5)", () => {
 });
 
 describe("invalid private-link pages (items 6 and 7)", () => {
-  it("uses a mail icon, not a back arrow, for Contact IMSDA", () => {
-    const markup = renderToStaticMarkup(createElement(PublicManageNotFound));
-    expect(markup).toContain("Contact IMSDA");
+  it("uses a mail icon, not a back arrow, for Contact IMSDA", async () => {
+    const markup = renderWithSeededBranding(await PublicManageNotFound());
+    expect(markup).toContain("Contact Iowa-Missouri Conference");
     expect(markup).toContain("lucide-mail");
     expect(markup).not.toContain("lucide-arrow-left");
   });
@@ -215,12 +217,12 @@ describe("invalid private-link pages (items 6 and 7)", () => {
 });
 
 describe("a bad unsubscribe link (item 8)", () => {
-  it("explains what happened and offers sign-in, without saying whether an address or subscription exists", () => {
-    const markup = renderToStaticMarkup(createElement(UnsubscribeNotFound));
+  it("explains what happened and offers sign-in, without saying whether an address or subscription exists", async () => {
+    const markup = renderWithSeededBranding(await UnsubscribeNotFound());
     expect(markup).toContain("This unsubscribe link didn&#x27;t work");
     expect(markup).toContain("Nothing was changed.");
     expect(markup).toContain("most recent announcement email");
-    expect(markup).toContain('href="https://imsda.org/contact/"');
+    expect(markup).toContain('href="https://imsda.org"');
     expect(markup).not.toContain("/account/sign-in");
     expect(markup).not.toMatch(/manage (your )?email|email preferences<\/a>/i);
     expect(markup).not.toMatch(/no (such )?(address|subscription)|not subscribed|unknown (address|email)|does not exist/i);

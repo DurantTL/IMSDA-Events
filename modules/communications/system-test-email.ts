@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { currentCorrelationId } from "@/lib/request-context";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { getAccountEmailSender } from "@/modules/communications/account-email";
 
 /**
@@ -12,7 +13,8 @@ import { getAccountEmailSender } from "@/modules/communications/account-email";
  * minted into it and no attendee data can reach it. Staff-written free text never appears: the body is fixed here.
  */
 export const SYSTEM_TEST_EMAIL_TRIGGER = "SYSTEM_REPORT_TEST";
-export const SYSTEM_TEST_EMAIL_SUBJECT = "IMAdventist test email";
+/** The subject names the product from Platform settings; the System report tells staff to look for it. */
+export const systemTestEmailSubject = (productName: string) => `${productName} test email`;
 
 const refAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -22,23 +24,24 @@ export function newSystemTestRef() {
   return `T-${Array.from(bytes, (byte) => refAlphabet[byte % refAlphabet.length]).join("")}`;
 }
 
-export function systemTestEmailBody(ref: string) {
+export function systemTestEmailBody(ref: string, productName: string) {
   return [
-    "This is a test email from the IMAdventist System report.",
+    `This is a test email from the ${productName} System report.`,
     "",
     "A system administrator sent it to check that email delivery is working. It was sent to this one address only.",
     "It contains no registration or attendee information and nothing is needed from you.",
     "",
     `Test reference: ${ref}`,
     "",
-    "IMAdventist",
+    productName,
   ].join("\n");
 }
 
 /** Queues the one test message. Throws `AccountEmailNotConfiguredError` when no account sender is set. */
 export async function enqueueSystemTestEmail(input: { to: string; actorUserId: string; ref?: string }) {
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const ref = input.ref ?? newSystemTestRef();
+  const { productName } = await loadBranding();
   const message = await getPrisma().messageOutbox.create({
     data: {
       eventId: null,
@@ -48,8 +51,8 @@ export async function enqueueSystemTestEmail(input: { to: string; actorUserId: s
       senderNameSnapshot: sender.name,
       senderEmailSnapshot: sender.address,
       replyToEmailSnapshot: sender.replyTo,
-      subjectSnapshot: SYSTEM_TEST_EMAIL_SUBJECT,
-      bodyTextSnapshot: systemTestEmailBody(ref),
+      subjectSnapshot: systemTestEmailSubject(productName),
+      bodyTextSnapshot: systemTestEmailBody(ref, productName),
       metadata: {
         trigger: SYSTEM_TEST_EMAIL_TRIGGER,
         realDelivery: true,

@@ -19,6 +19,7 @@ import { logWarn } from "@/lib/logger";
 import { publicFormDifferentiators } from "@/modules/forms/duplicate-public-forms";
 import { clubRegistrationEntryPath } from "@/modules/club-registrations/entry-path";
 import { generalLinkFormProblem, generalLinkPath, GENERAL_LINK_LABEL } from "@/modules/general-link-registrations/domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * `preview` (#1514) is for a private preview link: the event is found by id whether or not it is published, and every
@@ -119,7 +120,7 @@ async function loadLanding(
     event.endsAt,
     event.timezone
   );
-  const links = publicEventWebsiteLinks(event.slug, event.publicInfoUrl);
+  const links = publicEventWebsiteLinks(event.slug, event.publicInfoUrl, (await loadBranding(prisma)).publicWebsiteUrl);
   const announcements = buildPublicEventAnnouncementFeed(
     event.announcements,
     event.timezone,

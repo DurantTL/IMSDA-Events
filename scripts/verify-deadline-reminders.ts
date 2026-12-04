@@ -194,7 +194,7 @@ async function main() {
   const titles = items.map((item) => item.title);
   assert(titles.includes(publicOrdinary.title) && !titles.includes(publicDeadline.title), "the public calendar data lists the ordinary entry and never the Deadline");
   const feedItems = await listPublicCalendarItems(addDays(today, -60), addDays(today, 548), realNow, { expandRepeats: false });
-  const feedText = buildCalendarIcs(feedItems, { baseUrl: "https://events.example.test", now: realNow });
+  const feedText = buildCalendarIcs(feedItems, { baseUrl: "https://events.example.test", now: realNow, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
   assert(feedText.includes(publicOrdinary.title) && !feedText.includes(publicDeadline.title), "the .ics feed lists the ordinary entry and never the Deadline");
   assert(!feedText.includes("DLR Spring Camporee Registration Due"), "no imported Deadline reaches the feed either");
   await prisma.calendarEntry.updateMany({ where: { sourceFeedId: feed.id }, data: { isPublished: true } });

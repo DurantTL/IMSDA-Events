@@ -17,6 +17,9 @@ import {
   reuseSecurityCheckCode,
   revokeSecurityCheckCode,
 } from "@/modules/security/security-check-code-store";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
+import { staffLabel } from "@/modules/communications/branding-copy";
 
 /**
  * The email that carries a Security check code (#1480). It goes through the account slice of the outbox (`eventId`
@@ -28,22 +31,22 @@ import {
 export const SECURITY_CHECK_CODE_TEMPLATE_KEY = "SECURITY_CHECK_CODE" as const;
 export const SECURITY_CHECK_CODE_DISPLAY_SENTINEL = "{{security_check_code_display}}";
 
-function securityCheckCodeBody() {
+function securityCheckCodeBody(brand: Branding) {
   return {
     // No code in the subject: the provider's webhook stores the subject it was sent. The code is in the body only.
-    subject: "Your IMAdventist security code",
+    subject: `Your ${brand.productName} security code`,
     bodyText: [
-      "Enter this code on the IMAdventist page where you asked for it, in place of the security check:",
+      `Enter this code on the ${brand.productName} page where you asked for it, in place of the security check:`,
       "",
       SECURITY_CHECK_CODE_DISPLAY_SENTINEL,
       "",
-      `It works for ${SECURITY_CHECK_CODE_LIFETIME_MINUTES} minutes, once. Don't share this code with anyone. IMSDA staff will never ask for it.`,
+      `It works for ${SECURITY_CHECK_CODE_LIFETIME_MINUTES} minutes, once. Don't share this code with anyone. ${staffLabel(brand)} will never ask for it.`,
       "",
       // Two lines on purpose: the layout shows a short title over more text as a note box.
       "Didn't ask for this?",
       "You can ignore this email. The code does nothing on its own and stops working by itself.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
@@ -58,8 +61,9 @@ export function isSecurityCheckEmailConfigured() {
  */
 export async function queueSecurityCheckCodeEmail(input: { codeId: string; email: string }) {
   if (!isSecurityCheckEmailConfigured()) return { configured: false as const, messageId: null };
-  const sender = getAccountEmailSender();
-  const content = securityCheckCodeBody();
+  const branding = await loadBranding();
+  const sender = getAccountEmailSender(branding);
+  const content = securityCheckCodeBody(branding);
   const message = await getPrisma().messageOutbox.create({
     data: {
       eventId: null,

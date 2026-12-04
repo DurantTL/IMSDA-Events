@@ -2,6 +2,7 @@
 import { createElement, type ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buttonByText, click, flush, mount, type Mounted } from "./helpers/dom-render";
+import { seededBranding } from "./support/seeded-branding";
 
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
@@ -50,7 +51,9 @@ describe("account install card (#1713)", () => {
     setUserAgent(ANDROID_CHROME);
     (Navigator.prototype as { install?: unknown }).install = vi.fn(() => Promise.resolve());
     const loaded = (await import(/* @vite-ignore */ modulePath)) as Record<string, ComponentType>;
-    mounted = await mount(createElement(loaded[exportName]));
+    // The same module loader as the card itself, so the provider and the card share one branding context.
+    const { BrandingProvider } = (await import(/* @vite-ignore */ "@/components/branding-provider")) as typeof import("@/components/branding-provider");
+    mounted = await mount(createElement(BrandingProvider, { branding: seededBranding }, createElement(loaded[exportName])));
     await flush();
     const button = buttonByText(mounted.container, "Install");
     button.focus();

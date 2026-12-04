@@ -3,6 +3,7 @@ import "server-only";
 import type { EmailSuppressionReason, EventMessageSettings, Prisma, PrismaClient } from "@prisma/client";
 import type { getPrisma } from "@/lib/prisma";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { BRANDING_SELECT, resolveBranding } from "@/modules/system-admin/branding-domain";
 import { suppressionLabel, suppressionSkipNote } from "@/modules/communications/suppression-labels";
 
 /**
@@ -37,8 +38,6 @@ export type EffectiveDelivery = { mode: EffectiveDeliveryMode; reason: Effective
 
 export type CentralSender = { name: string; email: string | null; replyTo: string | null };
 
-export const FALLBACK_CENTRAL_SENDER_NAME = "IMAdventist";
-
 type EmailSettingsClient = Prisma.TransactionClient | ReturnType<typeof getPrisma>;
 
 /** Whether this environment can send real email at all: the existing account-email and provider checks. */
@@ -67,10 +66,11 @@ export function resolveEffectiveDelivery(input: { paused: boolean; environmentCo
 export async function loadCentralSender(client: EmailSettingsClient): Promise<CentralSender> {
   const row = await client.platformSettings.findUnique({
     where: { id: "platform" },
-    select: { defaultSenderName: true, defaultSenderEmail: true, defaultReplyToEmail: true },
+    select: { ...BRANDING_SELECT, defaultSenderName: true, defaultSenderEmail: true, defaultReplyToEmail: true },
   });
   return {
-    name: row?.defaultSenderName?.trim() || FALLBACK_CENTRAL_SENDER_NAME,
+    // With no display name saved, the product's name from Platform settings (never a name written in code).
+    name: row?.defaultSenderName?.trim() || resolveBranding(row).productName,
     email: row?.defaultSenderEmail?.trim() || null,
     replyTo: row?.defaultReplyToEmail?.trim() || null,
   };

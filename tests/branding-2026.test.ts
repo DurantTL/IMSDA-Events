@@ -13,6 +13,7 @@ const full = {
   productName: "Synthetic Events",
   productDescriptor: "Events and Clubs",
   regionLine: "North and South",
+  youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000",
   logoUrl: "https://example.test/logo.png",
   publicWebsiteUrl: "https://example.test",
   clubHelpEmail: "youth@example.test",
@@ -31,6 +32,7 @@ describe("organization branding rules (#2026)", () => {
       productName: "Synthetic Events",
       productDescriptor: "Events and Clubs",
       regionLine: "North and South",
+      youthOfficeMailingAddress: "1 Example Road, Testville, ZZ 00000",
       logoUrl: "https://example.test/logo.png",
       publicWebsiteUrl: "https://example.test",
       clubHelpEmail: "youth@example.test",
@@ -51,6 +53,8 @@ describe("organization branding rules (#2026)", () => {
     expect(branding.calendarLabel).toBe("Synthetic Conference of Churches calendar");
     expect(branding.productDescriptor).toBeNull();
     expect(branding.regionLine).toBeNull();
+    expect(resolveBranding({ ...full, youthOfficeMailingAddress: "  " }).youthOfficeMailingAddress).toBeNull();
+    expect(resolveBranding(null).youthOfficeMailingAddress).toBeNull();
   });
 
   it("sends a blank club help address to the general help address, and to nothing when there is none", () => {

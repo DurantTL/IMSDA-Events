@@ -28,7 +28,7 @@ export function CalendarWidgetEmbed({ code, filterSlugs }: { code: string; filte
       </div>
       <p>
         Paste this block into a website&apos;s Custom HTML area to show the next five public events. It only appears on
-        allow-listed sites (imsda.org and its subdomains by default). To change what it shows, add <code>?filter=ministry-1</code>,
+        allow-listed sites (the conference website and its subdomains by default). To change what it shows, add <code>?filter=ministry-1</code>,
         {" "}<code>?limit=8</code> (1 to 12), or both as <code>?filter=ministry-1&amp;limit=8</code> to the end of the
         {" "}<code>/embed/calendar</code> address in the code. Filters: {filterSlugs.join(", ")}.
       </p>

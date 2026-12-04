@@ -168,6 +168,7 @@
     "conference-supplies:sync": "tsx --require ./scripts/support/allow-server-only.cjs scripts/sync-conference-supplies.ts",
     "admin:create": "tsx scripts/create-admin.ts",
     "admin:reset-mfa": "tsx scripts/reset-mfa.ts",
+    "branding:setup": "tsx --require ./scripts/support/allow-server-only.cjs scripts/setup-branding.ts",
     "key:check": "tsx --require ./scripts/support/allow-server-only.cjs scripts/key-check.ts",
     "key:rotate": "tsx --require ./scripts/support/allow-server-only.cjs scripts/key-rotate.ts",
     "data-key:wrap": "tsx scripts/data-key-wrap.ts",

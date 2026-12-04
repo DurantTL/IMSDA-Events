@@ -4,6 +4,7 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import { partnerClubName } from "@/modules/club-registrations/domain";
 import { teamLabel } from "@/modules/club-teams/domain";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { ALTERNATE_FIELD_KEY, isAlternateAnswer } from "@/modules/club-teams/rules";
 import { buildTeamForm, type TeamFormFilled, type TeamFormModel } from "@/modules/club-teams/team-form";
@@ -28,7 +29,7 @@ function text(value: unknown) {
 }
 
 async function eventContext(eventId: string, options: { publishedClubOnly?: boolean } = {}) {
-  const [event, settings, locations] = await Promise.all([
+  const [event, settings, locations, branding] = await Promise.all([
     getPrisma().event.findUnique({
       where: { id: eventId },
       select: { name: true, startsAt: true, timezone: true, registrationClosesOn: true, isPublished: true, audience: true },
@@ -39,6 +40,7 @@ async function eventContext(eventId: string, options: { publishedClubOnly?: bool
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { name: "asc" }],
       select: { name: true, address: true },
     }),
+    loadBranding(),
   ]);
   // The printed form is for an event that uses teams; any other event has none.
   if (!event || !settings) return null;
@@ -52,6 +54,7 @@ async function eventContext(eventId: string, options: { publishedClubOnly?: bool
       areaPlaces: locations,
       registrationClosesOn: event.registrationClosesOn,
       settings,
+      branding,
     },
   };
 }

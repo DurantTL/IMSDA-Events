@@ -53,7 +53,7 @@ export type EventReadinessItem = {
 
 /**
  * Recommended items (#1408, #467): never counted toward "ready" and never a publish blocker. Event information no longer
- * lives on a required IMSDA.org page, and a cancellation policy only decides whether attendees can ask to cancel online.
+ * lives on a required page of the organization's website, and a cancellation policy only decides whether attendees can ask to cancel online.
  * They are reported separately so a caller that wants to show them can, without folding them into readiness math.
  */
 export type EventReadinessRecommendedItem = {
@@ -229,9 +229,9 @@ export function getEventPublishReadiness(
   const publicInfoComplete = !hasText(event.publicInfoUrl) || isPublicWebUrl(event.publicInfoUrl);
   recommendedItems.push({
     id: "public-info",
-    label: "IMSDA.org information page",
+    label: "Public information link",
     detail: publicInfoComplete
-      ? "Only if a separate IMSDA.org page also describes the event."
+      ? "Only if a separate page on your website also describes the event."
       : "The saved address isn't a complete http:// or https:// web address. Fix it or clear it.",
     complete: publicInfoComplete,
   });

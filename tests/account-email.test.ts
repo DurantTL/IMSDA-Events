@@ -29,6 +29,7 @@ import {
   isAccountEmailConfigured,
   prepareAccountEmailBodyForDelivery,
 } from "@/modules/communications/account-email";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const configuredEnv = {
   APP_BASE_URL: "https://events.imsda.org",
@@ -49,7 +50,7 @@ beforeEach(() => {
 describe("account email content", () => {
   it("carries a sentinel rather than a link, for both purposes", () => {
     for (const purpose of ["ACCOUNT_ACTIVATION", "PASSWORD_RESET"] as const) {
-      const content = accountEmailContent(purpose, { displayName: "Alex Staff" });
+      const content = accountEmailContent(purpose, { displayName: "Alex Staff", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
       expect(content.bodyText).toContain(ACCOUNT_ACTION_LINK_SENTINEL);
       expect(content.bodyText).not.toContain("token=");
       expect(content.bodyText).toContain("Alex Staff");
@@ -57,14 +58,14 @@ describe("account email content", () => {
   });
 
   it("states the lifetime each link actually has", () => {
-    expect(accountEmailContent("ACCOUNT_ACTIVATION", { displayName: "Alex" }).bodyText)
+    expect(accountEmailContent("ACCOUNT_ACTIVATION", { displayName: "Alex", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText)
       .toContain("expires in 7 days");
-    expect(accountEmailContent("PASSWORD_RESET", { displayName: "Alex" }).bodyText)
+    expect(accountEmailContent("PASSWORD_RESET", { displayName: "Alex", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText)
       .toContain("expires in 30 minutes");
   });
 
   it("addresses someone whose display name is blank", () => {
-    expect(accountEmailContent("PASSWORD_RESET", { displayName: "  " }).bodyText)
+    expect(accountEmailContent("PASSWORD_RESET", { displayName: "  ", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }).bodyText)
       .toContain("Hello there,");
   });
 });
@@ -85,6 +86,24 @@ describe("account email configuration", () => {
       webhookConfigured: false,
     });
     expect(isAccountEmailConfigured()).toBe(false);
+  });
+
+  it("names the sender from the env override, else the central sender name, else the product name, else \"Events\" (#2026)", () => {
+    expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("IMAdventist");
+    const unset = { ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: undefined };
+    dependencies.getServerEnv.mockReturnValue(unset);
+    expect(getAccountEmailSender({ productName: "IMAdventist" }).name).toBe("IMAdventist");
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Riverside Events");
+    expect(getAccountEmailSender().name).toBe("Events");
+    // Env, then the central sender name, then the product name, then "Events".
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: "Riverside Sender" }).name).toBe("Riverside Sender");
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: null }).name).toBe("Riverside Events");
+    dependencies.getServerEnv.mockReturnValue({ ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: "Operator Name" });
+    expect(getAccountEmailSender({ productName: "Riverside Events", defaultSenderName: "Riverside Sender" }).name).toBe("Operator Name");
+    dependencies.getServerEnv.mockReturnValue(unset);
+    dependencies.getServerEnv.mockReturnValue({ ...configuredEnv, ACCOUNT_EMAIL_SENDER_NAME: "Example Operator" });
+    expect(getAccountEmailSender({ productName: "Riverside Events" }).name).toBe("Example Operator");
   });
 
   it("refuses to invent a sender", () => {

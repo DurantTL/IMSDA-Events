@@ -121,16 +121,16 @@ function classBlock(entry: SummaryClass, baseUrl: string) {
   return lines.join("\n");
 }
 
-function footer(baseUrl: string) {
+function footer(baseUrl: string, productName: string) {
   return [
     "You can change how often you get these emails, or turn them off, on your classes page:",
     `${baseUrl}/account/instructor`,
     "",
-    "IMAdventist",
+    productName,
   ];
 }
 
-export function buildClassChangeSummary(input: { recipientName: string; eventName: string; classes: readonly SummaryClass[]; baseUrl: string }) {
+export function buildClassChangeSummary(input: { recipientName: string; eventName: string; classes: readonly SummaryClass[]; baseUrl: string; productName: string }) {
   const changes = input.classes.reduce((sum, entry) => sum + entry.joined.length + entry.left.length, 0);
   return {
     subject: `Class list changes at ${input.eventName}`,
@@ -142,12 +142,12 @@ export function buildClassChangeSummary(input: { recipientName: string; eventNam
       "",
       input.classes.map((entry) => classBlock(entry, input.baseUrl)).join("\n\n"),
       "",
-      ...footer(input.baseUrl),
+      ...footer(input.baseUrl, input.productName),
     ].join("\n"),
   };
 }
 
-export function buildClassChangeNotice(input: { recipientName: string; eventName: string; change: SummaryClass & { kind: ClassChangeKind } & Pick<LoggedClassChange, "youthName" | "clubName" | "ageOnEventDate">; baseUrl: string }) {
+export function buildClassChangeNotice(input: { recipientName: string; eventName: string; change: SummaryClass & { kind: ClassChangeKind } & Pick<LoggedClassChange, "youthName" | "clubName" | "ageOnEventDate">; baseUrl: string; productName: string }) {
   const { change } = input;
   const verb = change.kind === "JOINED" ? "joined" : "left";
   return {
@@ -160,7 +160,7 @@ export function buildClassChangeNotice(input: { recipientName: string; eventName
       "",
       `Class list: ${input.baseUrl}/account/instructor/${encodeURIComponent(change.offeringId)}`,
       "",
-      ...footer(input.baseUrl),
+      ...footer(input.baseUrl, input.productName),
     ].join("\n"),
   };
 }

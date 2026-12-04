@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { assertNoReservedChoiceValues, formTemplateDefinitionSchema, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { withExplicitSensitiveFlags } from "@/modules/forms/field-flags";
@@ -83,7 +84,7 @@ async function usedByFormCounts(key?: string) {
 /** Every template: the code's, in the picker's order, then the ones created in the app. Unreadable stored definitions are listed and flagged, never hidden. */
 export async function listFormTemplateLibrary(): Promise<FormTemplateLibraryEntry[]> {
   const prisma = getPrisma();
-  const code = codeFormTemplates();
+  const code = codeFormTemplates(await loadBranding(prisma));
   const rows = await prisma.seededFormTemplate.findMany({ orderBy: [{ name: "asc" }, { key: "asc" }] });
   const rowByKey = new Map(rows.map((row) => [row.key, row]));
   const keys = [...code.map((template) => template.key), ...rows.filter((row) => !code.some((template) => template.key === row.key)).map((row) => row.key)];
@@ -131,7 +132,7 @@ export type FormTemplateEditorView = {
 /** The template as the editor opens it, or null for a key that is neither a code template nor stored. Throws TEMPLATE_UNREADABLE for an unreadable app-created template. */
 export async function getFormTemplateForEditor(key: string): Promise<FormTemplateEditorView | null> {
   const prisma = getPrisma();
-  const code = codeFormTemplate(key);
+  const code = codeFormTemplate(key, await loadBranding(prisma));
   const row = await prisma.seededFormTemplate.findUnique({ where: { key }, include: { versions: { orderBy: { version: "desc" }, select: { version: true, source: true, createdAt: true, createdByUserId: true } } } });
   if (!row && !code) return null;
   const usedByForms = (await usedByFormCounts(key)).get(key) ?? 0;
@@ -189,7 +190,7 @@ async function addTemplateVersion(
   actorUserId: string,
   origin?: FormOrigin,
 ) {
-  const code = codeFormTemplate(key);
+  const code = codeFormTemplate(key, await loadBranding(tx));
   let row = await tx.seededFormTemplate.findUnique({ where: { key } });
   if (!row) {
     if (!code) throw new FormTemplateError("TEMPLATE_NOT_FOUND", "That form template was not found.");
@@ -247,7 +248,7 @@ async function createAppTemplate(
   actorUserId: string,
   audit: { summary: string; eventId?: string; metadata: Record<string, Prisma.InputJsonValue> },
 ) {
-  const taken = new Set([...codeFormTemplates().map((template) => template.key), ...(await tx.seededFormTemplate.findMany({ select: { key: true } })).map((row) => row.key)]);
+  const taken = new Set([...codeFormTemplates(await loadBranding(tx)).map((template) => template.key), ...(await tx.seededFormTemplate.findMany({ select: { key: true } })).map((row) => row.key)]);
   const key = newFormTemplateKey(input.name, taken);
   const data = { name: input.name, description: input.description, audience: input.audience, definition: input.definition as unknown as Prisma.InputJsonValue };
   const row = await tx.seededFormTemplate.create({ data: { key, version: 1, ...data, latestSource: "APP" } });

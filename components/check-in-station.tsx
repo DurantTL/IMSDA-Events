@@ -1,7 +1,7 @@
 "use client";
 
 import { Money } from "@/components/exact-value";
-import { CheckCircle2, Clock, CreditCard, ShieldAlert, Square, TriangleAlert, WifiOff } from "lucide-react";
+import { CheckCircle2, Clock, CreditCard, ShieldAlert, Square, TriangleAlert, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -613,7 +613,7 @@ export function CheckInStationScreen({
   if (leaving) {
     return (
       <main className={styles.cisShell}>
-        <section className={styles.cisCard}>
+        <section className={`${styles.cisCard} ${styles.cisSimple}`}>
           <h1 ref={leavingHeading} tabIndex={-1}>Check-in station</h1>
           <p role="status">Station stopped and signed out. Going to the sign-in page...</p>
           <p className={styles.cisActions}>
@@ -627,7 +627,7 @@ export function CheckInStationScreen({
   if (stopped) {
     return (
       <main className={styles.cisShell}>
-        <section className={styles.cisCard}>
+        <section className={`${styles.cisCard} ${styles.cisSimple}`}>
           <h1>Check-in station</h1>
           <p>{signedOutHere
             ? "Station stopped and signed out."
@@ -670,9 +670,15 @@ export function CheckInStationScreen({
           <h1>{stationLabel || "Check-in station"}</h1>
           <p className={styles.cisSub}>{eventName}</p>
         </div>
-        <button type="button" className={`secondary-button ${styles.large}`} onClick={() => { setStopError(""); setStopping(true); }}>
-          Stop station
-        </button>
+        <div className={styles.cisBarActions}>
+          <span className={`${styles.cisConnChip} ${offline ? styles.cisConnOffline : styles.cisConnOnline}`}>
+            {offline ? <WifiOff aria-hidden="true" size={16} /> : <Wifi aria-hidden="true" size={16} />}
+            {offline ? "Offline" : "Online"}
+          </span>
+          <button type="button" className={`secondary-button ${styles.large} ${styles.cisStop}`} onClick={() => { setStopError(""); setStopping(true); }}>
+            Stop station
+          </button>
+        </div>
       </header>
 
       <div role="status" aria-live="polite" className={styles.cisConnection}>
@@ -690,7 +696,8 @@ export function CheckInStationScreen({
 
       {gateModeEnabled && <StationModeSwitch mode={mode} onChange={setMode} />}
       {inGate && <CheckInStationGate offline={offline} send={send} onStopped={markStopped} />}
-      {!inGate && <>
+      {!inGate && <div className={styles.cisLayout}>
+      <div className={styles.cisMain}>
       <form className={`${styles.cisCard} ${styles.cisLookup}`} onSubmit={lookup}>
         <label htmlFor="cis-code"><strong>Scan a pass or type the confirmation code</strong></label>
         <div className={styles.cisLookupRow}>
@@ -755,7 +762,7 @@ export function CheckInStationScreen({
               {family.attendees.map((person) => {
                 const result = results[person.id];
                 return (
-                  <li key={person.id} className={styles.cisPerson}>
+                  <li key={person.id} className={`${styles.cisPerson} ${person.checkedIn ? styles.cisPersonDone : person.needsDeskReview ? styles.cisPersonHeld : ""}`}>
                     {person.checkedIn || person.needsDeskReview ? (
                       <span className={styles.cisPersonBody}>
                         <strong translate="no">{person.firstName} {person.lastName}</strong>
@@ -831,7 +838,9 @@ export function CheckInStationScreen({
           </section>
         </section>
       )}
+      </div>
 
+      <div className={styles.cisSide}>
       <div role="status" aria-live="polite" className={styles.cisUndoStatus} ref={undoStatus} tabIndex={-1}>
         {undoMessage && (
           <p className={styles.cisHelp}>
@@ -840,7 +849,7 @@ export function CheckInStationScreen({
         )}
       </div>
       {queue.length > 0 && (
-        <section className={styles.cisCard} aria-labelledby="cis-queued-title">
+        <section className={`${styles.cisCard} ${styles.cisSaved}`} aria-labelledby="cis-queued-title">
           <h2 id="cis-queued-title" ref={queuedHeading} tabIndex={-1}>Saved on this device</h2>
           <ul className={styles.cisPeople}>
             {queue.flatMap((batch) => batch.items.map((item) => (
@@ -909,8 +918,8 @@ export function CheckInStationScreen({
           </ul>
         </section>
       )}
-
-      </>}
+      </div>
+      </div>}
       <ConfirmDialog
         busy={busy === "stop"}
         busyLabel="Stopping..."

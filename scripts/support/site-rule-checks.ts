@@ -30,6 +30,7 @@
  */
 import { EMAIL_FIELD_MESSAGE, PHONE_FIELD_MESSAGE } from "../../lib/field-validation";
 import { attendeeStaffPageCopy } from "../../modules/access/no-access-copy";
+import type { Branding } from "../../modules/system-admin/branding-domain";
 import { clubDirectorRoleLabels } from "../../modules/organizations/director-grants-domain";
 import type { Page } from "./browser-journeys";
 
@@ -665,8 +666,8 @@ export async function checkEmptyState(page: Page, rec: Recorder, name: string, w
 /* -------------------------------------------------------------- B14 */
 
 /** B14: a staff page opened by someone signed in as an attendee says the shared thing and who to ask. */
-export async function checkNoAccess(page: Page, rec: Recorder, name: string, email: string) {
-  const copy = attendeeStaffPageCopy(email);
+export async function checkNoAccess(page: Page, rec: Recorder, name: string, email: string, branding: Pick<Branding, "shortName">) {
+  const copy = attendeeStaffPageCopy(email, branding);
   const text = clean(await page.evaluate(() => document.body?.innerText ?? ""));
   const ask = `Ask ${copy.whoToAsk} if you need access.`;
   rec.record(name, "B14", "says the shared no-access words", text.includes(copy.heading) && text.includes(copy.body) ? "pass" : "fail", text.includes(copy.heading) ? `heading "${copy.heading}"` : `page says: "${text.slice(0, 140)}"`);

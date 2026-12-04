@@ -52,6 +52,7 @@ import {
   type TeamResultsRow,
 } from "@/modules/club-teams/results-domain";
 import type { TeamLevel } from "@/modules/club-teams/domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const staff = { id: "staff-1", email: "staff@example.test", displayName: "Staff Member" };
 const membership = (role: string) => ({ eventId: "event-1", userId: "staff-1", role, status: "ACTIVE", permissions: [] });
@@ -163,12 +164,12 @@ describe("the notice and the between-levels window", () => {
   const info = { date: "2027-03-20", place: "Camp Heritage" };
 
   it("carries the next level's date and place, and says when they are not set", () => {
-    const notice = advancementNotice({ eventName: "PBE 2027", directorName: "Dana Test", clubName: "Aces Club", teamName: "Aces", fromLevel: "AREA", toLevel: "CONFERENCE", info, link: "https://events.imsda.test/account/clubs/o1/events/e1" });
+    const notice = advancementNotice({ eventName: "PBE 2027", directorName: "Dana Test", clubName: "Aces Club", teamName: "Aces", fromLevel: "AREA", toLevel: "CONFERENCE", info, link: "https://events.imsda.test/account/clubs/o1/events/e1", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(notice.subject).toBe("Aces (Aces Club) advanced to Conference");
     expect(notice.text).toContain("Conference date: March 20, 2027");
     expect(notice.text).toContain("Conference place: Camp Heritage");
     expect(notice.text).toContain("do not need to register again");
-    const unset = advancementNotice({ eventName: "PBE 2027", directorName: "", clubName: "Aces Club", teamName: null, fromLevel: "CONFERENCE", toLevel: "UNION", info: null, link: "x" });
+    const unset = advancementNotice({ eventName: "PBE 2027", directorName: "", clubName: "Aces Club", teamName: null, fromLevel: "CONFERENCE", toLevel: "UNION", info: null, link: "x", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(unset.text).toContain("Union date: to be announced");
     expect(unset.text).toContain("Hello there,");
     expect(levelWhenWhere({ date: "2027-03-20", place: "" })).toBe("March 20, 2027");

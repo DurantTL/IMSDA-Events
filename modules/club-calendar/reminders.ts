@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { ClubDirectorRole, Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
@@ -9,6 +9,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { announcementOptOutFor, CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, normalizeEmailAddress } from "@/modules/communications/email-preferences";
@@ -29,7 +30,7 @@ import {
 
 /**
  * The club calendar reminder (#1700), run by the scheduled outbox sweep. A club that switched the calendar on AND turned
- * reminders on (both off until then, so a deploy sends nothing) has its director and deputy emailed once for an item
+ * reminders on (both off until then, so a deploy sends nothing) has its director and deputy (and, when its "also remind registrars and reporters" switch is on, its active registrars and reporters) emailed once for an item
  * when today, in conference time, is within the club's chosen days before the item, from 8 a.m. on.
  *
  * Why it cannot send twice: the claim is a row in `ClubCalendarReminderLog`, unique on (item, item date), written in the
@@ -37,7 +38,7 @@ import {
  * queues nothing; a failed run rolls both back, so the next sweep retries. Moving an item to a new date is a new claim.
  * The outbox keys are also unique per item, date and address. An item with nobody to email is left unclaimed.
  *
- * Opt-outs: an address that opted out of ALL IMAdventist announcements is skipped here and again at delivery. Delivery
+ * Opt-outs: an address that opted out of ALL announcements is skipped here and again at delivery. Delivery
  * also re-checks (`clubCalendarReminderCheck`) that the item, the switches and the recipient's role still stand.
  */
 
@@ -59,29 +60,43 @@ function empty(status: ClubCalendarReminderResult["status"]): ClubCalendarRemind
 
 type Client = Pick<ReturnType<typeof getPrisma>, "clubDirectorGrant" | "organization" | "clubCalendarReminderSetting" | "clubOptionalFeature" | "clubCalendarItem">;
 
-type Recipient = { email: string; name: string };
+type Recipient = { email: string; name: string; /** Reached only through a registrar or reporter grant. */ staff: boolean };
 
-/** The club's active director and deputy (the people who can turn reminders off) with an active, enabled account, read now. */
-async function loadRecipients(client: Pick<Client, "clubDirectorGrant">, organizationIds: readonly string[], now: Date) {
+const LEADER_ROLES: ClubDirectorRole[] = ["DIRECTOR", "DEPUTY"];
+const STAFF_ROLES: ClubDirectorRole[] = ["REGISTRAR", "REPORTER"];
+
+/**
+ * The club's active director and deputy (the people who can turn reminders off) with an active, enabled account, read
+ * now. A club in `staffClubs` (its "also remind registrars and reporters" switch is on) also gets its active registrars
+ * and reporters, marked `staff`; "all" loads them for every club (the delivery check decides). An address that is also a
+ * director or deputy is listed once, as a leader.
+ */
+async function loadRecipients(client: Pick<Client, "clubDirectorGrant">, organizationIds: readonly string[], now: Date, staffClubs: ReadonlySet<string> | "all" = new Set()) {
   const byClub = new Map<string, Recipient[]>();
   if (organizationIds.length === 0) return byClub;
+  const staffWanted = (organizationId: string) => staffClubs === "all" || staffClubs.has(organizationId);
+  const anyStaff = staffClubs === "all" || staffClubs.size > 0;
   const grants = await client.clubDirectorGrant.findMany({
     where: {
       organizationId: { in: [...organizationIds] },
-      role: { in: ["DIRECTOR", "DEPUTY"] },
+      role: { in: anyStaff ? [...LEADER_ROLES, ...STAFF_ROLES] : LEADER_ROLES },
       revokedAt: null,
       effectiveFrom: { lte: now },
       OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
       attendeeAccount: { disabledAt: null, status: "ACTIVE" },
     },
-    select: { organizationId: true, effectiveFrom: true, effectiveTo: true, revokedAt: true, attendeeAccount: { select: { displayName: true, email: true } } },
+    select: { organizationId: true, role: true, effectiveFrom: true, effectiveTo: true, revokedAt: true, attendeeAccount: { select: { displayName: true, email: true } } },
   });
   for (const grant of grants) {
     if (!directorGrantIsActive(grant, now)) continue;
+    const staff = STAFF_ROLES.includes(grant.role);
+    if (staff && !staffWanted(grant.organizationId)) continue;
     const email = normalizeEmailAddress(grant.attendeeAccount.email);
     if (!email) continue;
     const list = byClub.get(grant.organizationId) ?? [];
-    if (!list.some((person) => person.email === email)) list.push({ email, name: grant.attendeeAccount.displayName });
+    const existing = list.find((person) => person.email === email);
+    if (!existing) list.push({ email, name: grant.attendeeAccount.displayName, staff });
+    else if (existing.staff && !staff) { existing.staff = false; existing.name = grant.attendeeAccount.displayName; }
     byClub.set(grant.organizationId, list);
   }
   return byClub;
@@ -93,7 +108,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
   if (!isAccountEmailConfigured()) return empty("EMAIL_NOT_CONFIGURED");
   const prisma = getPrisma();
   const result = empty("RAN");
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const baseUrl = getServerEnv().APP_BASE_URL;
 
   // Only active clubs with the calendar on AND reminders on. No setting row means off.
@@ -102,7 +117,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
       enabled: true,
       organization: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: CLUB_CALENDAR_FEATURE_KEY } } },
     },
-    select: { organizationId: true, daysBefore: true, organization: { select: { name: true } } },
+    select: { organizationId: true, daysBefore: true, includeRegistrarsAndReporters: true, organization: { select: { name: true } } },
   });
   result.clubs = settings.length;
   if (settings.length === 0) return result;
@@ -122,8 +137,8 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
   if (unreminded.length === 0) return result;
 
   const clubIds = [...new Set(unreminded.map((item) => item.organizationId))];
-  const recipientsByClub = await loadRecipients(prisma, clubIds, now);
-  // Opted out of ALL IMAdventist announcements, or of this club's calendar reminders (#2088): skipped here, and again at
+  const recipientsByClub = await loadRecipients(prisma, clubIds, now, new Set(clubIds.filter((id) => settingByClub.get(id)?.includeRegistrarsAndReporters === true)));
+  // Opted out of ALL announcements, or of this club's calendar reminders (#2088): skipped here, and again at
   // delivery. An event-less message has no event id, so no event opt-out can match, and a club-message opt-out never does.
   const everyone = [...recipientsByClub.values()].flat().map((person) => person.email);
   const optOuts = await loadClubCalendarOptOuts(prisma, everyone, clubIds);
@@ -142,23 +157,28 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
       const ids = await prisma.$transaction(async (tx) => {
         // Re-read inside the transaction: the switches may have been turned off, or the item changed or deleted, since the reads above.
         const [currentSetting, feature, current] = await Promise.all([
-          tx.clubCalendarReminderSetting.findUnique({ where: { organizationId: item.organizationId }, select: { enabled: true, daysBefore: true } }),
+          tx.clubCalendarReminderSetting.findUnique({ where: { organizationId: item.organizationId }, select: { enabled: true, daysBefore: true, includeRegistrarsAndReporters: true } }),
           tx.clubOptionalFeature.findUnique({ where: { organizationId_featureKey: { organizationId: item.organizationId, featureKey: CLUB_CALENDAR_FEATURE_KEY } }, select: { id: true } }),
           tx.clubCalendarItem.findUnique({ where: { id: item.id }, select: { id: true, date: true, kind: true, title: true, startTime: true, endTime: true, location: true } }),
         ]);
         if (!currentSetting?.enabled || !feature || !current) return [];
         if (current.date !== item.date || !reminderIsDue(current.date, currentSetting.daysBefore, now)) return [];
+        // The registrar and reporter switch may have been turned off since the read above: drop them, and set the item
+        // aside (unclaimed) when nobody is left.
+        const sendTo = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
+        if (sendTo.length === 0) return [];
         // The claim. A second run (or a concurrent one that lost the unique write) writes nothing and queues nothing.
         const claimed = await tx.clubCalendarReminderLog.createMany({
-          data: [{ itemId: item.id, itemDate: item.date, organizationId: item.organizationId, recipients: recipients.length, sentAt: now }],
+          data: [{ itemId: item.id, itemDate: item.date, organizationId: item.organizationId, recipients: sendTo.length, sentAt: now }],
           skipDuplicates: true,
         });
         if (claimed.count === 0) return [];
         const correlationId = randomUUID();
         const created: string[] = [];
-        for (const recipient of recipients) {
+        for (const recipient of sendTo) {
           const content = calendarReminderEmail({
             recipientName: recipient.name,
+            recipientIsStaff: recipient.staff,
             clubName: setting.organization.name,
             item: { id: current.id, kind: current.kind as ClubCalendarKind, title: current.title, date: current.date, startTime: current.startTime, endTime: current.endTime, location: current.location },
             calendarUrl: calendarPageUrl(baseUrl, item.organizationId, current.date),
@@ -175,7 +195,7 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
               replyToEmailSnapshot: sender.replyTo,
               subjectSnapshot: content.subject,
               bodyTextSnapshot: content.bodyText,
-              metadata: { trigger: CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: item.organizationId, itemId: item.id, itemDate: item.date } satisfies Prisma.InputJsonObject,
+              metadata: { trigger: CLUB_CALENDAR_REMINDER_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: item.organizationId, itemId: item.id, itemDate: item.date, ...(recipient.staff ? { staffRecipient: true } : {}) } satisfies Prisma.InputJsonObject,
               idempotencyKey: calendarReminderIdempotencyKey(item.id, item.date, recipient.email),
               correlationId,
               status: "PENDING",
@@ -188,8 +208,8 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
           action: "CLUB_CALENDAR_REMINDER_SENT",
           entityType: "ClubCalendarItem",
           entityId: item.id,
-          summary: `Queued the reminder for a club calendar item to ${recipients.length} ${recipients.length === 1 ? "person" : "people"}.`,
-          metadata: { organizationId: item.organizationId, itemId: item.id, kind: current.kind, recipients: recipients.length },
+          summary: `Queued the reminder for a club calendar item to ${sendTo.length} ${sendTo.length === 1 ? "person" : "people"}.`,
+          metadata: { organizationId: item.organizationId, itemId: item.id, kind: current.kind, recipients: sendTo.length },
         }, tx);
         return created;
       }, { timeout: 30_000, maxWait: 10_000 });
@@ -219,6 +239,8 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
 
 export const CLUB_CALENDAR_REMINDER_OBSOLETE_NOTE = "The calendar item was deleted, moved or has passed, or reminders were turned off, or the recipient no longer has a club role, so the reminder was not sent.";
 
+export const CLUB_CALENDAR_REMINDER_STAFF_OFF_NOTE = "Reminders for registrars and reporters were turned off, so the reminder was not sent.";
+
 export type CalendarReminderCheck = null | { kind: "OBSOLETE"; note: string };
 
 function metadataFields(metadata: unknown) {
@@ -230,7 +252,8 @@ function metadataFields(metadata: unknown) {
 /**
  * Whether a queued reminder is still wanted, read as it is now. It is obsolete when the club is no longer an active
  * conference club, the calendar or its reminders are off, the item was deleted, moved to another date or has passed, or
- * the recipient no longer holds an active club role with an active account. A failed read throws; the delivery worker
+ * the recipient no longer holds an active club role with an active account, or reaches the reminder only as a registrar
+ * or reporter and that switch is now off (a plainer note says so). A failed read throws; the delivery worker
  * then retries instead of sending on a guess.
  */
 export async function clubCalendarReminderCheck(
@@ -244,13 +267,16 @@ export async function clubCalendarReminderCheck(
   if (itemDate < conferenceToday(now)) return obsolete;
   const [club, setting, feature, item] = await Promise.all([
     client.organization.findFirst({ where: { id: organizationId, ...conferenceClubWhere() }, select: { id: true } }),
-    client.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true } }),
+    client.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, includeRegistrarsAndReporters: true } }),
     client.clubOptionalFeature.findUnique({ where: { organizationId_featureKey: { organizationId, featureKey: CLUB_CALENDAR_FEATURE_KEY } }, select: { id: true } }),
     client.clubCalendarItem.findFirst({ where: { id: itemId, organizationId }, select: { date: true } }),
   ]);
   if (!club || !setting?.enabled || !feature || !item || item.date !== itemDate) return obsolete;
-  const recipients = await loadRecipients(client, [organizationId], now);
-  const recipient = normalizeEmailAddress(message.recipientEmail);
-  if (!(recipients.get(organizationId) ?? []).some((person) => person.email === recipient)) return obsolete;
+  // Registrars and reporters are loaded either way: one reached only through that role is wanted only while the switch is on.
+  const recipients = await loadRecipients(client, [organizationId], now, "all");
+  const address = normalizeEmailAddress(message.recipientEmail);
+  const recipient = (recipients.get(organizationId) ?? []).find((person) => person.email === address);
+  if (!recipient) return obsolete;
+  if (recipient.staff && setting.includeRegistrarsAndReporters !== true) return { kind: "OBSOLETE", note: CLUB_CALENDAR_REMINDER_STAFF_OFF_NOTE };
   return null;
 }

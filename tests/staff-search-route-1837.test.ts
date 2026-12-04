@@ -35,21 +35,28 @@ describe("GET /api/staff/search", () => {
     const response = await GET(request("?q=synth%20camp"));
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(mocks.search).toHaveBeenCalledWith(staff, "synth camp", expect.any(Date), { includePast: false });
+    expect(mocks.search).toHaveBeenCalledWith(staff, "synth camp", expect.any(Date), { includePast: false, includeCancelled: false });
     expect(mocks.rateLimit).toHaveBeenCalledWith(staff.id, STAFF_SEARCH_REQUESTS_PER_MINUTE);
     expect(await response.json()).toMatchObject({ clubs: { items: [] }, events: { items: [] }, churches: { items: [] }, people: { items: [] } });
   });
 
   it("asks for past club members only when the request says past=1 (#2105)", async () => {
     await GET(request("?q=synth&past=1"));
-    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: true });
+    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: true, includeCancelled: false });
     await GET(request("?q=synth&past=yes"));
-    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: false });
+    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: false, includeCancelled: false });
+  });
+
+  it("asks for cancelled registrations only when the request says cancelled=1 (#2106)", async () => {
+    await GET(request("?q=synth&cancelled=1"));
+    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: false, includeCancelled: true });
+    await GET(request("?q=synth&cancelled=yes"));
+    expect(mocks.search).toHaveBeenLastCalledWith(staff, "synth", expect.any(Date), { includePast: false, includeCancelled: false });
   });
 
   it("passes a missing query through as nothing to search", async () => {
     await GET(request(""));
-    expect(mocks.search).toHaveBeenCalledWith(staff, null, expect.any(Date), { includePast: false });
+    expect(mocks.search).toHaveBeenCalledWith(staff, null, expect.any(Date), { includePast: false, includeCancelled: false });
   });
 
   it("answers 429 with Retry-After when the account searches too fast", async () => {

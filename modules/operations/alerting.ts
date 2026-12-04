@@ -6,6 +6,7 @@ import { logError, logInfo, logWarn } from "@/lib/logger";
 import { currentCorrelationId } from "@/lib/request-context";
 import { recordJobRun } from "@/modules/operations/sweep-heartbeat-repository";
 import { ALERT_WEBHOOK_DELIVERY_JOB } from "@/modules/operations/sweep-heartbeat";
+import { alertSiteName } from "@/modules/operations/alert-site-name";
 import { postToDiscord } from "@/modules/operations/discord-alert-settings";
 import { DISCORD_PENDING_KEY_PREFIX } from "@/modules/operations/discord-alerts-domain";
 import type { DiscordGroup } from "@/modules/operations/discord-alerts-domain";
@@ -89,7 +90,7 @@ async function postToWebhook(
       body: JSON.stringify({
         // `text` is what Slack and Teams incoming webhooks render; the
         // structured fields are for anything else reading the same payload.
-        text: `[${alert.severity}] IMAdventist: ${alert.summary}${detail ? ` — ${detail}` : ""}`,
+        text: `[${alert.severity}] ${alertSiteName(getServerEnv().APP_BASE_URL)}: ${alert.summary}${detail ? ` — ${detail}` : ""}`,
         severity: alert.severity,
         key: alert.key,
         summary: alert.summary,

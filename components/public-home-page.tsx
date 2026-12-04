@@ -20,6 +20,7 @@ import { activeAnnouncements, activeNotices, linkText, orderedSections, splitVer
 import { listHomepageMinistries } from "@/modules/system-admin/homepage-ministries";
 import { getPublicHelpContact } from "@/modules/system-admin/platform-settings";
 import styles from "@/components/public-home-page.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 // Plain anchors lead to /calendar: its map needs the page's own Content-Security-Policy (#1212).
 const fullCalendarHref = "/calendar?view=list";
@@ -33,6 +34,7 @@ const fullYearHref = "/calendar?view=year";
  * months (phones), then the account links and the footer. Every date comes from the calendar and events.
  */
 export async function PublicHomePage({ content, preview = false }: { content: HubContent; preview?: boolean }) {
+  const branding = await loadBranding();
   // The staff preview sits inside the workspace's own <main>, so it draws a <div> there (one main landmark per page).
   const Wrapper = preview ? "div" : "main";
   const now = new Date();
@@ -174,7 +176,7 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
 
       <section className={`public-registration-hero calendar-hero public-home-banner season-band ${styles.hero}`}>
         <div className="season-band-text">
-          <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+          <p className="public-registration-eyebrow">{branding.shortName}</p>
           <h1>Find your next gathering.</h1>
           <p className="season-band-line">Discover events, connect with a club, and find your place in our conference community.</p>
           <div className={styles.heroActions}><Link className="primary-button" href="/events">Explore events <ChevronRight size={18} aria-hidden="true" /></Link><a href="/clubs">Find a club <ChevronRight size={18} aria-hidden="true" /></a></div>

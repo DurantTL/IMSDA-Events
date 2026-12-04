@@ -10,7 +10,12 @@ export * from "@/modules/information-forms/verbatim-texts";
  * copy of an allowlisted text, is checked as before.
  */
 function sensitiveText(text: string): boolean {
-  return !isVerbatimAllowedText(text) && isSensitiveFieldText(text);
+  return !allowedVerbatim(text) && isSensitiveFieldText(text);
+}
+
+/** An allowlisted text whose name placeholders hold any name the setting allows: a name that would itself read as sensitive brings the check back. */
+function allowedVerbatim(text: string | undefined | null): boolean {
+  return isVerbatimAllowedText(text, (name) => !isSensitiveFieldText(name));
 }
 
 /**
@@ -74,7 +79,7 @@ function fieldRefusals(field: RegistrationFormField): string[] {
   }
   const otherText = [field.placeholder ?? "", ...Object.values(field.optionDescriptions ?? {})];
   // An allowlisted label or help text is not read; the key, options and option labels always are.
-  const checked = { ...field, label: isVerbatimAllowedText(field.label) ? "" : field.label, helpText: isVerbatimAllowedText(field.helpText) ? "" : field.helpText };
+  const checked = { ...field, label: allowedVerbatim(field.label) ? "" : field.label, helpText: allowedVerbatim(field.helpText) ? "" : field.helpText };
   if (field.sensitive === true || isSensitiveField(checked) || otherText.some((text) => isSensitiveFieldText(text.replaceAll("_", " ")))) {
     reasons.push("information forms cannot collect health, medical or other sensitive answers");
   }

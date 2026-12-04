@@ -10,6 +10,7 @@ import {
 } from "@/modules/club-messages/domain";
 import { clubMessageAudienceSchema, clubMessageSendSchema } from "@/modules/club-messages/schemas";
 import { plainTextToEmailBodyHtml } from "@/modules/communications/email-layout";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 /** The pure rules for club messages (#1691): who may send, the day of the limit, the audience and text checks, escaping. Synthetic data only. */
 
@@ -83,7 +84,7 @@ describe("the send request", () => {
 });
 
 describe("the email text", () => {
-  const email = clubMessageEmail({ subject: "  Hello  there ", body: "Plain words.", clubName: "Test Pathfinders", senderName: "Pat Director", canReply: true });
+  const email = clubMessageEmail({ subject: "  Hello  there ", body: "Plain words.", clubName: "Test Pathfinders", senderName: "Pat Director", canReply: true, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
 
   it("names the club in the subject and says who sent it and why", () => {
     expect(email.subject).toBe("Test Pathfinders: Hello there");
@@ -93,13 +94,13 @@ describe("the email text", () => {
   });
 
   it("does not promise a reply when there is no reply address", () => {
-    const noReply = clubMessageEmail({ subject: "Hi", body: "Text", clubName: "Test Pathfinders", senderName: "", canReply: false });
+    const noReply = clubMessageEmail({ subject: "Hi", body: "Text", clubName: "Test Pathfinders", senderName: "", canReply: false, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(noReply.bodyText).not.toContain("Reply to this email");
     expect(noReply.bodyText).toContain("your club's leader");
   });
 
   it("keeps markup out of the HTML the layout builds: everything is escaped text", () => {
-    const hostile = clubMessageEmail({ subject: "x", body: "<script>alert(1)</script>\n\n<img src=x onerror=alert(2)> [click](https://evil.example/) **bold**", clubName: "Test Pathfinders", senderName: "Pat", canReply: false });
+    const hostile = clubMessageEmail({ subject: "x", body: "<script>alert(1)</script>\n\n<img src=x onerror=alert(2)> [click](https://evil.example/) **bold**", clubName: "Test Pathfinders", senderName: "Pat", canReply: false, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const html = plainTextToEmailBodyHtml(hostile.bodyText);
     expect(html).not.toMatch(/<script/i);
     expect(html).not.toMatch(/<img/i);

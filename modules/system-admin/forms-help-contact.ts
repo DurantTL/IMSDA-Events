@@ -2,16 +2,20 @@
  * The contact the "Forms help" popup shows (#1445). Pure and client-safe: the server reads the platform setting and
  * passes the result to the component; this file only fills the gaps and builds the tel: link.
  */
-export const FORMS_HELP_FALLBACK_EMAIL = "support@imsda.org";
-export const FORMS_HELP_FALLBACK_PHONE = "(515) 223-1197";
+/** A field that is not set is null, and the popup leaves that line out: no contact is ever invented. */
+export type FormsHelpContact = { email: string | null; phone: string | null };
 
-export type FormsHelpContact = { email: string; phone: string };
-
-/** Each field falls back on its own, so a set email with no phone still shows the default phone. */
-export function resolveFormsHelpContact(raw: { email?: string | null; phone?: string | null }): FormsHelpContact {
+/**
+ * Each field falls back on its own: the email footer contact, else the contact from the organization's branding
+ * (#2026, the homepage help contact), else nothing.
+ */
+export function resolveFormsHelpContact(
+  raw: { email?: string | null; phone?: string | null },
+  fallback: { email?: string | null; phone?: string | null } = {},
+): FormsHelpContact {
   return {
-    email: raw.email?.trim() || FORMS_HELP_FALLBACK_EMAIL,
-    phone: raw.phone?.trim() || FORMS_HELP_FALLBACK_PHONE,
+    email: raw.email?.trim() || fallback.email?.trim() || null,
+    phone: raw.phone?.trim() || fallback.phone?.trim() || null,
   };
 }
 

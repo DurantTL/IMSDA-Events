@@ -29,6 +29,7 @@ vi.mock("@/modules/security/turnstile", async () => {
 vi.mock("@/modules/support/problem-report-copy", () => ({ sendProblemReportCopy: mocks.sendCopy }));
 vi.mock("@/modules/operations/alerting", () => ({ dispatchUnsuppressedAlert: mocks.dispatchUnsuppressedAlert }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/system-admin/platform-settings", () => ({ getFormsHelpContact: async () => ({ email: "help@example.test", phone: null }) }));
 vi.mock("@/lib/prisma", () => {
   const problemReport = { create: mocks.create, count: mocks.count, updateMany: mocks.updateMany };
   return { getPrisma: () => ({ problemReport, $transaction: (run: (tx: unknown) => unknown) => run({ problemReport }) }) };
@@ -131,9 +132,9 @@ describe("POST /api/support/problem-reports", () => {
 });
 
 describe("GET /api/support/problem-reports", () => {
-  it("gives the site key and the signed-in email, nothing else", async () => {
+  it("gives the site key, the signed-in email and the office contact, nothing else", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "user-1", email: "staff@example.test" } });
-    expect(await (await GET(new Request("https://events.imsda.test/api/support/problem-reports"))).json()).toEqual({ siteKey: "site-key-test", email: "staff@example.test" });
+    expect(await (await GET(new Request("https://events.imsda.test/api/support/problem-reports"))).json()).toEqual({ siteKey: "site-key-test", email: "staff@example.test", contact: { email: "help@example.test", phone: null } });
   });
   it("prefills a signed-in attendee's email", async () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "a1", verifiedEmail: "attendee@example.test", displayName: "Alex Example" } });

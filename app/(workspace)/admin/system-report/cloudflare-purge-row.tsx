@@ -59,7 +59,7 @@ export function CloudflarePurgeRow({ configured }: { configured: boolean }) {
     <div className={styles.purgeRow} data-testid="cloudflare-purge" data-state={configured ? "ready" : "not-configured"}>
       <div className={styles.purgeText}>
         <strong>Clear Cloudflare cache</strong>
-        <span>Clears every cached file for events.imsda.org. An emergency tool, not a routine one.</span>
+        <span>Clears every cached file for this site. An emergency tool, not a routine one.</span>
         {!configured && (
           <span className={styles.purgeBad}>
             <CloudOff aria-hidden="true" size={14} /> Not set up. Add <code>CLOUDFLARE_PURGE_WEBHOOK_URL</code> in the xCloud settings.
@@ -84,7 +84,7 @@ export function CloudflarePurgeRow({ configured }: { configured: boolean }) {
         open={open}
         title="Clear Cloudflare cache?"
       >
-        <p>This clears every cached file for events.imsda.org. Pages may load a little slower for a few minutes.</p>
+        <p>This clears every cached file for this site. Pages may load a little slower for a few minutes.</p>
       </ConfirmDialog>
     </div>
   );

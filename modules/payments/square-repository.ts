@@ -8,6 +8,7 @@ import {
   type RefundStatus,
 } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
@@ -48,6 +49,7 @@ import {
   type ParsedSquareWebhookEvent,
   type SquareCheckoutView,
   type SquarePaymentInput,
+  squarePaymentDescription,
 } from "@/modules/payments/square-domain";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
 import {
@@ -868,6 +870,7 @@ async function recordDuplicateCharge(
     },
   });
   const why = duplicateReasonText[conflict.reason] ?? conflict.reason;
+  const { productName } = await loadBranding(tx);
   await tx.auditLog.create({
     data: {
       eventId: attempt.eventId,
@@ -901,7 +904,7 @@ async function recordDuplicateCharge(
       key: `payments.duplicate-charge.${provider.id}`,
       severity: "URGENT",
       summary: `Square took a payment for registration ${attempt.registration.confirmationCode} that cannot be counted`,
-      detail: `Square payment ${provider.id} for ${(provider.amountCents / 100).toFixed(2)} USD: ${why}. It is not counted toward the balance. Review it and refund what is not owed in Square (a human action); IMAdventist updates when Square confirms the refund.`,
+      detail: `Square payment ${provider.id} for ${(provider.amountCents / 100).toFixed(2)} USD: ${why}. It is not counted toward the balance. Review it and refund what is not owed in Square (a human action); ${productName} updates when Square confirms the refund.`,
       context: {
         registrationId: attempt.registrationId,
         providerPaymentId: provider.id,
@@ -1283,7 +1286,7 @@ async function createSquarePaymentWithAuthorization(
         currency: "USD",
         locationId: configuration.locationId,
         referenceId: prepared.attempt.id,
-        note: `IMSDA registration ${prepared.attempt.registration.confirmationCode}`,
+        note: squarePaymentDescription(await loadBranding(), prepared.attempt.registration.confirmationCode),
       }
     );
   } catch (error) {
@@ -1404,7 +1407,7 @@ async function storeIgnoredWebhook(
 }
 
 /**
- * A Square payment with no IMSDA payment attempt behind it — an invoice, a
+ * A Square payment with no payment attempt behind it — an invoice, a
  * payment link, or a Virtual Terminal charge taken by staff outside the app.
  * These used to be dropped on the floor with an IGNORED row, which is how a
  * registration could be settled in Square and still read as unpaid here.
@@ -1425,7 +1428,8 @@ async function applyExternalSquarePayment(
   receivedAt: Date,
 ) {
   const payment = event.payment!;
-  const unmatched = "No IMSDA Square payment attempt matches this provider payment";
+  const { productName } = await loadBranding(tx);
+  const unmatched = `No ${productName} Square payment attempt matches this provider payment`;
   const ignore = (detail: string) => storeIgnoredWebhook(
     tx,
     event,
@@ -1535,7 +1539,7 @@ async function applyExternalSquarePayment(
       entityType: "Payment",
       entityId: created.id,
       correlationId: randomUUID(),
-      summary: `Applied a Square payment taken outside IMAdventist to registration ${registration.confirmationCode}.`,
+      summary: `Applied a Square payment taken outside ${productName} to registration ${registration.confirmationCode}.`,
       metadata: {
         provider: "SQUARE",
         providerPaymentId: payment.id,
@@ -1564,7 +1568,7 @@ async function applyExternalSquarePayment(
       objectId: payment.id,
       payloadHash,
       status: "PROCESSED",
-      reason: "Matched by confirmation code to a payment taken outside IMAdventist.",
+      reason: `Matched by confirmation code to a payment taken outside ${productName}.`,
       occurredAt: event.occurredAt,
       receivedAt,
       processedAt: receivedAt,
@@ -1912,7 +1916,7 @@ async function applyRefundWebhook(
       event,
       payloadHash,
       receivedAt,
-      "No IMSDA Square payment matches this provider refund.",
+      `No ${(await loadBranding(tx)).productName} Square payment matches this provider refund.`,
       providerRefund.id
     );
   }
@@ -2155,7 +2159,7 @@ export async function processSquareWebhook(
         event,
         payloadHash,
         receivedAt,
-        "The webhook event type is not used by IMAdventist.",
+        `The webhook event type is not used by ${(await loadBranding(tx)).productName}.`,
         null
       );
     }

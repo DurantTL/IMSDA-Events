@@ -12,6 +12,7 @@ import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { splitVerse } from "@/modules/site-content/hub-content-domain";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "@/app/(public)/clubs/public-clubs.module.css";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * The public Club forms list (#1221), laid out like the conference website's list so the website needs one link.
@@ -22,6 +23,7 @@ import styles from "@/app/(public)/clubs/public-clubs.module.css";
  * Clubs administration form settings.
  */
 export async function renderPublicClubForms(settings: PublicClubFormsSettings | null, options: { as?: "main" | "div" } = {}) {
+  const branding = await loadBranding();
   // The staff preview sits inside the workspace's own <main>, so it uses a <div> and the page keeps one main landmark.
   const Outer = options.as ?? "main";
   const [enabled, fillModes, closed, hubContent] = await Promise.all([listEnabledPublicClubFormKeys(), listPublicClubFormFillModes(), listPublicClubFormClosedKeys(), getPublishedHubContent()]);
@@ -40,7 +42,7 @@ export async function renderPublicClubForms(settings: PublicClubFormsSettings | 
       </header>
       <section className={`public-registration-hero calendar-hero public-home-banner ${styles.hero}`}>
         <div>
-          <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+          <p className="public-registration-eyebrow">{branding.shortName}</p>
           <h1>Club forms</h1>
           <p>Forms for Pathfinder clubs, organized around your club year. Find who fills each form in and how to get started.</p>
         </div>

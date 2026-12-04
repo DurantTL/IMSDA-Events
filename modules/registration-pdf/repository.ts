@@ -22,6 +22,7 @@ import {
   type RegistrationPdfSource,
 } from "@/modules/registration-pdf/model";
 import { renderRegistrationPdf } from "@/modules/registration-pdf/render";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -257,7 +258,7 @@ export async function ensureRegistrationPdf(
   const version = (latest?.version ?? 0) + 1;
   const updated = Boolean(input.notifiedChange) && (latest !== null || input.notifiedChange!.meaningful);
   const generatedAt = input.now ?? new Date();
-  const bytes = await renderRegistrationPdf({ model, updated, generatedAt, timezone: loaded.timezone });
+  const bytes = await renderRegistrationPdf({ model, updated, generatedAt, timezone: loaded.timezone, productName: (await loadBranding(client)).productName });
   if (bytes.byteLength > REGISTRATION_PDF_MAX_BYTES) {
     logWarn("A registration PDF was over the email size limit and was not made.", { registrationId: input.registrationId, sizeBytes: bytes.byteLength });
     return null;

@@ -7,7 +7,7 @@ import { tokenRoutePrefixes } from "@/lib/token-routes";
  *
  * Kept free of request-context imports so the instrumentation hook can use it.
  */
-const LEGACY_TOKEN_PATH = /^(\/(?:api\/public\/)?(?:club-forms|manage|unsubscribe|staff-invite|staff-invitations|health-records)\/)[^/]+/;
+const LEGACY_TOKEN_PATH = /^(\/(?:api\/public\/)?(?:club-forms|club-made-forms|manage|unsubscribe|staff-invite|staff-invitations|health-records)\/)[^/]+/;
 
 export function redactTokenPath(pathname: string) {
   const legacy = pathname.replace(LEGACY_TOKEN_PATH, "$1[redacted]");

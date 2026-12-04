@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadBranding } from "@/modules/system-admin/branding";
 import { createHash } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { logError, logWarn } from "@/lib/logger";
@@ -114,6 +115,8 @@ async function attachmentFor(input: {
   updated: boolean;
   notificationName: string;
   cache: RunCache;
+  /** From the branding the caller already loaded for this run. */
+  productName: string;
 }) {
   const entry = modelFor(input.loaded, input.sectionIds, input.cache);
   if (entry.attachments.has(input.updated)) return entry.attachments.get(input.updated) ?? null;
@@ -137,6 +140,7 @@ async function attachmentFor(input: {
       updated: input.updated,
       notificationName: input.notificationName,
       filtered: input.sectionIds.length > 0,
+      productName: input.productName,
     });
   }
   entry.attachments.set(input.updated, attachmentId);
@@ -161,8 +165,9 @@ async function storeNotificationPdf(input: {
   updated: boolean;
   notificationName: string;
   filtered: boolean;
+  productName: string;
 }) {
-  const bytes = await renderRegistrationPdf({ model: input.model, updated: input.updated, generatedAt: new Date(), timezone: input.loaded.timezone });
+  const bytes = await renderRegistrationPdf({ model: input.model, updated: input.updated, generatedAt: new Date(), timezone: input.loaded.timezone, productName: input.productName });
   if (bytes.byteLength > REGISTRATION_PDF_MAX_BYTES) {
     logWarn("A notification PDF was over the email size limit and was not attached.", { eventId: input.eventId, sizeBytes: bytes.byteLength });
     return null;
@@ -229,10 +234,11 @@ export async function finishFormNotificationsAfterSubmit(input: { eventId: strin
   if (messageIds.length === 0) return;
   try {
     const prisma = getPrisma();
-    const [loaded, rows, facts] = await Promise.all([
+    const [loaded, rows, facts, brand] = await Promise.all([
       loadRegistrationPdfSource(prisma, input.eventId, input.registrationId),
       prisma.registrationFormNotification.findMany({ where: { id: { in: input.groups.map((group) => group.notificationId) } } }),
       registrationFacts(input.eventId, input.registrationId),
+      loadBranding(prisma),
     ]);
     if (loaded) {
       const cache: RunCache = new Map();
@@ -248,7 +254,7 @@ export async function finishFormNotificationsAfterSubmit(input: { eventId: strin
           await recordDelivery({ notificationId: row.id, registrationId: input.registrationId, contentHash: hash, signature: noMatch ? NO_MATCHING_SECTIONS_SIGNATURE : sectionSignature(sectionIds), sent: false });
           const attachmentId = noMatch
             ? null
-            : await attachmentFor({ eventId: input.eventId, registrationId: input.registrationId, loaded, sectionIds, updated: false, notificationName: row.name, cache });
+            : await attachmentFor({ eventId: input.eventId, registrationId: input.registrationId, loaded, sectionIds, updated: false, notificationName: row.name, cache, productName: brand.productName });
           if (!attachmentId && !noMatch) continue;
           const content = renderNotificationEmail({
             notificationName: row.name,
@@ -260,6 +266,7 @@ export async function finishFormNotificationsAfterSubmit(input: { eventId: strin
             updated: false,
             hasPdf: attachmentId !== null,
             noMatchingSections: noMatch,
+            productName: brand.productName,
           });
           await prisma.messageOutbox.updateMany({
             where: { id: { in: group.messageIds }, status: "PENDING" },
@@ -290,6 +297,7 @@ export async function notifyFormNotificationsAfterChange(input: { eventId: strin
     const enabled = await isNotificationEnabled("REGISTRATION_FORM_NOTIFICATIONS");
     if (!enabled) return;
     const prisma = getPrisma();
+    const brand = await loadBranding(prisma);
     const facts = await registrationFacts(input.eventId, input.registrationId);
     const formId = facts?.publicFormSubmission?.formVersion.formId;
     // A waitlisted registration was never announced, so a change to it announces nothing.
@@ -355,7 +363,7 @@ export async function notifyFormNotificationsAfterChange(input: { eventId: strin
         // A paused event records suppressed rows with no PDF.
         const attachmentId = paused || noMatch
           ? null
-          : await attachmentFor({ eventId: input.eventId, registrationId: input.registrationId, loaded, sectionIds, updated, notificationName: row.name, cache });
+          : await attachmentFor({ eventId: input.eventId, registrationId: input.registrationId, loaded, sectionIds, updated, notificationName: row.name, cache, productName: brand.productName });
         const content = renderNotificationEmail({
           notificationName: row.name,
           eventName: loaded.eventName,
@@ -366,6 +374,7 @@ export async function notifyFormNotificationsAfterChange(input: { eventId: strin
           updated,
           hasPdf: attachmentId !== null,
           noMatchingSections: noMatch,
+          productName: brand.productName,
         });
         // Outside any transaction until now; one small one for the messages.
         const queued = await prisma.$transaction(async (tx) => {

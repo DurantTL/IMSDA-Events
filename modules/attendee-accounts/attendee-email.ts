@@ -37,6 +37,9 @@ import {
   reuseAttendeeStepUpCode,
   revokeAttendeeStepUpCode,
 } from "@/modules/attendee-accounts/step-up-service";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
+import { staffLabel, withArticle } from "@/modules/communications/branding-copy";
 
 /**
  * The two emails an attendee account sends: the code that verifies an address
@@ -70,13 +73,13 @@ function greeting(displayName: string) {
   return displayName.trim() || "there";
 }
 
-function verificationBody(displayName: string) {
+function verificationBody(brand: Branding, displayName: string) {
   return {
-    subject: "Your IMAdventist verification code",
+    subject: `Your ${brand.productName} verification code`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      "Enter this code on the page where you started creating your IMAdventist account:",
+      `Enter this code on the page where you started creating your ${brand.productName} account:`,
       "",
       VERIFICATION_CODE_SENTINEL,
       "",
@@ -84,7 +87,7 @@ function verificationBody(displayName: string) {
       "",
       "If you did not start creating an account, you can ignore this. The code is useless on its own, and nothing has been created that can reach your registrations.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
@@ -93,13 +96,13 @@ function verificationBody(displayName: string) {
  * Sent by "Send verification email" (a system administrator) to an ACTIVE account
  * whose verification was cleared. The code is spent at /account/verify-email.
  */
-function adminVerificationBody(displayName: string) {
+function adminVerificationBody(brand: Branding, displayName: string) {
   return {
-    subject: "Verify your IMAdventist email address",
+    subject: `Verify your ${brand.productName} email address`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      "An IMAdventist administrator asked us to verify this email address for your account. Enter this code, with this email address, on the Verify your email page:",
+      `An ${brand.productName} administrator asked us to verify this email address for your account. Enter this code, with this email address, on the Verify your email page:`,
       "",
       `${attendeePublicUrl("/account/verify-email").toString()}`,
       "",
@@ -109,7 +112,7 @@ function adminVerificationBody(displayName: string) {
       "",
       "If you did not expect this, you can ignore it. Nothing changes unless the code is entered.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
@@ -119,30 +122,30 @@ function adminVerificationBody(displayName: string) {
  * nothing for the delivery step to mint and nothing the person who asked can
  * complete — while the address's actual owner is told that someone tried.
  */
-function alreadyRegisteredBody(displayName: string) {
+function alreadyRegisteredBody(brand: Branding, displayName: string) {
   return {
-    subject: "Your IMAdventist verification code",
+    subject: `Your ${brand.productName} verification code`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      "Someone asked to create an IMAdventist account for this address, but one already exists.",
+      `Someone asked to create ${withArticle(brand.productName)} account for this address, but one already exists.`,
       "",
       "If that was you, sign in with your existing password instead. If you have forgotten it, use \"Forgot password\" on the sign-in page.",
       "",
       "If it was not you, no action is needed. Nothing has changed, and no new account was created.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
 
-function passwordResetBody(displayName: string) {
+function passwordResetBody(brand: Branding, displayName: string) {
   return {
-    subject: "Your IMAdventist password reset code",
+    subject: `Your ${brand.productName} password reset code`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      "Enter this code on the page where you asked to reset your IMAdventist password:",
+      `Enter this code on the page where you asked to reset your ${brand.productName} password:`,
       "",
       PASSWORD_RESET_CODE_SENTINEL,
       "",
@@ -150,7 +153,7 @@ function passwordResetBody(displayName: string) {
       "",
       "If you did not ask to reset your password, no action is needed. Your current password still works, and this code cannot be used by anyone who only reads it.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
@@ -160,26 +163,26 @@ function passwordResetBody(displayName: string) {
  * password at all. Minting a reset code would be worse than useless: it would
  * be a way to put a password on an account whose owner deliberately has none.
  */
-function federatedOnlyBody(displayName: string) {
+function federatedOnlyBody(brand: Branding, displayName: string) {
   return {
-    subject: "Your IMAdventist password reset code",
+    subject: `Your ${brand.productName} password reset code`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      "Someone asked to reset the password for this IMAdventist account, but it has no password — it signs in with Google.",
+      `Someone asked to reset the password for this ${brand.productName} account, but it has no password — it signs in with Google.`,
       "",
       "Use \"Sign in with Google\" on the sign-in page.",
       "",
       "If that was not you, no action is needed. Nothing has changed.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
 
-function editVerificationBody(displayName: string) {
+function editVerificationBody(brand: Branding, displayName: string) {
   return {
-    subject: "Your IMAdventist edit verification code",
+    subject: `Your ${brand.productName} edit verification code`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
@@ -191,59 +194,59 @@ function editVerificationBody(displayName: string) {
       "",
       "If you did not request a registration change, no action is needed.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
 
-function signInCodeBody() {
+function signInCodeBody(brand: Branding) {
   return {
     // No code in the subject: the provider's webhook stores the subject it was sent. The code is in the body only, minted at delivery.
-    subject: "Your IMAdventist sign-in code",
+    subject: `Your ${brand.productName} sign-in code`,
     bodyText: [
       "Enter this code to finish signing in:",
       "",
       SIGN_IN_CODE_DISPLAY_SENTINEL,
       "",
-      `It works for ${SIGN_IN_CODE_LIFETIME_MINUTES} minutes. Don't share this code with anyone. IMSDA staff will never ask for it.`,
+      `It works for ${SIGN_IN_CODE_LIFETIME_MINUTES} minutes. Don't share this code with anyone. ${staffLabel(brand)} will never ask for it.`,
       "",
       // Two lines on purpose: the layout shows a short title over more text as a note box.
       "Didn't try to sign in?",
       "Change your password. Someone may know it. You can ignore this code; it stops working on its own.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
 
-function twoStepRecoveryCodeBody() {
+function twoStepRecoveryCodeBody(brand: Branding) {
   return {
     // No code in the subject: the provider's webhook stores the subject it was sent. The code is in the body only, minted at delivery.
-    subject: "Your IMAdventist two-step recovery code",
+    subject: `Your ${brand.productName} two-step recovery code`,
     bodyText: [
       "Enter this code to recover your two-step sign-in:",
       "",
       TWO_STEP_RECOVERY_CODE_DISPLAY_SENTINEL,
       "",
-      `It works for ${SIGN_IN_CODE_LIFETIME_MINUTES} minutes, once. Entering it removes your passkeys and authenticator app and signs your other devices out. Don't share this code with anyone. IMSDA staff will never ask for it.`,
+      `It works for ${SIGN_IN_CODE_LIFETIME_MINUTES} minutes, once. Entering it removes your passkeys and authenticator app and signs your other devices out. Don't share this code with anyone. ${staffLabel(brand)} will never ask for it.`,
       "",
       // Two lines on purpose: the layout shows a short title over more text as a note box.
       "Didn't ask for this?",
       "Change your password. Someone may know it. You can ignore this code; it stops working on its own.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
 
 /** Sent after a recovery completed. It carries no code and no link that grants access. */
-function twoStepRecoveredBody(displayName: string, occurredAt: Date) {
+function twoStepRecoveredBody(brand: Branding, displayName: string, occurredAt: Date) {
   return {
-    subject: "Two-step sign-in was reset on your IMAdventist account",
+    subject: `Two-step sign-in was reset on your ${brand.productName} account`,
     bodyText: [
       `Hello ${greeting(displayName)},`,
       "",
-      `Two-step sign-in was reset on your IMAdventist account on ${formatInConferenceTime(occurredAt, { dateStyle: "long", timeStyle: "short" })}.`,
+      `Two-step sign-in was reset on your ${brand.productName} account on ${formatInConferenceTime(occurredAt, { dateStyle: "long", timeStyle: "short" })}.`,
       "",
       "Your passkeys and authenticator app were removed and your other devices were signed out. You'll set up two-step sign-in again the next time you open club pages.",
       "",
@@ -251,7 +254,7 @@ function twoStepRecoveredBody(displayName: string, occurredAt: Date) {
       "Wasn't you?",
       "Reset your password right away and contact the conference office.",
       "",
-      "IMAdventist",
+      brand.productName,
     ].join("\n"),
   };
 }
@@ -264,52 +267,52 @@ type AttendeeEmailKind =
   | { kind: "two-step-recovery-code" }
   | { kind: "two-step-recovered"; occurredAt: Date };
 
-function contentFor(selection: AttendeeEmailKind, displayName: string) {
+function contentFor(brand: Branding, selection: AttendeeEmailKind, displayName: string) {
   if (selection.kind === "verification") {
     return {
       templateKey: "ATTENDEE_EMAIL_VERIFICATION" as MessageTemplateKey,
       trigger: "ATTENDEE_SIGN_UP",
       ...(selection.alreadyRegistered
-        ? alreadyRegisteredBody(displayName)
+        ? alreadyRegisteredBody(brand, displayName)
         : selection.adminSent
-          ? adminVerificationBody(displayName)
-          : verificationBody(displayName)),
+          ? adminVerificationBody(brand, displayName)
+          : verificationBody(brand, displayName)),
     };
   }
   if (selection.kind === "edit-verification") {
     return {
       templateKey: "ATTENDEE_EDIT_VERIFICATION" as MessageTemplateKey,
       trigger: "ATTENDEE_REGISTRATION_EDIT_REQUESTED",
-      ...editVerificationBody(displayName),
+      ...editVerificationBody(brand, displayName),
     };
   }
   if (selection.kind === "sign-in-code") {
     return {
       templateKey: "ATTENDEE_SIGN_IN_CODE" as MessageTemplateKey,
       trigger: "ATTENDEE_SIGN_IN_CODE_REQUESTED",
-      ...signInCodeBody(),
+      ...signInCodeBody(brand),
     };
   }
   if (selection.kind === "two-step-recovery-code") {
     return {
       templateKey: "ATTENDEE_TWO_STEP_RECOVERY_CODE" as MessageTemplateKey,
       trigger: "ATTENDEE_TWO_STEP_RECOVERY_REQUESTED",
-      ...twoStepRecoveryCodeBody(),
+      ...twoStepRecoveryCodeBody(brand),
     };
   }
   if (selection.kind === "two-step-recovered") {
     return {
       templateKey: "ATTENDEE_TWO_STEP_RECOVERY_NOTICE" as MessageTemplateKey,
       trigger: "ATTENDEE_TWO_STEP_RECOVERY_COMPLETED",
-      ...twoStepRecoveredBody(displayName, selection.occurredAt),
+      ...twoStepRecoveredBody(brand, displayName, selection.occurredAt),
     };
   }
   return {
     templateKey: "ATTENDEE_PASSWORD_RESET" as MessageTemplateKey,
     trigger: "ATTENDEE_PASSWORD_RESET_REQUESTED",
     ...(selection.federatedOnly
-      ? federatedOnlyBody(displayName)
-      : passwordResetBody(displayName)),
+      ? federatedOnlyBody(brand, displayName)
+      : passwordResetBody(brand, displayName)),
   };
 }
 
@@ -326,8 +329,9 @@ export async function enqueueAttendeeEmail(input: {
   correlationId?: string;
   requestKey?: string;
 }): Promise<{ messageId: string }> {
-  const sender = getAccountEmailSender();
-  const content = contentFor(input.selection, input.displayName);
+  const branding = await loadBranding();
+  const sender = getAccountEmailSender(branding);
+  const content = contentFor(branding, input.selection, input.displayName);
 
   const message = await getPrisma().messageOutbox.create({
     data: {

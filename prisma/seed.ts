@@ -82,22 +82,32 @@ async function upsertActiveHouseholdMember(
 }
 
 async function main() {
-  // The seeded site shows the conference's own branding (#2026): new databases default to neutral names, so the
-  // synthetic site sets the values explicitly. An existing row is left as it is.
+  // The sample site's branding (#2026), for development and CI only (the seed never runs in production). A conference's
+  // own values are set in Platform settings. Older migrations still write the IMSDA values into the row on a fresh
+  // database, so a new conference's setup step (part 4) clears them. Set on create and on update, because the row can
+  // already exist by the time the seed runs.
+  const sampleBranding = {
+    organizationName: "Iowa-Missouri Conference of Seventh-day Adventists",
+    shortName: "Iowa-Missouri Conference",
+    productName: "IMAdventist",
+    productDescriptor: "Events & Club Ministry",
+    regionLine: "Iowa and Missouri",
+    youthOfficeMailingAddress: "Youth Department, PO Box 65665, West Des Moines, IA 50265",
+    conferenceAbbreviation: "IA-MO",
+    publicWebsiteUrl: "https://imsda.org",
+    clubHelpEmail: "youth@imsda.org",
+    emailHelpEmail: "support@imsda.org",
+    emailHelpPhone: "(515) 223-1197",
+  };
   await prisma.platformSettings.upsert({
     where: { id: "platform" },
-    update: {},
+    update: sampleBranding,
     create: {
       id: "platform",
-      organizationName: "IMSDA Events",
       defaultSenderName: "IMSDA Events",
       emailHeaderName: "IMSDA Events",
       emailClubHeaderName: "IMSDA Events",
-      shortName: "IMSDA",
-      productName: "IMAdventist",
-      productDescriptor: "Events & Club Ministry",
-      regionLine: "Iowa and Missouri",
-      clubHelpEmail: "youth@imsda.org",
+      ...sampleBranding,
     },
   });
 

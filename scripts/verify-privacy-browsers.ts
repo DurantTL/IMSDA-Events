@@ -491,7 +491,7 @@ async function startEmbedHost() {
   const embed = [
     '<iframe class="imsda-embed"',
     `        src="${baseUrl}/embed/calendar"`,
-    '        title="IMSDA upcoming events"',
+    '        title="Iowa-Missouri Conference upcoming events"',
     '        width="100%" height="480" style="border:0;display:block"></iframe>',
     `<script src="${baseUrl}/embed/embed-host.js" async></script>`,
   ].join("\n");

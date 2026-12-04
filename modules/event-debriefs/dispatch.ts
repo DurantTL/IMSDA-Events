@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient, type ScheduledEmailBatch } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { SCHEDULED_EMAIL_MAX_LATE_MS } from "@/modules/communications/scheduled-email-domain";
 import {
@@ -98,7 +99,7 @@ export async function runDebriefBatch(
 
   let sender: ReturnType<typeof getAccountEmailSender>;
   try {
-    sender = getAccountEmailSender();
+    sender = getAccountEmailSender(await loadBranding());
   } catch (error) {
     if (!(error instanceof AccountEmailNotConfiguredError)) throw error;
     return stop({ status: "FAILED", failedAt: now, failureReason: "Email sending is not set up, so the debrief could not be sent." }, "EMAIL_NOT_CONFIGURED", "failed", "A debrief email could not be sent because email is not set up.");
@@ -108,6 +109,7 @@ export async function runDebriefBatch(
   const slugs = new Map((await prisma.informationForm.findMany({ where: { eventId: batch.eventId, purpose: { not: null } }, select: { purpose: true, slug: true } })).map((form) => [form.purpose, form.slug]));
   const purposes: DebriefFormPurpose[] = event.debrief?.evaluationEnabled ? ["DEBRIEF", "DIRECTOR_EVALUATION"] : ["DEBRIEF"];
   const baseUrl = getServerEnv().APP_BASE_URL;
+  const { productName } = await loadBranding(prisma);
   const planned: Array<{ purpose: DebriefFormPurpose; recipient: DebriefRecipient }> = [];
   for (const purpose of purposes) {
     const audience = await resolveDebriefRecipients(prisma, batch.eventId, purpose, now);
@@ -127,7 +129,7 @@ export async function runDebriefBatch(
       for (const { purpose, recipient } of chunk) {
         const key = debriefMessageKey(batch.id, recipient.accountId, purpose);
         if (already.has(key)) continue;
-        const content = debriefEmailContent({ kind, purpose, eventName: event.name, recipientName: recipient.name, url: new URL(debriefFillPath(event.slug, purpose, slugs.get(purpose)), baseUrl).toString() });
+        const content = debriefEmailContent({ kind, purpose, eventName: event.name, recipientName: recipient.name, url: new URL(debriefFillPath(event.slug, purpose, slugs.get(purpose)), baseUrl).toString(), productName });
         const message = await tx.messageOutbox.create({
           data: {
             eventId: batch.eventId,

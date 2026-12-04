@@ -45,7 +45,7 @@ import {
   plainTextToEmailBodyHtml,
   renderEmailLayoutDocument,
 } from "@/modules/communications/email-layout";
-import { DEFAULT_EMAIL_LAYOUT_SETTINGS } from "@/modules/communications/email-layout-domain";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 import { CLUB_FORM_LINK_SENTINEL, clubFormLinkEmailContent } from "@/modules/club-forms/link-email";
 import { submittedEmailContent } from "@/modules/club-applications/email";
 import { clubRoleGivenEmail } from "@/modules/organizations/club-role-notice";
@@ -69,7 +69,7 @@ function build(input: {
 }): Built {
   const layout = emailLayoutContent({
     templateKey: input.templateKey,
-    settings: DEFAULT_EMAIL_LAYOUT_SETTINGS,
+    settings: SEEDED_EMAIL_LAYOUT_SETTINGS,
     recipientEmail: input.recipientEmail,
     replyToEmail: input.replyToEmail ?? null,
     eventScoped: input.eventScoped,
@@ -80,6 +80,10 @@ function build(input: {
       bodyHtml: input.bodyHtml ?? plainTextToEmailBodyHtml(input.text, { codeBox: input.codeBox, buttonOrigins: [SITE] }),
       preheader: input.preheader,
       headerName: layout.headerName,
+      organizationName: layout.organizationName,
+      subline: layout.subline,
+      logoUrl: layout.logoUrl,
+      productName: layout.productName,
       whyLine: layout.whyLine,
       helpLine: layout.helpLine,
     })}\n`,
@@ -108,7 +112,7 @@ beforeEach(() => {
 describe("saved snapshots of the four mockup emails (#1443)", () => {
   it("sign-in code", async () => {
     const messageOutbox = { create: vi.fn().mockResolvedValue({ id: "msg_1" }), findUnique: vi.fn().mockResolvedValue({ recipientEmail: "director@example.org" }) };
-    dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount: { findUnique: vi.fn().mockResolvedValue({ email: "director@example.org" }) } });
+    dependencies.getPrisma.mockReturnValue({ messageOutbox, platformSettings: { findUnique: vi.fn().mockResolvedValue({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) }, attendeeAccount: { findUnique: vi.fn().mockResolvedValue({ email: "director@example.org" }) } });
     await enqueueAttendeeEmail({ accountId: "acct_1", email: "director@example.org", displayName: "Morgan Reed", selection: { kind: "sign-in-code" } });
     const queued = messageOutbox.create.mock.calls[0][0].data;
     const prepared = await prepareAttendeeEmailBodyForDelivery({ messageId: "msg_1", accountAttendeeId: "acct_1", templateKey: "ATTENDEE_SIGN_IN_CODE", bodyText: queued.bodyTextSnapshot, now: NOW });
@@ -117,14 +121,14 @@ describe("saved snapshots of the four mockup emails (#1443)", () => {
     expect(queued.subjectSnapshot).not.toMatch(/\d/);
     expect(built.html).toContain(">482 913</div>");
     expect(built.html).toContain("Works for 10 minutes");
-    expect(built.html).toContain("Don&#39;t share this code with anyone. IMSDA staff will never ask for it.");
+    expect(built.html).toContain("Don&#39;t share this code with anyone. Iowa-Missouri Conference staff will never ask for it.");
     expect(built.html).toContain("Didn&#39;t try to sign in?");
     expect(built.text).toContain("It works for 10 minutes. Don't share this code with anyone.");
     await saveSnapshots("sign-in-code", built);
   });
 
   it("club role given", async () => {
-    const content = clubRoleGivenEmail({ role: "DIRECTOR", clubName: "Riverton Pathfinders", displayName: "Morgan Reed", startsOn: new Date("2026-11-09T18:00:00Z"), portalUrl: `${SITE}/account/clubs/riverton`, twoStepOn: false });
+    const content = clubRoleGivenEmail({ role: "DIRECTOR", clubName: "Riverton Pathfinders", displayName: "Morgan Reed", startsOn: new Date("2026-11-09T18:00:00Z"), portalUrl: `${SITE}/account/clubs/riverton`, twoStepOn: false, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const built = build({ templateKey: "CLUB_TEAM_ROLE_NOTIFICATION", subject: content.subject, text: content.bodyText, recipientEmail: "director@example.org", replyToEmail: "help@example.org", preheader: "You've been given the Director role for Riverton Pathfinders." });
     expect(built.html).toContain("Button not working?");
     expect(built.html).toContain(`href="${SITE}/account/clubs/riverton"`);
@@ -133,7 +137,7 @@ describe("saved snapshots of the four mockup emails (#1443)", () => {
   });
 
   it("club form link", async () => {
-    const content = clubFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Annual consent form", days: 7, expiresOn: "November 16, 2026" });
+    const content = clubFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Annual consent form", days: 7, expiresOn: "November 16, 2026", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     const text = content.bodyText.replace(CLUB_FORM_LINK_SENTINEL, `${SITE}/club-forms/synthetic-token`);
     const built = build({ templateKey: "CLUB_FORM_LINK", subject: content.subject, text, recipientEmail: "director@example.org", replyToEmail: "help@example.org" });
     expect(built.html).toContain("Button not working?");

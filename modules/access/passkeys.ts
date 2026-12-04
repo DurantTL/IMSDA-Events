@@ -19,6 +19,7 @@ import { verifySecondFactorForChange } from "@/modules/access/mfa-service";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { PASSKEY_CHALLENGE_MINUTES, matchRelyingParty, passkeyNameFrom } from "@/modules/passkeys/domain";
 import { PLATFORM_SETTINGS_ID } from "@/modules/system-admin/platform-settings";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { staffSessionCookie } from "@/modules/security/session-cookies";
 
 /**
@@ -278,7 +279,8 @@ export async function beginPasskeyRegistration(
     select: { credentialId: true, transports: true },
   });
   const options = await generateRegistrationOptions({
-    rpName: "IMSDA Events",
+    // The name the person's device shows when saving a passkey: the product name from Platform settings.
+    rpName: (await loadBranding()).productName,
     rpID: rpId,
     userName: account.email,
     userDisplayName: account.displayName,

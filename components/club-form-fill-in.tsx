@@ -57,7 +57,8 @@ type Props = {
     initialSubjectName?: string;
     doneHref: string;
   }
-  | { mode: "link"; token: string }
+  /** `madeForm` (#2098): a club-made form's link, answered at its own API and kept apart in the local draft; its button says Send answers. */
+  | { mode: "link"; token: string; madeForm?: boolean }
   /** A public open application (#1229): anyone with the link, who picks their club (id and name only) or "Not listed". */
   | { mode: "open"; templateKey: string; clubs: Array<{ id: string; name: string }> }
 );
@@ -123,7 +124,7 @@ export function ClubFormFillIn(props: Props) {
   // A local draft (#1263) for the anonymous modes only: a signed-in director's form and any page that
   // starts from saved answers never write one, the same rule as the public registration drafts.
   const draftIdentity = props.mode === "link"
-    ? { scope: "club-link", formId: shortHash(props.token) }
+    ? { scope: props.madeForm ? "club-made-link" : "club-link", formId: shortHash(props.token) }
     : { scope: props.mode === "open" ? "club-open" : "club-form", formId: props.templateKey };
   const hasPrefill = Object.keys(props.initialAnswers ?? {}).length > 0;
   const answerDraft = useAnswerDraft({
@@ -237,7 +238,7 @@ export function ClubFormFillIn(props: Props) {
             answers,
             website,
           }, { idempotent: true, init: { headers: check.current?.headers() } })
-          : await submitJson(`/api/public/club-forms/${encodeURIComponent(props.token)}`, { answers });
+          : await submitJson(`/api/public/${props.madeForm ? "club-made-forms" : "club-forms"}/${encodeURIComponent(props.token)}`, { answers });
       if (response.unavailable) {
         if (props.mode === "open") check.current?.settle();
         setSiteUpdating(unavailableMessage(response));
@@ -423,7 +424,7 @@ export function ClubFormFillIn(props: Props) {
         {props.mode === "club" && (
           <button className="secondary-button" disabled={saving} onClick={() => void send(false)} type="button">Save draft</button>
         )}
-        <SubmitButton className="primary-button" label="Submit form" submitting={saving} submittingLabel="Submitting…" />
+        <SubmitButton className="primary-button" label={props.mode === "link" && props.madeForm ? "Send answers" : "Submit form"} submitting={saving} submittingLabel={props.mode === "link" && props.madeForm ? "Sending…" : "Submitting…"} />
       </div>
     </form>
   );

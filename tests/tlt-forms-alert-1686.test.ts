@@ -37,6 +37,7 @@ vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQ
 vi.mock("@/lib/logger", () => ({ logError: vi.fn(), logInfo: vi.fn(), logWarn: vi.fn() }));
 
 import { queueClubFormSubmittedEmails, tltFormSubmittedContent } from "@/modules/club-forms/submission-alert";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const NAME = "Riley Sample";
 const ANSWER = "Synthetic reference answer";
@@ -136,7 +137,7 @@ describe("the TLT director's alert", () => {
   });
 
   it("takes only a form name, a club name and a time, so an answer has nowhere to get in", () => {
-    const content = tltFormSubmittedContent({ formName: "TLT {{Application}}", clubName: "Example Pathfinders", submittedAt: now });
+    const content = tltFormSubmittedContent({ formName: "TLT {{Application}}", clubName: "Example Pathfinders", submittedAt: now, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(content.subject).toBe("TLT form submitted: TLT { {Application} } (Example Pathfinders)");
     expect(content.bodyText).not.toContain("{{");
   });

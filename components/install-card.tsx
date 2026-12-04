@@ -1,11 +1,12 @@
 "use client";
 
 import { Share } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStandalone } from "@/components/saved-app-guide";
 import { INSTALL_CARD_DISMISSED_KEYS, installCardVariant, type InstallCardAudience } from "@/lib/install-card";
 import { safeGetItem, safeRemoveItem, safeSetItem } from "@/lib/safe-storage";
 import styles from "./install-card.module.css";
+import { useBranding } from "@/components/branding-provider";
 
 /** The browser's install prompt event. It is not in the DOM typings. */
 type InstallPromptEvent = Event & {
@@ -76,24 +77,26 @@ export function restoreInstallCard(audience: InstallCardAudience) {
 }
 
 /** What each card says. The facts and steps are shared; only the place the icon opens and the Help wording differ. */
-const COPY: Record<InstallCardAudience, { install: string; hidden: string; installed: string; notSaved: string; restoreButton: string; restored: string }> = {
-  staff: {
-    install: "Add an icon that opens your staff Home. The website works fine without it.",
-    hidden: "Hidden. You can bring this back from Help.",
-    installed: "Saved. Look for the IMAdventist Staff icon on your Home Screen.",
-    notSaved: "Not saved. Help explains how to save it from your browser menu.",
-    restoreButton: "Show the Home Screen card on Home again",
-    restored: "The card will show on Home again.",
-  },
-  account: {
-    install: "Add an icon that opens your account, for your registrations, clubs and payments. The website works fine without it.",
-    hidden: "Hidden. You can bring this back from Help.",
-    installed: "Saved. Look for the IMAdventist icon on your Home Screen.",
-    notSaved: "Not saved. Help explains how to save it from your browser menu.",
-    restoreButton: "Show the Home Screen card on your account again",
-    restored: "The card will show on your account again.",
-  },
-};
+function installCopy(productName: string): Record<InstallCardAudience, { install: string; hidden: string; installed: string; notSaved: string; restoreButton: string; restored: string }> {
+  return {
+    staff: {
+      install: "Add an icon that opens your staff Home. The website works fine without it.",
+      hidden: "Hidden. You can bring this back from Help.",
+      installed: `Saved. Look for the ${productName} Staff icon on your Home Screen.`,
+      notSaved: "Not saved. Help explains how to save it from your browser menu.",
+      restoreButton: "Show the Home Screen card on Home again",
+      restored: "The card will show on Home again.",
+    },
+    account: {
+      install: "Add an icon that opens your account, for your registrations, clubs and payments. The website works fine without it.",
+      hidden: "Hidden. You can bring this back from Help.",
+      installed: `Saved. Look for the ${productName} icon on your Home Screen.`,
+      notSaved: "Not saved. Help explains how to save it from your browser menu.",
+      restoreButton: "Show the Home Screen card on your account again",
+      restored: "The card will show on your account again.",
+    },
+  };
+}
 
 /** The Web Install API (`navigator.install()`), when this browser has it. Preferred over the older prompt event. */
 function supportsWebInstall(): boolean {
@@ -112,6 +115,8 @@ export function InstallPromptCapture() {
 
 /** A small, dismissible card that helps save the app to a phone or tablet: staff Home (#1836) and the account overview (#1713). */
 export function InstallCard({ audience }: { audience: InstallCardAudience }) {
+  const { productName } = useBranding();
+  const copy = useMemo(() => installCopy(productName), [productName]);
   const standalone = useStandalone();
   const dismissed = useInstallCardDismissed(audience);
   const prompt = useSyncExternalStore(subscribeInstall, getPrompt, serverNull);
@@ -137,9 +142,9 @@ export function InstallCard({ audience }: { audience: InstallCardAudience }) {
   const notNow = useCallback(() => {
     dismissedThisLoad[audience] = true;
     safeSetItem("local", INSTALL_CARD_DISMISSED_KEYS[audience], "1");
-    setStatus(COPY[audience].hidden);
+    setStatus(copy[audience].hidden);
     notifyDismissed();
-  }, [audience]);
+  }, [audience, copy]);
 
   const installing = useRef(false);
 
@@ -150,7 +155,7 @@ export function InstallCard({ audience }: { audience: InstallCardAudience }) {
       installing.current = true;
       try {
         await (navigator as Navigator & { install: () => Promise<unknown> }).install();
-        setStatus(COPY[audience].installed);
+        setStatus(copy[audience].installed);
         appInstalled = true;
         notify();
       } catch {
@@ -169,21 +174,21 @@ export function InstallCard({ audience }: { audience: InstallCardAudience }) {
       const choice = await event.userChoice;
       deferredPrompt = null;
       if (choice.outcome === "accepted") {
-        setStatus(COPY[audience].installed);
+        setStatus(copy[audience].installed);
         appInstalled = true;
       } else {
-        setStatus(COPY[audience].notSaved);
+        setStatus(copy[audience].notSaved);
       }
       notify();
     } catch {
       // The prompt could not open; the card is gone for this page load and Help still explains how to save.
       deferredPrompt = null;
-      setStatus(COPY[audience].notSaved);
+      setStatus(copy[audience].notSaved);
       notify();
     } finally {
       installing.current = false;
     }
-  }, [audience]);
+  }, [audience, copy]);
 
   if (status) {
     return (
@@ -196,9 +201,9 @@ export function InstallCard({ audience }: { audience: InstallCardAudience }) {
 
   return (
     <section className={styles.card} aria-labelledby="install-card-heading">
-      <h2 id="install-card-heading" className={styles.heading}>Save IMAdventist to your Home Screen</h2>
+      <h2 id="install-card-heading" className={styles.heading}>Save {productName} to your Home Screen</h2>
       {variant === "install" ? (
-        <p className={styles.text}>{COPY[audience].install}</p>
+        <p className={styles.text}>{copy[audience].install}</p>
       ) : null}
       {variant === "ios-safari" ? (
         <ol className={styles.steps}>
@@ -224,6 +229,8 @@ export function InstallCard({ audience }: { audience: InstallCardAudience }) {
 
 /** Help: bring the card back after "Not now". Shown only while the choice is stored. */
 export function InstallCardRestore({ audience }: { audience: InstallCardAudience }) {
+  const { productName } = useBranding();
+  const copy = installCopy(productName);
   const dismissed = useInstallCardDismissed(audience);
   const hydrated = useSyncExternalStore(() => () => undefined, () => true, serverFalse);
   // After the click the button is gone: a status line takes its place and focus, as on Home.
@@ -233,14 +240,14 @@ export function InstallCardRestore({ audience }: { audience: InstallCardAudience
   if (restored) {
     return (
       <p className={styles.notice} ref={restoredRef} role="status" tabIndex={-1}>
-        {COPY[audience].restored}
+        {copy[audience].restored}
       </p>
     );
   }
   if (!hydrated || !dismissed) return null;
   return (
     <div className={styles.restore}>
-      <button type="button" className="secondary-button" onClick={() => { restoreInstallCard(audience); setRestored(true); }}>{COPY[audience].restoreButton}</button>
+      <button type="button" className="secondary-button" onClick={() => { restoreInstallCard(audience); setRestored(true); }}>{copy[audience].restoreButton}</button>
     </div>
   );
 }

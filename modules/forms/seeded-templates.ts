@@ -3,9 +3,11 @@ import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { formTemplateDefinitionSchema, type FormTemplate, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
-import { codeFormTemplate, codeFormTemplates, formTemplateSignature, type CodeFormTemplate, type FormTemplateSource } from "@/modules/forms/form-template-library-domain";
+import { matchesUnfilledTemplate } from "@/modules/forms/branding-text";
+import { codeFormTemplate, codeFormTemplates, formTemplateSignature, rawCodeFormTemplates, type CodeFormTemplate, type FormTemplateSource } from "@/modules/forms/form-template-library-domain";
 
 type Client = Prisma.TransactionClient | PrismaClient;
 
@@ -40,8 +42,13 @@ export const formTemplateWriteLockKey = "seeded-form-template-sync";
  */
 export async function syncSeededFormTemplates(
   client: PrismaClient = getPrisma(),
-  seeds: readonly CodeFormTemplate[] = codeFormTemplates(),
+  givenSeeds?: readonly CodeFormTemplate[],
 ): Promise<SeededFormTemplateSyncResult> {
+  // The conference's names in the built-in text come from Platform settings (#2026), read once for the whole sync.
+  const seeds = givenSeeds ?? codeFormTemplates(await loadBranding(client));
+  // A template versioned by content is compared with the code's text before the names are filled in, so a changed name
+  // never writes a new version: only a change to the code's own wording does. A first creation still gets the filled names.
+  const rawByKey = new Map((givenSeeds ? [] : rawCodeFormTemplates()).map((template) => [template.key, template]));
   const result: SeededFormTemplateSyncResult = { created: [], updated: [], unchanged: [], ahead: [], appOwned: [] };
   // Refuse a seed the form builder would refuse, before anything is written.
   const parsed = seeds.map((seed) => ({ seed, definition: formTemplateDefinitionSchema.parse(structuredClone(seed.definition)) }));
@@ -65,7 +72,10 @@ export async function syncSeededFormTemplates(
         continue;
       }
       // A template without a seed-file version is versioned by content: unchanged when it still reads the same.
-      if (stored && seed.version === undefined && formTemplateSignature(stored) === formTemplateSignature(seed)) {
+      const raw = rawByKey.get(seed.key);
+      const sameContent = (current: NonNullable<typeof stored>) => formTemplateSignature(current) === formTemplateSignature(seed)
+        || (raw !== undefined && current.name === raw.name && current.audience === raw.audience && matchesUnfilledTemplate({ description: current.description, definition: current.definition }, { description: raw.description, definition: raw.definition }));
+      if (stored && seed.version === undefined && sameContent(stored)) {
         result.unchanged.push({ key: seed.key, version: stored.version });
         continue;
       }
@@ -124,7 +134,7 @@ async function storedVersionIds(client: Client, rows: ReadonlyArray<{ id: string
  * the stored definition.
  */
 export async function loadFormTemplate(client: Client, key: string): Promise<LoadedFormTemplate | null> {
-  const code = codeFormTemplate(key);
+  const code = codeFormTemplate(key, await loadBranding(client));
   const fromCode: LoadedFormTemplate | null = code
     ? { key: code.key, name: code.name, description: code.description, audience: code.audience, definition: code.definition, version: code.version, source: "CODE", versionId: null }
     : null;
@@ -145,7 +155,7 @@ export async function loadFormTemplate(client: Client, key: string): Promise<Loa
  * validates is left out, with a log line naming its key.
  */
 export async function loadAllFormTemplates(client: Client): Promise<LoadedFormTemplate[]> {
-  const code = codeFormTemplates();
+  const code = codeFormTemplates(await loadBranding(client));
   const codeKeys = new Set(code.map((template) => template.key));
   // Two reads in all: every stored row, then every row's latest version id.
   const rows = await client.seededFormTemplate.findMany({ orderBy: [{ name: "asc" }, { key: "asc" }] });

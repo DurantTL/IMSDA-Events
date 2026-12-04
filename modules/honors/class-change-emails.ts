@@ -24,6 +24,7 @@ import {
 } from "@/modules/honors/class-change-domain";
 import { INSTRUCTOR_EDIT_GRACE_DAYS, instructorMarksOpen } from "@/modules/honors/instructor-domain";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Emails to Honors Weekend instructors when a youth joins or leaves one of their classes (#1098).
@@ -260,12 +261,14 @@ export async function dispatchImmediateClassChangeEmails(now = new Date(), resul
           const facts = (await classFacts(tx, [change.offeringId])).get(change.offeringId);
           if (!facts) return [] as string[];
           const ids: string[] = [];
+          const { productName } = await loadBranding(tx);
           for (const instructor of open) {
             const content = buildClassChangeNotice({
               recipientName: instructor.name,
               eventName: instructor.event.name,
               change: { ...facts, kind: change.kind, youthName: change.youthName, clubName: change.clubName, ageOnEventDate: change.ageOnEventDate, joined: [], left: [] },
               baseUrl,
+              productName,
             });
             const id = await queueInstructorMessage(tx, {
               eventId: change.eventId,
@@ -326,6 +329,7 @@ async function queueSummary(tx: Db, input: { instructor: SummaryInstructor; sett
   });
   const net = netClassChanges(logged);
   if (net.length === 0 || !settings) return { messageId: null as string | null, changes: 0 };
+  const { productName } = await loadBranding(tx);
   const facts = await classFacts(tx, net.map((change) => change.offeringId));
   const classes: SummaryClass[] = [];
   for (const offeringId of [...new Set(net.map((change) => change.offeringId))]) {
@@ -340,7 +344,7 @@ async function queueSummary(tx: Db, input: { instructor: SummaryInstructor; sett
   }
   if (classes.length === 0) return { messageId: null, changes: 0 };
   classes.sort((a, b) => a.className.localeCompare(b.className) || a.session.localeCompare(b.session));
-  const content = buildClassChangeSummary({ recipientName: instructor.name, eventName: instructor.event.name, classes, baseUrl: input.baseUrl });
+  const content = buildClassChangeSummary({ recipientName: instructor.name, eventName: instructor.event.name, classes, baseUrl: input.baseUrl, productName });
   const messageId = await queueInstructorMessage(tx, {
     eventId: instructor.eventId,
     instructor,

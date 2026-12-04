@@ -11,6 +11,7 @@ import { RegistrationThemeScope } from "@/components/registration-theme-scope";
 import { publicRegistrationBrandingImages } from "@/components/registration-branding-urls";
 import { getPublishedThemeRowBySlug } from "@/modules/registration-themes/repository";
 import { registrationThemeStyle, resolveRegistrationBranding, resolveRegistrationTheme } from "@/modules/registration-themes/resolve";
+import { BrandProductName } from "@/components/branding-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function EmbeddedRegistrationPage({
       <RegistrationThemeScope style={themeStyle} images={themeImages}>
       <main className="public-registration-embed-state">
         <BrandLink target="_top" />
-        <p className="public-registration-eyebrow">IMAdventist</p>
+        <p className="public-registration-eyebrow"><BrandProductName /></p>
         <h1>Online registration is not available here</h1>
         <p>Open the event page for current dates, availability, waitlist information, and help.</p>
         <Link

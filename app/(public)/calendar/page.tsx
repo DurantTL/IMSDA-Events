@@ -60,18 +60,22 @@ import { buildCalendarYear, parseYearDate, parseYearParam } from "@/modules/cale
 import { CalendarMapSection } from "@/components/calendar-map-section";
 import { buildCalendarMapData } from "@/components/calendar-map-content";
 import { CalendarYearView } from "@/components/calendar-year-view";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { buildSubscribeLinks, siteBaseUrl } from "@/modules/calendar/subscribe";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./calendar-page.module.css";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Conference calendar",
-  description: "Upcoming Iowa-Missouri Conference events, camps, and ministry dates.",
-  alternates: { canonical: "/calendar" },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Conference calendar",
+    description: `Upcoming ${branding.shortName} events, camps, and ministry dates.`,
+    alternates: { canonical: "/calendar" },
+    robots: { index: true, follow: true },
+  };
+}
 
 type SearchParams = Promise<{ view?: string; month?: string; year?: string; filter?: string; category?: string; date?: string }>;
 
@@ -95,6 +99,7 @@ function groupByMonth(items: CalendarItem[], from: string) {
 
 export default async function PublicCalendarPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
+  const branding = await loadBranding();
   const view = parseCalendarView(params.view);
   // The chips are the homepage's six ministry tiles plus a few fixed ones (#1611).
   const calendarFilterGroups = await loadCalendarFilterGroups();
@@ -154,11 +159,11 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
     label: group.label,
     href: calendarHref({ view, month: monthParam, year: view === "year" ? String(year) : undefined, filter: group.slug, date: selectedDate }),
   }));
-  // The key names each colour the month shows: a category's own tone, navy for IMSDA events, stripes for closures.
-  const keyEntries = view === "month" ? monthKeyEntries(monthItems, toneMap) : [];
+  // The key names each colour the month shows: a category's own tone, navy for the organization's own events, stripes for closures.
+  const keyEntries = view === "month" ? monthKeyEntries(monthItems, toneMap, branding.shortName) : [];
   const calendarYear = view === "year" ? buildCalendarYear(year, items, toneMap) : null;
   const yearList = view === "year" ? firstPerSeries(itemsOverlapping(items, `${year}-01-01`, `${year}-12-31`)) : [];
-  const yearKeyEntries = view === "year" ? monthKeyEntries(yearList, toneMap) : [];
+  const yearKeyEntries = view === "year" ? monthKeyEntries(yearList, toneMap, branding.shortName) : [];
   const verse = hubContent.footer.verse ? splitVerse(hubContent.footer.verse) : null;
 
   return (
@@ -178,11 +183,11 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
 
       <section className={`public-registration-hero calendar-hero public-home-banner calendar-head ${styles.hero}`}>
           <div>
-            <p className="public-registration-eyebrow">Iowa–Missouri Conference</p>
+            <p className="public-registration-eyebrow">{branding.shortName}</p>
             <h1>Calendar</h1>
-            <p>Camps, conventions, and ministry dates across Iowa and Missouri. <Link href="/events">See all events open for registration</Link>.</p>
+            <p>Camps, conventions, and ministry dates{branding.regionLine ? ` across ${branding.regionLine}` : ""}. <Link href="/events">See all events open for registration</Link>.</p>
           </div>
-          <CalendarSubscribe links={buildSubscribeLinks(siteBaseUrl())} variant="button" />
+          <CalendarSubscribe links={buildSubscribeLinks(siteBaseUrl(), branding)} variant="button" />
       </section>
 
       <div className="calendar-layout">
@@ -397,11 +402,11 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
   );
 }
 
-/** One colour-key line per tone the month's items use, in words: the category, "IMSDA event" for category-less events, "Office closed" for closures. */
-function monthKeyEntries(monthItems: CalendarItem[], toneMap: Map<string, CalendarTone>) {
+/** One colour-key line per tone the month's items use, in words: the category, "<short name> event" for category-less events, "Office closed" for closures. */
+function monthKeyEntries(monthItems: CalendarItem[], toneMap: Map<string, CalendarTone>, shortName: string) {
   const entries = new Map<string, { label: string; tone: CalendarTone }>();
   for (const item of monthItems) {
-    const label = item.isClosure ? closureLabel : item.category.trim() || (item.kind === "EVENT" ? "IMSDA event" : "Conference date");
+    const label = item.isClosure ? closureLabel : item.category.trim() || (item.kind === "EVENT" ? `${shortName} event` : "Conference date");
     if (!entries.has(label)) entries.set(label, { label, tone: calendarItemTone(item, toneMap) });
   }
   return [...entries.values()].sort((a, b) => a.label.localeCompare(b.label));

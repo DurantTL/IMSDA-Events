@@ -17,7 +17,7 @@ import { tokenRoutePrefixes } from "@/lib/token-routes";
  *   those exact path shapes name the source itself.
  * - `/manage/` and the source slug or id are private only in a relative path
  *   or on the app's own origin, and the slug or id only as a whole path
- *   segment or query value, so `https://imsda.org/camp-meeting-2027/photos`
+ *   segment or query value, so `https://example.org/camp-meeting-2027/photos`
  *   or `https://www.adventistgiving.org/manage/recurring` are kept.
  *
  * Pure: no database, no clock, no environment. The caller passes the app's
@@ -27,7 +27,7 @@ import { tokenRoutePrefixes } from "@/lib/token-routes";
 export type PrivateLinkContext = {
   sourceEventId: string;
   sourceSlug: string;
-  /** The app's own origins (from `APP_BASE_URL`), e.g. `https://events.imsda.org`. */
+  /** The app's own origins (from `APP_BASE_URL`), e.g. `https://events.example.org`. */
   appOrigins: readonly string[];
 };
 

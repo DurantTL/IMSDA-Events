@@ -198,14 +198,16 @@ export const serverEnvSchema = z
     SES_MAX_SEND_RATE: z.string().trim().regex(/^\d+(\.\d+)?$/, "must be a number of messages per second").optional(),
     // Bounce, complaint and delivery reports from SES through SNS (#863). Both are required for the endpoint to accept
     // anything: the one SNS topic it trusts, and the AWS account that owns it and sends the mail.
-    SES_SNS_TOPIC_ARN: z.string().trim().regex(/^arn:aws:sns:[a-z]{2}(?:-[a-z]+)+-\d{1,2}:\d{12}:[A-Za-z0-9_-]{1,256}$/, "must be an SNS topic ARN such as arn:aws:sns:us-east-2:123456789012:imsda-ses-events").optional(),
+    SES_SNS_TOPIC_ARN: z.string().trim().regex(/^arn:aws:sns:[a-z]{2}(?:-[a-z]+)+-\d{1,2}:\d{12}:[A-Za-z0-9_-]{1,256}$/, "must be an SNS topic ARN such as arn:aws:sns:us-east-2:123456789012:example-ses-events").optional(),
     // "2" refuses SNS SignatureVersion 1 (SHA1). Blank accepts both; set the topic's SignatureVersion to 2 first.
     SES_SNS_SIGNATURE_VERSION: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.enum(["1", "2"]).optional()),
     SES_AWS_ACCOUNT_ID: z.string().trim().regex(/^\d{12}$/, "must be a 12-digit AWS account id").optional(),
 
     // Sender identity for account email. Event messages take theirs from
-    // EventMessageSettings; activation and password reset belong to no event.
-    ACCOUNT_EMAIL_SENDER_NAME: z.string().trim().min(1).max(100).default("IMAdventist"),
+    // EventMessageSettings; activation and password reset belong to no event. A blank name is chosen when the email is
+    // sent (`getAccountEmailSender`): the central sender name from Platform settings, then the product name, then "Events".
+    // No organization is named here.
+    ACCOUNT_EMAIL_SENDER_NAME: optionalTrimmed.pipe(z.string().max(100).optional()),
     ACCOUNT_EMAIL_SENDER_ADDRESS: optionalTrimmed,
     ACCOUNT_EMAIL_REPLY_TO: optionalTrimmed,
 

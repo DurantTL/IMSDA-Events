@@ -20,6 +20,7 @@ import {
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
 import { ClubFormError } from "@/modules/club-forms/errors";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { CLUB_FORM_LINK_TEMPLATE_KEY, clubFormLinkEmailContent } from "@/modules/club-forms/link-email";
 import { prepareFillerAnswers, sealFillerAnswers } from "@/modules/club-forms/public-fill";
 import { OUTING_PERMISSION_SECTION_ID, definitionForOutingFill, outingDateLabel, outingDetailRows, readStoredOuting } from "@/modules/club-forms/outing-domain";
@@ -111,12 +112,13 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
   const days = clampLinkDays(input.expiresInDays);
   const expiresAt = new Date(now.getTime() + days * DAY_MS);
   const recipientEmail = input.recipientEmail.trim().toLowerCase();
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
   const content = clubFormLinkEmailContent({
     clubName: club.name,
     formName: template.name,
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+    productName: (await loadBranding(prisma)).productName,
     ...(outingInput ? { outing: { activity: outingInput.details.activity, dateLabel: outingDateLabel(outingInput.details) } } : {}),
   });
   const actor = leader.actor;

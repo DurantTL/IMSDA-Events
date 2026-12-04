@@ -12,6 +12,7 @@ import { EMAIL_FIELD_MESSAGE, isEmail } from "@/lib/field-validation";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { OneTimeCodeInput } from "@/components/one-time-code-input";
+import { useBranding } from "@/components/branding-provider";
 import {
   attendeeAuthReturnPathFromHash,
   attendeeSignUpEmailPrefill,
@@ -86,6 +87,7 @@ export function LoginForm({
   /** From `securityCheckConfigForPage()`; null while Turnstile is off (#1399). Only the password step carries it. */
   securityCheck?: SecurityCheckConfig;
 }) {
+  const { productName } = useBranding();
   const check = useRef<SecurityCheckHandle>(null);
   const [email, setEmail] = useState("");
   useEffect(() => {
@@ -338,7 +340,7 @@ export function LoginForm({
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button full-button" type="submit" disabled={busy}><LogIn aria-hidden="true" size={17} /> {busy ? "Signing in…" : "Sign in"}</button>
       <div className="auth-alternate">
-        <strong>New to IMAdventist?</strong>
+        <strong>New to {productName}?</strong>
         <span>Want one place to manage future registrations? Create an optional account. Registration itself never requires one.</span>
         <AccountComingSoonNotice />
         <Link className="secondary-button full-button" href="/account/sign-up">Create an account</Link>

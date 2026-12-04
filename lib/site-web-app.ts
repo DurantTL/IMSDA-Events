@@ -1,10 +1,4 @@
-import {
-  BRAND_APPLE_TOUCH_PATH,
-  BRAND_ICON_192_PATH,
-  BRAND_ICON_512_PATH,
-  BRAND_ICON_MASKABLE_512_PATH,
-  PRODUCT_NAME,
-} from "@/lib/brand";
+import { withThe, type Branding } from "@/modules/system-admin/branding-domain";
 
 /**
  * The installable web app for public and account pages (#1713). Like the staff saved app (#1567) it holds the brand name,
@@ -17,12 +11,17 @@ export const SITE_LAUNCH_PATH = "/launch";
 /** The public page paper color (`--paper` in app/globals.css), for the status bar and splash. */
 export const SITE_APP_COLOR = "#f4f7f8";
 
-export function buildSiteManifest() {
+/** The description of the site (page metadata and the saved app): the product, named by its short name (#2026). */
+export function siteDescription(branding: Pick<Branding, "shortName">): string {
+  return `Events and club ministry for ${withThe(branding.shortName)}: your registrations, clubs and event information.`;
+}
+
+export function buildSiteManifest(branding: Branding) {
   return {
     id: "/",
-    name: PRODUCT_NAME,
-    short_name: PRODUCT_NAME,
-    description: "Events and club ministry for the Iowa-Missouri Conference: your registrations, clubs and event information.",
+    name: branding.productName,
+    short_name: branding.productName,
+    description: siteDescription(branding),
     start_url: SITE_LAUNCH_PATH,
     scope: "/",
     display: "standalone",
@@ -30,10 +29,10 @@ export function buildSiteManifest() {
     theme_color: SITE_APP_COLOR,
     background_color: SITE_APP_COLOR,
     icons: [
-      { src: BRAND_ICON_192_PATH, sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: BRAND_ICON_512_PATH, sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: BRAND_APPLE_TOUCH_PATH, sizes: "180x180", type: "image/png", purpose: "any" },
-      { src: BRAND_ICON_MASKABLE_512_PATH, sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: branding.logo.icon192Src, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: branding.logo.icon512Src, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: branding.logo.appleTouchSrc, sizes: "180x180", type: "image/png", purpose: "any" },
+      { src: branding.logo.iconMaskable512Src, sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

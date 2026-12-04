@@ -11,6 +11,7 @@ import { classSummaryWindow, netClassChanges, type LoggedClassChange } from "@/m
 import { deliverAfterCommit, rosterClosedBefore, settingsLoader } from "@/modules/honors/class-change-emails";
 import { instructorMarksOpen } from "@/modules/honors/instructor-domain";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
+import { loadBranding } from "@/modules/system-admin/branding";
 import {
   buildHonorWatchSummary,
   honorWatchIdempotencyKey,
@@ -119,7 +120,7 @@ async function queueWatchSummary(tx: Db, input: {
     });
   }
   classes.sort((a, b) => a.className.localeCompare(b.className) || a.session.localeCompare(b.session) || a.offeringId.localeCompare(b.offeringId));
-  const content = buildHonorWatchSummary({ watchName: watch.name, eventName: input.eventName, classes });
+  const content = buildHonorWatchSummary({ watchName: watch.name, eventName: input.eventName, classes, productName: (await loadBranding(tx)).productName });
   const holdNote = suppressionNote(settings);
   const messageIds: string[] = [];
   for (const email of watch.recipients) {

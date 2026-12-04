@@ -35,7 +35,9 @@ You do not need Node.js on the server. The Docker image builds the app.
 2. Copy the example settings file: `cp .env.example .env`.
 3. Fill in the required settings (next section). Docker Compose reads `.env` in
    this folder.
-4. Build and start everything:
+4. Do "New conference setup" (next section) first: it names your organization
+   in Platform settings before the app creates its built-in forms. Then build
+   and start everything:
 
    ```bash
    docker compose up -d --build
@@ -84,10 +86,10 @@ each one. Never reuse the conference's values or commit your `.env`.
 Also set these:
 
 - `EMBED_ALLOWED_ORIGINS`: the websites allowed to frame your public forms. The
-  default in `.env.example` and `docker-compose.yml` lists the conference's
-  sites. Replace it with your own, for example `'self' https://example.org`.
-- `ACCOUNT_EMAIL_SENDER_NAME`: the name on account email. The default is not
-  your organization's name.
+  default in `docker-compose.yml` lists the conference's sites. Replace it with
+  your own, for example `'self' https://example.org` (see "New conference setup").
+- `ACCOUNT_EMAIL_SENDER_NAME`: the name on account email. Blank uses the email
+  sender name set in Platform settings.
 
 Changing `APP_BASE_URL`, `EMBED_ALLOWED_ORIGINS` or the Square environment needs
 `docker compose up -d --build`. A restart is not enough.
@@ -99,6 +101,98 @@ keeping it in a root-only file, and `BACKUPS.md` explains why it is kept apart.
 
 Leave `HEALTH_RECORDS_ENABLED` as `false`. Real health records stay switched off
 until the conference's decision on them is accepted.
+
+## New conference setup
+
+A new database starts with the Iowa-Missouri Conference's names in Platform
+settings (older migrations write them: the organization and sender names, the
+short and product names, the region line, the club help address and the footer
+help contact). Run the setup step once, on the new database, **before the first
+start of the app**. It sets every branding field from your values and clears
+the rest, so nothing of the conference's is left behind.
+
+```bash
+docker compose build
+docker compose run --rm --entrypoint sh app -c \
+  'npx prisma migrate deploy && npm run branding:setup -- \
+    --organization-name "Example Conference of Churches" \
+    --short-name "Example Conference" \
+    --product-name "Example Events" \
+    --conference-abbreviation "EX-CO" \
+    --region-line "North and South" \
+    --youth-office-mailing-address "Youth Office, 1 Example Road, Testville, ZZ 00000" \
+    --website https://example.org \
+    --club-help-email youth@example.org \
+    --help-email help@example.org --help-phone "(515) 555-0100" \
+    --passkey-domain events.example.org'
+```
+
+(`docker compose run` starts the database first. On a computer with Node.js you
+can run `npm run db:deploy` and `npm run branding:setup -- ...` instead.) Add
+`--dry-run` first to see what would change without writing anything. Run with no
+flags in a terminal and it asks for each value; a blank answer clears that value.
+
+| Flag | What it sets |
+| --- | --- |
+| `--organization-name` (required) | The full name. Built-in legal wording (the club waiver and photo releases) names it. |
+| `--short-name` | The name people use in conversation, up to 40 characters. Blank uses the organization name. |
+| `--product-name`, `--product-descriptor` | What this site is called, and the few words under it. |
+| `--conference-abbreviation` | Up to 12 characters, such as `EX-CO`. The paper Bible Experience form and release use it. Blank uses the short name. |
+| `--region-line` | Where you work. Blank leaves it out. |
+| `--youth-office-mailing-address` | One line printed on paper forms. Blank leaves it off. |
+| `--logo-url`, `--website` | The logo address and public website. |
+| `--club-help-email` | The help address on club pages and email. Blank uses the general help email. |
+| `--help-email`, `--help-phone` | The help contact on the homepage and in the email footer. |
+| `--sender-name`, `--email-header-name`, `--club-email-header-name` | Names on email. Each defaults as the prompt says and is never blank. |
+| `--passkey-domain` | Your site's domain with no `https://`. When not given, an existing passkey domain is left as it is. |
+
+It checks every value with the same rules as the Platform settings page, prints
+each field it changed (old value, new value), and can be run again. It refuses
+to run on a database that already has a registration or an account, so it cannot
+overwrite a working site by mistake; `--force` runs it anyway, and then every
+field you did not give is cleared. A `--force` run writes an audit entry
+(actor "branding setup script", with the old and new value of each field it
+changed); a run on a new database does not, since there is no administrator yet.
+Change values later on **Platform settings**.
+
+**Why before the first start.** The built-in forms (club waiver, permission slip,
+photo releases, the TLT application and the Adventurer forms) take your names
+from Platform settings when the app first creates them. A stored built-in
+template keeps the names it was created with, even when a name changes later (the
+team form and other text read at request time follow Platform settings
+immediately). If the app was started first, the setup step tells you how many
+built-in forms are already stored; edit those in the app, or start again on a
+fresh database.
+
+### Settings that are not in Platform settings
+
+These belong to the server's own configuration, so they are set in `.env` or in
+the deploy files:
+
+- **`EMBED_ALLOWED_ORIGINS`**: the websites allowed to frame your public forms
+  and calendar. With none set, only your own site may. The default written in
+  `Dockerfile` (the `ARG`), `docker-compose.yml` (the build argument and the
+  runtime value) and the `EMBED_ALLOWED_ORIGINS` fallback in
+  `.github/workflows/docker-image.yml` lists the Iowa-Missouri Conference's sites,
+  so set your own in `.env` (or the repository variable) before you build.
+  Changing it needs `docker compose up -d --build`.
+- **`ACCOUNT_EMAIL_SENDER_NAME`**: the name on account email (activation, password
+  reset). Blank uses the email sender name above, then the product name.
+- **The passkey domain** is a Platform setting (`--passkey-domain`, or **Platform
+  settings** > Technical settings): your site's own domain. A passkey is tied to
+  it, so set it once and do not change it later. The name a device shows for a
+  passkey is the product name.
+- **Other deploy defaults that name the conference's host**: the `APP_BASE_URL`
+  fallback in `.github/workflows/docker-image.yml` and everything in
+  `deploy/xcloud/` (the conference's own server). Neither applies to a copy you
+  build and run yourself with `docker compose`.
+
+Event content is not branding and is not changed by this step: the Camp Heritage
+and Sunnydale lodging templates, the Camp Meeting meals, the Women's Retreat,
+Camp Meeting, Spring Camporee and Music Festival form templates (the
+Iowa-Missouri Music Festival name, real dates and venues), and the Mid-America
+Union line in the Bible Experience form's dates. Edit or ignore them for your own
+events.
 
 ## First administrator
 
@@ -135,7 +229,10 @@ loses their authenticator and recovery codes, use
 Sign in and open **Platform settings** (`/admin/settings`). Only system
 administrators can see it. Set:
 
-1. **Who this platform belongs to**: name, logo URL and public website.
+1. **Who this platform belongs to**: name, short name, product name and
+   descriptor, region line, conference abbreviation, youth office mailing
+   address, logo URL and public website. "New conference setup" sets these
+   before the first start; check them here.
 2. **What a new event starts from**: default timezone, for example
    `America/Chicago`.
 3. **Homepage help contact**: help phone and email.
@@ -266,26 +363,26 @@ checklist before real club directors enter birth dates.
 
 ## What is still specific to the Iowa-Missouri Conference
 
-Today the app is not fully rebranded. Expect these:
+Names, addresses and wording on pages, emails, PDFs, the calendar feed and the
+built-in forms come from Platform settings (issue
+[#2026](https://github.com/DurantTL/IMSDA-Events/issues/2026)). What remains:
 
-- **Wording in code.** About 120 places say "IMSDA", and the product name
-  ("IMAdventist") is set in `lib/brand.ts`. A request to let Platform settings
-  change branding everywhere is tracked in issue
-  [#2026](https://github.com/DurantTL/IMSDA-Events/issues/2026). Until then,
-  changing it means editing the code and rebuilding.
 - **Content loaded on every start.** The `app` container's entrypoint runs
   `npm run club-forms:sync`, `lodging:sync`, `form-templates:sync`,
   `event-content:sync` and `conference-supplies:sync`. They add the Camp
-  Heritage and Sunnydale lodging templates, the Women's Retreat, Camp Meeting
-  and Spring Camporee form templates, the Camp Meeting meal and cancellation
-  presets, the club form templates and the conference's club supplies. They
-  add or update their own rows only, and run again on each start. Treat them as
-  examples you can ignore, not content you can remove today.
-- **Fallback contact addresses.** Some screens and emails fall back to
-  conference addresses at `imsda.org` when you have not set your own. Set the
-  contacts in Platform settings and check what a registrant sees.
-- **Embed origins** (see Required settings) and the repository variables in
-  `.github/workflows/docker-image.yml` name the conference's sites.
+  Heritage and Sunnydale lodging templates, the Women's Retreat, Camp Meeting,
+  Spring Camporee and Music Festival form templates, the Camp Meeting meal and
+  cancellation presets, the club form templates and the conference's club
+  supplies. They add or update their own rows only, and run again on each start.
+  This is event content, not branding. Treat it as examples you can ignore, not
+  content you can remove today.
+- **Technical names that stay.** The calendar event `UID` ending, CSS class names
+  and `--imsda-*` design tokens, storage and cookie keys, the `imadventist-*`
+  image file names, the `User-Agent` of outgoing calendar imports and the links
+  to this repository. A visitor never sees them, and changing some would break
+  saved links or calendar subscriptions.
+- **Deploy defaults** that name the conference's sites and host (see "New
+  conference setup").
 - `deploy/xcloud/` and the `ghcr.io/duranttl` image are for the conference's
   host. Build your own image with `docker compose up -d --build`.
 

@@ -5,14 +5,18 @@ import { BrandLink } from "@/components/brand-link";
 import { AttendeePasswordResetForm } from "@/components/attendee-password-reset-form";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Reset your password",
-  description: "Reset the password on your IMAdventist account.",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "Reset your password",
+    description: `Reset the password on your ${branding.productName} account.`,
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function AttendeeForgotPasswordPage() {
   if ((await getCurrentAttendee()).account) redirect("/account");

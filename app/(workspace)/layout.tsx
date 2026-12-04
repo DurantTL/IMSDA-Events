@@ -2,7 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { opensWithoutEvent } from "@/components/no-event-paths";
-import { STAFF_APP_COLOR, STAFF_APP_NAME, STAFF_MANIFEST_PATH } from "@/lib/staff-web-app";
+import { STAFF_APP_COLOR, STAFF_MANIFEST_PATH, staffAppName } from "@/lib/staff-web-app";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { StaffInstallPromptCapture } from "@/components/staff-install-card";
 import { REQUEST_TARGET_HEADER } from "@/modules/access/login-routing";
@@ -17,12 +18,15 @@ export const dynamic = "force-dynamic";
  * `robots.ts` disallows are never fetched by obeying crawlers, so the tag
  * matters mainly for workspace paths it does not list (for example /admin).
  */
-export const metadata: Metadata = {
-  robots: { index: false, follow: false },
-  // The staff saved app (#1567): staff pages link this manifest instead of the site one (#1713), so a staff install keeps its own identity.
-  manifest: STAFF_MANIFEST_PATH,
-  appleWebApp: { capable: true, title: STAFF_APP_NAME, statusBarStyle: "default" },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    robots: { index: false, follow: false },
+    // The staff saved app (#1567): staff pages link this manifest instead of the site one (#1713), so a staff install keeps its own identity.
+    manifest: STAFF_MANIFEST_PATH,
+    appleWebApp: { capable: true, title: staffAppName(branding), statusBarStyle: "default" },
+  };
+}
 
 // Merges with the root viewport (width, scale, viewport-fit=cover stay).
 export const viewport: Viewport = { themeColor: STAFF_APP_COLOR };

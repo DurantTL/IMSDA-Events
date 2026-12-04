@@ -90,17 +90,20 @@ const OUTING_MEDICAL_PATTERN =
   /\b(?:allerg\w*|diet\w*|food|eat|eating|pills?|glasses|wheelchair|hospital\w*|nurse\w*|weight|adhd|autis\w*|anxi\w*|depress\w*|disorder\w*|(?:medical|physical|chronic|existing|pre-?existing|any)\s+conditions?|diagnos\w*|asthma\w*|inhaler\w*|epipen\w*|seizure\w*|epilep\w*|diabet\w*|injur\w*|surger\w*|prescri\w*|doctor\w*|physician\w*|immuni[sz]\w*|vaccin\w*|illness\w*|disease\w*|sick\w*|symptom\w*|therap\w*|treatment\w*|blood\s*type|mental)\b/i;
 const OUTING_BIRTH_PATTERN = /\b(?:born|how\s+old|age)\b/i;
 
+/** Which kind of detail a piece of question wording asks for, or null. Shared with club-made forms (#2098). */
+export function clubQuestionRefusalKind(texts: readonly string[], key = "club_question"): "BIRTH" | "MEDICAL" | null {
+  for (const text of texts) {
+    if (BIRTH_DATE_PATTERN.test(text) || OUTING_BIRTH_PATTERN.test(text)) return "BIRTH";
+    if (looksLikeMedicalFreeText({ key, label: text }) || OUTING_MEDICAL_PATTERN.test(text)) return "MEDICAL";
+  }
+  return null;
+}
+
 /** Why a question can't be asked, or null. The wording and every choice count; the type does not matter. */
 export function outingQuestionProblem(question: Pick<OutingQuestion, "label" | "options">, key = "outing_question"): string | null {
-  const texts = [question.label, ...question.options];
-  for (const text of texts) {
-    if (BIRTH_DATE_PATTERN.test(text) || OUTING_BIRTH_PATTERN.test(text)) {
-      return "can't ask for a birth date or age. The roster already has it.";
-    }
-    if (looksLikeMedicalFreeText({ key, label: text }) || OUTING_MEDICAL_PATTERN.test(text)) {
-      return "can't ask for medical, health or dietary details. Those belong in the slip's own medical and emergency section.";
-    }
-  }
+  const kind = clubQuestionRefusalKind([question.label, ...question.options], key);
+  if (kind === "BIRTH") return "can't ask for a birth date or age. The roster already has it.";
+  if (kind === "MEDICAL") return "can't ask for medical, health or dietary details. Those belong in the slip's own medical and emergency section.";
   return null;
 }
 

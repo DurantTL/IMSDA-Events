@@ -20,6 +20,7 @@ import {
   passkeyNameFrom,
 } from "@/modules/attendee-accounts/passkey-domain";
 import { PLATFORM_SETTINGS_ID } from "@/modules/system-admin/platform-settings";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Passkeys for attendees: the alternative to an authenticator code as the
@@ -143,7 +144,8 @@ export async function beginPasskeyRegistration(account: Account, sessionId: stri
     select: { credentialId: true, transports: true },
   });
   const options = await generateRegistrationOptions({
-    rpName: "IMSDA Events",
+    // The name the person's device shows when saving a passkey: the product name from Platform settings.
+    rpName: (await loadBranding()).productName,
     rpID: rpId,
     userName: account.verifiedEmail,
     userDisplayName: account.displayName,

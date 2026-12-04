@@ -108,11 +108,11 @@ export type ClubMessageRecipient = { email: string; name: string };
  * The words of one email: the club name in the subject so the recipient sees who it is from, the sender's text, and a
  * plain footer that says who sent it and why. Text only; the layout escapes it when it builds the HTML part.
  */
-export function clubMessageEmail(input: { subject: string; body: string; clubName: string; senderName: string; canReply: boolean }) {
+export function clubMessageEmail(input: { subject: string; body: string; clubName: string; senderName: string; canReply: boolean; productName: string }) {
   const club = input.clubName.trim();
   const sender = input.senderName.trim();
   const footer = [
-    `Sent by ${sender || "your club's leader"} for ${club} through IMAdventist.`,
+    `Sent by ${sender || "your club's leader"} for ${club} through ${input.productName}.`,
     input.canReply ? "Reply to this email to answer the sender." : "",
     "To stop getting club messages, use the unsubscribe link at the end of this email.",
   ].filter(Boolean).join("\n");

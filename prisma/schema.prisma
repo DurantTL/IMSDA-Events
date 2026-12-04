@@ -671,6 +671,8 @@ enum MessageTemplateKey {
   /// The single-use private link to fill in a club form (#610). The body
   /// carries a sentinel; the link is minted when the email is delivered.
   CLUB_FORM_LINK
+  /// A club-made form's private link (#2098); carries a sentinel, minted at delivery like CLUB_FORM_LINK.
+  CLUB_MADE_FORM_LINK
   HEALTH_RECORD_LINK
   /// An event admin asked for an event module to be turned on (#741 slice 3):
   /// sent to the conference office address.
@@ -1923,6 +1925,11 @@ model PlatformSettings {
   productDescriptor         String?
   /// For example "Iowa and Missouri".
   regionLine                String?
+  /// One line printed on paper forms such as the team form (#2026). Blank leaves it off; no default.
+  youthOfficeMailingAddress String?
+  /// The short abbreviation the conference's own printed forms use in their wording, such as "IA-MO" (#2026). Blank uses
+  /// the short name without a trailing "Conference". No default.
+  conferenceAbbreviation    String?
   /// The help address on club pages and club email. Blank uses the general help address.
   clubHelpEmail             String?
   supportContact            String?
@@ -1952,12 +1959,12 @@ model PlatformSettings {
   /// The header name in every email (#1443): one for event and general email, one for club email. Never blank.
   emailHeaderName           String             @default("Events")
   emailClubHeaderName       String             @default("Events")
-  /// The footer help contact of system and club email (#1443). Defaults are the conference office; cleared (null) leaves the help part out.
-  emailHelpEmail            String?            @default("support@imsda.org")
-  emailHelpPhone            String?            @default("(515) 223-1197")
+  /// The footer help contact of system and club email (#1443). Blank (null) leaves the help part out; the seeded site sets its own contact.
+  emailHelpEmail            String?
+  emailHelpPhone            String?
   /// Where "a new club applied" notices go (#817), e.g. the youth department administrative assistant. Blank means no notice is sent; applications still wait in the queue.
   newClubApplicationEmail   String?
-  /// Where a conference club order (patches and pins, #1688) is emailed. Blank uses the youth department address, youth@imsda.org.
+  /// Where a conference club order (patches and pins, #1688) is emailed. Blank uses the club help address in Platform settings (`clubHelpEmail`).
   conferenceOrdersEmail     String?
   /// Unused since #554 slice (e): one sign-in is always on and no code reads this column. Kept so an app
   /// rollback stays safe; it can be dropped in a later migration.
@@ -3481,6 +3488,9 @@ model Organization {
   clubFormLinks       ClubFormLink[]
   clubFormOutings     ClubFormOuting[]
   clubFormYearStarts  ClubFormYearStart[]
+  clubMadeForms       ClubMadeForm[]
+  clubMadeFormLinks   ClubMadeFormLink[]
+  clubMadeFormReplies ClubMadeFormReply[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -7102,6 +7112,8 @@ model ClubRosterMember {
   /// Submissions added or linked to this member with "Add to roster" (#721).
   clubFormRosterActions ClubFormSubmission[] @relation("ClubFormSubmissionRosterAction")
   clubFormLinks       ClubFormLink[]
+  clubMadeFormLinks   ClubMadeFormLink[]
+  clubMadeFormReplies ClubMadeFormReply[]
   meetingAttendance   ClubMeetingAttendance[]
   /// Up to two guardian contacts (#510). Deleted with the member's removal.
   guardians           ClubRosterGuardian[]
@@ -7338,12 +7350,14 @@ model ClubCalendarItem {
 }
 
 /// A club's reminder choice for its calendar (#1700). No row means off, so a deploy never sends anything. `daysBefore` is
-/// 1 to 14, checked in code.
+/// 1 to 14, checked in code. `includeRegistrarsAndReporters` also sends the reminder to the club's active registrars
+/// and reporters; off by default so a deploy changes nothing.
 model ClubCalendarReminderSetting {
   id                 String   @id @default(cuid())
   organizationId     String   @unique
   enabled            Boolean  @default(false)
   daysBefore         Int      @default(2)
+  includeRegistrarsAndReporters Boolean @default(false)
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt
@@ -9163,6 +9177,87 @@ model ClubFormOuting {
   links        ClubFormLink[]
 
   @@index([organizationId, clubYear, status])
+}
+
+/// A club-made form's state (#2098): DRAFT can be edited, OPEN has been sent (questions are locked), CLOSED stops its links.
+enum ClubMadeFormStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+/// A form a club's director built (#2098): a name, a note to families and up to 20 questions. It belongs to one club and
+/// is kept apart from the conference club forms on purpose: no conference form table, list or export reads it. Its
+/// replies are read only by the club's own director and deputies (see `modules/club-made-forms/README.md`).
+model ClubMadeForm {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  clubYear           String
+  name               String
+  note               String             @default("")
+  questions          Json               @default("[]")
+  status             ClubMadeFormStatus @default(DRAFT)
+  closedAt           DateTime?
+  createdByAccountId String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  links        ClubMadeFormLink[]
+  replies      ClubMadeFormReply[]
+
+  @@index([organizationId, clubYear, status])
+}
+
+/// One family's single-use private link to a club-made form (#2098). Only the SHA-256 of the token is stored.
+model ClubMadeFormLink {
+  id                 String             @id @default(cuid())
+  formId             String
+  organizationId     String
+  clubYear           String
+  rosterMemberId     String?
+  recipientEmail     String
+  status             ClubFormLinkStatus @default(OPEN)
+  tokenHash          String?            @unique
+  expiresAt          DateTime
+  usedAt             DateTime?
+  revokedAt          DateTime?
+  /// The outbox message that carries the link, for delivery-time minting.
+  messageId          String?            @unique
+  createdByAccountId String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  form         ClubMadeForm       @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember?  @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  reply        ClubMadeFormReply?
+
+  @@index([formId, status])
+  @@index([organizationId, status])
+  @@index([status, expiresAt])
+}
+
+/// A family's answers to a club-made form (#2098), one per link. `paidAt` is the director's manual Paid tick.
+model ClubMadeFormReply {
+  id              String    @id @default(cuid())
+  formId          String
+  organizationId  String
+  linkId          String    @unique
+  rosterMemberId  String?
+  answers         Json
+  submittedAt     DateTime
+  paidAt          DateTime?
+  paidByAccountId String?
+  createdAt       DateTime  @default(now())
+
+  form         ClubMadeForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  link         ClubMadeFormLink  @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+
+  @@index([formId])
+  @@index([organizationId])
 }
 
 /// A club's "Start the new year" on the Forms page (#1323): once a row exists for

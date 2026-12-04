@@ -55,7 +55,9 @@ beforeEach(() => {
   messageOutbox.create.mockResolvedValue({ id: "msg_1" });
   messageOutbox.findUnique.mockResolvedValue({ recipientEmail: "director@example.test" });
   attendeeAccount.findUnique.mockResolvedValue({ email: "director@example.test" });
-  dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount });
+  // The seeded site's names, set explicitly (#2026).
+  const platformSettings = { findUnique: vi.fn().mockResolvedValue({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) };
+  dependencies.getPrisma.mockReturnValue({ messageOutbox, attendeeAccount, platformSettings });
   dependencies.attachAttendeeSignInCode.mockResolvedValue("518207");
   dependencies.reuseAttendeeSignInCode.mockResolvedValue(null);
 });
@@ -77,7 +79,7 @@ describe("what the sign-in code puts in the outbox (#1410)", () => {
   it("says what the approved copy says", async () => {
     const data = await queued();
     expect(data.bodyTextSnapshot).toContain("Enter this code to finish signing in:");
-    expect(data.bodyTextSnapshot).toContain("It works for 10 minutes. Don't share this code with anyone. IMSDA staff will never ask for it.");
+    expect(data.bodyTextSnapshot).toContain("It works for 10 minutes. Don't share this code with anyone. Iowa-Missouri Conference staff will never ask for it.");
     expect(data.bodyTextSnapshot).toContain("Didn't try to sign in?\nChange your password. Someone may know it.");
   });
 });

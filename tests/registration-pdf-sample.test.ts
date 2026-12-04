@@ -17,7 +17,7 @@ const directory = path.join(process.cwd(), "docs", "samples");
 const samples = [
   {
     file: "registration-pdf-sample.pdf",
-    make: () => renderRegistrationPdf({ model: buildRegistrationPdfModel(springCamporeeSource()), updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago" }),
+    make: () => renderRegistrationPdf({ model: buildRegistrationPdfModel(springCamporeeSource()), updated: false, generatedAt: GENERATED_AT, timezone: "America/Chicago", productName: "IMAdventist" }),
   },
   {
     file: "registration-pdf-sample-updated.pdf",
@@ -47,7 +47,7 @@ const samples = [
       }),
       updated: true,
       generatedAt: new Date("2027-09-05T15:00:00.000Z"),
-      timezone: "America/Chicago",
+      timezone: "America/Chicago", productName: "IMAdventist",
     }),
   },
 ];

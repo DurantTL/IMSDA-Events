@@ -302,6 +302,37 @@ describe("writes (POST, PATCH, DELETE, PUT) are checked on the server", () => {
     expect(mocks.writeAuditLog.mock.calls[1]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDERS_TURNED_OFF" });
   });
 
+  it("saves the registrar and reporter switch, audits it, and keeps it when a client leaves it out (#1999)", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: false });
+    const on = await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true }, "/reminders"), orgParams);
+    expect(on.status).toBe(200);
+    expect((await on.json()).reminder).toEqual({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[0]![0]).toMatchObject({ update: { includeRegistrarsAndReporters: true } });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDER_STAFF_TURNED_ON", metadata: { includeRegistrarsAndReporters: true, previousIncludeRegistrarsAndReporters: false } });
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
+    await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: false }, "/reminders"), orgParams);
+    expect(mocks.writeAuditLog.mock.calls[1]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDER_STAFF_TURNED_OFF" });
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: false, daysBefore: 2, includeRegistrarsAndReporters: false });
+    await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true }, "/reminders"), orgParams);
+    expect(mocks.writeAuditLog.mock.calls[2]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDERS_TURNED_ON", summary: "Turned on club calendar reminder emails. Also turned on reminders for registrars and reporters." });
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
+    const writes = mocks.writeAuditLog.mock.calls.length;
+    const kept = await PUT(json("PUT", { enabled: true, daysBefore: 2 }, "/reminders"), orgParams);
+    expect((await kept.json()).reminder.includeRegistrarsAndReporters).toBe(true);
+    expect(mocks.writeAuditLog.mock.calls.length).toBe(writes);
+    expect(JSON.stringify(mocks.writeAuditLog.mock.calls)).not.toMatch(/@/);
+  });
+
+  it("refuses the switch from a registrar or reporter, and a non-boolean, writing nothing (#1999)", async () => {
+    signedInAs("REGISTRAR");
+    expect((await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true }, "/reminders"), orgParams)).status).toBeGreaterThanOrEqual(401);
+    nothingWritten();
+    signedInAs("DIRECTOR");
+    expect((await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: "yes" }, "/reminders"), orgParams)).status).toBe(400);
+    nothingWritten();
+  });
+
   it("answers 429 when rate limited, before writing", async () => {
     signedInAs("DIRECTOR");
     mocks.rateLimit.mockResolvedValue({ allowed: false, decisions: [] });

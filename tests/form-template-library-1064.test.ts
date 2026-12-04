@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the in-memory fake database receives loosely typed Prisma arguments */
+import { DEFAULT_BRANDING } from "@/modules/system-admin/branding-domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
@@ -144,8 +145,8 @@ beforeEach(() => {
 describe("syncing the code's templates (#1064)", () => {
   it("stores every template the code defines, the seeded ones at their seed-file version and the rest at version 1, all from the code", async () => {
     const result = await syncSeededFormTemplates(db.prisma as never);
-    expect(result.created).toHaveLength(codeFormTemplates().length);
-    expect(db.templates.map((row) => row.key)).toEqual(codeFormTemplates().map((template) => template.key));
+    expect(result.created).toHaveLength(codeFormTemplates(DEFAULT_BRANDING).length);
+    expect(db.templates.map((row) => row.key)).toEqual(codeFormTemplates(DEFAULT_BRANDING).map((template) => template.key));
     expect(db.templates.every((row) => row.latestSource === "CODE")).toBe(true);
     expect(db.templates.find((row) => row.key === "womens_retreat_export")!.version).toBe(retreat().version);
     expect(db.templates.find((row) => row.key === "simple_rsvp")!.version).toBe(1);
@@ -159,14 +160,14 @@ describe("syncing the code's templates (#1064)", () => {
     const [again, racing] = await Promise.all([syncSeededFormTemplates(db.prisma as never), syncSeededFormTemplates(db.prisma as never)]);
     expect(again.created.length + again.updated.length).toBe(0);
     expect(racing.created.length + racing.updated.length).toBe(0);
-    expect(again.unchanged).toHaveLength(codeFormTemplates().length);
+    expect(again.unchanged).toHaveLength(codeFormTemplates(DEFAULT_BRANDING).length);
     expect(JSON.stringify([db.templates, db.versions])).toBe(before);
   });
 
   it("racing first runs create each template once", async () => {
     await Promise.all([syncSeededFormTemplates(db.prisma as never), syncSeededFormTemplates(db.prisma as never)]);
-    expect(db.templates).toHaveLength(codeFormTemplates().length);
-    expect(db.versions).toHaveLength(codeFormTemplates().length);
+    expect(db.templates).toHaveLength(codeFormTemplates(DEFAULT_BRANDING).length);
+    expect(db.versions).toHaveLength(codeFormTemplates(DEFAULT_BRANDING).length);
   });
 
   it("brings a code template up to a higher seed version, as a new CODE version, and keeps the old one", async () => {
@@ -392,7 +393,7 @@ describe("loading templates for event staff (#1064)", () => {
     const created = await copyFormTemplate({ sourceKey: "simple_rsvp", name: "Synthetic Copy" }, "admin-1");
     expect(await loadFormTemplate(db.tx as never, created.key)).toMatchObject({ key: created.key, version: 1, source: "APP" });
     const all = await loadAllFormTemplates(db.tx as never);
-    expect(all.map((template) => template.key)).toEqual([...codeFormTemplates().map((template) => template.key), created.key]);
+    expect(all.map((template) => template.key)).toEqual([...codeFormTemplates(DEFAULT_BRANDING).map((template) => template.key), created.key]);
   });
 
   it("falls back to the code's copy for a code template and gives null for an unknown key", async () => {
@@ -438,7 +439,7 @@ describe("the library and the editor view (#1064)", () => {
       { action: "REGISTRATION_FORM_CREATED", entityType: "RegistrationForm", entityId: "form-deleted", metadata: { templateKey: "simple_rsvp" } },
     );
     const library = await listFormTemplateLibrary();
-    expect(library.map((entry) => entry.key)).toEqual([...codeFormTemplates().map((template) => template.key), created.key]);
+    expect(library.map((entry) => entry.key)).toEqual([...codeFormTemplates(DEFAULT_BRANDING).map((template) => template.key), created.key]);
     expect(library.find((entry) => entry.key === "simple_rsvp")).toMatchObject({ version: 2, source: "APP", usedByForms: 2, appCreated: false, unreadable: false, updatedBy: "Synthetic Admin" });
     expect(library.find((entry) => entry.key === created.key)).toMatchObject({ version: 1, source: "APP", usedByForms: 1, appCreated: true });
     expect(library.find((entry) => entry.key === "womens_retreat_export")).toMatchObject({ source: "CODE", usedByForms: 0 });

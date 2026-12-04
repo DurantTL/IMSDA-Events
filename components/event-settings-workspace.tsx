@@ -78,6 +78,7 @@ import { DraftCreatedGuideBanner } from "@/components/draft-created-guide-banner
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage } from "@/components/form-error-summary";
 import { notSavedMessage, restoreFocusAfterSave, savedMessage } from "@/components/form-message";
+import { BrandProductName } from "@/components/branding-provider";
 import { SettingsBlock } from "@/components/settings-block";
 import {
   blockForControlId,
@@ -103,6 +104,7 @@ import archiveStyles from "@/components/event-archive-download.module.css";
 import { ExportLink } from "@/components/export-link";
 import { PageHeader } from "@/components/page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
+import { useBranding } from "@/components/branding-provider";
 
 type EventSettingsWorkspaceProps = {
   mode: "create" | "edit";
@@ -265,6 +267,7 @@ export function EventSettingsWorkspace({
   platformDefaults,
   emailSender,
 }: EventSettingsWorkspaceProps) {
+  const { organizationName } = useBranding();
   const [draft, setDraft] = useState<EventSettingsInput>(() => startingDraft(initialEvent, calendarPrefill));
   const [savedDraft, setSavedDraft] = useState<EventSettingsInput>(() => startingDraft(initialEvent, calendarPrefill));
   const [siteUpdating, setSiteUpdating] = useState<string | false>(false);
@@ -859,7 +862,7 @@ export function EventSettingsWorkspace({
       {fieldNote("hotelPhone")}</label>
       <label>
         Group name to ask for
-        <input id={settingsFieldDomId("hotelGroupName")} {...fieldAria("hotelGroupName")} value={draft.hotelGroupName ?? ""} maxLength={200} placeholder="IA-MO Conference of Seventh-day Adventists Women’s Retreat" onChange={(event) => update("hotelGroupName", event.target.value || null)} />
+        <input id={settingsFieldDomId("hotelGroupName")} {...fieldAria("hotelGroupName")} value={draft.hotelGroupName ?? ""} maxLength={200} placeholder={`${organizationName} Women’s Retreat`} onChange={(event) => update("hotelGroupName", event.target.value || null)} />
       {fieldNote("hotelGroupName")}</label>
       <label>
         Group rate
@@ -1188,7 +1191,7 @@ export function EventSettingsWorkspace({
             summary={blockSummary("public-info", draft, { publicState: publicPageOverview.publicState })}
             title={settingsBlockTitles["public-info"]}
           >
-            <p className="settings-block-intro">This event&rsquo;s public information lives on IMAdventist. Link an IMSDA.org page too only if one still exists for this event.</p>
+            <p className="settings-block-intro">This event&rsquo;s public information lives on <BrandProductName />. Link a page on the conference website too only if one still exists for this event.</p>
             {publicPageOverview && (
               <dl className={styles.publicPageOverview}>
                 <div>
@@ -1218,13 +1221,13 @@ export function EventSettingsWorkspace({
               </dl>
             )}
             <label>
-              IMSDA.org event page (optional)
-              <input id={settingsFieldDomId("publicInfoUrl")} {...fieldAria("publicInfoUrl")} type="url" value={draft.publicInfoUrl ?? ""} maxLength={500} placeholder="https://imsda.org/event/your-event/" onChange={(event) => update("publicInfoUrl", event.target.value || null)} />
-              <small>Not required to publish. Leave blank when schedules, speakers, and event details live only on this event&rsquo;s IMAdventist page.</small>
+              Conference website event page (optional)
+              <input id={settingsFieldDomId("publicInfoUrl")} {...fieldAria("publicInfoUrl")} type="url" value={draft.publicInfoUrl ?? ""} maxLength={500} placeholder="https://example.org/event/your-event/" onChange={(event) => update("publicInfoUrl", event.target.value || null)} />
+              <small>Not required to publish. Leave blank when schedules, speakers, and event details live only on this event&rsquo;s <BrandProductName /> page.</small>
             {fieldNote("publicInfoUrl")}</label>
             <label>
               Registration support contact
-              <input {...fieldAria("supportContact")} id="event-field-support-contact" value={draft.supportContact ?? ""} maxLength={200} placeholder="registration@imsda.org or conference office phone" onChange={(event) => update("supportContact", event.target.value || null)} />
+              <input {...fieldAria("supportContact")} id="event-field-support-contact" value={draft.supportContact ?? ""} maxLength={200} placeholder="registration@example.org or conference office phone" onChange={(event) => update("supportContact", event.target.value || null)} />
               <small>Enter the email, phone number, or office name attendees should use for help.</small>
             {fieldNote("supportContact")}</label>
             {mode === "edit" && emailSender && (
@@ -1246,8 +1249,8 @@ export function EventSettingsWorkspace({
             {fieldNote("subtitle")}</label>
             <label>
               Help email (optional)
-              <input id={settingsFieldDomId("helpEmail")} {...fieldAria("helpEmail")} type="email" value={draft.helpEmail ?? ""} maxLength={200} placeholder="youth@imsda.org" onChange={(event) => update("helpEmail", event.target.value || null)} />
-              <small>Used by the help card on a club event&rsquo;s public page. Club events fall back to youth@imsda.org.</small>
+              <input id={settingsFieldDomId("helpEmail")} {...fieldAria("helpEmail")} type="email" value={draft.helpEmail ?? ""} maxLength={200} placeholder="youth@example.org" onChange={(event) => update("helpEmail", event.target.value || null)} />
+              <small>Used by the help card on a club event&rsquo;s public page. Club events fall back to the club help address in Platform settings.</small>
             {fieldNote("helpEmail")}</label>
             <label>
               Attendee hub title (optional)
@@ -1292,7 +1295,7 @@ export function EventSettingsWorkspace({
             </div>
             {draft.publicInfoUrl && (
               <a className="secondary-button event-info-preview" href={draft.publicInfoUrl} target="_blank" rel="noreferrer">
-                <ExternalLink size={15} aria-hidden="true" /> Open IMSDA.org page
+                <ExternalLink size={15} aria-hidden="true" /> Open conference website page
               </a>
             )}
           </SettingsBlock>
@@ -1388,7 +1391,7 @@ export function EventSettingsWorkspace({
               <h2>Public registration</h2>
               {published && initialEvent?.publishedForms.length ? (
                 <>
-                  <p>Link to the event page from IMSDA.org, or embed a specific form in a Custom HTML block.</p>
+                  <p>Link to the event page from the conference website, or embed a specific form in a Custom HTML block.</p>
                   <a
                     className="secondary-button full-button"
                     href={publicEventPath(savedDraft)}

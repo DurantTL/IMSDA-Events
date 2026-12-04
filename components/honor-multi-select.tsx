@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { paginate } from "@/lib/pagination";
-import { filterHonorsByWordPrefix } from "@/modules/honors/honor-search";
+import { searchHonors } from "@/modules/honors/honor-search";
 
 export type HonorMultiSelectOption = { id: string; name: string; code: string };
 
@@ -37,7 +37,9 @@ export function HonorMultiSelect({
   const [query, setQuery] = useState("");
   const byId = useMemo(() => new Map(options.map((option) => [option.id, option])), [options]);
   const chosen = new Set(value);
-  const matches = useMemo(() => filterHonorsByWordPrefix(options, query), [options, query]);
+  const found = useMemo(() => searchHonors(options, query), [options, query]);
+  const matches = useMemo(() => found.map((match) => match.option), [found]);
+  const similarIds = useMemo(() => new Set(found.filter((match) => match.kind === "similar").map((match) => match.option.id)), [found]);
   const [page, setPage] = useState(1);
   const slice = useMemo(() => paginate(matches, page, PAGE_SIZE), [matches, page]);
   const listed = slice.items;
@@ -88,6 +90,7 @@ export function HonorMultiSelect({
                 <span>
                   <strong translate="no">{honor.name}</strong>
                   <small translate="no">{honor.code}</small>
+                  {similarIds.has(honor.id) && <small>Similar name</small>}
                 </span>
               </label>
             </li>

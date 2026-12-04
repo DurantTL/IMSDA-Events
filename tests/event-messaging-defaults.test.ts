@@ -20,6 +20,7 @@ vi.mock("@/modules/communications/email-delivery", () => ({
 }));
 
 import { ensureEventMessagingDefaults } from "@/modules/communications/messaging-repository";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 function harness(platform: Record<string, unknown> | null) {
   const tx = {
@@ -78,13 +79,23 @@ describe("new event messaging defaults (#1043)", () => {
     expect(tx.eventMessageSettings.upsert.mock.calls[0]?.[0].update).toEqual({});
   });
 
-  it("falls back to the built-in name when no platform row exists yet", async () => {
-    const { tx } = harness(null);
+  it("falls back to the product's name from Platform settings when no display name is saved", async () => {
+    const { tx } = harness({ ...platform, defaultSenderName: "", productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
 
     await ensureEventMessagingDefaults("event-1");
 
     expect(tx.eventMessageSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({
       create: expect.objectContaining({ senderName: "IMAdventist", replyToEmail: null }),
+    }));
+  });
+
+  it("names no organization when no platform row exists yet", async () => {
+    const { tx } = harness(null);
+
+    await ensureEventMessagingDefaults("event-1");
+
+    expect(tx.eventMessageSettings.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ senderName: "Events", replyToEmail: null }),
     }));
   });
 });

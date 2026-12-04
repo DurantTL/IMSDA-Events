@@ -9,6 +9,7 @@ import { ClubFormError } from "@/modules/club-forms/errors";
 import { resolveOpenApplication } from "@/modules/club-forms/open-applications";
 import { checkClubFormApplicationRateLimit } from "@/modules/rate-limit/service";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
+import { BrandShortName } from "@/components/branding-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +89,7 @@ export default async function OpenApplicationPage({ params }: { params: Promise<
     <Shell>
       <section className="public-registration-hero public-manage-hero">
         <div>
-          <p className="public-registration-eyebrow">Iowa-Missouri Conference</p>
+          <p className="public-registration-eyebrow"><BrandShortName /></p>
           <h1>{form.definition.title}</h1>
           {form.definition.description && <p>{form.definition.description}</p>}
         </div>

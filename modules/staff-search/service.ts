@@ -3,30 +3,49 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
-import { containsAnyOf, everyTermMatches, insensitiveContains } from "@/lib/server-search";
+import { containsAnyOf, everyTermMatches, insensitiveContains, insensitiveStartsWith } from "@/lib/server-search";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
-import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission } from "@/modules/access/permissions";
+import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
+import { findOtherRecordsForSearch, hasOtherRecordsAccess } from "@/modules/staff-search/other-records";
 import { eventAccessFilter } from "@/modules/events/repository";
+import { outstandingFigures, settlementLabel, settlementStatus } from "@/modules/invoices/delivery-domain";
+import { moneyToCents } from "@/modules/payments/square-domain";
 import { clubYearFor, staffClubYearView } from "@/modules/club-rosters/domain";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { clubPeopleWhere, mergePeopleCandidates, type PeopleCandidate } from "@/modules/system-admin/people-directory-model";
 import {
+  STAFF_SEARCH_ATTENDEE_SELECT,
+  STAFF_SEARCH_INVOICE_NUMBER_MIN_CHARACTERS,
+  STAFF_SEARCH_INVOICE_SELECT,
+  STAFF_SEARCH_PAYMENT_SELECT,
+  STAFF_SEARCH_CODE_MIN_CHARACTERS,
   STAFF_SEARCH_GROUP_LIMIT,
   STAFF_SEARCH_MEMBER_SELECT,
+  attendeeSearchStatuses,
   cleanStaffSearchQuery,
   clubMemberTermsAllowed,
   emptyStaffSearchResult,
+  staffAttendeeOpenHref,
   staffChurchHref,
+  staffInvoiceHref,
+  staffPaymentHref,
+  staffSearchMoneyTermsAllowed,
+  staffSearchPaymentState,
   staffClubHref,
   staffClubMemberOpenHref,
   staffPersonHref,
+  staffSearchAttendeeStatus,
   staffSearchMemberType,
+  staffSearchTermsAllowed,
   youthDirectoryClubHref,
   staffSearchSeeAllHref,
   staffSearchTerms,
   yearRange,
+  type StaffSearchAttendee,
   type StaffSearchClubMember,
   type StaffSearchGroup,
+  type StaffSearchMoney,
+  type StaffSearchRecord,
   type StaffSearchPerson,
   type StaffSearchResult,
 } from "@/modules/staff-search/domain";
@@ -53,6 +72,34 @@ import {
  *   the youth the Youth directory lists (`youthRosterWhere`); anyone else gets an empty group and no roster query runs. Each
  *   search word needs 3 letters. Only the name, club and member type are selected; the link goes through an audited open
  *   route. Past members are included only when the search asks (`includePast`), never for a Youth Admin.
+ *
+ * - Attendees (#2106): people on event registrations, across events. Visible exactly where the event's People page opens
+ *   (`VIEW_SENSITIVE_DATA` on the event, as `resolveEventContext` computes it): a system administrator on every event that
+ *   is not archived; anyone else on events where an ACTIVE assignment holds it (a role that carries it, or an extra grant);
+ *   an active Clubs Administrator also on club events (they hold the Event Admin set there). The rule is one Prisma filter on
+ *   the event (`attendeeEventScope`), so an event the viewer cannot open is never read; a viewer with no such assignment gets
+ *   an empty group and no registration query runs. Each search word needs 3 letters. A word matches the person's first or
+ *   last name, or the start of the registration's confirmation code (never the middle). Drafts and anonymised people are never
+ *   found; cancelled registrations only when the search asks (`includeCancelled`). Only the name, event, dates, status word and
+ *   link are selected; the link goes through an audited open route.
+ *
+ * - Money (#2107): invoices and payments, across events. Visible exactly where the event's Finance pages open
+ *   (`MANAGE_FINANCE` on the event; Invoices, Payments and Owed by churches all check it): a system administrator on every
+ *   event that is not archived; anyone else on events where an ACTIVE assignment holds it (a role that carries it, an
+ *   extra grant); an active Clubs Administrator also on club events. One Prisma filter on the event
+ *   (`eventScopeForPermission`); a viewer with no such assignment gets an empty group and no money query runs. The hidden
+ *   billing container (conference club orders) is left out, like every other group. Invoices are the finalized ones the
+ *   Invoices page lists (deferred and church invoices follow the same permission). A word matches the start of the invoice
+ *   number (4 or more characters, never the middle), or the billed party's name; a payment matches the start of its
+ *   registration's confirmation code (6 or more characters, the code the Finance page shows) or the account holder's name.
+ *   Names need a word of 3 letters, and every word must match. Processor references are never matched. Only the number,
+ *   amount, state word, payer, event and link are returned.
+ *
+ * - Other records (#2108): information forms, club form templates, honors, calendar entries, new club applications and conference
+ *   club orders, by title or name only (`other-records.ts` lists each kind's page and rule). System administrators only: information
+ *   forms and calendar entries; a system administrator or an active Clubs Administrator: club forms, honors, applications and
+ *   orders. The check is inside each query, and a viewer who opens none gets an empty group and no read. Never answers, responses,
+ *   notes, messages, descriptions, an applicant's name or contact, or order lines.
  *
  * Only the fields shown are selected. A club's director name is used to match and is never selected.
  */
@@ -186,6 +233,201 @@ async function findClubMembersForSearch(terms: string[], scope: MemberScope, now
   return group(members, seeAllHref);
 }
 
+export type AttendeeAccess = { userId: string; systemAdmin: boolean; clubsAdministrator: boolean };
+
+/** The roles whose permission set includes `permission`, read from `rolePermissions` (never a hard-coded list). */
+export const rolesWithPermission = (permission: EventPermission): EventRole[] => (Object.keys(rolePermissions) as EventRole[]).filter((role) => rolePermissions[role].includes(permission));
+
+/** The roles whose permission set includes `VIEW_SENSITIVE_DATA` (what the People page needs). */
+export const rolesThatViewPeople = rolesWithPermission("VIEW_SENSITIVE_DATA");
+
+/** The roles whose permission set includes `MANAGE_FINANCE` (what the Finance pages need). */
+export const rolesThatManageFinance = rolesWithPermission("MANAGE_FINANCE");
+
+/** The active membership rows that hold `permission`: through a role that carries it, or an extra grant. */
+const membershipHolding = (permission: EventPermission) => ({
+  status: "ACTIVE" as const,
+  OR: [{ role: { in: rolesWithPermission(permission) } }, { permissions: { has: permission } }],
+});
+
+/**
+ * The events on which this viewer holds `permission`, as one filter on the event. It mirrors `resolveEventContext`: a
+ * system administrator holds every permission; anyone else needs an ACTIVE membership whose role or extra grants include
+ * it, and an active Clubs Administrator is raised to Event Admin (which holds every permission a search needs) on club
+ * events. Archived events and the hidden billing container are always left out.
+ */
+export function eventScopeForPermission(access: AttendeeAccess, permission: EventPermission): Prisma.EventWhereInput {
+  const base = { archivedAt: null, isBillingContainer: false };
+  if (access.systemAdmin) return base;
+  const viaMembership: Prisma.EventWhereInput = { memberships: { some: { userId: access.userId, ...membershipHolding(permission) } } };
+  return { ...base, OR: [viaMembership, ...(access.clubsAdministrator ? [{ audience: "CLUB" as const }] : [])] };
+}
+
+/** The events whose registrations this viewer may search: where the People page opens. */
+export const attendeeEventScope = (access: AttendeeAccess): Prisma.EventWhereInput => eventScopeForPermission(access, "VIEW_SENSITIVE_DATA");
+
+/** One search word against an attendee: the person's first or last name, or (6 or more characters) the start of the confirmation code. */
+function attendeeTermMatches(term: string): Prisma.RegistrationAttendeeWhereInput {
+  const contains = insensitiveContains(term);
+  return {
+    OR: [
+      { person: { is: { firstName: contains } } },
+      { person: { is: { lastName: contains } } },
+      ...(term.length >= STAFF_SEARCH_CODE_MIN_CHARACTERS ? [{ registration: { is: { confirmationCode: insensitiveStartsWith(term) } } }] : []),
+    ],
+  };
+}
+
+/** The attendee rows a viewer may open from search: the event scope, real registrations, and not anonymised people. */
+export function attendeeSearchWhere(access: AttendeeAccess, includeCancelled: boolean): Prisma.RegistrationAttendeeWhereInput {
+  return {
+    event: { is: attendeeEventScope(access) },
+    person: { is: { anonymizedAt: null } },
+    registration: { is: { status: { in: attendeeSearchStatuses(includeCancelled) } } },
+  };
+}
+
+/** Whether this viewer holds `permission` on any event at all, checked cheaply so a viewer with none triggers no search query. */
+export async function hasEventPermissionSearchAccess(access: AttendeeAccess, permission: EventPermission): Promise<boolean> {
+  if (access.systemAdmin || access.clubsAdministrator) return true;
+  const found = await getPrisma().eventMembership.findFirst({
+    where: { userId: access.userId, ...membershipHolding(permission), event: { archivedAt: null, isBillingContainer: false } },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
+/** Whether this viewer may open any event's People page from search. */
+export const hasAttendeeSearchAccess = (access: AttendeeAccess): Promise<boolean> => hasEventPermissionSearchAccess(access, "VIEW_SENSITIVE_DATA");
+
+/** Attendees for the box. The caller has already checked the access and the 3-letter minimum. */
+async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean): Promise<StaffSearchGroup<StaffSearchAttendee>> {
+  const rows = await getPrisma().registrationAttendee.findMany({
+    where: { AND: [attendeeSearchWhere(access, includeCancelled), ...terms.map(attendeeTermMatches)] },
+    orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
+    take,
+    select: STAFF_SEARCH_ATTENDEE_SELECT,
+  });
+  const attendees = rows.map((row): StaffSearchAttendee => ({
+    id: row.id,
+    name: formatPersonName({ firstName: row.person.firstName, lastName: row.person.lastName }),
+    registrationId: row.registration.id,
+    eventId: row.event.id,
+    eventName: row.event.name,
+    startsAt: row.event.startsAt.toISOString(),
+    endsAt: row.event.endsAt.toISOString(),
+    timezone: row.event.timezone,
+    status: staffSearchAttendeeStatus(row.registration.status),
+    href: staffAttendeeOpenHref(row.id),
+  }));
+  // No "See all" link yet: the full results page (#2109) supplies it.
+  return group(attendees, null);
+}
+
+/** One search word against an invoice: the start of its number (4 or more characters), or the billed party's name when names may be searched. */
+function invoiceTermMatches(term: string, names: boolean): Prisma.InvoiceWhereInput | null {
+  const live = { status: "FINALIZED" as const };
+  const conditions: Prisma.InvoiceWhereInput[] = [
+    ...(names ? [{ versions: { some: { ...live, OR: [{ organizationName: insensitiveContains(term) }, { groupTitle: insensitiveContains(term) }] } } }] : []),
+    ...(term.length >= STAFF_SEARCH_INVOICE_NUMBER_MIN_CHARACTERS
+      ? [{ baseNumber: insensitiveStartsWith(term) }, { versions: { some: { ...live, number: insensitiveStartsWith(term) } } }]
+      : []),
+  ];
+  return conditions.length > 0 ? { OR: conditions } : null;
+}
+
+/** One search word against a payment: the start of the registration's confirmation code (6 or more characters), or the account holder's name when names may be searched. */
+function paymentTermMatches(term: string, names: boolean): Prisma.PaymentWhereInput | null {
+  const contains = insensitiveContains(term);
+  const conditions: Prisma.PaymentWhereInput[] = [
+    ...(names ? [{ registration: { is: { accountHolderPerson: { is: { OR: [{ firstName: contains }, { lastName: contains }] } } } } }] : []),
+    ...(term.length >= STAFF_SEARCH_CODE_MIN_CHARACTERS ? [{ registration: { is: { confirmationCode: insensitiveStartsWith(term) } } }] : []),
+  ];
+  return conditions.length > 0 ? { OR: conditions } : null;
+}
+
+/** The invoices a viewer may open from search: the event scope, and only invoices that have a finalized version (a number). */
+export function invoiceSearchWhere(access: AttendeeAccess): Prisma.InvoiceWhereInput {
+  return { event: { is: eventScopeForPermission(access, "MANAGE_FINANCE") }, baseNumber: { not: null }, versions: { some: { status: "FINALIZED" } } };
+}
+
+/** The payments a viewer may open from search: the event scope, succeeded payments (what the Finance page lists), not anonymised holders. */
+export function paymentSearchWhere(access: AttendeeAccess): Prisma.PaymentWhereInput {
+  return {
+    event: { is: eventScopeForPermission(access, "MANAGE_FINANCE") },
+    status: "SUCCEEDED",
+    registration: { is: { status: { in: attendeeSearchStatuses(true) }, accountHolderPerson: { is: { anonymizedAt: null } } } },
+  };
+}
+
+/** Invoices and payments for the box. The caller has already checked the access. A word no field can take (too short) matches nothing. */
+async function findMoneyForSearch(terms: string[], access: AttendeeAccess): Promise<StaffSearchGroup<StaffSearchMoney>> {
+  const names = staffSearchTermsAllowed(terms);
+  const invoiceTerms = terms.map((term) => invoiceTermMatches(term, names));
+  const paymentTerms = terms.map((term) => paymentTermMatches(term, names));
+  const prisma = getPrisma();
+  const [invoices, payments] = await Promise.all([
+    invoiceTerms.every((match) => match)
+      ? prisma.invoice.findMany({
+        where: { AND: [invoiceSearchWhere(access), ...invoiceTerms.flatMap((match) => (match ? [match] : []))] },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take,
+        select: STAFF_SEARCH_INVOICE_SELECT,
+      })
+      : Promise.resolve([]),
+    paymentTerms.every((match) => match)
+      ? prisma.payment.findMany({
+        where: { AND: [paymentSearchWhere(access), ...paymentTerms.flatMap((match) => (match ? [match] : []))] },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take,
+        select: STAFF_SEARCH_PAYMENT_SELECT,
+      })
+      : Promise.resolve([]),
+  ]);
+  const rows: { createdAt: Date; item: StaffSearchMoney }[] = [
+    ...invoices.flatMap((invoice) => {
+      const live = invoice.versions[0];
+      if (!live?.number) return [];
+      const figures = outstandingFigures(live.amountDueCents, invoice.payments);
+      return [{
+        createdAt: invoice.createdAt,
+        item: {
+          id: invoice.id,
+          kind: "Invoice" as const,
+          number: live.number,
+          amountCents: live.amountDueCents,
+          state: settlementLabel(settlementStatus(figures)),
+          payer: live.groupTitle,
+          eventId: invoice.event.id,
+          eventName: invoice.event.name,
+          href: staffInvoiceHref(invoice.id, invoice.event.id),
+        },
+      }];
+    }),
+    ...payments.map((payment) => {
+      const amountCents = moneyToCents(payment.amount);
+      const refundedCents = payment.refunds.reduce((total, refund) => total + moneyToCents(refund.amount), 0);
+      return {
+        createdAt: payment.createdAt,
+        item: {
+          id: payment.id,
+          kind: "Payment" as const,
+          number: payment.registration.confirmationCode,
+          amountCents,
+          state: staffSearchPaymentState(amountCents, refundedCents),
+          payer: formatPersonName({ firstName: payment.registration.accountHolderPerson.firstName, lastName: payment.registration.accountHolderPerson.lastName }),
+          eventId: payment.event.id,
+          eventName: payment.event.name,
+          href: staffPaymentHref(payment.event.id, payment.registration.id),
+        },
+      };
+    }),
+  ];
+  rows.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+  // No "See all" link yet: the full results page (#2109) supplies it.
+  return group(rows.slice(0, take).map((row) => row.item), null);
+}
+
 /** The permissions this account holds on an event, as `resolveEventContext` computes them. */
 function permissionsOnEvent(input: {
   systemAdmin: boolean;
@@ -200,7 +442,7 @@ function permissionsOnEvent(input: {
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
 
-export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean } = {}): Promise<StaffSearchResult> {
+export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean; includeCancelled?: boolean } = {}): Promise<StaffSearchResult> {
   const query = cleanStaffSearchQuery(rawQuery);
   const terms = staffSearchTerms(query);
   if (terms.length === 0) return emptyStaffSearchResult();
@@ -214,7 +456,9 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   const peopleScope = systemAdmin ? "full" : clubsAdministrator ? "clubs" : null;
   // The roster is read only for a viewer with a scope and words of 3 letters or more; the grant lookups wait for the words.
   const memberScope = clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
-  const [clubs, events, churches, people, members] = await Promise.all([
+  // Attendees (#2106): the same 3-letter minimum, and a viewer with no access to any event's People page triggers no read.
+  const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
+  const [clubs, events, churches, people, members, attendees, money, records] = await Promise.all([
     clubsAdministration
       ? prisma.organization.findMany({
         where: { type: "CLUB", ...everyTermMatches(terms, (term) => clubTermMatches(term, now)) },
@@ -249,6 +493,11 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     // No people query at all for anyone who has no People & access.
     peopleScope ? findPeopleForSearch(terms, peopleScope, now, staffSearchSeeAllHref({ group: "people", query, systemAdmin, clubsAdministration })) : Promise.resolve(group<StaffSearchPerson>([], null)),
     memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast)) : Promise.resolve(group<StaffSearchClubMember>([], null)),
+    staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled)) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
+    // Money (#2107): a viewer with no Finance access to any event triggers no invoice or payment read; the words are checked inside.
+    staffSearchMoneyTermsAllowed(terms) ? hasEventPermissionSearchAccess(attendeeAccess, "MANAGE_FINANCE").then((allowed) => (allowed ? findMoneyForSearch(terms, attendeeAccess) : group<StaffSearchMoney>([], null))) : Promise.resolve(group<StaffSearchMoney>([], null)),
+    // Other records (#2108): each kind checks its own page's rule inside; a viewer who opens none of the pages triggers no read.
+    hasOtherRecordsAccess({ systemAdmin, clubsAdministration }) ? findOtherRecordsForSearch(terms, { systemAdmin, clubsAdministration }) : Promise.resolve(group<StaffSearchRecord>([], null)),
   ]);
 
   const eventRows = events.flatMap((event) => {
@@ -269,5 +518,8 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
     churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches")),
     people,
     members,
+    attendees,
+    money,
+    records,
   };
 }

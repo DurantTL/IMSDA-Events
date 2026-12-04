@@ -11,6 +11,7 @@ import { processAccountEmailQueue } from "@/modules/communications/email-deliver
 import { clubFormClubLabel, isTltFormTemplateKey, type ClubFormActor } from "@/modules/club-forms/domain";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * "Club form submitted" alert (#1017). One internal email per address the form's settings list, queued in the same
@@ -28,7 +29,7 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 export const CLUB_FORM_SUBMITTED_TEMPLATE_KEY = "CLUB_FORM_SUBMITTED";
 
-type Client = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem" | "clubFormTemplate" | "organization" | "attendeeAccount" | "user" | "areaCoordinatorGrant">;
+type Client = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem" | "clubFormTemplate" | "organization" | "attendeeAccount" | "user" | "areaCoordinatorGrant" | "platformSettings">;
 
 export type ClubFormSubmittedInput = {
   submissionId: string;
@@ -54,7 +55,7 @@ function staffLink(submissionId: string) {
 }
 
 /** What the alert says. Takes names and a time only, so there is nowhere for an answer to get in. */
-export function clubFormSubmittedContent(input: { formName: string; clubName: string; submitterName: string | null; submittedAt: Date; submissionId: string; openApplication?: boolean }) {
+export function clubFormSubmittedContent(input: { formName: string; clubName: string; submitterName: string | null; submittedAt: Date; submissionId: string; openApplication?: boolean; productName: string }) {
   const formName = neutralizePlaceholders(input.formName);
   const clubName = neutralizePlaceholders(input.clubName);
   const when = formatInConferenceTime(input.submittedAt, { dateStyle: "long", timeStyle: "short" });
@@ -73,7 +74,7 @@ export function clubFormSubmittedContent(input: { formName: string; clubName: st
       "",
       "The answers are not in this email.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -83,7 +84,7 @@ export function clubFormSubmittedContent(input: { formName: string; clubName: st
  * names of the form and the club and a time only: no answer, no child's name, no submitter, so there is nowhere for
  * one to get in. She signs in to read it.
  */
-export function tltFormSubmittedContent(input: { formName: string; clubName: string; submittedAt: Date }) {
+export function tltFormSubmittedContent(input: { formName: string; clubName: string; submittedAt: Date; productName: string }) {
   const formName = neutralizePlaceholders(input.formName);
   const clubName = neutralizePlaceholders(input.clubName);
   const when = formatInConferenceTime(input.submittedAt, { dateStyle: "long", timeStyle: "short" });
@@ -108,7 +109,7 @@ export function tltFormSubmittedContent(input: { formName: string; clubName: str
       "",
       "The answers are not in this email.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }
@@ -148,9 +149,10 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
   const directorSet = new Set(directors);
   const recipients = [...new Set((template.submissionNotifyEmails ?? []).map((email) => email.trim().toLowerCase()).filter(Boolean))].filter((email) => !directorSet.has(email));
   if (recipients.length === 0 && directors.length === 0) return [];
+  const branding = await loadBranding(client);
   let from;
   try {
-    from = getAccountEmailSender();
+    from = getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return [];
     throw error;
@@ -158,7 +160,9 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
   const organization = input.organizationId
     ? await client.organization.findUnique({ where: { id: input.organizationId }, select: { name: true } })
     : null;
+  const { productName } = branding;
   const content = clubFormSubmittedContent({
+    productName,
     formName: template.name,
     clubName: input.organizationId ? organization?.name ?? "A club" : clubFormClubLabel(null, input.unlistedClubName),
     openApplication: input.openApplication,
@@ -167,7 +171,7 @@ export async function queueClubFormSubmittedEmails(client: Client, input: ClubFo
     submissionId: input.submissionId,
   });
   const tltContent = directors.length > 0
-    ? tltFormSubmittedContent({ formName: template.name, clubName: input.organizationId ? organization?.name ?? "A club" : clubFormClubLabel(null, input.unlistedClubName), submittedAt: input.submittedAt })
+    ? tltFormSubmittedContent({ formName: template.name, clubName: input.organizationId ? organization?.name ?? "A club" : clubFormClubLabel(null, input.unlistedClubName), submittedAt: input.submittedAt, productName })
     : null;
   const keyFor = (email: string) => `club-form-submitted:${input.submissionId}:${email}`;
   // A retry of the same submission finds its rows and adds nothing.

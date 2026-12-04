@@ -38,7 +38,7 @@ function stableJson(value: unknown): string {
 async function main() {
   // Loaded after the guard so nothing server-side initialises on a refused run.
   const { getPrisma } = await import("../lib/prisma");
-  const { formTemplates, registrationFormDefinitionSchema } = await import("../modules/forms/definition");
+  const { getFormTemplate, registrationFormDefinitionSchema } = await import("../modules/forms/definition");
   const { stripAttendeeTypeOptions } = await import("../modules/attendee-types/form-options");
   const { stripDirectoryOptions } = await import("../modules/organizations/directory-form-options");
   const forms = await import("../modules/forms/repository");
@@ -53,7 +53,7 @@ async function main() {
     throw new Error("The seeded local event and test administrator must exist. Run npm run db:seed first.");
   }
 
-  const template = formTemplates.find((candidate) => candidate.key === templateKey);
+  const template = getFormTemplate(templateKey);
   if (!template) throw new Error(`Template ${templateKey} is unavailable.`);
   const definition = registrationFormDefinitionSchema.parse(structuredClone(template.definition));
   const storedShape = (value: unknown) =>

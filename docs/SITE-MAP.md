@@ -44,6 +44,7 @@ page that replaced them.
 | `/clubs/register` | Anyone | Register a new club on the club forms list | Apply to start a new club |
 | `/clubs/register/[token]` | The person the invitation was emailed to | Link in an invitation email | New club application from an invitation |
 | `/club-forms/[token]` | The person given the private link | Private link from the club | Fill in a club form |
+| `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
 | `/register/[eventSlug]` | Anyone | Event address; goes to the event page when it has one | Registration entry for an event |
@@ -136,6 +137,9 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/forms/outings/new` | Director, deputy | "New outing" on Forms | New outing permission slip |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]` | Director, deputy | An outing on Forms | One outing and its signatures |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]/print` | Director, deputy | Print on the outing (print view) | Outing binder page |
+| `/account/clubs/[organizationId]/forms/made/new` | Director, deputy (not staff acting as them) | "New form" under Club-made forms on Forms | New club-made form |
+| `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close |
+| `/account/clubs/[organizationId]/forms/made/[formId]/edit` | Director, deputy (not staff acting as them) | "Edit draft" on a club-made form | Edit a draft club-made form |
 | `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Health | The club's event health information |
 | `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Monthly Records | Monthly Records |
 | `/account/clubs/[organizationId]/reports/year-end/[year]` | Director, deputy, reporter | Monthly Records | Year-End Report |

@@ -151,6 +151,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A club-made form's single-use private link (#2098): never cached, never indexed, no referrer.
+        source: "/club-made-forms/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/club-made-forms/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // A club form's public open application (#1229): a shared page, but its answers are private, so never cached or sent in a referrer.
         source: "/api/public/club-form-applications/:path*",
         headers: privateRegistrationHeaders,

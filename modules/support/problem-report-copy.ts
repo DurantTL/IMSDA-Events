@@ -7,6 +7,7 @@ import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailCo
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { checkProblemReportCopyRateLimit } from "@/modules/rate-limit/service";
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * The emailed copy of a problem report (#1715). Same outbox path as the conference order confirmation: the account slice
@@ -34,8 +35,9 @@ export async function sendProblemReportCopy(request: Request, input: {
       logInfo("A problem report copy was not sent because its rate limit was reached.", { reference: input.reference });
       return "skipped";
     }
-    const sender = getAccountEmailSender();
-    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message });
+    const branding = await loadBranding();
+    const sender = getAccountEmailSender(branding);
+    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: branding.productName });
     const message = await getPrisma().messageOutbox.create({
       data: {
         eventId: null,

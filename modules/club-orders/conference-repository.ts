@@ -27,6 +27,7 @@ import {
 import { deliverConferenceOrderEmails, queueConferenceOrderEmails, resolveConferenceOrdersEmail } from "@/modules/club-orders/conference-email";
 import { prepareClubOrdersInvoiceDraftInTx, type ClubOrdersDraftOutcome } from "@/modules/club-orders/conference-invoice-repository";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Conference club order storage (#1688). A club orders the conference-supplied patches and pins; the order goes to the youth
@@ -193,7 +194,7 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
   if (tooManyPatches) throw new ClubOrderError("INVALID_ORDER", `Patches to exchange is too large. ${tooManyPatches}`);
   const patchesToExchange = wholeCount(input.patchesToExchange);
   const total = itemsTotalCents(lines);
-  const [settings, header] = await Promise.all([getPlatformSettings(), loadOrderExportHeader(organizationId, now)]);
+  const [settings, header, branding] = await Promise.all([getPlatformSettings(), loadOrderExportHeader(organizationId, now), loadBranding()]);
   const clubYear = clubYearFor(now);
   const who = auditActorFields(actor);
   const submittedBy = "accountId" in actor
@@ -228,7 +229,7 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
     }, tx);
     const queued = await queueConferenceOrderEmails(tx, {
       orderId: created.id,
-      staffEmail: resolveConferenceOrdersEmail(settings.conferenceOrdersEmail),
+      staffEmail: resolveConferenceOrdersEmail(settings.conferenceOrdersEmail, branding.clubHelpEmail),
       directorEmail: header.directorEmail,
       clubName,
       churchName: church.name,
@@ -236,6 +237,7 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
       lines: lines.map((line) => ({ name: line.name, quantity: line.quantity, unitPriceCents: line.unitPriceCents })),
       patchesToExchange,
       itemsTotalCents: total,
+      productName: branding.productName,
     });
     return { order: created, messageIds: queued };
   });

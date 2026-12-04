@@ -26,6 +26,7 @@ import {
   type NewClubTypeValue,
 } from "@/modules/club-applications/domain";
 import { deliverApplicationEmails } from "@/modules/club-applications/deliver";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { queueDeclinedEmail, queueInviteLinkEmail, queueSubmittedEmail } from "@/modules/club-applications/email";
 import { createApplicationDirectorInvite } from "@/modules/club-imports/invites";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
@@ -283,6 +284,7 @@ export async function submitNewClubApplication(
   const settings = await getPlatformSettings();
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyOffice = await isNotificationEnabled("NEW_CLUB_APPLICATION");
+  const branding = await loadBranding();
   const clubName = cleanName(input.clubName);
   const directorName = cleanName(input.directorName);
   const stored = attachment ? await writeAsset(ATTACHMENT_PARTITION, attachment.type, attachment.bytes) : null;
@@ -351,7 +353,7 @@ export async function submitNewClubApplication(
         clubName,
         churchName: churchName ?? cleanName(input.sponsoringChurchOther ?? ""),
         directorName,
-      }, notifyOffice);
+      }, notifyOffice, branding);
       return { id: created.id, messageIds: queued };
     });
     await deliverApplicationEmails(messageIds);

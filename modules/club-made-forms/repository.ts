@@ -1,0 +1,511 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { getPrisma } from "@/lib/prisma";
+import { formatPersonName } from "@/lib/person-name";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { clampLinkDays, clubFormEmailDelivery, viewerAuditFields, type ClubFormsViewer } from "@/modules/club-forms/domain";
+import { ClubFormError } from "@/modules/club-forms/errors";
+import { clubYearFor } from "@/modules/club-rosters/domain";
+import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import type { ClubFormOutingRecipientLimit } from "@/modules/rate-limit/service";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
+import { madeFormsLeaderOnly, type MadeFormsViewer } from "@/modules/club-made-forms/access";
+import {
+  MADE_FORM_MAX_SEND,
+  madeFormAnswerRows,
+  madeFormLinkState,
+  MADE_FORM_CHILD_TYPES,
+  madeFormRecipientEmail,
+  madeFormTotals,
+  parseMadeFormInput,
+  readStoredMadeForm,
+  type MadeFormInput,
+  type MadeFormLinkState,
+  type MadeFormSendOutcome,
+} from "@/modules/club-made-forms/domain";
+import { CLUB_MADE_FORM_LINK_TEMPLATE_KEY, clubMadeFormLinkEmailContent } from "@/modules/club-made-forms/link-email";
+
+/**
+ * Club-made forms (#2098), the director's side. Every function takes the resolved viewer and checks it again with
+ * `madeFormsLeaderOnly`: only the club's own director or deputy on their own account gets in. Conference staff,
+ * system administrators, Area Coordinators and staff acting as the director are refused; another club's form is
+ * "not found". Audit rows hold counts and ids only: never a question, an answer or an address.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOT_FOUND = () => new ClubFormError("MADE_FORM_NOT_FOUND", "That form could not be found.");
+
+/** A draft belongs to the year it is first sent in, so one started in August sends to the new year's roster. */
+const effectiveClubYear = (row: { status: string; clubYear: string }, now: Date) => (row.status === "DRAFT" ? clubYearFor(now) : row.clubYear);
+
+const formSelect = { id: true, organizationId: true, clubYear: true, name: true, note: true, questions: true, status: true, closedAt: true, createdAt: true } as const;
+
+async function findForm(organizationId: string, formId: string) {
+  // The club is part of the lookup, so another club's form is never found.
+  const row = await getPrisma().clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: formSelect });
+  const parsed = row ? readStoredMadeForm(row) : null;
+  if (!row || !parsed) throw NOT_FOUND();
+  return { row, form: parsed };
+}
+
+async function activeClub(organizationId: string) {
+  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true, name: true } });
+  if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubFormError("CLUB_NOT_FOUND", "That club could not be found.");
+  return club;
+}
+
+export async function createMadeForm(viewer: ClubFormsViewer, organizationId: string, rawInput: unknown, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  const input = parseMadeFormInput(rawInput);
+  await activeClub(organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const form = await tx.clubMadeForm.create({
+      data: { organizationId, clubYear: clubYearFor(now), name: input.name, note: input.note, questions: input.questions, createdByAccountId: leader.actor.accountId },
+      select: { id: true },
+    });
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_CREATED",
+      entityType: "ClubMadeForm",
+      entityId: form.id,
+      summary: "Created a club-made form.",
+      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+    }, tx);
+    return { formId: form.id };
+  });
+}
+
+/** Saves a draft. Once a form has been sent its questions are locked. */
+export async function updateMadeForm(viewer: ClubFormsViewer, organizationId: string, formId: string, rawInput: unknown) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  const input = parseMadeFormInput(rawInput);
+  return getPrisma().$transaction(async (tx) => {
+    const updated = await tx.clubMadeForm.updateMany({
+      where: { id: formId, organizationId, status: "DRAFT" },
+      data: { name: input.name, note: input.note, questions: input.questions },
+    });
+    if (updated.count === 0) {
+      const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
+      if (!exists) throw NOT_FOUND();
+      throw new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so its questions can't be changed.");
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_UPDATED",
+      entityType: "ClubMadeForm",
+      entityId: formId,
+      summary: "Saved a club-made form draft.",
+      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+    }, tx);
+    return { formId };
+  });
+}
+
+/** Deletes a form that has never been sent. Once sent (or closed) it stays. */
+export async function deleteMadeFormDraft(viewer: ClubFormsViewer, organizationId: string, formId: string) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const deleted = await tx.clubMadeForm.deleteMany({ where: { id: formId, organizationId, status: "DRAFT", links: { none: {} } } });
+    if (deleted.count === 0) {
+      const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
+      if (!exists) throw NOT_FOUND();
+      throw new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so it can't be deleted. Close it instead.");
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_DRAFT_DELETED",
+      entityType: "ClubMadeForm",
+      entityId: formId,
+      summary: "Deleted a club-made form draft.",
+      metadata: { ...who.metadata, organizationId },
+    }, tx);
+    return { formId };
+  });
+}
+
+/** A draft's content for the builder. */
+export async function getMadeFormForEdit(viewer: ClubFormsViewer, organizationId: string, formId: string) {
+  madeFormsLeaderOnly(viewer, organizationId);
+  const { row, form } = await findForm(organizationId, formId);
+  return { id: row.id, status: row.status, form };
+}
+
+export type MadeFormCounts = Record<MadeFormLinkState, number>;
+
+/** Per member, the link that counts: an answered one, else the newest. */
+function latestPerMember<T extends { rosterMemberId: string | null; status: "OPEN" | "USED" | "REVOKED"; createdAt: Date }>(links: T[]) {
+  const byMember = new Map<string, T>();
+  for (const link of links) {
+    if (!link.rosterMemberId) continue;
+    const held = byMember.get(link.rosterMemberId);
+    if (!held || (held.status !== "USED" && (link.status === "USED" || link.createdAt > held.createdAt))) byMember.set(link.rosterMemberId, link);
+  }
+  return [...byMember.values()];
+}
+
+/** The club's own forms, newest first, with how many families answered, are waiting or have an expired link. No answers. */
+export async function listMadeForms(viewer: ClubFormsViewer, organizationId: string, now = new Date()) {
+  madeFormsLeaderOnly(viewer, organizationId);
+  const rows = await getPrisma().clubMadeForm.findMany({
+    where: { organizationId },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: { ...formSelect, links: { select: { rosterMemberId: true, status: true, expiresAt: true, createdAt: true } } },
+  });
+  return rows.flatMap((row) => {
+    const form = readStoredMadeForm(row);
+    if (!form) return [];
+    const counts: MadeFormCounts = { ANSWERED: 0, WAITING: 0, EXPIRED: 0 };
+    for (const link of latestPerMember(row.links)) counts[madeFormLinkState(link, now)] += 1;
+    return [{ id: row.id, name: row.name, clubYear: effectiveClubYear(row, now), status: row.status, questionCount: form.questions.length, counts, createdAt: row.createdAt.toISOString() }];
+  });
+}
+
+export type MadeFormListRow = Awaited<ReturnType<typeof listMadeForms>>[number];
+
+/** The answers page's data: who was sent the form, how each is doing, each reply and the totals. Director and deputy only. */
+export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationId: string, formId: string, now = new Date()) {
+  madeFormsLeaderOnly(viewer, organizationId);
+  const { row, form } = await findForm(organizationId, formId);
+  const prisma = getPrisma();
+  const [links, replies] = await Promise.all([
+    prisma.clubMadeFormLink.findMany({
+      where: { formId: row.id, organizationId },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true, messageId: true, rosterMemberId: true, status: true, expiresAt: true, usedAt: true, revokedAt: true, createdAt: true,
+        rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
+      },
+    }),
+    prisma.clubMadeFormReply.findMany({
+      where: { formId: row.id, organizationId },
+      select: { id: true, linkId: true, answers: true, submittedAt: true, paidAt: true },
+    }),
+  ]);
+  const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
+  const messages = messageIds.length === 0
+    ? []
+    : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
+  const delivery = new Map(messages.map((message) => [message.id, clubFormEmailDelivery(message)]));
+  const replyByLink = new Map(replies.map((reply) => [reply.linkId, reply]));
+  const members = latestPerMember(links).map((link) => {
+    const reply = replyByLink.get(link.id);
+    const answers = reply && typeof reply.answers === "object" && reply.answers !== null && !Array.isArray(reply.answers) ? reply.answers as Record<string, unknown> : {};
+    return {
+      memberId: link.rosterMemberId as string,
+      linkId: link.id,
+      name: link.rosterMember?.person ? formatPersonName(link.rosterMember.person) : "Removed from the roster",
+      state: madeFormLinkState(link, now),
+      sentAt: link.createdAt.toISOString(),
+      expiresAt: link.expiresAt.toISOString(),
+      withdrawnAt: link.status === "REVOKED" ? (link.revokedAt ?? link.createdAt).toISOString() : null,
+      answeredAt: reply?.submittedAt.toISOString() ?? null,
+      delivery: link.messageId ? delivery.get(link.messageId) ?? "UNKNOWN" : "UNKNOWN",
+      /** Whether the link can still be withdrawn: open and not past its date. */
+      canRevoke: link.status === "OPEN" && link.expiresAt > now,
+      reply: reply ? { id: reply.id, paid: reply.paidAt !== null, paidAt: reply.paidAt?.toISOString() ?? null, rows: madeFormAnswerRows(form.questions, answers) } : null,
+    };
+  }).sort((left, right) => left.name.localeCompare(right.name, "en-US"));
+  const counts: MadeFormCounts = { ANSWERED: 0, WAITING: 0, EXPIRED: 0 };
+  for (const member of members) counts[member.state] += 1;
+  return {
+    id: row.id,
+    status: row.status,
+    clubYear: effectiveClubYear(row, now),
+    name: form.name,
+    note: form.note,
+    questions: form.questions,
+    members,
+    counts,
+    totals: madeFormTotals(form.questions, replies.map((reply) => (typeof reply.answers === "object" && reply.answers !== null && !Array.isArray(reply.answers) ? reply.answers as Record<string, unknown> : {}))),
+  };
+}
+
+export type MadeFormTracking = Awaited<ReturnType<typeof getMadeFormTracking>>;
+
+/** Ticks or unticks Paid on one reply, by hand. The reply must belong to this club's form. */
+export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, paid: boolean, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const updated = await tx.clubMadeFormReply.updateMany({
+      where: { id: replyId, formId, organizationId },
+      data: paid ? { paidAt: now, paidByAccountId: leader.actor.accountId } : { paidAt: null, paidByAccountId: null },
+    });
+    if (updated.count === 0) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That reply could not be found.");
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: paid ? "CLUB_MADE_FORM_REPLY_MARKED_PAID" : "CLUB_MADE_FORM_REPLY_MARKED_UNPAID",
+      entityType: "ClubMadeFormReply",
+      entityId: replyId,
+      summary: paid ? "Ticked Paid on a club-made form reply." : "Cleared Paid on a club-made form reply.",
+      metadata: { ...who.metadata, organizationId, formId },
+    }, tx);
+    return { paid };
+  });
+}
+
+/** Closes a form: no more sends, and every link still open stops working. Replies already in stay. */
+export async function closeMadeForm(viewer: ClubFormsViewer, organizationId: string, formId: string, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const form = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true, status: true } });
+    if (!form) throw NOT_FOUND();
+    if (form.status === "CLOSED") return { closedLinks: 0 };
+    await tx.clubMadeForm.update({ where: { id: form.id }, data: { status: "CLOSED", closedAt: now } });
+    const closed = await tx.clubMadeFormLink.updateMany({ where: { formId: form.id, status: "OPEN" }, data: { status: "REVOKED", revokedAt: now } });
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_CLOSED",
+      entityType: "ClubMadeForm",
+      entityId: form.id,
+      summary: "Closed a club-made form.",
+      metadata: { ...who.metadata, organizationId, withdrawnLinks: closed.count },
+    }, tx);
+    return { closedLinks: closed.count };
+  });
+}
+
+/** Withdraws one family's open link. Another club's link is "not found". */
+export async function revokeMadeFormLink(viewer: ClubFormsViewer, organizationId: string, formId: string, linkId: string, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const link = await tx.clubMadeFormLink.findFirst({ where: { id: linkId, formId, organizationId }, select: { id: true } });
+    if (!link) throw new ClubFormError("LINK_NOT_FOUND", "That link could not be found.");
+    const revoked = await tx.clubMadeFormLink.updateMany({ where: { id: link.id, status: "OPEN" }, data: { status: "REVOKED", revokedAt: now } });
+    if (revoked.count === 0) throw new ClubFormError("LINK_UNAVAILABLE", "That link was already answered or withdrawn.");
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_LINK_REVOKED",
+      entityType: "ClubMadeFormLink",
+      entityId: link.id,
+      summary: "Withdrew a private link to a club-made form.",
+      metadata: { ...who.metadata, organizationId, formId },
+    }, tx);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Sending
+
+export const sendMadeFormSchema = z.object({
+  memberIds: z.array(z.string().trim().min(1).max(80)).min(1, "Choose at least one member.").max(MADE_FORM_MAX_SEND, `Choose ${MADE_FORM_MAX_SEND} members or fewer at a time.`),
+  /** Send again to a member who has a link already (a lost email or an expired link). */
+  resend: z.boolean().default(false),
+  expiresInDays: z.number().int("Links must last a whole number of days.").min(1, "Links must last 1 to 30 days.").max(30, "Links must last 1 to 30 days.").optional(),
+}).strict();
+
+export type MadeFormSendResult = { memberId: string; name: string; outcome: MadeFormSendOutcome };
+
+type LinkInput = { organizationId: string; formId: string; recipientEmail: string; rosterMemberId: string; resend: boolean; expiresInDays?: number };
+
+async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, branding: Branding, now: Date) {
+  if (!isAccountEmailConfigured()) {
+    throw new ClubFormError("EMAIL_NOT_CONFIGURED", "Email isn't set up on this server, so a link can't be sent yet. Ask a system administrator at the conference office.");
+  }
+  const prisma = getPrisma();
+  const club = await activeClub(input.organizationId);
+  const { row, form } = await findForm(input.organizationId, input.formId);
+  if (row.status === "CLOSED") throw new ClubFormError("MADE_FORM_CLOSED", "This form is closed, so it can't be sent.");
+  // The same refusal rules as on save, so a form saved before a rule was added still can't go out.
+  parseMadeFormInput(form);
+  const member = await prisma.clubRosterMember.findFirst({ where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" }, select: { id: true } });
+  if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
+  const clubYear = effectiveClubYear(row, now);
+  const days = clampLinkDays(input.expiresInDays);
+  const expiresAt = new Date(now.getTime() + days * DAY_MS);
+  const recipientEmail = input.recipientEmail.trim().toLowerCase();
+  const sender = getAccountEmailSender(branding);
+  const content = clubMadeFormLinkEmailContent({
+    clubName: club.name,
+    formName: form.name,
+    productName: branding.productName,
+    days,
+    expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+  });
+
+  return prisma.$transaction(async (tx) => {
+    // One send per member at a time: a double click queues up behind the first and then sees its link.
+    await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${input.rosterMemberId} FOR UPDATE`;
+    const current = await tx.clubMadeForm.findFirst({ where: { id: row.id, organizationId: input.organizationId }, select: { status: true } });
+    if (!current) throw NOT_FOUND();
+    if (current.status === "CLOSED") throw new ClubFormError("MADE_FORM_CLOSED", "This form is closed, so it can't be sent.");
+    const held = await tx.clubMadeFormLink.findMany({ where: { formId: row.id, rosterMemberId: input.rosterMemberId }, select: { status: true, expiresAt: true } });
+    if (held.some((existing) => existing.status === "USED")) throw new ClubFormError("MADE_FORM_ALREADY_ANSWERED", "This family has already answered this form.");
+    const live = held.filter((existing) => existing.status === "OPEN" && existing.expiresAt > now);
+    if (live.length > 0 && !input.resend) throw new ClubFormError("MADE_FORM_ALREADY_SENT", "This family already has this form to answer. Use Resend to send it again.");
+    await tx.clubMadeFormLink.updateMany({ where: { formId: row.id, rosterMemberId: input.rosterMemberId, status: "OPEN" }, data: { status: "REVOKED", revokedAt: now } });
+    // The first send locks the questions.
+    await tx.clubMadeForm.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { status: "OPEN", clubYear } });
+    const link = await tx.clubMadeFormLink.create({
+      data: {
+        formId: row.id,
+        organizationId: input.organizationId,
+        clubYear,
+        rosterMemberId: input.rosterMemberId,
+        recipientEmail,
+        expiresAt,
+        createdByAccountId: leader.actor.accountId,
+      },
+      select: { id: true },
+    });
+    const message = await tx.messageOutbox.create({
+      data: {
+        eventId: null,
+        templateKey: CLUB_MADE_FORM_LINK_TEMPLATE_KEY,
+        recipientKind: "ACCOUNT",
+        recipientEmail,
+        recipientName: null,
+        senderNameSnapshot: sender.name,
+        senderEmailSnapshot: sender.address,
+        replyToEmailSnapshot: sender.replyTo,
+        subjectSnapshot: content.subject,
+        bodyTextSnapshot: content.bodyText,
+        metadata: { trigger: "CLUB_MADE_FORM_LINK", accountEmail: true, realDelivery: true, clubMadeFormLinkId: link.id },
+        idempotencyKey: `club-made-form-link:${link.id}`,
+        correlationId: randomUUID(),
+        status: "PENDING",
+      },
+      select: { id: true },
+    });
+    await tx.clubMadeFormLink.update({ where: { id: link.id }, data: { messageId: message.id } });
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_LINK_CREATED",
+      entityType: "ClubMadeFormLink",
+      entityId: link.id,
+      summary: "Sent a private link to fill in a club-made form.",
+      // No address, no token and no form text.
+      metadata: { ...who.metadata, organizationId: input.organizationId, formId: row.id, expiresAt: expiresAt.toISOString() },
+    }, tx);
+    return { linkId: link.id, messageId: message.id };
+  });
+}
+
+/**
+ * Sends each chosen member their own private link: one email to one address, never a list. For a child the address is
+ * the first parent or guardian with a valid email, else the first emergency contact with one; for an adult it is their own
+ * email (see `madeFormRecipientEmail`). A member with no email is listed and skipped. A member who already
+ * answered is left alone; one with a live link is skipped unless this is a resend. Outcomes name members, never an address.
+ * `allowRecipient` lets the route apply its per-address rate limit.
+ */
+export async function sendMadeForm(
+  viewer: ClubFormsViewer,
+  organizationId: string,
+  formId: string,
+  rawInput: unknown,
+  options: { allowRecipient?: (email: string, familySize: number) => Promise<ClubFormOutingRecipientLimit> } = {},
+  now = new Date(),
+) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  const input = sendMadeFormSchema.parse(rawInput);
+  const { row, form } = await findForm(organizationId, formId);
+  if (row.status === "CLOSED") throw new ClubFormError("MADE_FORM_CLOSED", "This form is closed, so it can't be sent.");
+  parseMadeFormInput(form);
+  const prisma = getPrisma();
+  const memberIds = [...new Set(input.memberIds)];
+  const members = await prisma.clubRosterMember.findMany({
+    where: { id: { in: memberIds }, organizationId, status: "ACTIVE", clubYear: effectiveClubYear(row, now) },
+    select: {
+      id: true,
+      attendeeType: true,
+      contact: { select: { email: true } },
+      person: { select: { firstName: true, lastName: true, normalizedEmail: true } },
+      parents: { orderBy: { position: "asc" }, select: { email: true } },
+      guardians: { orderBy: { position: "asc" }, select: { email: true } },
+    },
+  });
+  const known = new Map(members.map((member) => [member.id, member]));
+  const existing = await prisma.clubMadeFormLink.findMany({ where: { formId: row.id, rosterMemberId: { in: memberIds } }, select: { rosterMemberId: true, status: true, expiresAt: true } });
+  const messageIds: string[] = [];
+  const results: MadeFormSendResult[] = [];
+  const pending: Array<{ memberId: string; name: string; email: string }> = [];
+  for (const memberId of memberIds) {
+    const member = known.get(memberId);
+    if (!member) {
+      results.push({ memberId, name: "", outcome: "NOT_FOUND" });
+      continue;
+    }
+    const name = member.person ? formatPersonName(member.person) : "";
+    const done = (outcome: MadeFormSendOutcome) => results.push({ memberId, name, outcome });
+    if (!member.person) {
+      done("NOT_ELIGIBLE");
+      continue;
+    }
+    const links = existing.filter((link) => link.rosterMemberId === memberId);
+    if (links.some((link) => link.status === "USED")) {
+      done("ALREADY_ANSWERED");
+      continue;
+    }
+    if (links.some((link) => link.status === "OPEN" && link.expiresAt > now) && !input.resend) {
+      done("ALREADY_SENT");
+      continue;
+    }
+    const email = madeFormRecipientEmail(member);
+    if (!email) {
+      done(MADE_FORM_CHILD_TYPES.has(member.attendeeType) ? "NO_PARENT_EMAIL" : "NO_EMAIL");
+      continue;
+    }
+    pending.push({ memberId, name, email });
+  }
+  // A family is one address: charged once per send, however many children share it.
+  const families = new Map<string, typeof pending>();
+  for (const entry of pending) families.set(entry.email, [...(families.get(entry.email) ?? []), entry]);
+  const branding = await loadBranding(prisma);
+  for (const [email, children] of families) {
+    const limit = options.allowRecipient ? await options.allowRecipient(email, children.length) : null;
+    for (const { memberId, name } of children) {
+      const done = (outcome: MadeFormSendOutcome) => results.push({ memberId, name, outcome });
+      if (limit && !limit.allowed) {
+        done(limit.reason === "CLUB_DAY" ? "CLUB_LIMIT" : "RATE_LIMITED");
+        continue;
+      }
+      try {
+        const created = await createMadeFormLink(leader, { organizationId, formId: row.id, recipientEmail: email, rosterMemberId: memberId, resend: input.resend, ...(input.expiresInDays ? { expiresInDays: input.expiresInDays } : {}) }, branding, now);
+        messageIds.push(created.messageId);
+        done("SENT");
+      } catch (error) {
+        if (error instanceof ClubFormError && (error.code === "MADE_FORM_ALREADY_SENT" || error.code === "MADE_FORM_ALREADY_ANSWERED")) {
+          done(error.code === "MADE_FORM_ALREADY_ANSWERED" ? "ALREADY_ANSWERED" : "ALREADY_SENT");
+          continue;
+        }
+        // A closed or missing form, or email not set up, stops the whole send; any other problem is that member's alone.
+        if (error instanceof ClubFormError && ["MADE_FORM_CLOSED", "MADE_FORM_NOT_FOUND", "EMAIL_NOT_CONFIGURED", "FORBIDDEN", "VALIDATION_FAILED"].includes(error.code)) throw error;
+        done("FAILED");
+      }
+    }
+  }
+  results.sort((left, right) => memberIds.indexOf(left.memberId) - memberIds.indexOf(right.memberId));
+  return { results, messageIds, sent: results.filter((result) => result.outcome === "SENT").length };
+}
+
+/** Active members on this year's roster with no link for this form yet. Whether an email is on the roster is a yes or no; the address never leaves. */
+export async function listMadeFormRosterChoices(viewer: ClubFormsViewer, organizationId: string, formId: string) {
+  madeFormsLeaderOnly(viewer, organizationId);
+  const { row } = await findForm(organizationId, formId);
+  const prisma = getPrisma();
+  const [members, sent] = await Promise.all([
+    prisma.clubRosterMember.findMany({
+      where: { organizationId, clubYear: effectiveClubYear(row, new Date()), status: "ACTIVE", personId: { not: null } },
+      select: { id: true, attendeeType: true, contact: { select: { email: true } }, person: { select: { firstName: true, lastName: true, normalizedEmail: true } }, parents: { orderBy: { position: "asc" }, select: { email: true } }, guardians: { orderBy: { position: "asc" }, select: { email: true } } },
+    }),
+    prisma.clubMadeFormLink.findMany({ where: { formId: row.id }, select: { rosterMemberId: true } }),
+  ]);
+  const sentIds = new Set(sent.flatMap((link) => (link.rosterMemberId ? [link.rosterMemberId] : [])));
+  return members
+    .filter((member) => member.person && !sentIds.has(member.id))
+    .map((member) => ({ id: member.id, name: formatPersonName(member.person!), adult: !MADE_FORM_CHILD_TYPES.has(member.attendeeType), hasEmail: madeFormRecipientEmail(member) !== null }))
+    .sort((left, right) => left.name.localeCompare(right.name, "en-US"));
+}
+
+export type { MadeFormInput };

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithSeededBranding } from "./support/seeded-branding";
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -77,7 +77,7 @@ const six = [
 ];
 
 const ready = (clubs: AreaClubSummary[]): CoordinatorOverviewData => ({ status: "ready", clubs, overview: buildCoordinatorOverview(clubs, clubYear, now) });
-const render = (data: CoordinatorOverviewData, query = "") => renderToStaticMarkup(createElement(CoordinatorOverviewBody, { data, now, query }));
+const render = (data: CoordinatorOverviewData, query = "") => renderWithSeededBranding(createElement(CoordinatorOverviewBody, { data, now, query }));
 const props = { searchParams: Promise.resolve({}) };
 
 describe("overview numbers come from the clubs the owning query returned (#1186)", () => {
@@ -181,7 +181,7 @@ describe("overview numbers come from the clubs the owning query returned (#1186)
 
 describe("overview markup (#1186)", () => {
   it("shows the heading, the queried year and the honest scope, and claims no ministry or area filter", () => {
-    const out = renderToStaticMarkup(createElement(CoordinatorOverviewHeading, { clubYear }));
+    const out = renderWithSeededBranding(createElement(CoordinatorOverviewHeading, { clubYear }));
     expect(out).toContain("Club overview");
     expect(out).toContain("2026–27");
     expect(out).toContain("All active clubs available to this role");
@@ -209,7 +209,7 @@ describe("overview markup (#1186)", () => {
     const harbor = club("h1", "Harbor Club", { church: "Seaside Community Church", city: "Port Sample" });
     const other = club("o1", "Orchard Club", { church: "Hillside Church", city: "Sampleton" });
     const data = ready([harbor, other]);
-    const find = (query: string) => renderToStaticMarkup(createElement(CoordinatorOverviewBody, { data, now, query, ownClubIds: ["h1"] }));
+    const find = (query: string) => renderWithSeededBranding(createElement(CoordinatorOverviewBody, { data, now, query, ownClubIds: ["h1"] }));
     for (const query of ["seaside", "port"]) {
       const out = find(query);
       expect(out).toContain("Showing 1\u20131 of 1 club");
@@ -303,27 +303,27 @@ describe("overview page (#1186)", () => {
   });
 
   it("renders the summary for the queried year", async () => {
-    const out = renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
+    const out = renderWithSeededBranding(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
     expect(out).toContain("Club overview");
     expect(mocks.getAreaClubsSummary).toHaveBeenCalledWith("2026-27", expect.any(Date), { kinds: ["PATHFINDER"] });
   });
 
   it("reads only the coordinator's ministries, and every ministry for staff acting as one (#843)", async () => {
     mocks.areaGrantFindUnique.mockResolvedValue({ revokedAt: null, expiresAt: null, ministries: ["ADVENTURER"] });
-    renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
+    renderWithSeededBranding(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
     expect(mocks.getAreaClubsSummary).toHaveBeenLastCalledWith("2026-27", expect.any(Date), { kinds: ["ADVENTURER"] });
     mocks.areaGrantFindUnique.mockResolvedValue({ revokedAt: null, expiresAt: null, ministries: ["ADVENTURER", "PATHFINDER"] });
-    renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
+    renderWithSeededBranding(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
     expect(mocks.getAreaClubsSummary).toHaveBeenLastCalledWith("2026-27", expect.any(Date), { kinds: ["PATHFINDER", "ADVENTURER"] });
     mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
     mocks.currentStaffActingContext.mockResolvedValue({ role: "AREA_COORDINATOR", userId: "user-1", actAsId: "act-1" });
-    renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
+    renderWithSeededBranding(await OverviewPage({ searchParams: Promise.resolve({ year: "2026-27" }) }));
     expect(mocks.getAreaClubsSummary).toHaveBeenLastCalledWith("2026-27", expect.any(Date), { kinds: ["PATHFINDER", "ADVENTURER"] });
   });
 
   it("shows unavailable, never zero clubs or Submitted, when the summary read fails", async () => {
     mocks.getAreaClubsSummary.mockRejectedValue(new Error("db down"));
-    const out = renderToStaticMarkup(await OverviewPage(props));
+    const out = renderWithSeededBranding(await OverviewPage(props));
     expect(out).toContain("is unavailable");
     expect(out).toContain("Retry");
     expect(out).not.toMatch(/0 of 0|No active clubs|Submitted/);
@@ -367,7 +367,7 @@ describe("export scope (#1186)", () => {
 describe("coordinator masthead and navigation (#1186, #442)", () => {
   const base = { account: { displayName: "Sample Coordinator" }, secondStepPending: false, actingAs: false, isCoordinator: true, signOut: "attendee" as const };
   const html = (over: Partial<Parameters<typeof coordinatorMastheadModel>[0]> = {}) =>
-    renderToStaticMarkup(createElement(CoordinatorMastheadView, { model: coordinatorMastheadModel({ ...base, ...over }) }));
+    renderWithSeededBranding(createElement(CoordinatorMastheadView, { model: coordinatorMastheadModel({ ...base, ...over }) }));
 
   it("shows the IMSDA identity, Club coordination, the person and the coordinator role", () => {
     const out = html();
@@ -469,7 +469,7 @@ describe("links on the overview resolve to real routes (#1186)", () => {
 });
 
 describe("coordinator shell header wiring (#1186, #442)", () => {
-  const html = async () => renderToStaticMarkup(await CoordinatorShellHeader({}));
+  const html = async () => renderWithSeededBranding(await CoordinatorShellHeader({}));
   const account = { id: "account-1", displayName: "Sample Coordinator" };
 
   beforeEach(() => {

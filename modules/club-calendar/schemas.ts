@@ -55,6 +55,8 @@ export const clubCalendarReminderSettingSchema = z.object({
     .int("Enter a whole number of days.")
     .min(REMINDER_DAYS_MIN, `Reminders go out ${REMINDER_DAYS_MIN} to ${REMINDER_DAYS_MAX} days before.`)
     .max(REMINDER_DAYS_MAX, `Reminders go out ${REMINDER_DAYS_MIN} to ${REMINDER_DAYS_MAX} days before.`),
+  /** Also remind the club's registrars and reporters. Left out, the saved choice stays as it is. */
+  includeRegistrarsAndReporters: z.boolean({ error: "Choose on or off." }).optional(),
 }).strict();
 
 export type ClubCalendarReminderSettingInput = z.infer<typeof clubCalendarReminderSettingSchema>;

@@ -73,6 +73,7 @@ import { updateInformationFormSettings } from "@/modules/information-forms/repos
 import { informationFormSubmittedContent, informationResponseStaffPath } from "@/modules/information-forms/submission-alert";
 import { notificationCatalog } from "@/modules/notifications/catalog";
 import { adventurerInformationTemplates } from "@/modules/information-forms/adventurer-templates";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 const SECRET_ANSWER = "Synthetic Answer Text 9876";
 const when = new Date("2026-10-26T15:30:00Z");
@@ -134,7 +135,7 @@ describe("recipients setting (#1222)", () => {
 describe("the alert content (#1222)", () => {
   it("names the form, the time and a link, and never holds an answer", () => {
     const path = informationResponseStaffPath({ id: "form-1", scope: "GENERAL", eventId: null }, "response-1");
-    const content = informationFormSubmittedContent({ formName: "Camp survey", submittedAt: when, path });
+    const content = informationFormSubmittedContent({ formName: "Camp survey", submittedAt: when, path, productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName });
     expect(path).toBe("/admin/information-forms/form-1/responses?response=response-1");
     expect(content.subject).toBe("New response: Camp survey");
     expect(content.bodyText).toContain("https://events.imsda.test/admin/information-forms/form-1/responses?response=response-1");

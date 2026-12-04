@@ -29,14 +29,18 @@ import { logError } from "@/lib/logger";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
+import { loadBranding } from "@/modules/system-admin/branding";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "My registrations",
-  description: "Every IMSDA event registration made with your email address.",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    title: "My registrations",
+    description: `Every ${branding.shortName} event registration made with your email address.`,
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
 /**
  * The request panel for one of the signed-in attendee's own registrations. Only a signed-in attendee (not a staff user

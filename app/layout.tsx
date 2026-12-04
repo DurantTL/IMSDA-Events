@@ -4,28 +4,32 @@ import "@fontsource/noto-sans/500.css";
 import "@fontsource/noto-sans/600.css";
 import "@fontsource/noto-sans/700.css";
 import "./globals.css";
-import { BRAND_APPLE_TOUCH_PATH, PRODUCT_NAME } from "@/lib/brand";
-import { SITE_APP_COLOR, SITE_MANIFEST_PATH } from "@/lib/site-web-app";
+import { SITE_APP_COLOR, SITE_MANIFEST_PATH, siteDescription } from "@/lib/site-web-app";
+import { BrandingProvider } from "@/components/branding-provider";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { PublicWebVitals } from "@/components/public-metrics-beacon";
 import { UnsavedChangesDialogHost } from "@/components/unsaved-changes-dialog-host";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { zodJitlessInitScript } from "@/modules/security/zod-jitless";
 
-export const metadata: Metadata = {
-  metadataBase: new URL(process.env.APP_BASE_URL ?? "http://localhost:3000"),
-  title: {
-    default: PRODUCT_NAME,
-    template: `%s | ${PRODUCT_NAME}`,
-  },
-  description:
-    "Event information and registration for the Iowa-Missouri Conference.",
-  applicationName: PRODUCT_NAME,
-  icons: { icon: "/brand/favicon.ico", apple: BRAND_APPLE_TOUCH_PATH },
-  // The installable web app (#1713). The staff workspace layout replaces the manifest with its own (#1567) and the embed
-  // layout removes it, so each page links exactly one manifest, or none inside another site's frame.
-  manifest: SITE_MANIFEST_PATH,
-  appleWebApp: { capable: true, title: PRODUCT_NAME, statusBarStyle: "default" },
-};
+// The names, description and icons come from Platform settings (#2026). The layout already renders per request (it reads the nonce).
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await loadBranding();
+  return {
+    metadataBase: new URL(process.env.APP_BASE_URL ?? "http://localhost:3000"),
+    title: {
+      default: branding.productName,
+      template: `%s | ${branding.productName}`,
+    },
+    description: siteDescription(branding),
+    applicationName: branding.productName,
+    icons: { icon: "/brand/favicon.ico", apple: branding.logo.appleTouchSrc },
+    // The installable web app (#1713). The staff workspace layout replaces the manifest with its own (#1567) and the embed
+    // layout removes it, so each page links exactly one manifest, or none inside another site's frame.
+    manifest: SITE_MANIFEST_PATH,
+    appleWebApp: { capable: true, title: branding.productName, statusBarStyle: "default" },
+  };
+}
 
 // The page runs edge to edge (viewport-fit=cover) so the safe-area insets are real: a notch, rounded corners and the home
 // indicator give `env(safe-area-inset-*)` a value, and the shell's fixed bars and sheets pad by it (#1566, docs/RESPONSIVE.md).
@@ -36,10 +40,11 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 // nonce-based Content-Security-Policy from proxy.ts needs (#1401).
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = await getRequestNonce();
+  const branding = await loadBranding();
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: zodJitlessInitScript }} /></head>
-      <body>{children}<PublicWebVitals /><UnsavedChangesDialogHost /></body>
+      <body><BrandingProvider branding={branding}>{children}<PublicWebVitals /><UnsavedChangesDialogHost /></BrandingProvider></body>
     </html>
   );
 }

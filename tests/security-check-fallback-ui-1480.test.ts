@@ -59,12 +59,12 @@ describe("blocked check: office contact", () => {
     expect(links.map((link) => link.textContent)).toEqual(["help@example.test", "(515) 555-0100"]);
   });
 
-  it("falls back on the default contact when the page passes none", async () => {
+  it("invents no contact when the page passes none: it points to whoever runs the event (#2026)", async () => {
     const { SecurityCheck } = await loadComponent();
     mounted = await mount(createElement(SecurityCheck, { config: { siteKey: "synthetic-site-key" }, action: "registration", handleRef: createRef<SecurityCheckHandle>() }));
     await blockScript();
-    expect(mounted.container.querySelector('a[href="mailto:support@imsda.org"]')).not.toBeNull();
-    expect(mounted.container.querySelector('a[href="tel:+15152231197"]')).not.toBeNull();
+    expect(mounted.container.querySelector('[data-testid="security-check-contact"] a')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="security-check-contact"]')?.textContent).toBe("Need help? Ask the people running this event.");
   });
 
   it("shows no contact while the check is working", async () => {

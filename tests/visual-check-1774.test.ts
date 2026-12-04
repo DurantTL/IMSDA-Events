@@ -171,3 +171,56 @@ describe("the visual check workflow", () => {
     expect(read("docs/SITE-RULES.md")).toMatch(/\| C7 \|.*test:visual/);
   });
 });
+
+describe("the visual-update label", () => {
+  const label = read(".github/workflows/visual-update-label.yml");
+  const check = read(".github/workflows/visual-check.yml");
+  const job = (name: string) => label.split(new RegExp(`^  ${name}:`, "m"))[1]?.split(/^  [a-z-]+:/m)[0] ?? "";
+
+  it("lets the visual check be called in update mode on a given commit", () => {
+    expect(check).toMatch(/workflow_call:\s*\n\s+inputs:[\s\S]*update:[\s\S]*ref:/);
+    expect(check).toContain("ref: ${{ inputs.ref }}");
+    expect(check).toContain("${{ inputs.update && '--update' || '' }}");
+    expect(check).toContain("if: ${{ inputs.update }}");
+    // An update run must not cancel the pull request's normal comparison, or the other way round.
+    expect(check).toContain("${{ inputs.update && 'update-' || '' }}");
+  });
+
+  it("runs only when the label is added, and never for a fork", () => {
+    expect(label).toMatch(/pull_request:\s*\n\s+types: \[labeled\]/);
+    expect(label).not.toMatch(/synchronize|pull_request_target|workflow_run/);
+    for (const name of ["baselines", "commit"]) {
+      expect(job(name), name).toContain("github.event.label.name == 'visual-update'");
+      expect(job(name), name).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    }
+    expect(job("baselines")).toContain("uses: ./.github/workflows/visual-check.yml");
+    expect(job("baselines")).toContain("update: true");
+    expect(job("baselines")).toContain("ref: ${{ github.event.pull_request.head.sha }}");
+  });
+
+  it("gives write access only to the small commit job", () => {
+    expect(label).toMatch(/^permissions:\s*\n\s+contents: read$/m);
+    expect(job("baselines")).toMatch(/permissions:\s*\n\s+contents: read/);
+    expect(job("baselines")).not.toContain("write");
+    expect(job("commit")).toContain("contents: write");
+    // The commit job runs no code from the branch: no install, build or script.
+    expect(job("commit")).not.toMatch(/npm |npx |node /);
+  });
+
+  it("commits only the pictures, of the commit they were taken from, then starts the checks and removes the label", () => {
+    const commit = job("commit");
+    expect(commit).toContain('if [ "$now" != "$HEAD_SHA" ]');
+    expect(commit).toContain("name: visual-baselines");
+    expect(commit).toContain("git add -A tests/visual/baselines");
+    expect(commit).toContain('git push origin "HEAD:refs/heads/$HEAD_REF"');
+    expect(commit).toContain("gh workflow run ci.yml");
+    expect(commit).toContain("gh workflow run visual-check.yml");
+    expect(commit).toMatch(/- name: Remove the label\s*\n\s+if: always\(\)/);
+  });
+
+  it("is described in docs/VISUAL-CHECK.md", () => {
+    const docs = read("docs/VISUAL-CHECK.md");
+    expect(docs).toContain("`visual-update`");
+    expect(docs).toContain(".github/workflows/visual-update-label.yml");
+  });
+});

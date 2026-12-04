@@ -27,6 +27,8 @@ const client = {
   event: { findUniqueOrThrow: mocks.eventFindUniqueOrThrow },
   user: { findUniqueOrThrow: mocks.userFindUniqueOrThrow },
   messageOutbox: { create: mocks.outboxCreate, updateMany: mocks.outboxUpdateMany },
+  // The branding the email wording reads (#2026): the seeded site's names, set explicitly.
+  platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) },
   auditLog: { create: mocks.auditCreate },
   $queryRaw: mocks.queryRaw,
   $transaction: (work: (tx: unknown) => unknown) => work(client),

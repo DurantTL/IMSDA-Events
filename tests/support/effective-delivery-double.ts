@@ -18,7 +18,6 @@ const withDefaults = (row: Row | null) => (row
   : null);
 
 export const effectiveDeliveryDouble = {
-  FALLBACK_CENTRAL_SENDER_NAME: "IMAdventist",
   loadEventEmailSettings: async (client: Client, eventId: string) => {
     const read = client.eventMessageSettings.findUnique ?? client.eventMessageSettings.findFirst;
     return withDefaults(await read!({ where: { eventId } }));

@@ -163,7 +163,7 @@ describe("several linked items on the public calendar (#1086)", () => {
   it("the feed (.ics) carries each item on its own date with the event page as its URL", async () => {
     seed({ windowEvents: [eventRow({}, 3)], linkedEvents: [eventRow({}, 3)], entries: three });
     const items = await listPublicCalendarItems("2027-02-01", "2027-04-30", now, { expandRepeats: false });
-    const ics = buildCalendarIcs(items, { baseUrl: "https://events.imsda.test", now });
+    const ics = buildCalendarIcs(items, { baseUrl: "https://events.imsda.test", now, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(3);
     expect(ics).toContain("DTSTART;VALUE=DATE:20270305");
     expect(ics.match(/URL:https:\/\/events\.imsda\.test\/events\/honors-weekend-2027/g)).toHaveLength(3);

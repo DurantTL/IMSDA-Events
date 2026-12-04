@@ -56,7 +56,7 @@ services:
       RATE_LIMIT_HASH_SECRET: ${RATE_LIMIT_HASH_SECRET?set this to at least 32 random characters (openssl rand -base64 48)}
       RATE_LIMIT_TRUSTED_PROXY_HOPS: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:-1}
       RATE_LIMIT_CLIENT_IP_HEADER: ${RATE_LIMIT_CLIENT_IP_HEADER:-x-forwarded-for}
-      EMBED_ALLOWED_ORIGINS: ${EMBED_ALLOWED_ORIGINS:-}
+      EMBED_ALLOWED_ORIGINS: ${EMBED_ALLOWED_ORIGINS:-'self' https://imsda.org https://*.imsda.org}
       # Activation and password-reset email have no manual substitute at scale,
       # so a provider is required in production: EMAIL_PROVIDER=resend (the
       # default) needs RESEND_API_KEY, EMAIL_PROVIDER=ses needs the SES values
@@ -76,7 +76,7 @@ services:
       SES_SNS_TOPIC_ARN: ${SES_SNS_TOPIC_ARN:-}
       SES_AWS_ACCOUNT_ID: ${SES_AWS_ACCOUNT_ID:-}
       SES_SNS_SIGNATURE_VERSION: ${SES_SNS_SIGNATURE_VERSION:-}
-      ACCOUNT_EMAIL_SENDER_NAME: ${ACCOUNT_EMAIL_SENDER_NAME:-IMSDA Events}
+      ACCOUNT_EMAIL_SENDER_NAME: ${ACCOUNT_EMAIL_SENDER_NAME:-}
       ACCOUNT_EMAIL_SENDER_ADDRESS: ${ACCOUNT_EMAIL_SENDER_ADDRESS?set this to a sender address verified with Resend}
       ACCOUNT_EMAIL_REPLY_TO: ${ACCOUNT_EMAIL_REPLY_TO:-}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}

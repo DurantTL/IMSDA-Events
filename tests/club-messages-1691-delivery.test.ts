@@ -140,7 +140,7 @@ describe("club messages at delivery (#1691)", () => {
     await done;
     expect(sendEmail).not.toHaveBeenCalled();
     expect(state.message.status).toBe("SUPPRESSED");
-    expect(String(state.message.lastError)).toMatch(/opted out of all IMAdventist announcements.*club message was not sent/i);
+    expect(String(state.message.lastError)).toMatch(/opted out of all announcements.*club message was not sent/i);
     expect(state.auditRows).toEqual([expect.objectContaining({ action: "CLUB_MESSAGE_SKIPPED_OPTED_OUT", metadata: { messageId: "message-1", scope: "ALL" } })]);
     expect(JSON.stringify(state.auditRows)).not.toContain("parent@example.test");
   });

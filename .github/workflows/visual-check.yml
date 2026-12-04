@@ -11,7 +11,9 @@ name: Visual check
 #  - a push to main with the same paths, so main has a history of green runs;
 #  - by hand. Tick "update" to write new baselines instead of comparing: the run uploads them as the
 #    `visual-baselines` artifact, to be committed into tests/visual/baselines. A failed comparison uploads the
-#    before, after and difference pictures as `visual-diffs`.
+#    before, after and difference pictures as `visual-diffs`;
+#  - called by visual-update-label.yml with `update` for a pull request labelled `visual-update`: it takes the
+#    pictures of the pull request's own head commit, and that workflow commits them to the branch.
 on:
   pull_request:
     paths:
@@ -42,12 +44,24 @@ on:
         description: "Write new baselines (uploaded as visual-baselines) instead of comparing"
         type: boolean
         default: false
+  # Called by visual-update-label.yml (the `visual-update` label).
+  workflow_call:
+    inputs:
+      update:
+        description: "Write new baselines (uploaded as visual-baselines) instead of comparing"
+        type: boolean
+        default: false
+      ref:
+        description: "Commit to take the pictures of (default: the event's own)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: visual-check-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # An update run has its own group, so the label's run and the pull request's normal comparison don't cancel each other.
+  group: visual-check-${{ github.event_name }}-${{ inputs.update && 'update-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -83,6 +97,8 @@ jobs:
       VISUAL_OUT_DIR: ${{ github.workspace }}/visual-out
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -128,9 +144,9 @@ jobs:
           RESEND_API_KEY: ci-placeholder-never-sent
           VISUAL_BROWSER: /usr/bin/google-chrome
           NODE_OPTIONS: ${{ env.FIXED_CLOCK_OPTIONS }}
-        run: npm run test:visual -- ${{ github.event_name == 'workflow_dispatch' && inputs.update && '--update' || '' }}
+        run: npm run test:visual -- ${{ inputs.update && '--update' || '' }}
       - name: Keep the new baselines
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
+        if: ${{ inputs.update }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-baselines

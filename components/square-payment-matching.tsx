@@ -1,6 +1,7 @@
 "use client";
 
 import { Money } from "@/components/exact-value";
+import { useBranding } from "@/components/branding-provider";
 import { EventSetupHelp } from "@/components/event-setup-help";
 import { formatCents } from "@/modules/payments/format-cents";
 import { useMemo, useState } from "react";
@@ -13,6 +14,7 @@ import type { SquareReconciliationFinding } from "@/modules/payments/square-reco
 import { registrationMatchesSearch } from "@/modules/registrations/search";
 import { cappedNotice } from "@/lib/pagination";
 import { EmptyState } from "@/components/empty-state";
+import { BrandOrganizationName } from "@/components/branding-provider";
 
 /** How many registrations the match dialog lists: a short default, a wider cap once searching. */
 export const SQUARE_CANDIDATES_DEFAULT = 8;
@@ -111,6 +113,7 @@ export function SquarePaymentMatching({
   /** True for a system administrator, who also sees payments that name no registration. */
   canMatchUnattributed?: boolean;
 }) {
+  const { productName } = useBranding();
   const [outstanding, setOutstanding] = useState(findings);
   const [attached, setAttached] = useState<string[]>([]);
   const [active, setActive] = useState<SquareReconciliationFinding | null>(null);
@@ -228,7 +231,7 @@ export function SquarePaymentMatching({
           <p>
             Completed Square payments this system never recorded. Money taken
             through an invoice, a payment link, or another registration site
-            carries nothing IMAdventist can match on, so it is attached here by
+            carries nothing {productName} can match on, so it is attached here by
             hand. Nothing is recorded until you choose the registration.
           </p>
           {!canMatchUnattributed && (
@@ -303,8 +306,7 @@ export function SquarePaymentMatching({
         {outstanding.length === 0 && unavailable && (
           <>
             <EmptyState hint="Reload the page to check again once Square can be reached." icon={<CreditCard aria-hidden="true" size={24} />} title="Square payments were not checked">
-              This is not an all-clear. Any card payments taken outside IMSDA
-              Events, including in the Square app at check-in, are still
+              This is not an all-clear. Any card payments taken outside <BrandOrganizationName />, including in the Square app at check-in, are still
               unknown until Square can be reached.
             </EmptyState>
             <EventSetupHelp context="Square payments" id={/not configured/i.test(unavailable ?? "") ? "square-not-configured" : "square-unavailable"} />

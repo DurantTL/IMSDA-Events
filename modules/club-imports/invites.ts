@@ -11,6 +11,9 @@ import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/or
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
+import { conferenceRef, withArticle } from "@/modules/communications/branding-copy";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 import {
   clubAssignableRoles,
   clubCapabilities,
@@ -167,7 +170,11 @@ export function clubInviteEmailContent(rawInput: {
   clubName: string;
   role: "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
   source: ClubInviteSource;
+  /** The organization's names (#2026); the neutral defaults when a caller has none. */
+  branding?: Branding;
 }) {
+  const branding = rawInput.branding ?? DEFAULT_BRANDING;
+  const product = branding.productName;
   // An application's club and director names are typed by a stranger (a People & access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
   // delivery (the account link one would throw): break any braces up (#817).
   const input = rawInput.source === "APPLICATION" || rawInput.source === "PEOPLE"
@@ -177,12 +184,12 @@ export function clubInviteEmailContent(rawInput: {
   const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   const role = clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US");
   const invitedBy = input.source === "CLUB"
-    ? `${input.clubName}'s director or deputy has invited you as the club's ${role} on IMAdventist.`
+    ? `A director or deputy of ${input.clubName} has invited you to be ${role} for the club on ${product}.`
     : input.source === "APPLICATION"
-      ? `Good news: the Iowa-Missouri Conference approved your application, and ${input.clubName} is now set up on IMAdventist. You're invited as the club's ${role}.`
+      ? `Good news: ${conferenceRef(branding)} approved your application, and ${input.clubName} is now set up on ${product}. You're invited as the club's ${role}.`
       : input.source === "PEOPLE"
-        ? `The Iowa-Missouri Conference has invited you as ${input.clubName}'s ${role} on IMAdventist.`
-        : `The Iowa-Missouri Conference has set up ${input.clubName} on IMAdventist and invited you as the club's ${role}.`;
+        ? `${conferenceRef(branding, { capital: true })} has invited you to be ${role} for ${input.clubName} on ${product}.`
+        : `${conferenceRef(branding, { capital: true })} has set up ${input.clubName} on ${product} and invited you as the club's ${role}.`;
   // What this role does first, in the words of the club pages (Roster, Club events, Monthly Records).
   const firstSteps = input.role === "REPORTER"
     ? ["- Open Monthly Records to fill in and submit the club's report each month."]
@@ -197,12 +204,12 @@ export function clubInviteEmailContent(rawInput: {
   // Club-created (#425) and application (#817) invites expire; a staff import invite (reusing this flow, #376) never did.
   const expiryLine = input.source !== "IMPORT" ? [`This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`, ""] : [];
   return {
-    subject: `You're invited to help run ${input.clubName} on IMAdventist`,
+    subject: `You're invited to help run ${input.clubName} on ${product}`,
     bodyText: [
       `Hello ${input.name.trim() || "there"},`,
       "",
       invitedBy,
-      "IMAdventist is where your club keeps its roster and registers for conference events.",
+      `${product} is where your club keeps its roster and registers for conference events.`,
       "",
       "Setting up takes about 10 minutes. Keep this email open and your phone nearby.",
       "",
@@ -215,7 +222,7 @@ export function clubInviteEmailContent(rawInput: {
       "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
       "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
       "",
-      `Already have an IMAdventist account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What to do first:",
@@ -223,11 +230,11 @@ export function clubInviteEmailContent(rawInput: {
       "- Help guides with pictures are under Help on your account page.",
       "",
       ...expiryLine,
-      "Questions? Ask your Area Coordinator, or contact the Iowa-Missouri Conference youth department.",
+      `Questions? Ask your Area Coordinator, or contact ${conferenceRef(branding)} youth department.`,
       "",
       "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
       "",
-      "IMAdventist",
+      product,
     ].join("\n"),
   };
 }
@@ -257,8 +264,10 @@ export async function sendClubInvites(
 
   const correlationId = randomUUID();
   const messageIds: string[] = [];
+  const branding = await loadBranding(prisma);
   for (const invite of invites) {
     const content = clubInviteEmailContent({
+      branding,
       name: invite.name,
       email: invite.email,
       clubName: invite.organization.name,
@@ -395,7 +404,7 @@ export async function createClubTeamInvite(
   if (open) throw new ClubInviteError("INVITE_ALREADY_OPEN", "There's already a pending invite for that email.");
 
   const name = input.name?.trim() ?? "";
-  const content = clubInviteEmailContent({ name, email, clubName: club.name, role: input.role, source: "CLUB" });
+  const content = clubInviteEmailContent({ name, email, clubName: club.name, role: input.role, source: "CLUB", branding: await loadBranding(prisma) });
   const correlationId = randomUUID();
 
   return prisma.$transaction(async (tx) => {
@@ -458,7 +467,7 @@ export async function createApplicationDirectorInvite(
     select: { id: true },
   });
   if (!canSend) return { inviteId: invite.id, messageId: null as string | null };
-  const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: "DIRECTOR", source: "APPLICATION" });
+  const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: "DIRECTOR", source: "APPLICATION", branding: await loadBranding(tx) });
   const messageId = await queueClubInviteMessage(tx, { id: invite.id, email, name }, content);
   await tx.clubInvite.update({ where: { id: invite.id }, data: { lastMessageId: messageId } });
   return { inviteId: invite.id, messageId: messageId as string | null };
@@ -509,7 +518,7 @@ export async function createPeopleClubInvite(
   });
   let messageId: string | null = null;
   if (canSend) {
-    const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: input.role, source: "PEOPLE" });
+    const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: input.role, source: "PEOPLE", branding: await loadBranding(tx) });
     messageId = await queueClubInviteMessage(tx, { id: invite.id, email, name }, content);
     await tx.clubInvite.update({ where: { id: invite.id }, data: { lastMessageId: messageId } });
   }
@@ -561,7 +570,7 @@ export async function resendClubTeamInvite(organizationId: string, inviteId: str
       throw new ClubInviteError("INVITE_RESEND_TOO_SOON", `Wait at least ${CLUB_INVITE_RESEND_COOLDOWN_MINUTES} minutes between resends.`);
     }
 
-    const content = clubInviteEmailContent({ name: invite.name, email: invite.email, clubName: invite.organization.name, role: invite.role, source: "CLUB" });
+    const content = clubInviteEmailContent({ name: invite.name, email: invite.email, clubName: invite.organization.name, role: invite.role, source: "CLUB", branding: await loadBranding(tx) });
 
     const guarded = await tx.clubInvite.updateMany({
       where: { id: invite.id, status: { in: [...OPEN_INVITE_STATUSES] } },

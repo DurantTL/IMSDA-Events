@@ -1,6 +1,7 @@
 import { SendCheckPanel } from "@/components/send-check-panel";
 import { formatFileSize } from "@/modules/communications/message-file-rules";
 import type { AnnouncementBroadcastPreview } from "@/modules/communications/types";
+import { useBranding } from "@/components/branding-provider";
 
 export function deliveryTimingLabel(mode: AnnouncementBroadcastPreview["deliveryMode"]) {
   if (mode === "EXTERNAL_EMAIL") return "Sends immediately by email";
@@ -81,6 +82,7 @@ export function AnnouncementBroadcastReviewFacts({
   warningsAcknowledged?: boolean;
   onWarningsAcknowledgedChange?: (acknowledged: boolean) => void;
 }) {
+  const { productName } = useBranding();
   return (
     <>
       <dl className="confirm-dialog-facts">
@@ -100,7 +102,7 @@ export function AnnouncementBroadcastReviewFacts({
             <dt>Skipped (opted out)</dt>
             <dd>
               {preview.skippedOptedOutCount} contact{preview.skippedOptedOutCount === 1 ? " has" : "s have"} opted out of announcements:
-              {" "}{preview.skippedOptedOutEventCount} for this event, {preview.skippedOptedOutAllCount} for all IMAdventist announcements.
+              {" "}{preview.skippedOptedOutEventCount} for this event, {preview.skippedOptedOutAllCount} for all {productName} announcements.
               Mark the announcement essential (communications or event managers) to reach them.
             </dd>
           </div>
@@ -126,7 +128,7 @@ export function AnnouncementBroadcastReviewFacts({
         </div>
         <div>
           <dt>Preview line</dt>
-          <dd>{preview.preheader ?? "None. Inboxes will show “IMAdventist” under the subject."}</dd>
+          <dd>{preview.preheader ?? `None. Inboxes will show “${productName}” under the subject.`}</dd>
         </div>
         <div>
           <dt>Attachments</dt>

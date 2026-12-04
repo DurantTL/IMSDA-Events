@@ -11,6 +11,8 @@ import {
 } from "@/modules/communications/account-email";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
+import { loadBranding } from "@/modules/system-admin/branding";
+import type { Branding } from "@/modules/system-admin/branding-domain";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 
 /**
@@ -30,8 +32,8 @@ import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
  * also what tests read.
  */
 
-type Outbox = Pick<Prisma.TransactionClient, "messageOutbox">;
-type OutboxAndFeed = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem">;
+type Outbox = Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings">;
+type OutboxAndFeed = Pick<Prisma.TransactionClient, "messageOutbox" | "adminAlertFeedItem" | "platformSettings">;
 
 /**
  * Free text (a reason, an event name) goes into a body that delivery scans for
@@ -50,9 +52,9 @@ function link(path: string) {
   }
 }
 
-async function sender() {
+function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
   try {
-    return getAccountEmailSender();
+    return getAccountEmailSender(branding);
   } catch (error) {
     if (error instanceof AccountEmailNotConfiguredError) return null;
     throw error;
@@ -75,7 +77,7 @@ export async function conferenceOfficeAddress(): Promise<string | null> {
 
 /**
  * `enabled` is the "Event feature requested" switch (#1016). The caller reads it before its transaction opens; this is
- * called inside one, so it must not read the database. Off: the request still waits for review.
+ * called inside one, so apart from the product's name (one keyed read of the settings row, on this client) it reads nothing. Off: the request still waits for review.
  */
 export async function queueRequestSubmittedEmail(client: OutboxAndFeed, officeEmail: string | null, rawInput: SubmittedEmailInput, enabled: boolean): Promise<string[]> {
   const input = {
@@ -90,8 +92,10 @@ export async function queueRequestSubmittedEmail(client: OutboxAndFeed, officeEm
     return [];
   }
   if (!enabled) return [];
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
+  const { productName } = branding;
   const message = await client.messageOutbox.create({
     data: {
       eventId: null,
@@ -116,7 +120,7 @@ export async function queueRequestSubmittedEmail(client: OutboxAndFeed, officeEm
         "Review it in System management:",
         link("/admin/feature-requests"),
         "",
-        "IMAdventist",
+        productName,
       ].join("\n"),
       metadata: { trigger: "MODULE_REQUEST_SUBMITTED", requestId: input.requestId, accountEmail: false, realDelivery: true },
       idempotencyKey: `module-request:${input.requestId}:submitted`,
@@ -153,8 +157,10 @@ export async function queueRequestDecidedEmail(client: Outbox, rawInput: Decided
     eventName: neutralizePlaceholders(rawInput.eventName),
     declineReason: rawInput.declineReason === undefined ? undefined : neutralizePlaceholders(rawInput.declineReason),
   };
-  const from = await sender();
+  const branding = await loadBranding(client);
+  const from = sender(branding);
   if (!from) return [];
+  const { productName } = branding;
   const approved = input.decision === "APPROVED";
   const name = neutralizePlaceholders(input.requester.displayName.trim()) || "there";
   const message = await client.messageOutbox.create({
@@ -181,7 +187,7 @@ export async function queueRequestDecidedEmail(client: Outbox, rawInput: Decided
         "",
         link(`/more?event=${encodeURIComponent(input.eventId)}`),
         "",
-        "IMAdventist",
+        productName,
       ].join("\n"),
       metadata: { trigger: "MODULE_REQUEST_DECIDED", requestId: input.requestId, decision: input.decision, accountEmail: true, realDelivery: true },
       idempotencyKey: `module-request:${input.requestId}:decided`,

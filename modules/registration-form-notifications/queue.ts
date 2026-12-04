@@ -9,6 +9,7 @@ import { suppressionNote } from "@/modules/communications/delivery-hold";
 import { registrationPdfHoldUntil } from "@/modules/registration-pdf/hold";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 import type { RegistrationFormDefinition } from "@/modules/forms/definition";
+import { loadBranding } from "@/modules/system-admin/branding";
 import {
   CLUB_CONDITION_KEY,
   clubConditionStillExists,
@@ -205,6 +206,7 @@ export async function queueFormNotificationsForSubmission(
   const settings = await loadEventEmailSettings(tx, input.eventId);
   if (!settings) return none;
   const titles = sectionTitlesOf(input.definition);
+  const { productName } = await loadBranding(tx);
   const groups: QueuedFormNotificationGroup[] = [];
   const pendingMessageIds: string[] = [];
   for (const row of matching) {
@@ -219,6 +221,7 @@ export async function queueFormNotificationsForSubmission(
       updated: false,
       hasPdf: false,
       noMatchingSections: resolved.noMatch,
+      productName,
     });
     const queued = await queueNotificationMessages(tx, {
       eventId: input.eventId,

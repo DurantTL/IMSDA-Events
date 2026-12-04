@@ -30,7 +30,12 @@ export type ClubFormErrorCode =
   | "OUTING_CLOSED"
   | "SLIP_TEMPLATE_OFF"
   | "OUTING_ALREADY_SENT"
-  | "OUTING_ALREADY_SIGNED";
+  | "OUTING_ALREADY_SIGNED"
+  | "MADE_FORM_NOT_FOUND"
+  | "MADE_FORM_CLOSED"
+  | "MADE_FORM_LOCKED"
+  | "MADE_FORM_ALREADY_SENT"
+  | "MADE_FORM_ALREADY_ANSWERED";
 
 /** A club forms rule that stopped a request. Messages never carry an answer. */
 export class ClubFormError extends Error {

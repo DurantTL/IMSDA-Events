@@ -31,6 +31,8 @@ const client = {
   monthlyRecordAreaReviewSetting: { findUnique: async () => null, findFirst: async () => null },
   clubMonthlyReportItemReview: { updateMany: async () => ({ count: 0 }), count: async () => 0 },
   clubEventPointAward: { findMany: async () => [] },
+  // The club help address a closed-report message names (#2026): the seeded site's, set explicitly.
+  platformSettings: { findUnique: async () => ({ clubHelpEmail: "youth@imsda.org" }) },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
 

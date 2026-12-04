@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { noAccessCopy } from "@/modules/access/no-access-copy";
+import { noAccessCopy as noAccessCopyFor, attendeeStaffPageCopy } from "@/modules/access/no-access-copy";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
+import { seededBranding } from "./support/seeded-branding";
+
+// The seeded site's names (tests/support/seeded-branding.ts): "Iowa-Missouri Conference" is the short name.
+const noAccessCopy = (input: Omit<Parameters<typeof noAccessCopyFor>[0], "branding">) => noAccessCopyFor({ ...input, branding: seededBranding });
 
 describe("noAccessCopy (#1411 E6)", () => {
   const email = "staff@example.test";
@@ -9,13 +14,13 @@ describe("noAccessCopy (#1411 E6)", () => {
     expect(noAccessCopy({ from: "event-setup", hasEvents: false, email }).body).toContain("does not have an active event assignment");
   });
   it("names who to ask in each case, without repeating it in the body", () => {
-    expect(noAccessCopy({ from: null, hasEvents: false, email }).whoToAsk).toBe("an IMSDA event administrator");
+    expect(noAccessCopy({ from: null, hasEvents: false, email }).whoToAsk).toBe("an Iowa-Missouri Conference event administrator");
     expect(noAccessCopy({ from: "event-setup", hasEvents: true, email }).whoToAsk).toBe("a system administrator");
     expect(noAccessCopy({ from: null, hasEvents: true, email }).body).not.toMatch(/\bask\b/i);
   });
   it("says event creation needs a system administrator only from event setup", () => {
     expect(noAccessCopy({ from: "event-setup", hasEvents: true, email }).heading).toContain("Creating events needs a system administrator");
-    expect(noAccessCopy({ from: "event-setup", hasEvents: true, email }).body).toContain("New events are set up by IMSDA system administrators");
+    expect(noAccessCopy({ from: "event-setup", hasEvents: true, email }).body).toContain("New events are set up by Iowa-Missouri Conference system administrators");
     expect(noAccessCopy({ from: null, hasEvents: true, email }).heading).toContain("This page needs a system administrator");
     for (const from of ["event-setup", null]) {
       const copy = noAccessCopy({ from, hasEvents: true, email });
@@ -28,7 +33,7 @@ describe("noAccessCopy (#1411 E6)", () => {
     for (const hasEvents of [false, true]) {
       const copy = noAccessCopy({ from: "system", hasEvents, email, clubsAdmin: true });
       expect(copy.heading).toBe("System management needs a system administrator");
-      expect(copy.whoToAsk).toBe("an IMSDA system administrator");
+      expect(copy.whoToAsk).toBe("an Iowa-Missouri Conference system administrator");
       expect(copy.showClubs).toBe(true);
       expect(`${copy.heading} ${copy.body}`).not.toContain("event assignment");
       expect(copy.body).not.toMatch(/\bask\b/i);
@@ -56,3 +61,29 @@ describe("noAccessCopy (#1411 E6)", () => {
     expect(page).toContain('{copy.showHome && <Link className="primary-button full-button" href="/home">Go to Home</Link>}');
   });
 });
+
+describe("noAccessCopy names the organization from the settings (#2026)", () => {
+  const email = "staff@example.test";
+  const cases = [
+    ["an example name", resolveBranding({ shortName: "Riverside Union" }), "Riverside Union system administrators", "a Riverside Union system administrator"],
+    ["a name starting with a vowel", resolveBranding({ shortName: "Eastern Mission" }), "Eastern Mission system administrators", "an Eastern Mission system administrator"],
+    ["blank settings", resolveBranding(null), "conference system administrators", "a conference system administrator"],
+  ] as const;
+
+  for (const [label, branding, plural, singular] of cases) {
+    it(`reads naturally with ${label}`, () => {
+      const copies = [
+        noAccessCopyFor({ from: "event-setup", hasEvents: true, email, branding }),
+        noAccessCopyFor({ from: "system", hasEvents: true, email, clubsAdmin: true, branding }),
+        noAccessCopyFor({ from: null, hasEvents: true, email, branding }),
+        noAccessCopyFor({ from: null, hasEvents: false, email, branding }),
+        attendeeStaffPageCopy(email, branding),
+      ];
+      const text = copies.map((copy) => `${copy.body} ${copy.whoToAsk}`).join("\n");
+      expect(text).toContain(plural);
+      expect(copies[1]!.whoToAsk).toBe(singular);
+      expect(text).not.toMatch(/undefined|\bthe the\b|IMSDA|IMAdventist/i);
+    });
+  }
+});
+

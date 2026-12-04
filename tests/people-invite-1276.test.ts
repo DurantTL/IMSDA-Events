@@ -71,6 +71,8 @@ const client = {
   areaCoordinatorInvite: { findFirst: mocks.acFindFirst, findMany: mocks.acFindMany, findUnique: mocks.acFindUnique, create: mocks.acCreate, update: mocks.acUpdate, updateMany: mocks.acUpdateMany },
   areaCoordinatorGrant: { findUnique: mocks.areaGrantFindUnique, upsert: mocks.areaUpsert, updateMany: vi.fn() },
   messageOutbox: { create: mocks.outboxCreate },
+  // The branding the invite wording reads (#2026): the seeded site's names, set explicitly.
+  platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) },
   $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(client),
 };
 
@@ -217,7 +219,7 @@ describe("each kind of access alone", () => {
     expect(mocks.clubInviteCreate.mock.calls[0]![0].data.expiresAt).toBeInstanceOf(Date);
     const message = mocks.outboxCreate.mock.calls[0]![0].data;
     expect(message).toMatchObject({ templateKey: "CLUB_INVITE", recipientEmail: "pat@example.test", eventId: null });
-    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you as Club club_1's registrar on IMAdventist.");
+    expect(message.bodyTextSnapshot).toContain("The Iowa-Missouri Conference has invited you to be registrar for Club club_1 on IMAdventist.");
     expect(message.metadata).toMatchObject({ trigger: "CLUB_INVITE_SENT", accountEmail: true, clubInviteId: "ci-1" });
     expect(mocks.userCreate).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "CLUB_INVITE_CREATED", actorUserId: "u-sys" }), expect.anything());

@@ -123,7 +123,7 @@ describe("calendar feed repeats and closures", () => {
   it("writes RRULE and EXDATE on one event instead of expanding it", () => {
     const ics = buildCalendarIcs([
       item({ recurrence: { rule: "FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270601", exceptions: ["2026-10-21", "2026-10-12"] } }),
-    ], { baseUrl: "https://events.example.test", now });
+    ], { baseUrl: "https://events.example.test", now, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
     expect(ics).toContain("UID:entry-1@imsda-events");
     expect(ics).toContain("RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270601");
@@ -131,15 +131,15 @@ describe("calendar feed repeats and closures", () => {
   });
 
   it("writes no RRULE or EXDATE for a one-off and no EXDATE without skips", () => {
-    expect(buildCalendarIcs([item({})], { baseUrl: "https://x.test", now })).not.toMatch(/RRULE|EXDATE/);
-    expect(buildCalendarIcs([item({ recurrence: { rule: "FREQ=DAILY", exceptions: [] } })], { baseUrl: "https://x.test", now })).not.toContain("EXDATE");
+    expect(buildCalendarIcs([item({})], { baseUrl: "https://x.test", now, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } })).not.toMatch(/RRULE|EXDATE/);
+    expect(buildCalendarIcs([item({ recurrence: { rule: "FREQ=DAILY", exceptions: [] } })], { baseUrl: "https://x.test", now, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } })).not.toContain("EXDATE");
   });
 
   it("puts closures in the Office closure category alongside their own category", () => {
     const ics = buildCalendarIcs([
       item({ title: "Conference office closed", isClosure: true }),
       item({ key: "entry-2", title: "Holiday", isClosure: true, category: "Staff, HR" }),
-    ], { baseUrl: "https://x.test", now });
+    ], { baseUrl: "https://x.test", now, branding: { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" } });
     expect(ics).toContain(`CATEGORIES:${closureCategory}\r\n`);
     expect(ics).toContain(`CATEGORIES:${closureCategory},Staff\\, HR\r\n`);
   });
@@ -186,19 +186,19 @@ describe("lists and the month view", () => {
 });
 
 describe("subscribe links", () => {
-  const links = buildSubscribeLinks("https://events.example.test/");
+  const links = buildSubscribeLinks("https://events.example.test/", { productName: "IMAdventist", shortName: "Iowa-Missouri Conference" });
 
   it("builds every link from the canonical site URL", () => {
     expect(links.feedUrl).toBe("https://events.example.test/calendar/feed.ics");
     expect(links.webcalUrl).toBe("webcal://events.example.test/calendar/feed.ics");
     expect(links.apple).toBe("webcal://events.example.test/calendar/feed.ics");
     expect(links.google).toBe("https://calendar.google.com/calendar/render?cid=webcal%3A%2F%2Fevents.example.test%2Fcalendar%2Ffeed.ics");
-    expect(links.outlook).toBe("https://outlook.live.com/calendar/0/addfromweb?url=https%3A%2F%2Fevents.example.test%2Fcalendar%2Ffeed.ics&name=IMSDA%20conference%20calendar");
+    expect(links.outlook).toBe("https://outlook.live.com/calendar/0/addfromweb?url=https%3A%2F%2Fevents.example.test%2Fcalendar%2Ffeed.ics&name=Iowa-Missouri%20Conference%20calendar");
     expect(links.outlookWork).toContain("https://outlook.office.com/calendar/0/addfromweb?url=https%3A%2F%2Fevents.example.test%2Fcalendar%2Ffeed.ics");
   });
 
   it("follows the configured host, including a local http one", () => {
-    expect(buildSubscribeLinks("http://localhost:3000").webcalUrl).toBe("webcal://localhost:3000/calendar/feed.ics");
+    expect(buildSubscribeLinks("http://localhost:3000", { productName: "Events", shortName: "Events" }).webcalUrl).toBe("webcal://localhost:3000/calendar/feed.ics");
   });
 });
 

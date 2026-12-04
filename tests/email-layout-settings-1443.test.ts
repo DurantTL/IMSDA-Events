@@ -192,6 +192,42 @@ describe("reading the settings for a delivery run (#1443)", () => {
         findUnique: vi.fn(async () => ({ emailHeaderName: "A", emailClubHeaderName: "B", emailHelpEmail: null, emailHelpPhone: "(515) 555-0100" })),
       },
     });
-    expect(settings).toEqual({ headerName: "A", clubHeaderName: "B", helpEmail: null, helpPhone: "(515) 555-0100" });
+    expect(settings).toEqual({
+      headerName: "A",
+      clubHeaderName: "B",
+      helpEmail: null,
+      helpPhone: "(515) 555-0100",
+      organizationName: "Events",
+      regionLine: null,
+      logoUrl: null,
+      productName: "Events",
+    });
+  });
+
+  it("carries the organization's branding from Platform settings into the layout (#2026)", async () => {
+    const settings = await loadEmailLayoutSettings({
+      platformSettings: {
+        findUnique: vi.fn(async () => ({
+          emailHeaderName: "Camp Events",
+          emailClubHeaderName: "Camp Clubs",
+          emailHelpEmail: "help@example.test",
+          emailHelpPhone: null,
+          organizationName: "Example Conference",
+          regionLine: "Two States",
+          logoUrl: "https://cdn.example.test/logo.png",
+          productName: "Camp Events",
+        })),
+      },
+    });
+    expect(settings).toEqual({
+      headerName: "Camp Events",
+      clubHeaderName: "Camp Clubs",
+      helpEmail: "help@example.test",
+      helpPhone: null,
+      organizationName: "Example Conference",
+      regionLine: "Two States",
+      logoUrl: "https://cdn.example.test/logo.png",
+      productName: "Camp Events",
+    });
   });
 });

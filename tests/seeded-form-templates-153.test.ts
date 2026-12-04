@@ -10,7 +10,10 @@ import { isInformationTemplateAudience } from "@/modules/forms/information-audie
 import { formTemplates, getFormTemplate, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { bundledSeededFormTemplates, seededFormTemplateKeys } from "@/modules/forms/seeded-template-data";
 import { loadSeededFormTemplate } from "@/modules/forms/seeded-templates";
+import { resolveBranding } from "@/modules/system-admin/branding-domain";
 import fixture from "./fixtures/legacy-form-templates-153.json";
+
+const seededBranding = resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", conferenceAbbreviation: "IA-MO" });
 
 /** The template as JSON with object keys sorted and undefined dropped: the form the legacy fixture hashes. */
 function canonical(value: unknown): unknown {
@@ -41,7 +44,8 @@ describe("seeded form templates (#153)", () => {
     // The pre-#153 list: information form templates (#1222) were added after it and are checked in their own tests.
     expect(formTemplates.filter((template) => !isInformationTemplateAudience(template.audience)).map((template) => template.key)).toEqual(fixture.templates.map((entry) => entry.key));
     for (const legacy of fixture.templates) {
-      const current = getFormTemplate(legacy.key)!;
+      // The conference's names in the wording are placeholders filled from Platform settings (#2026): the pinned hashes are the wording the seeded settings give.
+      const current = getFormTemplate(legacy.key, seededBranding)!;
       expect({ key: legacy.key, sha256: digest(current), sections: current.definition.sections.length, fields: current.definition.sections.reduce((n, s) => n + s.fields.length, 0) })
         .toEqual({ key: legacy.key, sha256: legacy.sha256, sections: legacy.sections, fields: legacy.fields });
     }

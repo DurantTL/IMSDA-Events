@@ -93,7 +93,7 @@ function plain(value: string): string {
  * The notice. Takes names, a club name, an event name and a date text only. The same wording goes to the lead and to the
  * pastor, apart from the first line.
  */
-export function baptismNoticeContent(input: { names: readonly string[]; clubName: string; eventName: string; dates: string; role: BaptismRecipientRole }) {
+export function baptismNoticeContent(input: { names: readonly string[]; clubName: string; eventName: string; dates: string; role: BaptismRecipientRole; productName: string }) {
   const names = input.names.map(plain);
   const club = plain(input.clubName);
   const event = plain(input.eventName);
@@ -113,7 +113,7 @@ export function baptismNoticeContent(input: { names: readonly string[]; clubName
       "",
       "Please follow up with the family.",
       "",
-      "IMAdventist",
+      input.productName,
     ].join("\n"),
   };
 }

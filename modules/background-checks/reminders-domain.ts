@@ -188,6 +188,8 @@ export function sterlingDirectorEmail(input: {
   clubName: string;
   people: ReadonlyArray<{ name: string; state: ReminderState }>;
   clubUrl: string;
+  /** The product's name from Platform settings, the closing line. */
+  productName: string;
 }) {
   const expiring = input.people.filter((person) => person.state === "FLAGGED").map((person) => person.name);
   const notCurrent = input.people.filter((person) => person.state !== "FLAGGED").map((person) => person.name);
@@ -199,12 +201,12 @@ export function sterlingDirectorEmail(input: {
   ];
   if (expiring.length > 0) lines.push("Expiring soon", ...expiring.map((name) => `- ${name}`), "");
   if (notCurrent.length > 0) lines.push("Not current", ...notCurrent.map((name) => `- ${name}`), "");
-  lines.push(...WHAT_TO_DO, "", `You can see who still needs a check on your club roster: ${input.clubUrl}`, "", "IMAdventist");
+  lines.push(...WHAT_TO_DO, "", `You can see who still needs a check on your club roster: ${input.clubUrl}`, "", input.productName);
   return { subject: `Sterling Volunteers checks to follow up for ${input.clubName}`, bodyText: lines.join("\n") };
 }
 
 /** One email to the volunteer, about themselves only. */
-export function sterlingVolunteerEmail(input: { name: string; clubName: string; state: ReminderState }) {
+export function sterlingVolunteerEmail(input: { name: string; clubName: string; state: ReminderState; productName: string }) {
   const lines = [
     `Hi ${firstNameOf(input.name)},`,
     "",
@@ -216,7 +218,7 @@ export function sterlingVolunteerEmail(input: { name: string; clubName: string; 
     "",
     "If you have already done this, thank you. It can take a little while to show up.",
     "",
-    "IMAdventist",
+    input.productName,
   ];
   return { subject: "Your Sterling Volunteers check needs attention", bodyText: lines.join("\n") };
 }
@@ -250,6 +252,7 @@ export function planSterlingReminders(input: {
   people: readonly ReminderPerson[];
   directorsByClub: ReadonlyMap<string, readonly ReminderDirector[]>;
   clubUrl: (organizationId: string) => string;
+  productName: string;
 }): ReminderPlan {
   const messages: ReminderMessage[] = [];
   const outcomes = new Map<string, ReminderPersonOutcome>();
@@ -276,7 +279,7 @@ export function planSterlingReminders(input: {
     const clubName = people[0]!.clubName;
     const ordered = [...people].sort((a, b) => a.name.localeCompare(b.name, "en-US") || a.rosterMemberId.localeCompare(b.rosterMemberId));
     for (const director of directors.sort((a, b) => a.email.localeCompare(b.email))) {
-      const content = sterlingDirectorEmail({ directorName: director.name, clubName, people: ordered, clubUrl: input.clubUrl(organizationId) });
+      const content = sterlingDirectorEmail({ directorName: director.name, clubName, people: ordered, clubUrl: input.clubUrl(organizationId), productName: input.productName });
       messages.push({
         key: `director:${organizationId}:${director.email}`,
         kind: "DIRECTOR",
@@ -322,6 +325,7 @@ export function planSterlingReminders(input: {
       name: first.name,
       clubName: joinNames(clubs),
       state: rows.some((row) => row.state !== "FLAGGED") ? "NOT_COMPLIANT" : "FLAGGED",
+      productName: input.productName,
     });
     messages.push({
       key: `volunteer:${personId}:${own}`,

@@ -1,6 +1,7 @@
 import { buildCalendarIcs, calendarDateIn, type CalendarItem } from "@/modules/calendar/domain";
 import { getPublicEventLanding } from "@/modules/events/public-repository";
 import { siteBaseUrl } from "@/modules/calendar/subscribe";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { withRequestContext } from "@/lib/request-context";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ async function getHandler(_request: Request, context: { params: Promise<{ eventS
     status: "SCHEDULED",
     registrationOpen: false,
   };
-  return new Response(buildCalendarIcs([item], { baseUrl: siteBaseUrl(), now: new Date() }), {
+  return new Response(buildCalendarIcs([item], { baseUrl: siteBaseUrl(), now: new Date(), branding: await loadBranding() }), {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
       "Content-Disposition": `attachment; filename="${event.slug.replace(/[^a-z0-9-]/gi, "-")}.ics"`,

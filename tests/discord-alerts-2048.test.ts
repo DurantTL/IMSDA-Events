@@ -160,17 +160,17 @@ describe("the address check", () => {
 
 describe("the message", () => {
   it("is Discord format, capped at 2000 characters, with mentions switched off and a fixed name", () => {
-    const payload = buildDiscordPayload({ severity: "URGENT", summary: "x".repeat(5000), detail: "@everyone <@123>" });
+    const payload = buildDiscordPayload({ severity: "URGENT", summary: "x".repeat(5000), detail: "@everyone <@123>" }, "events.example.test");
     expect(payload.content.length).toBeLessThanOrEqual(2000);
     expect(payload.allowed_mentions).toEqual({ parse: [] });
-    expect(payload.username).toBe("IMAdventist Events");
+    expect(payload.username).toBe("events.example.test");
     expect(Object.keys(payload).sort()).toEqual(["allowed_mentions", "content", "username"]);
   });
 
   it("reads plainly", () => {
-    expect(buildDiscordPayload({ severity: "URGENT", summary: "Email delivery is falling behind", detail: "31 messages are due" }).content)
+    expect(buildDiscordPayload({ severity: "URGENT", summary: "Email delivery is falling behind", detail: "31 messages are due" }, "events.example.test").content)
       .toBe("[URGENT] Email delivery is falling behind - 31 messages are due");
-    expect(buildDiscordPayload({ severity: "INFO", summary: "Email delivery is keeping up again.", backToNormal: true }).content)
+    expect(buildDiscordPayload({ severity: "INFO", summary: "Email delivery is keeping up again.", backToNormal: true }, "events.example.test").content)
       .toBe("[Back to normal] Email delivery is keeping up again.");
   });
 

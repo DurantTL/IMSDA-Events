@@ -1,7 +1,6 @@
 "use client";
 
 import { BrandLink } from "@/components/brand-link";
-import { PRODUCT_NAME } from "@/lib/brand";
 import { StaffViewerProvider } from "@/components/staff-viewer-context";
 import type { HelpViewer } from "@/modules/help/visibility";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -324,7 +323,7 @@ export function AppShell({
       <a className="skip-link" href="#workspace-content">Skip to main content</a>
       <StaffKeyboardWatch />
       <header className={styles.topbar} data-shell-region>
-        <BrandLink guarded className={styles.brand} wordmark={<span className={styles.brandText}><strong>{PRODUCT_NAME}</strong><small>Events</small></span>} />
+        <BrandLink guarded className={styles.brand} section={{ text: "Events", productFirst: true, className: styles.brandText }} />
         <StaffHeaderSearch destinations={searchDestinations} inputId={destinationSearchInputId} />
         <div className={styles.topActions}>
           <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpPageTitle} aria-current={isHelpRoute ? "page" : undefined}>

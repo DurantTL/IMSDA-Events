@@ -6,6 +6,7 @@ import { isEmailPrimarySes } from "@/integrations/email/provider";
 import { getPrisma } from "@/lib/prisma";
 import { suppressAddress } from "@/modules/communications/email-suppression";
 import { retireClubFormLinkForMessage } from "@/modules/club-forms/link-email";
+import { retireClubMadeFormLinkForMessage } from "@/modules/club-made-forms/link-email";
 import {
   mapResendDeliveryEvent,
   providerTransitionUpdate,
@@ -110,6 +111,7 @@ export async function recordResendWebhookEvent(
         // so it must not kill the parent's link. A message that carries no link matches nothing.
         if (applied.count > 0 && ["BOUNCED", "FAILED", "SUPPRESSED"].includes(transition.status)) {
           await retireClubFormLinkForMessage(tx, message.id, occurredAt);
+          await retireClubMadeFormLinkForMessage(tx, message.id, occurredAt);
         }
       }
       // Resend and SES share one do-not-send list (#1444). Only while SES is the primary, so a late Resend report still

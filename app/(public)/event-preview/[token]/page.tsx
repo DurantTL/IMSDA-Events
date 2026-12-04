@@ -4,6 +4,8 @@ import { PublicEventLandingView } from "@/components/public-event-landing-view";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import { getEventPreviewLanding } from "@/modules/events/public-repository";
 import { findPreviewLinkByToken } from "@/modules/events/preview-link-repository";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import styles from "./event-preview.module.css";
@@ -38,6 +40,7 @@ export default async function EventPreviewPage({ params }: PreviewPageProps) {
       landing={landing}
       hubContent={hubContent}
       autoCards={autoCards}
+      contact={brandingContactLink(await loadBranding())}
       assetUrl={(assetId) => `${assetBase}/${encodeURIComponent(assetId)}`}
       preview
       banner={(

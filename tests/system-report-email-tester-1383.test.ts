@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/logger", async () => ({ ...(await vi.importActual<object>("@/lib/logger")), logError: mocks.logError }));
-vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ messageOutbox: mocks.outbox, messageProviderEvent: mocks.providerEvents }) }));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ messageOutbox: mocks.outbox, messageProviderEvent: mocks.providerEvents, platformSettings: { findUnique: async () => ({ productName: SEEDED_EMAIL_LAYOUT_SETTINGS.productName }) } }) }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/request-security", () => ({
   rejectCrossOriginRequest: (request: Request) => (
@@ -52,7 +52,8 @@ import {
   runEmailTest,
   type EmailTestRow,
 } from "@/modules/system-admin/system-report/email-tester";
-import { SYSTEM_TEST_EMAIL_SUBJECT } from "@/modules/communications/system-test-email";
+import { systemTestEmailSubject } from "@/modules/communications/system-test-email";
+import { SEEDED_EMAIL_LAYOUT_SETTINGS } from "./fixtures/email-layout-settings";
 
 /** #1383: the System report's email tester. Synthetic data only; no provider is ever called. */
 
@@ -150,7 +151,7 @@ describe("email tester: sending", () => {
       recipientKind: "TEST",
       recipientEmail: "admin@example.org",
       senderEmailSnapshot: "events@example.org",
-      subjectSnapshot: SYSTEM_TEST_EMAIL_SUBJECT,
+      subjectSnapshot: systemTestEmailSubject("IMAdventist"),
       status: "PENDING",
     });
     expect(data.accountUserId).toBeUndefined();

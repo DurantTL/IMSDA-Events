@@ -37,6 +37,7 @@ import {
   appendEmailPlainTextFooter,
   emailIsClubLinked,
   emailIsClubEmail,
+  CLUB_CALENDAR_STAFF_WHY_LINE,
   emailLayoutContent,
   plainTextToEmailBodyHtml,
   renderEmailLayoutDocument,
@@ -56,6 +57,11 @@ import {
   prepareClubFormLinkBodyForDelivery,
   retireClubFormLinkForMessage,
 } from "@/modules/club-forms/link-email";
+import {
+  CLUB_MADE_FORM_LINK_TEMPLATE_KEY,
+  prepareClubMadeFormLinkBodyForDelivery,
+  retireClubMadeFormLinkForMessage,
+} from "@/modules/club-made-forms/link-email";
 import {
   STAFF_DRAFT_LINK_TEMPLATE_KEY,
   prepareStaffDraftLinkBodyForDelivery,
@@ -708,6 +714,11 @@ async function cancelIfClubCalendarReminderObsolete(
   return true;
 }
 
+/** A club calendar reminder queued for a registrar or reporter (#1999); only the server writes this metadata. */
+function isStaffCalendarReminder(metadata: unknown) {
+  return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).staffRecipient === true;
+}
+
 function announcementIdOf(metadata: unknown) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
   const value = (metadata as Record<string, unknown>).announcementId;
@@ -1071,6 +1082,7 @@ async function recoverStaleClaims(
       // Out of attempts: a club form link that never arrived must not stay live (#610). A message with no link matches nothing.
       if (terminal) {
         await retireClubFormLinkForMessage(tx, candidate.id, completedAt);
+        await retireClubMadeFormLinkForMessage(tx, candidate.id, completedAt);
         await retireHealthRecordLinkForMessage(tx, candidate.id, completedAt);
       }
       return true;
@@ -1382,6 +1394,13 @@ async function retireUndeliveredLinks(prisma: DeliveryPrisma, message: ClaimedMe
       logError("Unable to withdraw a club form link after its email finally failed.", retireError);
     }
   }
+  if (message.templateKey === CLUB_MADE_FORM_LINK_TEMPLATE_KEY) {
+    try {
+      await retireClubMadeFormLinkForMessage(prisma as unknown as PrismaClient, message.id, at);
+    } catch (retireError) {
+      logError("Unable to withdraw a club-made form link after its email finally failed.", retireError);
+    }
+  }
   if (message.templateKey === STAFF_DRAFT_LINK_TEMPLATE_KEY) {
     try {
       await retireStaffDraftLinkForMessage(prisma as unknown as PrismaClient, message.id, at);
@@ -1639,6 +1658,7 @@ async function runDeliveryLoop(
         recipientEmail: message.recipientEmail,
         replyToEmail: message.replyToEmailSnapshot,
         eventScoped: message.eventId !== null,
+        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY && isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null,
       });
       // Only a row with an HTML snapshot is flattened; a pre-HTML text-only row goes out word for word. Every text part
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
@@ -1669,9 +1689,14 @@ async function runDeliveryLoop(
           bodyHtml: parts.bodyHtml ?? plainTextToEmailBodyHtml(preparedBody.bodyText, {
             codeBox: preparedBody.codeBox,
             buttonOrigins: siteOrigins(),
+            productName: layout.productName,
           }),
           preheader: message.preheaderSnapshot,
           headerName: layout.headerName,
+          organizationName: layout.organizationName,
+          subline: layout.subline,
+          logoUrl: layout.logoUrl,
+          productName: layout.productName,
           whyLine: layout.whyLine,
           helpLine: layout.helpLine,
           unsubscribeUrl: unsubscribe?.pageUrl ?? null,
@@ -1859,6 +1884,14 @@ async function prepareAccountEmailBody(
   // A club form's private link (#610): the token is minted here, at delivery.
   if (input.templateKey === CLUB_FORM_LINK_TEMPLATE_KEY) {
     return prepareClubFormLinkBodyForDelivery({
+      messageId: input.messageId,
+      bodyText: input.bodyText,
+      now: input.now,
+    });
+  }
+  // A club-made form's private link (#2098): the token is minted here, at delivery.
+  if (input.templateKey === CLUB_MADE_FORM_LINK_TEMPLATE_KEY) {
+    return prepareClubMadeFormLinkBodyForDelivery({
       messageId: input.messageId,
       bodyText: input.bodyText,
       now: input.now,

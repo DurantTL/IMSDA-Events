@@ -51,7 +51,6 @@ export const DISCORD_PENDING_KEY_PREFIX = "discord-pending.";
 /** The condition for "open alerts": not resolved, and not a one-time notice. */
 export const OPEN_ALERT_WHERE = { resolvedAt: null, NOT: { key: { startsWith: NOTICE_KEY_PREFIX } } } as const;
 
-export const DISCORD_USERNAME = "IMAdventist Events";
 export const DISCORD_CONTENT_MAX = 2000;
 
 const DISCORD_HOSTS = new Set([
@@ -117,17 +116,17 @@ export type DiscordPayload = {
 const SEVERITY_WORD: Record<DiscordMessageSeverity, string> = { URGENT: "URGENT", WATCH: "Watch", INFO: "Info" };
 
 /** Builds the Discord body. It takes only the fields that are safe to send; there is no way to pass anything else. */
-export function buildDiscordPayload(message: DiscordMessage): DiscordPayload {
+/** The message as Discord takes it. `siteName` is the bot's display name (the site's host: `alertSiteName`); Discord allows up to 80 characters. */
+export function buildDiscordPayload(message: DiscordMessage, siteName: string): DiscordPayload {
   const label = message.backToNormal ? "Back to normal" : SEVERITY_WORD[message.severity];
   const text = `[${label}] ${message.summary}${message.detail ? ` - ${message.detail}` : ""}`;
   const content = text.length > DISCORD_CONTENT_MAX ? `${text.slice(0, DISCORD_CONTENT_MAX - 3)}...` : text;
-  return { username: DISCORD_USERNAME, content, allowed_mentions: { parse: [] } };
+  return { username: siteName.slice(0, 80), content, allowed_mentions: { parse: [] } };
 }
 
-export const DISCORD_TEST_MESSAGE: DiscordMessage = {
-  severity: "INFO",
-  summary: "This is a test message from IMAdventist Events. Alerts will appear in this channel.",
-};
+export function discordTestMessage(siteName: string): DiscordMessage {
+  return { severity: "INFO", summary: `This is a test message from ${siteName}. Alerts will appear in this channel.` };
+}
 
 /** The group a stored alert key belongs to (a "system." key from the alert scan). */
 export function discordGroupForAlertKey(key: string): DiscordGroup {

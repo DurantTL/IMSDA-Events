@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError, logInfo } from "@/lib/logger";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadBranding } from "@/modules/system-admin/branding";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { coordinatorGrantActive } from "@/modules/event-locations/domain";
 import { grantMinistries, ministriesIncludeKind } from "@/modules/organizations/area-coordinator-ministries-domain";
@@ -196,7 +197,7 @@ export async function sendDueLocationWaitlistDigests(
     logInfo("Location waitlist digest is waiting for account email to be configured.", { waiting });
     return { ...result, status: "EMAIL_NOT_CONFIGURED" };
   }
-  const sender = getAccountEmailSender();
+  const sender = getAccountEmailSender(await loadBranding());
 
   const queued = await prisma.$transaction(async (tx) => {
     const changes = await tx.locationWaitlistChange.findMany({

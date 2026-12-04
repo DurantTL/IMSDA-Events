@@ -253,15 +253,15 @@ export function NotificationsWorkspace({
         </label>
         <label>
           Conference orders address
-          <input type="email" placeholder="youth@imsda.org" {...field("conferenceOrdersEmail")} />
+          <input type="email" placeholder="youth@example.org" {...field("conferenceOrdersEmail")} />
           <small>
             Gets the order email when a club orders patches and pins from the conference (club, church, director, items, quantities and total).
-            Leave blank to use the youth department address, youth@imsda.org.
+            Leave blank to use the club help address in Platform settings.
           </small>
         </label>
         <label>
           Security alert address
-          <input type="email" placeholder="security@imsda.org" {...field("securityAlertEmail")} />
+          <input type="email" placeholder="security@example.org" {...field("securityAlertEmail")} />
           <small>
             Gets a short alert when a staff, club leader or attendee sign-in locks after too many wrong passwords or two-step codes,
             as well as the account holder. Leave blank to tell only the account holder.
@@ -269,7 +269,7 @@ export function NotificationsWorkspace({
         </label>
         <label>
           Support contact
-          <input type="email" placeholder="support@imsda.org" {...field("supportContact")} />
+          <input type="email" placeholder="support@example.org" {...field("supportContact")} />
           <small>Gets event feature requests. It is also the platform&apos;s support contact.</small>
         </label>
         <div className="form-actions">

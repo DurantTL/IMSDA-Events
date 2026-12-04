@@ -69,6 +69,7 @@ beforeEach(() => {
   dependencies.getServerEnv.mockReturnValue({
     ALERT_WEBHOOK_URL: "https://hooks.test/imsda",
     ALERT_REPEAT_MINUTES: 60,
+    APP_BASE_URL: "https://events.example.test",
   });
 });
 
@@ -100,7 +101,8 @@ describe("dispatching", () => {
       correlationId: "corr-1",
     });
     // Slack and Teams render `text`; everything else can read the fields.
-    expect(body.text).toContain("[URGENT] IMAdventist: Email delivery is falling behind");
+    // The alert names the site by the host of its own address (APP_BASE_URL), never by an organization or product.
+    expect(body.text).toContain("[URGENT] events.example.test: Email delivery is falling behind");
     expect(upserts).toHaveLength(1);
   });
 

@@ -37,11 +37,12 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
   it("has BrandLink render the symbol inside a link to /calendar named IMAdventist calendar", () => {
     const source = read("components/brand-link.tsx");
     expect(source).toContain('BRAND_LINK_HREF = "/calendar"');
-    expect(source).toContain("BRAND_LINK_LABEL = BRAND_CALENDAR_LABEL");
-    expect(source).toContain("BRAND_LINK_LABEL");
+    // The name and symbol come from the stored branding (#2026): "<product name> calendar" and the stored logo or the product symbol.
+    expect(source).toContain("branding.calendarLabel");
     expect(source).toContain("GuardedLink");
+    expect(source).toContain("branding.logo.src");
     expect(source).toContain("BRAND_SYMBOL_PATH");
-    expect(source).toMatch(/aria-label=\{label \?\? /);
+    expect(source).toMatch(/aria-label=\{accessibleName\}/);
     expect(read("components/brand-link.module.css")).toContain("min-height: 44px");
   });
 
