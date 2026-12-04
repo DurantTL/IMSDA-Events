@@ -294,6 +294,12 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                     ))}
                   </tbody>
                 </table>
+                {sorted.rows.length === 0 && (
+                  <p className="field-help" data-honor-no-match="">
+                    No honors match these filters.{" "}
+                    <button className="text-button" onClick={() => { search.setValue(""); setApprovedBy("all"); setPatch("all"); }} type="button">Clear filters</button>
+                  </p>
+                )}
               </div>
             </>
           )}

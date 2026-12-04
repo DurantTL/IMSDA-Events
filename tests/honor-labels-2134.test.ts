@@ -53,7 +53,7 @@ describe("approval labels (#2134)", () => {
 
   it("renders the label with a spelled-out name, and the optional note", async () => {
     const mounted = await mount(createElement(HonorLabels, { approvalAuthority: "General Conference", catalogNumber: "" }));
-    expect(mounted.container.querySelector("[data-honor-approval=GC]")?.textContent).toBe("GCApproved by the General Conference");
+    expect(mounted.container.querySelector("[data-honor-approval=GC]")?.textContent).toBe("GC, approved by the General Conference");
     expect(mounted.container.querySelector("[aria-hidden=true]")?.textContent).toBe("GC");
     expect(mounted.container.textContent).toContain("Optional, no AdventSource patch");
     await mounted.unmount();
@@ -175,9 +175,9 @@ describe("picker tags (#2134)", () => {
     await act(async () => { input().focus(); });
     const list = items();
     expect(list.map((text) => text?.slice(0, 5))).toEqual(["Beta ", "Campi", "Epsil", "Alpha", "Delta", "Zeta "]);
-    expect(list[0]).toContain("Approved by the General Conference");
+    expect(list[0]).toContain("approved by the General Conference");
     expect(list[3]).toContain("Optional, no AdventSource patch");
-    expect(list[4]).toBe("Delta Birds Optional, no AdventSource patch");
+    expect(list[4]).toBe("Delta Birds , Optional, no AdventSource patch");
   });
 
   it("filters by a typed GC", async () => {
@@ -192,7 +192,7 @@ describe("picker tags (#2134)", () => {
     mounted = await mount(createElement(HonorMultiSelect, { onChange: vi.fn(), options: HONORS.map((honor) => ({ ...honor, code: `S-${honor.id}` })), value: [] }));
     const rows = [...mounted.container.querySelectorAll("[data-testid=honor-multi-options] li")].map((row) => row.textContent ?? "");
     expect(rows[0]).toContain("Beta Camping");
-    expect(rows[0]).toContain("Approved by the General Conference");
+    expect(rows[0]).toContain("approved by the General Conference");
     expect(rows[3]).toContain("Optional, no AdventSource patch");
   });
 });

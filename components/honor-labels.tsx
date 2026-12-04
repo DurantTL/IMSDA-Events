@@ -8,7 +8,7 @@ export function HonorApprovalLabel({ approvalAuthority }: { approvalAuthority: s
   return (
     <span className={styles.authority} data-honor-approval={label.short}>
       <span aria-hidden="true">{label.short}</span>
-      <span className="sr-only">{label.spoken}</span>
+      <span className="sr-only">, {label.spoken.charAt(0).toLowerCase() + label.spoken.slice(1)}</span>
     </span>
   );
 }
@@ -16,7 +16,7 @@ export function HonorApprovalLabel({ approvalAuthority }: { approvalAuthority: s
 /** "Optional, no AdventSource patch" when the honor has no catalog number. Nothing when it has one or it was not loaded. */
 export function HonorPatchNote({ catalogNumber }: { catalogNumber: string | null | undefined }) {
   if (hasPatch(catalogNumber) !== false) return null;
-  return <span className={styles.note} data-honor-optional="">{OPTIONAL_PATCH_NOTE}</span>;
+  return <span className={styles.note} data-honor-optional=""><span className="sr-only">, </span>{OPTIONAL_PATCH_NOTE}</span>;
 }
 
 /** Both labels together, for a catalog row, a picker option or an honor page. Nothing at all when neither applies. */

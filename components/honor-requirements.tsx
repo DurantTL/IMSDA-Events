@@ -1,7 +1,7 @@
 import { ClipboardList } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { HonorCategoryLabel } from "@/components/honor-category-label";
-import { HonorApprovalLabel, HonorPatchNote } from "@/components/honor-labels";
+import { HonorPatchNote } from "@/components/honor-labels";
 import { hasPatch } from "@/modules/honors/honor-labels";
 import styles from "@/components/honor-requirements.module.css";
 import type { HonorCategory } from "@/modules/honors/domain";
@@ -103,7 +103,7 @@ export function HonorRequirementPanels({ honor, requirements, emptyHint, heading
           <li>Status: <span className={`status-chip ${honor.isActive ? "green" : "gold"}`}>{honor.isActive ? "Active" : "Inactive"}</span></li>
           {honor.skillLevel ? <li data-honor-fact="skill-level">Skill level: {honor.skillLevel}</li> : null}
           {honor.yearIntroduced ? <li data-honor-fact="year-introduced">Year introduced: {honor.yearIntroduced}</li> : null}
-          {honor.approvalAuthority ? <li data-honor-fact="approval-authority">Approval authority: {honor.approvalAuthority} <HonorApprovalLabel approvalAuthority={honor.approvalAuthority} /></li> : null}
+          {honor.approvalAuthority ? <li data-honor-fact="approval-authority">Approval authority: {honor.approvalAuthority}</li> : null}
           {hasPatch(honor.catalogNumber) === true ? <li data-honor-fact="adventsource-patch">AdventSource patch: catalog number {honor.catalogNumber}</li> : null}
           {hasPatch(honor.catalogNumber) === false ? <li data-honor-fact="adventsource-patch"><HonorPatchNote catalogNumber={honor.catalogNumber} /></li> : null}
           {masterAwards.length > 0 ? (

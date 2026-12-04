@@ -2,6 +2,7 @@
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
 .toolbar > label { flex: 1 1 220px; min-width: 0; }
 .toolbar > label.filter { display: grid; gap: 4px; flex: 0 1 11rem; min-width: 0; }
+.filter select { min-height: var(--target-touch, 44px); }
 .toolbarTools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .definition { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.55; }
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin: 0; padding: 0; list-style: none; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
