@@ -128,6 +128,10 @@
   font-weight: 700;
 }
 
+.backLink {
+  text-decoration: underline;
+}
+
 .notice {
   margin: 0;
   border: 1px solid var(--line);

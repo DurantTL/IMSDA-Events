@@ -93,7 +93,7 @@ export default async function StaffSearchPage({ searchParams }: { searchParams: 
       {limited ? <p className={styles.notice} role="status">Too many searches. Wait a moment and try again.</p> : null}
       {!state.query ? <p className={styles.empty}>Type a page, name, club, event, church or invoice number to search.</p> : null}
       {notes.map((note) => <p className={styles.notice} key={note}>{note}</p>)}
-      {pastTheEnd ? <p className={styles.empty}>No more results. <Link href={hrefFor(1)} prefetch={false}>Back to page 1</Link></p> : null}
+      {pastTheEnd ? <><p className={styles.empty}>No more results.</p><Link className={`${styles.more} ${styles.backLink}`} href={hrefFor(1)} prefetch={false}>Back to page 1</Link></> : null}
       {state.query && !limited && !pastTheEnd && shown.length === 0 && (notes.length === 0 || state.pages) ? <p className={styles.empty}>Nothing matches. Try a different word{state.type ? ", or choose All" : ""}.</p> : null}
 
       {shown.map((view) => (
