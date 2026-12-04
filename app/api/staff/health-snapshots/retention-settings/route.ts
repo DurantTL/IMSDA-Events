@@ -5,7 +5,7 @@ import { healthApiError, healthJson, readHealthJson } from "@/modules/health-rec
 import { requireSnapshotAdminViewer, updateRetentionSettings, viewRetentionSettings } from "@/modules/health-records/snapshot-access-repository";
 
 // Values are checked by the repository (whole numbers within bounds), so a wrong type gets the same readable answer.
-const bodySchema = z.object({ periods: z.record(z.string(), z.unknown()), reason: z.string().max(2000).optional() }).strict();
+const bodySchema = z.object({ periods: z.record(z.string(), z.unknown()), loaded: z.record(z.string(), z.unknown()), reason: z.string().max(2000).optional() }).strict();
 
 /** The health record retention periods (#2139). System administrators only; works with the health records switch off. */
 async function getHandler() {

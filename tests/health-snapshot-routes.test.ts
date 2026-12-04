@@ -194,7 +194,7 @@ describe("retention periods (#2139)", () => {
   it("refuses a non-administrator on both methods before reading a body", async () => {
     state.repo.requireSnapshotAdminViewer.mockRejectedValue(new HealthRecordError("FORBIDDEN", "Sealed health copies can be opened only by a system administrator, with break-glass."));
     expect((await retentionRoute.GET(get())).status).toBe(403);
-    expect((await retentionRoute.PUT(put({ periods }))).status).toBe(403);
+    expect((await retentionRoute.PUT(put({ periods, loaded: periods }))).status).toBe(403);
     expect(state.repo.viewRetentionSettings).not.toHaveBeenCalled();
     expect(state.repo.updateRetentionSettings).not.toHaveBeenCalled();
   });
@@ -202,7 +202,7 @@ describe("retention periods (#2139)", () => {
   it("answers an unknown-route 404 to a non-administrator with the switch off", async () => {
     state.enabled = false;
     state.repo.requireSnapshotAdminViewer.mockRejectedValue(new HealthRecordError("NOT_FOUND", "That page could not be found."));
-    expect((await retentionRoute.PUT(put({ periods }))).status).toBe(404);
+    expect((await retentionRoute.PUT(put({ periods, loaded: periods }))).status).toBe(404);
   });
 
   it("reads and saves as a system administrator, with the switch optional", async () => {
@@ -210,12 +210,17 @@ describe("retention periods (#2139)", () => {
     state.repo.viewRetentionSettings.mockResolvedValue(periods);
     state.repo.updateRetentionSettings.mockResolvedValue({ changed: true, periods });
     expect(await (await retentionRoute.GET(get())).json()).toEqual({ periods });
-    expect((await retentionRoute.PUT(put({ periods, reason: REASON }))).status).toBe(200);
-    expect(state.repo.updateRetentionSettings).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, { periods, reason: REASON });
+    expect((await retentionRoute.PUT(put({ periods, loaded: periods, reason: REASON }))).status).toBe(200);
+    expect(state.repo.updateRetentionSettings).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, { periods, loaded: periods, reason: REASON });
     for (const call of state.repo.requireSnapshotAdminViewer.mock.calls) expect(call[2]).toMatchObject({ flagOptional: true });
   });
 
+  it("rejects a save with no loaded values", async () => {
+    expect((await retentionRoute.PUT(put({ periods }))).status).toBe(400);
+    expect(state.repo.updateRetentionSettings).not.toHaveBeenCalled();
+  });
+
   it("rejects an unknown body field", async () => {
-    expect((await retentionRoute.PUT(put({ periods, extra: 1 }))).status).toBe(400);
+    expect((await retentionRoute.PUT(put({ periods, loaded: periods, extra: 1 }))).status).toBe(400);
   });
 });

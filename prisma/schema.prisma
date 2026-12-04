@@ -9374,14 +9374,6 @@ enum HealthSnapshotHoldScope {
   EVENT
 }
 
-/// A sealed, immutable copy of one person's health record and consent as it stood
-/// for one event (#924, ADR 0005 Addendum B). One per person per event. Every
-/// field is a `HealthRecordSnapshotField` row sealed with `lib/secret-box.ts` under
-/// `health-snapshot:<snapshotId>:<fieldKey>`. The row itself holds no health text and no
-/// birth date: only dates, a version and counts. It is separate from the live
-/// record, so deleting the live record leaves it. Database triggers refuse every
-/// UPDATE and every DELETE except the retention job's and event deletion's.
-/// Opened only through break-glass.
 /// The one conference-wide record of health record retention periods (#2139). Read through
 /// `modules/health-records/retention-settings.ts`, with the constants in `snapshot-retention.ts` as the fallback when the
 /// row is missing. Sealing reads the first three; the rest are recorded for later and nothing reads them yet. The values
@@ -9398,6 +9390,14 @@ model HealthRetentionSettings {
   updatedByUserId                  String?
 }
 
+/// A sealed, immutable copy of one person's health record and consent as it stood
+/// for one event (#924, ADR 0005 Addendum B). One per person per event. Every
+/// field is a `HealthRecordSnapshotField` row sealed with `lib/secret-box.ts` under
+/// `health-snapshot:<snapshotId>:<fieldKey>`. The row itself holds no health text and no
+/// birth date: only dates, a version and counts. It is separate from the live
+/// record, so deleting the live record leaves it. Database triggers refuse every
+/// UPDATE and every DELETE except the retention job's and event deletion's.
+/// Opened only through break-glass.
 model HealthRecordSnapshot {
   id             String                 @id @default(cuid())
   personId       String
