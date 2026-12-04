@@ -64,6 +64,7 @@ describe("the registry", () => {
       "/people/matches": `${notSearchable}: identity merging stays a human decision`,
       "/people/profile-updates": `${notSearchable}: system administrators only, like the identity queue`,
       "/help/glossary": `${notSearchable}: already in search`,
+      "/search": `${notSearchable}: the header search's own full results page (#2109)`,
       "/admin/clubs/health-import": inClubsMenu,
       "/admin/clubs/import": inClubsMenu,
       "/admin/clubs/reports/year-end": inClubsMenu,
