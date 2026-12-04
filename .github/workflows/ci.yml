@@ -517,6 +517,8 @@ jobs:
       # database on this same Postgres service (the CI role may create databases),
       # so it cannot touch the seeded data above (#740).
       - run: npm run test:eadventist-import
+      # The deploy-time honor sync (#2133): run twice on the shipped files; the second run changes nothing.
+      - run: npm run test:honor-sync
 
   # The HTTP suites call the real public routes, so this shard builds the app
   # and starts it against its own migrated and seeded database.

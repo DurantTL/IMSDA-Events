@@ -369,11 +369,12 @@ built-in forms come from Platform settings (issue
 
 - **Content loaded on every start.** The `app` container's entrypoint runs
   `npm run club-forms:sync`, `lodging:sync`, `form-templates:sync`,
-  `event-content:sync` and `conference-supplies:sync`. They add the Camp
+  `event-content:sync`, `conference-supplies:sync` and `honors:sync`. They add the Camp
   Heritage and Sunnydale lodging templates, the Women's Retreat, Camp Meeting,
   Spring Camporee and Music Festival form templates, the Camp Meeting meal and
-  cancellation presets, the club form templates and the conference's club
-  supplies. They add or update their own rows only, and run again on each start.
+  cancellation presets, the club form templates, the conference's club
+  supplies and the honor catalog with its wiki facts and requirement text
+  (`prisma/seed-data/honors/NOTICE.md` gives the source and license). They add or update their own rows only, and run again on each start.
   This is event content, not branding. Treat it as examples you can ignore, not
   content you can remove today.
 - **Technical names that stay.** The calendar event `UID` ending, CSS class names
