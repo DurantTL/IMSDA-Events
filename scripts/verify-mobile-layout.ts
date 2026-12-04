@@ -2411,8 +2411,11 @@ async function seedMultiHonorClass(prisma: PrismaClient) {
   // Wiki facts and an answer key link (#2111), so the honor's About panel shows every fact.
   await prisma.honor.update({
     where: { id: multiHonorIds[0]! },
-    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
+    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", catalogNumber: "MOBILECHECK-AS-1", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
   });
+  // The approval and AdventSource labels (#2134): one North American Division honor with a patch, one with no patch number.
+  await prisma.honor.update({ where: { id: multiHonorIds[1]! }, data: { approvalAuthority: "North American Division", catalogNumber: "MOBILECHECK-AS-2" } });
+  await prisma.honor.update({ where: { id: multiHonorIds[2]! }, data: { approvalAuthority: "General Conference", catalogNumber: null } });
   // Requirement text with long lines, lettered and deeper parts and a second section (#2054), for the honor's requirements pages.
   if (!(await prisma.requirementSet.findFirst({ where: { honorId: multiHonorIds[0]!, retiredAt: null } }))) {
     const lines = [

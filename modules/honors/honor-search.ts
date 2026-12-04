@@ -1,4 +1,5 @@
 import { formatPersonName } from "@/lib/person-name";
+import { approvalGroup, parseAuthorityWords, stockRank, stockedFirst } from "@/modules/honors/honor-labels";
 /**
  * Type-to-search for honors (#819). Pure, so the combobox and its tests share
  * one rule: a honor matches when every word typed is the start of some word in
@@ -37,7 +38,7 @@ export function filterHonorsByWordPrefix<T extends { name: string }>(options: re
  * III/3), a trailing plural "s", "adv" for "Advanced", punctuation and accents. Blank keeps everything.
  */
 export type HonorSearchKind = "all" | "exact" | "starts" | "words" | "similar" | "code";
-export type HonorSearchable = { name: string; code?: string | null; catalogNumber?: string | null };
+export type HonorSearchable = { name: string; code?: string | null; catalogNumber?: string | null; approvalAuthority?: string | null };
 export type HonorSearchMatch<T> = { option: T; kind: HonorSearchKind };
 
 const VARIANT_WORDS: Record<string, string> = { i: "1", ii: "2", iii: "3", adv: "advanced" };
@@ -96,21 +97,30 @@ const KIND_ORDER: Record<HonorSearchKind, number> = { all: 0, exact: 0, starts: 
 
 /**
  * The honors matching `query`, best first, each with how it matched (so a picker can label "similar" names). Blank
- * keeps all in their given order. Within the first three kinds the given order is kept (the catalog arrives sorted by
- * name); similar and code matches sort by name. Never mutates the input.
+ * keeps all, stocked-first (#2134: honors AdventSource has a patch for, then the optional ones, the given order kept
+ * inside each). Within the first three kinds the given order is kept (the catalog arrives sorted by name); similar and
+ * code matches sort by name. Stock only breaks ties inside a tier, so the match ranking always comes first.
+ * "GC" or "NAD" typed as a whole word filters by approval authority and is not matched against names (only when the
+ * options carry the authority; `authorityWords: false` turns it off). Never mutates the input.
  */
-export function searchHonors<T extends HonorSearchable>(options: readonly T[], query: string | undefined): HonorSearchMatch<T>[] {
-  const typed = alternativesOf(query ?? "");
-  if (typed.length === 0) return options.map((option) => ({ option, kind: "all" as const }));
-  const typedCompact = compactOf(query);
+export function searchHonors<T extends HonorSearchable>(options: readonly T[], query: string | undefined, settings: { authorityWords?: boolean } = {}): HonorSearchMatch<T>[] {
+  const authority = settings.authorityWords !== false && options.some((option) => option.approvalAuthority !== undefined)
+    ? parseAuthorityWords(query)
+    : { groups: new Set<"GC" | "NAD">(), text: query ?? "" };
+  const pool = authority.groups.size === 0 ? options : options.filter((option) => (authority.groups as ReadonlySet<string>).has(approvalGroup(option.approvalAuthority)));
+  const typed = alternativesOf(authority.text);
+  if (typed.length === 0) return stockedFirst(pool).map((option) => ({ option, kind: "all" as const }));
+  const typedCompact = compactOf(authority.text);
   const matches: Array<HonorSearchMatch<T> & { index: number }> = [];
-  options.forEach((option, index) => {
+  pool.forEach((option, index) => {
     const kind = classify(option, typed, typedCompact);
     if (kind) matches.push({ option, kind, index });
   });
   return matches
     .sort((a, b) => {
       if (KIND_ORDER[a.kind] !== KIND_ORDER[b.kind]) return KIND_ORDER[a.kind] - KIND_ORDER[b.kind];
+      const stock = stockRank(a.option) - stockRank(b.option);
+      if (stock !== 0) return stock;
       if (KIND_ORDER[a.kind] >= 3) return a.option.name.localeCompare(b.option.name, "en-US") || a.index - b.index;
       return a.index - b.index;
     })

@@ -114,7 +114,7 @@ export async function getHonorSummary(honorId: string) {
     where: { id: honorId },
     select: {
       id: true, code: true, name: true, description: true, category: true, isActive: true,
-      skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true,
+      skillLevel: true, yearIntroduced: true, approvalAuthority: true, catalogNumber: true, answerKeyUrl: true,
       masterAwardGroupHonors: {
         where: { group: { rule: { status: "ACTIVE" } } },
         select: { group: { select: { rule: { select: { id: true, name: true } } } } },
