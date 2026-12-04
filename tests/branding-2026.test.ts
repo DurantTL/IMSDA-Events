@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -90,6 +91,9 @@ describe("organization branding rules (#2026)", () => {
   it("returns the neutral branding when the row is missing or the database fails", async () => {
     expect((await loadBranding({ platformSettings: { findUnique: vi.fn().mockResolvedValue(null) } })).organizationName).toBe(NEUTRAL_ORGANIZATION_NAME);
     expect(await loadBranding({ platformSettings: { findUnique: vi.fn().mockRejectedValue(new Error("down")) } })).toEqual(DEFAULT_BRANDING);
+    // A write conflict inside a caller's transaction is passed on, so that transaction's retry runs (#2026).
+    const conflict = new Prisma.PrismaClientKnownRequestError("Transaction failed due to a write conflict or a deadlock.", { code: "P2034", clientVersion: "test" });
+    await expect(loadBranding({ platformSettings: { findUnique: vi.fn().mockRejectedValue(conflict) } })).rejects.toBe(conflict);
     expect(await loadBranding({})).toEqual(DEFAULT_BRANDING);
   });
 });
