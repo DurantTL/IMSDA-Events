@@ -74,7 +74,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
     ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true }),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
-    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true }),
+    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true }),
     ...accountPortalNavItems({ hasAccount: true, directedClubCount: 2, areaCoordinator: true, leaderDirectory: true, actingRole: null }),
   ];
   for (const item of items) portal.add(pathOf(item.href));
@@ -160,6 +160,7 @@ export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
   [`${club}/forms/outings/new`]: { kind: "linked", parent: `${club}/forms`, linkedIn: "components/club-outings-section.tsx", link: "href={`${base}/outings/new`}", why: "New outing slip, in the Forms page's outing section (#1731); the page checks the director and deputy role." },
   [`${club}/forms/outings/[outingId]`]: { kind: "linked", parent: `${club}/forms`, linkedIn: "components/club-outing-tables.tsx", link: "/outings/${row.id}", why: "Open on each outing in the Forms page's outing list." },
   [`${club}/forms/made/new`]: { kind: "linked", parent: `${club}/forms`, linkedIn: "components/club-made-forms-section.tsx", link: "href={`${base}/made/new`}", why: "New form, in the Forms page's Club-made forms section (#2098); the page checks the director and deputy role." },
+  "/account/area-clubs/shared-forms/[formId]": { kind: "linked", parent: "/account/area-clubs/shared-forms", linkedIn: "components/club-made-form-shared.tsx", link: "href={`${base}/${encodeURIComponent(row.formId)}`}", why: "The Open button on each row of Shared with you (#2099); the page checks a live grant for the signed-in Area Coordinator on every request." },
   [`${club}/forms/made/[formId]`]: { kind: "linked", parent: `${club}/forms`, linkedIn: "components/club-made-form-tables.tsx", link: "/made/${form.id}", why: "Open on each form in the Forms page's Club-made forms list." },
   [`${club}/forms/made/[formId]/edit`]: { kind: "linked", parent: `${club}/forms/made/[formId]`, linkedIn: "app/(public)/account/(portal)/clubs/[organizationId]/forms/made/[formId]/page.tsx", link: "href={`${base}/made/${formId}/edit`}", why: "Edit draft, on a form that has not been sent." },
   [`${club}/forms/outings/[outingId]/print`]: { kind: "linked", parent: `${club}/forms/outings/[outingId]`, linkedIn: "app/(public)/account/(portal)/clubs/[organizationId]/forms/outings/[outingId]/page.tsx", link: "href={`${base}/outings/${outingId}/print`}", why: "Print, on the outing page." },

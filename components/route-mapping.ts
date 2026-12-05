@@ -158,6 +158,7 @@ const aliasRoutes: readonly (readonly [route: string, destinationPath: string])[
 /** Sub-pages reached from a parent page: [route, parent route, source file that links to it]. */
 const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn: string])[] = [
   ["/admin/people/invite-lookup", "/admin/people", "modules/system-admin/people-invite-href.ts"],
+  ["/home/shared-forms", "/home", "components/club-made-form-shared-notice.tsx"],
   ["/admin/site-content/preview", "/admin/site-content", "components/site-content-workspace.tsx"],
   ["/admin/club-forms/public-page/preview", "/admin/club-forms/public-page", "components/public-club-forms-settings.tsx"],
   ["/admin/clubs/health-import", "/admin/clubs/summary", "components/staff-areas.ts"],
@@ -277,6 +278,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/people/staff-drafts/[draftId]/finish": "Finish one phone, paper or walk-in registration for the registrant, from Phone and paper registrations.",
   "/more/clubs/[organizationId]": "One club's roster, from This event's clubs.",
   "/more/clubs/reports/[organizationId]/[month]": "One Monthly Record, from the event's club reports.",
+  "/home/shared-forms/[formId]": "One club-made form a club shared with this staff member, read only, opened from Shared with you; needs a live grant naming that person.",
   "/help/[guideId]": "One Help & learning guide, opened from the Help hub and from search; only for a viewer who may see it.",
   "/more/health-records/[organizationId]/[memberId]": "One member's health record, opened from the club roster; protected data, so no menu entry.",
   "/more/program-assignments/[runId]": "One assignment run, from Seminar assignments.",

@@ -3491,6 +3491,7 @@ model Organization {
   clubMadeForms       ClubMadeForm[]
   clubMadeFormLinks   ClubMadeFormLink[]
   clubMadeFormReplies ClubMadeFormReply[]
+  clubMadeFormHelpGrants ClubMadeFormHelpGrant[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -9205,8 +9206,41 @@ model ClubMadeForm {
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   links        ClubMadeFormLink[]
   replies      ClubMadeFormReply[]
+  helpGrants   ClubMadeFormHelpGrant[]
 
   @@index([organizationId, clubYear, status])
+}
+
+/// Who a club's director may ask for help with a form's answers (#2099): one of the club's Area Coordinators, or a named
+/// conference staff member.
+enum ClubMadeFormHelperKind {
+  AREA_COORDINATOR
+  STAFF
+}
+
+/// Read access to ONE club-made form for ONE person, given by the club's director or a deputy (#2099). Nobody outside the
+/// club reads a club-made form's answers without a row here that is not removed and has not ended. `expiresAt` is compared
+/// with the server's clock on every request; null means "until the club removes it". The helper's id is an
+/// `AttendeeAccount` id for an Area Coordinator and a `User` id for staff, kept as plain text on purpose so no staff or
+/// account table reads this one.
+model ClubMadeFormHelpGrant {
+  id                 String                 @id @default(cuid())
+  formId             String
+  organizationId     String
+  helperKind         ClubMadeFormHelperKind
+  helperId           String
+  grantedByAccountId String
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  revokedByAccountId String?
+  createdAt          DateTime               @default(now())
+
+  form         ClubMadeForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([formId, revokedAt])
+  @@index([helperKind, helperId, revokedAt])
+  @@index([organizationId])
 }
 
 /// One family's single-use private link to a club-made form (#2098). Only the SHA-256 of the token is stored.

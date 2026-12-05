@@ -10,7 +10,7 @@ import { ClubPortalNav } from "@/components/club-portal-nav";
  * act-as; the page itself still checks on the server, so a link only mirrors that. TLT directory (#1686) is the same
  * kind of link, for the TLT director only.
  */
-export function coordinatorNavItems({ showWaitlists = false, showTlt = false, showMasterGuide = false }: { showWaitlists?: boolean; showTlt?: boolean; showMasterGuide?: boolean } = {}): AccountNavItem[] {
+export function coordinatorNavItems({ showWaitlists = false, showTlt = false, showMasterGuide = false, showSharedForms = false }: { showWaitlists?: boolean; showTlt?: boolean; showMasterGuide?: boolean; showSharedForms?: boolean } = {}): AccountNavItem[] {
   return [
     { href: "/account/area-clubs/overview", label: "Overview" },
     // The club list owns the view-only club pages, so Clubs stays lit on them (#1759).
@@ -25,6 +25,8 @@ export function coordinatorNavItems({ showWaitlists = false, showTlt = false, sh
     ...(showTlt ? [{ href: "/account/area-clubs/tlt", label: "TLT directory", alsoMatchPrefix: "/account/area-clubs/tlt/" }] : []),
     // Master Guide approvals (#1698): for a real Area Coordinator, once any club uses the optional feature; the page checks on the server.
     ...(showMasterGuide ? [{ href: "/account/area-clubs/master-guide", label: "Master Guide approvals" }] : []),
+    // Shared with you (#2099): only for a coordinator a club has given access to a club-made form; the pages check the grant on the server.
+    ...(showSharedForms ? [{ href: "/account/area-clubs/shared-forms", label: "Shared with you", alsoMatchPrefix: "/account/area-clubs/shared-forms/" }] : []),
   ];
 }
 

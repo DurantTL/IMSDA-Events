@@ -173,6 +173,14 @@ export type MadeFormListRow = Awaited<ReturnType<typeof listMadeForms>>[number];
 /** The answers page's data: who was sent the form, how each is doing, each reply and the totals. Director and deputy only. */
 export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationId: string, formId: string, now = new Date()) {
   madeFormsLeaderOnly(viewer, organizationId);
+  return loadMadeFormTracking(organizationId, formId, now);
+}
+
+/**
+ * The answers page's data with NO viewer check. Only `getMadeFormTracking` (the club's director or deputy) and the help
+ * access reader in `help-access.ts` (after it has checked a live grant on the server) may call it.
+ */
+export async function loadMadeFormTracking(organizationId: string, formId: string, now: Date) {
   const { row, form } = await findForm(organizationId, formId);
   const prisma = getPrisma();
   const [links, replies] = await Promise.all([
@@ -228,7 +236,7 @@ export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationI
   };
 }
 
-export type MadeFormTracking = Awaited<ReturnType<typeof getMadeFormTracking>>;
+export type MadeFormTracking = Awaited<ReturnType<typeof loadMadeFormTracking>>;
 
 /** Ticks or unticks Paid on one reply, by hand. The reply must belong to this club's form. */
 export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, paid: boolean, now = new Date()) {

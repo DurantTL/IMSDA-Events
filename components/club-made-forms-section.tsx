@@ -11,7 +11,7 @@ export function ClubMadeFormsSection({ base, forms, refused }: { base: string; f
   return (
     <section aria-labelledby="club-made-forms" className="club-form-group" data-testid="club-made-forms">
       <h2 id="club-made-forms">Club-made forms</h2>
-      <p className="field-help">Build a simple form of your own, like a camp-out sign-up or shirt sizes, send it to the families you choose and see the answers. Only your club&apos;s director and deputy can see them.</p>
+      <p className="field-help">Build a simple form of your own, like a camp-out sign-up or shirt sizes, send it to the families you choose and see the answers. Only your club&apos;s director and deputy can see them, unless you ask for help and give one person access to one form.</p>
       <section className="public-manage-card">
         {refused ? (
           <p data-testid="made-forms-refused">{refused}</p>
