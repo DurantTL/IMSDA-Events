@@ -38,6 +38,7 @@ const matches = (grant: Grant, where: Where, now: Date): boolean => {
   return true;
 };
 
+const userWheres: unknown[] = [];
 const client = {
   $queryRaw: mocks.queryRaw,
   $transaction: (work: (tx: unknown) => unknown) => work(client),
@@ -83,8 +84,8 @@ const client = {
   },
   attendeeAccount: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, displayName: `Account ${id}` })) },
   user: {
-    findFirst: async ({ where }: { where: { id: string } }) => (state.staff.has(where.id) ? { id: where.id } : null),
-    findMany: async (args: { where: { id?: { in: string[] } } }) => (args.where.id ? args.where.id.in.map((id) => ({ id, displayName: `Staff ${id}` })) : [...state.staff].map((id) => ({ id, displayName: `Staff ${id}`, jobTitle: null }))),
+    findFirst: async ({ where }: { where: { id: string } }) => { userWheres.push(where); return state.staff.has(where.id) ? { id: where.id } : null; },
+    findMany: async (args: { where: { id?: { in: string[] } } }) => (userWheres.push(args.where), args.where.id ? args.where.id.in.map((id) => ({ id, displayName: `Staff ${id}` })) : [...state.staff].map((id) => ({ id, displayName: `Staff ${id}`, jobTitle: null }))),
   },
   auditLog: {
     findMany: async () => state.audit.map((row, index) => ({ id: `log-${index}`, action: row.action, createdAt: new Date("2026-11-10T12:00:00Z"), metadata: row.metadata })).reverse(),
@@ -366,17 +367,37 @@ describe("the log holds ids only, and the director reads it", () => {
   });
 });
 
+describe("which conference staff a club can ask", () => {
+  it("offers and accepts only system administrators and Clubs Administrators, never event-only staff", async () => {
+    userWheres.length = 0;
+    await getMadeFormHelpPanel(director, "club-a", "form-1");
+    await grantMadeFormHelp(director, "club-a", "form-1", { helperKind: "STAFF", helperId: "staff-1" });
+    expect(userWheres.length).toBeGreaterThan(0);
+    for (const where of userWheres.filter((w) => !(w as { id?: { in?: unknown } }).id?.in)) {
+      expect(JSON.stringify(where)).toContain('"globalRole":"SYSTEM_ADMIN"');
+      expect(JSON.stringify(where)).toContain('"clubsAdministratorGrant":{"is":{"revokedAt":null}}');
+    }
+  });
+});
+
 describe("the CSV", () => {
   it("has one row per member and one column per question, and guards formulas", async () => {
     mocks.replyFindMany.mockResolvedValue([{ id: "reply-1", linkId: "link-1", answers: { q_1: "Yes", q_2: "=HYPERLINK(\"https://example.test\")" }, submittedAt: new Date("2026-11-05T12:00:00Z"), paidAt: new Date("2026-11-06T12:00:00Z") }]);
     const { csv } = await buildMadeFormCsvForClub(director, "club-a", "form-1");
     const lines = csv.trim().split("\r\n");
     expect(lines[0]).toBe('"Member","Status","Answered on","Paid","Can you come?","Anything to add?"');
-    expect(lines).toContain('"Pat Pending","WAITING","","","",""');
+    expect(lines).toContain('"Pat Pending","Waiting","","","",""');
     const answered = lines.find((line) => line.startsWith('"Sam Sample"')) ?? "";
     expect(answered).toContain('"Yes"');
     expect(answered).toContain('"\'=HYPERLINK(""https://example.test"")"');
     expect(answered).toContain('"2026-11-05","Yes"');
+  });
+
+  it("writes the answer date in conference time and the page's status words", async () => {
+    mocks.replyFindMany.mockResolvedValue([{ id: "reply-1", linkId: "link-1", answers: { q_1: "Yes" }, submittedAt: new Date("2026-12-05T05:25:00Z"), paidAt: null }]);
+    const { csv } = await buildMadeFormCsvForClub(director, "club-a", "form-1");
+    const answered = csv.trim().split("\r\n").find((line) => line.startsWith('"Sam Sample"')) ?? "";
+    expect(answered).toContain('"Answered","2026-12-04"');
   });
 
   it("gives a helper with a live grant the same file", async () => {

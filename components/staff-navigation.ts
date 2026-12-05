@@ -215,6 +215,8 @@ type SubpageRule = readonly [path: string, match: "exact" | "prefix" | "under", 
  */
 const subpageRules: readonly SubpageRule[] = [
   // Home (#1568): Needs you and Coming up are the two tabs of one area, so the header names the area.
+  // Shared with you (#2099): club-made forms a club shared with this staff member.
+  ["/home/shared-forms", "prefix", "Shared with you"],
   ["/home", "prefix", "Home"],
   // Help & learning (#1077) is not a nav item; the sidebar draws its own link.
   // Search (#2109): the full results page behind the header search.

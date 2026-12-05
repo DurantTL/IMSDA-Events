@@ -1,5 +1,6 @@
 import { toCsv } from "@/modules/reporting/csv";
-import type { MadeFormQuestion } from "@/modules/club-made-forms/domain";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { madeFormLinkStateLabel, type MadeFormLinkState, type MadeFormQuestion } from "@/modules/club-made-forms/domain";
 
 /**
  * Help access for club-made forms (#2099), the pure parts: how long a grant lasts, whether it still counts, the audit
@@ -46,7 +47,7 @@ export function helpGrantState(grant: { revokedAt: Date | null; expiresAt: Date 
 
 export const helpGrantStateLabel: Record<HelpGrantState, string> = { ACTIVE: "Active", ENDED: "Ended", REMOVED: "Removed" };
 
-type CsvMember = { name: string; state: string; answeredAt: string | null; reply: { paid: boolean; rows: Array<{ label: string; value: string }> } | null };
+type CsvMember = { name: string; state: MadeFormLinkState; answeredAt: string | null; reply: { paid: boolean; rows: Array<{ label: string; value: string }> } | null };
 
 /**
  * The answers as a CSV: one row per member who was sent the form, then one column per question. Cells go through the
@@ -56,8 +57,9 @@ export function madeFormCsv(form: { name: string; questions: readonly MadeFormQu
   const header = ["Member", "Status", "Answered on", "Paid", ...form.questions.map((question) => question.label)];
   const rows = members.map((member) => [
     member.name,
-    member.state,
-    member.answeredAt ? member.answeredAt.slice(0, 10) : "",
+    madeFormLinkStateLabel[member.state],
+    // The date in conference time, as the page shows it, as YYYY-MM-DD.
+    member.answeredAt ? formatInConferenceTime(member.answeredAt, { year: "numeric", month: "2-digit", day: "2-digit" }, "en-CA") : "",
     member.reply ? (member.reply.paid ? "Yes" : "No") : "",
     ...form.questions.map((_, index) => {
       const value = member.reply?.rows[index]?.value ?? "";
@@ -65,10 +67,4 @@ export function madeFormCsv(form: { name: string; questions: readonly MadeFormQu
     }),
   ]);
   return toCsv([header, ...rows]);
-}
-
-/** The file name: the form's name made safe, with no personal data. */
-export function madeFormCsvFileName(formName: string, now: Date) {
-  const slug = formName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "form";
-  return `club-made-form-${slug}-${now.toISOString().slice(0, 10)}.csv`;
 }

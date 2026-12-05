@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { MadeFormCsvButton } from "@/components/club-made-form-csv-button";
 import { SharedFormAnswers } from "@/components/club-made-form-shared";
-import { formatDate } from "@/components/club-forms-lists";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { resolveCoordinatorHelper } from "@/modules/club-made-forms/access";
 import { openSharedMadeForm } from "@/modules/club-made-forms/help-access";
@@ -29,7 +29,7 @@ export default async function SharedFormPage({ params }: { params: Promise<{ for
       <section className="public-manage-card" aria-labelledby="shared-form-heading">
         <p className="public-registration-eyebrow">{`Shared with you by ${shared.clubName}`}</p>
         <h2 id="shared-form-heading">{shared.tracking.name}</h2>
-        <p className="field-help">{shared.endsAt ? `You can read this until ${formatDate(shared.endsAt)}.` : "You can read this until the club removes your access."} Read only.</p>
+        <p className="field-help">{shared.endsAt ? `You can read this until ${formatInConferenceTime(shared.endsAt, { month: "short", day: "numeric", year: "numeric" })}.` : "You can read this until the club removes your access."} Read only.</p>
         {shared.tracking.note && <p>{shared.tracking.note}</p>}
         <h3>Questions</h3>
         <ol>{shared.tracking.questions.map((question, index) => <li key={index}>{question.label}</li>)}</ol>

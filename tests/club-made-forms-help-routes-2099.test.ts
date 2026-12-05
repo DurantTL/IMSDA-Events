@@ -160,3 +160,13 @@ describe("the coordinator menu", () => {
     expect(coordinatorNavItems({ showSharedForms: true }).find((item) => item.label === "Shared with you")).toMatchObject({ href: "/account/area-clubs/shared-forms" });
   });
 });
+
+describe("the helpers' answers pages are server pages (#2099)", () => {
+  it("import no client module helpers, which would crash a server render", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const file of ["app/(workspace)/home/shared-forms/[formId]/page.tsx", "app/(public)/account/(portal)/area-clubs/shared-forms/[formId]/page.tsx"]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toContain("@/components/club-forms-lists");
+    }
+  });
+});

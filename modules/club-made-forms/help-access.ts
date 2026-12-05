@@ -67,7 +67,17 @@ async function eligibleCoordinators(organizationId: string, now: Date) {
 }
 
 /** Staff accounts that are active and not switched off. */
-const staffWhere = { accountStatus: "ACTIVE" as const, OR: [{ credential: null }, { credential: { disabledAt: null } }] };
+/**
+ * Conference staff a club can ask: an active, enabled login that holds a conference-level club role (a system
+ * administrator or a Clubs Administrator). Event-only staff, such as check-in or read-only accounts, are not offered.
+ */
+const staffWhere = {
+  accountStatus: "ACTIVE" as const,
+  AND: [
+    { OR: [{ credential: null }, { credential: { disabledAt: null } }] },
+    { OR: [{ globalRole: "SYSTEM_ADMIN" as const }, { clubsAdministratorGrant: { is: { revokedAt: null } } }] },
+  ],
+};
 
 async function eligibleStaff() {
   const users = await getPrisma().user.findMany({ where: staffWhere, orderBy: { displayName: "asc" }, take: 300, select: { id: true, displayName: true, jobTitle: true } });

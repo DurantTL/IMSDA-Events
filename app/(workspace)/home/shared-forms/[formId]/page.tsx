@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { MadeFormCsvButton } from "@/components/club-made-form-csv-button";
 import { SharedFormAnswers } from "@/components/club-made-form-shared";
-import { formatDate } from "@/components/club-forms-lists";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -29,7 +29,7 @@ export default async function StaffSharedFormPage({ params }: { params: Promise<
   return (
     <section className="page-stack">
       <BackLink href="/home/shared-forms" variant="staff">Back to shared with you</BackLink>
-      <StaffPageHeader description={`Shared with you by ${shared.clubName}. ${shared.endsAt ? `You can read this until ${formatDate(shared.endsAt)}.` : "You can read this until the club removes your access."} Read only.`} />
+      <StaffPageHeader description={`Shared with you by ${shared.clubName}. ${shared.endsAt ? `You can read this until ${formatInConferenceTime(shared.endsAt, { month: "short", day: "numeric", year: "numeric" })}.` : "You can read this until the club removes your access."} Read only.`} />
       <section className="public-manage-card" aria-labelledby="shared-form-heading">
         <h2 id="shared-form-heading">{shared.tracking.name}</h2>
         {shared.tracking.note && <p>{shared.tracking.note}</p>}
