@@ -51,7 +51,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "club-ledger": {
     title: "Club ledger",
-    description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It adds a Ledger page to your club.",
+    description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It also keeps the club's dues (who has paid and who still owes), prints receipts, and prints a year-end summary for your church treasurer. It adds a Ledger page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",

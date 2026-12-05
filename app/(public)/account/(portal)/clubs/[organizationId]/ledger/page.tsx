@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubLedger } from "@/components/club-ledger";
+import { ClubLedgerNav } from "@/components/club-ledger-nav";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { CLUB_LEDGER_FEATURE_KEY } from "@/modules/club-ledger/domain";
 import { loadClubLedger } from "@/modules/club-ledger/repository";
@@ -40,9 +41,10 @@ export default async function ClubLedgerPage({
           <p className="public-registration-eyebrow">{access.club.name}</p>
           <h2 id="club-ledger-heading">Club ledger</h2>
         </div>
+        <ClubLedgerNav current="ledger" organizationId={organizationId} />
         <p className="quiet-copy">
           Record the club&apos;s money in and out, with a running balance. This only keeps records: no payment is taken or sent.
-          Only your club&apos;s director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays.
+          Only your club&apos;s director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. Dues and the year-end summary for your church treasurer are on the pages above.
           You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; your lines are kept.
         </p>
         <ClubLedger organizationId={organizationId} view={view} />

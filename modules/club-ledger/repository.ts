@@ -14,6 +14,7 @@ import {
   type ClubLedgerYearView,
   type LedgerRow,
 } from "@/modules/club-ledger/domain";
+import { CLUB_DUES_CATEGORY } from "@/modules/club-ledger/dues-domain";
 import type { ClubLedgerEntryInput, ClubLedgerVoidInput } from "@/modules/club-ledger/schemas";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -32,7 +33,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 /** Who changed it: the attendee account of a director or deputy, or a staff user acting as the club's director (#442). */
 export type ClubLedgerActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
-export type ClubLedgerErrorCode = "FEATURE_OFF" | "ENTRY_NOT_FOUND" | "NOT_ALLOWED" | "ALREADY_VOIDED";
+export type ClubLedgerErrorCode = "FEATURE_OFF" | "ENTRY_NOT_FOUND" | "NOT_ALLOWED" | "ALREADY_VOIDED" | "MEMBER_NOT_FOUND" | "DUES_LINKED" | "DUPLICATE_KEY";
 
 export class ClubLedgerError extends Error {
   constructor(public readonly code: ClubLedgerErrorCode, message: string) {
@@ -50,6 +51,9 @@ export async function clubLedgerAvailable(organizationId: string, capabilities: 
   return isClubFeatureEnabled(organizationId, CLUB_LEDGER_FEATURE_KEY);
 }
 
+/** What a ledger line needs on a list, a summary and an edit form. */
+export const LEDGER_ROW_SELECT = { id: true, kind: true, amountCents: true, occurredOn: true, category: true, description: true, counterparty: true, voidedAt: true, voidReason: true, createdAt: true, duesRosterMemberId: true } as const;
+
 /** The chosen year's ledger (the current conference year when none is chosen), or null when this viewer or club cannot use it. */
 export async function loadClubLedger(
   organizationId: string,
@@ -63,7 +67,7 @@ export async function loadClubLedger(
   const rows = await getPrisma().clubLedgerEntry.findMany({
     // Later years never change this year's view, so they are not read.
     where: { organizationId, occurredOn: { lt: `${year + 1}-01-01` } },
-    select: { id: true, kind: true, amountCents: true, occurredOn: true, category: true, description: true, counterparty: true, voidedAt: true, voidReason: true, createdAt: true },
+    select: LEDGER_ROW_SELECT,
   });
   const ledgerRows: LedgerRow[] = rows.map((row) => ({ ...row, kind: row.kind as ClubLedgerKind }));
   const view = buildClubLedgerYear(ledgerRows, year, currentYear);
@@ -73,11 +77,11 @@ export async function loadClubLedger(
   return { ...view, years, today: conferenceToday(now) };
 }
 
-function actorFields(actor: ClubLedgerActor) {
+export function actorFields(actor: ClubLedgerActor) {
   return "accountId" in actor ? { accountId: actor.accountId, userId: null } : { accountId: null, userId: actor.userId };
 }
 
-function auditActor(actor: ClubLedgerActor) {
+export function auditActor(actor: ClubLedgerActor) {
   return "accountId" in actor
     ? { metadata: { actorAttendeeAccountId: actor.accountId } }
     : {
@@ -86,10 +90,10 @@ function auditActor(actor: ClubLedgerActor) {
     };
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
 
 /** Inside a write: the club is an active club, the feature is on and the actor's capability still includes writes. */
-async function guardWrite(tx: Tx, organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
+export async function guardWrite(tx: Tx, organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
   if (!canUseClubLedger(capabilities)) throw new ClubLedgerError("NOT_ALLOWED", "Your club role doesn't include this. Ask your club director.");
   const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true } });
   if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubLedgerError("FEATURE_OFF", "That page could not be found.");
@@ -147,9 +151,13 @@ export async function updateClubLedgerEntry(
 ) {
   return getPrisma().$transaction(async (tx) => {
     await guardWrite(tx, organizationId, capabilities);
-    const current = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, kind: true, amountCents: true, voidedAt: true } });
+    const current = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, kind: true, amountCents: true, voidedAt: true, duesRosterMemberId: true } });
     if (!current) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
     if (current.voidedAt) throw new ClubLedgerError("ALREADY_VOIDED", "That line was voided and can't be changed. Add a new line instead.");
+    // A dues payment stays money in under Dues, so what a member has paid and the ledger can't disagree.
+    if (current.duesRosterMemberId && (input.kind !== "INCOME" || input.category !== CLUB_DUES_CATEGORY)) {
+      throw new ClubLedgerError("DUES_LINKED", "A dues payment stays money in under Dues. Void it and add a new line instead.");
+    }
     const who = actorFields(actor);
     // Scoped to the club and to a line not yet voided in the write itself, so an id from another club, or a line voided a
     // moment ago, changes nothing.

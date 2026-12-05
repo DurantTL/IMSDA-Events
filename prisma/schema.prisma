@@ -3391,6 +3391,8 @@ model Organization {
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCalendarItems ClubCalendarItem[]
   clubLedgerEntries ClubLedgerEntry[]
+  clubDuesSettings ClubDuesSetting[] @relation("ClubDuesSettings")
+  clubDuesMemberAmounts ClubDuesMemberAmount[] @relation("ClubDuesMemberAmounts")
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
@@ -7128,6 +7130,9 @@ model ClubRosterMember {
   unitsAsCounselor    ClubUnit[]           @relation("ClubUnitCounselor")
   unitsAsCaptain      ClubUnit[]           @relation("ClubUnitCaptain")
   unitsAsScribe       ClubUnit[]           @relation("ClubUnitScribe")
+  /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
+  ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
+  duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
@@ -13396,10 +13401,58 @@ model ClubLedgerEntry {
   voidedByAccountId  String?
   voidedByUserId     String?
   voidReason         String?             @db.VarChar(200)
+  /// A dues payment (#1693, piece 2): the roster member (one row per club year) it was recorded for. Null for every other line.
+  duesRosterMemberId String?
+  /// How a dues payment was made: CASH, CHECK or OTHER. Null for other lines.
+  paymentMethod      String?             @db.VarChar(10)
+  checkNumber        String?             @db.VarChar(40)
+  /// Sent with a recorded dues payment so a double submit adds one line. Unique per club.
+  idempotencyKey     String?             @db.VarChar(80)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  duesMember   ClubRosterMember? @relation("ClubLedgerDuesMember", fields: [duesRosterMemberId], references: [id], onDelete: SetNull)
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, occurredOn])
+  @@index([duesRosterMemberId])
+}
+
+/// The club's dues for one club year (#1693, piece 2): one amount for everyone, and optionally a different amount per roster
+/// member type. A member's own amount (`ClubDuesMemberAmount`) beats both. Amounts are whole cents; zero means no dues.
+model ClubDuesSetting {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  clubYear            String   @db.VarChar(7)
+  defaultAmountCents  Int
+  youthAmountCents    Int?
+  staffAmountCents    Int?
+  adultAmountCents    Int?
+  underageAmountCents Int?
+  updatedByAccountId  String?
+  updatedByUserId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation("ClubDuesSettings", fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, clubYear])
+}
+
+/// One member's own dues amount for the club year (#1693, piece 2), instead of the club's amount for their type. Zero waives it.
+model ClubDuesMemberAmount {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String   @unique
+  amountCents        Int
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization     @relation("ClubDuesMemberAmounts", fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation("ClubDuesMemberAmount", fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }

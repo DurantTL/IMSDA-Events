@@ -32,6 +32,7 @@ const files = [...sourceFiles(path.join(root, "app")), ...sourceFiles(path.join(
 const unsortedTables: Record<string, string> = {
   "app/(public)/account/(portal)/clubs/[organizationId]/events/[eventId]/schedule/page.tsx": "set order: schedule",
   "app/(public)/account/(portal)/clubs/[organizationId]/exports/class-tracking/page.tsx": "print sheet",
+  "app/(public)/account/(portal)/clubs/[organizationId]/ledger/summary/page.tsx": "print sheet: year-end summary in a fixed order (categories, then the dues list by name)",
   "app/(public)/account/(portal)/clubs/[organizationId]/orders/print/page.tsx": "print sheet",
   "app/(public)/account/(portal)/clubs/[organizationId]/forms/outings/[outingId]/print/page.tsx": "print sheet: who signed an outing slip",
   "app/(workspace)/more/reports/packets/page.tsx": "print sheet",
