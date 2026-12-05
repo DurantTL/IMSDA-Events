@@ -6,6 +6,7 @@
  */
 
 import { canManageClubCertificates } from "@/modules/club-certificates/domain";
+import { canUseClubLedger } from "@/modules/club-ledger/domain";
 import { canManageClubLetters } from "@/modules/club-letters/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
 import { canSeeRosterCharts } from "@/modules/club-roster-charts/domain";
@@ -30,6 +31,7 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   "club-units": "units",
   "club-messages": "messages",
   "card-payments": "card-payments",
+  "club-ledger": "ledger",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -44,6 +46,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-units": "Units",
   "club-messages": "Club messages",
   "card-payments": "Card payments",
+  "club-ledger": "Club ledger",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -68,6 +71,7 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     case "club-messages": return capabilities.guardians && canSendClubMessages(capabilities);
     // The same check as the Card payments page (loadClubCardPaymentsPage): the roles that can edit the club profile.
     case "card-payments": return capabilities.editProfile;
+    case "club-ledger": return canUseClubLedger(capabilities);
   }
 }
 
@@ -112,4 +116,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-units": "Split the club into units and place members in them.",
   "club-messages": "Email your club's parents or staff, one message a day.",
   "card-payments": "Connect your local church's Square account for card payments.",
+  "club-ledger": "Money in and out, with a running balance.",
 };

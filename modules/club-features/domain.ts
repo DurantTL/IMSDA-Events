@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -48,6 +48,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "card-payments": {
     title: "Card payments",
     description: "Lets your director and deputy connect your local church's own Square account, so your club can take card payments later. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing, and nothing can be charged yet. It adds a Card payments page to your club.",
+  },
+  "club-ledger": {
+    title: "Club ledger",
+    description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It adds a Ledger page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",

@@ -1089,6 +1089,26 @@ export async function checkClubCalendarRateLimit(
 }
 
 /**
+ * A club leader adding, changing or voiding a club ledger line (#1693): per client, per signed-in leader (an attendee account, or a
+ * staff user acting as director), and per club. Generous: this is data entry, and the limits only stop scripted hammering.
+ */
+export async function checkClubLedgerRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-ledger-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-ledger-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-ledger.write.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-ledger.write.actor", limit: 120, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-ledger.write.club", limit: 400, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader previewing or sending a club message (#1691): per client, per signed-in leader (an attendee account, or a
  * staff user acting as director), and per club. The club's one-message-a-day limit is enforced by the database; these
  * only stop scripted hammering of the preview and the send.

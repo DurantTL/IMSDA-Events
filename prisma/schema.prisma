@@ -3390,6 +3390,7 @@ model Organization {
   clubPaymentConnections ClubPaymentConnection[]
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCalendarItems ClubCalendarItem[]
+  clubLedgerEntries ClubLedgerEntry[]
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
@@ -13333,4 +13334,38 @@ model ClosedEventMoneyReview {
   refund  Refund?  @relation(fields: [refundId], references: [id], onDelete: SetNull)
 
   @@index([eventId, clearedAt])
+}
+
+/// Whether a club ledger line is money in or money out (#1693, optional feature `club-ledger`).
+enum ClubLedgerEntryKind {
+  INCOME
+  EXPENSE
+}
+
+/// One line in a club's own money ledger (#1693). Record-keeping only: no payment is made or taken. `amountCents` is
+/// always positive; `kind` says which way it went. `occurredOn` is a calendar date (YYYY-MM-DD) as text, like the club
+/// calendar. A line is never deleted: voiding keeps it with who, when and why, and it no longer counts in the balance.
+model ClubLedgerEntry {
+  id                 String              @id @default(cuid())
+  organizationId     String
+  kind               ClubLedgerEntryKind
+  amountCents        Int
+  occurredOn         String              @db.VarChar(10)
+  category           String              @db.VarChar(60)
+  description        String              @db.VarChar(200)
+  counterparty       String?             @db.VarChar(120)
+  createdByAccountId String?
+  createdByUserId    String?
+  updatedByAccountId String?
+  updatedByUserId    String?
+  voidedAt           DateTime?
+  voidedByAccountId  String?
+  voidedByUserId     String?
+  voidReason         String?             @db.VarChar(200)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, occurredOn])
 }
