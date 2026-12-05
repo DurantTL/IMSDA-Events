@@ -172,7 +172,7 @@ describe("the per-group limit", () => {
     const many = await searchStaffRecords(sysadmin, "pine", now);
     expect(many.people.items).toHaveLength(5);
     expect(many.people.more).toBe(true);
-    expect(many.people.seeAllHref).toBe("/admin/people?q=pine");
+    expect(many.people.seeAllHref).toBe("/search?q=pine&type=people");
     expect(database.userCalls[0].take).toBe(6);
     expect(database.accountCalls[0].take).toBe(6);
     database.users = database.users.slice(0, 5);
@@ -188,7 +188,7 @@ describe("the per-group limit", () => {
     const many = await searchStaffRecords(sysadmin, "synth", now);
     expect(many.clubs.items).toHaveLength(5);
     expect(many.clubs.more).toBe(true);
-    expect(many.clubs.seeAllHref).toBe("/admin/organizations?kind=CLUB&q=synth");
+    expect(many.clubs.seeAllHref).toBe("/search?q=synth&type=clubs");
     expect(database.organizationCalls[0].take).toBe(6);
 
     database.organizations = database.organizations.slice(0, 5);
@@ -261,13 +261,13 @@ describe("what each role finds", () => {
   });
 });
 
-describe("a group cut short with nowhere to see the rest", () => {
-  it("reports more for an event administrator but offers no See all page", async () => {
+describe("a group cut short", () => {
+  it("reports more for an event administrator, with See all on the full results page (#2109)", async () => {
     database.events = Array.from({ length: 8 }, (_, index) => event(`ev_${index}`, `Synth Event ${index}`, { memberships: [member(eventAdmin.id, "EVENT_ADMIN")] }));
     const result = await searchStaffRecords(eventAdmin, "synth", now);
     expect(result.events.items).toHaveLength(5);
     expect(result.events.more).toBe(true);
-    expect(result.events.seeAllHref).toBeNull();
+    expect(result.events.seeAllHref).toBe("/search?q=synth&type=events");
   });
 });
 
@@ -322,7 +322,7 @@ describe("people (#1854)", () => {
     const both = await searchStaffRecords(sysadmin, "example.test", now);
     expect(both.people.items).toHaveLength(5);
     expect(both.people.more).toBe(true);
-    expect(both.people.seeAllHref).toBe("/admin/people?q=example.test");
+    expect(both.people.seeAllHref).toBe("/search?q=example.test&type=people");
     const website = await searchStaffRecords(sysadmin, "fran", now);
     expect(website.people.items).toEqual([{ id: "a_family", name: "Fran Family", kind: "Website account", href: "/admin/people/account/a_family" }]);
     const staffOnly = await searchStaffRecords(sysadmin, "pat plain", now);
@@ -359,7 +359,7 @@ describe("people (#1854)", () => {
     const result = await searchStaffRecords(clubsAdmin, "dir person", now);
     expect(result.people.items).toHaveLength(5);
     expect(result.people.more).toBe(true);
-    expect(result.people.seeAllHref).toBe("/admin/people?q=dir+person");
+    expect(result.people.seeAllHref).toBe("/search?q=dir+person&type=people");
   });
 
   it.each([

@@ -459,6 +459,11 @@ const pages: PageSpec[] = [
   { name: "staff-help-hub-clubs-admin", path: "/help", role: "clubs-admin", expectText: /Clubs administration/ },
   { name: "staff-help-guide-clubs-admin", path: "/help/clubs-find-a-club", role: "clubs-admin", expectText: /Find a club/ },
   { name: "staff-help-walkthrough-clubs-admin", path: "/help/walkthrough-clubs-find-club", role: "clubs-admin", expectText: /Step by step: Find a club/ },
+  // The full search results page (#2109): every group at once, one group with its paging, and the empty page.
+  { name: "staff-search-all-admin", path: "/search?q=maple", role: "system-admin" },
+  { name: "staff-search-clubs-admin", path: "/search?q=maple&type=clubs", role: "system-admin" },
+  { name: "staff-search-pages-admin", path: "/search?q=club&type=pages", role: "system-admin" },
+  { name: "staff-search-empty-admin", path: "/search", role: "system-admin" },
   staff("reports", "/more/reports"),
   staff("reports-clubs", "/more/reports/clubs"),
   staff("clubs-oversight", "/more/clubs"),

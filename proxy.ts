@@ -92,6 +92,7 @@ export const config = {
     "/information-forms/:path*",
     "/more/:path*",
     "/overview/:path*",
+    "/search/:path*",
     "/profile/:path*",
     "/people/:path*",
     "/registration-builder/:path*",

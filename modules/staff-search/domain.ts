@@ -9,6 +9,30 @@ import { registrationStatusWord } from "@/modules/registrations/status-words";
 
 /** Most records shown in each group; one more is read to know whether "See all results" is needed. */
 export const STAFF_SEARCH_GROUP_LIMIT = 5;
+/** Records on one page of the full results page (#2109) when one group is chosen. */
+export const STAFF_SEARCH_PAGE_SIZE = 25;
+/** The furthest page the results page offers: each group is read from its start to the end of the page, so the depth is capped. */
+export const STAFF_SEARCH_MAX_PAGE = 20;
+
+/** Which records of a group to show: skip `offset`, show `limit`. The dropdown is `{ offset: 0, limit: STAFF_SEARCH_GROUP_LIMIT }`. */
+export type StaffSearchPaging = { offset: number; limit: number };
+export const STAFF_SEARCH_DROPDOWN_PAGING: StaffSearchPaging = { offset: 0, limit: STAFF_SEARCH_GROUP_LIMIT };
+
+/** How many rows a read takes to know the page and whether another page follows (one more than the page ends at). */
+export const staffSearchTake = (paging: StaffSearchPaging): number => paging.offset + paging.limit + 1;
+
+/** The paging for a 1-based page of the results page. A bad or out-of-range page is page 1 or the last page offered. */
+export function staffSearchPagingForPage(rawPage: string | number | null | undefined): StaffSearchPaging & { page: number } {
+  const number = typeof rawPage === "number" ? rawPage : Number(rawPage);
+  const page = Number.isInteger(number) ? Math.min(Math.max(1, number), STAFF_SEARCH_MAX_PAGE) : 1;
+  return { page, offset: (page - 1) * STAFF_SEARCH_PAGE_SIZE, limit: STAFF_SEARCH_PAGE_SIZE };
+}
+
+/** One group from rows read up to `staffSearchTake(paging)`: the rows of the page, and whether another follows. */
+export function pageStaffSearchGroup<T>(rows: readonly T[], seeAllHref: string | null, paging: StaffSearchPaging = STAFF_SEARCH_DROPDOWN_PAGING): StaffSearchGroup<T> {
+  const more = rows.length > paging.offset + paging.limit;
+  return { items: rows.slice(paging.offset, paging.offset + paging.limit), more, seeAllHref: more ? seeAllHref : null };
+}
 /** The query is cut to this length before it is split. */
 export const STAFF_SEARCH_MAX_QUERY_LENGTH = 80;
 const MAX_TERMS = 4;
@@ -358,22 +382,46 @@ export function staffPersonHref(person: { staffId: string | null; accountId: str
     : `/admin/people/account/${encodeURIComponent(person.accountId ?? "")}`;
 }
 
-/** Where each group's "See all results" goes, per role. Sysadmin-only directories are never offered to anyone else. */
-export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query: string; systemAdmin: boolean; clubsAdministration: boolean }): string | null {
-  const { group, query } = input;
-  // People & access takes the same words for both roles that may open it (a Clubs Administrator's list is club people only).
-  if (group === "people") return input.clubsAdministration ? withQuery("/admin/people", { q: query }) : null;
-  if (group === "clubs") {
-    if (input.systemAdmin) return withQuery("/admin/organizations", { kind: "CLUB", q: query });
-    return input.clubsAdministration ? withQuery("/admin/clubs", { q: query }) : null;
-  }
-  // Club members have no page that searches by name across clubs; the service offers the club page or the Youth directory.
-  if (group === "members") return null;
-  // Attendees: the service offers one event's People page when every match is in that event (#2109 adds the full results page).
-  if (group === "attendees" || group === "money" || group === "records") return null;
-  if (group === "churches") return input.systemAdmin ? withQuery("/admin/organizations", { kind: "CHURCH", q: query }) : null;
-  // The assigned-events page takes no words, so only the system-wide directory is offered.
-  return input.systemAdmin ? withQuery("/admin/events", { q: query }) : null;
+/** The full results page (#2109). */
+export const STAFF_SEARCH_PAGE_PATH = "/search";
+
+/** The groups the results page has a chip for, in the order the header search lists them, with the chip's words. */
+export const staffSearchGroupChips: Record<StaffSearchGroupKey, string> = {
+  people: "People",
+  members: "Club members",
+  attendees: "Attendees",
+  clubs: "Clubs",
+  events: "Events",
+  churches: "Churches",
+  money: "Money",
+  records: "Other records",
+};
+export const staffSearchGroupKeys = Object.keys(staffSearchGroupChips) as StaffSearchGroupKey[];
+
+/** A chip of the results page: a record group, or "pages" (the pages and tasks the header search lists, which need no database). */
+export type StaffSearchPageType = StaffSearchGroupKey | "pages";
+export const STAFF_SEARCH_PAGES_CHIP = "Pages";
+export const staffSearchChipKeys: readonly StaffSearchPageType[] = ["pages", ...staffSearchGroupKeys];
+export const staffSearchChipLabel = (key: StaffSearchPageType): string => (key === "pages" ? STAFF_SEARCH_PAGES_CHIP : staffSearchGroupChips[key]);
+export const isStaffSearchPageType = (value: string | null | undefined): value is StaffSearchPageType => value === "pages" || isStaffSearchGroupKey(value);
+
+export const isStaffSearchGroupKey = (value: string | null | undefined): value is StaffSearchGroupKey => Boolean(value) && (staffSearchGroupKeys as string[]).includes(value as string);
+
+/** The results page for these words: all groups, or one group (`type`), at a page, with the two "include" choices when on. */
+export function staffSearchPageHref(input: { query: string; type?: StaffSearchPageType | null; page?: number; includePast?: boolean; includeCancelled?: boolean; event?: string | null }): string {
+  const params: Record<string, string> = {};
+  if (input.query) params.q = input.query;
+  if (input.type) params.type = input.type;
+  if (input.event) params.event = input.event;
+  if (input.page && input.page > 1) params.page = String(input.page);
+  if (input.includePast) params.past = "1";
+  if (input.includeCancelled) params.cancelled = "1";
+  return Object.keys(params).length > 0 ? withQuery(STAFF_SEARCH_PAGE_PATH, params) : STAFF_SEARCH_PAGE_PATH;
+}
+
+/** Where a group's "See all results" goes: the full results page with that group chosen. It applies the same checks as the header search, so it is offered for every group the dropdown shows. */
+export function staffSearchSeeAllHref(input: { group: StaffSearchGroupKey; query: string }): string {
+  return staffSearchPageHref({ query: input.query, type: input.group });
 }
 
 /** The directory view filtered to exactly one church (there is no single church page). */

@@ -19,7 +19,7 @@ import {
   STAFF_SEARCH_INVOICE_SELECT,
   STAFF_SEARCH_PAYMENT_SELECT,
   STAFF_SEARCH_CODE_MIN_CHARACTERS,
-  STAFF_SEARCH_GROUP_LIMIT,
+  STAFF_SEARCH_DROPDOWN_PAGING,
   STAFF_SEARCH_MEMBER_SELECT,
   attendeeSearchStatuses,
   cleanStaffSearchQuery,
@@ -37,11 +37,15 @@ import {
   staffSearchAttendeeStatus,
   staffSearchMemberType,
   staffSearchTermsAllowed,
-  youthDirectoryClubHref,
+  pageStaffSearchGroup,
   staffSearchSeeAllHref,
+  staffSearchGroupKeys,
+  staffSearchTake,
   staffSearchTerms,
   yearRange,
   type StaffSearchAttendee,
+  type StaffSearchGroupKey,
+  type StaffSearchPaging,
   type StaffSearchClubMember,
   type StaffSearchGroup,
   type StaffSearchMoney,
@@ -101,17 +105,18 @@ import {
  *   orders. The check is inside each query, and a viewer who opens none gets an empty group and no read. Never answers, responses,
  *   notes, messages, descriptions, an applicant's name or contact, or order lines.
  *
+ * - Full results page (#2109): `/search` calls this same function for the same viewer. `visibleStaffSearchGroups` lists the groups
+ *   the viewer may search (the filter chips), `groups` reads only the chosen ones, and `paging` skips and limits each group. Every
+ *   read takes rows up to the end of the page plus one, so a group that merges two tables (people, money, other records) pages
+ *   in step and "is there a next page" needs no count. Every group's "See all results" is that page with the group chosen.
+ *
  * Only the fields shown are selected. A club's director name is used to match and is never selected.
  */
 
 type Viewer = { id: string; globalRole?: string | null };
 
-const take = STAFF_SEARCH_GROUP_LIMIT + 1;
-
-function group<T>(rows: T[], seeAllHref: string | null): StaffSearchGroup<T> {
-  const more = rows.length > STAFF_SEARCH_GROUP_LIMIT;
-  return { items: rows.slice(0, STAFF_SEARCH_GROUP_LIMIT), more, seeAllHref: more ? seeAllHref : null };
-}
+/** The paging every read here takes: the dropdown's first five, or a page of the full results page (#2109). Each read takes the rows up to the end of the page plus one, so a merged group (people, money, other records) pages in step. */
+const group = pageStaffSearchGroup;
 
 function clubTermMatches(term: string, now: Date): Prisma.OrganizationWhereInput {
   const contains = insensitiveContains(term);
@@ -151,7 +156,8 @@ function personTermMatches(term: string) {
 }
 
 /** People for the box: both tables read under the viewer's filter, linked pairs merged, cut to the limit. */
-async function findPeopleForSearch(terms: string[], scope: "full" | "clubs", now: Date, seeAllHref: string | null): Promise<StaffSearchGroup<StaffSearchPerson>> {
+async function findPeopleForSearch(terms: string[], scope: "full" | "clubs", now: Date, seeAllHref: string | null, paging: StaffSearchPaging): Promise<StaffSearchGroup<StaffSearchPerson>> {
+  const take = staffSearchTake(paging);
   const prisma = getPrisma();
   const club = scope === "full" ? null : clubPeopleWhere(now);
   const text = everyTermMatches(terms, personTermMatches);
@@ -179,7 +185,7 @@ async function findPeopleForSearch(terms: string[], scope: "full" | "clubs", now
     kind: person.staffId && person.accountId ? "Staff login and website account" : person.staffId ? "Staff login" : "Website account",
     href: staffPersonHref(person),
   }));
-  return group(people, seeAllHref);
+  return group(people, seeAllHref, paging);
 }
 
 export type MemberScope = "full" | "youth";
@@ -211,11 +217,11 @@ function memberTermMatches(term: string): Prisma.ClubRosterMemberWhereInput {
 }
 
 /** Club members for the box. The caller has already checked the scope and the 3-letter minimum. */
-async function findClubMembersForSearch(terms: string[], scope: MemberScope, now: Date, includePast: boolean): Promise<StaffSearchGroup<StaffSearchClubMember>> {
+async function findClubMembersForSearch(terms: string[], scope: MemberScope, now: Date, includePast: boolean, seeAllHref: string, paging: StaffSearchPaging): Promise<StaffSearchGroup<StaffSearchClubMember>> {
   const rows = await getPrisma().clubRosterMember.findMany({
     where: { AND: [memberScopeWhere(scope, now, includePast), ...terms.map(memberTermMatches)] },
     orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
-    take,
+    take: staffSearchTake(paging),
     select: STAFF_SEARCH_MEMBER_SELECT,
   });
   const members = rows.map((row): StaffSearchClubMember => ({
@@ -226,11 +232,8 @@ async function findClubMembersForSearch(terms: string[], scope: MemberScope, now
     memberType: staffSearchMemberType({ attendeeType: row.attendeeType, clubKind: row.organization.clubKind }),
     href: staffClubMemberOpenHref(row.id),
   }));
-  // No page searches members by name across clubs. When every match is in one club that club's page (or the Youth directory
-  // for that club) shows the rest; otherwise the Youth Admin gets the directory and the others get no link.
-  const oneClub = members.length > 0 && members.every((member) => member.clubId === members[0].clubId) ? members[0].clubId : null;
-  const seeAllHref = scope === "youth" ? (oneClub ? youthDirectoryClubHref(oneClub) : "/admin/youth") : oneClub ? staffClubHref(oneClub) : null;
-  return group(members, seeAllHref);
+  // The full results page (#2109) lists the rest; it applies the same roster scope.
+  return group(members, seeAllHref, paging);
 }
 
 export type AttendeeAccess = { userId: string; systemAdmin: boolean; clubsAdministrator: boolean };
@@ -301,11 +304,11 @@ export async function hasEventPermissionSearchAccess(access: AttendeeAccess, per
 export const hasAttendeeSearchAccess = (access: AttendeeAccess): Promise<boolean> => hasEventPermissionSearchAccess(access, "VIEW_SENSITIVE_DATA");
 
 /** Attendees for the box. The caller has already checked the access and the 3-letter minimum. */
-async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean): Promise<StaffSearchGroup<StaffSearchAttendee>> {
+async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, includeCancelled: boolean, seeAllHref: string, paging: StaffSearchPaging): Promise<StaffSearchGroup<StaffSearchAttendee>> {
   const rows = await getPrisma().registrationAttendee.findMany({
     where: { AND: [attendeeSearchWhere(access, includeCancelled), ...terms.map(attendeeTermMatches)] },
     orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
-    take,
+    take: staffSearchTake(paging),
     select: STAFF_SEARCH_ATTENDEE_SELECT,
   });
   const attendees = rows.map((row): StaffSearchAttendee => ({
@@ -320,8 +323,7 @@ async function findAttendeesForSearch(terms: string[], access: AttendeeAccess, i
     status: staffSearchAttendeeStatus(row.registration.status),
     href: staffAttendeeOpenHref(row.id),
   }));
-  // No "See all" link yet: the full results page (#2109) supplies it.
-  return group(attendees, null);
+  return group(attendees, seeAllHref, paging);
 }
 
 /** One search word against an invoice: the start of its number (4 or more characters), or the billed party's name when names may be searched. */
@@ -361,7 +363,8 @@ export function paymentSearchWhere(access: AttendeeAccess): Prisma.PaymentWhereI
 }
 
 /** Invoices and payments for the box. The caller has already checked the access. A word no field can take (too short) matches nothing. */
-async function findMoneyForSearch(terms: string[], access: AttendeeAccess): Promise<StaffSearchGroup<StaffSearchMoney>> {
+async function findMoneyForSearch(terms: string[], access: AttendeeAccess, seeAllHref: string, paging: StaffSearchPaging): Promise<StaffSearchGroup<StaffSearchMoney>> {
+  const take = staffSearchTake(paging);
   const names = staffSearchTermsAllowed(terms);
   const invoiceTerms = terms.map((term) => invoiceTermMatches(term, names));
   const paymentTerms = terms.map((term) => paymentTermMatches(term, names));
@@ -424,8 +427,7 @@ async function findMoneyForSearch(terms: string[], access: AttendeeAccess): Prom
     }),
   ];
   rows.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
-  // No "See all" link yet: the full results page (#2109) supplies it.
-  return group(rows.slice(0, take).map((row) => row.item), null);
+  return group(rows.slice(0, take).map((row) => row.item), seeAllHref, paging);
 }
 
 /** The permissions this account holds on an event, as `resolveEventContext` computes them. */
@@ -442,65 +444,116 @@ function permissionsOnEvent(input: {
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
 
-export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: { includePast?: boolean; includeCancelled?: boolean } = {}): Promise<StaffSearchResult> {
+export type StaffSearchOptions = {
+  includePast?: boolean;
+  includeCancelled?: boolean;
+  /** Read only these groups (the full results page, #2109); the others come back empty and run no query. Left out: every group, as the header search does. */
+  groups?: readonly StaffSearchGroupKey[];
+  /** Which records of each group to read; the dropdown's first five when left out. */
+  paging?: StaffSearchPaging;
+};
+
+/**
+ * The groups this viewer may search at all, in the order the results page lists its chips (#2109). Every group is gated by the
+ * same check `searchStaffRecords` makes before it reads, so a group listed here can return records and a group left out never
+ * can: no chip is shown for a group that would always be empty. Cheap: a few grant lookups, no record is read.
+ */
+export async function visibleStaffSearchGroups(user: Viewer): Promise<StaffSearchGroupKey[]> {
+  const systemAdmin = user.globalRole === "SYSTEM_ADMIN";
+  const clubsAdministrator = await hasActiveClubsAdministratorGrant(user.id);
+  const clubsAdministration = systemAdmin || clubsAdministrator;
+  const access: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
+  const [memberScope, attendees, money, assigned] = await Promise.all([
+    resolveMemberSearchScope(user, clubsAdministrator),
+    hasAttendeeSearchAccess(access),
+    hasEventPermissionSearchAccess(access, "MANAGE_FINANCE"),
+    // Events: an account with no active assignment (and no administration) matches no event, as `eventAccessFilter` decides.
+    systemAdmin || clubsAdministrator
+      ? Promise.resolve(true)
+      : getPrisma().eventMembership.findFirst({ where: { userId: user.id, status: "ACTIVE", event: { archivedAt: null, isBillingContainer: false } }, select: { id: true } }).then(Boolean),
+  ]);
+  const visible: Record<StaffSearchGroupKey, boolean> = {
+    people: systemAdmin || clubsAdministrator,
+    members: memberScope !== null,
+    attendees,
+    clubs: clubsAdministration,
+    events: assigned,
+    churches: systemAdmin,
+    money,
+    records: hasOtherRecordsAccess({ systemAdmin, clubsAdministration }),
+  };
+  return staffSearchGroupKeys.filter((key) => visible[key]);
+}
+
+export async function searchStaffRecords(user: Viewer, rawQuery: string | null | undefined, now = new Date(), options: StaffSearchOptions = {}): Promise<StaffSearchResult> {
   const query = cleanStaffSearchQuery(rawQuery);
   const terms = staffSearchTerms(query);
   if (terms.length === 0) return emptyStaffSearchResult();
 
+  const paging = options.paging ?? STAFF_SEARCH_DROPDOWN_PAGING;
+  const take = staffSearchTake(paging);
+  const wants = (key: StaffSearchGroupKey) => !options.groups || options.groups.includes(key);
   const prisma = getPrisma();
   const systemAdmin = user.globalRole === "SYSTEM_ADMIN";
   const clubsAdministrator = await hasActiveClubsAdministratorGrant(user.id);
   const clubsAdministration = systemAdmin || clubsAdministrator;
-  const seeAll = (key: "clubs" | "events" | "churches") => staffSearchSeeAllHref({ group: key, query, systemAdmin, clubsAdministration });
+  // Every group's "See all results" is the full results page with that group chosen; the page applies the same checks.
+  const seeAll = (key: StaffSearchGroupKey) => staffSearchSeeAllHref({ group: key, query });
+  const empty = <T,>() => group<T>([], null);
 
   const peopleScope = systemAdmin ? "full" : clubsAdministrator ? "clubs" : null;
   // The roster is read only for a viewer with a scope and words of 3 letters or more; the grant lookups wait for the words.
-  const memberScope = clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
+  const memberScope = wants("members") && clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
   // Attendees (#2106): the same 3-letter minimum, and a viewer with no access to any event's People page triggers no read.
   const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
   const [clubs, events, churches, people, members, attendees, money, records] = await Promise.all([
-    clubsAdministration
+    wants("clubs") && clubsAdministration
       ? prisma.organization.findMany({
         where: { type: "CLUB", ...everyTermMatches(terms, (term) => clubTermMatches(term, now)) },
-        orderBy: [{ isActive: "desc" }, { name: "asc" }],
+        orderBy: [{ isActive: "desc" }, { name: "asc" }, { id: "asc" }],
         take,
         select: { id: true, name: true, city: true, isActive: true, parentOrganization: { select: { name: true } } },
       })
       : Promise.resolve([]),
     // `eventAccessFilter` is the one rule the event lists use; an account with no access gets a filter that matches nothing it holds.
-    eventAccessFilter(user.id, systemAdmin, "include").then((access) => prisma.event.findMany({
-      where: { AND: [access, { archivedAt: null, isBillingContainer: false }, ...terms.map(eventTermMatches)] },
-      orderBy: [{ startsAt: "desc" }, { name: "asc" }],
-      take,
-      select: {
-        id: true,
-        name: true,
-        startsAt: true,
-        endsAt: true,
-        timezone: true,
-        audience: true,
-        memberships: { where: { userId: user.id }, select: { role: true, status: true, permissions: true } },
-      },
-    })),
-    systemAdmin
+    wants("events")
+      ? eventAccessFilter(user.id, systemAdmin, "include").then((access) => prisma.event.findMany({
+        where: { AND: [access, { archivedAt: null, isBillingContainer: false }, ...terms.map(eventTermMatches)] },
+        orderBy: [{ startsAt: "desc" }, { name: "asc" }, { id: "asc" }],
+        take,
+        select: {
+          id: true,
+          name: true,
+          startsAt: true,
+          endsAt: true,
+          timezone: true,
+          audience: true,
+          memberships: { where: { userId: user.id }, select: { role: true, status: true, permissions: true } },
+        },
+      }))
+      : Promise.resolve([]),
+    wants("churches") && systemAdmin
       ? prisma.organization.findMany({
         where: { type: "CHURCH", ...everyTermMatches(terms, churchTermMatches) },
-        orderBy: [{ isActive: "desc" }, { name: "asc" }],
+        orderBy: [{ isActive: "desc" }, { name: "asc" }, { id: "asc" }],
         take,
         select: { id: true, name: true, city: true },
       })
       : Promise.resolve([]),
     // No people query at all for anyone who has no People & access.
-    peopleScope ? findPeopleForSearch(terms, peopleScope, now, staffSearchSeeAllHref({ group: "people", query, systemAdmin, clubsAdministration })) : Promise.resolve(group<StaffSearchPerson>([], null)),
-    memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast)) : Promise.resolve(group<StaffSearchClubMember>([], null)),
-    staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled)) : group<StaffSearchAttendee>([], null))) : Promise.resolve(group<StaffSearchAttendee>([], null)),
+    wants("people") && peopleScope ? findPeopleForSearch(terms, peopleScope, now, seeAll("people"), paging) : Promise.resolve(empty<StaffSearchPerson>()),
+    memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast), seeAll("members"), paging) : Promise.resolve(empty<StaffSearchClubMember>()),
+    wants("attendees") && staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled), seeAll("attendees"), paging) : empty<StaffSearchAttendee>())) : Promise.resolve(empty<StaffSearchAttendee>()),
     // Money (#2107): a viewer with no Finance access to any event triggers no invoice or payment read; the words are checked inside.
-    staffSearchMoneyTermsAllowed(terms) ? hasEventPermissionSearchAccess(attendeeAccess, "MANAGE_FINANCE").then((allowed) => (allowed ? findMoneyForSearch(terms, attendeeAccess) : group<StaffSearchMoney>([], null))) : Promise.resolve(group<StaffSearchMoney>([], null)),
+    wants("money") && staffSearchMoneyTermsAllowed(terms) ? hasEventPermissionSearchAccess(attendeeAccess, "MANAGE_FINANCE").then((allowed) => (allowed ? findMoneyForSearch(terms, attendeeAccess, seeAll("money"), paging) : empty<StaffSearchMoney>())) : Promise.resolve(empty<StaffSearchMoney>()),
     // Other records (#2108): each kind checks its own page's rule inside; a viewer who opens none of the pages triggers no read.
-    hasOtherRecordsAccess({ systemAdmin, clubsAdministration }) ? findOtherRecordsForSearch(terms, { systemAdmin, clubsAdministration }) : Promise.resolve(group<StaffSearchRecord>([], null)),
+    wants("records") && hasOtherRecordsAccess({ systemAdmin, clubsAdministration }) ? findOtherRecordsForSearch(terms, { systemAdmin, clubsAdministration }, seeAll("records"), paging) : Promise.resolve(empty<StaffSearchRecord>()),
   ]);
 
-  const eventRows = events.flatMap((event) => {
+  // The page is cut from the rows as read, then the events this viewer cannot open are dropped, so "more" and every page's start
+  // follow the database rows and a dropped event can never hide the next page.
+  const eventsMore = events.length > paging.offset + paging.limit;
+  const eventRows = events.slice(paging.offset, paging.offset + paging.limit).flatMap((event) => {
     const permissions = permissionsOnEvent({ systemAdmin, clubsAdministrator, audience: event.audience, membership: event.memberships[0] ?? null });
     const id = encodeURIComponent(event.id);
     const href = permissions.includes("VIEW_EVENT")
@@ -513,9 +566,9 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
 
   return {
     query,
-    clubs: group(clubs.map((club) => ({ id: club.id, name: club.name, city: club.city, sponsoringChurch: club.parentOrganization?.name ?? null, isActive: club.isActive, href: staffClubHref(club.id) })), seeAll("clubs")),
-    events: group(eventRows, seeAll("events")),
-    churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches")),
+    clubs: group(clubs.map((club) => ({ id: club.id, name: club.name, city: club.city, sponsoringChurch: club.parentOrganization?.name ?? null, isActive: club.isActive, href: staffClubHref(club.id) })), seeAll("clubs"), paging),
+    events: { items: eventRows, more: eventsMore, seeAllHref: eventsMore ? seeAll("events") : null },
+    churches: group(churches.map((church) => ({ id: church.id, name: church.name, city: church.city, href: staffChurchHref(church.name) })), seeAll("churches"), paging),
     people,
     members,
     attendees,
