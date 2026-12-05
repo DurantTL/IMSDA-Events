@@ -72,7 +72,7 @@ export function HonorsSetupWorkspace({
   initialSetup,
   otherEvents,
 }: {
-  catalog: Array<{ id: string; code: string; name: string }>;
+  catalog: Array<{ id: string; code: string; name: string; catalogNumber?: string | null; approvalAuthority?: string | null }>;
   eventId: string;
   eventName: string;
   initialSetup: EventHonorSetup;

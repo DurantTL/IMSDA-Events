@@ -13,7 +13,7 @@ import {
   memberHonorStatusLabels,
 } from "@/modules/honors/member-honor-domain";
 
-type HonorOption = { id: string; code: string; name: string };
+type HonorOption = { id: string; code: string; name: string; catalogNumber?: string | null; approvalAuthority?: string | null };
 
 type HistoryResponse = {
   history: MemberHonorEntryRecord[];

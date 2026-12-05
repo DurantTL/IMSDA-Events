@@ -38,7 +38,7 @@ const honorsSortLabels: Record<HonorsSortColumn, { label: string; kind: SortKind
   name: { label: "last name", kind: "text" }, class: { label: "current class", kind: "text" }, honors: { label: "number of honors", kind: "number" },
 };
 
-type HonorOption = { id: string; code: string; name: string };
+type HonorOption = { id: string; code: string; name: string; catalogNumber?: string | null; approvalAuthority?: string | null };
 
 type HistoryResponse = {
   firstName: string;

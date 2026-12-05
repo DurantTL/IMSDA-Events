@@ -6,6 +6,8 @@ import { focusSearchInput, SearchClearButton } from "@/components/search-clear-b
 import { visibleBottomBarTop } from "@/components/fixed-bottom-bars";
 import styles from "@/components/honor-combobox.module.css";
 import { comboboxKeyResult, comboboxPopoverPlacement, searchHonors, type ComboboxPlacement } from "@/modules/honors/honor-search";
+import { HonorLabels } from "@/components/honor-labels";
+import { approvalGroup, hasPatch, parseAuthorityWords } from "@/modules/honors/honor-labels";
 import { requirementSearchWords, type HonorRequirementMatch } from "@/modules/requirements/search";
 
 export type HonorComboboxOption = {
@@ -20,7 +22,10 @@ export type HonorComboboxOption = {
   unavailableReason?: string;
   /** Searched like the name, so a code or an AdventSource catalog number finds the honor (#2112). */
   code?: string | null;
+  /** Empty (null) means AdventSource has no patch; left out means not loaded (#2134). */
   catalogNumber?: string | null;
+  /** Who approved the honor, shown as a quiet "GC" or "NAD" tag; "GC" or "NAD" typed as a word filters by it (#2134). */
+  approvalAuthority?: string | null;
 };
 
 /** A listed choice with how it was found: a similar name, or a line of its requirements (#2112). */
@@ -113,7 +118,9 @@ export function HonorCombobox({
   const query = typed ?? "";
   const found = useMemo(() => searchHonors(options, query), [options, query]);
   // Honors whose requirements mention what was typed (#2112): only for honors, only ones this picker offers, after the name matches.
-  const requirementWords = useMemo(() => (noun === "honor" ? requirementSearchWords(query) : null), [noun, query]);
+  const authorityActive = useMemo(() => options.some((option) => option.approvalAuthority !== undefined), [options]);
+  const authority = useMemo(() => (authorityActive ? parseAuthorityWords(query) : { groups: new Set<"GC" | "NAD">(), text: query }), [authorityActive, query]);
+  const requirementWords = useMemo(() => (noun === "honor" ? requirementSearchWords(authority.text) : null), [noun, authority.text]);
   // The name list narrows on every keystroke; the requirement lookup waits for a short pause after the last one.
   const [settledQuery, setSettledQuery] = useState(query);
   useEffect(() => {
@@ -124,12 +131,13 @@ export function HonorCombobox({
   const [requirementMatches, setRequirementMatches] = useState<{ query: string; matches: HonorRequirementMatch[] }>({ query: "", matches: [] });
   const requirementsRefused = useRef(false);
   useEffect(() => {
-    const words = noun === "honor" && open ? requirementSearchWords(settledQuery) : null;
+    const settledText = authorityActive ? parseAuthorityWords(settledQuery).text : settledQuery;
+    const words = noun === "honor" && open ? requirementSearchWords(settledText) : null;
     if (!words || requirementsRefused.current) return;
     const controller = new AbortController();
     (async () => {
       try {
-        const response = await fetch(`/api/honors/requirement-search?q=${encodeURIComponent(settledQuery.trim())}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/honors/requirement-search?q=${encodeURIComponent(settledText.trim())}`, { cache: "no-store", signal: controller.signal });
         // Not allowed to ask (a staff role without the catalog): stop asking; the name matches carry on alone.
         if (response.status === 401 || response.status === 403) { requirementsRefused.current = true; return; }
         if (!response.ok) return;
@@ -140,7 +148,7 @@ export function HonorCombobox({
       }
     })();
     return () => controller.abort();
-  }, [settledQuery, noun, open]);
+  }, [settledQuery, noun, open, authorityActive]);
   const requirementChoices: Choice[] = useMemo(() => {
     if (!requirementWords || requirementMatches.query !== settledQuery || settledQuery !== query) return [];
     const shown = new Set(found.map((match) => match.option.id));
@@ -150,12 +158,13 @@ export function HonorCombobox({
     for (const match of requirementMatches.matches) {
       const option = byId.get(match.honorId);
       if (!option || shown.has(option.id) || seen.has(option.id)) continue;
+      if (authority.groups.size > 0 && !(authority.groups as ReadonlySet<string>).has(approvalGroup(option.approvalAuthority))) continue;
       seen.add(option.id);
       listed.push({ ...option, snippet: match.snippet });
       if (listed.length === 8) break;
     }
     return listed;
-  }, [requirementWords, requirementMatches, settledQuery, query, found, options]);
+  }, [requirementWords, requirementMatches, settledQuery, query, found, options, authority.groups]);
   const matches: Choice[] = useMemo(
     () => [...found.map((match) => ({ ...match.option, similar: match.kind === "similar" })), ...requirementChoices],
     [found, requirementChoices],
@@ -255,6 +264,7 @@ export function HonorCombobox({
   function renderChoice(choice: Choice, index: number) {
     const unavailable = isUnavailable(choice);
     const note = choice.unavailableReason ?? choice.detail;
+    const tagged = Boolean(choice.id) && (approvalGroup(choice.approvalAuthority) !== "NONE" || hasPatch(choice.catalogNumber) === false);
     return (
       <li
         aria-disabled={unavailable ? "true" : undefined}
@@ -267,10 +277,11 @@ export function HonorCombobox({
         role="option"
       >
         {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
-        {note || choice.similar || choice.snippet ? (
+        {note || choice.similar || choice.snippet || tagged ? (
           <span className={styles.label}>
             {choice.name}
             {note && <span className={styles.detail}>{" "}({note})</span>}
+            {tagged && <>{" "}<HonorLabels approvalAuthority={choice.approvalAuthority} catalogNumber={choice.catalogNumber} /></>}
             {choice.similar && <><span className="sr-only">, similar name</span><span aria-hidden="true" className={styles.detail}>{" "}Similar name</span></>}
             {choice.snippet && <><span className="sr-only">, requirements: </span><span className={styles.snippet}>{choice.snippet}</span></>}
           </span>
