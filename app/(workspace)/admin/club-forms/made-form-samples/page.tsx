@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export default async function MadeFormSamplesPage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access");
+  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   const samples = await listMadeFormSamplesForAdmin(user);
 
   return (
@@ -48,8 +48,9 @@ export default async function MadeFormSamplesPage() {
                     <td {...cardCell("Questions")}>{sample.questionCount}</td>
                     <td {...cardCell("Shown to clubs")}>{sample.isActive ? "Shown" : "Hidden"}</td>
                     <td {...cardCell(null)}>
-                      <Link className="secondary-button" href={`/admin/club-forms/made-form-samples/${encodeURIComponent(sample.id)}`}>Edit<span className="sr-only"> {sample.name}</span></Link>
-                      <SampleFormActions isActive={sample.isActive} name={sample.name} sampleId={sample.id} />
+                      <SampleFormActions isActive={sample.isActive} name={sample.name} sampleId={sample.id}>
+                        <Link className="secondary-button" href={`/admin/club-forms/made-form-samples/${encodeURIComponent(sample.id)}`}>Edit<span className="sr-only"> {sample.name}</span></Link>
+                      </SampleFormActions>
                     </td>
                   </tr>
                 ))}

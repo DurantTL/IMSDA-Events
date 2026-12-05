@@ -97,7 +97,7 @@ export function SampleFormChoices({ organizationId, formsHref, samples }: {
           </li>
         ))}
       </ul>
-      {error && <div className="inline-notice error" role="alert">{error}</div>}
+      {error && <div className="inline-notice error" id="made-form-reply-alert-error" role="alert">{error}</div>}
     </>
   );
 }
@@ -128,7 +128,7 @@ export function ReplyAlertSettings({ organizationId, formId, initial, max }: { o
       const next = result.emails.join("\n");
       setText(next);
       setSaved(next);
-      announceClubForms(result.emails.length === 0 ? "Reply emails turned off." : "Reply email addresses saved.");
+      announceClubForms(result.emails.length === 0 ? "Reply emails turned off." : "Reply emails are on for these addresses.");
       router.refresh();
     } catch {
       setError("The addresses could not be saved. Check your connection and try again.");
@@ -140,7 +140,7 @@ export function ReplyAlertSettings({ organizationId, formId, initial, max }: { o
   return (
     <form className="form-stack" noValidate onSubmit={save}>
       <label>Email addresses, one per line (up to {max})
-        <textarea aria-describedby="made-form-reply-alert-help" className={styles.alertBox} onChange={(event) => setText(event.target.value)} value={text} />
+        <textarea aria-describedby={error ? "made-form-reply-alert-help made-form-reply-alert-error" : "made-form-reply-alert-help"} aria-invalid={error ? true : undefined} className={styles.alertBox} onChange={(event) => setText(event.target.value)} value={text} />
         <small className="field-help" id="made-form-reply-alert-help">Each address gets a short email when a family answers. It says only that someone answered this form, with a link to sign in and read the answers. It never includes the answers or a name. Leave it empty for no emails.</small>
       </label>
       {error && <div className="inline-notice error" role="alert">{error}</div>}

@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function NewMadeFormSamplePage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access");
+  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   return (
     <section className="page-stack">
       <AdminPageHeader path="/admin/club-forms/made-form-samples/new" />

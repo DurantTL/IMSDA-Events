@@ -17,7 +17,7 @@ export default async function EditMadeFormSamplePage({ params }: { params: Promi
   const { sampleId } = await params;
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access");
+  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   const sample = await getMadeFormSampleForEdit(user, sampleId).catch((error: unknown) => {
     if (error instanceof ClubFormError && error.code === "MADE_FORM_SAMPLE_NOT_FOUND") notFound();
     throw error;

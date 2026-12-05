@@ -51,8 +51,8 @@ describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, ()
     const admins = touching(/@\/modules\/club-made-forms\//).filter((file) => SAMPLE_ADMIN.test(file));
     expect(admins.length).toBeGreaterThan(0);
     for (const file of admins) {
-      const imports = [...readFileSync(join(root, file), "utf8").matchAll(/from "(@\/modules\/club-made-forms\/[^"]+)"/g)].map((match) => match[1]);
-      expect(imports.filter((path) => path !== "@/modules/club-made-forms/samples"), file).toEqual([]);
+      const imports = [...readFileSync(join(root, file), "utf8").matchAll(/@\/modules\/club-made-forms\/([a-z-]+)/g)].map((match) => match[1]);
+      expect(imports.filter((name) => name !== "samples"), file).toEqual([]);
     }
   });
 

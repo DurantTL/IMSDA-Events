@@ -2,14 +2,14 @@
 
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useConfirm } from "@/components/use-confirm";
 import styles from "./club-made-form-extras.module.css";
 
 const base = "/api/admin/club-forms/made-form-samples";
 
 /** Hide, show and delete for one sample form (#2099), for system administrators. Forms clubs already started from it stay. */
-export function SampleFormActions({ sampleId, name, isActive }: { sampleId: string; name: string; isActive: boolean }) {
+export function SampleFormActions({ sampleId, name, isActive, children }: { sampleId: string; name: string; isActive: boolean; children?: ReactNode }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +48,7 @@ export function SampleFormActions({ sampleId, name, isActive }: { sampleId: stri
   return (
     <div className={styles.actions}>
       {confirmDialog}
+      {children}
       <button className="secondary-button" disabled={saving} onClick={() => void toggle()} type="button">
         {isActive ? <EyeOff aria-hidden="true" size={13} /> : <Eye aria-hidden="true" size={13} />} {isActive ? "Hide" : "Show"}<span className="sr-only"> {name}</span>
       </button>
