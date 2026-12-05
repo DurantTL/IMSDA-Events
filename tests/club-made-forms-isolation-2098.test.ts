@@ -40,9 +40,10 @@ describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, ()
 
   it("keeps staff, admin and area pages and routes from importing the club-made forms module", () => {
     const importers = touching(/@\/modules\/club-made-forms\//).filter((file) => !/^(modules\/club-made-forms\/|modules\/communications\/)/.test(file));
+    // #2099: the helper pages and routes (Shared with you) import only the help-access functions, which read through a live grant.
     for (const file of importers) {
       if (SAMPLE_ADMIN.test(file)) continue;
-      expect(file, "only the club's own pages, routes and components may import it").toMatch(/^(app\/\(public\)\/account\/\(portal\)\/clubs\/\[organizationId\]\/forms\/|app\/\(public\)\/club-made-forms\/|app\/api\/attendee\/clubs\/\[organizationId\]\/forms\/made\/|app\/api\/public\/club-made-forms\/|components\/club-made-form)/);
+      expect(file, "only the club's own pages, routes and components may import it").toMatch(/^(app\/\(public\)\/account\/\(portal\)\/clubs\/\[organizationId\]\/forms\/|app\/\(public\)\/club-made-forms\/|app\/api\/attendee\/clubs\/\[organizationId\]\/forms\/made\/|app\/api\/public\/club-made-forms\/|components\/club-made-form|app\/\(public\)\/account\/\(portal\)\/area-clubs\/shared-forms\/|app\/\(workspace\)\/home\/shared-forms\/|app\/api\/attendee\/area-clubs\/shared-forms\/|app\/api\/staff\/shared-forms\/)/);
     }
     expect(importers.length).toBeGreaterThan(0);
   });
@@ -59,5 +60,15 @@ describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, ()
   it("does not add club-made forms to any conference club form table", () => {
     const readers = touching(/clubFormSubmission|clubFormTemplate|clubFormLink/).filter((file) => /^modules\/club-made-forms\//.test(file));
     expect(readers).toEqual([]);
+  });
+
+  it("reads help grants only in the help access module, and lets helper pages import only its access functions (#2099)", () => {
+    expect(touching(/clubMadeFormHelpGrant/), "unexpected readers of help grants").toEqual(["modules/club-made-forms/help-access.ts"]);
+    const helperFiles = files.filter((file) => /^(app\/\(public\)\/account\/\(portal\)\/area-clubs\/shared-forms\/|app\/\(workspace\)\/home\/shared-forms\/|app\/api\/attendee\/area-clubs\/shared-forms\/|app\/api\/staff\/shared-forms\/)/.test(file));
+    expect(helperFiles.length).toBeGreaterThan(0);
+    for (const file of helperFiles) {
+      const imports = [...readFileSync(join(root, file), "utf8").matchAll(/@\/modules\/club-made-forms\/([a-z-]+)/g)].map((match) => match[1]);
+      expect(imports.filter((name) => !["access", "help-access"].includes(name)), `${file} imports`).toEqual([]);
+    }
   });
 });

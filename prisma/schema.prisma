@@ -3393,6 +3393,8 @@ model Organization {
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCalendarItems ClubCalendarItem[]
   clubLedgerEntries ClubLedgerEntry[]
+  clubDuesSettings ClubDuesSetting[] @relation("ClubDuesSettings")
+  clubDuesMemberAmounts ClubDuesMemberAmount[] @relation("ClubDuesMemberAmounts")
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
@@ -3493,6 +3495,7 @@ model Organization {
   clubMadeForms       ClubMadeForm[]
   clubMadeFormLinks   ClubMadeFormLink[]
   clubMadeFormReplies ClubMadeFormReply[]
+  clubMadeFormHelpGrants ClubMadeFormHelpGrant[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -7129,6 +7132,9 @@ model ClubRosterMember {
   unitsAsCounselor    ClubUnit[]           @relation("ClubUnitCounselor")
   unitsAsCaptain      ClubUnit[]           @relation("ClubUnitCaptain")
   unitsAsScribe       ClubUnit[]           @relation("ClubUnitScribe")
+  /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
+  ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
+  duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
@@ -9209,8 +9215,41 @@ model ClubMadeForm {
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   links        ClubMadeFormLink[]
   replies      ClubMadeFormReply[]
+  helpGrants   ClubMadeFormHelpGrant[]
 
   @@index([organizationId, clubYear, status])
+}
+
+/// Who a club's director may ask for help with a form's answers (#2099): one of the club's Area Coordinators, or a named
+/// conference staff member.
+enum ClubMadeFormHelperKind {
+  AREA_COORDINATOR
+  STAFF
+}
+
+/// Read access to ONE club-made form for ONE person, given by the club's director or a deputy (#2099). Nobody outside the
+/// club reads a club-made form's answers without a row here that is not removed and has not ended. `expiresAt` is compared
+/// with the server's clock on every request; null means "until the club removes it". The helper's id is an
+/// `AttendeeAccount` id for an Area Coordinator and a `User` id for staff, kept as plain text on purpose so no staff or
+/// account table reads this one.
+model ClubMadeFormHelpGrant {
+  id                 String                 @id @default(cuid())
+  formId             String
+  organizationId     String
+  helperKind         ClubMadeFormHelperKind
+  helperId           String
+  grantedByAccountId String
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  revokedByAccountId String?
+  createdAt          DateTime               @default(now())
+
+  form         ClubMadeForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([formId, revokedAt])
+  @@index([helperKind, helperId, revokedAt])
+  @@index([organizationId])
 }
 
 /// One family's single-use private link to a club-made form (#2098). Only the SHA-256 of the token is stored.
@@ -13382,10 +13421,58 @@ model ClubLedgerEntry {
   voidedByAccountId  String?
   voidedByUserId     String?
   voidReason         String?             @db.VarChar(200)
+  /// A dues payment (#1693, piece 2): the roster member (one row per club year) it was recorded for. Null for every other line.
+  duesRosterMemberId String?
+  /// How a dues payment was made: CASH, CHECK or OTHER. Null for other lines.
+  paymentMethod      String?             @db.VarChar(10)
+  checkNumber        String?             @db.VarChar(40)
+  /// Sent with a recorded dues payment so a double submit adds one line. Unique per club.
+  idempotencyKey     String?             @db.VarChar(80)
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  duesMember   ClubRosterMember? @relation("ClubLedgerDuesMember", fields: [duesRosterMemberId], references: [id], onDelete: SetNull)
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, occurredOn])
+  @@index([duesRosterMemberId])
+}
+
+/// The club's dues for one club year (#1693, piece 2): one amount for everyone, and optionally a different amount per roster
+/// member type. A member's own amount (`ClubDuesMemberAmount`) beats both. Amounts are whole cents; zero means no dues.
+model ClubDuesSetting {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  clubYear            String   @db.VarChar(7)
+  defaultAmountCents  Int
+  youthAmountCents    Int?
+  staffAmountCents    Int?
+  adultAmountCents    Int?
+  underageAmountCents Int?
+  updatedByAccountId  String?
+  updatedByUserId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation("ClubDuesSettings", fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, clubYear])
+}
+
+/// One member's own dues amount for the club year (#1693, piece 2), instead of the club's amount for their type. Zero waives it.
+model ClubDuesMemberAmount {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String   @unique
+  amountCents        Int
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization     @relation("ClubDuesMemberAmounts", fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation("ClubDuesMemberAmount", fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }

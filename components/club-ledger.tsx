@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Ban, Pencil, Plus } from "lucide-react";
+import { Ban, Pencil, Plus, Receipt } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { GetFilterForm } from "@/components/get-filter-form";
@@ -57,6 +58,8 @@ const emptyValues = (date = ""): Values => ({ kind: "INCOME", amount: "", occurr
 function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organizationId: string; entry?: LedgerEntryView; defaultDate?: string; onDone?: () => void }) {
   const router = useRouter();
   const idBase = `club-ledger-${entry?.id ?? "new"}`;
+  // A dues payment stays money in under Dues, so what a member has paid and the ledger agree (void it to change that).
+  const isDues = Boolean(entry?.duesRosterMemberId);
   const fieldId = (key: FieldKey) => `${idBase}-${key}`;
   const [values, setValues] = useState<Values>(() => entry
     ? { kind: entry.kind, amount: centsToDollarsText(entry.amountCents), occurredOn: entry.occurredOn, category: entry.category, description: entry.description, counterparty: entry.counterparty ?? "" }
@@ -133,7 +136,7 @@ function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organi
       <div className={styles.row}>
         <div className={styles.field}>
           <label htmlFor={fieldId("kind")}>Type</label>
-          <select {...props("kind")} onChange={(event) => set("kind", event.target.value)} value={values.kind}>
+          <select {...props("kind")} disabled={isDues} onChange={(event) => set("kind", event.target.value)} value={values.kind}>
             {CLUB_LEDGER_KINDS.map((kind) => <option key={kind} value={kind}>{clubLedgerKindLabels[kind]}</option>)}
           </select>
           {error("kind")}
@@ -152,7 +155,7 @@ function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organi
         </div>
         <div className={styles.field}>
           <label htmlFor={fieldId("category")}>Category</label>
-          <select {...props("category")} onChange={(event) => set("category", event.target.value)} value={values.category}>
+          <select {...props("category")} disabled={isDues} onChange={(event) => set("category", event.target.value)} value={values.category}>
             {CLUB_LEDGER_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
           </select>
           {error("category")}
@@ -217,6 +220,11 @@ function EntryActions({ organizationId, entry, onVoided }: { organizationId: str
         <button aria-expanded={editing} className="secondary-button" onClick={() => setEditing((open) => !open)} ref={editButtonRef} type="button">
           <Pencil aria-hidden="true" size={16} /> {editing ? "Close editor" : "Edit"}<span className="sr-only">{` ${what}`}</span>
         </button>
+        {entry.kind === "INCOME" ? (
+          <Link className="secondary-button" href={`/account/clubs/${organizationId}/ledger/receipts/${entry.id}`}>
+            <Receipt aria-hidden="true" size={16} /> Receipt<span className="sr-only">{` for ${what}`}</span>
+          </Link>
+        ) : null}
         <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setVoiding(true); }} type="button">
           <Ban aria-hidden="true" size={16} /> Void<span className="sr-only">{` ${what}`}</span>
         </button>

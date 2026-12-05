@@ -99,3 +99,31 @@
   align-items: center;
   gap: 8px;
 }
+
+.helpTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialogForm {
+  display: grid;
+  gap: 12px;
+}
+
+.dialogForm select,
+.dialogForm input {
+  min-height: 44px;
+}
+
+.csvStatus {
+  margin: 0;
+}
+
+.endsNote {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}

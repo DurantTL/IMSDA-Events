@@ -69,6 +69,7 @@ describe("the registry", () => {
       "/admin/clubs/import": inClubsMenu,
       "/admin/clubs/reports/year-end": inClubsMenu,
       "/information-forms/responses": `${notSearchable}: opens one form's responses and needs a form chosen first`,
+      "/home/shared-forms": `${notSearchable}: listed on Home only while a club has shared a form with this person (#2099)`,
       "/admin/people/invite-lookup": `${notSearchable}: reached from Invite a person with an email and a role chosen`,
       "/admin/club-forms/made-form-samples": `${notSearchable}: system administrators only, reached from Club forms (#2099)`,
       "/admin/club-forms/made-form-samples/new": `${notSearchable}: setup step from the sample forms list (#2099)`,

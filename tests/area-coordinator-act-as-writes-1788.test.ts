@@ -62,6 +62,8 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "tlt-directory/suggestion/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   "tlt-directory/move-up/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   // TLT staffing (#1678): the TLT director's own account only.
+  // A club-made form shared with the coordinator (#2099): a POST for the audited CSV; the coordinator's own account with a live grant only.
+  "shared-forms/[formId]/csv/route.ts": { gate: "requireMadeFormHelper", actingStaff: "refused" },
   "tlt-staffing/[eventId]/assignments/route.ts": { gate: "requireTltDirectorStaffingActor", actingStaff: "refused" },
 };
 

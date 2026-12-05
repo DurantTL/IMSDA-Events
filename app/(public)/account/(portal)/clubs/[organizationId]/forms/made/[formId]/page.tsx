@@ -6,6 +6,8 @@ import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubFormsStatus } from "@/components/club-forms-status";
 import { CopyMadeFormButton, ReplyAlertSettings } from "@/components/club-made-form-extras";
+import { MadeFormCsvButton } from "@/components/club-made-form-csv-button";
+import { MadeFormHelpSection } from "@/components/club-made-form-help";
 import { CloseMadeFormButton, DeleteMadeFormDraftButton, SendMadeFormPanel } from "@/components/club-made-form-actions";
 import { MadeFormReplies, MadeFormTotals, MadeFormTrackingTable } from "@/components/club-made-form-tables";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
@@ -14,6 +16,7 @@ import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
 import { madeFormQuestionTypeLabel } from "@/modules/club-made-forms/domain";
 import { CLUB_FORM_ALERT_MAX_RECIPIENTS } from "@/modules/club-forms/alert-recipients";
 import { getMadeFormReplyAlertEmails } from "@/modules/club-made-forms/reply-alert";
+import { getMadeFormHelpPanel } from "@/modules/club-made-forms/help-access";
 import { getMadeFormTracking, listMadeFormRosterChoices } from "@/modules/club-made-forms/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 
@@ -49,6 +52,7 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
   const replyAlertEmails = await getMadeFormReplyAlertEmails(made.viewer, organizationId, formId);
   const sendable = tracking.status !== "CLOSED";
   const choices = sendable ? await listMadeFormRosterChoices(made.viewer, organizationId, formId) : [];
+  const helpPanel = await getMadeFormHelpPanel(made.viewer, organizationId, formId);
 
   return (
     <>
@@ -91,6 +95,11 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
 
       <section className="public-manage-card" aria-labelledby="made-form-answers-heading">
         <h2 id="made-form-answers-heading">Who has answered</h2>
+        {tracking.status !== "DRAFT" && (
+          <div className="intro-actions">
+            <MadeFormCsvButton url={`/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/made/${encodeURIComponent(formId)}/csv`} />
+          </div>
+        )}
         <p className="field-help" data-testid="made-form-counts">
           {tracking.counts.ANSWERED} answered, {tracking.counts.WAITING} waiting, {tracking.counts.EXPIRED} link expired.
         </p>
@@ -113,6 +122,12 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
           <MadeFormReplies formId={formId} members={tracking.members} organizationId={organizationId} />
         </section>
       )}
+
+      <section className="public-manage-card" aria-labelledby="made-form-help-heading">
+        <h2 id="made-form-help-heading">Ask for help</h2>
+        <p className="field-help">Nobody outside your club reads these answers unless you ask for help and give access. Choose one person, and one form, for a set time.</p>
+        <MadeFormHelpSection formId={formId} organizationId={organizationId} panel={helpPanel} />
+      </section>
     </>
   );
 }

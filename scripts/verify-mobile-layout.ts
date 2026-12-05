@@ -109,6 +109,7 @@ const P = "mobilecheck";
 const eventId = "evt_wr26";
 const clubEventId = `${P}_club_event`;
 const clubLetterId = `${P}_club_letter`;
+const ledgerReceiptId = `${P}_ledger_receipt`;
 const clubCertificateId = `${P}_club_certificate`;
 const clubEventSlug = `${P}-club-weekend`;
 const clubA = `${P}_club_a`;
@@ -354,6 +355,10 @@ const pages: PageSpec[] = [
   { ...club("calendar", "/calendar"), expectText: /Club calendar/ },
   // Optional club ledger (#1693): switched on for the club by this script's seed.
   { ...club("ledger", "/ledger"), expectText: /Club ledger/ },
+  // Dues, a receipt and the year-end summary (#1693, piece 2): the dues page lists the roster, and the receipt is for one synthetic payment seeded below.
+  { ...club("ledger-dues", "/ledger/dues"), expectText: /Club dues/ },
+  { ...club("ledger-receipt", `/ledger/receipts/${ledgerReceiptId}`), expectText: /Receipt number/ },
+  { ...club("ledger-summary", "/ledger/summary"), expectText: /Year-end summary/ },
   // Optional club messages (#1691): switched on for the club by this script's seed.
   { ...club("messages", "/messages"), expectText: /Club messages/ },
   // Area Coordinator.
@@ -1788,6 +1793,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
   await prisma.clubOptionalFeature.deleteMany({ where: orgs });
@@ -2110,6 +2116,12 @@ async function seedSynthetic(prisma: PrismaClient) {
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-ledger" } },
     update: {},
     create: { organizationId: clubA, featureKey: "club-ledger" },
+  });
+  // #1693 piece 2: one synthetic money-in line, for the receipt page (removed in cleanupSynthetic).
+  await prisma.clubLedgerEntry.upsert({
+    where: { id: ledgerReceiptId },
+    update: {},
+    create: { id: ledgerReceiptId, organizationId: clubA, kind: "INCOME", amountCents: 2500, occurredOn: new Date().toISOString().slice(0, 10), category: "Donation", description: "Synthetic donation", counterparty: "Synthetic Donor" },
   });
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
