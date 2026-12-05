@@ -44,6 +44,8 @@ const statusByCode: Record<ClubFormError["code"], number> = {
   MADE_FORM_LOCKED: 409,
   MADE_FORM_ALREADY_SENT: 409,
   MADE_FORM_ALREADY_ANSWERED: 409,
+  MADE_FORM_NOT_COPYABLE: 409,
+  MADE_FORM_SAMPLE_NOT_FOUND: 404,
 };
 
 /**

@@ -35,7 +35,9 @@ export type ClubFormErrorCode =
   | "MADE_FORM_CLOSED"
   | "MADE_FORM_LOCKED"
   | "MADE_FORM_ALREADY_SENT"
-  | "MADE_FORM_ALREADY_ANSWERED";
+  | "MADE_FORM_ALREADY_ANSWERED"
+  | "MADE_FORM_NOT_COPYABLE"
+  | "MADE_FORM_SAMPLE_NOT_FOUND";
 
 /** A club forms rule that stopped a request. Messages never carry an answer. */
 export class ClubFormError extends Error {

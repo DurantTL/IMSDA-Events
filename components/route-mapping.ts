@@ -160,6 +160,8 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/admin/people/invite-lookup", "/admin/people", "modules/system-admin/people-invite-href.ts"],
   ["/admin/site-content/preview", "/admin/site-content", "components/site-content-workspace.tsx"],
   ["/admin/club-forms/public-page/preview", "/admin/club-forms/public-page", "components/public-club-forms-settings.tsx"],
+  ["/admin/club-forms/made-form-samples", "/admin/club-forms", "app/(workspace)/admin/club-forms/page.tsx"],
+  ["/admin/club-forms/made-form-samples/new", "/admin/club-forms/made-form-samples", "app/(workspace)/admin/club-forms/made-form-samples/page.tsx"],
   ["/admin/clubs/health-import", "/admin/clubs/summary", "components/staff-areas.ts"],
   ["/admin/clubs/import", "/admin/clubs/summary", "components/staff-areas.ts"],
   ["/admin/organizations/import", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
@@ -254,6 +256,7 @@ export function buildRouteMapping(): RouteMappingRow[] {
 /** Dynamic detail pages: each is opened from a list or parent page, so none is a row above. A new dynamic page fails the page test until it is listed here with its reason. */
 export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/admin/club-forms/[templateKey]": "Club form builder, opened from Club forms.",
+  "/admin/club-forms/made-form-samples/[sampleId]": "Edit one sample form for clubs, opened from Sample forms for clubs.",
   "/admin/honors/[honorId]": "One honor's requirements, opened from the Honor catalog.",
   "/admin/clubs/reports/[organizationId]/[month]": "One club's Monthly Record, opened from Review monthly records.",
   "/admin/clubs/reports/year-end/[organizationId]/[year]": "One club's Year-End Report, read only, opened from the Year-End Reports list.",
