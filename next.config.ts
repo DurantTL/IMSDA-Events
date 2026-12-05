@@ -151,6 +151,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A club charge's private pay link (#2094): never cached, never indexed, no referrer.
+        source: "/pay/club/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/club-charges/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // A club-made form's single-use private link (#2098): never cached, never indexed, no referrer.
         source: "/club-made-forms/:path*",
         headers: privateRegistrationHeaders,

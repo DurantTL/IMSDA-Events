@@ -38,6 +38,7 @@ const allowlist: Record<string, string> = {
   "components/import-workspace.tsx": "one field",
   "components/certificate-check-form.tsx": "search or filter",
   "components/certificate-record-form.tsx": "action button only, no typed fields",
+  "components/club-charge-payment.tsx": "public pay page: the only typed field is a receipt address, and the payment itself is one button; nothing is saved",
   "components/club-awards.tsx": "launcher only: opens the print page (a preview that records nothing); no draft to lose",
   "components/information-form-fill-in.tsx": "saves instantly / autosave",
   "components/login-form.tsx": "sign-in",
