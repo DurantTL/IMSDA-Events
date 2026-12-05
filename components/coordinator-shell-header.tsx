@@ -1,3 +1,4 @@
+import { coordinatorHasSharedForms } from "@/components/club-made-form-shared-nav";
 import { AreaClubsSubNav, coordinatorNavItems } from "@/components/area-clubs-subnav";
 import { CoordinatorMastheadView, coordinatorMastheadModel } from "@/components/coordinator-masthead-view";
 import { getCurrentSession } from "@/modules/access/current-session";
@@ -29,6 +30,7 @@ export async function CoordinatorShellHeader({ children, nav }: { children?: Rea
   const isCoordinator = Boolean(account && via === "attendee" && !actingAs && !secondStepPending && (await isAreaCoordinator(account.id)));
   const showTlt = Boolean(account && isCoordinator && (await accountIsTltDirector(account.id)));
   const showMasterGuide = Boolean(account && isCoordinator && (await anyClubUsesMasterGuide()));
+  const showSharedForms = Boolean(account && isCoordinator && (await coordinatorHasSharedForms(account.id)));
   const model = coordinatorMastheadModel({
     account,
     secondStepPending,
@@ -41,7 +43,7 @@ export async function CoordinatorShellHeader({ children, nav }: { children?: Rea
     <div className="coordinator-shell">
       <CoordinatorMastheadView model={model} formsHelpContact={await getFormsHelpContact()} />
       {children}
-      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists: model.showWaitlists, showTlt, showMasterGuide })} />}
+      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists: model.showWaitlists, showTlt, showMasterGuide, showSharedForms })} />}
     </div>
   );
 }

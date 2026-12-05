@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ClubApplicationsModule, EventsFillingUpModule, LiveCheckInModule, MoneyThisSeasonModule, MonthlyRecordsModule, SeasonNumbersModule } from "@/components/home-modules";
+import { SharedFormsNotice } from "@/components/club-made-form-shared-notice";
 import { ComingUpPage, NeedsYouPage } from "@/components/home-pages";
 import { StaffHomeBoard } from "@/components/staff-home-board";
 import { StaffInstallCard } from "@/components/staff-install-card";
@@ -36,6 +37,7 @@ export default async function HomeNeedsYouPage() {
     <>
       <StaffPageHeader description="What needs you, and what is coming up." />
       <StaffInstallCard />
+      <SharedFormsNotice userId={user.id} />
     </>
   );
 
