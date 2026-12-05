@@ -121,6 +121,8 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   CLUB_DRAFT_REMINDER: "club",
   CLUB_CALENDAR_REMINDER: "club",
   CLUB_MESSAGE: "club",
+  CLUB_CHARGE_LINK: "club",
+  CLUB_CHARGE_RECEIPT: "club",
 };
 
 /** The header context for a template. An unknown key (a row from a newer version) is general, never an error. */
@@ -265,6 +267,8 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_DRAFT_REMINDER: "You got this because you are a director or deputy of a club with an unfinished registration for an event.",
   CLUB_CALENDAR_REMINDER: "You got this because you are the director or deputy of a club that turned on calendar reminders, and a meeting, outing or deadline on its calendar is coming up. You can turn these reminders off on the club calendar page.",
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
+  CLUB_CHARGE_LINK: "You got this because a club's director or deputy typed your email address to send you a private link for paying the club by card.",
+  CLUB_CHARGE_RECEIPT: "You got this because you paid a club by card online and gave this address for the receipt.",
 };
 
 /** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */

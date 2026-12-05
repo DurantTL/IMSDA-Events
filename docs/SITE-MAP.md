@@ -55,6 +55,7 @@ page that replaced them.
 | `/event-preview/[token]` | The person given the private link, until it expires or is turned off | Preview link made on the event page editor | Preview of an event page with its unpublished changes |
 | `/manage/[token]` | The person given the registration's private link | Link in registration emails | Manage one registration |
 | `/recover-registration` | Anyone | "Find a registration made with another email" | Find a registration or get its link again |
+| `/pay/club/[token]` | The person given the private link | Private link from the club | Pay a club charge by card into the club's own account, with no sign-in |
 | `/pay/square/return/[returnId]` | The person who just paid | Square sends people back here after checkout | Payment status after card checkout |
 | `/staff-invite/[token]` | The person the invitation was emailed to | Link in a staff invitation email | Accept a staff invitation |
 | `/unsubscribe/[token]` | The person the email was sent to | Link in an event announcement email | Event email preferences |
@@ -155,6 +156,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club settings | Roster charts and birthdays |
 | `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | "Open messages" in Club settings | Email the club's parents or staff, one message a day, and the history of sent messages |
 | `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | "Open card payments" in Club settings | Connect the church's Square account, see whether the conference approved it, and disconnect; nothing is charged |
+| `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge, copy or email its private pay link, and cancel it; a charge is marked paid only when Square confirms it |
 | `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
 | `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | "Open ledger" in Club settings | The club's money in and out with a running balance; lines are voided, never deleted |
 | `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on the Club ledger | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |

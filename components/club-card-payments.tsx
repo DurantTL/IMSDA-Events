@@ -85,6 +85,9 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
         )}
       </div>
       {shown && <FormMessage message={shown.message} tone={shown.tone} />}
+      {page.featureOn && page.state !== "NOT_CONNECTED" && (
+        <p className={styles.meta}><a href={`/account/clubs/${organizationId}/card-payments/charges`}>Open charges</a></p>
+      )}
       <ConfirmDialog
         busy={busy}
         busyLabel="Disconnecting…"

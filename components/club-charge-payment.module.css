@@ -1,0 +1,15 @@
+/* A club charge's private pay page (#2094): one column that reads at 390px. */
+.card { display: grid; gap: 14px; max-width: 34rem; margin-inline: auto; padding: 18px 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.club { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); }
+.what { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.25rem); font-weight: 700; overflow-wrap: anywhere; }
+.amounts { display: grid; gap: 6px; margin: 0; padding: 10px 0; border-block: 1px solid var(--line); }
+.amountRow { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.amountRow dt, .amountRow dd { margin: 0; }
+.total { font-weight: 700; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.125rem); }
+.field { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); font-weight: 600; color: var(--imsda-navy); }
+.field input { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.help { margin: 4px 0 0; color: var(--muted); font-weight: 400; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.cardFields { min-height: 90px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > :is(button, a) { min-height: 44px; }
+.notice { margin: 0; }
