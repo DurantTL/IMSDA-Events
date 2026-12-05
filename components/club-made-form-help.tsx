@@ -9,6 +9,7 @@ import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list
 import { SubmitButton } from "@/components/submit-button";
 import { cardCell } from "@/components/table-card-labels";
 import { useConfirm } from "@/components/use-confirm";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { helpGrantStateLabel, madeFormHelperKindLabel } from "@/modules/club-made-forms/help-domain";
@@ -157,6 +158,7 @@ function GiveHelpDialog({ organizationId, formId, panel, onClose }: { organizati
   const [days, setDays] = useState(String(panel.defaultDays));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useUnsavedChangesGuard(person !== "" && !saving, "You have not given access yet. Leave this page and discard it?");
 
   async function give(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
