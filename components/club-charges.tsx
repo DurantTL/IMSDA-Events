@@ -14,7 +14,7 @@ import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { dollarsToCents } from "@/modules/club-ledger/domain";
 import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
 import type { ClubChargesPage } from "@/modules/club-payments/charge-repository";
-import { formatCents } from "@/modules/payments/format-cents";
+import { Money } from "@/components/exact-value";
 import styles from "./club-charges.module.css";
 
 /**
@@ -63,7 +63,9 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
-  const dirty = description !== "" || amount !== "" || rosterMemberId !== "" || emailTo !== "";
+  // An address only counts while its email form is still on screen.
+  const emailFormOpen = emailFor !== null && page.charges.some((charge) => charge.id === emailFor && !charge.paymentInProgress);
+  const dirty = description !== "" || amount !== "" || rosterMemberId !== "" || (emailFormOpen && emailTo !== "");
   useUnsavedChangesGuard(dirty, "You have an unsaved charge or email address. Leave this page and discard it?");
 
   function setField(key: FieldKey, value: string) {
@@ -233,8 +235,8 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
               <h3 className={styles.title}>{charge.description}</h3>
               <span className={`status-chip ${styles.chip} ${clubChargeStatusTones[charge.status]}`}>{clubChargeStatusLabels[charge.status]}</span>
               <p className={styles.amount}>
-                {formatCents(charge.amountCents)}
-                {charge.payerPaysCardFee ? ` (payer total with card fee ${formatCents(charge.quote.totalCents)})` : " (club pays the card fee)"}
+                <Money cents={charge.amountCents} />
+                {charge.payerPaysCardFee ? <> (payer total with card fee <Money cents={charge.quote.totalCents} />)</> : " (club pays the card fee)"}
               </p>
               <p className={styles.meta}>{[charge.memberName ? `For ${charge.memberName}` : null, `Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null].filter(Boolean).join(", ")}</p>
               {charge.status === "OPEN" && (

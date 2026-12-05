@@ -6,6 +6,7 @@ import { EmailInput } from "@/components/email-input";
 import { FormMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { formatCents } from "@/modules/payments/format-cents";
+import { Money } from "@/components/exact-value";
 import type { PublicChargeView } from "@/modules/club-payments/charge-checkout";
 import styles from "./club-charge-payment.module.css";
 
@@ -171,9 +172,9 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
       <p className={styles.club}>{view.clubName}</p>
       <p className={styles.what}>{view.description}</p>
       <dl className={styles.amounts}>
-        <div className={styles.amountRow}><dt>Amount</dt><dd>{formatCents(view.quote.amountCents)}</dd></div>
-        {view.quote.surchargeCents > 0 && <div className={styles.amountRow}><dt>Card fee</dt><dd>{formatCents(view.quote.surchargeCents)}</dd></div>}
-        <div className={`${styles.amountRow} ${styles.total}`}><dt>Total</dt><dd>{formatCents(view.quote.totalCents)}</dd></div>
+        <div className={styles.amountRow}><dt>Amount</dt><dd><Money cents={view.quote.amountCents} /></dd></div>
+        {view.quote.surchargeCents > 0 && <div className={styles.amountRow}><dt>Card fee</dt><dd><Money cents={view.quote.surchargeCents} /></dd></div>}
+        <div className={`${styles.amountRow} ${styles.total}`}><dt>Total</dt><dd><Money cents={view.quote.totalCents} /></dd></div>
       </dl>
     </>
   );
