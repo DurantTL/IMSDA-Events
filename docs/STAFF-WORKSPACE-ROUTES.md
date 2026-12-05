@@ -15,6 +15,9 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/calendar` | System management | Events | Conference calendar | - | bar: Events | Events menu | - | `app/(workspace)/admin/calendar/page.tsx` |
 | `/admin/club-forms` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/page.tsx` |
 | `/admin/club-forms/[templateKey]` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/[templateKey]/page.tsx` |
+| `/admin/club-forms/made-form-samples` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/page.tsx` |
+| `/admin/club-forms/made-form-samples/[sampleId]` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/[sampleId]/page.tsx` |
+| `/admin/club-forms/made-form-samples/new` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/new/page.tsx` |
 | `/admin/club-forms/public-page` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/public-page/page.tsx` |
 | `/admin/club-forms/public-page/preview` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/public-page/preview/page.tsx` |
 | `/admin/club-supplies` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-supplies/page.tsx` |
@@ -198,7 +201,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-189 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+192 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 

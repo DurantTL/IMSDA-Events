@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Eye } from "lucide-react";
+import { CopyMadeFormButton } from "@/components/club-made-form-extras";
 import { PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
@@ -29,8 +30,8 @@ const LIST_LABELS: Record<ListColumn, { label: string; kind: SortKind }> = {
   form: { label: "form name", kind: "text" }, status: { label: "form status", kind: "text" }, answered: { label: "answered count", kind: "number" }, waiting: { label: "waiting count", kind: "number" }, expired: { label: "expired count", kind: "number" },
 };
 
-export function MadeFormListTable({ forms, base }: { forms: MadeFormListRow[]; base: string }) {
-  const sort = useAddressSort(LIST_COLUMNS, NO_LIST_SORT, undefined, "madeforms");
+export function MadeFormListTable({ forms, base, organizationId, sortPrefix = "madeforms" }: { forms: MadeFormListRow[]; base: string; organizationId: string; sortPrefix?: string }) {
+  const sort = useAddressSort(LIST_COLUMNS, NO_LIST_SORT, undefined, sortPrefix);
   const rows = sort.key ? sortRows(forms, sort.key, sort.dir, listAccessors) : forms;
   return (
     <div className="report-table-wrap">
@@ -48,7 +49,12 @@ export function MadeFormListTable({ forms, base }: { forms: MadeFormListRow[]; b
               <td {...cardCell("Answered")}>{form.counts.ANSWERED}</td>
               <td {...cardCell("Waiting")}>{form.counts.WAITING}</td>
               <td {...cardCell("Link expired")}>{form.counts.EXPIRED}</td>
-              <td {...cardCell(null)}><Link className="secondary-button" href={`${base}/made/${form.id}`}><Eye aria-hidden="true" size={13} /> Open<span className="sr-only"> {form.name}</span></Link></td>
+              <td {...cardCell(null)}>
+                <div className={styles.actions}>
+                  <Link className="secondary-button" href={`${base}/made/${form.id}`}><Eye aria-hidden="true" size={13} /> Open<span className="sr-only"> {form.name}</span></Link>
+                  <CopyMadeFormButton formId={form.id} formName={form.name} formsHref={base} organizationId={organizationId} />
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>

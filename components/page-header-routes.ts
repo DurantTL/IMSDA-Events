@@ -34,7 +34,7 @@ export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/admin/master-award-rules" },
   { pattern: "/more/clubs/[organizationId]", notSegments: ["reports"] },
   { pattern: "/admin/club-forms" },
-  { pattern: "/admin/club-forms/[templateKey]", notSegments: ["public-page"] },
+  { pattern: "/admin/club-forms/[templateKey]", notSegments: ["public-page", "made-form-samples"] },
   { pattern: "/more/club-forms" },
   { pattern: "/more/club-forms/[submissionId]" },
   { pattern: "/information-forms" },

@@ -26,6 +26,9 @@ const ALLOWED = [
   /^modules\/communications\/(email-delivery|resend-webhook-repository|ses-event-repository)\.ts$/,
 ];
 
+/** The sample forms (#2099) hold no club data, so the staff pages and routes that manage them may import that one module. */
+const SAMPLE_ADMIN = /^(app\/\(workspace\)\/admin\/club-forms\/made-form-samples\/|app\/api\/admin\/club-forms\/made-form-samples\/)/;
+
 describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, () => {
   const files = sourceFiles(root);
   const touching = (pattern: RegExp) => files.filter((file) => pattern.test(readFileSync(join(root, file), "utf8")));
@@ -39,9 +42,19 @@ describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, ()
     const importers = touching(/@\/modules\/club-made-forms\//).filter((file) => !/^(modules\/club-made-forms\/|modules\/communications\/)/.test(file));
     // #2099: the helper pages and routes (Shared with you) import only the help-access functions, which read through a live grant.
     for (const file of importers) {
+      if (SAMPLE_ADMIN.test(file)) continue;
       expect(file, "only the club's own pages, routes and components may import it").toMatch(/^(app\/\(public\)\/account\/\(portal\)\/clubs\/\[organizationId\]\/forms\/|app\/\(public\)\/club-made-forms\/|app\/api\/attendee\/clubs\/\[organizationId\]\/forms\/made\/|app\/api\/public\/club-made-forms\/|components\/club-made-form|app\/\(public\)\/account\/\(portal\)\/area-clubs\/shared-forms\/|app\/\(workspace\)\/home\/shared-forms\/|app\/api\/attendee\/area-clubs\/shared-forms\/|app\/api\/staff\/shared-forms\/)/);
     }
     expect(importers.length).toBeGreaterThan(0);
+  });
+
+  it("lets only the sample management pages and routes under admin import the module, and only its samples file (#2099)", () => {
+    const admins = touching(/@\/modules\/club-made-forms\//).filter((file) => SAMPLE_ADMIN.test(file));
+    expect(admins.length).toBeGreaterThan(0);
+    for (const file of admins) {
+      const imports = [...readFileSync(join(root, file), "utf8").matchAll(/@\/modules\/club-made-forms\/([a-z-]+)/g)].map((match) => match[1]);
+      expect(imports.filter((name) => name !== "samples"), file).toEqual([]);
+    }
   });
 
   it("does not add club-made forms to any conference club form table", () => {

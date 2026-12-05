@@ -630,6 +630,7 @@ const pages: PageSpec[] = [
   staff("site-content", "/admin/site-content", "system-admin"),
   staff("site-content-preview", "/admin/site-content/preview", "system-admin"),
   staff("public-club-forms-settings", "/admin/club-forms/public-page", "system-admin"),
+  staff("made-form-samples", "/admin/club-forms/made-form-samples", "system-admin"),
   { ...staff("public-club-forms-preview", "/admin/club-forms/public-page/preview", "system-admin"), expectText: /Preview: not published/ },
   staff("analytics", "/admin/analytics", "system-admin"),
   staff("system-email", "/admin/email", "system-admin"),

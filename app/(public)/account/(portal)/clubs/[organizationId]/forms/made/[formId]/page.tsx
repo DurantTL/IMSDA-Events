@@ -5,6 +5,7 @@ import { Pencil } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubFormsStatus } from "@/components/club-forms-status";
+import { CopyMadeFormButton, ReplyAlertSettings } from "@/components/club-made-form-extras";
 import { MadeFormCsvButton } from "@/components/club-made-form-csv-button";
 import { MadeFormHelpSection } from "@/components/club-made-form-help";
 import { CloseMadeFormButton, DeleteMadeFormDraftButton, SendMadeFormPanel } from "@/components/club-made-form-actions";
@@ -13,6 +14,8 @@ import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-for
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
 import { madeFormQuestionTypeLabel } from "@/modules/club-made-forms/domain";
+import { CLUB_FORM_ALERT_MAX_RECIPIENTS } from "@/modules/club-forms/alert-recipients";
+import { getMadeFormReplyAlertEmails } from "@/modules/club-made-forms/reply-alert";
 import { getMadeFormHelpPanel } from "@/modules/club-made-forms/help-access";
 import { getMadeFormTracking, listMadeFormRosterChoices } from "@/modules/club-made-forms/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
@@ -46,6 +49,7 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
     if (error instanceof ClubFormError && error.code === "MADE_FORM_NOT_FOUND") notFound();
     throw error;
   });
+  const replyAlertEmails = await getMadeFormReplyAlertEmails(made.viewer, organizationId, formId);
   const sendable = tracking.status !== "CLOSED";
   const choices = sendable ? await listMadeFormRosterChoices(made.viewer, organizationId, formId) : [];
   const helpPanel = await getMadeFormHelpPanel(made.viewer, organizationId, formId);
@@ -66,8 +70,14 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
         <div className="intro-actions">
           {tracking.status === "DRAFT" && <Link className="secondary-button" href={`${base}/made/${formId}/edit`}><Pencil aria-hidden="true" size={14} /> Edit draft</Link>}
           {tracking.status === "DRAFT" && <DeleteMadeFormDraftButton formId={formId} formsHref={base} organizationId={organizationId} />}
+          <CopyMadeFormButton formId={formId} formName={tracking.name} formsHref={base} organizationId={organizationId} />
           {tracking.status === "OPEN" && <CloseMadeFormButton formId={formId} organizationId={organizationId} waitingCount={tracking.counts.WAITING} />}
         </div>
+      </section>
+
+      <section className="public-manage-card" aria-labelledby="made-form-reply-alert-heading">
+        <h2 id="made-form-reply-alert-heading">Email me when a family answers</h2>
+        <ReplyAlertSettings formId={formId} initial={replyAlertEmails} max={CLUB_FORM_ALERT_MAX_RECIPIENTS} organizationId={organizationId} />
       </section>
 
       {sendable && (

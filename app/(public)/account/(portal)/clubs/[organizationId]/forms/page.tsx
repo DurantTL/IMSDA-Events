@@ -17,6 +17,8 @@ import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
 import { listClubFormLinks } from "@/modules/club-forms/links";
 import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
+import { groupMadeFormsByYear } from "@/modules/club-made-forms/past-years";
+import { hasUnmovedMadeForms } from "@/modules/club-made-forms/year-state";
 import { listMadeForms } from "@/modules/club-made-forms/repository";
 import { getOutingSlipAvailability, listOutings } from "@/modules/club-forms/outings";
 import { groupClubFormsByYear, showStartNewYear } from "@/modules/club-forms/past-years-domain";
@@ -70,11 +72,15 @@ export default async function ClubFormsPage({
     getOutingSlipAvailability(),
     "viewer" in made ? listMadeForms(made.viewer, organizationId) : Promise.resolve([]),
   ]);
+  // "Start the new year" also shows when only club-made forms are from earlier years (#2099).
+  const madeHasEarlierYears = "viewer" in made && await hasUnmovedMadeForms(made.viewer, organizationId, clubYear, yearState.startedClubYear);
   const { currentLinks: links, currentSubmissions: submissions, pastYears } = groupClubFormsByYear({
     links: allLinks,
     submissions: allSubmissions,
     startedClubYear: yearState.startedClubYear,
   });
+  // Club-made forms follow "Start the new year" too (#2099): earlier-year forms are listed under Past years.
+  const { current: currentMadeForms, pastYears: madePastYears } = groupMadeFormsByYear(madeForms, yearState.startedClubYear);
   const requiredItems = requiredStatus[0]?.items ?? [];
   const fillModeByKey = new Map(templates.map((template) => [template.key, template.fillMode]));
   const base = `/account/clubs/${organizationId}/forms`;
@@ -154,7 +160,7 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {showStartNewYear(yearState) && (
+      {showStartNewYear({ ...yearState, hasEarlierYears: yearState.hasEarlierYears || madeHasEarlierYears }) && (
         <section aria-labelledby="club-forms-start-year" className="public-manage-card" data-testid="start-new-year">
           <h2 id="club-forms-start-year">Start the new year</h2>
           <p className={`field-help ${styles.startYearHelp}`}>Move forms from earlier club years into Past years. Nothing is deleted.</p>
@@ -171,7 +177,7 @@ export default async function ClubFormsPage({
 
       <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />
 
-      <ClubMadeFormsSection base={base} forms={madeForms} refused={"refused" in made ? made.refused : undefined} />
+      <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />
 
       {(families.length > 0 || links.length > 0) && (
         <section aria-labelledby="club-forms-families" className="club-form-group">

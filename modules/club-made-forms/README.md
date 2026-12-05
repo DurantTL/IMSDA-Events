@@ -39,6 +39,24 @@ the roster contact email, else the email on their person record, the same two pl
 email on file is listed as "No email on file" and skipped. The parent page says "For: <name>" for either. A link stops
 working if the member is no longer active on the roster.
 
+## Part 2 (#2099)
+
+- **Copy** (`copy.ts`): the club's director or deputy copies any of the club's own forms (any status or year) into a new
+  draft named "Copy of <name>", with the same note and questions, this club year, and no links, replies or alert
+  addresses. It is re-checked with `parseMadeFormInput`; a stored form that no longer passes is refused in plain words.
+- **Samples** (`samples.ts`, table `ClubMadeFormSample`): system administrators add, edit, hide or show and delete sample
+  forms on `/admin/club-forms/made-form-samples`. A director's New form page offers "Start from a sample" for the active
+  ones. Starting makes the club's own draft (same code path as Copy); later edits to a sample never change it. Three
+  starter samples come from the migration, and `tests/club-made-form-samples-2099.test.ts` parses their text through the
+  form rules so the SQL can't drift.
+- **Reply email** (`reply-alert.ts`): up to ten addresses per form (`replyAlertEmails`), saved on their own at any status.
+  When a family answers, one email per address is queued after the reply commits and never throws. It says only that
+  someone answered "<form>" for "<club>", with a sign-in link to the answers page: no answers, questions, names or
+  family emails (the #1017 pattern). Audit rows hold a count, never an address.
+- **Past years** (`past-years.ts`): once the club has started the new year (#1323), forms from earlier club years are
+  listed under a collapsed Past years part of the Club-made forms section. Nothing is closed or deleted; a draft is
+  always current. "Start the new year" also shows when only club-made forms are from earlier years.
+
 ## Why separate tables
 
 Club-made forms use their own tables (`ClubMadeForm`, `ClubMadeFormLink`, `ClubMadeFormReply`), not the conference

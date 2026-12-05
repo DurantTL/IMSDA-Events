@@ -1109,6 +1109,22 @@ export async function checkClubLedgerRateLimit(
 }
 
 /**
+ * A club leader copying a club-made form, starting one from a sample, or changing a form's reply-alert addresses (#2099):
+ * per client, per signed-in leader (an attendee account), and per club. Generous: it only stops scripted hammering.
+ */
+export async function checkClubMadeFormWriteRateLimit(request: Request, actorKey: string, organizationId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-write-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-made-form-write-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-made-form.write.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.write.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader previewing or sending a club message (#1691): per client, per signed-in leader (an attendee account, or a
  * staff user acting as director), and per club. The club's one-message-a-day limit is enforced by the database; these
  * only stop scripted hammering of the preview and the send.
