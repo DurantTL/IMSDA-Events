@@ -104,6 +104,8 @@ export type LedgerRow = {
   voidedAt: Date | null;
   voidReason: string | null;
   createdAt: Date;
+  /** The roster member a dues payment was recorded for (#1693, piece 2); null or missing for every other line. */
+  duesRosterMemberId?: string | null;
 };
 
 export type LedgerEntryView = LedgerRow & {

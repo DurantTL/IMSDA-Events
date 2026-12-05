@@ -63,6 +63,7 @@ const fits = "Not moved to table-cards yet. It fits its box at every audited wid
 
 /** file -> how many of its tables may lack table-cards, and why. */
 const allowList: Record<string, { tables: number; reason: string }> = {
+  "app/(public)/account/(portal)/clubs/[organizationId]/ledger/summary/page.tsx": { tables: 2, reason: printed },
   "app/(public)/account/(portal)/clubs/[organizationId]/orders/print/page.tsx": { tables: 1, reason: printed },
   "components/check-in-book.tsx": { tables: 1, reason: printed },
   "components/emergency-reference-sheet.tsx": { tables: 1, reason: printed },

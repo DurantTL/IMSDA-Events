@@ -1,0 +1,67 @@
+/* Club dues, receipts and year-end summary (#1693, piece 2): cards that read as one column at 390px, and print-friendly pages for a receipt and the treasurer's summary. */
+.nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.navLink { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-element); color: var(--imsda-purple); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; text-decoration: none; }
+.navLink[aria-current="page"] { background: var(--surface-muted, var(--card)); color: var(--imsda-navy); }
+.summary { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); margin: 0 0 16px; padding: 0; }
+.stat { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.statLabel { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.statValue { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.25rem); font-weight: 700; overflow-wrap: anywhere; }
+.filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 12px; }
+.filterField { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.filterField select { min-height: 44px; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; color: inherit; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.member { display: grid; gap: 6px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius-card); background: var(--card); }
+.owes { border-left-color: var(--imsda-purple); }
+.paid { border-left-color: var(--imsda-navy); }
+.quiet { border-left-color: var(--line); }
+.status { justify-self: start; margin: 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-element); color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.name { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.figures { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); }
+.figures div { display: flex; gap: 6px; }
+.figures dt { color: var(--muted); }
+.figures dd { margin: 0; font-weight: 700; }
+.payments { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.payment { display: grid; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-element); }
+.payment:focus-visible { outline: 2px solid var(--imsda-purple); outline-offset: 2px; }
+.struck { text-decoration: line-through; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.link { display: inline-flex; align-items: center; min-height: 44px; color: var(--imsda-purple); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.panel { display: grid; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.panel summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--imsda-purple); font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.form { display: grid; gap: 10px; padding-top: 6px; }
+.row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field label { font-weight: 600; }
+.field input, .field select, .field textarea { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field textarea { min-height: 96px; padding: 8px 10px; resize: vertical; }
+.help { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }
+
+/* The receipt and the year-end summary: one printed page each. The club shell is left out of the printout. */
+.printTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
+.sheet { display: grid; gap: 14px; max-width: 44rem; margin: 0 auto; padding: 24px; border: 2px solid var(--ink); border-radius: var(--radius-card); background: var(--card); color: var(--ink); }
+.sheetHead { display: grid; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.sheetClub { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.sheetTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.5rem); font-weight: 700; }
+.sheetNumber { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.facts { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); margin: 0; }
+.facts div { display: grid; gap: 2px; min-width: 0; }
+.facts dt { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.facts dd { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); overflow-wrap: anywhere; }
+.big { font-size: max(var(--type-staff-floor, 0px), 1.75rem); font-weight: 700; }
+.voidNote { margin: 0; padding: 8px 12px; border: 2px solid var(--ink); border-radius: var(--radius-element); font-weight: 700; }
+.sectionTitle { margin: 4px 0 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.0625rem); font-weight: 700; }
+.table { width: 100%; border-collapse: collapse; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); }
+.table th, .table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; overflow-wrap: anywhere; }
+.table th:not(:first-child), .table td:not(:first-child) { text-align: right; }
+.table tfoot th, .table tfoot td { border-top: 2px solid var(--ink); font-weight: 700; }
+.tableScroll { overflow-x: auto; }
+.sheetFoot { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+
+@media print {
+  :global(.club-shell):has(.sheet) > :not(:global(.club-roster-layout)) { display: none !important; }
+  :global(.club-roster-layout):has(.sheet) { margin: 0; padding: 0; }
+  .printTools { display: none !important; }
+  .sheet { max-width: none; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .table tr { break-inside: avoid; }
+}
