@@ -9,7 +9,7 @@ import {
   normalizeClubSupplyName,
   resolveClubSupplySection,
 } from "@/modules/club-supplies/domain";
-import type { HonorCategory } from "@/modules/honors/domain";
+import { type HonorCategory, stripZeroWidth } from "@/modules/honors/domain";
 import { CsvImportError, parseCsvMatrix } from "@/modules/imports/csv-parser";
 import { toCsv } from "@/modules/reporting/csv";
 
@@ -205,7 +205,7 @@ export function planClubSupplyImport(
   existingItems: readonly ExistingClubSupplyItem[],
   existingHonors: readonly ExistingCatalogHonor[],
 ): ClubSupplyImportPlan {
-  const itemsByKey = new Map(existingItems.map((item) => [key(item.section, item.normalizedName), item]));
+  const itemsByKey = new Map(existingItems.map((item) => [key(item.section, stripZeroWidth(item.normalizedName)), item]));
   const honorsByName = new Map<string, ExistingCatalogHonor>();
   for (const honor of [...existingHonors].sort((a, b) => a.code.localeCompare(b.code))) {
     const name = normalizeClubSupplyName(honor.name);

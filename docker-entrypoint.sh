@@ -107,6 +107,12 @@ npm run event-content:sync
 echo "[entrypoint] Syncing conference supply items (npm run conference-supplies:sync)..."
 npm run conference-supplies:sync
 
+# Load the honor catalog, wiki facts and requirement text that ship with the app (#2133).
+# It only adds what is missing and never changes an honor, fact or requirement set that is
+# already there. A bad data row is logged and skipped; only a database error stops the start.
+echo "[entrypoint] Syncing honors (npm run honors:sync)..."
+npm run honors:sync
+
 if [ "${RUN_DB_SEED}" = "true" ]; then
   echo "[entrypoint] RUN_DB_SEED is no longer supported. Fictitious demo data is local-only;" >&2
   echo "[entrypoint] use 'npm run admin:create' to create a real administrator." >&2

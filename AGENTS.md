@@ -43,6 +43,8 @@ service, `npm run db:deploy`, `npm run db:seed`, then the template syncs:
 - `npm run form-templates:sync`: Women's Retreat, Camp Meeting and Spring Camporee form templates.
 - `npm run event-content:sync`: Camp Meeting meal and cancellation presets
   (`docs/EVENT-TEMPLATE-CONTENT.md`).
+- `npm run honors:sync`: the honor catalog, wiki facts and requirement text
+  (`prisma/seed-data/honors/`, #2133); adds only what is missing.
 
 Then `npm run dev`.
 
