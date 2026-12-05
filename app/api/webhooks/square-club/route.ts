@@ -6,6 +6,7 @@ import { parseClubWebhook } from "@/modules/club-payments/charge-domain";
 import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { getSquareClubWebhookConfiguration } from "@/modules/club-payments/square-club-webhook-config";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
+import { alertClubPaymentNeedsReview } from "@/modules/club-payments/charge-alerts";
 import { dispatchAlerts } from "@/modules/operations/alerting";
 import { squareWebhookPayloadHash, verifySquareWebhookSignature } from "@/modules/payments/square-domain";
 
@@ -66,15 +67,7 @@ async function postHandler(request: Request) {
         }
       });
     }
-    if (result.review) {
-      // Ids only: nothing about the club, the payer or the amount goes into an alert.
-      await dispatchAlerts([{
-        key: `club-payments.review.${result.review.attemptId}`,
-        severity: "URGENT",
-        summary: "A club card payment needs a human look",
-        detail: `Club card payment attempt ${result.review.attemptId} was paid at the provider but could not be applied (${result.review.reason}). Look at it in the club's own payment account.`,
-      }]).catch(() => undefined);
-    }
+    if (result.review) await alertClubPaymentNeedsReview(result.review);
     return json({ received: true, outcome: result.outcome }, 200);
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof z.ZodError) {

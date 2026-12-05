@@ -28,10 +28,14 @@ export type ClubCardPaymentResult = {
   amountCents: number;
   currency: string;
   locationId: string | null;
+  /** The reference we sent when the payment was made (the attempt's own id), when the provider returns it. */
+  referenceId: string | null;
 };
 
 export interface ClubCardProcessor {
   createPayment(request: ClubCardPaymentRequest): Promise<ClubCardPaymentResult>;
+  /** Asks the club's own account for one payment by its id. Used to settle a payment whose signed confirmation never came. */
+  getPayment(request: { accessToken: string; paymentId: string }): Promise<ClubCardPaymentResult>;
 }
 
 export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {}): ClubCardProcessor {
@@ -89,7 +93,41 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
       if (!id || !status || !Number.isSafeInteger(amountCents) || !currency) {
         throw new SquareAdapterError("SQUARE_INVALID_RESPONSE", "Square returned an incomplete payment response.", true);
       }
-      return { id, status, amountCents, currency, locationId: typeof payment.location_id === "string" ? payment.location_id : null };
+      return { id, status, amountCents, currency, locationId: typeof payment.location_id === "string" ? payment.location_id : null, referenceId: typeof payment.reference_id === "string" ? payment.reference_id : null };
+    },
+    async getPayment(request) {
+      const configuration = getSquareOAuthConfiguration();
+      let response: Response;
+      try {
+        response = await fetcher(`${configuration.apiUrl}/v2/payments/${encodeURIComponent(request.paymentId)}`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${request.accessToken}`, "Square-Version": configuration.apiVersion },
+          cache: "no-store",
+          signal: AbortSignal.timeout(12_000),
+        });
+      } catch {
+        throw new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "Square did not answer the payment lookup.", true);
+      }
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        throw new SquareAdapterError("SQUARE_INVALID_RESPONSE", "Square returned an unreadable payment response.", true);
+      }
+      if (!response.ok) {
+        const retryable = response.status === 408 || response.status === 409 || response.status === 429 || response.status >= 500;
+        throw new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", "Square could not return this payment.", retryable, providerError(body).code);
+      }
+      const payment = record(record(body).payment);
+      const money = record(payment.amount_money);
+      const id = typeof payment.id === "string" ? payment.id : "";
+      const status = typeof payment.status === "string" ? payment.status : "";
+      const amountCents = typeof money.amount === "number" && Number.isSafeInteger(money.amount) ? money.amount : Number.NaN;
+      const currency = typeof money.currency === "string" ? money.currency : "";
+      if (!id || !status || !Number.isSafeInteger(amountCents) || !currency) {
+        throw new SquareAdapterError("SQUARE_INVALID_RESPONSE", "Square returned an incomplete payment response.", true);
+      }
+      return { id, status, amountCents, currency, locationId: typeof payment.location_id === "string" ? payment.location_id : null, referenceId: typeof payment.reference_id === "string" ? payment.reference_id : null };
     },
   };
 }

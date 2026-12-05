@@ -18,6 +18,7 @@ import {
   type PayBlockReason,
   type PayClubChargeInput,
 } from "@/modules/club-payments/charge-domain";
+import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubProviderIdempotencyKey } from "@/modules/club-payments/charge-keys";
 import { ClubChargeError } from "@/modules/club-payments/charge-repository";
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
@@ -81,6 +82,8 @@ function payerSquareReady(): boolean {
 export async function loadPublicClubCharge(token: string): Promise<PublicChargeView | null> {
   const hash = tokenHash(token);
   if (!hash) return null;
+  const known = await getPrisma().clubCharge.findUnique({ where: { payTokenHash: hash }, select: { id: true } });
+  if (known) await reconcileStaleClubAttempts({ chargeId: known.id });
   const charge = await getPrisma().clubCharge.findUnique({
     where: { payTokenHash: hash },
     select: {
@@ -161,6 +164,8 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
   if (!hash) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
   const now = deps.now ?? new Date();
   const prisma = getPrisma();
+  const owner = await prisma.clubCharge.findUnique({ where: { payTokenHash: hash }, select: { id: true } });
+  if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { processor: deps.processor, now });
 
   // Step 1: the attempt, written durably before Square is contacted.
   const { attempt, replay } = await prisma.$transaction(async (tx) => {
@@ -207,7 +212,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       if (!stale) throw new ClubChargeError("PAYMENT_IN_PROGRESS", "A payment for this is already being confirmed. Please wait a minute before trying again.");
       await tx.clubCardPaymentAttempt.update({
         where: { id: active.id },
-        data: { status: "FAILED", activeChargeKey: null, failureCode: "NO_RESPONSE", failureMessage: "Square never answered, so the attempt was closed.", completedAt: now },
+        data: { status: "FAILED", activeChargeKey: null, failureCode: "NO_RESPONSE", failureMessage: "Square never answered, so the attempt was closed.", completedAt: now, payerEmail: null },
         select: { id: true },
       });
     }
@@ -298,12 +303,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       buyerEmail: input.payerEmail,
     });
   } catch (error) {
-    if (error instanceof SquareAdapterError && !error.retryable) {
-      // A definite "no": nothing was charged. Only Square's error code is kept, never its text.
+    if (error instanceof SquareAdapterError && !error.retryable && !replay) {
+      // A definite "no" on the first send: nothing was charged. (A repeat that is refused is treated as uncertain below: the
+      // first send may have gone through.) Only Square's error code is kept, never its text.
       logWarn("A club card payment was rejected by the provider", { providerCode: error.providerCode ?? "NONE" });
       await prisma.clubCardPaymentAttempt.updateMany({
         where: { id: attempt.id, status: "PROCESSING", providerPaymentId: null },
-        data: { status: "FAILED", activeChargeKey: null, failureCode: error.providerCode ?? "REJECTED", failureMessage: "The provider declined the payment.", completedAt: now },
+        data: { status: "FAILED", activeChargeKey: null, failureCode: error.providerCode ?? "REJECTED", failureMessage: "The provider declined the payment.", completedAt: now, payerEmail: null },
       });
       throw new ClubChargeError("PAYMENT_FAILED", error.providerCode && DECLINE_CODES.has(error.providerCode) ? DECLINED_FAILURE : GENERIC_FAILURE);
     }
@@ -315,7 +321,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
   if (state.terminal && state.attemptStatus !== "SUCCEEDED") {
     await prisma.clubCardPaymentAttempt.updateMany({
       where: { id: attempt.id, status: "PROCESSING" },
-      data: { status: state.attemptStatus === "FAILED" ? ("FAILED" as const) : ("CANCELED" as const), activeChargeKey: null, providerPaymentId: result.id, providerStatus: result.status, providerStatusAt: now, failureCode: result.status, failureMessage: "The provider did not complete the payment.", completedAt: now },
+      data: { status: state.attemptStatus === "FAILED" ? ("FAILED" as const) : ("CANCELED" as const), activeChargeKey: null, providerPaymentId: result.id, providerStatus: result.status, providerStatusAt: now, failureCode: result.status, failureMessage: "The provider did not complete the payment.", completedAt: now, payerEmail: null },
     });
     throw new ClubChargeError("PAYMENT_FAILED", GENERIC_FAILURE);
   }
@@ -331,6 +337,6 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
 async function closeUnsent(attemptId: string, code: string, now: Date) {
   await getPrisma().clubCardPaymentAttempt.updateMany({
     where: { id: attemptId, status: "PROCESSING", providerPaymentId: null },
-    data: { status: "FAILED", activeChargeKey: null, failureCode: code, failureMessage: "The payment was not sent.", completedAt: now },
+    data: { status: "FAILED", activeChargeKey: null, failureCode: code, failureMessage: "The payment was not sent.", completedAt: now, payerEmail: null },
   });
 }

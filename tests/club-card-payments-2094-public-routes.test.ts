@@ -79,7 +79,8 @@ describe("the club webhook route", () => {
     mocks.processClubCardWebhook.mockResolvedValue({ outcome: "DUPLICATE_PAYMENT", receiptMessageId: null, review: { attemptId: "attempt-1", reason: "DUPLICATE_PAYMENT" } });
     expect((await webhookRoute(hook())).status).toBe(200);
     const alert = (mocks.dispatchAlerts.mock.calls[0] as unknown as [Array<{ key: string; detail: string }>])[0][0]!;
-    expect(alert.key).toBe("club-payments.review.attempt-1");
+    expect(alert.key).toBe("system.club-payments.needs-review");
+    expect(alert.detail).not.toContain("attempt-1");
     expect(alert.detail).not.toMatch(/MERCHANT|payer|\$/);
   });
 });

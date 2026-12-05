@@ -98,7 +98,7 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
       // A failed or cancelled payment frees the charge for a new try. It never undoes a payment that was counted.
       await tx.clubCardPaymentAttempt.updateMany({
         where: { id: attempt.id, status: "PROCESSING" },
-        data: { status: state.attemptStatus === "FAILED" ? ("FAILED" as const) : ("CANCELED" as const), activeChargeKey: null, providerPaymentId: payment.id, providerStatus: payment.status, providerStatusAt: now, failureCode: payment.status, failureMessage: "The provider did not complete the payment.", completedAt: now },
+        data: { status: state.attemptStatus === "FAILED" ? ("FAILED" as const) : ("CANCELED" as const), activeChargeKey: null, providerPaymentId: payment.id, providerStatus: payment.status, providerStatusAt: now, failureCode: payment.status, failureMessage: "The provider did not complete the payment.", completedAt: now, payerEmail: null },
       });
       return finish("FAILED_PAYMENT", attempt.id);
     }

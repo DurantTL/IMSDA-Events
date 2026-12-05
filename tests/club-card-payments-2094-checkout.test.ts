@@ -27,6 +27,7 @@ function cond(value: unknown, test: unknown): boolean {
   if (test && typeof test === "object" && !(test instanceof Date)) {
     return Object.entries(test as Record<string, unknown>).every(([op, arg]) => {
       if (op === "not") return arg === null ? value !== null && value !== undefined : value !== arg;
+      if (op === "lt") return value instanceof Date && arg instanceof Date && value.getTime() < arg.getTime();
       return true;
     });
   }
@@ -93,6 +94,8 @@ function table(rows: Row[], options: { unique?: string[]; defaults?: () => Row }
       for (const r of hits) assign(r, data);
       return { count: hits.length };
     },
+    findMany: async ({ where, select, take }: { where?: Record<string, unknown>; select?: Record<string, unknown>; take?: number }) =>
+      rows.filter((r) => matches(r, where)).slice(0, take ?? 1000).map((r) => pick(r, select)),
     count: async ({ where }: { where?: Record<string, unknown> }) => rows.filter((r) => matches(r, where)).length,
   };
 }
@@ -116,6 +119,8 @@ const client = {
 };
 
 const config = vi.hoisted(() => ({ oauthConfigured: true, webhookConfigured: true }));
+const processor = vi.hoisted(() => ({ createPayment: vi.fn(), getPayment: vi.fn() }));
+const alerts = vi.hoisted(() => ({ review: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
@@ -126,6 +131,8 @@ vi.mock("@/modules/communications/account-email", () => ({
   isAccountEmailConfigured: () => true,
   getAccountEmailSender: () => ({ name: "Events", address: "events@example.test", replyTo: null }),
 }));
+vi.mock("@/modules/club-payments/card-adapter", () => ({ getClubCardProcessor: () => processor }));
+vi.mock("@/modules/club-payments/charge-alerts", () => ({ alertClubPaymentNeedsReview: alerts.review }));
 vi.mock("@/modules/club-payments/square-oauth-config", () => ({
   getSquareOAuthConfiguration: () => ({ configured: config.oauthConfigured, environment: "sandbox", apiUrl: "https://connect.squareupsandbox.com", apiVersion: "2026-07-15", applicationId: "sandbox-sq0idb-synthetic", applicationSecret: "x", redirectUri: "x" }),
 }));
@@ -173,12 +180,11 @@ function seedClub(id: "A" | "B") {
   });
 }
 
-const processor = { createPayment: vi.fn() };
 const pay = (token: string, requestKey = KEY_1, extra: Record<string, unknown> = {}) =>
   startClubCardPayment(token, { sourceId: "cnon:synthetic-card-nonce", requestKey, payerEmail: "payer@example.test", ...extra } as never, { processor, now: NOW });
 
 function squareResult(amountCents = 2606, status = "APPROVED", id = "pay-1") {
-  return { id, status, amountCents, currency: "USD", locationId: "LOCATION-A" };
+  return { id, status, amountCents, currency: "USD", locationId: "LOCATION-A", referenceId: db.attempts[0]?.id ?? null };
 }
 
 function webhook(input: { eventId?: string; merchant?: string; attemptId: string; status?: string; amountCents?: number; paymentId?: string; location?: string }) {
@@ -308,6 +314,17 @@ describe("the pay route", () => {
     expect(db.attempts[0]!.requestCount).toBe(2);
     const keys = processor.createPayment.mock.calls.map((call) => call[0].idempotencyKey);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("treats a refusal on a repeated request as uncertain: the attempt stays active and nothing is marked failed", async () => {
+    processor.createPayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "x", true));
+    await expect(pay(TOKEN_A, KEY_1)).rejects.toMatchObject({ code: "PAYMENT_UNCERTAIN" });
+    processor.createPayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "x", false, "INVALID_CARD"));
+    await expect(pay(TOKEN_A, KEY_1)).rejects.toMatchObject({ code: "PAYMENT_UNCERTAIN" });
+    expect(db.attempts).toHaveLength(1);
+    expect(db.attempts[0]).toMatchObject({ status: "PROCESSING", activeChargeKey: "charge-A" });
+    // A refusal on the very first send is still a definite no.
+    await expect(pay(TOKEN_A, KEY_2)).rejects.toMatchObject({ code: "PAYMENT_IN_PROGRESS" });
   });
 
   it("allows one active attempt per charge", async () => {
@@ -466,6 +483,14 @@ describe("the signed webhook", () => {
     expect(db.charges[0]!.status).toBe("OPEN");
   });
 
+  it("clears the payer's address on a failed attempt as well as a paid one", async () => {
+    await started();
+    const attempt = attemptFor("charge-A");
+    expect(attempt.payerEmail).toBe("payer@example.test");
+    await apply(webhook({ attemptId: attempt.id, status: "FAILED" }));
+    expect(attemptFor("charge-A").payerEmail).toBeNull();
+  });
+
   it("records progress without finishing", async () => {
     await started();
     const attempt = attemptFor("charge-A");
@@ -477,5 +502,51 @@ describe("the signed webhook", () => {
   it("ignores events that are not payments", async () => {
     const event = parseClubWebhook({ event_id: "evt-x", type: "refund.created", merchant_id: "MERCHANT-A", data: { object: {} } });
     expect((await apply(event)).outcome).toBe("IGNORED");
+  });
+});
+
+describe("settling a payment whose confirmation never came", () => {
+  const OLD = new Date(NOW.getTime() - 2 * 60 * 60 * 1000);
+
+  async function stuck(createdAt = OLD) {
+    await pay(TOKEN_A, KEY_1);
+    Object.assign(attemptFor("charge-A"), { createdAt });
+  }
+
+  it("marks the charge paid when Square says the payment completed, once, through the webhook's own code", async () => {
+    await stuck();
+    processor.getPayment.mockResolvedValue(squareResult(2606, "COMPLETED"));
+    await loadPublicClubCharge(TOKEN_A);
+    expect(processor.getPayment).toHaveBeenCalledWith({ accessToken: ACCESS.A, paymentId: "pay-1" });
+    expect(db.charges[0]!.status).toBe("PAID");
+    expect(attemptFor("charge-A")).toMatchObject({ status: "SUCCEEDED", activeChargeKey: null, payerEmail: null });
+    expect(db.audit.filter((entry) => entry.action === "CLUB_CARD_PAYMENT_SUCCEEDED")).toHaveLength(1);
+    await loadPublicClubCharge(TOKEN_A);
+    expect(db.audit.filter((entry) => entry.action === "CLUB_CARD_PAYMENT_SUCCEEDED")).toHaveLength(1);
+  });
+
+  it("frees the charge when Square says the payment failed or was cancelled", async () => {
+    await stuck();
+    processor.getPayment.mockResolvedValue(squareResult(2606, "CANCELED"));
+    await loadPublicClubCharge(TOKEN_A);
+    expect(attemptFor("charge-A")).toMatchObject({ status: "CANCELED", activeChargeKey: null });
+    expect(db.charges[0]!.status).toBe("OPEN");
+  });
+
+  it("leaves the attempt alone when Square cannot be reached, or the answer is for another amount", async () => {
+    await stuck();
+    processor.getPayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "x", true));
+    await loadPublicClubCharge(TOKEN_A);
+    expect(attemptFor("charge-A")).toMatchObject({ status: "PROCESSING", activeChargeKey: "charge-A" });
+    processor.getPayment.mockResolvedValue(squareResult(1, "COMPLETED"));
+    await loadPublicClubCharge(TOKEN_A);
+    expect(db.charges[0]!.status).toBe("OPEN");
+    expect(attemptFor("charge-A").status).toBe("PROCESSING");
+  });
+
+  it("does not ask Square about a recent attempt", async () => {
+    await stuck(NOW);
+    await loadPublicClubCharge(TOKEN_A);
+    expect(processor.getPayment).not.toHaveBeenCalled();
   });
 });

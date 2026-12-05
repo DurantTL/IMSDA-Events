@@ -21,3 +21,4 @@
 .linkBox { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--surface-muted, var(--card)); }
 .linkText { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; user-select: all; }
 .empty { margin: 0; }
+.chip { justify-self: start; }

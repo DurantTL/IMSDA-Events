@@ -83,6 +83,12 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
    charge rows are locked while they move, so duplicates and retries never count twice. A payment that cannot be applied
    (the charge is already paid or cancelled, or the amount differs) is kept as evidence and raises an urgent alert with ids
    only. A success receipt is emailed to the payer in the club's name.
+6. Two clubs of one church may connect the same Square account. Payments are then told apart by the server's own attempt
+   reference (the attempt id sent to Square as the payment reference), never by the account alone.
+7. An attempt Square accepted but that has had no signed confirmation for an hour is looked up at Square by its payment id,
+   with the club's own token, when the pay page, the pay route or the director's list next sees it. The answer is applied
+   by the same code the webhook uses (paid, or failed and the charge freed), with the same account, location and amount
+   checks. If Square cannot be reached, the attempt is left as it is.
 
 Refunds and ledger lines are #2095 and not built here. Conference events keep their own Square path
 (`modules/payments`), unchanged.

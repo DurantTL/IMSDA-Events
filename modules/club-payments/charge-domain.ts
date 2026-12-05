@@ -18,8 +18,8 @@ export const CLUB_CHARGE_STATUSES = ["OPEN", "PAID", "CANCELLED"] as const;
 export type ClubChargeStatusKey = (typeof CLUB_CHARGE_STATUSES)[number];
 
 export const clubChargeStatusLabels: Record<ClubChargeStatusKey, string> = {
-  OPEN: "Waiting for payment",
-  PAID: "Paid",
+  OPEN: "Pending payment",
+  PAID: "Paid in full",
   CANCELLED: "Cancelled",
 };
 

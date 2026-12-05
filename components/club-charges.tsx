@@ -5,8 +5,11 @@ import { useState, type FormEvent } from "react";
 import { Ban, Copy, Link2, Mail, Plus } from "lucide-react";
 import { EmailInput } from "@/components/email-input";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { dollarsToCents } from "@/modules/club-ledger/domain";
 import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
@@ -20,12 +23,26 @@ import styles from "./club-charges.module.css";
  * link is never read back: a lost link is replaced by a new one. The routes check the role and the feature again.
  */
 
+type Issue = { path?: unknown[]; message?: string };
+
+class RequestError extends Error {
+  constructor(message: string, readonly issues: Issue[] = []) {
+    super(message);
+  }
+}
+
 async function send(url: string, body?: unknown) {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const result = await response.json().catch(() => ({})) as { message?: string; charge?: { payUrl: string }; link?: { payUrl: string } };
-  if (!response.ok) throw new Error(result.message ?? "That could not be done.");
+  const result = await response.json().catch(() => ({})) as { message?: string; issues?: Issue[]; charge?: { payUrl: string }; link?: { payUrl: string } };
+  if (!response.ok) throw new RequestError(result.message ?? "That could not be done.", result.issues);
   return result;
 }
+
+type FieldKey = "description" | "amount";
+const FIELD_LABELS: Record<FieldKey, string> = { description: "What it is for", amount: "Amount" };
+/** The server names the amount `amountCents`; the form calls it `amount`. */
+const SERVER_FIELD: Record<string, FieldKey> = { amountCents: "amount" };
+const fieldId = (key: FieldKey) => `club-charge-${key === "description" ? "what" : "amount"}`;
 
 const day = (value: string) => conferenceDateFormat({ dateStyle: "medium" }).format(new Date(value));
 
@@ -44,14 +61,37 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
   const [emailFor, setEmailFor] = useState<string | null>(null);
   const [emailTo, setEmailTo] = useState("");
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
+  const dirty = description !== "" || amount !== "" || rosterMemberId !== "" || emailTo !== "";
+  useUnsavedChangesGuard(dirty, "You have an unsaved charge or email address. Leave this page and discard it?");
+
+  function setField(key: FieldKey, value: string) {
+    if (key === "description") setDescription(value);
+    else setAmount(value);
+    setFieldErrors((current) => ({ ...current, [key]: undefined }));
+    clearSummaryField(fieldId(key));
+  }
+
+  function report(found: Partial<Record<FieldKey, string>>) {
+    setFieldErrors(found);
+    showSummary((Object.keys(found) as FieldKey[]).map((key) => ({ targetId: fieldId(key), message: summaryMessage(FIELD_LABELS[key], found[key]!) })));
+  }
 
   async function create(event: FormEvent) {
     event.preventDefault();
     setError("");
     setDone("");
+    clearSummary();
     const cents = dollarsToCents(amount);
-    if (!description.trim()) return setError(notSavedMessage("Enter what the charge is for."));
-    if (cents === null || cents < 100) return setError(notSavedMessage("Enter an amount of at least 1.00, like 25.00."));
+    const found: Partial<Record<FieldKey, string>> = {};
+    if (!description.trim()) found.description = "Enter what the charge is for.";
+    if (cents === null || cents < 100) found.amount = "Enter an amount of at least 1.00, like 25.00.";
+    if (Object.keys(found).length > 0) {
+      report(found);
+      return;
+    }
+    setFieldErrors({});
     setBusy("create");
     try {
       const result = await send(base, { description, amountCents: cents, payerPaysCardFee, rosterMemberId });
@@ -63,7 +103,16 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
       setDone("Saved. Copy the pay link below now: it is shown only this once.");
       router.refresh();
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
+      const mapped: Partial<Record<FieldKey, string>> = {};
+      if (caught instanceof RequestError) {
+        for (const issue of caught.issues) {
+          const name = issue.path?.[0];
+          const key = typeof name === "string" ? (SERVER_FIELD[name] ?? (name in FIELD_LABELS ? (name as FieldKey) : undefined)) : undefined;
+          if (key && !mapped[key]) mapped[key] = issue.message ?? "Check this field.";
+        }
+      }
+      if (Object.keys(mapped).length > 0) report(mapped);
+      else setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
       setBusy(null);
     }
@@ -140,16 +189,19 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     <div className={styles.stack}>
       {page.canCreate ? (
         <form className={styles.panel} noValidate onSubmit={(event) => void create(event)}>
+          {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
           <h3 className={styles.panelTitle}>Make a charge</h3>
           <div className={styles.field}>
             <label htmlFor="club-charge-what">What it is for</label>
-            <input id="club-charge-what" maxLength={CLUB_CHARGE_DESCRIPTION_MAX} onChange={(event) => setDescription(event.target.value)} type="text" value={description} />
+            <input id="club-charge-what" maxLength={CLUB_CHARGE_DESCRIPTION_MAX} onChange={(event) => setField("description", event.target.value)} type="text" value={description} {...fieldErrorProps("club-charge-what-error", fieldErrors.description)} />
+            <FieldError id="club-charge-what-error">{fieldErrors.description}</FieldError>
           </div>
           <div className={styles.row}>
             <div className={styles.field}>
               <label htmlFor="club-charge-amount">Amount</label>
-              <input id="club-charge-amount" inputMode="decimal" onChange={(event) => setAmount(event.target.value)} type="text" value={amount} />
-              <small>Your club&apos;s price, like 25.00.</small>
+              <input id="club-charge-amount" inputMode="decimal" onChange={(event) => setField("amount", event.target.value)} type="text" value={amount} {...fieldErrorProps("club-charge-amount-error", fieldErrors.amount, "club-charge-amount-help")} />
+              <small id="club-charge-amount-help">Your club&apos;s price, like 25.00.</small>
+              <FieldError id="club-charge-amount-error">{fieldErrors.amount}</FieldError>
             </div>
             <div className={styles.field}>
               <label htmlFor="club-charge-member">For (optional)</label>
@@ -179,7 +231,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
           {page.charges.map((charge) => (
             <li className={styles.charge} key={charge.id}>
               <h3 className={styles.title}>{charge.description}</h3>
-              <span className={`status-chip ${clubChargeStatusTones[charge.status]}`}>{clubChargeStatusLabels[charge.status]}</span>
+              <span className={`status-chip ${styles.chip} ${clubChargeStatusTones[charge.status]}`}>{clubChargeStatusLabels[charge.status]}</span>
               <p className={styles.amount}>
                 {formatCents(charge.amountCents)}
                 {charge.payerPaysCardFee ? ` (payer total with card fee ${formatCents(charge.quote.totalCents)})` : " (club pays the card fee)"}
@@ -187,12 +239,12 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
               <p className={styles.meta}>{[charge.memberName ? `For ${charge.memberName}` : null, `Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null].filter(Boolean).join(", ")}</p>
               {charge.status === "OPEN" && (
                 <>
-                  {charge.paymentInProgress && <p className="inline-notice">A card payment is being confirmed. Cancelling is paused until it is.</p>}
+                  {charge.paymentInProgress && <p className="inline-notice">A card payment is being confirmed. Cancelling, new links and emailing the link are paused until it is.</p>}
                   <div className={styles.actions}>
-                    <button aria-label={`Make a new pay link for ${charge.description}`} className="secondary-button" disabled={busy !== null} onClick={() => void newLink(charge.id)} type="button">
+                    <button aria-label={`Make a new pay link for ${charge.description}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => void newLink(charge.id)} type="button">
                       <Link2 aria-hidden="true" size={16} /> {busy === `link:${charge.id}` ? "Making…" : "New pay link"}
                     </button>
-                    <button aria-label={`Email the pay link for ${charge.description}`} className="secondary-button" onClick={() => { setEmailFor(emailFor === charge.id ? null : charge.id); setEmailTo(""); }} type="button">
+                    <button aria-label={`Email the pay link for ${charge.description}`} className="secondary-button" disabled={charge.paymentInProgress} onClick={() => { setEmailFor(emailFor === charge.id ? null : charge.id); setEmailTo(""); }} type="button">
                       <Mail aria-hidden="true" size={16} /> Email link
                     </button>
                     <button aria-label={`Cancel ${charge.description}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => setCancelId(charge.id)} type="button">
@@ -200,7 +252,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
                     </button>
                   </div>
                   {linkBox(charge.id)}
-                  {emailFor === charge.id && (
+                  {emailFor === charge.id && !charge.paymentInProgress && (
                     <form className={styles.form} noValidate onSubmit={(event) => void email(event, charge.id)}>
                       <div className={styles.field}>
                         <label htmlFor={`club-charge-email-${charge.id}`}>Send the link to</label>

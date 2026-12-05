@@ -20,6 +20,7 @@ import {
 } from "@/modules/club-payments/charge-domain";
 import { CARD_PAYMENTS_FEATURE_KEY, cardStateFor, type ClubPaymentCardState } from "@/modules/club-payments/domain";
 import { getLiveConnection, type ClubPaymentActor } from "@/modules/club-payments/repository";
+import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -103,6 +104,7 @@ export async function loadClubChargesPage(
   if (!capabilities.editProfile) return null;
   if (!(await isClubFeatureEnabled(organizationId, CARD_PAYMENTS_FEATURE_KEY))) return null;
   const prisma = getPrisma();
+  await reconcileStaleClubAttempts({ organizationId }, { now });
   const connection = await getLiveConnection(organizationId);
   const [rows, members] = await Promise.all([
     prisma.clubCharge.findMany({
@@ -213,6 +215,12 @@ async function lockOwnCharge(tx: Tx, organizationId: string, chargeId: string) {
   return charge;
 }
 
+/** A new link or a link email would swap the link under a payer who is paying right now, so both wait. */
+async function refuseWhilePaying(tx: Tx, chargeId: string) {
+  const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId, activeChargeKey: { not: null } }, select: { id: true } });
+  if (active) throw new ClubChargeError("PAYMENT_IN_PROGRESS", "A card payment for this charge is being confirmed. Try again in a few minutes.");
+}
+
 /** Cancels an open charge, which also ends its pay link. Refused while a payment is being confirmed. */
 export async function cancelClubCharge(organizationId: string, chargeId: string, actor: ClubPaymentActor, now = new Date()): Promise<void> {
   const who = whoColumns(actor);
@@ -245,6 +253,7 @@ export async function replaceClubChargeLink(organizationId: string, chargeId: st
   await getPrisma().$transaction(async (tx) => {
     const charge = await lockOwnCharge(tx, organizationId, chargeId);
     if (charge.status !== "OPEN") throw new ClubChargeError("WRONG_STATE", "Only a charge that is waiting for payment has a pay link.");
+    await refuseWhilePaying(tx, chargeId);
     await tx.clubCharge.update({ where: { id: chargeId }, data: { payTokenHash: hashOpaqueToken(token), updatedByAccountId: who.accountId, updatedByUserId: who.userId }, select: { id: true } });
     const audit = auditFields(actor);
     await writeAuditLog({
@@ -281,6 +290,7 @@ export async function emailClubChargeLink(
   return getPrisma().$transaction(async (tx) => {
     const charge = await lockOwnCharge(tx, organizationId, chargeId);
     if (charge.status !== "OPEN") throw new ClubChargeError("WRONG_STATE", "Only a charge that is waiting for payment has a pay link.");
+    await refuseWhilePaying(tx, chargeId);
     const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { name: true } });
     if (!club) throw new ClubChargeError("NOT_FOUND", "That charge could not be found.");
     await tx.clubCharge.update({ where: { id: chargeId }, data: { payTokenHash: hashOpaqueToken(token), updatedByAccountId: who.accountId, updatedByUserId: who.userId }, select: { id: true } });

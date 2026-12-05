@@ -45,8 +45,10 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
   const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
   const cardId = useId().replace(/:/g, "");
   const cardRef = useRef<SquareCard | null>(null);
-  // One request key for this page's tries, so an uncertain retry is the same request to Square.
-  const requestKey = useRef<string>("");
+  // The request key and the one-time card token travel together: an uncertain retry sends both unchanged, so it is the same
+  // request to Square. Both are cleared only after a definite answer.
+  const pendingPayment = useRef<{ requestKey: string; sourceId: string } | null>(null);
+  const [paidHere, setPaidHere] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkFailed, setSdkFailed] = useState(false);
   const [cardReady, setCardReady] = useState(false);
@@ -57,8 +59,10 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
   const state = view.state;
   const square = state.available ? state.square : null;
 
+  // The card stays attached while the payment is sent, and is torn down only once it is confirming or paid.
+  const showingCard = phase === "FORM" || phase === "SENDING";
   useEffect(() => {
-    if (!square || !sdkReady || phase !== "FORM" || cardRef.current || !squareSdk()) return;
+    if (!square || !sdkReady || !showingCard || cardRef.current || !squareSdk()) return;
     let active = true;
     void (async () => {
       try {
@@ -81,7 +85,7 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
       cardRef.current = null;
       setCardReady(false);
     };
-  }, [square, sdkReady, phase, cardId]);
+  }, [square, sdkReady, showingCard, cardId]);
 
   useEffect(() => {
     if (phase !== "CONFIRMING") return;
@@ -91,12 +95,13 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
       tries += 1;
       const status = await readStatus(endpoint).catch(() => null);
       if (status?.status === "PAID") {
+        setPaidHere(true);
         setPhase("PAID");
         return;
       }
       if (status && !status.confirming && status.failed) {
         setError("Your card was not charged. Please try again.");
-        requestKey.current = "";
+        pendingPayment.current = null;
         setPhase("FORM");
         return;
       }
@@ -124,23 +129,37 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
     }
     setPhase("SENDING");
     try {
-      const tokenized = await cardRef.current.tokenize();
-      if (tokenized.status !== "OK" || !tokenized.token) {
-        throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
+      if (!pendingPayment.current) {
+        const tokenized = await cardRef.current.tokenize();
+        if (tokenized.status !== "OK" || !tokenized.token) {
+          throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
+        }
+        pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token };
       }
-      requestKey.current ||= crypto.randomUUID();
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceId: tokenized.token, requestKey: requestKey.current, payerEmail: email.trim() }),
-      });
+      let response: Response;
+      try {
+        response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sourceId: pendingPayment.current.sourceId, requestKey: pendingPayment.current.requestKey, payerEmail: email.trim() }),
+        });
+      } catch {
+        // No answer: Square may have the payment, so the same key and token are kept for the retry.
+        throw new Error("We couldn't confirm your payment yet. Please try again in a moment: you won't be charged twice.");
+      }
       const body = await response.json().catch(() => ({})) as { message?: string; outcome?: string };
       if (!response.ok) {
-        // A definite failure starts over with a new key; an uncertain one keeps the key so a retry is the same request.
-        if (response.status === 402) requestKey.current = "";
+        // Only an uncertain answer keeps the key and token; a definite one starts over with a new card token and key.
+        if (response.status !== 503 && response.status !== 429 && response.status < 500) pendingPayment.current = null;
         throw new Error(body.message ?? "The payment could not be completed.");
       }
-      setPhase(body.outcome === "PAID" ? "PAID" : "CONFIRMING");
+      pendingPayment.current = null;
+      if (body.outcome === "PAID") {
+        setPaidHere(true);
+        setPhase("PAID");
+      } else {
+        setPhase("CONFIRMING");
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The payment could not be completed.");
       setPhase("FORM");
@@ -163,7 +182,7 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
     return (
       <section aria-label="Payment" className={styles.card}>
         {summary}
-        <p className="inline-notice success" role="status">Payment received. Thank you. A receipt is on its way to your email.</p>
+        <p className="inline-notice success" role="status">{paidHere ? "Payment received. Thank you. A receipt is on its way to your email." : "This has been paid. Thank you."}</p>
       </section>
     );
   }
