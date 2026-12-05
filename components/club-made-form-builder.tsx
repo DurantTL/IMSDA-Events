@@ -31,7 +31,14 @@ const errorId = (key: string) => `made-form-${key}-error`;
  * Birth-date, medical, insurance and ID-number questions are refused by the server; its message lands beside the
  * question. New forms and drafts only: a form that has been sent is locked.
  */
-export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial }: { organizationId: string; formsHref: string; formId?: string; initial?: MadeFormInput }) {
+export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial, sample }: {
+  organizationId: string;
+  formsHref: string;
+  formId?: string;
+  initial?: MadeFormInput;
+  /** Sample mode (#2099): a system administrator edits a conference sample with the same builder and the same rules. */
+  sample?: { apiBase: string; doneHref: string };
+}) {
   const router = useRouter();
   const [name, setName] = useState(initial?.name ?? "");
   const [note, setNote] = useState(initial?.note ?? "");
@@ -60,7 +67,7 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
     setError("");
     setProblems({});
     clearSummary();
-    const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/made`;
+    const base = sample ? sample.apiBase : `/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/made`;
     try {
       const response = await fetch(formId ? `${base}/${encodeURIComponent(formId)}` : base, {
         method: formId ? "PATCH" : "POST",
@@ -89,7 +96,7 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
       }
       setDone(true);
       allowNavigation();
-      router.push(`${formsHref}/made/${encodeURIComponent(result.form.id)}${goToSend.current ? "#made-form-send-heading" : ""}`);
+      router.push(sample ? sample.doneHref : `${formsHref}/made/${encodeURIComponent(result.form.id)}${goToSend.current ? "#made-form-send-heading" : ""}`);
     } catch {
       setError("The form could not be saved. Check your connection and try again.");
     } finally {
@@ -170,8 +177,14 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
 
       {error && <div className="inline-notice error" role="alert">{error}</div>}
       <div className="intro-actions">
-        <SubmitButton className="secondary-button" label="Save draft" onClick={() => { goToSend.current = false; }} submitting={saving} submittingLabel="Saving…" />
-        <SubmitButton className="primary-button" label="Save and choose families" onClick={() => { goToSend.current = true; }} submitting={saving} submittingLabel="Saving…" />
+        {sample ? (
+          <SubmitButton className="primary-button" label="Save sample" submitting={saving} submittingLabel="Saving…" />
+        ) : (
+          <>
+            <SubmitButton className="secondary-button" label="Save draft" onClick={() => { goToSend.current = false; }} submitting={saving} submittingLabel="Saving…" />
+            <SubmitButton className="primary-button" label="Save and choose families" onClick={() => { goToSend.current = true; }} submitting={saving} submittingLabel="Saving…" />
+          </>
+        )}
       </div>
     </form>
   );

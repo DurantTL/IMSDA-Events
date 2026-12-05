@@ -706,6 +706,8 @@ enum MessageTemplateKey {
   CLUB_TEAM_ADVANCEMENT_NOTICE
   /// A club form was submitted (#1017): one internal email per address on the form's alert list. Names, a time and a staff link; never an answer.
   CLUB_FORM_SUBMITTED
+  /// A family replied to a club-made form (#2099): one email per address the director listed. The form's name, the club and a sign-in link to the answers page; never an answer, a question or a name.
+  CLUB_MADE_FORM_REPLY
   /// An information form got a response (#1222): one internal email per address on the form's alert list. The form's name, a time and a staff link; never an answer.
   INFORMATION_FORM_SUBMITTED
   /// A baptism follow-up notice (#1680): one internal email per recipient (the event lead addresses, the club's church pastor) naming only the new baptism names a club entered, the club, the event and its dates, with a request to follow up. Nothing else about the person.
@@ -9199,6 +9201,8 @@ model ClubMadeForm {
   status             ClubMadeFormStatus @default(DRAFT)
   closedAt           DateTime?
   createdByAccountId String?
+  /// Addresses told, with no answers in the email, when a family replies (#2099). At most 10, lower-cased.
+  replyAlertEmails   String[]           @default([])
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -9274,6 +9278,22 @@ model ClubFormYearStart {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@id([organizationId, clubYear])
+}
+
+/// A sample club-made form the conference offers every club (#2099). Starting from one copies it into the club's own
+/// draft; there is no link to any club, and later edits here never change a copy.
+model ClubMadeFormSample {
+  id              String   @id @default(cuid())
+  name            String
+  note            String   @default("")
+  questions       Json     @default("[]")
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+
+  @@index([isActive, sortOrder])
 }
 
 // ---------------------------------------------------------------------------

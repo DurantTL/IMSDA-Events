@@ -10,6 +10,7 @@ import { sanitizeClubFormAnswers, validateClubFormAnswers } from "@/modules/club
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { assertAnswersSize } from "@/modules/club-forms/submissions";
 import { MADE_FORM_CONFIRMATION, madeFormDefinition, readStoredMadeForm } from "@/modules/club-made-forms/domain";
+import { sendMadeFormReplyAlert } from "@/modules/club-made-forms/reply-alert";
 import { todayDateValue } from "@/modules/forms/definition";
 
 /**
@@ -111,5 +112,7 @@ export async function submitMadeFormViaLink(token: string, rawAnswers: Record<st
       metadata: { organizationId: link.organizationId, formId: link.formId, linkId: link.id },
     }, tx);
   });
+  // After the commit, and never able to undo the reply: the "someone answered" email carries no answer (#2099).
+  await sendMadeFormReplyAlert({ replyId, formId: link.formId, organizationId: link.organizationId, submittedAt: now });
   return { confirmationMessage: MADE_FORM_CONFIRMATION };
 }
