@@ -1,0 +1,171 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { getPrisma } from "@/lib/prisma";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, clubChargeReceiptEmail } from "@/modules/club-payments/charge-email";
+import type { ClubWebhookOutcome, ParsedClubWebhook } from "@/modules/club-payments/charge-domain";
+import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { internalPaymentState } from "@/modules/payments/square-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
+
+/**
+ * The signed club-account webhook (#2094). The route has already checked the signature; this decides what the event means.
+ *
+ * - **The account decides the club.** The payment is matched to an attempt by the reference we sent Square (the attempt's
+ *   own id), and it counts only if the account the event came from (`merchant_id`) is the account the attempt was made
+ *   against AND the account of the connection that attempt used, with the same location, amount and currency. A payment that
+ *   landed in club A's account can therefore never mark club B's charge paid.
+ * - **Each Square event is handled once.** The event id is recorded in the same transaction as its effect, so a repeat is a
+ *   no-op, and a failed transaction records nothing, so Square's retry is handled in full.
+ * - **Nothing counts twice.** Status moves only forward and the attempt row is locked while it moves. A second payment
+ *   for a charge that is already paid, or for a cancelled one, is kept as evidence and raised to staff, never applied.
+ * - Refunds and ledger lines are #2095 and are not touched here.
+ */
+
+export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
+
+export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHash: string, now = new Date()): Promise<ClubWebhookResult> {
+  const prisma = getPrisma();
+  const branding = await loadBranding();
+  return prisma.$transaction(async (tx) => {
+    const payment = event.payment;
+    const claimed = await tx.clubCardWebhookEvent.createMany({
+      data: [{
+        providerEventId: event.eventId,
+        eventType: event.eventType,
+        merchantId: event.merchantId,
+        objectId: payment?.id ?? null,
+        outcome: "PENDING",
+        payloadHash,
+        occurredAt: event.occurredAt,
+      }],
+      skipDuplicates: true,
+    });
+    if (claimed.count === 0) return { outcome: "ALREADY_APPLIED" as const, receiptMessageId: null, review: null };
+
+    const finish = async (outcome: ClubWebhookOutcome, attemptId: string | null, receiptMessageId: string | null = null, review: string | null = null): Promise<ClubWebhookResult> => {
+      await tx.clubCardWebhookEvent.update({ where: { providerEventId: event.eventId }, data: { outcome, attemptId }, select: { id: true } });
+      return { outcome, receiptMessageId, review: review && attemptId ? { attemptId, reason: review } : null };
+    };
+
+    if (!payment) return finish("IGNORED", null);
+    if (!payment.referenceId || !event.merchantId) return finish("UNMATCHED", null);
+
+    await tx.$queryRaw`SELECT "id" FROM "ClubCardPaymentAttempt" WHERE "id" = ${payment.referenceId} FOR UPDATE`;
+    const attempt = await tx.clubCardPaymentAttempt.findUnique({
+      where: { id: payment.referenceId },
+      select: {
+        id: true,
+        organizationId: true,
+        chargeId: true,
+        status: true,
+        amountCents: true,
+        surchargeCents: true,
+        currency: true,
+        payerEmail: true,
+        providerAccountId: true,
+        providerLocationId: true,
+        providerPaymentId: true,
+        connection: { select: { providerAccountId: true } },
+      },
+    });
+    if (!attempt) return finish("UNMATCHED", null);
+    // The account the money landed in must be the one this attempt was made against, and the connection's own.
+    if (event.merchantId !== attempt.providerAccountId || event.merchantId !== attempt.connection.providerAccountId) {
+      return finish("MERCHANT_MISMATCH", attempt.id);
+    }
+    if (attempt.providerPaymentId && attempt.providerPaymentId !== payment.id) return finish("UNMATCHED", attempt.id);
+    if ((payment.locationId && payment.locationId !== attempt.providerLocationId) || payment.currency !== attempt.currency || payment.amountCents !== attempt.amountCents) {
+      return finish("AMOUNT_MISMATCH", attempt.id, null, payment.status === "COMPLETED" ? "AMOUNT_MISMATCH" : null);
+    }
+
+    const state = internalPaymentState(payment.status);
+    if (attempt.status === "SUCCEEDED") {
+      // Already paid and counted. A late or repeated update never changes it.
+      return finish("ALREADY_APPLIED", attempt.id);
+    }
+
+    if (state.attemptStatus !== "SUCCEEDED") {
+      if (!state.terminal) {
+        await tx.clubCardPaymentAttempt.updateMany({
+          where: { id: attempt.id, status: "PROCESSING" },
+          data: { providerPaymentId: payment.id, providerStatus: payment.status, providerStatusAt: now },
+        });
+        return finish("PROGRESS", attempt.id);
+      }
+      // A failed or cancelled payment frees the charge for a new try. It never undoes a payment that was counted.
+      await tx.clubCardPaymentAttempt.updateMany({
+        where: { id: attempt.id, status: "PROCESSING" },
+        data: { status: state.attemptStatus === "FAILED" ? ("FAILED" as const) : ("CANCELED" as const), activeChargeKey: null, providerPaymentId: payment.id, providerStatus: payment.status, providerStatusAt: now, failureCode: payment.status, failureMessage: "The provider did not complete the payment.", completedAt: now },
+      });
+      return finish("FAILED_PAYMENT", attempt.id);
+    }
+
+    // COMPLETED: the money is in the club's account. Lock the charge and count it once.
+    await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "id" = ${attempt.chargeId} FOR UPDATE`;
+    const charge = await tx.clubCharge.findUnique({
+      where: { id: attempt.chargeId },
+      select: { id: true, organizationId: true, status: true, description: true, amountCents: true, organization: { select: { name: true } } },
+    });
+    if (!charge || charge.organizationId !== attempt.organizationId) return finish("UNMATCHED", attempt.id);
+    // Money was taken whatever happens next, so the attempt is recorded as succeeded and no longer blocks the charge.
+    const succeeded = {
+      status: "SUCCEEDED" as const,
+      activeChargeKey: null,
+      providerPaymentId: payment.id,
+      providerStatus: payment.status,
+      providerStatusAt: now,
+      completedAt: now,
+    };
+    if (charge.status !== "OPEN") {
+      const reason = charge.status === "PAID" ? "DUPLICATE_PAYMENT" : "CHARGE_CANCELLED";
+      await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in Square.", payerEmail: null }, select: { id: true } });
+      return finish(reason, attempt.id, null, reason);
+    }
+    let receiptMessageId: string | null = null;
+    if (attempt.payerEmail && isAccountEmailConfigured()) {
+      const sender = getAccountEmailSender(branding);
+      const content = clubChargeReceiptEmail({
+        clubName: charge.organization.name,
+        description: charge.description,
+        amountCents: attempt.amountCents - attempt.surchargeCents,
+        surchargeCents: attempt.surchargeCents,
+        paidOn: formatInConferenceTime(now, { month: "long", day: "numeric", year: "numeric" }),
+        productName: branding.productName,
+      });
+      const message = await tx.messageOutbox.create({
+        data: {
+          eventId: null,
+          templateKey: CLUB_CHARGE_RECEIPT_TEMPLATE_KEY,
+          recipientKind: "ACCOUNT",
+          recipientEmail: attempt.payerEmail,
+          recipientName: null,
+          senderNameSnapshot: charge.organization.name.slice(0, 120),
+          senderEmailSnapshot: sender.address,
+          replyToEmailSnapshot: sender.replyTo,
+          subjectSnapshot: content.subject,
+          bodyTextSnapshot: content.bodyText,
+          metadata: { trigger: CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: charge.organizationId, clubChargeId: charge.id },
+          idempotencyKey: `club-charge-receipt:${attempt.id}`,
+          correlationId: randomUUID(),
+          status: "PENDING",
+        },
+        select: { id: true },
+      });
+      receiptMessageId = message.id;
+    }
+    await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: null, failureMessage: null, receiptMessageId, payerEmail: null }, select: { id: true } });
+    await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "PAID", paidAt: now }, select: { id: true } });
+    await writeAuditLog({
+      action: "CLUB_CARD_PAYMENT_SUCCEEDED",
+      entityType: "ClubCharge",
+      entityId: charge.id,
+      summary: "A club charge was paid by card.",
+      // Ids and amounts only: no payer address, no description.
+      metadata: { organizationId: charge.organizationId, chargeId: charge.id, attemptId: attempt.id, amountCents: attempt.amountCents - attempt.surchargeCents, surchargeCents: attempt.surchargeCents },
+    }, tx);
+    return finish("APPLIED", attempt.id, receiptMessageId);
+  }, { timeout: 30_000, maxWait: 10_000 });
+}

@@ -30,6 +30,9 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   // The Pay on Square return id is an opaque bearer id for a status view (`/pay/square/return/<returnId>`).
   ["pay", "square", "return"],
   ["api", "public", "square-return"],
+  // A club charge's private pay link (#2094): `/pay/club/<token>` and the page's own API.
+  ["pay", "club"],
+  ["api", "public", "club-charges"],
   // A private preview of an event page's unpublished changes (#1514).
   ["event-preview"],
   ["api", "public", "event-preview"],

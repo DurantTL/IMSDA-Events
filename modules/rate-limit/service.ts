@@ -1193,6 +1193,55 @@ export async function checkClubPaymentsRateLimit(
 }
 
 /**
+ * Emailing a club charge's pay link (#2094) mails an address a director typed, so it is held per acting director, per club,
+ * per client and, tightest, per recipient address, like a club form link.
+ */
+export async function checkClubChargeEmailRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+  recipientEmail: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-charge-email-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-charge-email-club", organizationId, configuration);
+  const recipient = hashRateLimitIdentifier("club-charge-email-recipient", recipientEmail.trim().toLowerCase(), configuration);
+  return evaluate([
+    { policy: "club-charge.email.client", limit: 30, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-charge.email.actor", limit: 20, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-charge.email.club", limit: 60, windowSeconds: oneDay, identifierHashes: [club] },
+    { policy: "club-charge.email.recipient", limit: 3, windowSeconds: oneHour, identifierHashes: [recipient] },
+    { policy: "club-charge.email.club-recipient", limit: 2, windowSeconds: oneHour, identifierHashes: [club, recipient] },
+  ], configuration);
+}
+
+/**
+ * Budgets for a club charge's public pay link (#2094), per 15 minutes. The token is a 256-bit secret, so these only stop
+ * scripted guessing and hammering: `read` is opening the page or checking its status, `pay` is sending a card.
+ */
+const clubChargePayBudgets = {
+  read: { client: 120, token: 120, clientToken: 60 },
+  pay: { client: 20, token: 10, clientToken: 6 },
+} as const;
+
+export async function checkClubChargePayRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof clubChargePayBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("club-charge-pay-token", token, configuration);
+  const budget = clubChargePayBudgets[operation];
+  return evaluate([
+    { policy: `club-charge.pay.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `club-charge.pay.${operation}.token`, limit: budget.token, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+    { policy: `club-charge.pay.${operation}.client-token`, limit: budget.clientToken, windowSeconds: fifteenMinutes, identifierHashes: [client, tokenHash] },
+  ], configuration);
+}
+
+/**
  * Per-operation budgets for a club form's private link (#610), per 15
  * minutes. The token is a 256-bit secret, so these exist to stop scripted
  * guessing and hammering, not to slow a parent filling in a form: `read` is

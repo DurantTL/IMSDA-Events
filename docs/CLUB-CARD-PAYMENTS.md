@@ -57,6 +57,40 @@ page says plainly that Square connections are not set up.
   `sandbox-` and works only while `SQUARE_ENVIRONMENT=sandbox`.
 - In the Square developer app, register the redirect address `APP_BASE_URL` + `/api/club-payments/square/callback`.
 
+## Part 2: paying a club charge by card (#2094)
+
+A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is generic: a director types one in today (source
+`MANUAL`); club dues (#2141) and club form fees (#2100) will create charges of their own (`DUES`, `FORM_REPLY`).
+
+1. A director or deputy opens **Card payments > Open charges** (`/account/clubs/<club>/card-payments/charges`, only once the
+   conference has approved the connection) and makes a charge: what it is for, the club's price, an optional roster
+   member and whether the payer pays the card fee (default yes, using the event card path's own calculation,
+   `processingFeeForSubtotal`: 2.9% plus 30 cents, grossed up so the club nets its price).
+2. The charge has a private pay link (`/pay/club/<token>`). Only a SHA-256 of the token is stored, so the link is shown once
+   when it is made. **New pay link** replaces it (the old one stops working); **Email link** sends a new link, in the club's
+   name, to one address the director types. A charge can be cancelled while it is open and no payment is being confirmed.
+3. The payer opens the link (no sign-in), sees the club, what it is for, the amount, the card fee and the total (all worked
+   out on the server), types a receipt email address and pays with Square's own card fields against the **club's** account and
+   location. The browser sends only Square's one-time token, a request key and the email, never an amount.
+4. The pay route (`startClubCardPayment`) writes a durable `ClubCardPaymentAttempt` before contacting Square, with stable
+   client and provider idempotency keys and one active attempt per charge (`activeChargeKey`). It checks the connection is
+   approved and the feature on again right before the call, and calls Square with the club's unsealed token. A paused or
+   disconnected club has no card option; an attempt that never reached Square when that happens is closed as unsent.
+5. Only the signed webhook (`/api/webhooks/square-club`, key `SQUARE_OAUTH_WEBHOOK_SIGNATURE_KEY`) marks a charge paid. The
+   payment is matched through the reference we sent (the attempt id), and counts only when the event's `merchant_id` is
+   the account the attempt was made against and the connection's own, with the same location, amount and currency. Each
+   Square event id is recorded once (`ClubCardWebhookEvent`) in the same transaction as its effect, and the attempt and
+   charge rows are locked while they move, so duplicates and retries never count twice. A payment that cannot be applied
+   (the charge is already paid or cancelled, or the amount differs) is kept as evidence and raises an urgent alert with ids
+   only. A success receipt is emailed to the payer in the club's name.
+
+Refunds and ledger lines are #2095 and not built here. Conference events keep their own Square path
+(`modules/payments`), unchanged.
+
+Server settings for part 2 (`.env.example`): `SQUARE_OAUTH_WEBHOOK_SIGNATURE_KEY` and, if the public address differs,
+`SQUARE_OAUTH_WEBHOOK_NOTIFICATION_URL` (default `APP_BASE_URL` + `/api/webhooks/square-club`). In the Square developer app,
+subscribe that URL to `payment.created` and `payment.updated`. Without the key the pay page offers no card option.
+
 ## Token renewal
 
 `renewDueClubPaymentTokens()` runs on every scheduled outbox sweep (`/api/internal/outbox/sweep`, job

@@ -1,0 +1,231 @@
+"use client";
+
+import Script from "next/script";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { EmailInput } from "@/components/email-input";
+import { FormMessage } from "@/components/form-message";
+import { SubmitButton } from "@/components/submit-button";
+import { formatCents } from "@/modules/payments/format-cents";
+import type { PublicChargeView } from "@/modules/club-payments/charge-checkout";
+import styles from "./club-charge-payment.module.css";
+
+/**
+ * A club charge's private pay page (#2094). It shows the club, what the payment is for and the server's own amounts, then
+ * Square's card fields for the CLUB's account. The browser sends only Square's one-time token, a request key and the receipt
+ * address: never an amount. After sending, it waits for the signed confirmation and says so plainly; it never calls a
+ * payment done on its own.
+ */
+
+type SquareCard = {
+  attach(selector: string): Promise<void>;
+  tokenize(): Promise<{ status: string; token?: string; errors?: Array<{ message?: string }> }>;
+  destroy?(): Promise<void>;
+};
+
+type SquareSdk = { payments(applicationId: string, locationId: string): Promise<{ card(): Promise<SquareCard> }> | { card(): Promise<SquareCard> } };
+
+/** Another component declares `window.Square` with a card-and-wallet shape; this page uses the card only. */
+function squareSdk(): SquareSdk | undefined {
+  return (window as unknown as { Square?: SquareSdk }).Square;
+}
+
+type Phase = "FORM" | "SENDING" | "CONFIRMING" | "PAID" | "STILL_CONFIRMING";
+
+const POLL_MS = 3000;
+const POLL_LIMIT = 20;
+
+async function readStatus(endpoint: string) {
+  const response = await fetch(endpoint, { cache: "no-store" });
+  if (!response.ok) return null;
+  const body = await response.json().catch(() => null) as { status?: { status: string; confirming: boolean; failed: boolean } } | null;
+  return body?.status ?? null;
+}
+
+export function ClubChargePayment({ token, view, nonce }: { token: string; view: PublicChargeView; nonce?: string }) {
+  const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
+  const cardId = useId().replace(/:/g, "");
+  const cardRef = useRef<SquareCard | null>(null);
+  // One request key for this page's tries, so an uncertain retry is the same request to Square.
+  const requestKey = useRef<string>("");
+  const [sdkReady, setSdkReady] = useState(false);
+  const [sdkFailed, setSdkFailed] = useState(false);
+  const [cardReady, setCardReady] = useState(false);
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [error, setError] = useState("");
+  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming ? "CONFIRMING" : "FORM");
+  const state = view.state;
+  const square = state.available ? state.square : null;
+
+  useEffect(() => {
+    if (!square || !sdkReady || phase !== "FORM" || cardRef.current || !squareSdk()) return;
+    let active = true;
+    void (async () => {
+      try {
+        const payments = await squareSdk()!.payments(square.applicationId, square.locationId);
+        const card = await payments.card();
+        await card.attach(`#${cardId}`);
+        if (!active) {
+          void card.destroy?.();
+          return;
+        }
+        cardRef.current = card;
+        setCardReady(true);
+      } catch {
+        if (active) setSdkFailed(true);
+      }
+    })();
+    return () => {
+      active = false;
+      void cardRef.current?.destroy?.();
+      cardRef.current = null;
+      setCardReady(false);
+    };
+  }, [square, sdkReady, phase, cardId]);
+
+  useEffect(() => {
+    if (phase !== "CONFIRMING") return;
+    let tries = 0;
+    let timer: number | undefined;
+    const tick = async () => {
+      tries += 1;
+      const status = await readStatus(endpoint).catch(() => null);
+      if (status?.status === "PAID") {
+        setPhase("PAID");
+        return;
+      }
+      if (status && !status.confirming && status.failed) {
+        setError("Your card was not charged. Please try again.");
+        requestKey.current = "";
+        setPhase("FORM");
+        return;
+      }
+      if (tries >= POLL_LIMIT) {
+        setPhase("STILL_CONFIRMING");
+        return;
+      }
+      timer = window.setTimeout(() => void tick(), POLL_MS);
+    };
+    timer = window.setTimeout(() => void tick(), POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [phase, endpoint]);
+
+  async function pay(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setEmailError("Enter an email address for your receipt.");
+      return;
+    }
+    setEmailError("");
+    if (!cardRef.current) {
+      setError("The card form is still loading. Try again in a moment.");
+      return;
+    }
+    setPhase("SENDING");
+    try {
+      const tokenized = await cardRef.current.tokenize();
+      if (tokenized.status !== "OK" || !tokenized.token) {
+        throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
+      }
+      requestKey.current ||= crypto.randomUUID();
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId: tokenized.token, requestKey: requestKey.current, payerEmail: email.trim() }),
+      });
+      const body = await response.json().catch(() => ({})) as { message?: string; outcome?: string };
+      if (!response.ok) {
+        // A definite failure starts over with a new key; an uncertain one keeps the key so a retry is the same request.
+        if (response.status === 402) requestKey.current = "";
+        throw new Error(body.message ?? "The payment could not be completed.");
+      }
+      setPhase(body.outcome === "PAID" ? "PAID" : "CONFIRMING");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The payment could not be completed.");
+      setPhase("FORM");
+    }
+  }
+
+  const summary = (
+    <>
+      <p className={styles.club}>{view.clubName}</p>
+      <p className={styles.what}>{view.description}</p>
+      <dl className={styles.amounts}>
+        <div className={styles.amountRow}><dt>Amount</dt><dd>{formatCents(view.quote.amountCents)}</dd></div>
+        {view.quote.surchargeCents > 0 && <div className={styles.amountRow}><dt>Card fee</dt><dd>{formatCents(view.quote.surchargeCents)}</dd></div>}
+        <div className={`${styles.amountRow} ${styles.total}`}><dt>Total</dt><dd>{formatCents(view.quote.totalCents)}</dd></div>
+      </dl>
+    </>
+  );
+
+  if (phase === "PAID") {
+    return (
+      <section aria-label="Payment" className={styles.card}>
+        {summary}
+        <p className="inline-notice success" role="status">Payment received. Thank you. A receipt is on its way to your email.</p>
+      </section>
+    );
+  }
+
+  if (!state.available) {
+    return (
+      <section aria-label="Payment" className={styles.card}>
+        {summary}
+        <p className={`inline-notice ${view.status === "PAID" ? "success" : "error"} ${styles.notice}`} role="status">{state.message}</p>
+      </section>
+    );
+  }
+
+  if (phase === "CONFIRMING" || phase === "STILL_CONFIRMING") {
+    return (
+      <section aria-label="Payment" className={styles.card}>
+        {summary}
+        <p className={`inline-notice ${styles.notice}`} role="status">
+          {phase === "CONFIRMING"
+            ? "Your payment was sent. We are waiting for the confirmation. This usually takes a few seconds. Please don't pay again."
+            : "We are still waiting for the confirmation. You don't need to pay again. When it arrives, a receipt will be emailed to you. If you get no receipt within a day, ask the club's director."}
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="Payment" className={styles.card}>
+      {summary}
+      {square && (
+        <Script
+          id={`square-web-payments-club-${square.environment}`}
+          nonce={nonce}
+          onError={() => setSdkFailed(true)}
+          onReady={() => setSdkReady(true)}
+          src={square.scriptUrl}
+          strategy="afterInteractive"
+        />
+      )}
+      <form noValidate onSubmit={(event) => void pay(event)}>
+        <div className={styles.field}>
+          <label htmlFor="club-charge-email">Email for your receipt</label>
+          <EmailInput
+            aria-describedby="club-charge-email-help"
+            autoComplete="email"
+            id="club-charge-email"
+            label="Email"
+            onValueChange={setEmail}
+            value={email}
+          />
+          <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
+        </div>
+        <div className={styles.field}>
+          <span id={`${cardId}-label`}>Card</span>
+          <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
+        </div>
+        {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
+        <div className={styles.actions}>
+          <SubmitButton disabled={!cardReady} label={`Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel="Paying…" />
+        </div>
+        <FormMessage message={error} tone="error" />
+      </form>
+    </section>
+  );
+}

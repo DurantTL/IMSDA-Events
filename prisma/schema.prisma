@@ -746,6 +746,10 @@ enum MessageTemplateKey {
   CLUB_CALENDAR_REMINDER
   /// A message a club's director or deputy sent to the club's own parents or staff (#1691, optional feature `club-messages`). One per club per day. Text only, the sender's words; honours an opt-out of all announcements and address suppression. No event slice.
   CLUB_MESSAGE
+  /// The private pay link for a club charge, emailed by a club's director or deputy to one address they type (#2094).
+  CLUB_CHARGE_LINK
+  /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
+  CLUB_CHARGE_RECEIPT
 }
 
 enum MessageTemplateStatus {
@@ -3389,6 +3393,8 @@ model Organization {
   clubOptionalFeatures ClubOptionalFeature[]
   clubPaymentConnections ClubPaymentConnection[]
   clubPaymentOAuthStates ClubPaymentOAuthState[]
+  clubCharges ClubCharge[]
+  clubCardPaymentAttempts ClubCardPaymentAttempt[]
   clubCalendarItems ClubCalendarItem[]
   clubLedgerEntries ClubLedgerEntry[]
   clubCalendarReminderSetting ClubCalendarReminderSetting?
@@ -7065,6 +7071,7 @@ model ClubRosterMember {
   eventTeacherRows     ClubEventTeacher[]
   healthRecord        HealthRecord?
   healthRecordLinks   HealthRecordLink[]
+  clubCharges         ClubCharge[]
   organizationId       String
   clubYear             String
   personId             String?
@@ -7291,7 +7298,8 @@ model ClubPaymentConnection {
   createdAt               DateTime                    @default(now())
   updatedAt               DateTime                    @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  cardPaymentAttempts ClubCardPaymentAttempt[]
 
   @@index([organizationId, status])
   @@index([status, tokenExpiresAt])
@@ -7313,6 +7321,122 @@ model ClubPaymentOAuthState {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+/// What a club charge is for (#2094). MANUAL is a charge a director types in; DUES (#2141) and FORM_REPLY (#2100) are
+/// reserved for the features that will create charges of their own.
+enum ClubChargeSourceKind {
+  MANUAL
+  DUES
+  FORM_REPLY
+}
+
+enum ClubChargeStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+/// One amount a club asks a payer to pay by card (#2094). `amountCents` is the club's own price; the card fee, when the payer
+/// pays it, is worked out on the server for each payment and never stored here. The private pay link is a random secret of
+/// which only a SHA-256 is kept (`payTokenHash`), so it is shown once when it is made and a new link replaces the old one.
+/// Exactly one creator column is set: the attendee account of a director or deputy, or the staff user acting as the club's
+/// director (#442).
+model ClubCharge {
+  id                 String               @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String?
+  description        String               @db.VarChar(200)
+  amountCents        Int
+  payerPaysCardFee   Boolean              @default(true)
+  sourceKind         ClubChargeSourceKind @default(MANUAL)
+  status             ClubChargeStatus     @default(OPEN)
+  paidAt             DateTime?
+  cancelledAt        DateTime?
+  payTokenHash       String?              @unique
+  createdByAccountId String?
+  createdByUserId    String?
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember?        @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  cardAttempts ClubCardPaymentAttempt[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([rosterMemberId])
+}
+
+enum ClubCardPaymentAttemptStatus {
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+/// One try at paying a club charge by card (#2094), written before the provider is contacted. It snapshots the club's
+/// connection (account and location) at that moment. `activeChargeKey` holds the charge id while the attempt is unfinished
+/// and is cleared when it ends, so a charge has at most one active attempt. Never holds a card number or the browser's source
+/// token; `payerEmail` is kept only to send the receipt.
+model ClubCardPaymentAttempt {
+  id                     String                       @id @default(cuid())
+  organizationId         String
+  chargeId               String
+  connectionId           String
+  provider               String                       @default("SQUARE")
+  environment            String
+  providerAccountId      String
+  providerLocationId     String
+  clientIdempotencyKey   String                       @unique
+  providerIdempotencyKey String                       @unique
+  activeChargeKey        String?                      @unique
+  amountCents            Int
+  surchargeCents         Int                          @default(0)
+  currency               String                       @default("USD")
+  payerEmail             String?                      @db.VarChar(254)
+  status                 ClubCardPaymentAttemptStatus @default(PROCESSING)
+  providerPaymentId      String?                      @unique
+  providerStatus         String?
+  providerStatusAt       DateTime?
+  failureCode            String?
+  failureMessage         String?
+  receiptMessageId       String?
+  requestCount           Int                          @default(1)
+  lastRequestedAt        DateTime?
+  completedAt            DateTime?
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  charge        ClubCharge             @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  connection    ClubPaymentConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  webhookEvents ClubCardWebhookEvent[]
+
+  @@index([chargeId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+/// A signed club-account webhook already handled (#2094), keyed by the provider's own event id so a repeat is a no-op. Only
+/// a hash of the body and the minimal provider references are kept, never the body.
+model ClubCardWebhookEvent {
+  id              String   @id @default(cuid())
+  providerEventId String   @unique
+  eventType       String
+  merchantId      String?
+  objectId        String?
+  attemptId       String?
+  outcome         String
+  payloadHash     String
+  occurredAt      DateTime
+  receivedAt      DateTime @default(now())
+
+  attempt ClubCardPaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([objectId, occurredAt])
+  @@index([receivedAt])
 }
 
 /// What a club calendar item is (#1700, optional feature `club-calendar`).
