@@ -69,6 +69,7 @@ describe("the registry", () => {
       "/admin/clubs/import": inClubsMenu,
       "/admin/clubs/reports/year-end": inClubsMenu,
       "/information-forms/responses": `${notSearchable}: opens one form's responses and needs a form chosen first`,
+      "/home/shared-forms": `${notSearchable}: listed on Home only while a club has shared a form with this person (#2099)`,
       "/admin/people/invite-lookup": `${notSearchable}: reached from Invite a person with an email and a role chosen`,
     };
     const reachedRows = buildRouteMapping().filter((row) => row.kind === "reached").map((row) => row.route);

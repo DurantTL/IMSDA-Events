@@ -1715,3 +1715,32 @@ export async function checkAreaSearchRateLimit(key: string, limit: number) {
     },
   ], configuration);
 }
+
+/**
+ * Giving or removing a helper's access to a club-made form (#2099): per client and per acting director an hour, and per
+ * club a day. Giving access is rare, so the limits are low.
+ */
+export async function checkClubMadeFormHelpRateLimit(request: Request, actorKey: string, organizationId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-help-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-made-form-help-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-made-form.help.client", limit: 30, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.help.actor", limit: 20, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.help.club", limit: 60, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/** A CSV download of a club-made form's answers (#2099), by the club or a helper: per client and per person an hour, and per form a day. */
+export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: string, formId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-csv-actor", actorKey, configuration);
+  const form = hashRateLimitIdentifier("club-made-form-csv-form", formId, configuration);
+  return evaluate([
+    { policy: "club-made-form.csv.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.csv.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
+  ], configuration);
+}
