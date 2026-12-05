@@ -40,7 +40,7 @@ export default async function ClubLedgerSummaryPage({
   const base = `/account/clubs/${organizationId}/ledger/summary`;
   const categoryTable = (caption: string, rows: Array<{ category: string; cents: number }>, total: number, totalLabel: string) => (
     <div className={styles.tableScroll}>
-      <table className={styles.table}>
+      <table className={styles.printTable}>
         <caption className="sr-only">{caption}</caption>
         <thead><tr><th scope="col">Category</th><th scope="col">Amount</th></tr></thead>
         <tbody>
@@ -105,7 +105,7 @@ export default async function ClubLedgerSummaryPage({
             </dl>
             {dues.rows.length > 0 ? (
               <div className={styles.tableScroll}>
-                <table className={styles.table}>
+                <table className={styles.printTable}>
                   <caption className="sr-only">{`Dues list, club year ${dues.clubYear}`}</caption>
                   <thead><tr><th scope="col">Member</th><th scope="col">Due</th><th scope="col">Paid</th><th scope="col">Still owed</th><th className={styles.statusCol} scope="col">Status</th></tr></thead>
                   <tbody>
