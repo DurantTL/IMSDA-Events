@@ -413,7 +413,7 @@ describe("dues routes are checked on the server", () => {
 
   it("adds one line for a double submit: the second send with the same key gets the first line back and writes nothing", async () => {
     signedInAs("DIRECTOR");
-    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-1" } : null);
+    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-1", amountCents: 1500, occurredOn: "2026-11-18" } : null);
     const response = await POST_PAYMENT(json("POST", goodPayment, "/dues/members/member-1/payments"), memberParams);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ entry: { id: "line-9" }, duplicate: true });
@@ -426,7 +426,7 @@ describe("dues routes are checked on the server", () => {
     mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => {
       if (!args.where.idempotencyKey) return null;
       lookups += 1;
-      return lookups === 1 ? null : { id: "line-9", duesRosterMemberId: "member-1" };
+      return lookups === 1 ? null : { id: "line-9", duesRosterMemberId: "member-1", amountCents: 1500, occurredOn: "2026-11-18" };
     });
     mocks.prisma.clubLedgerEntry.create.mockRejectedValue(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }));
     const response = await POST_PAYMENT(json("POST", goodPayment, "/dues/members/member-1/payments"), memberParams);
@@ -437,8 +437,26 @@ describe("dues routes are checked on the server", () => {
 
   it("answers 409 when the same key was used for a different member", async () => {
     signedInAs("DIRECTOR");
-    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-2" } : null);
+    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-2", amountCents: 1500, occurredOn: "2026-11-18" } : null);
     expect((await POST_PAYMENT(json("POST", goodPayment, "/dues/members/member-1/payments"), memberParams)).status).toBe(409);
+    nothingWritten();
+  });
+
+  it("answers 409 when the same key comes back with a different amount or date", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-1", amountCents: 1500, occurredOn: "2026-11-18" } : null);
+    expect((await POST_PAYMENT(json("POST", { ...goodPayment, amountCents: 2500 }, "/dues/members/member-1/payments"), memberParams)).status).toBe(409);
+    expect((await POST_PAYMENT(json("POST", { ...goodPayment, occurredOn: "2026-11-19" }, "/dues/members/member-1/payments"), memberParams)).status).toBe(409);
+    nothingWritten();
+  });
+
+  it("gives the first line back for a retry sent after the member left the active roster", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubLedgerEntry.findFirst.mockImplementation(async (args: { where: { idempotencyKey?: string } }) => args.where.idempotencyKey ? { id: "line-9", duesRosterMemberId: "member-1", amountCents: 1500, occurredOn: "2026-11-18" } : null);
+    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(null);
+    const response = await POST_PAYMENT(json("POST", goodPayment, "/dues/members/member-1/payments"), memberParams);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ entry: { id: "line-9" }, duplicate: true });
     nothingWritten();
   });
 

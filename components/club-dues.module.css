@@ -56,6 +56,15 @@
 .table th:not(:first-child), .table td:not(:first-child) { text-align: right; }
 .table tfoot th, .table tfoot td { border-top: 2px solid var(--ink); font-weight: 700; }
 .tableScroll { overflow-x: auto; }
+/* Amounts never break mid-number; names wrap between words. */
+.table th, .table td { overflow-wrap: break-word; }
+.table td:not(:first-child), .table th:not(:first-child) { white-space: nowrap; }
+/* On a phone the status column repeats "Still owed", so it is printed but not shown on screen. */
+@media screen and (max-width: 30rem) {
+  .sheet { padding: 16px 12px; }
+  .table th, .table td { padding: 6px 4px; }
+  .statusCol { display: none; }
+}
 .sheetFoot { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 
 @media print {

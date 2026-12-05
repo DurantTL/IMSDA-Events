@@ -208,22 +208,23 @@ export async function recordDuesPayment(
   actor: ClubLedgerActor,
 ): Promise<{ id: string; duplicate: boolean }> {
   const existingFor = async (db: Pick<ReturnType<typeof getPrisma>, "clubLedgerEntry">) => {
-    const found = await db.clubLedgerEntry.findFirst({ where: { organizationId, idempotencyKey: input.idempotencyKey }, select: { id: true, duesRosterMemberId: true } });
+    const found = await db.clubLedgerEntry.findFirst({ where: { organizationId, idempotencyKey: input.idempotencyKey }, select: { id: true, duesRosterMemberId: true, amountCents: true, occurredOn: true } });
     if (!found) return null;
-    // The same key for a different member is a different payment, not a retry.
-    if (found.duesRosterMemberId !== rosterMemberId) throw new ClubLedgerError("DUPLICATE_KEY", "That payment was already recorded for someone else. Reload the page and try again.");
+    // The same key for a different member, amount or date is a different payment, not a retry.
+    if (found.duesRosterMemberId !== rosterMemberId || found.amountCents !== input.amountCents || found.occurredOn !== input.occurredOn) throw new ClubLedgerError("DUPLICATE_KEY", "That payment was already recorded with different details. Reload the page and try again.");
     return { id: found.id, duplicate: true };
   };
   try {
     return await getPrisma().$transaction(async (tx) => {
       await guardWrite(tx, organizationId, capabilities);
+      // A retry of a saved payment gets the first line back, even if the member has since left the active roster.
+      const repeat = await existingFor(tx);
+      if (repeat) return repeat;
       const member = await tx.clubRosterMember.findFirst({
         where: { id: rosterMemberId, organizationId, status: "ACTIVE", personId: { not: null } },
         select: { id: true, clubYear: true, person: { select: { firstName: true, lastName: true } } },
       });
       if (!member) throw new ClubLedgerError("MEMBER_NOT_FOUND", "That member could not be found.");
-      const repeat = await existingFor(tx);
-      if (repeat) return repeat;
       const who = actorFields(actor);
       const created = await tx.clubLedgerEntry.create({
         data: {

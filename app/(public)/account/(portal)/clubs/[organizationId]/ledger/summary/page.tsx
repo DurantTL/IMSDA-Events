@@ -107,7 +107,7 @@ export default async function ClubLedgerSummaryPage({
               <div className={styles.tableScroll}>
                 <table className={styles.table}>
                   <caption className="sr-only">{`Dues list, club year ${dues.clubYear}`}</caption>
-                  <thead><tr><th scope="col">Member</th><th scope="col">Due</th><th scope="col">Paid</th><th scope="col">Still owed</th><th scope="col">Status</th></tr></thead>
+                  <thead><tr><th scope="col">Member</th><th scope="col">Due</th><th scope="col">Paid</th><th scope="col">Still owed</th><th className={styles.statusCol} scope="col">Status</th></tr></thead>
                   <tbody>
                     {dues.rows.map((row) => (
                       <tr key={row.memberId}>
@@ -115,7 +115,7 @@ export default async function ClubLedgerSummaryPage({
                         <td><Money cents={row.dueCents} /></td>
                         <td><Money cents={row.paidCents} /></td>
                         <td><Money cents={row.owedCents} /></td>
-                        <td>{duesStatusLabels[row.status]}</td>
+                        <td className={styles.statusCol}>{duesStatusLabels[row.status]}</td>
                       </tr>
                     ))}
                   </tbody>

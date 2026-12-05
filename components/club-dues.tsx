@@ -267,7 +267,7 @@ function PaymentForm({ organizationId, row, today }: { organizationId: string; r
         <div className={styles.row}>
           <div className={styles.field}>
             <label htmlFor={fieldId("amount")}>Amount in dollars</label>
-            <input {...props("amount")} inputMode="decimal" onChange={(event) => set("amount", event.target.value)} placeholder="25.00" value={values.amount} />
+            <input {...props("amount")} inputMode="decimal" onChange={(event) => set("amount", event.target.value)} placeholder={row.owedCents > 0 ? centsToDollarsText(row.owedCents) : "25.00"} value={values.amount} />
             {error("amount")}
           </div>
           <div className={styles.field}>
