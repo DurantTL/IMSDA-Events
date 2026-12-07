@@ -13,6 +13,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { dollarsToCents } from "@/modules/club-ledger/domain";
 import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeRefundLabels, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
+import { clubPaymentProviderLabels } from "@/modules/club-payments/domain";
 import { formatCents } from "@/modules/payments/format-cents";
 import type { ClubChargesPage } from "@/modules/club-payments/charge-repository";
 import { Money } from "@/components/exact-value";
@@ -224,7 +225,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
           {linkBox(null)}
         </form>
       ) : (
-        <p className="inline-notice">New charges can be made once the conference has approved your Square connection.</p>
+        <p className="inline-notice">New charges can be made once the conference has approved your {page.provider ? clubPaymentProviderLabels[page.provider] : "payment"} connection.</p>
       )}
       <FormMessage message={error || done} tone={error ? "error" : "success"} />
       {page.charges.length === 0 ? (

@@ -1,9 +1,10 @@
 import "server-only";
 
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
-import { CARD_PAYMENTS_FEATURE_KEY, type ClubPaymentCardState, cardStateFor } from "@/modules/club-payments/domain";
+import { CARD_PAYMENTS_FEATURE_KEY, type ClubPaymentCardState, type ClubPaymentProviderKey, cardStateFor } from "@/modules/club-payments/domain";
 import { getLiveConnection } from "@/modules/club-payments/repository";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
+import { getStripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export type ClubCardPaymentsPage = {
@@ -12,8 +13,14 @@ export type ClubCardPaymentsPage = {
   state: ClubPaymentCardState;
   businessName: string | null;
   connectedAt: string | null;
+  /** Which company the live connection is with, when there is one. */
+  provider: ClubPaymentProviderKey | null;
   squareConfigured: boolean;
+  /** Square's sandbox. */
   testMode: boolean;
+  stripeConfigured: boolean;
+  /** Stripe's test mode. */
+  stripeTestMode: boolean;
 };
 
 /**
@@ -24,7 +31,7 @@ export type ClubCardPaymentsPage = {
 export async function loadClubCardPaymentsPage(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubCardPaymentsPage | null> {
   if (!capabilities.editProfile) return null;
   const featureOn = await isClubFeatureEnabled(organizationId, CARD_PAYMENTS_FEATURE_KEY);
-  const [connection, square] = [await getLiveConnection(organizationId), getSquareOAuthConfiguration()];
+  const [connection, square, stripe] = [await getLiveConnection(organizationId), getSquareOAuthConfiguration(), getStripeConnectConfiguration()];
   // With the feature off the page is gone, unless a connection is still live: then it shows status and Disconnect only.
   if (!featureOn && !connection) return null;
   return {
@@ -32,7 +39,10 @@ export async function loadClubCardPaymentsPage(organizationId: string, capabilit
     state: cardStateFor(connection?.status ?? null),
     businessName: connection?.businessName ?? null,
     connectedAt: connection ? connection.connectedAt.toISOString() : null,
+    provider: connection?.provider ?? null,
     squareConfigured: square.configured,
     testMode: square.environment === "sandbox",
+    stripeConfigured: stripe.configured,
+    stripeTestMode: stripe.mode === "test",
   };
 }

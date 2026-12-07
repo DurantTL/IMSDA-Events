@@ -7,6 +7,7 @@ import { hashOpaqueToken } from "@/modules/access/tokens";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { getClubCardProcessor, type ClubCardProcessor } from "@/modules/club-payments/card-adapter";
 import {
+  clubChargePayPath,
   clubPaymentNote,
   isPayToken,
   payAvailability,
@@ -20,14 +21,15 @@ import {
   type PayBlockReason,
   type PayClubChargeInput,
 } from "@/modules/club-payments/charge-domain";
-import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
+import { applyLookedUpPayment, reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubProviderIdempotencyKey } from "@/modules/club-payments/charge-keys";
 import { ClubChargeError } from "@/modules/club-payments/charge-repository";
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import type { ClubPaymentStatus } from "@/modules/club-payments/domain";
+import type { ClubPaymentProviderKey, ClubPaymentStatus } from "@/modules/club-payments/domain";
 import { openAccessToken } from "@/modules/club-payments/token-store";
-import { getSquareClubWebhookConfiguration } from "@/modules/club-payments/square-club-webhook-config";
+import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
+import { getStripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { internalPaymentState } from "@/modules/payments/square-domain";
 import { SquareAdapterError } from "@/modules/payments/square-http";
@@ -47,7 +49,9 @@ import { getSquareConfiguration } from "@/modules/payments/square-config-domain"
  */
 
 export type PublicChargeState =
-  | { available: true; square: { applicationId: string; locationId: string; scriptUrl: string; environment: "sandbox" | "production" } }
+  | { available: true; provider: "SQUARE"; square: { applicationId: string; locationId: string; scriptUrl: string; environment: "sandbox" | "production" } }
+  /** Stripe: the payer is sent to Stripe's own hosted page, so there is nothing to load here. */
+  | { available: true; provider: "STRIPE"; stripe: { mode: "test" | "live" } }
   | { available: false; reason: PayBlockReason; message: string };
 
 export type PublicChargeView = {
@@ -61,6 +65,8 @@ export type PublicChargeView = {
   state: PublicChargeState;
   /** Whether a card payment for this charge is being confirmed right now. */
   confirming: boolean;
+  /** Stripe: the active attempt is a hosted checkout that is still open, so the payer can be sent back to it (not "confirming"). */
+  stripeCheckoutOpen: boolean;
 };
 
 function tokenHash(token: string): string | null {
@@ -73,10 +79,6 @@ async function liveConnection(organizationId: string) {
     where: { organizationId, status: { not: "DISCONNECTED" } },
     select: { id: true, status: true, provider: true, providerAccountId: true, providerLocationId: true },
   });
-}
-
-function payerSquareReady(): boolean {
-  return getSquareOAuthConfiguration().configured && getSquareClubWebhookConfiguration().configured;
 }
 
 /**
@@ -101,7 +103,7 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
       refundedCents: true,
       lastRefundedAt: true,
       organization: { select: { name: true, type: true, isActive: true } },
-      cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
+      cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true, provider: true, status: true, providerStatus: true }, take: 1 },
     },
   });
   if (!charge || charge.organization.type !== "CLUB" || !charge.organization.isActive) return null;
@@ -112,10 +114,15 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     chargeStatus: charge.status,
     connectionStatus: (usable?.status ?? null) as ClubPaymentStatus | null,
     featureOn,
-    squareConfigured: payerSquareReady(),
+    providerConfigured: usable ? clubProviderPayReady(usable.provider) : false,
   });
   const square = getSquareConfiguration();
   const oauth = getSquareOAuthConfiguration();
+  const available: PublicChargeState = !availability.available || !usable?.providerLocationId
+    ? { available: false, reason: availability.available ? "NO_CONNECTION" : availability.reason, message: payBlockCopy[availability.available ? "NO_CONNECTION" : availability.reason] }
+    : usable.provider === "STRIPE"
+      ? { available: true, provider: "STRIPE", stripe: { mode: getStripeConnectConfiguration().mode } }
+      : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
   return {
     clubName: charge.organization.name,
     description: charge.description,
@@ -124,10 +131,19 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     quote: quoteClubCharge(charge),
     payerPaysCardFee: charge.payerPaysCardFee,
     confirming: charge.cardAttempts.length > 0,
-    state: availability.available && usable?.providerLocationId
-      ? { available: true, square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } }
-      : { available: false, reason: availability.available ? "NO_CONNECTION" : availability.reason, message: payBlockCopy[availability.available ? "NO_CONNECTION" : availability.reason] },
+    stripeCheckoutOpen: charge.cardAttempts.some((attempt) => attempt.provider === "STRIPE" && attempt.status === "PROCESSING" && attempt.providerStatus === "OPEN"),
+    state: available,
   };
+}
+
+/** The provider of the club's live connection for a pay link, or null for an unknown link or no connection. */
+export async function loadClubChargeProvider(token: string): Promise<ClubPaymentProviderKey | null> {
+  const hash = tokenHash(token);
+  if (!hash) return null;
+  const charge = await getPrisma().clubCharge.findUnique({ where: { payTokenHash: hash }, select: { organizationId: true } });
+  if (!charge) return null;
+  const connection = await liveConnection(charge.organizationId);
+  return (connection?.provider ?? null) as ClubPaymentProviderKey | null;
 }
 
 /** The small status the page polls after paying. Nothing about the card or the payer. */
@@ -159,7 +175,8 @@ const DECLINE_CODES = new Set([
 const GENERIC_FAILURE = "The payment could not be completed. Please check your card details and try again.";
 const DECLINED_FAILURE = "Your card was not accepted. Please check the details or try a different card.";
 
-export type StartPaymentResult = { outcome: "CONFIRMING" | "PAID"; attemptId: string };
+/** `redirectUrl` is set when the payer must be sent to the payment company's own page to pay (Stripe). */
+export type StartPaymentResult = { outcome: "CONFIRMING" | "PAID"; attemptId: string; redirectUrl?: string };
 
 type StartDeps = { processor?: ClubCardProcessor | null; now?: Date };
 
@@ -176,6 +193,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
   if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { processor: deps.processor, now });
 
   // Step 1: the attempt, written durably before Square is contacted.
+  let resumedAttemptId: string | null = null;
   const { attempt, replay } = await prisma.$transaction(async (tx) => {
     const found = await tx.clubCharge.findUnique({ where: { payTokenHash: hash }, select: { id: true } });
     if (!found) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
@@ -208,15 +226,24 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       chargeStatus: charge.status,
       connectionStatus: connection?.providerAccountId && connection.providerLocationId ? (connection.status as ClubPaymentStatus) : null,
       featureOn,
-      squareConfigured: payerSquareReady(),
+      providerConfigured: connection ? clubProviderPayReady(connection.provider) : false,
     });
     if (!availability.available || !connection?.providerAccountId || !connection.providerLocationId) {
       throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy[availability.available ? "NO_CONNECTION" : availability.reason]);
     }
-    if (connection.provider !== "SQUARE") throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NO_CONNECTION);
+    if (connection.provider !== "SQUARE" && connection.provider !== "STRIPE") throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NO_CONNECTION);
+    // Square's card fields hand over a one-time token; Stripe's hosted page takes the card, so there is none to send.
+    if (connection.provider === "SQUARE" && !input.sourceId) throw new ClubChargeError("PAYMENT_FAILED", "Enter your card details.");
     const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, activeChargeKey: { not: null } } });
     if (active) {
       const stale = active.providerPaymentId === null && now.getTime() - active.createdAt.getTime() > STALE_ATTEMPT_MS;
+      // A payer who left Stripe's page without paying (or opened the link again) picks the same checkout back up, rather
+      // than being told to wait for it to expire.
+      if (!stale && connection.provider === "STRIPE" && active.provider === "STRIPE" && active.status === "PROCESSING" && active.providerPaymentId) {
+        // The receipt address is saved after this transaction (the paid webhook locks the attempt before the charge).
+        resumedAttemptId = active.id;
+        return { attempt: active, replay: true };
+      }
       if (!stale) throw new ClubChargeError("PAYMENT_IN_PROGRESS", "A payment for this is already being confirmed. Please wait a minute before trying again.");
       await tx.clubCardPaymentAttempt.update({
         where: { id: active.id },
@@ -231,8 +258,8 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
           organizationId: charge.organizationId,
           chargeId: charge.id,
           connectionId: connection.id,
-          provider: "SQUARE",
-          environment: getSquareOAuthConfiguration().environment,
+          provider: connection.provider,
+          environment: connection.provider === "STRIPE" ? getStripeConnectConfiguration().mode : getSquareOAuthConfiguration().environment,
           providerAccountId: connection.providerAccountId,
           providerLocationId: connection.providerLocationId,
           clientIdempotencyKey: input.requestKey,
@@ -253,6 +280,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     }
   });
 
+  // A payer who picked a waiting Stripe checkout back up: the receipt goes to whoever is paying now, kept on our side only
+  // (Stripe is never told the address). Written here, not under the charge lock, so it never waits on the attempt row while a
+  // paid webhook holds it; an attempt that has just been paid or closed keeps no address.
+  if (resumedAttemptId) {
+    await prisma.clubCardPaymentAttempt.updateMany({ where: { id: resumedAttemptId, status: "PROCESSING", activeChargeKey: { not: null } }, data: { payerEmail: input.payerEmail } });
+  }
+
   // A request key that already has an attempt: answer from what is stored, and only reach Square again for an attempt
   // that never got a payment id (the uncertain case), with the same idempotency key.
   if (replay) {
@@ -260,8 +294,8 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     if (attempt.status === "FAILED" || attempt.status === "CANCELED") {
       throw new ClubChargeError("PAYMENT_FAILED", attempt.failureCode && DECLINE_CODES.has(attempt.failureCode) ? DECLINED_FAILURE : GENERIC_FAILURE);
     }
-    if (attempt.providerPaymentId) return { outcome: "CONFIRMING", attemptId: attempt.id };
-    await prisma.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { requestCount: { increment: 1 }, lastRequestedAt: now }, select: { id: true } });
+    if (attempt.providerPaymentId && attempt.provider !== "STRIPE") return { outcome: "CONFIRMING", attemptId: attempt.id };
+    if (!attempt.providerPaymentId) await prisma.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { requestCount: { increment: 1 }, lastRequestedAt: now }, select: { id: true } });
   }
 
   // Step 2: right before contacting Square, the club's own connection is checked again.
@@ -289,6 +323,10 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     await closeUnsent(attempt.id, "PROCESSOR_UNAVAILABLE", now);
     throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NOT_CONFIGURED);
   }
+  // Stripe: an attempt that already has its checkout is picked back up, not charged again.
+  if (replay && attempt.provider === "STRIPE" && attempt.providerPaymentId) {
+    return resumeStripeCheckout({ id: attempt.id, providerAccountId: attempt.providerAccountId, providerPaymentId: attempt.providerPaymentId }, processor, now);
+  }
   let accessToken: string;
   try {
     accessToken = openAccessToken(attempt.connectionId, connection.sealedAccessToken!);
@@ -302,10 +340,12 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
   try {
     result = await processor.createPayment({
       accessToken,
-      sourceId: input.sourceId,
+      sourceId: input.sourceId ?? "",
       idempotencyKey: attempt.providerIdempotencyKey,
       amountCents: attempt.amountCents,
       locationId: attempt.providerLocationId,
+      accountId: attempt.providerAccountId,
+      returnPath: clubChargePayPath(token),
       referenceId: attempt.id,
       note: clubPaymentNote(charge?.organization.name ?? "Club", charge?.description ?? "Payment"),
       buyerEmail: input.payerEmail,
@@ -338,6 +378,30 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     where: { id: attempt.id, status: "PROCESSING" },
     data: { providerPaymentId: result.id, providerStatus: result.status, providerStatusAt: now },
   });
+  return { outcome: "CONFIRMING", attemptId: attempt.id, ...(result.checkoutUrl ? { redirectUrl: result.checkoutUrl } : {}) };
+}
+
+/**
+ * Picks an open Stripe checkout back up. Still open: the payer is sent to the same page. Already paid: it waits for the
+ * signed confirmation. Expired: the attempt is closed here (the charge is free again) and the payer is asked to start over.
+ */
+async function resumeStripeCheckout(
+  attempt: { id: string; providerAccountId: string; providerPaymentId: string },
+  processor: ClubCardProcessor,
+  now: Date,
+): Promise<StartPaymentResult> {
+  let session;
+  try {
+    // Stripe is asked with the platform's key and the church's account, so there is no church token to open.
+    session = await processor.getPayment({ accessToken: "", paymentId: attempt.providerPaymentId, accountId: attempt.providerAccountId });
+  } catch {
+    throw new ClubChargeError("PAYMENT_UNCERTAIN", "We couldn't confirm your payment yet. Please try again in a moment: you won't be charged twice.");
+  }
+  if (session.checkoutUrl) return { outcome: "CONFIRMING", attemptId: attempt.id, redirectUrl: session.checkoutUrl };
+  if (session.status === "CANCELED") {
+    await applyLookedUpPayment(attempt, session, now);
+    throw new ClubChargeError("PAYMENT_FAILED", "That payment page expired. Please start again.");
+  }
   return { outcome: "CONFIRMING", attemptId: attempt.id };
 }
 
