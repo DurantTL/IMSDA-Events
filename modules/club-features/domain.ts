@@ -47,7 +47,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "card-payments": {
     title: "Card payments",
-    description: "Lets your director and deputy connect your local church's own Square account, so your club can take card payments later. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing, and nothing can be charged yet. It adds a Card payments page to your club.",
+    description: "Lets your director and deputy connect your local church's own Square, Stripe or PayPal account, so your club can take card payments. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing; a family is charged only when you send them a pay link for a charge and they pay it. It adds a Card payments page to your club.",
   },
   "club-ledger": {
     title: "Club ledger",

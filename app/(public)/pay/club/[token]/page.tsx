@@ -58,7 +58,7 @@ export default async function ClubChargePayPage({ params, searchParams }: { para
       <section className="public-registration-hero public-manage-hero">
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
-          <h1>Pay by card</h1>
+          <h1>{view.state.available && view.state.provider === "PAYPAL" ? "Pay with PayPal" : "Pay by card"}</h1>
           <p>Your card payment goes straight to the club&apos;s own account. You will see the total before you pay.</p>
         </div>
       </section>

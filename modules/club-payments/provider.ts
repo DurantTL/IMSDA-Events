@@ -19,7 +19,7 @@ export type ProviderConnection = ProviderTokens & {
 };
 
 export class ClubPaymentProviderError extends Error {
-  constructor(public readonly code: "NOT_CONFIGURED" | "REJECTED" | "UNAVAILABLE", message: string) {
+  constructor(public readonly code: "NOT_CONFIGURED" | "REJECTED" | "UNAVAILABLE", message: string, public readonly reason?: "EMAIL_UNCONFIRMED" | "PERMISSION_MISSING") {
     super(message);
     this.name = "ClubPaymentProviderError";
   }

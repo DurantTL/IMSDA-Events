@@ -28,7 +28,8 @@ export async function applyLookedUpPayment(
       amountCents: payment.amountCents,
       currency: payment.currency,
       locationId: payment.locationId,
-      referenceId: payment.referenceId,
+      // A capture looked up on its own may not repeat the attempt's reference; the attempt was found by its stored payment id.
+      referenceId: payment.referenceId ?? attempt.id,
       alsoKnownAs: [payment.id],
     },
     refund: null,

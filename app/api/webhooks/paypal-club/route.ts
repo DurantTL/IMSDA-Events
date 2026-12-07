@@ -53,7 +53,18 @@ async function postHandler(request: Request) {
     verified = await verifyPayPalWebhook({ rawBody, headers: request.headers, client, configuration });
   } catch (error) {
     // PayPal could not be asked: nothing was read or applied, and PayPal sends the event again.
-    if (error instanceof ClubPaymentProviderError) return json({ error: "PAYPAL_VERIFICATION_UNAVAILABLE" }, 503);
+    if (error instanceof ClubPaymentProviderError) {
+      // A refused sign-in is not a passing outage: staff are told, and PayPal still sends the event again.
+      if (error.code === "REJECTED") {
+        await dispatchAlerts([{
+          key: "system.club-payments.paypal-credentials-rejected",
+          severity: "URGENT",
+          summary: "PayPal refused the conference's club payment sign-in",
+          detail: "Confirm PAYPAL_PARTNER_CLIENT_ID and PAYPAL_PARTNER_CLIENT_SECRET are the live or sandbox pair that matches PAYPAL_PARTNER_ENVIRONMENT. Until they are, no club PayPal payment is being confirmed.",
+        }]).catch(() => undefined);
+      }
+      return json({ error: "PAYPAL_VERIFICATION_UNAVAILABLE" }, 503);
+    }
     logError("Club PayPal webhook verification failed.", error);
     return json({ error: "PAYPAL_CLUB_WEBHOOK_FAILED" }, 500);
   }

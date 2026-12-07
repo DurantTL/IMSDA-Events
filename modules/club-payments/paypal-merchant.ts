@@ -20,6 +20,9 @@ export async function resolveMissingMerchant(parsed: ParsedPayPalWebhook, deps: 
   const { event, captureId } = parsed;
   if (event.merchantId || !captureId || (!event.payment && !event.refund) || event.payment?.status === "APPROVED") return;
   try {
+    // An event already recorded is a repeat that will be answered without being applied again: PayPal is not asked about it.
+    const recorded = await getPrisma().clubCardWebhookEvent.findUnique({ where: { providerEventId: event.eventId }, select: { id: true } });
+    if (recorded) return;
     const processor = deps.processor === undefined ? getClubCardProcessor("PAYPAL") : deps.processor;
     if (!processor?.confirmCaptureOwner) return;
     const prisma = getPrisma();

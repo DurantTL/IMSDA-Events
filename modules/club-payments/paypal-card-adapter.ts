@@ -84,6 +84,31 @@ export function payPalOrderResult(body: Record<string, unknown>, accountId: stri
   };
 }
 
+/**
+ * A capture on its own (as PayPal returns it from the captures lookup), as the shared payment shape. A pending capture is
+ * stored by its capture id, so a later lookup arrives here with that id rather than the order's.
+ */
+export function payPalCaptureResult(body: Record<string, unknown>, accountId: string): ClubCardPaymentResult {
+  const id = payPalText(body.id);
+  const amount = payPalRecord(body.amount);
+  const cents = payPalValueToCents(amount.value);
+  const currency = payPalText(amount.currency_code);
+  if (!id || cents === null || !currency) throw new SquareAdapterError("SQUARE_INVALID_RESPONSE", "PayPal returned an incomplete capture response.", true);
+  const captureStatus = String(body.status ?? "");
+  const status = captureStatus === "COMPLETED" || captureStatus === "REFUNDED" || captureStatus === "PARTIALLY_REFUNDED" ? "COMPLETED"
+    : CAPTURE_STATUS_FAILED.has(captureStatus) ? "FAILED" : "PENDING";
+  return {
+    id,
+    status,
+    amountCents: cents,
+    currency: currency.toUpperCase(),
+    locationId: payPalText(payPalRecord(body.payee).merchant_id) ?? accountId,
+    referenceId: payPalText(body.custom_id),
+    paymentIntentId: id,
+    checkoutUrl: null,
+  };
+}
+
 export function createPayPalClubCardProcessor(options: { fetcher?: PayPalFetcher; configuration?: PayPalPartnerConfiguration; now?: () => Date } = {}): ClubCardProcessor {
   const fetcher = options.fetcher ?? fetch;
   const config = () => options.configuration ?? getPayPalPartnerConfiguration();
@@ -144,6 +169,17 @@ export function createPayPalClubCardProcessor(options: { fetcher?: PayPalFetcher
         response = await client.request({ path: `/v2/checkout/orders/${encodeURIComponent(request.paymentId)}`, method: "GET", asMerchant: request.accountId });
       } catch {
         throw uncertain("PayPal did not answer the order lookup.");
+      }
+      if (response.status === 404) {
+        // The stored id may be a capture (kept after a pending capture) rather than an order: ask for it as a capture.
+        let captureResponse: PayPalResponse;
+        try {
+          captureResponse = await client.request({ path: `/v2/payments/captures/${encodeURIComponent(request.paymentId)}`, method: "GET", asMerchant: request.accountId });
+        } catch {
+          throw uncertain("PayPal did not answer the capture lookup.");
+        }
+        if (!captureResponse.ok) throw failureFor(captureResponse, "PayPal could not return this payment.");
+        return payPalCaptureResult(captureResponse.body, request.accountId);
       }
       if (!response.ok) throw failureFor(response, "PayPal could not return this order.");
       return payPalOrderResult(response.body, request.accountId, configuration);

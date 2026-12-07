@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const handled = vi.hoisted(() => ({ process: vi.fn(), alert: vi.fn(), review: vi.fn(), refundAlert: vi.fn(), capture: vi.fn(), resolve: vi.fn() }));
 const callback = vi.hoisted(() => ({ find: vi.fn(), spend: vi.fn(), complete: vi.fn(), access: vi.fn() }));
+const limited = vi.hoisted(() => ({ check: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: () => undefined }));
@@ -29,6 +30,7 @@ vi.mock("@/modules/club-payments/repository", () => ({
   spendOAuthState: (...args: unknown[]) => callback.spend(...args),
   completeClubPaymentConnection: (...args: unknown[]) => callback.complete(...args),
 }));
+vi.mock("@/modules/rate-limit/service", () => ({ checkClubChargePayRateLimit: (...args: unknown[]) => limited.check(...args) }));
 vi.mock("@/modules/club-payments/access", () => ({ requireClubPaymentsAccess: (...args: unknown[]) => callback.access(...args) }));
 
 import { centsToPayPalValue, createPayPalClient, payPalAuthAssertion, payPalValueToCents } from "@/modules/club-payments/paypal-api";
@@ -238,6 +240,10 @@ describe("reading PayPal events", () => {
     expect(refund({ status: "FAILED" }).refund?.status).toBe("FAILED");
     expect(refund({ status: "CANCELLED" }).refund?.status).toBe("FAILED");
     expect(refund({}, "PAYMENT.CAPTURE.REVERSED").refund).toMatchObject({ id: "RF1", paymentId: "CAP1SYNTH0001", status: "COMPLETED" });
+    // No status is not "done", a reversal's minus sign is only a direction, and the merchant may be named on the payer.
+    expect(refund({ status: undefined }).refund?.status).toBe("PENDING");
+    expect(refund({ amount: { currency_code: "USD", value: "-10.00" } }, "PAYMENT.CAPTURE.REVERSED").refund).toMatchObject({ amountCents: 1000 });
+    expect(refund({ payee: undefined, payer: { merchant_id: "MERCHSYNTHA01" } }).refund?.locationId).toBe("MERCHSYNTHA01");
     // A refund that names no capture cannot be tied to a club payment; a reversal that names none is read as the capture itself.
     expect(refund({ links: [] }).refund).toBeNull();
     expect(refund({ links: [] }, "PAYMENT.CAPTURE.REVERSED").refund).toMatchObject({ paymentId: "RF1" });
@@ -269,7 +275,12 @@ describe("reading PayPal events", () => {
 
 describe("the PayPal partner sign-up adapter", () => {
   const referral = { links: [{ rel: "self", href: "https://api-m.sandbox.paypal.com/v2/customer/partner-referrals/R1" }, { rel: "action_url", href: "https://www.sandbox.paypal.com/bizsignup/partner/entry?referralToken=synthetic" }] };
-  const integration = (extra: Record<string, unknown> = {}) => ({ merchant_id: "MERCHSYNTHA01", tracking_id: "state-123", legal_name: "  Test   Church\n", payments_receivable: true, primary_email_confirmed: true, ...extra });
+  const granted = [{ oauth_third_party: [{ partner_client_id: "AYnSyntheticClientId123", scopes: ["https://uri.paypal.com/services/payments/realtimepayment", "https://uri.paypal.com/services/payments/payment/authcapture", "https://uri.paypal.com/services/payments/refund"] }] }];
+  /** PayPal's tracking-id lookup answers with the merchant and tracking id only. */
+  const lookup = (extra: Record<string, unknown> = {}) => ({ merchant_id: "MERCHSYNTHA01", tracking_id: "state-123", ...extra });
+  /** The seller status for that merchant carries the account's abilities and what it granted the platform. */
+  const status = (extra: Record<string, unknown> = {}) => ({ merchant_id: "MERCHSYNTHA01", legal_name: "  Test   Church\n", payments_receivable: true, primary_email_confirmed: true, oauth_integrations: granted, ...extra });
+  const complete = (replies: Reply[], code = "MERCHSYNTHA01", state = "state-123") => createPayPalOnboardingAdapter({ configuration, fetcher: recorder(replies).fetcher }).completeConnection(code, { state });
 
   it("makes a partner referral with our state as its tracking id and sends the church to PayPal's own sign-up", async () => {
     const { apiCalls, fetcher } = recorder([{ body: referral }]);
@@ -301,26 +312,50 @@ describe("the PayPal partner sign-up adapter", () => {
     }
   });
 
-  it("looks the church up by the tracking id and reads the merchant, the business name and that it can take payments", async () => {
-    const { apiCalls, fetcher } = recorder([{ body: integration() }]);
+  it("looks the church up by the tracking id, then reads its seller status for the business name and that it can take payments", async () => {
+    const { apiCalls, fetcher } = recorder([{ body: lookup() }, { body: status() }]);
     const connection = await createPayPalOnboardingAdapter({ configuration, fetcher }).completeConnection("MERCHSYNTHA01", { state: "state-123" });
     expect(connection).toEqual({ accessToken: "paypal-merchant:MERCHSYNTHA01", refreshToken: null, expiresAt: null, accountId: "MERCHSYNTHA01", locationId: "MERCHSYNTHA01", businessName: "Test Church" });
+    expect(apiCalls()).toHaveLength(2);
     expect(apiCalls()[0]).toMatchObject({ url: "https://api-m.sandbox.paypal.com/v1/customer/partners/PARTNERSYNTH1/merchant-integrations?tracking_id=state-123", method: "GET" });
+    expect(apiCalls()[1]).toMatchObject({ url: "https://api-m.sandbox.paypal.com/v1/customer/partners/PARTNERSYNTH1/merchant-integrations/MERCHSYNTHA01", method: "GET" });
   });
 
   it("takes the account from PayPal's answer, so an address that names another merchant, or another tracking id, is refused", async () => {
-    const complete = (body: unknown, code = "MERCHSYNTHA01", state = "state-123") => createPayPalOnboardingAdapter({ configuration, fetcher: recorder([{ body }]).fetcher }).completeConnection(code, { state });
-    await expect(complete(integration(), "SOMEONEELSE01")).rejects.toMatchObject({ code: "REJECTED" });
-    await expect(complete(integration({ tracking_id: "another-state" }))).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(complete([{ body: lookup() }, { body: status() }], "SOMEONEELSE01")).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(complete([{ body: lookup({ tracking_id: "another-state" }) }, { body: status() }])).rejects.toMatchObject({ code: "REJECTED" });
+    await expect(complete([{ body: lookup() }, { body: status({ merchant_id: "SOMEONEELSE01" }) }])).rejects.toMatchObject({ code: "REJECTED" });
     // The address may carry no merchant id at all: PayPal's own answer still decides.
-    await expect(complete(integration(), "")).resolves.toMatchObject({ accountId: "MERCHSYNTHA01" });
+    await expect(complete([{ body: lookup() }, { body: status() }], "")).resolves.toMatchObject({ accountId: "MERCHSYNTHA01" });
     await expect(createPayPalOnboardingAdapter({ configuration, fetcher: recorder([]).fetcher }).completeConnection("MERCHSYNTHA01")).rejects.toMatchObject({ code: "REJECTED" });
   });
 
   it("refuses an account that cannot take payments yet, or a reply with no real merchant", async () => {
-    for (const body of [integration({ payments_receivable: false }), integration({ primary_email_confirmed: false }), integration({ payments_receivable: undefined }), integration({ merchant_id: "x" }), integration({ merchant_id: undefined })]) {
-      await expect(createPayPalOnboardingAdapter({ configuration, fetcher: recorder([{ body }]).fetcher }).completeConnection("", { state: "state-123" })).rejects.toMatchObject({ code: "REJECTED" });
+    for (const replies of [
+      [{ body: lookup() }, { body: status({ payments_receivable: false }) }],
+      [{ body: lookup() }, { body: status({ payments_receivable: undefined }) }],
+      [{ body: lookup({ merchant_id: "x" }) }],
+      [{ body: lookup({ merchant_id: undefined }) }],
+    ] as Reply[][]) {
+      await expect(complete(replies, "")).rejects.toMatchObject({ code: "REJECTED" });
     }
+  });
+
+  it("names an unconfirmed email so the church can fix it", async () => {
+    await expect(complete([{ body: lookup() }, { body: status({ primary_email_confirmed: false }) }], "")).rejects.toMatchObject({ code: "REJECTED", reason: "EMAIL_UNCONFIRMED" });
+  });
+
+  it("does not trust the browser's word that permission was given: PayPal's seller status must list this app with payment and refund scopes", async () => {
+    const other = [{ oauth_third_party: [{ partner_client_id: "SomeOtherApp", scopes: ["https://uri.paypal.com/services/payments/payment/authcapture", "https://uri.paypal.com/services/payments/refund"] }] }];
+    const partial = [{ oauth_third_party: [{ partner_client_id: "AYnSyntheticClientId123", scopes: ["https://uri.paypal.com/services/payments/payment/authcapture"] }] }];
+    for (const oauth_integrations of [undefined, [], other, partial]) {
+      await expect(complete([{ body: lookup() }, { body: status({ oauth_integrations }) }], "")).rejects.toMatchObject({ code: "REJECTED", reason: "PERMISSION_MISSING" });
+    }
+  });
+
+  it("is uncertain, not a refusal, when the seller status cannot be read", async () => {
+    await expect(complete([{ body: lookup() }, { status: 503 }], "")).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    await expect(complete([{ body: lookup() }, { status: 404 }], "")).rejects.toMatchObject({ code: "REJECTED" });
   });
 
   it("never carries PayPal's text or the church's details in an error, and says when PayPal cannot be reached", async () => {
@@ -452,6 +487,23 @@ describe("the PayPal order adapter", () => {
     expect(refused).toMatchObject({ retryable: false, providerCode: "ORDER_NOT_APPROVED" });
   });
 
+  it("looks a stored capture id up as a capture when it is not an order, so a pending capture can complete", async () => {
+    const pending = { id: "CAP1SYNTH0001", status: "PENDING", amount: { currency_code: "USD", value: "26.06" }, custom_id: "attempt-1", payee: { merchant_id: "MERCHSYNTHA01" } };
+    const done = { ...pending, status: "COMPLETED" };
+    const { apiCalls, fetcher } = recorder([{ status: 404, body: { name: "RESOURCE_NOT_FOUND" } }, { body: pending }, { status: 404, body: {} }, { body: done }]);
+    const processor = createPayPalClubCardProcessor({ configuration, fetcher });
+    expect(await processor.getPayment({ accessToken: "", paymentId: "CAP1SYNTH0001", accountId: "MERCHSYNTHA01" })).toMatchObject({ id: "CAP1SYNTH0001", status: "PENDING", paymentIntentId: "CAP1SYNTH0001", referenceId: "attempt-1", amountCents: 2606 });
+    expect(await processor.getPayment({ accessToken: "", paymentId: "CAP1SYNTH0001", accountId: "MERCHSYNTHA01" })).toMatchObject({ status: "COMPLETED", paymentIntentId: "CAP1SYNTH0001" });
+    expect(apiCalls().map((call) => call.url)).toEqual([
+      "https://api-m.sandbox.paypal.com/v2/checkout/orders/CAP1SYNTH0001",
+      "https://api-m.sandbox.paypal.com/v2/payments/captures/CAP1SYNTH0001",
+      "https://api-m.sandbox.paypal.com/v2/checkout/orders/CAP1SYNTH0001",
+      "https://api-m.sandbox.paypal.com/v2/payments/captures/CAP1SYNTH0001",
+    ]);
+    // Neither an order nor a capture: a refusal, not a guess.
+    await expect(createPayPalClubCardProcessor({ configuration, fetcher: recorder([{ status: 404 }, { status: 404 }]).fetcher }).getPayment({ accessToken: "", paymentId: "X", accountId: "MERCHSYNTHA01" })).rejects.toMatchObject({ retryable: false });
+  });
+
   it("asks PayPal whether a capture belongs to a merchant, and answers null for one it does not know", async () => {
     const { apiCalls, fetcher } = recorder([{ body: { id: "CAP1SYNTH0001", payee: { merchant_id: "MERCHSYNTHA01" } } }, { status: 404, body: {} }, { body: { id: "CAP1" } }, "network-error"]);
     const processor = createPayPalClubCardProcessor({ configuration, fetcher });
@@ -523,6 +575,30 @@ describe("the PayPal webhook route", () => {
     vi.stubEnv("PAYPAL_PARTNER_WEBHOOK_ID", "");
     expect((await call(body)).status).toBe(503);
     expect(handled.process).not.toHaveBeenCalled();
+  });
+
+  it("raises an alert, and still asks PayPal to resend, when PayPal refuses the platform's own sign-in", async () => {
+    // A different client id, so no token cached by an earlier test is used.
+    vi.stubEnv("PAYPAL_PARTNER_CLIENT_ID", "AYnRefusedClientId999");
+    vi.stubGlobal("fetch", (async (url: string) => (url.endsWith("/v1/oauth2/token") ? new Response("{}", { status: 401 }) : new Response("{}", { status: 200 }))) as unknown as typeof fetch);
+    expect((await call(body)).status).toBe(503);
+    expect(handled.process).not.toHaveBeenCalled();
+    expect(handled.alert).toHaveBeenCalledTimes(1);
+    expect(handled.alert.mock.calls[0]![0][0].key).toBe("system.club-payments.paypal-credentials-rejected");
+  });
+
+  it("forgets the platform token when PayPal answers 401, and signs in again for the next call", async () => {
+    let signIns = 0;
+    let first = true;
+    const fetcher = (async (url: string) => {
+      if (url.endsWith("/v1/oauth2/token")) { signIns += 1; return new Response(JSON.stringify({ access_token: `token-${signIns}`, expires_in: 3600 }), { status: 200 }); }
+      if (first) { first = false; return new Response("{}", { status: 401 }); }
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    const client = createPayPalClient(fetcher, () => configuration);
+    expect((await client.request({ path: "/x", method: "GET" })).status).toBe(401);
+    expect((await client.request({ path: "/x", method: "GET" })).status).toBe(200);
+    expect(signIns).toBe(2);
   });
 
   it("asks PayPal to resend, without an alert, when PayPal cannot be asked to verify", async () => {
@@ -602,6 +678,14 @@ describe("where the payer comes back to after PayPal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     handled.capture.mockResolvedValue("PAID");
+    limited.check.mockResolvedValue({ allowed: true });
+  });
+
+  it("is rate limited like the pay route, and captures nothing for a payer over the limit", async () => {
+    limited.check.mockResolvedValue({ allowed: false });
+    expect(where(await callReturn("clxattempt0000000000001", "?token=ORDER1SYNTH01"))).toBe("/pay/club/paypal-return?outcome=confirming");
+    expect(limited.check).toHaveBeenCalledWith(expect.any(Request), "clxattempt0000000000001", "pay");
+    expect(handled.capture).not.toHaveBeenCalled();
   });
 
   it("captures the attempt's own order and sends the payer to a short result page that names nothing", async () => {
@@ -673,7 +757,15 @@ describe("where PayPal sends the church back to after the partner sign-up", () =
 
   it("changes nothing for a state this site did not issue", async () => {
     callback.find.mockResolvedValue(null);
-    expect((await callCallback("?merchantId=made-up")).headers.get("location")).toBe("/account");
+    expect((await callCallback("?merchantId=made-up")).headers.get("location")).toBe("/account?paypal=expired");
     expect(callback.complete).not.toHaveBeenCalled();
+  });
+
+  it("says so on the account page when a decline comes back with no sign-up to match, or the email is not confirmed", async () => {
+    callback.find.mockResolvedValue(null);
+    expect((await callCallback("?permissionsGranted=false")).headers.get("location")).toBe("/account?paypal=declined");
+    callback.find.mockResolvedValue("club-a");
+    callback.complete.mockResolvedValue({ outcome: "email-unconfirmed", organizationId: "club-a" });
+    expect((await callCallback("?merchantId=state-123")).headers.get("location")).toBe("/account/clubs/club-a/card-payments?result=email-unconfirmed");
   });
 });

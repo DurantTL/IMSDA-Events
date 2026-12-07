@@ -44,11 +44,37 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
     },
   });
   if (!attempt || attempt.provider !== "PAYPAL") return "UNKNOWN";
+  const processor = deps.processor === undefined ? getClubCardProcessor("PAYPAL") : deps.processor;
+  // The order the payer came back with must be this attempt's own before any outcome is given. While the order is what the attempt
+  // stores that is a plain comparison; once it stores the capture instead (paid, or a pending capture), PayPal is asked for the
+  // order, as the church, and the order must name this attempt.
+  const orderIsStored = attempt.providerPaymentId === input.orderId;
+  if (!orderIsStored) {
+    if (!attempt.providerPaymentId || !processor) return "UNKNOWN";
+    try {
+      const order = await processor.getPayment({ accessToken: "", paymentId: input.orderId, accountId: attempt.providerAccountId });
+      if (order.referenceId !== attempt.id) return "UNKNOWN";
+    } catch (error) {
+      return error instanceof SquareAdapterError && error.retryable ? "CONFIRMING" : "UNKNOWN";
+    }
+  }
   // Once paid, the attempt knows its capture rather than its order, so a repeat visit to the return address (a refresh, a second
   // tab, or the webhook getting there first) is answered from what is stored.
   if (attempt.status === "SUCCEEDED") return "PAID";
   if (attempt.status !== "PROCESSING") return "FAILED";
-  if (!attempt.providerPaymentId || attempt.providerPaymentId !== input.orderId) return "UNKNOWN";
+  const storedPaymentId = attempt.providerPaymentId;
+  if (!orderIsStored && storedPaymentId) {
+    // A capture is already pending: read what it became rather than capturing again.
+    try {
+      const payment = await processor!.getPayment({ accessToken: "", paymentId: storedPaymentId, accountId: attempt.providerAccountId });
+      await applyLookedUpPayment(attempt, payment, now);
+    } catch {
+      return "CONFIRMING";
+    }
+    const settled = await prisma.clubCardPaymentAttempt.findUnique({ where: { id: attempt.id }, select: { status: true } });
+    if (settled?.status === "SUCCEEDED") return "PAID";
+    return settled?.status === "FAILED" || settled?.status === "CANCELED" ? "FAILED" : "CONFIRMING";
+  }
 
   const connection = await prisma.clubPaymentConnection.findUnique({
     where: { id: attempt.connectionId },
@@ -61,18 +87,17 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
     await closeAttempt(attempt.id, "CONNECTION_UNAVAILABLE", now);
     return "UNAVAILABLE";
   }
-  const processor = deps.processor === undefined ? getClubCardProcessor("PAYPAL") : deps.processor;
   if (!processor?.capturePayment) return "CONFIRMING";
 
   let result: ClubCardPaymentResult;
   try {
-    result = await processor.capturePayment({ paymentId: attempt.providerPaymentId, accountId: attempt.providerAccountId, idempotencyKey: `${attempt.providerIdempotencyKey}:capture` });
+    result = await processor.capturePayment({ paymentId: input.orderId, accountId: attempt.providerAccountId, idempotencyKey: `${attempt.providerIdempotencyKey}:capture` });
   } catch (error) {
     if (!(error instanceof SquareAdapterError) || error.retryable) return "CONFIRMING";
     if (error.providerCode === "ORDER_ALREADY_CAPTURED") {
       // Someone else (the webhook, another tab) took it first: read what it became.
       try {
-        result = await processor.getPayment({ accessToken: "", paymentId: attempt.providerPaymentId, accountId: attempt.providerAccountId });
+        result = await processor.getPayment({ accessToken: "", paymentId: input.orderId, accountId: attempt.providerAccountId });
       } catch {
         return "CONFIRMING";
       }
@@ -85,7 +110,7 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
       return "FAILED";
     }
   }
-  if (result.id !== attempt.providerPaymentId || result.referenceId !== attempt.id) {
+  if (result.id !== input.orderId || result.referenceId !== attempt.id) {
     logWarn("A PayPal capture did not match its attempt", { attemptId: attempt.id });
     return "CONFIRMING";
   }

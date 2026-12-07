@@ -64,6 +64,14 @@ const money = z.object({
   currency_code: z.string().trim().min(3).max(3),
   value: z.union([z.string(), z.number()]).refine((value) => payPalValueToCents(value) !== null, "Not an amount of money."),
 });
+/** A refund or reversal may carry its amount with a minus sign; only the size of it is read. */
+function unsignedValue(value: string | number): string | number {
+  return typeof value === "string" ? value.trim().replace(/^-/, "") : Math.abs(value);
+}
+const refundMoney = z.object({
+  currency_code: z.string().trim().min(3).max(3),
+  value: z.union([z.string(), z.number()]).refine((value) => payPalValueToCents(unsignedValue(value)) !== null, "Not an amount of money."),
+});
 const payee = z.object({ merchant_id: z.string().trim().min(1).max(255).nullish() }).passthrough().nullish();
 const idText = z.string().trim().min(1).max(255);
 const relatedIds = z.object({ order_id: idText.nullish(), capture_id: idText.nullish() }).passthrough().nullish();
@@ -81,8 +89,9 @@ const captureSchema = z.object({
 const refundSchema = z.object({
   id: idText,
   status: z.string().trim().max(40).nullish(),
-  amount: money,
+  amount: refundMoney,
   payee,
+  payer: payee,
   supplementary_data: supplementary,
   create_time: z.string().nullish(),
   update_time: z.string().nullish(),
@@ -115,7 +124,8 @@ function paymentStatusWord(status: string | null | undefined, eventType: string)
 }
 
 function refundStatusWord(status: string | null | undefined): string {
-  if (!status) return "COMPLETED";
+  // A refund that names no status is not taken as done.
+  if (!status) return "PENDING";
   if (status === "COMPLETED") return "COMPLETED";
   if (status === "FAILED" || status === "CANCELLED" || status === "CANCELED") return "FAILED";
   return "PENDING";
@@ -186,7 +196,7 @@ export function parsePayPalClubWebhook(value: unknown, receivedAt = new Date()):
     };
   } else if (REFUND_EVENTS.has(envelope.event_type)) {
     const raw = refundSchema.parse(resource);
-    merchantId = raw.payee?.merchant_id ?? null;
+    merchantId = raw.payee?.merchant_id ?? raw.payer?.merchant_id ?? null;
     const up = raw.links?.find((link) => link.rel === "up");
     let paymentId = lastSegment(up?.href, "/captures/") ?? raw.supplementary_data?.related_ids?.capture_id ?? null;
     // A reversal that names no capture of its own is read as the capture itself.
@@ -199,7 +209,7 @@ export function parsePayPalClubWebhook(value: unknown, receivedAt = new Date()):
         id: raw.id,
         status: refundStatusWord(raw.status),
         paymentId,
-        amountCents: payPalValueToCents(raw.amount.value)!,
+        amountCents: payPalValueToCents(unsignedValue(raw.amount.value))!,
         currency: raw.amount.currency_code.toUpperCase(),
         locationId: merchantId,
         updatedAt: updated && !Number.isNaN(updated.getTime()) ? updated : null,

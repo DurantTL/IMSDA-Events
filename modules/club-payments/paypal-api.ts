@@ -111,7 +111,7 @@ export function createPayPalClient(fetcher: PayPalFetcher, configuration: () => 
       const config = configuration();
       const token = await platformToken();
       const hasBody = request.json !== undefined || request.rawBody !== undefined;
-      return send(`${config.apiUrl}${request.path}`, {
+      const response = await send(`${config.apiUrl}${request.path}`, {
         method: request.method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -123,6 +123,9 @@ export function createPayPalClient(fetcher: PayPalFetcher, configuration: () => 
         },
         ...(request.rawBody !== undefined ? { body: request.rawBody } : request.json !== undefined ? { body: JSON.stringify(request.json) } : {}),
       });
+      // The platform token was refused (it may have been ended early): forget it so the next call signs in again.
+      if (response.status === 401) cached = null;
+      return response;
     },
   };
 }

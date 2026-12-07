@@ -107,8 +107,13 @@ export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body
  */
 export const SQUARE_OAUTH_SCOPES = ["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"] as const;
 
-/** A connect click is good for ten minutes, once. */
+/** A connect click is good for ten minutes, once. PayPal's sign-up can include making an account and confirming an email, so it is good for an hour. */
 export const OAUTH_STATE_MINUTES = 10;
+export const PAYPAL_OAUTH_STATE_MINUTES = 60;
+
+export function oauthStateMinutes(provider: ClubPaymentProviderKey): number {
+  return provider === "PAYPAL" ? PAYPAL_OAUTH_STATE_MINUTES : OAUTH_STATE_MINUTES;
+}
 
 /** Tokens are renewed once they have less than this left (Square's access tokens last 30 days). */
 export const TOKEN_RENEW_BEFORE_DAYS = 7;
@@ -118,8 +123,11 @@ export function tokenNeedsRenewal(expiresAt: Date | null, now: Date): boolean {
   return expiresAt.getTime() - now.getTime() < TOKEN_RENEW_BEFORE_DAYS * 86_400_000;
 }
 
+/** PayPal has no way for this site to end a church's permission, so the church removes it in its own PayPal account. */
+export const PAYPAL_REMOVE_APP_STEP = "Disconnected here, so no PayPal payments can be taken. This site cannot end the permission it was given in PayPal. To finish, the church signs in to its PayPal account and removes the app under Account settings, Data sharing.";
+
 /** The plain reasons a connect attempt can end without a connection, as the page's `?result=` word and its message. */
-export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured"] as const;
+export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured", "email-unconfirmed", "paypal-disconnected"] as const;
 export type ConnectResult = (typeof CONNECT_RESULTS)[number];
 
 export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error"; message: string }> = {
@@ -127,6 +135,8 @@ export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error
   denied: { tone: "error", message: "The sign-in was cancelled, so nothing was connected. You can try again." },
   failed: { tone: "error", message: "The payment company could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
   expired: { tone: "error", message: "That connect link has expired or was already used. Start again from the Connect button for your payment company." },
+  "paypal-disconnected": { tone: "success", message: PAYPAL_REMOVE_APP_STEP },
+  "email-unconfirmed": { tone: "error", message: "The PayPal account's email address is not confirmed yet. Nothing was connected. Confirm the email in PayPal, then connect again." },
   "not-configured": { tone: "error", message: "Card payment connections are not set up on this site yet. Ask the conference office." },
 };
 

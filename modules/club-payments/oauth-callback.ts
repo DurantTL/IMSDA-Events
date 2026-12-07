@@ -35,7 +35,11 @@ export async function handleClubPaymentCallback(request: Request, provider: Club
   const params = new URL(request.url).searchParams;
   const { state, code, error: providerError } = readRedirect(params, provider);
   const organizationId = state ? await findOAuthStateClub(state) : null;
-  if (!organizationId) return back("/account", null);
+  if (!organizationId) {
+    // A PayPal return that carries no usable sign-up (the person declined, or the link is old) lands on the account page with a word for it.
+    if (provider === "PAYPAL") return back(`/account?paypal=${providerError ? "declined" : "expired"}`, null);
+    return back("/account", null);
+  }
   const page = `/account/clubs/${organizationId}/card-payments`;
   try {
     if (providerError) {

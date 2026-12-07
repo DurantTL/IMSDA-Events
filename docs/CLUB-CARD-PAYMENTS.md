@@ -227,8 +227,8 @@ has one live connection, never two.
   attempt; the site then **captures it on the server** and sends the payer to `/pay/club/paypal-return`, a short page that says how
   it ended and names no club, amount or person. A payer who cancels there is told so, and the order stays open: opening the pay link
   again shows **Continue to PayPal** (never "payment sent") and sends them to the same order. An order the payer approved but never
-  came back to is captured when they reopen the pay link, when PayPal's `CHECKOUT.ORDER.APPROVED` event arrives, or by the hourly
-  lookup. The capture goes through the same code as the webhook (merchant, amount, currency, once-only), and PayPal answers a repeat of
+  came back to is captured when they reopen the pay link, when PayPal's `CHECKOUT.ORDER.APPROVED` event arrives, or by the
+  lookup that runs when someone opens the pay page or the club's charges page (there is no hourly job). The capture goes through the same code as the webhook (merchant, amount, currency, once-only), and PayPal answers a repeat of
   a capture (same request id) with the same capture, so the money is taken once however many of these get there.
 - **Confirmation.** The signed webhook `/api/webhooks/paypal-club` is checked with PayPal's **verify-webhook-signature** service
   against the webhook id (the raw body is passed along unchanged). A webhook id belongs to one environment, and an event whose
@@ -263,7 +263,7 @@ has one live connection, never two.
    **secret**, and the partner's **merchant id** (the PayPal "payer id" of the conference's account). In the app's features, turn on **Accept payments**
    and the partner/third-party onboarding features that PayPal approved.
 3. **Add a webhook** to that app at `APP_BASE_URL` + `/api/webhooks/paypal-club` (for example `https://events.example.org/api/webhooks/paypal-club`) and
-   subscribe it to exactly: `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.PENDING`, `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.REFUNDED`,
+   subscribe it to exactly: `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.PENDING`, `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.REFUNDED`,
    `PAYMENT.CAPTURE.REVERSED` and `CHECKOUT.ORDER.APPROVED`. Copy the webhook's **id**.
 4. **Return address.** Nothing to register for the payer's return (it is sent with each order: `APP_BASE_URL` + `/api/club-payments/paypal/return/<attempt>`).
    For the church sign-up, PayPal returns to `APP_BASE_URL` + `/api/club-payments/paypal/callback`; if PayPal's app settings ask for allowed return URLs, add both
@@ -274,9 +274,9 @@ has one live connection, never two.
 6. With the client id, secret and partner merchant id set, **Connect PayPal** appears on a club's Card payments page; without the webhook id the pay page offers no card
    option. Connect a PayPal **sandbox business** account (create one in the developer dashboard's sandbox accounts), approve it at **Clubs > Club card payments**, make a
    charge, and pay it with a sandbox **personal** account; the charge turns to Paid when the capture completes.
-7. No database migration is needed for PayPal.
+7. No database migration is needed for PayPal. A PayPal connect click is good for an hour (Square and Stripe: ten minutes), since PayPal's sign-up can include making an account and confirming an email.
 
 **Not verifiable without a real PayPal sandbox (check these in step 6):** the exact query names on the church's return address (`merchantId` is read as our tracking id,
-`merchantIdInPayPal` as the merchant id), the exact fields of `merchant-integrations` (`merchant_id`, `tracking_id`, `legal_name`, `payments_receivable`,
-`primary_email_confirmed`), that sending both `payee.merchant_id` and `PayPal-Auth-Assertion` is accepted for a third-party-permission seller, and whether capture
+`merchantIdInPayPal` as the merchant id), the exact fields of the two `merchant-integrations` answers (the tracking-id lookup gives `merchant_id` and `tracking_id`; the seller status for that merchant gives `legal_name`, `payments_receivable`,
+`primary_email_confirmed` and the `oauth_integrations` permission list, which must name this app with payment and refund scopes), that sending both `payee.merchant_id` and `PayPal-Auth-Assertion` is accepted for a third-party-permission seller, and whether capture
 and refund webhooks carry `payee.merchant_id` (if they do not, the site asks PayPal who owns the capture, as described above).

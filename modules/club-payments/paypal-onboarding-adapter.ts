@@ -25,6 +25,22 @@ import {
  * The merchant id comes from PayPal's answer for our tracking id, never from the address the browser came back to: what the
  * address says is only cross-checked. Nothing PayPal sends back is logged or placed in an error.
  */
+const REQUIRED_PAYPAL_SCOPE_PARTS = ["payments/payment", "payments/refund"] as const;
+
+/** Whether the seller status lists this platform's app with payment and refund permission. */
+function grantsPlatformPermission(body: Record<string, unknown>, clientId: string): boolean {
+  const integrations = Array.isArray(body.oauth_integrations) ? body.oauth_integrations.map(payPalRecord) : [];
+  for (const integration of integrations) {
+    const thirdParties = Array.isArray(integration.oauth_third_party) ? integration.oauth_third_party.map(payPalRecord) : [];
+    for (const party of thirdParties) {
+      if (payPalText(party.partner_client_id) !== clientId) continue;
+      const scopes = Array.isArray(party.scopes) ? party.scopes.filter((scope): scope is string => typeof scope === "string") : [];
+      if (REQUIRED_PAYPAL_SCOPE_PARTS.every((part) => scopes.some((scope) => scope.includes(part)))) return true;
+    }
+  }
+  return false;
+}
+
 export function createPayPalOnboardingAdapter(options: { fetcher?: PayPalFetcher; configuration?: PayPalPartnerConfiguration } = {}): ClubPaymentProviderAdapter {
   const fetcher = options.fetcher ?? fetch;
   const config = () => options.configuration ?? getPayPalPartnerConfiguration();
@@ -91,22 +107,35 @@ export function createPayPalOnboardingAdapter(options: { fetcher?: PayPalFetcher
       if (!configuration.configured) throw new ClubPaymentProviderError("NOT_CONFIGURED", "PayPal connections are not set up.");
       const state = context?.state;
       if (!state) throw new ClubPaymentProviderError("REJECTED", "PayPal sign-up could not be matched.");
-      const response = await client.request({
-        path: `/v1/customer/partners/${encodeURIComponent(configuration.partnerMerchantId)}/merchant-integrations?tracking_id=${encodeURIComponent(state)}`,
+      const partner = encodeURIComponent(configuration.partnerMerchantId);
+      // Step one: the tracking id names the merchant (and nothing else).
+      const lookup = await client.request({
+        path: `/v1/customer/partners/${partner}/merchant-integrations?tracking_id=${encodeURIComponent(state)}`,
         method: "GET",
       });
-      if (!response.ok) fail(response);
-      const body = response.body;
-      const merchantId = payPalText(body.merchant_id);
+      if (!lookup.ok) fail(lookup);
+      const merchantId = payPalText(lookup.body.merchant_id);
       if (!merchantId || !/^[A-Za-z0-9]{8,20}$/.test(merchantId)) throw new ClubPaymentProviderError("REJECTED", "PayPal did not return an account.");
       // The account must be the one that signed up under this tracking id.
-      const tracking = payPalText(body.tracking_id);
+      const tracking = payPalText(lookup.body.tracking_id);
       if (tracking && tracking !== state) throw new ClubPaymentProviderError("REJECTED", "PayPal sign-up did not match.");
       // The address the person came back to names the account too; it must agree with PayPal's own answer.
       if (code && code !== merchantId) throw new ClubPaymentProviderError("REJECTED", "PayPal sign-up did not match.");
+      // Step two: the seller's status for that merchant says what the account can do and what it granted the platform.
+      const statusResponse = await client.request({
+        path: `/v1/customer/partners/${partner}/merchant-integrations/${encodeURIComponent(merchantId)}`,
+        method: "GET",
+      });
+      if (!statusResponse.ok) fail(statusResponse);
+      const body = statusResponse.body;
+      const statusMerchant = payPalText(body.merchant_id);
+      if (statusMerchant && statusMerchant !== merchantId) throw new ClubPaymentProviderError("REJECTED", "PayPal sign-up did not match.");
       // The church must be able to receive money, and have confirmed the email on the account.
-      if (body.payments_receivable !== true || body.primary_email_confirmed !== true) {
-        throw new ClubPaymentProviderError("REJECTED", "The PayPal account cannot take payments yet.");
+      if (body.payments_receivable !== true) throw new ClubPaymentProviderError("REJECTED", "The PayPal account cannot take payments yet.");
+      if (body.primary_email_confirmed !== true) throw new ClubPaymentProviderError("REJECTED", "The PayPal account email is not confirmed.", "EMAIL_UNCONFIRMED");
+      // The permission is read from PayPal's own answer, never from the address the browser came back to.
+      if (!grantsPlatformPermission(body, configuration.clientId)) {
+        throw new ClubPaymentProviderError("REJECTED", "The PayPal permission was not granted.", "PERMISSION_MISSING");
       }
       return {
         // A marker, not a secret: PayPal gives the platform no token for the church.

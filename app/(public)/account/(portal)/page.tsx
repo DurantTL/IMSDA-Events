@@ -25,6 +25,7 @@ import { staffSignInEndedMarker } from "@/modules/account-merge/staff-timeout";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
 import { logError } from "@/lib/logger";
+import { PayPalReturnNotice } from "@/components/paypal-return-notice";
 import { AccountInstallCard } from "@/components/account-install-card";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
@@ -127,6 +128,8 @@ export default async function AttendeeAccountOverviewPage() {
       <AccountPageBanner title={<>Hello, <span translate="no">{account.displayName}</span></>}>
         <p>Here are your event plans and anything you need to finish.</p>
       </AccountPageBanner>
+
+      <Suspense fallback={null}><PayPalReturnNotice /></Suspense>
 
       {invites.length > 0 && <ClubInviteAccept invites={invites} fill="first" />}
       {areaInvites.length > 0 && <AreaCoordinatorInviteAccept invites={areaInvites} fill={invites.length > 0 ? "none" : "first"} />}

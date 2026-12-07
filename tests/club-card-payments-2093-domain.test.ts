@@ -71,10 +71,10 @@ describe("the Card payments optional feature", () => {
     expect(CLUB_OPTIONAL_FEATURE_KEYS).toContain("card-payments");
     const { title, description } = clubOptionalFeatureDefinitions["card-payments"];
     expect(title).toBe("Card payments");
-    expect(description).toMatch(/church's own Square account/);
+    expect(description).toMatch(/church's own Square, Stripe or PayPal account/);
     expect(description).toMatch(/not the conference's/);
     expect(description).toMatch(/approve/);
-    expect(description).toMatch(/nothing can be charged yet/i);
+    expect(description).toMatch(/connecting charges nothing/i);
   });
 });
 

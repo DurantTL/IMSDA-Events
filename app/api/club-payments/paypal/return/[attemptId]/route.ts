@@ -1,4 +1,5 @@
 import { withRequestContext } from "@/lib/request-context";
+import { checkClubChargePayRateLimit } from "@/modules/rate-limit/service";
 import { capturePayPalOrder, type PayPalCaptureOutcome } from "@/modules/club-payments/paypal-capture";
 
 /**
@@ -31,6 +32,9 @@ async function getHandler(request: Request, context: { params: Promise<{ attempt
   const orderId = params.get("token") ?? "";
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(orderId)) return back("unknown");
   try {
+    // The attempt stands in for the pay link's token here (that link never travels through PayPal), so a payer cannot be hammered or guessed at.
+    const rateLimit = await checkClubChargePayRateLimit(request, attemptId, "pay");
+    if (!rateLimit.allowed) return back("confirming");
     return back(words[await capturePayPalOrder({ attemptId, orderId })]);
   } catch {
     // The payer is told it is being confirmed: the signed webhook or the next visit to the pay link settles it.

@@ -537,14 +537,17 @@ describe("capturing an approved order on the server", () => {
     expect(chargeOf("A")).toMatchObject({ status: "PAID", paidCents: PAID_CENTS });
     expect(balance("club-a")).toBe(PAID_CENTS);
     expect((await apply(captureEvent("A"))).outcome).toBe("ALREADY_APPLIED");
-    // A second return, or a second tab: nothing more is taken.
+    // A second return, or a second tab: the order is checked as this attempt's own, and nothing more is taken.
+    processor.getPayment.mockResolvedValue(capturedOrder("A"));
     expect(await capture()).toBe("PAID");
+    expect(processor.getPayment).toHaveBeenCalledWith({ accessToken: "", paymentId: orderIdOf("A"), accountId: MERCHANT.A });
     expect(processor.capturePayment).toHaveBeenCalledTimes(1);
     expect(balance("club-a")).toBe(PAID_CENTS);
   });
 
   it("counts the capture once when the webhook got there first", async () => {
     await payAndConfirm("A");
+    processor.getPayment.mockResolvedValue(capturedOrder("A"));
     expect(await capture()).toBe("PAID");
     expect(processor.capturePayment).not.toHaveBeenCalled();
     expect(balance("club-a")).toBe(PAID_CENTS);
@@ -553,9 +556,34 @@ describe("capturing an approved order on the server", () => {
   it("only captures the attempt's own order", async () => {
     await pay("A");
     await pay("B");
+    processor.getPayment.mockResolvedValue(capturedOrder("B"));
     expect(await capture("A", orderIdOf("B"))).toBe("UNKNOWN");
     expect(await capturePayPalOrder({ attemptId: "no-such-attempt", orderId: orderIdOf("A") }, { processor, now: NOW })).toBe("UNKNOWN");
     expect(processor.capturePayment).not.toHaveBeenCalled();
+  });
+
+  it("gives no outcome, not even paid, for an order that is not the attempt's own", async () => {
+    await payAndConfirm("A");
+    await pay("B");
+    // The order of another attempt, or one PayPal does not know for this merchant, answers nothing about this attempt.
+    processor.getPayment.mockResolvedValue(capturedOrder("B"));
+    expect(await capture("A", orderIdOf("B"))).toBe("UNKNOWN");
+    processor.getPayment.mockRejectedValue(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "no", false, "RESOURCE_NOT_FOUND"));
+    expect(await capture("A", "BOGUSORDER01")).toBe("UNKNOWN");
+    // PayPal being unreachable is "confirming", never paid on the strength of an unchecked order.
+    processor.getPayment.mockRejectedValue(new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "down", true));
+    expect(await capture("A", "BOGUSORDER01")).toBe("CONFIRMING");
+  });
+
+  it("after a pending capture, a return or a lookup reads the capture and completes the payment without capturing again", async () => {
+    await pay("A");
+    const attempt = db.attempts.find((a) => a.id === attemptFor("A").id)!;
+    // The pending capture is what the attempt now stores.
+    attempt.providerPaymentId = captureIdOf("A");
+    processor.getPayment.mockImplementation(async ({ paymentId }: { paymentId: string }) => (paymentId === orderIdOf("A") ? openOrder("A") : capturedOrder("A")));
+    expect(await capture()).toBe("PAID");
+    expect(processor.capturePayment).not.toHaveBeenCalled();
+    expect(chargeOf("A")).toMatchObject({ status: "PAID", paidCents: PAID_CENTS });
   });
 
   it("does not take money for a club that was paused or disconnected, and closes the attempt", async () => {
@@ -753,6 +781,15 @@ describe("an event that names no merchant", () => {
     expect(processor.confirmCaptureOwner).toHaveBeenCalledWith({ captureId: captureIdOf("A"), accountId: MERCHANT.A });
     expect(event.event.merchantId).toBe(MERCHANT.A);
     expect((await apply(event.event)).outcome).toBe("APPLIED");
+  });
+
+  it("does not ask PayPal about an event that was already recorded", async () => {
+    await pay("A");
+    const event = bare("A");
+    db.events.push({ id: "seen", providerEventId: event.event.eventId, eventType: event.event.eventType });
+    await resolveMissingMerchant(event, { processor });
+    expect(processor.confirmCaptureOwner).not.toHaveBeenCalled();
+    expect(event.event.merchantId).toBeNull();
   });
 
   it("stays unmatched when PayPal does not know the capture for that merchant, or cannot be asked", async () => {
