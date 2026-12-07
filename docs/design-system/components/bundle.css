@@ -2419,8 +2419,7 @@ table.table-cards-corner td:not([data-label]) > :is(button, a).secondary-button 
 .attention-popover .alert-feed-action:disabled { opacity: 0.6; cursor: default; }
 .sterling-check-in-override .status-chip { white-space: normal; }
 @media (max-width: 420px) {
-.account-portal .public-registration-brand > span small,
-  .public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
+.public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
 }
 .attendee-ov-card .status-chip { font-size: 0.875rem; }
 .attendee-ov-all .text-button { display: inline-flex; min-height: 44px; align-items: center; gap: 4px; }
@@ -2836,7 +2835,7 @@ html[data-keyboard="open"] .mobile-nav { transform: translateY(calc(100% + 12px)
   color: var(--imsda-navy);
 }
 .club-portal-nav__link[aria-current] {
-  border-bottom-color: var(--imsda-purple);
+  border-bottom-color: var(--imsda-gold);
   color: var(--imsda-navy);
 }
 .club-portal-nav__link:focus-visible {
