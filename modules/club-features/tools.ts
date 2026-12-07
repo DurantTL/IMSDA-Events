@@ -32,6 +32,8 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   "club-messages": "messages",
   "card-payments": "card-payments",
   "club-ledger": "ledger",
+  // Requirement tracking has no page of its own: it works from a member's in-progress honors on the Honors page.
+  "requirement-tracking": "honors",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -47,6 +49,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-messages": "Club messages",
   "card-payments": "Card payments",
   "club-ledger": "Club ledger",
+  "requirement-tracking": "Requirement tracking",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -72,6 +75,8 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     // The same check as the Card payments page (loadClubCardPaymentsPage): the roles that can edit the club profile.
     case "card-payments": return capabilities.editProfile;
     case "club-ledger": return canUseClubLedger(capabilities);
+    // The same roles as the Honors page and its edit routes: the roster roles (director, deputy, registrar).
+    case "requirement-tracking": return capabilities.roster;
   }
 }
 
@@ -117,4 +122,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-messages": "Email your club's parents or staff, one message a day.",
   "card-payments": "Connect your local church's Square account for card payments.",
   "club-ledger": "Money in and out, with a running balance.",
+  "requirement-tracking": "Tick off an honor's requirements one by one, from the Honors page.",
 };

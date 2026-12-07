@@ -4,6 +4,8 @@ import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { listActiveHonorOptions, listClubHonorsPage } from "@/modules/honors/member-honor-repository";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { isClubFeatureEnabled } from "@/modules/club-features/repository";
+import { REQUIREMENT_TRACKING_FEATURE_KEY } from "@/modules/requirement-progress/domain";
 
 export const metadata: Metadata = { title: "Honors" };
 export const dynamic = "force-dynamic";
@@ -17,9 +19,11 @@ export default async function ClubHonorsPage({ params }: { params: Promise<{ org
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   const clubYear = clubYearFor(new Date());
-  const [rows, honors] = await Promise.all([
+  const [rows, honors, requirementTracking] = await Promise.all([
     listClubHonorsPage(organizationId, clubYear),
     listActiveHonorOptions(),
+    // Off by default (#1689): a club that never switches it on sees nothing new here.
+    isClubFeatureEnabled(organizationId, REQUIREMENT_TRACKING_FEATURE_KEY),
   ]);
   return (
     <>
@@ -30,6 +34,7 @@ export default async function ClubHonorsPage({ params }: { params: Promise<{ org
         honorPageBase={`/account/clubs/${organizationId}/honors`}
         initialRows={rows}
         organizationId={organizationId}
+        requirementTracking={requirementTracking}
       />
     </>
   );

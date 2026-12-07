@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -52,6 +52,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-ledger": {
     title: "Club ledger",
     description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It also keeps the club's dues (who has paid and who still owes), prints receipts, and prints a year-end summary for your church treasurer. It adds a Ledger page to your club.",
+  },
+  "requirement-tracking": {
+    title: "Requirement tracking",
+    description: "Lets your director, deputy and registrar tick off an honor's requirements one by one for a member, with the date, who signed off and an optional note, and see the percent complete. When the last requirement is ticked you can mark the honor complete, which records it in the member's honor record. Nobody can sign off their own requirements or their own child's. It is a record only: nothing is uploaded. It adds a Requirements button to a member's in-progress honors on your Honors page.",
   },
   "staff-training-records": {
     title: "Staff training records",
