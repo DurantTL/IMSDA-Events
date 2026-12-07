@@ -50,7 +50,11 @@ export default async function AreaMonthlyReportsPage({ searchParams }: { searchP
     logError("Coordinator Monthly Records read failed", error, { clubYear });
     return null;
   });
-  const toReviewCount = await listRecordsToReview(kinds).then((queue) => queue.rows.length).catch(() => 0);
+  const toReviewCount = await listRecordsToReview(kinds).then((queue) => queue.rows.length).catch((error: unknown) => {
+      // Logged without club or person data.
+      logError("Coordinator records to review count failed", error);
+      return 0;
+    });
   const clubs = allClubs ? filterClubsByName(allClubs, query) : [];
   return (
     <section className="public-manage-card page-stack coordinator-destination">

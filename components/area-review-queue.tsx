@@ -5,6 +5,7 @@ import { ListPager } from "@/components/list-pager";
 import { SortOrderNote } from "@/components/list-sort";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { cardCell } from "@/components/table-card-labels";
+import styles from "@/components/area-review-queue.module.css";
 import { sortOrderText, type ServerSort } from "@/lib/list-sort";
 import type { PageSlice } from "@/lib/pagination";
 import { reportMonthLabel } from "@/modules/club-reports/domain";
@@ -14,8 +15,9 @@ import { reviewQueueCountText, type ReviewQueueRow, type ReviewQueueSortColumn }
 export function ReviewQueueCountLink({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <p className="inline-notice" role="status">
-      <ClipboardCheck aria-hidden="true" size={14} /> {reviewQueueCountText(count)}.{" "}
+    <p className={styles.toReview}>
+      <ClipboardCheck aria-hidden="true" size={14} />
+      <span>{reviewQueueCountText(count)}.</span>
       <Link className="text-button" href="/account/area-clubs/reports/to-review">Open the to-review list</Link>
     </p>
   );
@@ -27,8 +29,8 @@ const SORT_LABELS: Record<ReviewQueueSortColumn, { label: string; kind: "text" |
   waiting: { label: "items waiting", kind: "number" },
 };
 
-/** The to-review table. Each row opens the existing read-only record page, where the decisions are made. */
-export function ReviewQueueTable({ slice, sorting, pageHref }: { slice: PageSlice<ReviewQueueRow>; sorting: ServerSort<ReviewQueueSortColumn>; pageHref: (page: number) => string }) {
+/** The to-review table. Each row opens the existing record page, where the decisions are made (read only for staff acting as a coordinator). */
+export function ReviewQueueTable({ slice, sorting, pageHref, readOnly = false }: { slice: PageSlice<ReviewQueueRow>; sorting: ServerSort<ReviewQueueSortColumn>; pageHref: (page: number) => string; readOnly?: boolean }) {
   const sortLabel = sorting.order.key ? SORT_LABELS[sorting.order.key] : null;
   return (
     <div className="report-table-wrap">
@@ -51,7 +53,7 @@ export function ReviewQueueTable({ slice, sorting, pageHref }: { slice: PageSlic
               <td {...cardCell("Items waiting")}>{row.waiting} of {row.itemCount}</td>
               <td {...cardCell(null)}>
                 <Link className="text-button" href={`/account/area/${encodeURIComponent(row.organizationId)}/reports/${row.reportMonth}`}>
-                  Review record<span className="sr-only">: {row.clubName}, {reportMonthLabel(row.reportMonth)}</span>
+                  {readOnly ? "View record" : "Review record"}<span className="sr-only">: {row.clubName}, {reportMonthLabel(row.reportMonth)}</span>
                 </Link>
               </td>
             </tr>

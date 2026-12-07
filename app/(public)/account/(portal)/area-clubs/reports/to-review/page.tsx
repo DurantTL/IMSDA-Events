@@ -4,7 +4,7 @@ import { ReviewQueueEmpty, ReviewQueueTable } from "@/components/area-review-que
 import { CoordinatorDestinationHeading } from "@/components/coordinator-destinations";
 import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { logError } from "@/lib/logger";
-import { serverSort, sortRows } from "@/lib/list-sort";
+import { serverSort } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import {
@@ -12,10 +12,10 @@ import {
   REVIEW_QUEUE_PAGE_SIZE,
   REVIEW_QUEUE_PATH,
   REVIEW_QUEUE_SORT_COLUMNS,
-  reviewQueueAccessors,
+  sortReviewQueueRows,
   reviewQueueCountText,
 } from "@/modules/club-reports/area-review-queue-domain";
-import { currentAreaCoordinatorClubKinds } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorClubKinds, currentAreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
 
 export const metadata: Metadata = { title: "Records to review", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -27,8 +27,9 @@ export const dynamic = "force-dynamic";
  */
 export default async function AreaRecordsToReviewPage({ searchParams }: { searchParams: Promise<{ sort?: string; dir?: string; page?: string }> }) {
   // Layouts do not re-run on navigation, so every page checks for itself (#657).
-  const kinds = await currentAreaCoordinatorClubKinds();
-  if (!kinds) notFound();
+  const viewer = await currentAreaCoordinatorViewer();
+  if (!viewer) notFound();
+  const kinds = await areaCoordinatorClubKinds(viewer);
   const params = await searchParams;
   const result = await listRecordsToReview(kinds).catch((error: unknown) => {
     // Logged without club or person data.
@@ -36,7 +37,7 @@ export default async function AreaRecordsToReviewPage({ searchParams }: { search
     return null;
   });
   const sorting = serverSort(REVIEW_QUEUE_PATH, params, REVIEW_QUEUE_SORT_COLUMNS, REVIEW_QUEUE_DEFAULT_SORT);
-  const rows = result ? sortRows(result.rows, sorting.order.key, sorting.order.dir, reviewQueueAccessors) : [];
+  const rows = result ? sortReviewQueueRows(result.rows, sorting.order.key, sorting.order.dir) : [];
   const requested = Number(params.page);
   const slice = paginate(rows, Number.isFinite(requested) ? requested : 1, REVIEW_QUEUE_PAGE_SIZE);
   const pageHref = (page: number) => {
@@ -56,8 +57,8 @@ export default async function AreaRecordsToReviewPage({ searchParams }: { search
         <ReviewQueueEmpty switchOn={result.switchOn} />
       ) : (
         <>
-          <p>{reviewQueueCountText(result.rows.length)}. Open a record to mark each item OK or return it with a note.</p>
-          <ReviewQueueTable pageHref={pageHref} slice={slice} sorting={sorting} />
+          <p>{reviewQueueCountText(result.rows.length)}. {viewer.kind === "ACTING" ? "Open a record to read its item decisions." : "Open a record to mark each item OK or return it with a note."}</p>
+          <ReviewQueueTable pageHref={pageHref} readOnly={viewer.kind === "ACTING"} slice={slice} sorting={sorting} />
         </>
       )}
     </section>

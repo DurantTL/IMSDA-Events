@@ -48,7 +48,11 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
     // The clubs this coordinator also directs open normally from Clubs at a glance; every other club opens view only (#1551).
     currentOwnDirectedClubIds(),
     // Records waiting for item review (#1701): a count only while review is on; a failed read just hides the link.
-    listRecordsToReview(kinds).then((queue) => queue.rows.length).catch(() => 0),
+    listRecordsToReview(kinds).then((queue) => queue.rows.length).catch((error: unknown) => {
+      // Logged without club or person data.
+      logError("Coordinator records to review count failed", error);
+      return 0;
+    }),
   ]);
   const data: CoordinatorOverviewData = clubs
     ? { status: "ready", clubs, overview: buildCoordinatorOverview(clubs, clubYear, now) }

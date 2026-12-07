@@ -1,4 +1,4 @@
-import type { SortState, SortValue } from "@/lib/list-sort";
+import { sortRows, type SortDirection, type SortState, type SortValue } from "@/lib/list-sort";
 import { pointItems } from "@/modules/club-reports/domain";
 
 /**
@@ -32,6 +32,21 @@ export const reviewQueueAccessors: Record<ReviewQueueSortColumn, (row: ReviewQue
   month: (row) => row.reportMonth,
   waiting: (row) => row.waiting,
 };
+
+const FIXED_ORDER_ACCESSORS = {
+  club: reviewQueueAccessors.club,
+  month: reviewQueueAccessors.month,
+  id: (row: ReviewQueueRow) => row.organizationId,
+};
+
+/**
+ * Sorts the rows by the chosen column. `sortRows` keeps input order for equal values, so the rows are first put in a
+ * fixed order (club name, then month, then club id); equal values then always come back in the same order.
+ */
+export function sortReviewQueueRows(rows: readonly ReviewQueueRow[], key: ReviewQueueSortColumn | null, dir: SortDirection): ReviewQueueRow[] {
+  const fixed = sortRows(sortRows(sortRows(rows, "id", "asc", FIXED_ORDER_ACCESSORS), "month", "asc", FIXED_ORDER_ACCESSORS), "club", "asc", FIXED_ORDER_ACCESSORS);
+  return sortRows(fixed, key, dir, reviewQueueAccessors);
+}
 
 /** "3 records waiting for item review", "1 record waiting for item review". */
 export function reviewQueueCountText(count: number): string {
