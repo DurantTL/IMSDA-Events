@@ -53,6 +53,9 @@ export const CLUB_CHARGE_DESCRIPTION_MAX = 200;
 export const CLUB_CHARGE_AMOUNT_MAX_CENTS = 500_000;
 export const CLUB_CHARGE_AMOUNT_MIN_CENTS = 100;
 
+/** Whether a total can be taken by card: a charge is at least $1.00 and at most a club charge's limit (#2100 uses it for form fees). */
+export const canChargeByCard = (cents: number) => cents >= CLUB_CHARGE_AMOUNT_MIN_CENTS && cents <= CLUB_CHARGE_AMOUNT_MAX_CENTS;
+
 /** The conference's card fee terms, the same numbers an event form carries by default: 2.9% plus 30 cents. */
 const CLUB_CARD_FEE_TERMS = { percentageBasisPoints: 290, fixedFeeCents: 30 } as const;
 

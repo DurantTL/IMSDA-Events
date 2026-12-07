@@ -101,20 +101,43 @@ async function activeTag(eventId: string, tagId: string, allowRecognition = fals
   return tag;
 }
 
+/**
+ * Who applied or removed a tag. A staff user by id; an Area Coordinator marking a recognition (#1683) is an attendee account, so
+ * their row names the account instead and the audit entry carries it in its metadata.
+ */
+export type TagActor = string | { attendeeAccountId: string };
+
+function appliedColumns(actor: TagActor) {
+  return typeof actor === "string" ? { appliedByUserId: actor } : { appliedByAttendeeAccountId: actor.attendeeAccountId };
+}
+function removedColumns(actor: TagActor) {
+  return typeof actor === "string" ? { removedByUserId: actor } : { removedByAttendeeAccountId: actor.attendeeAccountId };
+}
+function auditActor(actor: TagActor) {
+  return typeof actor === "string"
+    ? { actorUserId: actor, extra: {} }
+    : { actorUserId: undefined, extra: { actorAttendeeAccountId: actor.attendeeAccountId, viaAreaCoordinator: true } };
+}
+
+type NamedActor = { id: string; displayName: string };
+
 function serializeAssignment(row: {
   id: string;
   tag: { id: string; name: string; color: string; description: string; isActive: boolean };
-  appliedBy: { id: string; displayName: string };
+  appliedBy: NamedActor | null;
+  appliedByAccount?: NamedActor | null;
   appliedAt: Date;
-  removedBy: { id: string; displayName: string } | null;
+  removedBy: NamedActor | null;
+  removedByAccount?: NamedActor | null;
   removedAt: Date | null;
 }) {
+  const coordinator = (account: NamedActor | null | undefined): NamedActor => ({ id: account?.id ?? "area-coordinator", displayName: `${account?.displayName ?? "An Area Coordinator"} (Area Coordinator)` });
   return {
     id: row.id,
     tag: serializeTag(row.tag),
-    appliedBy: row.appliedBy,
+    appliedBy: row.appliedBy ?? coordinator(row.appliedByAccount),
     appliedAt: row.appliedAt.toISOString(),
-    removedBy: row.removedBy,
+    removedBy: row.removedBy ?? (row.removedByAccount ? coordinator(row.removedByAccount) : null),
     removedAt: row.removedAt?.toISOString() ?? null,
   };
 }
@@ -123,6 +146,12 @@ const assignmentInclude = {
   tag: true,
   appliedBy: { select: { id: true, displayName: true } },
   removedBy: { select: { id: true, displayName: true } },
+} as const;
+
+const attendeeAssignmentInclude = {
+  ...assignmentInclude,
+  appliedByAccount: { select: { id: true, displayName: true } },
+  removedByAccount: { select: { id: true, displayName: true } },
 } as const;
 
 export async function listRegistrationTagAssignments(eventId: string, registrationId: string, activeOnly = true) {
@@ -138,7 +167,7 @@ export async function listAttendeeTagAssignments(eventId: string, attendeeId: st
   const rows = await getPrisma().attendeeTagAssignment.findMany({
     where: { eventId, attendeeId, ...(activeOnly ? { removedAt: null } : {}) },
     orderBy: { appliedAt: "desc" },
-    include: assignmentInclude,
+    include: attendeeAssignmentInclude,
   });
   return rows.map(serializeAssignment);
 }
@@ -196,7 +225,7 @@ export async function removeRegistrationTag(eventId: string, registrationId: str
   });
 }
 
-export async function applyAttendeeTag(eventId: string, attendeeId: string, tagId: string, actorUserId: string, options: { allowRecognition?: boolean } = {}) {
+export async function applyAttendeeTag(eventId: string, attendeeId: string, tagId: string, actor: TagActor, options: { allowRecognition?: boolean } = {}) {
   const prisma = getPrisma();
   const tag = await activeTag(eventId, tagId, options.allowRecognition === true);
   const attendee = await prisma.registrationAttendee.findFirst({ where: { id: attendeeId, eventId }, select: { id: true } });
@@ -205,25 +234,26 @@ export async function applyAttendeeTag(eventId: string, attendeeId: string, tagI
   const existingActive = await prisma.attendeeTagAssignment.findFirst({
     where: { eventId, attendeeId, tagId, removedAt: null },
   });
-  if (existingActive) return serializeAssignment(await prisma.attendeeTagAssignment.findUniqueOrThrow({ where: { id: existingActive.id }, include: assignmentInclude }));
+  if (existingActive) return serializeAssignment(await prisma.attendeeTagAssignment.findUniqueOrThrow({ where: { id: existingActive.id }, include: attendeeAssignmentInclude }));
 
+  const who = auditActor(actor);
   return prisma.$transaction(async (tx) => {
     const created = await tx.attendeeTagAssignment.create({
-      data: { eventId, attendeeId, tagId, appliedByUserId: actorUserId },
-      include: assignmentInclude,
+      data: { eventId, attendeeId, tagId, ...appliedColumns(actor) },
+      include: attendeeAssignmentInclude,
     });
     await tx.auditLog.create({
       data: {
-        eventId, actorUserId, action: "ATTENDEE_TAG_APPLIED", entityType: "AttendeeTagAssignment", entityId: created.id,
+        eventId, ...(who.actorUserId ? { actorUserId: who.actorUserId } : {}), action: "ATTENDEE_TAG_APPLIED", entityType: "AttendeeTagAssignment", entityId: created.id,
         correlationId: randomUUID(), summary: `Applied tag ${tag.name} to an attendee.`,
-        metadata: { attendeeId, tagId },
+        metadata: { attendeeId, tagId, ...who.extra },
       },
     });
     return serializeAssignment(created);
   });
 }
 
-export async function removeAttendeeTag(eventId: string, attendeeId: string, tagId: string, actorUserId: string, options: { allowRecognition?: boolean } = {}) {
+export async function removeAttendeeTag(eventId: string, attendeeId: string, tagId: string, actor: TagActor, options: { allowRecognition?: boolean } = {}) {
   const prisma = getPrisma();
   const existingActive = await prisma.attendeeTagAssignment.findFirst({
     where: { eventId, attendeeId, tagId, removedAt: null },
@@ -232,17 +262,18 @@ export async function removeAttendeeTag(eventId: string, attendeeId: string, tag
   if (!existingActive) throw new TagConfigurationError("NOT_FOUND", "That tag is not currently applied to this attendee.");
   refuseRecognitionTag(existingActive.tag, options.allowRecognition === true);
 
+  const who = auditActor(actor);
   return prisma.$transaction(async (tx) => {
     const removed = await tx.attendeeTagAssignment.update({
       where: { id: existingActive.id },
-      data: { removedAt: new Date(), removedByUserId: actorUserId },
-      include: assignmentInclude,
+      data: { removedAt: new Date(), ...removedColumns(actor) },
+      include: attendeeAssignmentInclude,
     });
     await tx.auditLog.create({
       data: {
-        eventId, actorUserId, action: "ATTENDEE_TAG_REMOVED", entityType: "AttendeeTagAssignment", entityId: removed.id,
+        eventId, ...(who.actorUserId ? { actorUserId: who.actorUserId } : {}), action: "ATTENDEE_TAG_REMOVED", entityType: "AttendeeTagAssignment", entityId: removed.id,
         correlationId: randomUUID(), summary: `Removed tag ${existingActive.tag.name} from an attendee.`,
-        metadata: { attendeeId, tagId },
+        metadata: { attendeeId, tagId, ...who.extra },
       },
     });
     return serializeAssignment(removed);

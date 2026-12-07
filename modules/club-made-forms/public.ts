@@ -9,7 +9,9 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { sanitizeClubFormAnswers, validateClubFormAnswers } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { assertAnswersSize } from "@/modules/club-forms/submissions";
-import { MADE_FORM_CONFIRMATION, madeFormDefinition, readStoredMadeForm } from "@/modules/club-made-forms/domain";
+import { MADE_FORM_CONFIRMATION, madeFormDefinition, madeFormFeeCents, madeFormFeeLines, readStoredMadeForm } from "@/modules/club-made-forms/domain";
+import { canChargeByCard } from "@/modules/club-payments/charge-domain";
+import { clubCardPaymentAvailable, createFormReplyCharge } from "@/modules/club-payments/form-charge";
 import { sendMadeFormReplyAlert } from "@/modules/club-made-forms/reply-alert";
 import { todayDateValue } from "@/modules/forms/definition";
 
@@ -31,7 +33,7 @@ const linkSelect = {
   rosterMemberId: true,
   rosterMember: { select: { status: true, person: { select: { firstName: true, lastName: true } } } },
   organization: { select: { name: true, isActive: true, type: true } },
-  form: { select: { id: true, organizationId: true, name: true, note: true, questions: true, status: true } },
+  form: { select: { id: true, organizationId: true, name: true, note: true, questions: true, fee: true, status: true } },
 } satisfies Prisma.ClubMadeFormLinkSelect;
 
 async function findUsableLink(token: string, now: Date) {
@@ -67,6 +69,18 @@ export async function resolveMadeFormLinkForFill(token: string, now = new Date()
     childName: link.rosterMember?.person ? formatPersonName(link.rosterMember.person) : "",
     today: todayDateValue(now),
     definition: madeFormDefinition(form),
+    // The cost, for display (#2100). The running total on the page is the browser's own sum of these and is never sent back:
+    // the server works the amount out again from the answers it stores.
+    fee: form.fee
+      ? {
+        spec: form.fee,
+        questions: form.questions,
+        lines: madeFormFeeLines(form.fee, form.questions),
+        payerPaysCardFee: form.fee.payerPaysCardFee,
+        // Offered only while the club has an approved, active card connection; asked again when the answers are sent.
+        cardAvailable: await clubCardPaymentAvailable(getPrisma(), link.organizationId),
+      }
+      : null,
   };
 }
 
@@ -86,6 +100,9 @@ export async function submitMadeFormViaLink(token: string, rawAnswers: Record<st
   if (issues.length > 0) throw new ClubFormError("VALIDATION_FAILED", issues[0].message, issues);
   const replyId = randomUUID();
   const tokenHash = hashOpaqueToken(token);
+  // What they owe, from the cleaned answers and the stored fee: never from anything the browser added up.
+  const feeCents = form.fee ? madeFormFeeCents(form.fee, form.questions, answers) : null;
+  let payPath: string | null = null;
   await getPrisma().$transaction(async (tx) => {
     const spent = await tx.clubMadeFormLink.updateMany({
       where: { id: link.id, tokenHash, status: "OPEN", expiresAt: { gt: now } },
@@ -101,18 +118,32 @@ export async function submitMadeFormViaLink(token: string, rawAnswers: Record<st
         rosterMemberId: link.rosterMemberId,
         answers: answers as Prisma.InputJsonValue,
         submittedAt: now,
+        feeCents,
       },
     });
+    // A fee the club's card connection can take: one charge for this reply, paid at the club's checkout (#2094). With no
+    // connection, or a total the card can't take, the reply simply carries the amount and the director ticks Paid by hand.
+    if (form.fee && feeCents !== null && canChargeByCard(feeCents) && await clubCardPaymentAvailable(tx, link.organizationId)) {
+      payPath = (await createFormReplyCharge(tx, {
+        organizationId: link.organizationId,
+        replyId,
+        rosterMemberId: link.rosterMemberId,
+        formName: form.name,
+        amountCents: feeCents,
+        payerPaysCardFee: form.fee.payerPaysCardFee,
+      })).payPath;
+    }
     // Ids only: no answer text.
     await writeAuditLog({
       action: "CLUB_MADE_FORM_REPLY_SUBMITTED",
       entityType: "ClubMadeFormReply",
       entityId: replyId,
       summary: "A club-made form was answered through a private link.",
-      metadata: { organizationId: link.organizationId, formId: link.formId, linkId: link.id },
+      metadata: { organizationId: link.organizationId, formId: link.formId, linkId: link.id, ...(feeCents !== null ? { feeCents } : {}) },
     }, tx);
   });
   // After the commit, and never able to undo the reply: the "someone answered" email carries no answer (#2099).
   await sendMadeFormReplyAlert({ replyId, formId: link.formId, organizationId: link.organizationId, submittedAt: now });
-  return { confirmationMessage: MADE_FORM_CONFIRMATION };
+  // `payPath` is the family's own private checkout link, shown once in this response; nothing else carries it.
+  return { confirmationMessage: MADE_FORM_CONFIRMATION, payPath: payPath as string | null };
 }

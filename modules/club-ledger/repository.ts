@@ -33,7 +33,8 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 /** Who changed it: the attendee account of a director or deputy, or a staff user acting as the club's director (#442). */
 export type ClubLedgerActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
-export type ClubLedgerErrorCode = "FEATURE_OFF" | "ENTRY_NOT_FOUND" | "NOT_ALLOWED" | "ALREADY_VOIDED" | "MEMBER_NOT_FOUND" | "DUES_LINKED" | "DUPLICATE_KEY";
+export type ClubLedgerErrorCode = "FEATURE_OFF" | "ENTRY_NOT_FOUND" | "NOT_ALLOWED" | "ALREADY_VOIDED" | "MEMBER_NOT_FOUND" | "DUES_LINKED" | "DUPLICATE_KEY"
+  | "RECEIPT_EXISTS" | "RECEIPT_NOT_FOUND" | "FILE_REQUIRED" | "FILE_EMPTY" | "FILE_TOO_LARGE" | "FILE_TYPE_NOT_ALLOWED";
 
 export class ClubLedgerError extends Error {
   constructor(public readonly code: ClubLedgerErrorCode, message: string) {
@@ -52,7 +53,7 @@ export async function clubLedgerAvailable(organizationId: string, capabilities: 
 }
 
 /** What a ledger line needs on a list, a summary and an edit form. */
-export const LEDGER_ROW_SELECT = { id: true, kind: true, amountCents: true, occurredOn: true, category: true, description: true, counterparty: true, voidedAt: true, voidReason: true, createdAt: true, duesRosterMemberId: true } as const;
+export const LEDGER_ROW_SELECT = { id: true, kind: true, amountCents: true, occurredOn: true, category: true, description: true, counterparty: true, voidedAt: true, voidReason: true, createdAt: true, duesRosterMemberId: true, receiptFileName: true, receiptContentType: true } as const;
 
 /** The chosen year's ledger (the current conference year when none is chosen), or null when this viewer or club cannot use it. */
 export async function loadClubLedger(

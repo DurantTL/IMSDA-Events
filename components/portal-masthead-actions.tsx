@@ -8,7 +8,7 @@ import type { FormsHelpContact } from "@/modules/system-admin/forms-help-contact
 
 /**
  * The right side of the club and coordinator mastheads (#1555): who is signed in, then the same outlined buttons in both
- * portals: the "Your account" drop-down (it replaces a separate My account button), Forms help and Sign out. `leading`
+ * portals: the "Your account" drop-down (it replaces a separate My account button), Help and Sign out. `leading`
  * is for what only one portal has, such as the club's Switch club.
  */
 export function PortalMastheadActions({ identity, leading, formsHelpContact, signOut, accountMenu = true }: {

@@ -231,7 +231,7 @@ describe("the general tag routes cannot mark a recognition (#1683)", () => {
 });
 
 describe("who can switch Recognitions on (#1683)", () => {
-  it("is a scoped module, switched by staff here; the coordinator side has no route in this slice", async () => {
+  it("is a scoped module; this staff route is switched by staff only (the coordinator switch has its own route)", async () => {
     const { scopedToggleModuleKeys } = await import("@/modules/event-modules/catalog");
     expect(scopedToggleModuleKeys).toContain("recognitions");
     const { PUT } = await import("@/app/api/events/[eventId]/recognitions/settings/route");
