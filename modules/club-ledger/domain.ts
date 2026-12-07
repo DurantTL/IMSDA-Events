@@ -106,6 +106,9 @@ export type LedgerRow = {
   createdAt: Date;
   /** The roster member a dues payment was recorded for (#1693, piece 2); null or missing for every other line. */
   duesRosterMemberId?: string | null;
+  /** The label and type of the paper receipt attached to the line (#1693, piece 3); null or missing when there is none. */
+  receiptFileName?: string | null;
+  receiptContentType?: string | null;
 };
 
 export type LedgerEntryView = LedgerRow & {
