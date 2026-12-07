@@ -39,7 +39,7 @@ export default async function RecognitionsPage({ searchParams }: { searchParams:
       </>
     );
   }
-  // Event Admins (the Clubs Administrator is one on club events) and system administrators switch it; an Area Coordinator has no switch yet.
+  // Event Admins (the Clubs Administrator is one on club events) and system administrators switch it here; an Area Coordinator switches it from Club coordination.
   const canSwitch = user.globalRole === "SYSTEM_ADMIN" || membership?.role === "EVENT_ADMIN";
   const enabled = await isModuleEnabled(event.id, RECOGNITION_MODULE_KEY);
   if (!enabled) {
