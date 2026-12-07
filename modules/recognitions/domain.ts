@@ -25,6 +25,18 @@ export const recognitionInputSchema = z.object({
   item: z.enum(recognitionItems),
 });
 
+/** Renaming and switching off (#1683). The item cannot change: pins, patches and stars are counted separately for ordering. */
+export const recognitionUpdateSchema = z
+  .object({
+    name: recognitionInputSchema.shape.name.optional(),
+    isActive: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.isActive !== undefined, { message: "Change the name or switch it on or off." });
+
+/** A scanned pass: the bare signed attendee pass token (not a link). The server verifies it. */
+export const passInputSchema = z.object({ pass: z.string().trim().min(1, "Scan a pass first.").max(1024, "That is not a pass.") }).strict();
+
 export const switchInputSchema = z.object({ enabled: z.boolean() });
 
 export const markInputSchema = z.object({
