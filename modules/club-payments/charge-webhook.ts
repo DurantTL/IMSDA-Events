@@ -9,7 +9,7 @@ import { CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, clubChargeReceiptEmail } from "@/modu
 import type { ClubWebhookOutcome, ParsedClubWebhook } from "@/modules/club-payments/charge-domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { internalPaymentState } from "@/modules/payments/square-domain";
+import { internalPaymentState, internalRefundStatus } from "@/modules/payments/square-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -29,7 +29,27 @@ import { loadBranding } from "@/modules/system-admin/branding";
 
 export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
 
-export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHash: string, now = new Date()): Promise<ClubWebhookResult> {
+/**
+ * Thrown (Stripe only) when a refund names a payment that no attempt knows yet while a checkout of the same account is still
+ * waiting for its paid event. The transaction is rolled back, so the event is not recorded, and the route answers with a
+ * retryable error: the provider sends the refund again after the payment has been applied.
+ */
+const REFUND_CANDIDATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const REFUND_HOLD_BACK_MS = 72 * 60 * 60 * 1000;
+
+export class ClubRefundAwaitingPaymentError extends Error {
+  constructor(public readonly refundId: string, public readonly completed: boolean, public readonly occurredAt: Date) {
+    super("A refund arrived before its payment was applied.");
+    this.name = "ClubRefundAwaitingPaymentError";
+  }
+}
+
+export async function processClubCardWebhook(
+  event: ParsedClubWebhook,
+  payloadHash: string,
+  now = new Date(),
+  options: { retryRefundBeforePayment?: boolean } = {},
+): Promise<ClubWebhookResult> {
   const prisma = getPrisma();
   const branding = await loadBranding();
   return prisma.$transaction(async (tx) => {
@@ -55,6 +75,34 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
 
     if (event.refund) {
       const refunded = await applyClubRefund(tx, event, event.refund, now);
+      if (options.retryRefundBeforePayment && refunded.outcome === "UNMATCHED" && refunded.attemptId === null && event.merchantId) {
+        // The payment id is not known yet: Stripe knows an attempt only by its checkout session until the paid event arrives.
+        // The refund is held back only when an attempt could actually be the payment it came out of: one on this connected
+        // account (still connected), of the same currency and at least the refunded amount, started within a day before the
+        // refund and not after it. Any other refund is a payment that was never ours and stays a quiet ignore.
+        const completed = internalRefundStatus(event.refund.status) === "SUCCEEDED";
+        const waiting = await tx.clubCardPaymentAttempt.findFirst({
+          where: {
+            provider: "STRIPE",
+            providerAccountId: event.merchantId,
+            status: "PROCESSING",
+            providerPaymentId: { startsWith: "cs_" },
+            currency: event.refund.currency,
+            amountCents: { gte: event.refund.amountCents },
+            createdAt: { gte: new Date(event.occurredAt.getTime() - REFUND_CANDIDATE_WINDOW_MS), lte: event.occurredAt },
+            connection: { status: { not: "DISCONNECTED" }, providerAccountId: event.merchantId },
+          },
+          select: { id: true },
+        });
+        if (waiting) {
+          // Stripe retries for days. Past three days the refund is recorded as unmatched, and a completed one goes to staff.
+          if (now.getTime() - event.occurredAt.getTime() > REFUND_HOLD_BACK_MS) {
+            await tx.clubCardWebhookEvent.update({ where: { providerEventId: event.eventId }, data: { outcome: "UNMATCHED", attemptId: null }, select: { id: true } });
+            return { outcome: "UNMATCHED" as const, receiptMessageId: null, review: completed ? { attemptId: waiting.id, reason: "REFUND_BEFORE_PAYMENT" } : null };
+          }
+          throw new ClubRefundAwaitingPaymentError(event.refund.id, completed, event.occurredAt);
+        }
+      }
       return finish(refunded.outcome, refunded.attemptId, null, refunded.review);
     }
     if (!payment) return finish("IGNORED", null);
@@ -83,7 +131,8 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
     if (event.merchantId !== attempt.providerAccountId || event.merchantId !== attempt.connection.providerAccountId) {
       return finish("MERCHANT_MISMATCH", attempt.id);
     }
-    if (attempt.providerPaymentId && attempt.providerPaymentId !== payment.id) return finish("UNMATCHED", attempt.id);
+    // The attempt may know the payment by an alias (Stripe: the checkout session, until the payment intent exists).
+    if (attempt.providerPaymentId && attempt.providerPaymentId !== payment.id && !payment.alsoKnownAs?.includes(attempt.providerPaymentId)) return finish("UNMATCHED", attempt.id);
     if ((payment.locationId && payment.locationId !== attempt.providerLocationId) || payment.currency !== attempt.currency || payment.amountCents !== attempt.amountCents) {
       return finish("AMOUNT_MISMATCH", attempt.id, null, payment.status === "COMPLETED" ? "AMOUNT_MISMATCH" : null);
     }
@@ -128,7 +177,7 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
     };
     if (charge.status !== "OPEN") {
       const reason = charge.status === "PAID" ? "DUPLICATE_PAYMENT" : "CHARGE_CANCELLED";
-      await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in Square.", payerEmail: null }, select: { id: true } });
+      await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in the club's payment account.", payerEmail: null }, select: { id: true } });
       return finish(reason, attempt.id, null, reason);
     }
     let receiptMessageId: string | null = null;

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   processClubCardWebhook: vi.fn(),
   startClubCardPayment: vi.fn(),
   readPublicClubChargeStatus: vi.fn(),
+  loadClubChargeProvider: vi.fn(),
   dispatchAlerts: vi.fn(async () => ({})),
   processAccountEmailQueue: vi.fn(async () => ({})),
 }));
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: (fn: () => unknown) => { void fn(); } }));
 vi.mock("@/modules/club-payments/charge-webhook", () => ({ processClubCardWebhook: mocks.processClubCardWebhook }));
-vi.mock("@/modules/club-payments/charge-checkout", () => ({ startClubCardPayment: mocks.startClubCardPayment, readPublicClubChargeStatus: mocks.readPublicClubChargeStatus }));
+vi.mock("@/modules/club-payments/charge-checkout", () => ({ startClubCardPayment: mocks.startClubCardPayment, readPublicClubChargeStatus: mocks.readPublicClubChargeStatus, loadClubChargeProvider: mocks.loadClubChargeProvider }));
 vi.mock("@/modules/operations/alerting", () => ({ dispatchAlerts: mocks.dispatchAlerts }));
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: mocks.processAccountEmailQueue }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
@@ -96,6 +97,22 @@ describe("the pay link route", () => {
     expect(response.status).toBe(202);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(mocks.startClubCardPayment).toHaveBeenCalledWith("A".repeat(43), valid);
+  });
+
+  it("keeps Square's 400 for a missing card token, but lets a Stripe club pay without one", async () => {
+    const { sourceId: _omitted, ...withoutToken } = valid;
+    void _omitted;
+    for (const provider of ["SQUARE", null]) {
+      mocks.loadClubChargeProvider.mockResolvedValueOnce(provider);
+      const response = await payRoute(post(withoutToken), context("A".repeat(43)));
+      expect(response.status).toBe(400);
+    }
+    expect(mocks.startClubCardPayment).not.toHaveBeenCalled();
+    mocks.loadClubChargeProvider.mockResolvedValueOnce("STRIPE");
+    mocks.startClubCardPayment.mockResolvedValue({ outcome: "CONFIRMING", attemptId: "attempt-1", redirectUrl: "https://checkout.stripe.com/c/pay/cs_test_1" });
+    const stripe = await payRoute(post(withoutToken), context("A".repeat(43)));
+    expect(stripe.status).toBe(202);
+    expect(await stripe.json()).toMatchObject({ redirectUrl: "https://checkout.stripe.com/c/pay/cs_test_1" });
   });
 
   it("refuses an amount from the browser instead of ignoring it", async () => {
