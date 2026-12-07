@@ -55,8 +55,8 @@ export default async function StaffClubHonorsPage({
         </div>
       </div>
       <p className="inline-notice" role="status">
-        <Eye aria-hidden="true" size={14} /> View only. Open a member&apos;s history to void a mistaken entry; a void is recorded
-        with your name and can&apos;t be undone.
+        <Eye aria-hidden="true" size={14} /> View only. Open a member&apos;s history to void or remove a mistaken entry; both are recorded
+        with your name and neither can be undone.
       </p>
       <ClubHonorsWorkspace
         clubYear={clubYear}

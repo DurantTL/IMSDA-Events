@@ -6,7 +6,8 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { memberHonorEntryProblem } from "@/modules/honors/member-honor-domain";
-import { lockPersonHonor, recordMemberHonorEntries, type MemberHonorActor } from "@/modules/honors/member-honor-repository";
+import { recordMemberHonorEntries, type MemberHonorActor } from "@/modules/honors/member-honor-repository";
+import { lockPersonHonor } from "@/modules/honors/person-honor-lock";
 import { groupRequirements } from "@/modules/requirements/domain";
 import {
   REQUIREMENT_TRACKING_FEATURE_KEY,
