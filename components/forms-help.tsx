@@ -14,7 +14,7 @@ import { telHref, type FormsHelpContact } from "@/modules/system-admin/forms-hel
  * short bottom sheet on a phone. Every section starts collapsed (native details), so only headings show until tapped.
  * Dialog behavior (focus trap, Escape, focus back to the button) comes from the shared useAccessibleDialog hook.
  */
-export function FormsHelp({ contact, className, labelClassName, label = "Forms help" }: {
+export function FormsHelp({ contact, className, labelClassName, label = "Help" }: {
   contact: FormsHelpContact;
   /** The button's words. The dialog keeps its "Forms help" title. The shared top bar says "Help". */
   label?: string;
