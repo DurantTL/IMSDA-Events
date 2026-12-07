@@ -94,7 +94,7 @@ export async function createRecognition(eventId: string, rawActor: RecognitionAc
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new RecognitionError("NAME_CONFLICT", "A recognition or tag with that name already exists for this event.");
+      throw nameConflict(actor);
     }
     throw error;
   }
@@ -131,10 +131,18 @@ export async function updateRecognition(eventId: string, recognitionId: string, 
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new RecognitionError("NAME_CONFLICT", "A recognition or tag with that name already exists for this event.");
+      throw nameConflict(actor);
     }
     throw error;
   }
+}
+
+/**
+ * A name clash answers the same way whatever it clashed with, and a coordinator is not told whether the name belongs to a
+ * recognition or to a tag they cannot see; staff keep the specific message.
+ */
+function nameConflict(actor: RecognitionActor) {
+  return new RecognitionError("NAME_CONFLICT", actor.kind === "staff" ? "A recognition or tag with that name already exists for this event." : "Choose a different name.");
 }
 
 async function recognitionTag(eventId: string, recognitionId: string) {

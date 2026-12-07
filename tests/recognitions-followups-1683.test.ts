@@ -324,6 +324,19 @@ describe("listing, renaming and switching off a recognition (#1683)", () => {
     for (const body of [{}, { name: "x" }, { name: "Fine name", item: "PATCH" }, { isActive: "no" }]) expect((await staffUpdate.PATCH(req("PATCH", body), ctxTag)).status).toBe(400);
   });
 
+  it("answers a coordinator's name clash with the same neutral message, whatever it clashed with", async () => {
+    asCoordinator();
+    mocks.tagUpdate.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
+    const taken = await acUpdate.PATCH(req("PATCH", { name: "Taken name" }), ctxTag);
+    expect(taken.status).toBe(409);
+    const body = await taken.json();
+    expect(body.message).toBe("Choose a different name.");
+    expect(body.message).not.toMatch(/tag/i);
+    as("EVENT_ADMIN");
+    const staff = await staffUpdate.PATCH(req("PATCH", { name: "Taken name" }), ctxTag);
+    expect((await staff.json()).message).toBe("A recognition or tag with that name already exists for this event.");
+  });
+
   it("lets a coordinator rename, audited under their account", async () => {
     asCoordinator();
     expect((await acUpdate.PATCH(req("PATCH", { name: "Verses" }), ctxTag)).status).toBe(200);
@@ -492,9 +505,9 @@ describe("the follow-ups migration (#1683)", () => {
     expect(sql).toContain('ADD COLUMN "removedByAttendeeAccountId" TEXT;');
   });
 
-  it("keeps every mark naming who made it, with account links that never remove history", () => {
+  it("keeps every mark naming who made it, and the applied-by account link restricts deletion so the check cannot be broken", () => {
     expect(sql).toContain('CHECK ("appliedByUserId" IS NOT NULL OR "appliedByAttendeeAccountId" IS NOT NULL)');
-    expect(sql).toMatch(/appliedByAttendeeAccountId_fkey[^;]+ON DELETE SET NULL/);
+    expect(sql).toMatch(/appliedByAttendeeAccountId_fkey[^;]+ON DELETE RESTRICT/);
     expect(sql).toMatch(/removedByAttendeeAccountId_fkey[^;]+ON DELETE SET NULL/);
   });
 
@@ -503,5 +516,7 @@ describe("the follow-ups migration (#1683)", () => {
     expect(model).toContain("appliedByUserId String?");
     expect(model).toContain("appliedByAttendeeAccountId String?");
     expect(model).toContain("removedByAttendeeAccountId String?");
+    expect(model).toMatch(/appliedByAccount[^\n]+onDelete: Restrict/);
+    expect(model).toMatch(/removedByAccount[^\n]+onDelete: SetNull/);
   });
 });

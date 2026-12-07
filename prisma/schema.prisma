@@ -2754,7 +2754,7 @@ model AttendeeTagAssignment {
   attendeeId      String
   tagId           String
   /// Staff who applied it. Null only for a recognition an Area Coordinator marked (#1683), which names `appliedByAttendeeAccountId`
-  /// instead; a database check keeps one of the two set.
+  /// instead; a database check keeps one of the two set, so an account that marked anyone cannot be deleted (the link is restricted, not cleared).
   appliedByUserId String?
   appliedByAttendeeAccountId String?
   appliedAt       DateTime  @default(now())
@@ -2767,7 +2767,7 @@ model AttendeeTagAssignment {
   tag       EventTag             @relation(fields: [tagId], references: [id], onDelete: Restrict)
   appliedBy User?                @relation("AttendeeTagAppliedBy", fields: [appliedByUserId], references: [id], onDelete: Restrict)
   removedBy User?                @relation("AttendeeTagRemovedBy", fields: [removedByUserId], references: [id], onDelete: Restrict)
-  appliedByAccount AttendeeAccount? @relation("AttendeeTagAppliedByAccount", fields: [appliedByAttendeeAccountId], references: [id], onDelete: SetNull)
+  appliedByAccount AttendeeAccount? @relation("AttendeeTagAppliedByAccount", fields: [appliedByAttendeeAccountId], references: [id], onDelete: Restrict)
   removedByAccount AttendeeAccount? @relation("AttendeeTagRemovedByAccount", fields: [removedByAttendeeAccountId], references: [id], onDelete: SetNull)
 
   @@index([eventId, attendeeId, removedAt])

@@ -16,6 +16,7 @@ ALTER TABLE "AttendeeTagAssignment" ADD CONSTRAINT "AttendeeTagAssignment_applie
 CREATE INDEX "AttendeeTagAssignment_appliedByAttendeeAccountId_idx" ON "AttendeeTagAssignment"("appliedByAttendeeAccountId");
 CREATE INDEX "AttendeeTagAssignment_removedByAttendeeAccountId_idx" ON "AttendeeTagAssignment"("removedByAttendeeAccountId");
 
--- AddForeignKey
-ALTER TABLE "AttendeeTagAssignment" ADD CONSTRAINT "AttendeeTagAssignment_appliedByAttendeeAccountId_fkey" FOREIGN KEY ("appliedByAttendeeAccountId") REFERENCES "AttendeeAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+-- AddForeignKey. The applied-by link restricts (like the user link) so deleting an account that marked someone cannot break the check above;
+-- the removed-by link may clear.
+ALTER TABLE "AttendeeTagAssignment" ADD CONSTRAINT "AttendeeTagAssignment_appliedByAttendeeAccountId_fkey" FOREIGN KEY ("appliedByAttendeeAccountId") REFERENCES "AttendeeAccount"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "AttendeeTagAssignment" ADD CONSTRAINT "AttendeeTagAssignment_removedByAttendeeAccountId_fkey" FOREIGN KEY ("removedByAttendeeAccountId") REFERENCES "AttendeeAccount"("id") ON DELETE SET NULL ON UPDATE CASCADE;

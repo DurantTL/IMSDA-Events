@@ -29,3 +29,4 @@
 .defRow .field { flex: 1 1 220px; }
 .defRow button { min-height: 44px; min-width: 44px; padding: 8px 14px; }
 .scanned { border-color: var(--imsda-navy); }
+.rowMessage { flex: 1 1 100%; }

@@ -34,7 +34,7 @@ export const recognitionUpdateSchema = z
   .strict()
   .refine((value) => value.name !== undefined || value.isActive !== undefined, { message: "Change the name or switch it on or off." });
 
-/** A scanned pass: the signed attendee pass token, or the link that carries it. The server verifies it. */
+/** A scanned pass: the bare signed attendee pass token (not a link). The server verifies it. */
 export const passInputSchema = z.object({ pass: z.string().trim().min(1, "Scan a pass first.").max(1024, "That is not a pass.") }).strict();
 
 export const switchInputSchema = z.object({ enabled: z.boolean() });

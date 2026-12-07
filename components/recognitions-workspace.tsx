@@ -28,6 +28,14 @@ type State = { definitions: RecognitionDefinition[]; summary: RecognitionSummary
 type Message = { tone: "success" | "error"; text: string } | null;
 type ClubRow = RecognitionSummary["perClub"][number];
 
+/** True when a rename box holds a name other than the saved one; a box changed back, or left with only edge spaces changed, is clean. */
+export function renameDraftsEdited(definitions: readonly RecognitionDefinition[], renames: Readonly<Record<string, string>>) {
+  return definitions.some((definition) => {
+    const draft = renames[definition.id];
+    return draft !== undefined && draft.trim() !== definition.name;
+  });
+}
+
 const itemName = (item: RecognitionItemValue) => recognitionItemLabels[item].singular;
 
 const CLUB_COLUMNS = ["club", "pins", "patches", "stars", "total"] as const;
@@ -64,10 +72,11 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, endpointBas
   const [scanned, setScanned] = useState<RecognitionSearchResult | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [renames, setRenames] = useState<Record<string, string>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const ticket = useSearchTicket();
   const clubSort = useAddressSort(CLUB_COLUMNS, CLUB_DEFAULT_SORT);
   const active = state.definitions.filter((definition) => definition.isActive);
-  useUnsavedChangesGuard(name.trim() !== "" && busyKey !== "define");
+  useUnsavedChangesGuard((name.trim() !== "" && busyKey !== "define") || (renameDraftsEdited(state.definitions, renames) && !(busyKey ?? "").startsWith("update:")));
 
   const term = find.term.trim();
   useEffect(() => {
@@ -138,15 +147,16 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, endpointBas
   async function updateRecognition(recognition: RecognitionDefinition, patch: { name?: string; isActive?: boolean }, done: string) {
     setBusyKey(`update:${recognition.id}`);
     setDefineMessage(null);
+    setRowErrors((current) => { const next = { ...current }; delete next[recognition.id]; return next; });
     try {
       const response = await fetch(`${base}/${encodeURIComponent(recognition.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
       const body = await response.json().catch(() => ({})) as { message?: string };
-      if (!response.ok) { setDefineMessage({ tone: "error", text: notSavedMessage(body.message ?? "Try again.") }); return; }
+      if (!response.ok) { setRowErrors((current) => ({ ...current, [recognition.id]: notSavedMessage(body.message ?? "Try again.") })); return; }
       setRenames((current) => { const next = { ...current }; delete next[recognition.id]; return next; });
       setDefineMessage({ tone: "success", text: done });
       await reload();
     } catch {
-      setDefineMessage({ tone: "error", text: notSavedMessage("Check your connection and try again.") });
+      setRowErrors((current) => ({ ...current, [recognition.id]: notSavedMessage("Check your connection and try again.") }));
     } finally {
       setBusyKey(null);
     }
@@ -235,14 +245,17 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, endpointBas
             {state.definitions.map((definition) => {
               const draft = renames[definition.id] ?? definition.name;
               const working = busyKey === `update:${definition.id}`;
+              const rowError = rowErrors[definition.id];
+              const errorId = `recognition-rename-error-${definition.id}`;
               const changed = draft.trim() !== definition.name && draft.trim().length >= 2;
               return (
                 <li className={styles.defRow} key={definition.id}>
                   <label className={styles.field} htmlFor={`recognition-rename-${definition.id}`}>Name (earns a {itemName(definition.item)}){definition.isActive ? "" : ", switched off"}
-                    <input autoComplete="off" id={`recognition-rename-${definition.id}`} maxLength={60} onChange={(event) => setRenames((current) => ({ ...current, [definition.id]: event.target.value }))} value={draft} />
+                    <input aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} autoComplete="off" id={`recognition-rename-${definition.id}`} maxLength={60} onChange={(event) => setRenames((current) => ({ ...current, [definition.id]: event.target.value }))} value={draft} />
                   </label>
                   <button className="secondary-button" disabled={!changed || busyKey !== null} onClick={() => updateRecognition(definition, { name: draft.trim() }, "Renamed. Marks already made are kept.")} type="button">{working ? "Saving…" : `Rename ${definition.name}`}</button>
                   <button className="secondary-button" disabled={busyKey !== null} onClick={() => updateRecognition(definition, { isActive: !definition.isActive }, definition.isActive ? "Switched off. Marks already made are kept, and it no longer counts toward what to order." : "Switched on.")} type="button">{definition.isActive ? `Switch off ${definition.name}` : `Switch on ${definition.name}`}</button>
+                  {rowError && <div className={styles.rowMessage} id={errorId}><FormMessage message={rowError} tone="error" /></div>}
                 </li>
               );
             })}

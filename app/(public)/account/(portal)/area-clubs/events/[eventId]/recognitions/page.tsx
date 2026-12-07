@@ -57,7 +57,8 @@ export default async function AreaRecognitionsPage({ params }: { params: Promise
         <>
           <div className="public-manage-card-heading">
             <p className="public-registration-eyebrow">Club coordination</p>
-            <h2>Recognitions<br /><span translate="no">{loaded.eventName}</span></h2>
+            <h2>Recognitions</h2>
+            <p translate="no">{loaded.eventName}</p>
           </div>
           <p className="field-help">
             An optional tool for pins, patches and stars given at a club event, such as memory verse pins and Bible-reading patches. Turning it on changes nothing for clubs. You
