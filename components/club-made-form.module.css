@@ -127,3 +127,35 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
 }
+
+.fee {
+  display: grid;
+  gap: 10px;
+}
+
+.prices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.prices legend {
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+}
+
+.priceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.priceRow input {
+  min-height: 44px;
+  max-width: 160px;
+}

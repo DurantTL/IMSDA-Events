@@ -74,7 +74,7 @@ async function postHandler(request: Request, context: RouteContext) {
     const { answers } = publicSubmitSchema.parse(parsed);
     const result = await submitMadeFormViaLink(token, answers);
     // The submission id stays inside; the filler only needs to know it worked.
-    return json({ ok: true, confirmationMessage: result.confirmationMessage }, { status: 201 }, rateLimit);
+    return json({ ok: true, confirmationMessage: result.confirmationMessage, ...(result.payPath ? { payPath: result.payPath } : {}) }, { status: 201 }, rateLimit);
   } catch (error) {
     return failure(error, "Submitting a club form", rateLimit);
   }
