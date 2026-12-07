@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   featureFindUnique: vi.fn(),
   outboxFindMany: vi.fn(),
   sendAlert: vi.fn(),
-  config: { oauth: true, webhook: true },
+  config: { oauth: true, webhook: true, stripe: true },
 }));
 
 const client = {
@@ -55,6 +55,9 @@ vi.mock("@/modules/club-payments/square-oauth-config", () => ({
 }));
 vi.mock("@/modules/club-payments/square-club-webhook-config", () => ({
   getSquareClubWebhookConfiguration: () => ({ configured: mocks.config.webhook }),
+}));
+vi.mock("@/modules/club-payments/stripe-connect-config", () => ({
+  getStripeConnectConfiguration: () => ({ webhookConfigured: mocks.config.stripe }),
 }));
 
 import { hashOpaqueToken } from "@/modules/access/tokens";
@@ -180,6 +183,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.config.oauth = true;
   mocks.config.webhook = true;
+  mocks.config.stripe = true;
   mocks.queryRaw.mockResolvedValue([]);
   mocks.linkUpdateMany.mockResolvedValue({ count: 1 });
   mocks.writeAuditLog.mockResolvedValue(undefined);
@@ -237,6 +241,14 @@ describe("the card option on the parent's page", () => {
     expect(await cardAvailable()).toBe(false);
     // The shown cost is still there for the family.
     expect((await resolveMadeFormLinkForFill(TOKEN, now)).fee?.lines).toHaveLength(4);
+  });
+
+  it("offers card payment for a club that connected Stripe, only while Stripe is set up", async () => {
+    mocks.featureFindUnique.mockResolvedValue({ id: "feature-1" });
+    mocks.connectionFindFirst.mockResolvedValue({ ...approved, provider: "STRIPE", providerAccountId: "acct_stripe", providerLocationId: "acct_stripe" });
+    expect(await cardAvailable()).toBe(true);
+    mocks.config.stripe = false;
+    expect(await cardAvailable()).toBe(false);
   });
 
   it("asks for the connection of the club that owns the link, never another club", async () => {

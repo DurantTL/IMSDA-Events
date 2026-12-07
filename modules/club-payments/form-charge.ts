@@ -5,8 +5,7 @@ import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubChargePayPath, CLUB_CHARGE_DESCRIPTION_MAX, payAvailability } from "@/modules/club-payments/charge-domain";
 import { CARD_PAYMENTS_FEATURE_KEY, type ClubPaymentStatus } from "@/modules/club-payments/domain";
-import { getSquareClubWebhookConfiguration } from "@/modules/club-payments/square-club-webhook-config";
-import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
+import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 
 /**
  * A club charge for a club-made form's reply (#2100). Club-made forms ask the club's own payment connection (#2093) and
@@ -36,12 +35,13 @@ export async function clubCardPaymentAvailable(tx: Reader, organizationId: strin
     where: { organizationId_featureKey: { organizationId, featureKey: CARD_PAYMENTS_FEATURE_KEY } },
     select: { id: true },
   });
-  const usable = connection?.provider === "SQUARE" && connection.providerAccountId && connection.providerLocationId ? connection : null;
+  // Whichever company the club connected (Square or Stripe): the same rule the pay route applies to a charge.
+  const usable = connection?.providerAccountId && connection.providerLocationId ? connection : null;
   return payAvailability({
     chargeStatus: "OPEN",
     connectionStatus: (usable?.status ?? null) as ClubPaymentStatus | null,
     featureOn: feature !== null,
-    squareConfigured: getSquareOAuthConfiguration().configured && getSquareClubWebhookConfiguration().configured,
+    providerConfigured: usable ? clubProviderPayReady(usable.provider) : false,
   }).available;
 }
 
