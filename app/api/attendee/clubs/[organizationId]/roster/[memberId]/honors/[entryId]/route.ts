@@ -9,8 +9,9 @@ type RouteContext = { params: Promise<{ organizationId: string; memberId: string
 /**
  * Removes one honor entry recorded by mistake (#2163): same people as Void
  * (director or deputy), and refused with a 409 once a certificate exists for
- * the honor (use Void then). The entry is deleted; an audit row keeps who and
- * when. Returns the refreshed history.
+ * the honor or its patch is already ordered (use Void then). The entry is deleted; an audit row keeps who and
+ * when. Returns the refreshed history and how many not-yet-ordered patch
+ * requests were withdrawn.
  */
 async function deleteHandler(request: Request, context: RouteContext) {
   const originError = rejectCrossOriginRequest(request);
@@ -18,8 +19,8 @@ async function deleteHandler(request: Request, context: RouteContext) {
   try {
     const { organizationId, memberId, entryId } = await context.params;
     const actor = await requireHonorsVoidAccess(organizationId);
-    await removeMemberHonorEntry(organizationId, memberId, entryId, actor);
-    return Response.json(await listMemberHonorHistory(organizationId, memberId));
+    const { withdrawnRequests } = await removeMemberHonorEntry(organizationId, memberId, entryId, actor);
+    return Response.json({ ...(await listMemberHonorHistory(organizationId, memberId)), withdrawnRequests });
   } catch (error) {
     return memberHonorApiError(error, "Removing this honor entry");
   }

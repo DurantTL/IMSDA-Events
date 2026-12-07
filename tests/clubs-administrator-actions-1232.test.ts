@@ -120,7 +120,7 @@ beforeEach(() => {
   mocks.listDirectorGrants.mockResolvedValue({ club: { id: "club-1", name: "Test Pathfinders" }, grants: [] });
   mocks.listMemberHonorHistory.mockResolvedValue({ entries: [] });
   mocks.voidMemberHonorEntryAsStaff.mockResolvedValue(undefined);
-  mocks.removeMemberHonorEntryAsStaff.mockResolvedValue(undefined);
+  mocks.removeMemberHonorEntryAsStaff.mockResolvedValue({ withdrawnRequests: 0 });
   mocks.rematchBackgroundCheckList.mockResolvedValue(undefined);
   mocks.listStaffTransferQueue.mockResolvedValue([]);
   mocks.listRegistrationMoves.mockResolvedValue([]);

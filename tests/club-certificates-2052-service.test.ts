@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => {
     clubRosterMember: { findMany: vi.fn() },
     memberClassCompletion: { findMany: vi.fn() },
     clubCertificate: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), count: vi.fn(), updateMany: vi.fn() },
+    memberHonorEntry: { findFirst: vi.fn() },
+    $executeRaw: vi.fn(),
+    $transaction: vi.fn(),
   };
+  prisma.$transaction.mockImplementation(async (work: (tx: typeof prisma) => unknown) => work(prisma));
   return { prisma, writeAuditLog: vi.fn(), listClubHonorsPage: vi.fn() };
 });
 
@@ -34,6 +38,7 @@ const ACTIVE_KEY = "club-1|p1|HONOR|h1|2026-10-04";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.prisma.organization.findUnique.mockResolvedValue({ name: "Test Pathfinders" });
+  mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ id: "entry-1" });
   mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
   mocks.listClubHonorsPage.mockResolvedValue([
     { memberId: "m1", firstName: "Ann", lastName: "Example", classLevel: null, honors: [
@@ -49,6 +54,16 @@ beforeEach(() => {
 });
 
 describe("recording a certificate (Record and print)", () => {
+  it("takes the person-and-honor lock and records nothing when the completion was removed meanwhile", async () => {
+    mocks.prisma.memberHonorEntry.findFirst.mockResolvedValueOnce(null);
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    expect(mocks.prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(mocks.prisma.memberHonorEntry.findFirst).toHaveBeenCalledWith({ where: { personId: "p1", honorId: "h1", status: "COMPLETED", void: null }, select: { id: true } });
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+    expect(result?.sheets).toEqual([]);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
   it("makes one record with an 8-character number, a snapshot of what was printed, and the director who printed it", async () => {
     const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     const created = mocks.prisma.clubCertificate.create.mock.calls[0]![0].data;

@@ -17,8 +17,8 @@ async function deleteHandler(request: Request, context: RouteContext) {
   try {
     const user = await requireClubsAdministration();
     const { entryId } = await context.params;
-    await removeMemberHonorEntryAsStaff(entryId, user.id);
-    return Response.json({ removed: true });
+    const { withdrawnRequests } = await removeMemberHonorEntryAsStaff(entryId, user.id);
+    return Response.json({ removed: true, withdrawnRequests });
   } catch (error) {
     return memberHonorApiError(error, "Removing this honor entry");
   }

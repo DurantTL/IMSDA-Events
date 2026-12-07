@@ -11,6 +11,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
 import { Download, ListPlus, Plus, Search, UsersRound, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import styles from "@/components/club-honors-workspace.module.css";
 import { HonorCombobox } from "@/components/honor-combobox";
 import { HonorsSummaryCell, MemberHonorsViewDialog } from "@/components/honors-summary";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
@@ -47,6 +48,8 @@ type HistoryResponse = {
   history: MemberHonorEntryRecord[];
   message?: string;
   issues?: Array<{ message?: string }>;
+  /** Set by a removal: patch requests not yet ordered that went with the entry. */
+  withdrawnRequests?: number;
 };
 
 /**
@@ -121,6 +124,7 @@ export function ClubHonorsWorkspace({
   // Remove (#2163): a mistaken entry with no certificate is deleted after a confirm.
   const [removeTarget, setRemoveTarget] = useState<MemberHonorEntryRecord | null>(null);
   const [removeError, setRemoveError] = useState("");
+  const [removing, setRemoving] = useState(false);
   // Typed values in the single-record form: the honor combobox is controlled, the rest are uncontrolled, so a change event marks it (#1468).
   const [singleEdited, setSingleEdited] = useState(false);
   const closeHistory = () => { historyRequest.current += 1; setHistoryFor(null); setSingleEdited(false); };
@@ -295,7 +299,7 @@ export function ClubHonorsWorkspace({
     const memberId = historyFor.memberId;
     const request = historyRequest.current;
     const target = removeTarget;
-    setSaving(true);
+    setRemoving(true);
     setRemoveError("");
     try {
       const removeUrl = staff
@@ -315,11 +319,12 @@ export function ClubHonorsWorkspace({
       const refreshed = await fetch(listUrl, { cache: "no-store" });
       const refreshedBody = await refreshed.json().catch(() => ({})) as { rows?: ClubHonorsRow[] };
       if (refreshedBody.rows) setRows(refreshedBody.rows);
-      setNotice(`Removed ${target.honorName}.`);
+      const withdrawn = result.withdrawnRequests ?? 0;
+      setNotice(`Removed ${target.honorName}.${withdrawn > 0 ? " Its patch request was taken off the club's order list." : ""}`);
     } catch (caught) {
       setRemoveError(caught instanceof Error ? caught.message : "That entry could not be removed.");
     } finally {
-      setSaving(false);
+      setRemoving(false);
     }
   }
 
@@ -613,26 +618,28 @@ export function ClubHonorsWorkspace({
                         {entry.note ? ` · ${entry.note}` : ""}
                       </small>
                     </span>
-                    {(staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
-                      <button
-                        aria-label={`Void ${entry.honorName} entry`}
-                        className="honor-void-button"
-                        onClick={() => { setVoidError(""); setVoidReason(""); setVoidTarget(entry); }}
-                        type="button"
-                      >
-                        Void
-                      </button>
-                    )}
-                    {entry.removable && (staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
-                      <button
-                        aria-label={`Remove ${entry.honorName} entry`}
-                        className="honor-void-button"
-                        onClick={() => { setRemoveError(""); setRemoveTarget(entry); }}
-                        type="button"
-                      >
-                        Remove
-                      </button>
-                    )}
+                    <div className={styles.entryActions}>
+                      {(staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
+                        <button
+                          aria-label={`Void ${entry.honorName} entry`}
+                          className="honor-void-button"
+                          onClick={() => { setVoidError(""); setVoidReason(""); setVoidTarget(entry); }}
+                          type="button"
+                        >
+                          Void
+                        </button>
+                      )}
+                      {entry.removable && (staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
+                        <button
+                          aria-label={`Remove ${entry.honorName} entry`}
+                          className="honor-void-button"
+                          onClick={() => { setRemoveError(""); setRemoveTarget(entry); }}
+                          type="button"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -670,7 +677,7 @@ export function ClubHonorsWorkspace({
       )}
 
       <ConfirmDialog
-        busy={saving}
+        busy={removing}
         busyLabel="Removing…"
         confirmLabel={`Remove ${removeTarget?.honorName ?? "honor"}`}
         destructive
@@ -681,8 +688,10 @@ export function ClubHonorsWorkspace({
         title={`Remove ${removeTarget?.honorName ?? "this honor"} from ${historyFor?.firstName ?? ""} ${historyFor?.lastName ?? ""}'s honors?`}
       >
         <p>
-          The {removeTarget?.honorName} entry is taken off this person&apos;s honors, as if it was never recorded. Only an audit note stays
-          with who removed it and when. Use Void instead to keep the entry on record.
+          The {removeTarget?.honorName} entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
+          removed it and when.
+          {removeTarget?.status === "COMPLETED" && " A patch request for it that is not yet ordered is withdrawn from the club's order list."}
+          {" "}Use Void instead to keep the entry on record.
         </p>
       </ConfirmDialog>
 

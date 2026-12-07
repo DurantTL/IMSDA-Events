@@ -106,7 +106,7 @@ beforeEach(() => {
   mocks.listActiveHonorOptions.mockResolvedValue([]);
   mocks.recordMemberHonorEntries.mockResolvedValue(undefined);
   mocks.voidMemberHonorEntry.mockResolvedValue(undefined);
-  mocks.removeMemberHonorEntry.mockResolvedValue(undefined);
+  mocks.removeMemberHonorEntry.mockResolvedValue({ withdrawnRequests: 0 });
   mocks.listMemberHonorHistory.mockResolvedValue({ firstName: "Test", lastName: "Member", current: [], history: [] });
   mocks.auditClubHonorsExport.mockResolvedValue(undefined);
 });

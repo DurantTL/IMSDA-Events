@@ -36,6 +36,7 @@ function fakeDatabase() {
     voids: [] as Row[],
     certificates: [] as Row[],
     weekendLinks: [] as Row[],
+    needs: [] as Row[],
     accounts: [{ id: "account-director", displayName: "Dana Director" }] as Row[],
     /** The advisory-lock keys taken, in order. */
     locks: [] as string[],
@@ -76,6 +77,16 @@ function fakeDatabase() {
       findMany: async ({ where }: { where: { personId: string; kind: string; refId: { in: string[] } } }) => db.certificates
         .filter((row) => row.personId === where.personId && row.kind === where.kind && where.refId.in.includes(row.refId as string))
         .map((row) => ({ refId: row.refId })),
+    },
+    clubOrderNeed: {
+      findMany: async ({ where }: { where: { sourceType: string; sourceId: { in: string[] }; status: { not: string } } }) => db.needs
+        .filter((row) => row.sourceType === where.sourceType && where.sourceId.in.includes(row.sourceId as string) && row.status !== where.status.not)
+        .map((row) => ({ sourceId: row.sourceId })),
+      deleteMany: async ({ where }: { where: { sourceType: string; sourceId: string; status: string } }) => {
+        const gone = db.needs.filter((row) => row.sourceType === where.sourceType && row.sourceId === where.sourceId && row.status === where.status);
+        db.needs.splice(0, db.needs.length, ...db.needs.filter((row) => !gone.includes(row)));
+        return { count: gone.length };
+      },
     },
     honorWeekendCompletionLink: {
       findMany: async ({ where }: { where: { memberHonorEntryId: { in: string[] } } }) => db.weekendLinks
@@ -131,13 +142,15 @@ function fakeDatabase() {
         const row = db.entries.find((entry) => entry.id === where.id && entry.personId === where.personId);
         return row ? { ...row, honor: db.honors.find((honor) => honor.id === row.honorId), void: db.voids.some((v) => v.entryId === row.id) ? { id: "void" } : null } : null;
       },
-      findMany: async ({ where }: { where: { personId: string | { in: string[] }; honorId?: string; organizationId?: string; seq?: { lt: number } } }) => {
+      findMany: async ({ where }: { where: { personId: string | { in: string[] }; honorId?: string | { in: string[] }; status?: string; void?: null; organizationId?: string; seq?: { lt: number } } }) => {
         const personId = where.personId;
         const matchesPerson = typeof personId === "string"
           ? (row: Row) => row.personId === personId
           : (row: Row) => (personId as { in: string[] }).in.includes(row.personId as string);
         const matches = (row: Row) => matchesPerson(row)
-          && (where.honorId === undefined || row.honorId === where.honorId)
+          && (where.honorId === undefined || (typeof where.honorId === "string" ? row.honorId === where.honorId : where.honorId.in.includes(row.honorId as string)))
+          && (where.status === undefined || row.status === where.status)
+          && (where.void === undefined || !db.voids.some((voidRow) => voidRow.entryId === row.id))
           && (where.organizationId === undefined || row.organizationId === where.organizationId)
           && (where.seq === undefined || (row.seq as number) < where.seq.lt);
         return db.entries.filter(matches).sort((a, b) => (b.seq as number) - (a.seq as number)).map(withRelations);
@@ -661,6 +674,47 @@ describe("removeMemberHonorEntry (#2163)", () => {
     db.weekendLinks.push({ id: "link-1", memberHonorEntryId: db.entries[0].id });
     await expect(removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor)).rejects.toMatchObject({ code: "ENTRY_NOT_REMOVABLE" });
     expect(db.entries).toHaveLength(1);
+  });
+
+  it("withdraws the not-yet-ordered patch request with the last Completed entry and reports the count", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "NEEDED" });
+    db.needs.push({ id: "need-other", sourceType: "HONOR", sourceId: `${member.personId}:honor-2`, status: "NEEDED" });
+    const result = await removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor);
+    expect(result).toEqual({ withdrawnRequests: 1 });
+    expect(db.needs.map((row) => row.id)).toEqual(["need-other"]);
+    expect(mocks.writeAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ withdrawnRequests: 1 }) }), db.client);
+  });
+
+  it("keeps the request while another Completed entry for the honor remains", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "NEEDED" });
+    const result = await removeMemberHonorEntry("club-1", member.id as string, db.entries[1].id, actor);
+    expect(result).toEqual({ withdrawnRequests: 0 });
+    expect(db.needs).toHaveLength(1);
+  });
+
+  it.each(["ORDERED", "RECEIVED", "AWARDED"])("refuses removing the Completed entry once its patch request is %s, and says Use Void", async (status) => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status });
+    await expect(removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor)).rejects.toMatchObject({ code: "ENTRY_NOT_REMOVABLE", message: expect.stringContaining("Use Void") });
+    expect(db.entries).toHaveLength(1);
+    expect(db.needs).toHaveLength(1);
+    expect((await listMemberHonorHistory("club-1", member.id as string)).history[0].removable).toBe(false);
+  });
+
+  it("still allows removing an extra Completed entry when the request is already ordered", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "ORDERED" });
+    await removeMemberHonorEntry("club-1", member.id as string, db.entries[1].id, actor);
+    expect(db.entries).toHaveLength(1);
+    expect(db.needs).toHaveLength(1);
   });
 
   it("refuses another club's entry, a missing entry and a person not on the roster", async () => {
