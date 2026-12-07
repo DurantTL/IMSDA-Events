@@ -151,7 +151,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/staff": ["invite staff", "add staff", "staff access", "permissions", "roles", "volunteers"],
   "/imports": ["csv", "upload", "import"],
   "/more/promo-codes": ["discount", "coupon", "promo"],
-  "/people/attendees": ["attendee list", "dietary", "csv", "download"],
+  "/people/attendees": ["attendee list", "attendees", "dietary", "csv", "download"],
   "/more/lodging": ["rooms", "beds", "housing", "sites"],
   "/more/lodging/assignments": ["rooming", "housing", "place guests"],
   "/more/lodging/requests": ["roommate", "housing requests"],

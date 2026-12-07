@@ -73,7 +73,7 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/clubs/awards", "System", "System management", "Clubs", "Club awards"],
   ["/admin/clubs/card-payments", "System", "System management", "Clubs", "Club card payments"],
   ["/admin/youth", "System", "System management", "Clubs", "Youth directory"],
-  ["/admin/people", "System", "System management", "People", "People & access"],
+  ["/admin/people", "System", "System management", "People", "Staff and access"],
   ["/admin/health-access", "System", "System management", "People", "Break-glass and legal holds"],
   ["/admin/forms", "System", "System management", "Forms", "All forms"],
   ["/admin/club-forms", "System", "System management", "Forms", "Club forms"],
@@ -107,7 +107,7 @@ const menuRoutes: readonly Menu[] = [
   ["/more/reports", "Event", "Event sidebar", "Reports", "Operational reports"],
   ["/more/health", "Event", "Event sidebar", "Reports", "Operational health"],
   // Event pages that are not sidebar items (More directory and parent links)
-  ["/people/attendees", "Event", "More directory", "People & clubs", "Attendee list"],
+  ["/people/attendees", "Event", "More directory", "People & clubs", "Attendees"],
   ["/imports", "Event", "More directory", "People & clubs", "Imports"],
   ["/staff", "Event", "More directory", "People & clubs", "Team"],
   ["/more/promo-codes", "Event", "More directory", "Sales & content", "Promo codes"],
@@ -150,7 +150,7 @@ const aliasRoutes: readonly (readonly [route: string, destinationPath: string])[
   ["/admin/clubs/awards/print", "/admin/clubs/awards"],
   ["/admin/notifications", "/admin/email"],
   ["/admin/background-checks", "/admin/organizations/background-checks"],
-  // Team and Accounts became People & access (#1275); both old addresses redirect to it.
+  // Team and Accounts became Staff and access (#1275); both old addresses redirect to it.
   ["/admin/team", "/admin/people"],
   ["/admin/accounts", "/admin/people"],
 ];
@@ -273,7 +273,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/admin/organizations/[organizationId]/location": "A church location, from Clubs and churches.",
   "/admin/organizations/[organizationId]/pastor": "A pastor contact, from Clubs and churches.",
   "/admin/organizations/[organizationId]/profile": "A club profile, from Clubs and churches.",
-  "/admin/people/[kind]/[id]": "One person's access, opened from People & access.",
+  "/admin/people/[kind]/[id]": "One person's access, opened from Staff and access.",
   "/finance/invoices/[invoiceId]": "One invoice, opened from Invoices.",
   "/finance/invoices/[invoiceId]/send": "Send one invoice, from the invoice.",
   "/finance/invoices/statements/[partyId]": "One party's statement, from Statements.",

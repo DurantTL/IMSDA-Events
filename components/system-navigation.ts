@@ -105,10 +105,10 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
   },
   {
     key: "system-people",
-    label: "People",
+    label: "Staff and access",
     collapsedByDefault: false,
     items: [
-      { href: "/admin/people", label: "People & access", description: "Staff logins and website accounts: who they are and what they can reach.", icon: UsersRound },
+      { href: "/admin/people", label: "Staff and access", description: "Staff logins and website accounts: who they are and what they can reach.", icon: UsersRound },
       { href: "/admin/health-access", label: "Break-glass and legal holds", description: "Review break-glass grants and place or lift legal holds on sealed health copies.", icon: ShieldAlert },
     ],
   },
@@ -155,7 +155,7 @@ export type AdminHubKey = "events" | "clubs" | "people" | "forms" | "catalogs";
 export const adminHubs: Record<AdminHubKey, { href: string; label: string; title: string; description: string }> = {
   events: { href: "/admin/hubs/events", label: "Events", title: "Events", description: "Creating events, the public calendar, templates and requests from event staff." },
   clubs: { href: "/admin/hubs/clubs", label: "Clubs", title: "Clubs", description: "The club directory, club records, and new clubs. Day-to-day club work lives in the Clubs area." },
-  people: { href: "/admin/hubs/people", label: "People", title: "People", description: "Who can sign in, what they can reach, and sealed health records." },
+  people: { href: "/admin/hubs/people", label: "Staff and access", title: "Staff and access", description: "Who can sign in, what they can reach, and sealed health records." },
   forms: { href: "/admin/hubs/forms", label: "Forms", title: "Forms", description: "Every form, and the templates and saved questions forms are built from." },
   catalogs: { href: "/admin/hubs/catalogs", label: "Catalogs and settings", title: "Catalogs and settings", description: "System health, the website and email, catalogs clubs choose from, and platform settings." },
 };
@@ -269,7 +269,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/honors(\/|$)/, "Honor catalog"],
   [/^\/admin\/master-award-rules(\/|$)/, "Master Award rules"],
   [/^\/admin\/people\/invite-lookup(\/|$)/, "Give a club role"],
-  [/^\/admin\/(people|team|accounts)(\/|$)/, "People & access"],
+  [/^\/admin\/(people|team|accounts)(\/|$)/, "Staff and access"],
   [/^\/admin\/health-access(\/|$)/, "Break-glass and legal holds"],
   [/^\/admin\/events(\/|$)/, "All events"],
   [/^\/admin\/calendar(\/|$)/, "Conference calendar"],

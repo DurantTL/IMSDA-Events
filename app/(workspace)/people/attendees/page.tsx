@@ -49,7 +49,7 @@ export default async function AttendeeListingPage({ searchParams }: { searchPara
     return (
       <>
         <PageHeader title={staffPageTitles.attendeeList} />
-        <AccessRestricted title="The attendee list is restricted" detail="Your event role does not include access to attendee names, meal and dietary answers, or contact details." whoToAsk="your event administrator" />
+        <AccessRestricted title="The Attendees page is restricted" detail="Your event role does not include access to attendee names, meal and dietary answers, or contact details." whoToAsk="your event administrator" />
       </>
     );
   }
@@ -185,7 +185,7 @@ export default async function AttendeeListingPage({ searchParams }: { searchPara
           </tbody>
         </table>
       </div>
-      <ListPager hrefFor={pageHref} label="Attendee list pages" noun="attendees" nounOne="attendee" slice={slice} />
+      <ListPager hrefFor={pageHref} label="Attendees, pages" noun="attendees" nounOne="attendee" slice={slice} />
     </section>
   );
 }

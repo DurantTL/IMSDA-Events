@@ -147,7 +147,7 @@ export async function createUnusableCredentialHash() {
 
 /**
  * Finds the staff login for an email or creates it (pending activation, unusable credential). Shared by adding a
- * colleague to an event and by the People & access invite (#1276), which can create a login with no event at all.
+ * colleague to an event and by the Staff and access invite (#1276), which can create a login with no event at all.
  * `credentialCreated` is true when the person still has to be sent an activation link.
  */
 export async function findOrCreatePendingStaffUser(

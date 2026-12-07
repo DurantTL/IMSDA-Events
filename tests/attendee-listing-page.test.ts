@@ -43,7 +43,7 @@ describe("attendee listing page", () => {
   it("shows the restricted state, and reads nothing, without VIEW_SENSITIVE_DATA", async () => {
     dependencies.resolveEventContext.mockResolvedValue(context(["VIEW_EVENT", "VIEW_REPORTS"]));
     const html = await render();
-    expect(html).toContain("The attendee list is restricted");
+    expect(html).toContain("The Attendees page is restricted");
     expect(html).not.toContain("WR26-");
     expect(dependencies.listRegistrations).not.toHaveBeenCalled();
   });

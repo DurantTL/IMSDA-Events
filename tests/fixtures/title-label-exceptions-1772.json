@@ -27,8 +27,8 @@
       "reason": "The hub's title is its name; the route-mapping label adds the word hub."
     },
     "/admin/hubs/people": {
-      "title": "People",
-      "label": "People hub",
+      "title": "Staff and access",
+      "label": "Staff and access hub",
       "reason": "The hub's title is its name; the route-mapping label adds the word hub."
     },
     "/admin/hubs/forms": {

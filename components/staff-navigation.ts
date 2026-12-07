@@ -95,7 +95,7 @@ export type NavigationItem = {
   sidebar?: SidebarSection;
   /**
    * For a page that is not a sidebar item: the sidebar item to highlight while
-   * the page is open (#964), so Attendee list lights Registrations.
+   * the page is open (#964), so Attendees lights Registrations.
    */
   sidebarParent?: string;
 };
@@ -129,7 +129,7 @@ export const staffPageTitles = {
   tags: "Tags",
   eventSettings: "Event settings",
   registrations: "Registrations",
-  attendeeList: "Attendee list",
+  attendeeList: "Attendees",
   kitchenReport: "Kitchen report",
   kitchenCounts: "Kitchen counts",
   scannerResults: "Scanner results",
@@ -382,7 +382,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
     label: "People",
     items: [
       { href: "/admin/clubs/leaders", label: "Club leaders", icon: Users },
-      { href: "/admin/people", label: "People & access", icon: UsersRound },
+      { href: "/admin/people", label: "Staff and access", icon: UsersRound },
     ],
   },
 ];
@@ -499,7 +499,7 @@ export function staffShellPageTitle(pathname: string): string {
   if (isEventFeaturesPath(pathname)) return "Event features";
   const current = isSystemWorkspacePath(pathname)
     ? systemNavigation
-    // The most specific match wins, so /people/attendees is "Attendee list", not "Registrations".
+    // The most specific match wins, so /people/attendees is "Attendees", not "Registrations".
     : navigation.reduce<NavigationItem | null>((best, item) => (
       pathname.startsWith(item.href) && (!best || item.href.length > best.href.length) ? item : best
     ), null) ?? navigation[0];
@@ -836,7 +836,7 @@ export function buildMoreDirectoryCards({
     { key: "event-health", group: "people-access", allowed: clubEvent && has("VIEW_HEALTH_INFORMATION"), href: `/more/event-health${eventQuery}`, icon: HeartPulse, title: "Event health information", description: "Dietary notes as entered, the medical-need flag, and emergency contacts for this club event, with a printable confidential sheet.", cta: "Open health information" },
     { key: "lodging-assignments", group: "people-access", allowed: has("MANAGE_REGISTRATION"), href: `/more/lodging/assignments${eventQuery}`, icon: BedDouble, title: "Lodging assignments", description: "Place guests in rooms and sites, move them, run the lodging waitlist, and print rooming lists and occupancy by night.", cta: "Assign lodging" },
     { key: "lodging-requests", group: "people-access", allowed: has("MANAGE_REGISTRATION"), href: `/more/lodging/requests${eventQuery}`, icon: BedDouble, title: "Lodging requests", description: "Review what guests asked for, roommate requests, keep-together rules and the review queue. Nobody is assigned here.", cta: "Review requests" },
-    { key: "attendee-list", group: "people-access", allowed: has("VIEW_SENSITIVE_DATA"), href: `/people/attendees${eventQuery}`, icon: ListChecks, title: "Attendee list", description: "One row per attendee with meal, dietary, childcare and volunteer answers, filters, and a CSV download.", cta: "Open attendee list" },
+    { key: "attendee-list", group: "people-access", allowed: has("VIEW_SENSITIVE_DATA"), href: `/people/attendees${eventQuery}`, icon: ListChecks, title: "Attendees", description: "One row per attendee with meal, dietary, childcare and volunteer answers, filters, and a CSV download.", cta: "Open attendees" },
     { key: "imports", group: "people-access", allowed: has("MANAGE_IMPORTS"), href: `/imports${eventQuery}`, icon: FileUp, title: "Import registrations", description: "Preview a CSV, review every change, then import approved records.", cta: "Open imports" },
     { key: "reports", group: "reports", allowed: has("VIEW_REPORTS"), href: `/more/reports${eventQuery}`, icon: ChartNoAxesCombined, title: "Operational reports", description: "Print active attendee rosters and review meal, housing, and ranked seminar totals.", cta: "Open reports" },
     { key: "health", group: "reports", allowed: canAccessOperationalHealth(permissions), href: `/more/health${eventQuery}`, icon: HeartPulse, title: "Operational health", description: "Review failed or delayed work, open balances, import exceptions, and capacity warnings.", cta: "Review exceptions" },

@@ -24,7 +24,7 @@ import { CLUB_KINDS, type ClubKindValue } from "@/modules/organizations/club-kin
 import styles from "./people-directory.module.css";
 
 /**
- * The People & access controls (#1275 round b). Each one calls the route the old Team, Accounts, event Staff and club
+ * The Staff and access controls (#1275 round b). Each one calls the route the old Team, Accounts, event Staff and club
  * directors pages called, then refreshes the server data and says what happened in a polite live region. The server
  * decides every request; the page only renders a control for a viewer the route would admit.
  */
