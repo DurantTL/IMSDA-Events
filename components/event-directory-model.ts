@@ -57,6 +57,8 @@ export type EventDirectoryRow = {
   name: string;
   /** "Mar 5–7, 2027", in the event's own time zone. */
   dates: string;
+  /** The same range in long form ("October 9 – 11, 2026"), searched but never shown. */
+  datesLong: string;
   startsAtMs: number;
   place: string;
   /** The approved word, or null (an archived event). */
@@ -66,6 +68,11 @@ export type EventDirectoryRow = {
 
 export function formatDirectoryDates(start: Date, end: Date, timeZone: string) {
   return compactEventDateRange(start, end, timeZone);
+}
+
+/** The long-form range, kept for search so "october" still finds "Oct 9–11, 2026". */
+function longDirectoryDates(start: Date, end: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone }).formatRange(start, end);
 }
 
 export function buildDirectoryRows(events: readonly DirectoryEventInput[]): EventDirectoryRow[] {
@@ -80,6 +87,7 @@ export function buildDirectoryRows(events: readonly DirectoryEventInput[]): Even
       id: event.id,
       name: event.name,
       dates: formatDirectoryDates(event.startsAt, event.endsAt, event.timezone),
+      datesLong: longDirectoryDates(event.startsAt, event.endsAt, event.timezone),
       startsAtMs: event.startsAt.getTime(),
       place: (event.location ?? "").trim(),
       status,
@@ -114,7 +122,7 @@ export function parseDirectoryStatus(raw: string | string[] | undefined): Direct
 /** Every typed word has to appear in the name, dates, place or status (any order, ignoring case and accents). */
 export function filterDirectoryRows(rows: readonly EventDirectoryRow[], filters: { q: string; status: DirectoryStatusWord | null }): EventDirectoryRow[] {
   const matches = makeSearchMatcher(filters.q);
-  return rows.filter((row) => (filters.status === null || row.status === filters.status) && matches([row.name, row.dates, row.place, row.status]));
+  return rows.filter((row) => (filters.status === null || row.status === filters.status) && matches([row.name, row.dates, row.datesLong, row.place, row.status]));
 }
 
 /** The words present in the list, for the status filter. */
