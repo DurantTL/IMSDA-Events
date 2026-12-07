@@ -11,6 +11,11 @@ export type ActivityPanelEntry = {
   createdAt: string;
 };
 
+/** Audit actions written by the database seed. They are never shown as event activity. */
+export function isSystemSeedAction(action: string) {
+  return action.startsWith("SEED_");
+}
+
 /** Recent audit activity for the event, filtered to its type (#624). */
 export function EventActivityPanel({
   eventId,
@@ -24,7 +29,8 @@ export function EventActivityPanel({
   showAll: boolean;
 }) {
   const label = kind === "club" ? "club" : "general";
-  const { entries } = selection;
+  // Entries the preview data seed writes (such as "Created fictitious foundation preview data.") are system noise, not event activity.
+  const entries = selection.entries.filter((entry) => !isSystemSeedAction(entry.action));
   return (
     <section className="panel">
       <div className="section-heading">
