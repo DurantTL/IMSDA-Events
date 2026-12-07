@@ -9,7 +9,7 @@ import { formatDate } from "@/components/club-forms-lists";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
 import { madeFormLinkStateLabel } from "@/modules/club-made-forms/domain";
 import type { SharedFormRow } from "@/modules/club-made-forms/help-access";
-import type { MadeFormTracking } from "@/modules/club-made-forms/repository";
+import type { SharedMadeFormView } from "@/modules/club-made-forms/help-access";
 import styles from "./club-made-form.module.css";
 
 /** What a helper sees (#2099): the forms a club shared with them, and one form's answers, read only. */
@@ -54,7 +54,7 @@ export function SharedFormsTable({ forms, base }: { forms: SharedFormRow[]; base
 const MEMBER_COLUMNS = ["name", "state", "when"] as const;
 type MemberColumn = typeof MEMBER_COLUMNS[number];
 const NO_MEMBER_SORT: SortState<MemberColumn> = { key: null, dir: "asc" };
-type MemberRow = MadeFormTracking["members"][number];
+type MemberRow = SharedMadeFormView["members"][number];
 const memberAccessors: Record<MemberColumn, (row: MemberRow) => SortValue> = {
   name: (row) => row.name, state: (row) => madeFormLinkStateLabel[row.state], when: (row) => row.answeredAt ?? row.expiresAt,
 };
@@ -63,7 +63,7 @@ const MEMBER_LABELS: Record<MemberColumn, { label: string; kind: SortKind }> = {
 };
 
 /** The answers page without any control: who answered, totals and each reply. Nothing here changes a record. */
-export function SharedFormAnswers({ tracking }: { tracking: MadeFormTracking }) {
+export function SharedFormAnswers({ tracking }: { tracking: SharedMadeFormView }) {
   const sort = useAddressSort(MEMBER_COLUMNS, NO_MEMBER_SORT, undefined, "sharedanswers");
   const rows = sort.key ? sortRows(tracking.members, sort.key, sort.dir, memberAccessors) : tracking.members;
   const answered = tracking.members.filter((member) => member.reply);

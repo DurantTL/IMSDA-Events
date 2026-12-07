@@ -105,6 +105,7 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 import { POST as connectRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/connect/route";
 import { POST as disconnectRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/disconnect/route";
 import { GET as callbackRoute } from "@/app/api/club-payments/square/callback/route";
+import { GET as stripeCallbackRoute } from "@/app/api/club-payments/stripe/callback/route";
 import { POST as staffRoute } from "@/app/api/admin/club-payment-connections/[connectionId]/route";
 
 const NOW = new Date("2026-12-03T15:00:00Z");
@@ -294,5 +295,55 @@ describe("the return from Square", () => {
     const value = await startAs("director");
     const response = await callback(`code=one-time-code-synthetic&state=${value}`);
     expect(where(response)).not.toMatch(/one-time-code|access-token|refresh-token/);
+  });
+});
+
+describe("connecting a Stripe account (#2096)", () => {
+  it.each(clubMatrix)("%s gets %i, the same as for Square", async (who, status) => {
+    signInAs(who);
+    const response = await connectRoute(post({ provider: "STRIPE" }), params(CLUB_A));
+    expect(response.status).toBe(status);
+    expect(state.states).toHaveLength(status === 200 ? 1 : 0);
+    if (status === 200) expect(state.states[0]).toMatchObject({ provider: "STRIPE", organizationId: CLUB_A });
+  });
+
+  it("starts Square when no company is named, and refuses a company that is not built or unknown", async () => {
+    signInAs("director");
+    expect((await connectRoute(post(), params(CLUB_A))).status).toBe(200);
+    expect(state.states[0]).toMatchObject({ provider: "SQUARE" });
+    expect((await connectRoute(post({ provider: "PAYPAL" }), params(CLUB_A))).status).toBe(400);
+    expect((await connectRoute(post({ provider: "nope" }), params(CLUB_A))).status).toBe(400);
+    expect((await connectRoute(post({ provider: 7 }), params(CLUB_A))).status).toBe(400);
+    expect(state.states).toHaveLength(1);
+  });
+
+  it("only lets each company's own return complete its own state", async () => {
+    signInAs("director");
+    const stripeState = new URL(((await (await connectRoute(post({ provider: "STRIPE" }), params(CLUB_A))).json()) as { redirectUrl: string }).redirectUrl).searchParams.get("state")!;
+    // The Square return turns a Stripe state away, and spends it.
+    const wrong = await callbackRoute(new Request(`https://events.example.test/api/club-payments/square/callback?code=c&state=${stripeState}`));
+    expect(wrong.headers.get("location")).toBe(`/account/clubs/${CLUB_A}/card-payments?result=expired`);
+    expect(state.connections).toHaveLength(0);
+
+    const second = new URL(((await (await connectRoute(post({ provider: "STRIPE" }), params(CLUB_A))).json()) as { redirectUrl: string }).redirectUrl).searchParams.get("state")!;
+    const right = await stripeCallbackRoute(new Request(`https://events.example.test/api/club-payments/stripe/callback?code=c&state=${second}`));
+    expect(right.headers.get("location")).toBe(`/account/clubs/${CLUB_A}/card-payments?result=connected`);
+    expect(state.connections[0]).toMatchObject({ provider: "STRIPE", status: "PENDING_APPROVAL" });
+
+    // A Square state is not good at the Stripe return either.
+    state.connections.length = 0;
+    const squareState = new URL(((await (await connectRoute(post(), params(CLUB_A))).json()) as { redirectUrl: string }).redirectUrl).searchParams.get("state")!;
+    const crossed = await stripeCallbackRoute(new Request(`https://events.example.test/api/club-payments/stripe/callback?code=c&state=${squareState}`));
+    expect(crossed.headers.get("location")).toBe(`/account/clubs/${CLUB_A}/card-payments?result=expired`);
+    expect(state.connections).toHaveLength(0);
+  });
+
+  it("does not connect for a person who is not the one who started it, or a registrar", async () => {
+    signInAs("director");
+    const value = new URL(((await (await connectRoute(post({ provider: "STRIPE" }), params(CLUB_A))).json()) as { redirectUrl: string }).redirectUrl).searchParams.get("state")!;
+    signInAs("registrar");
+    const response = await stripeCallbackRoute(new Request(`https://events.example.test/api/club-payments/stripe/callback?code=c&state=${value}`));
+    expect(response.headers.get("location")).toBe(`/account/clubs/${CLUB_A}/card-payments`);
+    expect(state.connections).toHaveLength(0);
   });
 });

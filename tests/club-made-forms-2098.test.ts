@@ -25,6 +25,10 @@ const mocks = vi.hoisted(() => ({
   replyCreate: vi.fn(),
   replyFindMany: vi.fn(),
   replyUpdateMany: vi.fn(),
+  chargeFindFirst: vi.fn(),
+  chargeFindMany: vi.fn(),
+  chargeUpdate: vi.fn(),
+  attemptFindFirst: vi.fn(),
   outboxCreate: vi.fn(),
   outboxFindMany: vi.fn(),
   organizationFindUnique: vi.fn(),
@@ -39,6 +43,8 @@ const client = {
   clubMadeForm: { create: mocks.formCreate, findFirst: mocks.formFindFirst, findMany: mocks.formFindMany, update: mocks.formUpdate, updateMany: mocks.formUpdateMany, deleteMany: mocks.formDeleteMany, delete: mocks.formDelete },
   clubMadeFormLink: { create: mocks.linkCreate, update: mocks.linkUpdate, updateMany: mocks.linkUpdateMany, findUnique: mocks.linkFindUnique, findFirst: mocks.linkFindFirst, findMany: mocks.linkFindMany },
   clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, findFirst: mocks.replyFindFirst, updateMany: mocks.replyUpdateMany },
+  clubCharge: { findFirst: mocks.chargeFindFirst, findMany: mocks.chargeFindMany, update: mocks.chargeUpdate },
+  clubCardPaymentAttempt: { findFirst: mocks.attemptFindFirst },
   messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany, updateMany: mocks.outboxUpdateMany },
   organization: { findUnique: mocks.organizationFindUnique },
   platformSettings: { findUnique: mocks.platformSettingsFindUnique },
@@ -118,6 +124,9 @@ beforeEach(() => {
   mocks.rosterFindFirst.mockResolvedValue({ id: "member-1" });
   mocks.replyFindMany.mockResolvedValue([]);
   mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.chargeFindFirst.mockResolvedValue(null);
+  mocks.chargeFindMany.mockResolvedValue([]);
+  mocks.attemptFindFirst.mockResolvedValue(null);
   mocks.writeAuditLog.mockResolvedValue(undefined);
 });
 
@@ -382,7 +391,7 @@ describe("tracking, Paid and closing", () => {
   });
 
   it("ticks and clears Paid by hand", async () => {
-    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now)).resolves.toEqual({ paid: true });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now)).resolves.toEqual({ paid: true, reopened: false });
     expect(mocks.replyUpdateMany.mock.calls[0][0].data).toEqual({ paidAt: now, paidByAccountId: "acct-1" });
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now);
     expect(mocks.replyUpdateMany.mock.calls[1][0].data).toEqual({ paidAt: null, paidByAccountId: null });

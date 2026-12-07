@@ -202,7 +202,7 @@ const hubDefs: Record<HubKey, HubDef> = {
           {
             href: problemReportsHref,
             title: "Problem reports",
-            description: "Problems people sent from the Forms help popup, to mark resolved.",
+            description: "Problems people sent from the Help popup, to mark resolved.",
             gate: hubGates.system,
           },
         ],

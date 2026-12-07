@@ -20,7 +20,7 @@ import {
   type ClubChargeStatusKey,
   type CreateClubChargeInput,
 } from "@/modules/club-payments/charge-domain";
-import { CARD_PAYMENTS_FEATURE_KEY, cardStateFor, type ClubPaymentCardState } from "@/modules/club-payments/domain";
+import { CARD_PAYMENTS_FEATURE_KEY, cardStateFor, type ClubPaymentCardState, type ClubPaymentProviderKey } from "@/modules/club-payments/domain";
 import { getLiveConnection, type ClubPaymentActor } from "@/modules/club-payments/repository";
 import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -92,6 +92,8 @@ export type ClubChargeRow = {
 
 export type ClubChargesPage = {
   state: ClubPaymentCardState;
+  /** The company the live connection is with, so the page names it rather than assuming one. */
+  provider: ClubPaymentProviderKey | null;
   /** Whether a new charge can be made now: an approved connection and the feature on. */
   canCreate: boolean;
   charges: ClubChargeRow[];
@@ -139,6 +141,7 @@ export async function loadClubChargesPage(
   ]);
   return {
     state: cardStateFor(connection?.status ?? null),
+    provider: connection?.provider ?? null,
     canCreate: connection?.status === "APPROVED",
     charges: rows.map((row) => ({
       id: row.id,

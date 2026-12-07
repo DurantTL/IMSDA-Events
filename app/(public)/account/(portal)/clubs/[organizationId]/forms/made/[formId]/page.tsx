@@ -63,6 +63,7 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
         <p className="field-help">{statusText[tracking.status]}</p>
         <ClubFormsStatus />
         {tracking.note && <p>{tracking.note}</p>}
+        {tracking.fee && <p data-testid="made-form-fee-summary">Fee: {tracking.feeSummary}. {tracking.fee.payerPaysCardFee ? "Families pay the card fee." : "Your club pays the card fee."}</p>}
         <h3>Questions</h3>
         <ol>
           {tracking.questions.map((question, index) => <li key={index}>{question.label} <small className="field-help">({madeFormQuestionTypeLabel[question.type]}{question.required ? ", required" : ""})</small></li>)}
@@ -118,8 +119,12 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
       {tracking.counts.ANSWERED > 0 && (
         <section className="public-manage-card" aria-labelledby="made-form-replies-heading">
           <h2 id="made-form-replies-heading">Answers</h2>
-          <p className="field-help">Tick Paid yourself when you have collected a payment. Nothing is charged here.</p>
-          <MadeFormReplies formId={formId} members={tracking.members} organizationId={organizationId} />
+          <p className="field-help">
+            {tracking.fee
+              ? "Each answer shows what the family owed and whether it was paid by card, paid by hand or is unpaid. Card payments go to your club's own payment account; refunds are made there. Tick Paid yourself when you collect a payment by hand: that closes the card payment for that family."
+              : "Tick Paid yourself when you have collected a payment. Nothing is charged here."}
+          </p>
+          <MadeFormReplies formId={formId} hasFee={tracking.fee !== null} members={tracking.members} organizationId={organizationId} />
         </section>
       )}
 

@@ -37,13 +37,14 @@ function render(pathname: string, permissions: EventPermission[], events = true)
 
 const topbar = (markup: string) => markup.slice(markup.indexOf("<header"), markup.indexOf("</header>"));
 const rail = (markup: string) => markup.slice(markup.indexOf('id="primary-navigation"'), markup.indexOf("</nav>", markup.indexOf('id="primary-navigation"')));
-const helpLit = (markup: string) => /aria-label="Help &amp; learning" aria-current="page"/.test(topbar(markup));
+const helpLit = (markup: string) => /aria-label="Help" aria-current="page"/.test(topbar(markup));
 const currentTabs = (markup: string) => [...(markup.split('data-staff-tabs="true"')[1]?.split("</nav>")[0] ?? "").matchAll(/<a aria-current="page"[^>]*>([^<]+)</g)].map((match) => match[1]);
 
 describe("Help & learning in the shell", () => {
   it("draws one Help & learning link in the header, for staff with only check-in", () => {
     const markup = render("/overview", ["MANAGE_CHECK_IN"]);
-    expect(topbar(markup).match(/Help &amp; learning/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(topbar(markup)).toContain("<span>Help</span>");
+    expect(topbar(markup)).not.toContain("Help &amp; learning");
     expect(topbar(markup)).toContain('href="/help?event=event_1"');
     expect(rail(markup)).not.toContain("Help &amp; learning");
     expect(markup.match(/href="\/help\?event=event_1"/g)).toHaveLength(1);

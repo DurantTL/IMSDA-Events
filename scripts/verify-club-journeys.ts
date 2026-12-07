@@ -576,11 +576,11 @@ async function helpJourney(ctx: Ctx, page: J.Page) {
 async function formsHelpJourney(ctx: Ctx, page: J.Page) {
   const { world, rec } = ctx;
   await visit(ctx, page, "Forms (help popup)", S.clubPath(world.clubId, "/forms"));
-  const opener = page.getByRole("button", { name: /Forms help/ }).first();
+  const opener = page.getByRole("button", { name: "Help", exact: true }).first();
   await opener.click();
   const dialog = page.locator('[role="dialog"]').filter({ hasText: /Having form issues/ });
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  await checkDialogBehavior(page, rec, "Forms (help popup)", "Forms help popup", dialog, opener);
+  await checkDialogBehavior(page, rec, "Forms (help popup)", "Help popup", dialog, opener);
 }
 
 /* ---------------------------------------------------------------- area coordinator */
@@ -767,7 +767,7 @@ async function runShard(ctx: Ctx) {
     if (wanted("7")) await journey(ctx, "7. Monthly record: fill and save", () => monthlyRecordJourney(ctx, main.page), main.page);
     if (wanted("8")) await journey(ctx, "8. Year-end report: fill and save", () => yearEndJourney(ctx, main.page), main.page);
     if (wanted("9")) await journey(ctx, "9. Getting started checklist and Help", () => helpJourney(ctx, main.page), main.page);
-    if (wanted("10")) await journey(ctx, "10. Forms help popup", () => formsHelpJourney(ctx, main.page), main.page);
+    if (wanted("10")) await journey(ctx, "10. Help popup", () => formsHelpJourney(ctx, main.page), main.page);
     // Last of the main director's journeys: recovery signs the other browsers of the account out.
     if (wanted("11")) await journey(ctx, "11. Lost-device recovery, then sign out everywhere else", () => recoveryJourney(ctx));
   } finally {

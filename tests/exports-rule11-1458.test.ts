@@ -85,7 +85,7 @@ describe("ExportLink (#1458)", () => {
  * definitions in the same file), an /api/ address that sends a file. PDFs, QR codes, calendars and uploads are not CSV downloads.
  */
 function plainLinksToDownloads(source: string): string[] {
-  const notCsv = /pdf|\/qr\b|\.ics|\/image|\/assets\/\$\{|message-file|\/files?\/|logout|callback|oauth|attachment/i;
+  const notCsv = /pdf|\/qr\b|\.ics|\/image|\/assets\/\$\{|message-file|\/files?\/|\/receipt\b|logout|callback|oauth|attachment/i;
   const csvish = /format=csv|export|closeout|\.csv|\bcsv\b|\/csv/i;
   const definitionOf = (name: string) => new RegExp(`(?:const|let|function)\\s+${name.replace("$", "\\$")}\\b[^;]*?(?:;|\\n\\}|\\n  \\})`, "s").exec(source)?.[0] ?? "";
   const expand = (text: string, seen: Set<string>, depth: number): string => {
@@ -176,5 +176,7 @@ describe("every CSV download is named and sent the same way, rule B11 (#1458)", 
     expect(plainLinksToDownloads('<a href={`/api/events/${id}/assets/closeout?section=x`}>x</a>')).toHaveLength(1);
     expect(plainLinksToDownloads('<a href="/api/events/e/invoices/versions/v/pdf">PDF</a>')).toHaveLength(0);
     expect(plainLinksToDownloads('<a href="/events/e/page">page</a>')).toHaveLength(0);
+    // An uploaded receipt photo or PDF opened from its own link is an upload, not a CSV export.
+    expect(plainLinksToDownloads('<a href={`/api/attendee/clubs/${id}/ledger/${entryId}/receipt`}>Attached receipt</a>')).toHaveLength(0);
   });
 });

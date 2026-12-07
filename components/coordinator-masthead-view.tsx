@@ -47,7 +47,7 @@ export function coordinatorMastheadModel(input: {
   };
 }
 
-/** The masthead markup: the brand link, "Club coordination", the person and role. No staff or system links, no role picker. The same outlined buttons as the club masthead (#1555): the "Your account" drop-down (Profile and security live there), Forms help and Sign out. */
+/** The masthead markup: the brand link, "Club coordination", the person and role. No staff or system links, no role picker. The same outlined buttons as the club masthead (#1555): the "Your account" drop-down (Profile and security live there), Help and Sign out. */
 export function CoordinatorMastheadView({ model, formsHelpContact }: { model: CoordinatorMastheadModel; formsHelpContact?: FormsHelpContact }) {
   return (
     <header className="club-masthead coordinator-masthead">
