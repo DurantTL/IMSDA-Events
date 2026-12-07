@@ -162,7 +162,7 @@ export function DiscordAlertsPanel({ initial }: { initial: DiscordAlertSettingsV
             {addressError && <p className="form-error" id="discord-address-error" role="alert">{addressError}</p>}
           </div>
           <div className={styles.actions}>
-            <button className="primary-button" disabled={busy || !address.trim()} type="submit">{action === "save" ? "Saving…" : "Save address"}</button>
+            <button className="primary-button" disabled={busy} type="submit">{action === "save" ? "Saving…" : "Save address"}</button>
             {settings.connected && <button className="secondary-button" disabled={busy} onClick={() => { setEditing(false); setAddress(""); setError(""); setAddressError(""); }} type="button">Cancel</button>}
           </div>
         </form>

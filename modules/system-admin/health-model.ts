@@ -37,6 +37,8 @@ export type HealthSignal = {
   observedAt: string | null;
   /** "When" line: states the observation time, or that there is none, and what stale or partial means. */
   when: string;
+  /** Technical detail for whoever runs the server; shown inside a "Technical details" disclosure, never as the result. */
+  technical?: string;
   /** Open alert summaries, shown under the alert signal. */
   items?: string[];
 };
@@ -126,7 +128,7 @@ function sweepSignal(sweep: SweepHeartbeat | null | undefined, health: SystemHea
   if (sweep.status === "stale") {
     return {
       key, name, checked, state: "bad", label: "Stale: stopped?", freshness: "stale", observedAt: last,
-      detail: `Last succeeded ${agoLabel(sweep.ageMs ?? 0)}. Failed email is not being retried and no alerts are raised until it runs again. Check the five-minute script on the server.`,
+      detail: `Last succeeded ${agoLabel(sweep.ageMs ?? 0)}. Failed email is not being retried and no alerts are raised until it runs again. Ask your technical contact to check the five-minute email job.`,
       when: `Stale. Last observed ${lastTime ?? "at an unknown time"}, more than 15 minutes before this page loaded. It does not show whether the job is running now.`,
     };
   }
@@ -145,7 +147,8 @@ function sweepSignal(sweep: SweepHeartbeat | null | undefined, health: SystemHea
   }
   return {
     key, name, checked, state: "warn", label: "Never reported", freshness: "unavailable", observedAt: null,
-    detail: "No sweep has reported yet. Make sure the five-minute script posts to /api/internal/outbox/sweep.",
+    detail: "No email sweep has run yet. Ask your technical contact to check the five-minute email job.",
+    technical: "The five-minute script should post to /api/internal/outbox/sweep.",
     when: "Not observed. No sweep has ever reported, so there is nothing to show as healthy.",
   };
 }

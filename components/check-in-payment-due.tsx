@@ -17,7 +17,7 @@ export function CheckInPaymentDue({
   balanceCents: number;
   confirmationCode: string;
   partySize: number;
-  /** A badge for a roster row (#981): the full wording, without the cash line (cash or check is the balance). */
+  /** A short "Balance due" tag for a roster row; the Square-app steps are explained once above the roster and in the person's details. */
   compact?: boolean;
 }) {
   const quote = inPersonCardQuote(balanceCents);
@@ -27,11 +27,7 @@ export function CheckInPaymentDue({
       <span className="checkin-due-badge" role="note">
         <CreditCard aria-hidden="true" size={13} />
         <span>
-          <b translate="no">{formatCents(quote.balanceCents)}</b> due
-          {partySize > 1 && <> for all {partySize} people on <span translate="no">{confirmationCode}</span></>}
-          {" · "}Card in Square app: <b translate="no">{formatCents(quote.cardTotalCents)}</b>
-          {" "}(includes <span translate="no">{formatCents(quote.cardFeeCents)}</span> card fee)
-          {" · "}Square note: <b translate="no">{confirmationCode}</b>
+          Balance due <b translate="no">{formatCents(quote.balanceCents)}</b>
         </span>
       </span>
     );

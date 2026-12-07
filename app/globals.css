@@ -1334,11 +1334,11 @@ textarea:focus-visible {
   opacity: 0.55;
 }
 .checkin-tools { display: grid; grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr); gap: 12px; }
-.scan-card { display: flex; align-items: center; gap: 13px; border: 0; border-radius: 17px; background: var(--imsda-purple); color: white; cursor: pointer; padding: 17px; text-align: left; box-shadow: var(--shadow); }
+.scan-card { display: flex; align-items: center; gap: 13px; border: 0; border-radius: 17px; background: var(--imsda-navy); color: white; cursor: pointer; padding: 17px; text-align: left; box-shadow: var(--shadow); }
 .scan-card strong,
 .scan-card small { display: block; }
 .scan-card strong { font-size: max(var(--type-staff-floor, 0px), 0.78rem); }
-.scan-card small { margin-top: 3px; color: #dfd2eb; font-size: max(var(--type-floor, 0px), 0.63rem); }
+.scan-card small { margin-top: 3px; color: var(--imsda-navy-soft); font-size: max(var(--type-floor, 0px), 0.63rem); }
 .checkin-tools .search-field { padding: 0 4px 0 12px; }
 .arrival-row { grid-template-columns: auto 1fr auto auto; }
 .arrival-time { color: var(--muted); font-size: max(var(--type-floor, 0px), 0.67rem); }
@@ -10766,7 +10766,7 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
 .module-request-form { display: grid; gap: 6px; margin-top: 12px; }
 .module-request-form textarea { width: 100%; border: 1px solid var(--field-border); border-radius: 10px; background: #fbfcfd; color: var(--ink); padding: 10px 11px; font: inherit; resize: vertical; line-height: 1.5; }
 .module-request-form small { color: var(--muted, #5b6b73); }
-.module-request-form .primary-button { justify-self: start; }
+.module-request-form .secondary-button { justify-self: start; }
 .module-request-state { margin: 10px 0 0; font-size: max(var(--type-staff-floor, 0px), 0.85rem); }
 .module-request-state[data-status="DECLINED"] { color: var(--coral); }
 .module-request-status { margin: 10px 0; padding-left: 18px; }

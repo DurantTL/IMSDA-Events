@@ -92,9 +92,8 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
     <section className={`page-stack ${styles.workspace}`}>
       <AdminSectionHeaderFor path="/admin/clubs" section="clubs" clubYear={clubYear} waitingApplications={counts.waitingApplications} />
 
-      <section className={styles.hero} aria-labelledby="clubs-admin-heading">
+      <section className={styles.hero} aria-label="Waiting across every club">
         <p className="eyebrow">All clubs and applications</p>
-        <h2 id="clubs-admin-heading">Club administration</h2>
         <p>What is waiting for someone across every club, then the clubs themselves.</p>
         <p className={styles.identity} data-testid="signed-in-identity">Signed in as <strong>{user.displayName}</strong> ({user.email})</p>
       </section>
