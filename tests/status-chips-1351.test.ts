@@ -62,7 +62,8 @@ describe("staff pages moved to the shared chip and count badge (L4, #2025)", () 
 
   it("shows the calendar and communications tab counts in the count badge", () => {
     expect(read("components/calendar-admin-workspace.tsx").match(/<span className="count-badge">/g)).toHaveLength(4);
-    expect(read("components/communications-workspace.tsx")).toContain('<span className="count-badge">{Object.values(messaging.counts)');
+    expect(read("components/communications-tabs.tsx")).toContain('<span className="count-badge">{deliveryCount}</span>');
+    expect(read("components/communications-workspace.tsx")).toContain("deliveryCount={messaging ? Object.values(messaging.counts)");
     expect(read("app/globals.css")).not.toMatch(/\.communications-tabs button > span \{/);
   });
 

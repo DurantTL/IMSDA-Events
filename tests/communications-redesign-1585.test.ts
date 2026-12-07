@@ -169,9 +169,11 @@ describe("decorative eyebrows are gone and the review steps stay (#1585)", () =>
     expect((workspace.match(/Step 2 · explicit action/g) ?? []).length).toBe(2);
   });
 
-  it("no longer links to Scheduled emails from the page (the views strip does)", () => {
+  it("links to Scheduled emails and Attendee community from the one row, not the workspace body or the event tabs", () => {
     expect(workspace).not.toContain("/communications/scheduled");
-    expect(read("components/staff-event-tabs.ts")).toContain("/communications/scheduled");
+    expect(read("components/communications-tabs.tsx")).toContain("/communications/scheduled");
+    expect(read("components/communications-tabs.tsx")).toContain('"/community"');
+    expect(read("components/staff-event-tabs.ts")).not.toContain('href: "/communications/scheduled"');
   });
 });
 

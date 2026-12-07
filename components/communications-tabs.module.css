@@ -1,0 +1,88 @@
+/* The one Communications row: a wrapping run of tabs with a thin divider before Attendee community. 44px targets, 14px text. */
+.row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+
+.list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  min-width: 0;
+}
+
+/* The divider is the left edge of the first tab after the break, so it never ends a line on its own. */
+.item[data-divider-before="true"] {
+  border-left: 1px solid var(--line);
+  margin-left: 4px;
+  padding-left: 11px;
+}
+
+.tab {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-element);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 8px 11px;
+  font: inherit;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 800;
+  text-align: left;
+  text-decoration: none;
+}
+
+.tab:hover {
+  border-color: var(--line);
+  background: var(--card);
+  color: var(--imsda-navy);
+}
+
+.tab[aria-current] {
+  border-color: var(--imsda-navy);
+  background: var(--imsda-navy-soft);
+  color: var(--imsda-navy);
+}
+
+.tab:focus-visible {
+  outline: 3px solid var(--imsda-navy);
+  outline-offset: 2px;
+}
+
+/* The count is the shared .count-badge; only its size is trimmed to fit the tab. */
+.tab > :global(.count-badge) {
+  min-width: 19px;
+  justify-content: center;
+  padding: 2px 8px;
+}
+
+@media (max-width: 700px) {
+  .list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .item,
+  .tab {
+    width: 100%;
+  }
+
+  /* In a two-column grid the divider is not a line between tabs: it is dropped, and the tabs keep their order. */
+  .item[data-divider-before="true"] {
+    border-left: 0;
+    margin-left: 0;
+    padding-left: 0;
+  }
+}
