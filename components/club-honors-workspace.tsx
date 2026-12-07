@@ -11,6 +11,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
 import { Download, ListPlus, Plus, Search, UsersRound, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { formatPersonName } from "@/lib/person-name";
 import styles from "@/components/club-honors-workspace.module.css";
 import { HonorCombobox } from "@/components/honor-combobox";
 import { HonorsSummaryCell, MemberHonorsViewDialog } from "@/components/honors-summary";
@@ -685,7 +686,7 @@ export function ClubHonorsWorkspace({
         onCancel={() => setRemoveTarget(null)}
         onConfirm={() => void confirmRemove()}
         open={Boolean(removeTarget) && Boolean(historyFor)}
-        title={`Remove ${removeTarget?.honorName ?? "this honor"} from ${historyFor?.firstName ?? ""} ${historyFor?.lastName ?? ""}'s honors?`}
+        title={`Remove ${removeTarget?.honorName ?? "this honor"} from ${historyFor ? formatPersonName(historyFor) : ""}'s honors?`}
       >
         <p>
           The {removeTarget?.honorName} entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
