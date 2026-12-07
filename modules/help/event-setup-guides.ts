@@ -37,7 +37,7 @@ export const eventSetupGuides: readonly HelpGuide[] = [
       "Go back to Event setup and choose Lodging.",
       "Pick a Property. If the list is empty, ask a system administrator to load the properties.",
       "Choose Use this property.",
-      "Reports stay empty until registrations come in. A section that says the active registration form has no structured fields needs a matching question on the registration form. Add it in Registration forms.",
+      "Reports stay empty until registrations come in. A section that says the active registration form has no questions for them needs a matching question on the registration form. Add it in Registration forms.",
     ],
     verify: ["Every row in Publish readiness shows a check mark (read as Done).", "Each page you opened lists what you added."],
     next: "Publish the registration form, then choose Publish event on Event settings.",

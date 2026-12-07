@@ -21,6 +21,7 @@ import { resolveStaffGuardianViewer } from "@/modules/club-rosters/guardians-acc
 import { getPrisma } from "@/lib/prisma";
 import styles from "./club-page.module.css";
 import { AdminPageHeader } from "@/components/admin-page-header";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Open club" };
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export default async function StaffOpenClubPage({
             <div><dt>Sponsoring church</dt><dd translate={club.parentOrganization ? "no" : undefined}>{club.parentOrganization?.name ?? "No church listed"}</dd></div>
             <div><dt>Club kind</dt><dd>{clubKindLabel(club.clubKind)}</dd></div>
             <div><dt>Status</dt><dd>{club.isActive ? "Active" : "Inactive"}</dd></div>
-            <div><dt>Club year</dt><dd>{view.clubYear}</dd></div>
+            <div><dt>Club year</dt><dd>{yearLabel(view.clubYear)}</dd></div>
           </dl>
           {user.globalRole === "SYSTEM_ADMIN" && <ClubKindControl clubKind={club.clubKind} organizationId={organizationId} />}
           {/* Only this page's viewers (system administrators and Clubs Administrators) hold the gate the church summary uses. */}
@@ -125,7 +126,7 @@ export default async function StaffOpenClubPage({
         />
       </section>
 
-      <h2 className={styles.sectionHeading} id="club-year-overview-heading">Club year overview · {view.clubYear}</h2>
+      <h2 className={styles.sectionHeading} id="club-year-overview-heading">Club year overview · {yearLabel(view.clubYear)}</h2>
 
       <p className="inline-notice" role="status">
         <Eye aria-hidden="true" size={14} /> View only.{" "}
@@ -146,7 +147,7 @@ export default async function StaffOpenClubPage({
       </nav>
       {view.readOnly && (
         <p className="inline-notice" role="status">
-          Showing the {view.clubYear} roster, read-only. Everything else on this page is for {view.currentClubYear}.
+          Showing the {yearLabel(view.clubYear)} roster, read-only. Everything else on this page is for {yearLabel(view.currentClubYear)}.
         </p>
       )}
 

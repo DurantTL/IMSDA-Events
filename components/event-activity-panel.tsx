@@ -24,7 +24,8 @@ export function EventActivityPanel({
   showAll: boolean;
 }) {
   const label = kind === "club" ? "club" : "general";
-  const { entries } = selection;
+  // Seed entries are already dropped by `selectActivity`.
+  const entries = selection.entries;
   return (
     <section className="panel">
       <div className="section-heading">

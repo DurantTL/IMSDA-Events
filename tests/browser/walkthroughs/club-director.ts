@@ -411,10 +411,10 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-help": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return ctx.page.getByRole("button", { name: "Forms help" });
+        return ctx.page.getByRole("button", { name: "Help", exact: true });
       },
       "help-choices": async (ctx) => {
-        await ctx.page.getByRole("button", { name: "Forms help" }).click();
+        await ctx.page.getByRole("button", { name: "Help", exact: true }).click();
         return { target: ctx.page.getByText("Having form issues?"), alsoMark: ctx.page.getByText("Need more help?") };
       },
       "support-contact": async (ctx) => {

@@ -248,7 +248,7 @@ describe("the club year selector", () => {
     expect(html).toContain('<form data-clubs-year-form="true"');
     expect(html).toContain('<label for="clubs-year-select">Club year</label>');
     expect(html).toMatch(/<select id="clubs-year-select" name="year">/);
-    expect(html).toContain('<option value="2026-27" selected="">2026-27</option>');
+    expect(html).toContain('<option value="2026-27" selected="">2026–27</option>');
     expect(html).toMatch(/<button type="submit">Show<\/button>/);
     navigation.pathname = "/admin/people";
     expect(render({ user: admin })).not.toContain("data-clubs-year-form");

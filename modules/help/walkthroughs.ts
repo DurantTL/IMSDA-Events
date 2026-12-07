@@ -254,7 +254,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     id: "walkthrough-director-get-help",
     audience: "director",
     title: "Step by step: Get help",
-    summary: "Use the Forms help button for answers, and see how to reach the support team.",
+    summary: "Use the Help button for answers, and see how to reach the support team.",
     needs: ["A club role on at least one club."],
     changes: ["Nothing. Help only shows information."],
     verify: ["You can find the support email and phone number."],
@@ -263,9 +263,9 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     keywords: ["help", "support", "contact", "forms help", "email support", "phone", "need help", "translation", "step by step", "walkthrough", "screenshots"],
     sourceFiles: ["components/forms-help.tsx", "components/club-portal-masthead-view.tsx", "components/forms-help.module.css", "modules/system-admin/forms-help-contact.ts", "app/(public)/account/(portal)/clubs/[organizationId]/page.tsx", "components/club-overview.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
-      { id: "open-help", text: "On any club page, choose Forms help at the top.", alt: "A club page with the Forms help button at the top marked." },
-      { id: "help-choices", text: "Pick the choice that fits, such as Having form issues? or Need translation?.", alt: "The Forms help window listing Having form issues, Need translation and Need more help, with those three choices marked together." },
-      { id: "support-contact", text: "Choose Need more help? to see the support email and phone number.", alt: "The Forms help window showing the support email and phone number, with Need more help marked." },
+      { id: "open-help", text: "On any club page, choose Help at the top.", alt: "A club page with the Help button at the top marked." },
+      { id: "help-choices", text: "Pick the choice that fits, such as Having form issues? or Need translation?.", alt: "The Help window listing Having form issues, Need translation and Need more help, with those three choices marked together." },
+      { id: "support-contact", text: "Choose Need more help? to see the support email and phone number.", alt: "The Help window showing the support email and phone number, with Need more help marked." },
     ],
   },
 ];
