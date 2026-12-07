@@ -7359,6 +7359,9 @@ model ClubCharge {
   amountCents        Int
   payerPaysCardFee   Boolean              @default(true)
   sourceKind         ClubChargeSourceKind @default(MANUAL)
+  /// The club-made form reply this charge is for (#2100), set only on a FORM_REPLY charge and only to a reply of the same club.
+  /// One charge per reply. A payment counts on this charge and nowhere else: the answers page reads it back through here.
+  formReplyId        String?              @unique
   status             ClubChargeStatus     @default(OPEN)
   paidAt             DateTime?
   /// What the payer paid in all (price plus any card fee), set when the payment is counted (#2095). Null before then.
@@ -7379,6 +7382,7 @@ model ClubCharge {
 
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember?        @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  formReply    ClubMadeFormReply?       @relation(fields: [formReplyId], references: [id], onDelete: SetNull)
   cardAttempts ClubCardPaymentAttempt[]
   refunds      ClubChargeRefund[]
 
@@ -9363,6 +9367,9 @@ model ClubMadeForm {
   createdByAccountId String?
   /// Addresses told, with no answers in the email, when a family replies (#2099). At most 10, lower-cased.
   replyAlertEmails   String[]           @default([])
+  /// An optional fee (#2100): a fixed amount and or an amount per choice, and whether the family pays the card fee. Null is no
+  /// fee. Locked with the questions once the form is sent. Shape and checks: `madeFormFeeSchema`.
+  fee                Json?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -9446,12 +9453,19 @@ model ClubMadeFormReply {
   submittedAt     DateTime
   paidAt          DateTime?
   paidByAccountId String?
+  /// What the family owed when they answered (#2100), worked out on the server from the form's fee and the stored answers.
+  /// Null on a form with no fee.
+  feeCents        Int?
+  /// Set when ticking Paid by hand closed this reply's open card charge (#2100), so clearing the tick can open it again. Only a
+  /// charge closed this way is ever reopened; one cancelled from the Charges page is left alone.
+  cardClosedByTickAt DateTime?
   createdAt       DateTime  @default(now())
 
   form         ClubMadeForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   link         ClubMadeFormLink  @relation(fields: [linkId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  charge       ClubCharge?
 
   @@index([formId])
   @@index([organizationId])
@@ -13582,6 +13596,17 @@ model ClubLedgerEntry {
   checkNumber        String?             @db.VarChar(40)
   /// Sent with a recorded dues payment so a double submit adds one line. Unique per club.
   idempotencyKey     String?             @db.VarChar(80)
+  /// One photo or PDF of a paper receipt (#1693, piece 3), all null when none is attached. `receiptStorageKey` is a
+  /// generated path under the shared asset storage (partition `club-ledger-receipts`), never the uploader's file name;
+  /// `receiptFileName` is the sanitized original name, kept only as a label. Voiding a line keeps its receipt.
+  receiptStorageKey  String?             @db.VarChar(200)
+  receiptFileName    String?             @db.VarChar(120)
+  receiptContentType String?             @db.VarChar(40)
+  receiptByteSize    Int?
+  receiptChecksum    String?             @db.VarChar(64)
+  receiptAddedAt     DateTime?
+  receiptAddedByAccountId String?
+  receiptAddedByUserId    String?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 

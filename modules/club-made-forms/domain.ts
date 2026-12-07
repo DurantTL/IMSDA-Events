@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isEmail } from "@/lib/field-validation";
 import { clubQuestionRefusalKind, outingRecipientEmail } from "@/modules/club-forms/outing-domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
+import { formatCents } from "@/modules/payments/format-cents";
 import { registrationFormDefinitionSchema, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 
 /**
@@ -44,12 +45,40 @@ export const madeFormQuestionSchema = z.object({
 
 export type MadeFormQuestion = z.infer<typeof madeFormQuestionSchema>;
 
+// ---------------------------------------------------------------------------
+// Fee (#2100)
+
+/** The smallest price and the largest total a form may charge: the same limits as any club charge (#2094). */
+export const MADE_FORM_FEE_MIN_CENTS = 100;
+export const MADE_FORM_FEE_MAX_CENTS = 500_000;
+/** One price per choice at most: 20 questions of 12 choices would never be priced by hand. */
+export const MADE_FORM_MAX_PRICED_CHOICES = 60;
+
+/**
+ * A form's optional fee: one fixed amount, and or an amount for each priced choice (for example camp-out $25, shirt $12).
+ * `question` is the question's number (1 first) and `option` the choice's exact text. `payerPaysCardFee` is the club's card-fee
+ * choice for this form: the family pays the card fee on top (the default) or the club does.
+ */
+export const madeFormFeeSchema = z.object({
+  fixedCents: z.number({ error: "Enter an amount like 15.00." }).int("Enter an amount like 15.00.").min(0).max(MADE_FORM_FEE_MAX_CENTS, "That amount is too large. Check the decimal point.").default(0),
+  choices: z.array(z.object({
+    question: z.number().int().min(1).max(MADE_FORM_MAX_QUESTIONS),
+    option: z.string().trim().min(1).max(60),
+    cents: z.number({ error: "Enter an amount like 12.00." }).int("Enter an amount like 12.00.").min(MADE_FORM_FEE_MIN_CENTS, "A price must be at least $1.00.").max(MADE_FORM_FEE_MAX_CENTS, "That amount is too large. Check the decimal point."),
+  }).strict()).max(MADE_FORM_MAX_PRICED_CHOICES).default([]),
+  payerPaysCardFee: z.boolean().default(true),
+}).strict();
+
+export type MadeFormFee = z.infer<typeof madeFormFeeSchema>;
+
 export const madeFormInputSchema = z.object({
   name: z.string().trim().min(3, "Enter a name for the form (at least 3 characters).").max(80, "The name can be 80 characters or fewer."),
   note: z.string().trim().max(500, "The note can be 500 characters or fewer.").default(""),
   questions: z.array(madeFormQuestionSchema)
     .min(1, "Add at least one question.")
     .max(MADE_FORM_MAX_QUESTIONS, `Ask ${MADE_FORM_MAX_QUESTIONS} questions or fewer.`),
+  /** Null (the default) is a form with no fee: it behaves exactly as it did before fees (#2100). */
+  fee: madeFormFeeSchema.nullable().default(null),
 }).strict();
 
 export type MadeFormInput = z.infer<typeof madeFormInputSchema>;
@@ -101,14 +130,48 @@ export function parseMadeFormInput(raw: unknown): MadeFormInput {
     const problem = madeFormQuestionProblem(question, `q_${number}`);
     if (problem) issues.push({ key: `question:${number}`, message: `Question ${number} ${problem}` });
   });
+  const questions = input.questions.map((question) => ({ ...question, options: isMadeFormChoiceType(question.type) ? question.options : [] }));
+  const fee = input.fee ? checkMadeFormFee(input.fee, questions, issues) : null;
   if (issues.length > 0) throw new ClubFormError("VALIDATION_FAILED", issues[0].message, issues);
   // Only a "pick" question keeps its choices.
-  return { ...input, questions: input.questions.map((question) => ({ ...question, options: isMadeFormChoiceType(question.type) ? question.options : [] })) };
+  return { ...input, questions, fee };
+}
+
+/**
+ * A fee's own checks, against the questions it prices: each priced choice must be a real choice of a pick question, once, and
+ * the dearest possible total must stay within a club charge's limit. A fee with no amount at all is no fee (null).
+ */
+function checkMadeFormFee(fee: MadeFormFee, questions: readonly MadeFormQuestion[], issues: Issue[]): MadeFormFee | null {
+  const seen = new Set<string>();
+  const priceOf = new Map<number, number[]>();
+  for (const choice of fee.choices) {
+    const question = questions[choice.question - 1];
+    if (!question || !isMadeFormChoiceType(question.type)) {
+      issues.push({ key: "fee", message: `A price is set for a choice on question ${choice.question}, which is not a pick question.` });
+      continue;
+    }
+    if (!question.options.includes(choice.option)) {
+      issues.push({ key: "fee", message: `A price is set for a choice that question ${choice.question} does not offer.` });
+      continue;
+    }
+    const id = `${choice.question}\u0000${choice.option}`;
+    if (seen.has(id)) {
+      issues.push({ key: "fee", message: `Question ${choice.question} prices the same choice twice.` });
+      continue;
+    }
+    seen.add(id);
+    priceOf.set(choice.question, [...(priceOf.get(choice.question) ?? []), choice.cents]);
+  }
+  if (fee.fixedCents > 0 && fee.fixedCents < MADE_FORM_FEE_MIN_CENTS) issues.push({ key: "fee", message: "The fixed amount must be at least $1.00." });
+  let dearest = fee.fixedCents;
+  for (const [number, prices] of priceOf) dearest += questions[number - 1]?.type === "PICK_SEVERAL" ? prices.reduce((sum, cents) => sum + cents, 0) : Math.max(...prices);
+  if (dearest > MADE_FORM_FEE_MAX_CENTS) issues.push({ key: "fee", message: `The most a family could owe is ${formatCents(dearest)}. A form can charge at most ${formatCents(MADE_FORM_FEE_MAX_CENTS)}.` });
+  return fee.fixedCents === 0 && fee.choices.length === 0 ? null : fee;
 }
 
 /** Reads a stored form's JSON back; one that no longer parses reads as not usable. */
-export function readStoredMadeForm(row: { name: string; note: string; questions: unknown }): MadeFormInput | null {
-  const parsed = madeFormInputSchema.safeParse({ name: row.name, note: row.note, questions: row.questions });
+export function readStoredMadeForm(row: { name: string; note: string; questions: unknown; fee?: unknown }): MadeFormInput | null {
+  const parsed = madeFormInputSchema.safeParse({ name: row.name, note: row.note, questions: row.questions, fee: row.fee ?? null });
   return parsed.success ? parsed.data : null;
 }
 
@@ -224,3 +287,83 @@ export function madeFormAnswerRows(questions: readonly MadeFormQuestion[], answe
     return { label: question.label, value: text || "No answer" };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Fee amounts (#2100)
+
+/** The answers a choice question was given, as a list of the choices picked. */
+function pickedChoices(value: unknown): string[] {
+  return (Array.isArray(value) ? value : typeof value === "string" ? [value] : []).filter((item): item is string => typeof item === "string");
+}
+
+/**
+ * What a family owes for these answers, in cents: the fixed amount plus the price of each priced choice they picked. The ONE
+ * place the amount is worked out. The server calls it on the answers it stored after its own clean-up; the fill-in page calls
+ * it only to show a running total, and the browser's number is never sent or trusted.
+ */
+export function madeFormFeeCents(fee: MadeFormFee | null, questions: readonly MadeFormQuestion[], answers: Record<string, unknown>): number {
+  if (!fee) return 0;
+  let total = fee.fixedCents;
+  fee.choices.forEach((choice) => {
+    const question = questions[choice.question - 1];
+    if (!question || !isMadeFormChoiceType(question.type) || !question.options.includes(choice.option)) return;
+    const picked = pickedChoices(answers[madeFormQuestionKey(choice.question - 1)]);
+    // A pick-one answer is one choice; a repeated choice in a pick-several answer is counted once.
+    if (new Set(picked).has(choice.option) && (question.type === "PICK_SEVERAL" || picked.length === 1)) total += choice.cents;
+  });
+  return total;
+}
+
+/** The fee as lines for a person to read: the fixed amount, then each priced choice with its question. Empty without a fee. */
+export function madeFormFeeLines(fee: MadeFormFee | null, questions: readonly MadeFormQuestion[]): Array<{ label: string; cents: number }> {
+  if (!fee) return [];
+  return [
+    ...(fee.fixedCents > 0 ? [{ label: "Fee for this form", cents: fee.fixedCents }] : []),
+    ...fee.choices.flatMap((choice) => {
+      const question = questions[choice.question - 1];
+      return question ? [{ label: `${question.label}: ${choice.option}`, cents: choice.cents }] : [];
+    }),
+  ];
+}
+
+/** One short line for the director's page: "No fee", "$15.00", "$15.00 plus prices on some choices" or "Prices on 2 choices". */
+export function madeFormFeeSummary(fee: MadeFormFee | null): string {
+  if (!fee) return "No fee";
+  const count = fee.choices.length;
+  if (count === 0) return formatCents(fee.fixedCents);
+  return fee.fixedCents > 0 ? `${formatCents(fee.fixedCents)} plus prices on some choices` : `Prices on ${count} ${count === 1 ? "choice" : "choices"}`;
+}
+
+// ---------------------------------------------------------------------------
+// How a reply was paid (#2100)
+
+export type MadeFormPayment = "CARD" | "CARD_PARTLY_REFUNDED" | "CARD_REFUNDED" | "HAND" | "UNPAID" | "CARD_PENDING";
+
+export const madeFormPaymentLabel: Record<MadeFormPayment, string> = {
+  CARD: "Paid by card",
+  CARD_PARTLY_REFUNDED: "Paid by card, partly refunded",
+  CARD_REFUNDED: "Paid by card, refunded",
+  HAND: "Paid by hand",
+  UNPAID: "Unpaid",
+  CARD_PENDING: "Unpaid, card payment not finished",
+};
+
+/**
+ * How one reply stands. A charge that was paid by card wins over a hand tick (the money is in the club's account); a hand
+ * tick wins over an open charge; an open charge is "card payment not finished". A cancelled charge counts as no charge.
+ * `charge` must already be this club's charge for this reply: the repository only ever passes one found by both ids.
+ */
+export function madeFormPaymentState(
+  reply: { paidAt: Date | null },
+  charge: { status: "OPEN" | "PAID" | "CANCELLED"; refundState: "NONE" | "PARTIAL" | "FULL" } | null,
+): MadeFormPayment {
+  if (charge?.status === "PAID") return charge.refundState === "FULL" ? "CARD_REFUNDED" : charge.refundState === "PARTIAL" ? "CARD_PARTLY_REFUNDED" : "CARD";
+  if (reply.paidAt) return "HAND";
+  return charge?.status === "OPEN" ? "CARD_PENDING" : "UNPAID";
+}
+
+/** Whether a card payment was taken for this reply, refunded or not: the Paid tick has nothing left to say. */
+export const madeFormPaidByCard = (state: MadeFormPayment) => state === "CARD" || state === "CARD_PARTLY_REFUNDED" || state === "CARD_REFUNDED";
+
+/** Whether the money for this reply counts as in: paid by card (not refunded in full) or ticked by hand. */
+export const madeFormPaymentCounts = (state: MadeFormPayment) => state === "CARD" || state === "CARD_PARTLY_REFUNDED" || state === "HAND";

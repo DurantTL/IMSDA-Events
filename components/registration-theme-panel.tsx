@@ -111,7 +111,7 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
         ? "There is no saved draft to publish."
         : report.passes
           ? ""
-          : `${report.failing.length} contrast ${report.failing.length === 1 ? "check fails" : "checks fail"}: ${report.failing.map((check) => check.label).join("; ")}.`;
+          : `${report.failing.length} readability ${report.failing.length === 1 ? "check fails" : "checks fail"}: ${report.failing.map((check) => check.label).join("; ")}.`;
 
   function setColor(key: ThemeColorKey, value: string) {
     setHexText((current) => ({ ...current, [key]: value }));
@@ -388,7 +388,7 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
           </div>
 
           <div>
-            <h4 className={styles.subheading}>Contrast checks</h4>
+            <h4 className={styles.subheading}>Readability checks</h4>
             <p className={styles.help}>{report.checks.length - report.failing.length} of {report.checks.length} checks pass.{report.passes ? "" : " A look can only be published when every check passes."}</p>
             {report.failing.length > 0 && (
               <ul className={styles.checks} data-testid="registration-theme-checks">

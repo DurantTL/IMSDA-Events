@@ -35,7 +35,7 @@ import { staffWorkspaceOptions } from "@/modules/access/workspace-contexts";
 import { adminRoleLanding, type AdminRole, type AdminRoleCounts } from "@/modules/access/admin-roles-domain";
 import {
   eventsAdminHomeItem,
-  helpPageTitle,
+  helpHeaderLabel,
   staffShellPageTitle,
   withCurrentEvent,
 } from "@/components/staff-navigation";
@@ -326,8 +326,8 @@ export function AppShell({
         <BrandLink guarded className={styles.brand} section={{ text: "Events", productFirst: true, className: styles.brandText }} />
         <StaffHeaderSearch destinations={searchDestinations} inputId={destinationSearchInputId} />
         <div className={styles.topActions}>
-          <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpPageTitle} aria-current={isHelpRoute ? "page" : undefined}>
-            <LifeBuoy aria-hidden="true" size={18} /><span>{helpPageTitle}</span>
+          <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpHeaderLabel} aria-current={isHelpRoute ? "page" : undefined}>
+            <LifeBuoy aria-hidden="true" size={18} /><span>{helpHeaderLabel}</span>
           </GuardedLink>
           <StaffCreateMenu isSystemAdmin={isSystemAdmin} clubFormsAccess={isSystemAdmin || held.includes("CLUBS_ADMIN")} canManageForms={selectedPermissions.has("MANAGE_FORMS")} eventId={place.inEvent ? selectedEventId : ""} />
           {isSystemAdmin && <AdminAttentionBell />}

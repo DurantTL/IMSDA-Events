@@ -12,6 +12,8 @@ import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers } from "@/components/club-form-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { LockKeyhole } from "lucide-react";
+import type { ReactNode } from "react";
+
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { DateInput } from "@/components/club-form-date-input";
 import { inputAttributesFor } from "@/lib/field-validation";
@@ -63,7 +65,7 @@ type Props = {
     doneHref: string;
   }
   /** `madeForm` (#2098): a club-made form's link, answered at its own API and kept apart in the local draft; its button says Send answers. */
-  | { mode: "link"; token: string; madeForm?: boolean }
+  | { mode: "link"; token: string; madeForm?: boolean; costPanel?: (answers: Answers) => { panel: ReactNode; submitLabel: string | null } }
   /** A public open application (#1229): anyone with the link, who picks their club (id and name only) or "Not listed". */
   | { mode: "open"; templateKey: string; clubs: Array<{ id: string; name: string }> }
 );
@@ -107,6 +109,8 @@ export function ClubFormFillIn(props: Props) {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [notice, setNotice] = useState("");
   const [doneMessage, setDoneMessage] = useState("");
+  /** A club-made form's own card checkout (#2100), set when the club takes card payment and the form has a fee. */
+  const [payPath, setPayPath] = useState("");
   // Open applications: the club choice, and one key per fill so a repeated submit returns the first result (#1229).
   const [clubChoice, setClubChoice] = useState("");
   const [unlistedClubName, setUnlistedClubName] = useState("");
@@ -258,6 +262,7 @@ export function ClubFormFillIn(props: Props) {
         issues?: Issue[];
         submission?: { id: string; status: string };
         confirmationMessage?: string;
+        payPath?: string;
       };
       if (!response.ok) {
         // A single-use link that is already used or withdrawn (404): the saved answers have nowhere to go.
@@ -270,6 +275,10 @@ export function ClubFormFillIn(props: Props) {
       answerDraft.clear();
       if (props.mode !== "club") {
         setDoneMessage(result.confirmationMessage ?? "Thank you. Your form has been received.");
+        if (typeof result.payPath === "string" && result.payPath.startsWith("/pay/club/")) {
+          setPayPath(result.payPath);
+          window.location.assign(result.payPath);
+        }
         return;
       }
       if (submit) {
@@ -287,11 +296,16 @@ export function ClubFormFillIn(props: Props) {
     }
   }
 
+  // A club-made form's cost (#2100): a panel and a button label worked out from the answers so far. Display only; the server
+  // works the amount out again from the answers it stores.
+  const cost = props.mode === "link" && props.costPanel ? props.costPanel(answers) : null;
+
   if (doneMessage) {
     return (
       <div className="inline-notice success club-form-done" role="status">
         <strong>{doneMessage}</strong>
         {props.mode === "link" && <span> This link has now been used and cannot be opened again.</span>}
+        {payPath && <span> <a href={payPath}>Pay by card</a> (we are taking you there now).</span>}
       </div>
     );
   }
@@ -414,6 +428,8 @@ export function ClubFormFillIn(props: Props) {
         );
       })}
 
+      {cost?.panel}
+
       {answerDraft.notice && (
         <DraftRestoredNotice
           kind={answerDraft.notice}
@@ -441,7 +457,7 @@ export function ClubFormFillIn(props: Props) {
         {props.mode === "club" && (
           <button className="secondary-button" disabled={saving} onClick={() => void send(false)} type="button">Save draft</button>
         )}
-        <SubmitButton className="primary-button" label={props.mode === "link" && props.madeForm ? "Send answers" : "Submit form"} submitting={saving} submittingLabel={props.mode === "link" && props.madeForm ? "Sending…" : "Submitting…"} />
+        <SubmitButton className="primary-button" label={props.mode === "link" && props.madeForm ? (cost?.submitLabel ?? "Send answers") : "Submit form"} submitting={saving} submittingLabel={props.mode === "link" && props.madeForm ? "Sending…" : "Submitting…"} />
       </div>
     </form>
   );

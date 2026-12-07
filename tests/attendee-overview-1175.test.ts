@@ -235,7 +235,7 @@ describe("registration card (#1175)", () => {
   it("shows the event, dates, location, code, people, state and View registration into the existing hub", () => {
     const html = renderCard(registration("fr1", "SUBMITTED", { eventName: "Family Retreat 2027" }));
     expect(html).toContain("Family Retreat 2027");
-    expect(html).toContain("April 23, 2027 – April 25, 2027");
+    expect(html).toContain("Apr 23–25, 2027");
     expect(html).toContain("Synthetic Campground");
     expect(html).toContain("#SYN-FR1");
     expect(html).toContain("2 people registered");
@@ -269,7 +269,7 @@ describe("registration card (#1175)", () => {
       payment: { state: "PAID", label: "Paid in full", detail: "", paymentEligible: false },
     }));
     expect(past).toContain("Paid in full");
-    expect(past).toContain("January 10, 2026");
+    expect(past).toContain("Jan 10–11, 2026");
   });
 
   it("handles a long event name and a single person without clipping markup", () => {
@@ -281,7 +281,7 @@ describe("registration card (#1175)", () => {
 
   it("builds the date tile in the event's own time zone", () => {
     expect(eventCardDates({ startsAt: "2027-04-24T02:00:00.000Z", endsAt: "2027-04-24T04:00:00.000Z", timezone: "America/Chicago" }))
-      .toEqual({ month: "Apr", day: "23", range: "April 23, 2027" });
+      .toEqual({ month: "Apr", day: "23", range: "Apr 23, 2027" });
   });
 });
 

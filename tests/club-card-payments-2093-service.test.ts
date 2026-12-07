@@ -292,6 +292,25 @@ describe("finishing a connection", () => {
     expect(stub.revoke).toHaveBeenCalledWith("access-token-synthetic-1", { onlyThisToken: true });
   });
 
+  it("Stripe: ends the account's link when saving fails, unless another club uses the account", async () => {
+    const stripeAdapter = { ...adapter, provider: "STRIPE" as const };
+    const stripeDetails = { ...details, accountId: "acct_synthStripe", locationId: "acct_synthStripe" };
+    const attempt = async (club: string) => {
+      const { redirectUrl } = await startClubPaymentConnection(club, "STRIPE", director, { adapter: stripeAdapter, now: NOW });
+      stub.completeConnection.mockResolvedValue({ ...stripeDetails });
+      db.failCreate = true;
+      await expect(completeClubPaymentConnection({ state: stateFrom(redirectUrl), code: "c", actor: director, organizationId: club, provider: "STRIPE" }, { adapter: stripeAdapter, now: NOW })).rejects.toThrow("synthetic database failure");
+      db.failCreate = false;
+    };
+    await attempt(CLUB_A);
+    expect(stub.revoke).toHaveBeenLastCalledWith("access-token-synthetic-1", { onlyThisToken: false, accountId: "acct_synthStripe" });
+    // Another club already uses the same account: only this club's stored token is dropped, the link stays.
+    db.connections.push({ id: "other", organizationId: CLUB_B, provider: "STRIPE", status: "APPROVED", providerAccountId: "acct_synthStripe", createdAt: new Date() });
+    stub.revoke.mockClear();
+    await attempt(CLUB_A);
+    expect(stub.revoke).toHaveBeenLastCalledWith("access-token-synthetic-1", { onlyThisToken: true, accountId: "acct_synthStripe" });
+  });
+
   it("does not start a connection while stored values are locked", async () => {
     db.sealOk = false;
     await expect(startClubPaymentConnection(CLUB_A, "SQUARE", director)).rejects.toMatchObject({ code: "DATA_KEY_UNAVAILABLE" });

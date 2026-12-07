@@ -264,8 +264,8 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     sourceFiles: ["components/forms-help.tsx", "components/account-shell-bar.tsx", "components/forms-help.module.css", "modules/system-admin/forms-help-contact.ts", "app/(public)/account/(portal)/clubs/[organizationId]/page.tsx", "components/club-overview.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-help", text: "On any club page, choose Help at the top.", alt: "A club page with the Help button at the top marked." },
-      { id: "help-choices", text: "Pick the choice that fits, such as Having form issues? or Need translation?.", alt: "The Forms help window listing Having form issues, Need translation and Need more help, with those three choices marked together." },
-      { id: "support-contact", text: "Choose Need more help? to see the support email and phone number.", alt: "The Forms help window showing the support email and phone number, with Need more help marked." },
+      { id: "help-choices", text: "Pick the choice that fits, such as Having form issues? or Need translation?.", alt: "The Help window listing Having form issues, Need translation and Need more help, with those three choices marked together." },
+      { id: "support-contact", text: "Choose Need more help? to see the support email and phone number.", alt: "The Help window showing the support email and phone number, with Need more help marked." },
     ],
   },
 ];

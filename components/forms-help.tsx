@@ -9,12 +9,12 @@ import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 import { telHref, type FormsHelpContact } from "@/modules/system-admin/forms-help-contact";
 
 /**
- * The small "Forms help" link and popup (#1445): ad-blocker and browser fixes, translation steps in English and Spanish,
+ * The small "Help" link (was "Forms help") and popup (#1445): ad-blocker and browser fixes, translation steps in English and Spanish,
  * and the help contact. A quiet text-style button in normal page flow; the popup is a compact dialog on desktop and a
  * short bottom sheet on a phone. Every section starts collapsed (native details), so only headings show until tapped.
  * Dialog behavior (focus trap, Escape, focus back to the button) comes from the shared useAccessibleDialog hook.
  */
-export function FormsHelp({ contact, className, labelClassName, label = "Forms help" }: {
+export function FormsHelp({ contact, className, labelClassName, label = "Help" }: {
   contact: FormsHelpContact;
   /** The button's words. The dialog keeps its "Forms help" title. The shared top bar says "Help". */
   label?: string;
@@ -47,7 +47,7 @@ export function FormsHelp({ contact, className, labelClassName, label = "Forms h
         >
           <section aria-labelledby="forms-help-title" aria-modal="true" className={`modal-card ${styles.card}`} ref={dialogRef} role="dialog" tabIndex={-1}>
             <div className={styles.head}>
-              <h2 id="forms-help-title">Forms help</h2>
+              <h2 id="forms-help-title">Help</h2>
               <button aria-label="Close" className={`icon-button modal-close-button ${styles.close}`} onClick={close} type="button">
                 <X aria-hidden="true" size={18} />
               </button>

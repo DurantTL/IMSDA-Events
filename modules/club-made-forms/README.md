@@ -57,6 +57,34 @@ working if the member is no longer active on the roster.
   listed under a collapsed Past years part of the Club-made forms section. Nothing is closed or deleted; a draft is
   always current. "Start the new year" also shows when only club-made forms are from earlier years.
 
+## Fees (#2100)
+
+A form may carry an optional fee, set by the director while the form is a draft and locked with the questions once it is sent.
+`ClubMadeForm.fee` is null (no fee: the form behaves exactly as before) or `{ fixedCents, choices: [{ question, option, cents }],
+payerPaysCardFee }`: one fixed amount and or a price per choice of a pick question (camp-out $25, shirt $12). `madeFormFeeSchema`
+and `checkMadeFormFee` (`domain.ts`) refuse a price on a choice the form does not offer, a price under $1.00, and a form whose
+dearest possible total is over a club charge's limit. Sample forms (#2099) carry no fee; copying a form copies its fee.
+
+- **The server owns the amount.** `madeFormFeeCents` works the total out from the answers the server stored (after
+  `sanitizeClubFormAnswers`, so only the form's own keys count). The fill-in page uses the same function only to show a
+  running total; the browser never sends an amount. The result is kept on the reply as `feeCents`.
+- **Card option.** Only while the club has an approved connection with an account and location (#2093), the Card payments
+  feature on and the provider configured (`clubCardPaymentAvailable` in `modules/club-payments/form-charge.ts`, the same
+  `payAvailability` test the pay page uses). Asked on the page and again, inside the transaction, when the answers are sent.
+  Otherwise the family sees the cost and the director keeps using the Paid tick.
+- **The charge.** On submit, with a fee the card can take ($1.00 up to a club charge's limit) and card available, one
+  `ClubCharge` (`sourceKind FORM_REPLY`, `formReplyId` unique, the club's own `organizationId`, the form's card-fee choice) is
+  made in the same transaction as the reply. The response carries the family's private `/pay/club/<token>` path, shown once;
+  only its hash is stored. The family then pays at the #2094 checkout, to the club's connected account, and the signed webhook
+  counts the payment on the charge. Nothing in this module marks money received. A family who leaves before paying has an open
+  charge the director can see under the club's Charges (new link, email the link or cancel).
+- **Reading it back.** `loadMadeFormTracking` finds a reply's charge by the reply AND the club, so a charge of another club can
+  never mark this club's reply paid. A reply reads Paid by card (partly refunded, refunded: from #2095's refund totals), Paid by
+  hand (the director's tick) or Unpaid. A reply paid by card has no tick. Ticking Paid by hand on a reply whose charge is still
+  open cancels that charge so the family can't pay twice (refused while a card payment is being confirmed).
+- **Refunds** are the #2095 path (the club's own payment dashboard and its signed webhook). There is no refund control here.
+- `modules/club-payments/form-charge.ts` never reads a club-made form table (the isolation test keeps that true).
+
 ## Why separate tables
 
 Club-made forms use their own tables (`ClubMadeForm`, `ClubMadeFormLink`, `ClubMadeFormReply`), not the conference

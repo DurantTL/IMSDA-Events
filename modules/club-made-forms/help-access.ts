@@ -273,8 +273,34 @@ export async function openSharedMadeForm(helper: MadeFormHelper, formId: string,
   await audit(HELP_AUDIT_ACTIONS.VIEWED, "A helper opened a club-made form's answers.", { kind: "HELPER", helper }, {
     organizationId: grant.organizationId, formId, grantId: grant.id, helperKind: helper.kind, helperId: madeFormHelperId(helper),
   });
-  return { clubName: club?.name ?? "the club", endsAt: grant.expiresAt?.toISOString() ?? null, tracking };
+  return { clubName: club?.name ?? "the club", endsAt: grant.expiresAt?.toISOString() ?? null, tracking: helperView(tracking) };
 }
+
+/**
+ * What a helper may see of one form (#2100). Club money (the fee, what each family owed and how a reply was paid) is for the
+ * director and deputy only, so none of it is passed on: the helper view keeps whether the club marked a reply paid, nothing more.
+ */
+function helperView(tracking: Awaited<ReturnType<typeof loadMadeFormTracking>>) {
+  return {
+    id: tracking.id,
+    name: tracking.name,
+    note: tracking.note,
+    questions: tracking.questions,
+    counts: tracking.counts,
+    totals: tracking.totals,
+    members: tracking.members.map((member) => ({
+      memberId: member.memberId,
+      name: member.name,
+      state: member.state,
+      expiresAt: member.expiresAt,
+      withdrawnAt: member.withdrawnAt,
+      answeredAt: member.answeredAt,
+      reply: member.reply ? { id: member.reply.id, paid: member.reply.paid, paidAt: member.reply.paidAt, rows: member.reply.rows } : null,
+    })),
+  };
+}
+
+export type SharedMadeFormView = ReturnType<typeof helperView>;
 
 // ---------------------------------------------------------------------------
 // CSV
