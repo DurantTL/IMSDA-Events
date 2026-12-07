@@ -1,0 +1,39 @@
+-- Club card payments, part 3 (#2095). Additive: three nullable or defaulted columns on "ClubCharge" and one new table for
+-- completed refunds. Nothing is written until a club's own payment account sends a signed refund notice. The event card
+-- path ("Payment", "Refund", "SquareWebhookEvent") is not touched. Applying it in production is a human step.
+
+-- AlterTable
+ALTER TABLE "ClubCharge" ADD COLUMN "paidCents" INTEGER,
+ADD COLUMN "refundedCents" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "lastRefundedAt" TIMESTAMP(3);
+
+-- CreateTable
+CREATE TABLE "ClubChargeRefund" (
+    "id" TEXT NOT NULL,
+    "organizationId" TEXT NOT NULL,
+    "chargeId" TEXT NOT NULL,
+    "attemptId" TEXT NOT NULL,
+    "providerRefundId" TEXT NOT NULL,
+    "providerPaymentId" TEXT NOT NULL,
+    "amountCents" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL DEFAULT 'USD',
+    "refundedAt" TIMESTAMP(3) NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ClubChargeRefund_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ClubChargeRefund_providerRefundId_key" ON "ClubChargeRefund"("providerRefundId");
+
+-- CreateIndex
+CREATE INDEX "ClubChargeRefund_chargeId_refundedAt_idx" ON "ClubChargeRefund"("chargeId", "refundedAt");
+
+-- CreateIndex
+CREATE INDEX "ClubChargeRefund_organizationId_refundedAt_idx" ON "ClubChargeRefund"("organizationId", "refundedAt");
+
+-- AddForeignKey
+ALTER TABLE "ClubChargeRefund" ADD CONSTRAINT "ClubChargeRefund_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ClubChargeRefund" ADD CONSTRAINT "ClubChargeRefund_chargeId_fkey" FOREIGN KEY ("chargeId") REFERENCES "ClubCharge"("id") ON DELETE CASCADE ON UPDATE CASCADE;

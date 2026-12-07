@@ -14,6 +14,8 @@ import {
   quoteClubCharge,
   STALE_ATTEMPT_MS,
   type ClubChargeQuote,
+  chargeRefundState,
+  type ClubChargeRefundState,
   type ClubChargeStatusKey,
   type PayBlockReason,
   type PayClubChargeInput,
@@ -52,6 +54,8 @@ export type PublicChargeView = {
   clubName: string;
   description: string;
   status: ClubChargeStatusKey;
+  /** Whether the club has refunded this payment (#2095), with the amount and date; nothing else about it. */
+  refund: { state: ClubChargeRefundState; refundedCents: number; refundedAt: string | null };
   quote: ClubChargeQuote;
   payerPaysCardFee: boolean;
   state: PublicChargeState;
@@ -93,6 +97,9 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
       amountCents: true,
       payerPaysCardFee: true,
       status: true,
+      paidCents: true,
+      refundedCents: true,
+      lastRefundedAt: true,
       organization: { select: { name: true, type: true, isActive: true } },
       cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
     },
@@ -113,6 +120,7 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     clubName: charge.organization.name,
     description: charge.description,
     status: charge.status,
+    refund: { state: chargeRefundState(charge), refundedCents: charge.refundedCents, refundedAt: charge.lastRefundedAt ? charge.lastRefundedAt.toISOString() : null },
     quote: quoteClubCharge(charge),
     payerPaysCardFee: charge.payerPaysCardFee,
     confirming: charge.cardAttempts.length > 0,

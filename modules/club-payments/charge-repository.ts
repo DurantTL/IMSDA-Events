@@ -15,6 +15,8 @@ import {
   clubChargePayPath,
   quoteClubCharge,
   type ClubChargeQuote,
+  chargeRefundState,
+  type ClubChargeRefundState,
   type ClubChargeStatusKey,
   type CreateClubChargeInput,
 } from "@/modules/club-payments/charge-domain";
@@ -79,6 +81,10 @@ export type ClubChargeRow = {
   memberName: string | null;
   createdAt: string;
   paidAt: string | null;
+  /** Refunds made in the club's own payment dashboard (#2095): none, in part, or in full, with the total and the last date. */
+  refundState: ClubChargeRefundState;
+  refundedCents: number;
+  refundedAt: string | null;
   /** A payment is being confirmed right now, so the charge cannot be cancelled yet. */
   paymentInProgress: boolean;
   quote: ClubChargeQuote;
@@ -119,6 +125,9 @@ export async function loadClubChargesPage(
         status: true,
         createdAt: true,
         paidAt: true,
+        paidCents: true,
+        refundedCents: true,
+        lastRefundedAt: true,
         rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
         cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
       },
@@ -140,6 +149,9 @@ export async function loadClubChargesPage(
       memberName: row.rosterMember?.person ? formatPersonName(row.rosterMember.person) : null,
       createdAt: row.createdAt.toISOString(),
       paidAt: row.paidAt ? row.paidAt.toISOString() : null,
+      refundState: chargeRefundState(row),
+      refundedCents: row.refundedCents,
+      refundedAt: row.lastRefundedAt ? row.lastRefundedAt.toISOString() : null,
       paymentInProgress: row.cardAttempts.length > 0,
       quote: quoteClubCharge(row),
     })),

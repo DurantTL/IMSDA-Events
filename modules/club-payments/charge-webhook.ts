@@ -3,6 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { applyClubRefund } from "@/modules/club-payments/charge-refund";
+import { addCardLedgerLine, cardPaymentLedgerKey } from "@/modules/club-payments/charge-ledger";
 import { CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, clubChargeReceiptEmail } from "@/modules/club-payments/charge-email";
 import type { ClubWebhookOutcome, ParsedClubWebhook } from "@/modules/club-payments/charge-domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
@@ -21,7 +23,8 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *   no-op, and a failed transaction records nothing, so Square's retry is handled in full.
  * - **Nothing counts twice.** Status moves only forward and the attempt row is locked while it moves. A second payment
  *   for a charge that is already paid, or for a cancelled one, is kept as evidence and raised to staff, never applied.
- * - Refunds and ledger lines are #2095 and are not touched here.
+ * - Refunds made in the club's own Square dashboard (#2095) are applied by `charge-refund`, in this same transaction with the
+ *   same event record. A payment counted here also becomes a money-in line in the club's ledger when it has one (`charge-ledger`).
  */
 
 export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
@@ -36,7 +39,7 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
         providerEventId: event.eventId,
         eventType: event.eventType,
         merchantId: event.merchantId,
-        objectId: payment?.id ?? null,
+        objectId: payment?.id ?? event.refund?.id ?? null,
         outcome: "PENDING",
         payloadHash,
         occurredAt: event.occurredAt,
@@ -50,6 +53,10 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
       return { outcome, receiptMessageId, review: review && attemptId ? { attemptId, reason: review } : null };
     };
 
+    if (event.refund) {
+      const refunded = await applyClubRefund(tx, event, event.refund, now);
+      return finish(refunded.outcome, refunded.attemptId, null, refunded.review);
+    }
     if (!payment) return finish("IGNORED", null);
     if (!payment.referenceId || !event.merchantId) return finish("UNMATCHED", null);
 
@@ -157,7 +164,15 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
       receiptMessageId = message.id;
     }
     await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: null, failureMessage: null, receiptMessageId, payerEmail: null }, select: { id: true } });
-    await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "PAID", paidAt: now }, select: { id: true } });
+    await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "PAID", paidAt: now, paidCents: attempt.amountCents }, select: { id: true } });
+    await addCardLedgerLine(tx, {
+      kind: "INCOME",
+      key: cardPaymentLedgerKey(attempt.id),
+      organizationId: charge.organizationId,
+      amountCents: attempt.amountCents,
+      description: `Card payment: ${charge.description}`,
+      at: now,
+    });
     await writeAuditLog({
       action: "CLUB_CARD_PAYMENT_SUCCEEDED",
       entityType: "ClubCharge",

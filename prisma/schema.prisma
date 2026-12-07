@@ -3397,6 +3397,7 @@ model Organization {
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCharges ClubCharge[]
   clubCardPaymentAttempts ClubCardPaymentAttempt[]
+  clubChargeRefunds ClubChargeRefund[]
   clubCalendarItems ClubCalendarItem[]
   clubLedgerEntries ClubLedgerEntry[]
   clubDuesSettings ClubDuesSetting[] @relation("ClubDuesSettings")
@@ -7360,6 +7361,11 @@ model ClubCharge {
   sourceKind         ClubChargeSourceKind @default(MANUAL)
   status             ClubChargeStatus     @default(OPEN)
   paidAt             DateTime?
+  /// What the payer paid in all (price plus any card fee), set when the payment is counted (#2095). Null before then.
+  paidCents          Int?
+  /// The total of completed refunds (#2095), made in the club's own payment dashboard and read from its signed webhook.
+  refundedCents      Int                  @default(0)
+  lastRefundedAt     DateTime?
   cancelledAt        DateTime?
   payTokenHash       String?              @unique
   createdByAccountId String?
@@ -7372,9 +7378,31 @@ model ClubCharge {
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember?        @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
   cardAttempts ClubCardPaymentAttempt[]
+  refunds      ClubChargeRefund[]
 
   @@index([organizationId, status, createdAt])
   @@index([rosterMemberId])
+}
+
+/// One completed refund of a club card payment (#2095), keyed by the provider's own refund id so an updated refund is never
+/// counted twice. Only completed refunds are kept. Holds ids and amounts, never a name or an address.
+model ClubChargeRefund {
+  id                String   @id @default(cuid())
+  organizationId    String
+  chargeId          String
+  attemptId         String
+  providerRefundId  String   @unique
+  providerPaymentId String
+  amountCents       Int
+  currency          String   @default("USD")
+  refundedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  charge       ClubCharge   @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+
+  @@index([chargeId, refundedAt])
+  @@index([organizationId, refundedAt])
 }
 
 enum ClubCardPaymentAttemptStatus {

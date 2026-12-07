@@ -29,6 +29,25 @@ export const clubChargeStatusTones: Record<ClubChargeStatusKey, "gold" | "green"
   CANCELLED: "neutral",
 };
 
+/* ------------------------------ Refunds (#2095) ------------------------------ */
+
+export type ClubChargeRefundState = "NONE" | "PARTIAL" | "FULL";
+
+export const clubChargeRefundLabels: Record<Exclude<ClubChargeRefundState, "NONE">, string> = {
+  PARTIAL: "Partly refunded",
+  FULL: "Refunded",
+};
+
+/**
+ * Whether a paid charge has been refunded, none, in part or in full. `paidCents` is what the payer paid in all; a charge
+ * counted before it was stored falls back to its price plus the card fee the payer was asked for.
+ */
+export function chargeRefundState(charge: { amountCents: number; payerPaysCardFee: boolean; paidCents: number | null; refundedCents: number }): ClubChargeRefundState {
+  if (charge.refundedCents <= 0) return "NONE";
+  const paid = charge.paidCents ?? quoteClubCharge(charge).totalCents;
+  return charge.refundedCents >= paid ? "FULL" : "PARTIAL";
+}
+
 export const CLUB_CHARGE_DESCRIPTION_MAX = 200;
 /** A club charge is a small amount: dues, a fee, a purchase. A larger one is probably a typing mistake. */
 export const CLUB_CHARGE_AMOUNT_MAX_CENTS = 500_000;
@@ -167,12 +186,24 @@ export type ClubWebhookPayment = {
   referenceId: string | null;
 };
 
+export type ClubWebhookRefund = {
+  id: string;
+  status: string;
+  paymentId: string;
+  amountCents: number;
+  currency: string;
+  locationId: string | null;
+  /** When Square says the refund was last changed, else null (the event's time is used). */
+  updatedAt: Date | null;
+};
+
 export type ParsedClubWebhook = {
   eventId: string;
   eventType: string;
   merchantId: string | null;
   occurredAt: Date;
   payment: ClubWebhookPayment | null;
+  refund: ClubWebhookRefund | null;
 };
 
 const paymentSchema = z.object({
@@ -183,6 +214,15 @@ const paymentSchema = z.object({
   reference_id: z.string().trim().min(1).max(255).optional(),
 }).passthrough();
 
+const refundSchema = z.object({
+  id: z.string().trim().min(1).max(255),
+  status: z.string().trim().min(1).max(40),
+  payment_id: z.string().trim().min(1).max(255),
+  amount_money: z.object({ amount: z.number().int().safe(), currency: z.string().trim().min(3).max(3) }),
+  location_id: z.string().trim().min(1).max(255).optional(),
+  updated_at: z.string().datetime({ offset: true }).optional(),
+}).passthrough();
+
 const envelopeSchema = z.object({
   event_id: z.string().trim().min(1).max(255),
   type: z.string().trim().min(1).max(120),
@@ -191,11 +231,13 @@ const envelopeSchema = z.object({
   data: z.object({ object: z.record(z.string(), z.unknown()) }).passthrough(),
 }).passthrough();
 
-/** Reads a club-account webhook. Only payment events carry a payment; everything else parses to `payment: null`. */
+/** Reads a club-account webhook. Payment events carry a payment and refund events a refund; everything else carries neither. */
 export function parseClubWebhook(value: unknown, receivedAt = new Date()): ParsedClubWebhook {
   const envelope = envelopeSchema.parse(value);
   const isPayment = envelope.type === "payment.created" || envelope.type === "payment.updated";
   const raw = isPayment ? paymentSchema.parse((envelope.data.object as Record<string, unknown>).payment) : null;
+  const isRefund = envelope.type === "refund.created" || envelope.type === "refund.updated";
+  const rawRefund = isRefund ? refundSchema.parse((envelope.data.object as Record<string, unknown>).refund) : null;
   return {
     eventId: envelope.event_id,
     eventType: envelope.type,
@@ -211,6 +253,17 @@ export function parseClubWebhook(value: unknown, receivedAt = new Date()): Parse
         referenceId: raw.reference_id ?? null,
       }
       : null,
+    refund: rawRefund
+      ? {
+        id: rawRefund.id,
+        status: rawRefund.status,
+        paymentId: rawRefund.payment_id,
+        amountCents: rawRefund.amount_money.amount,
+        currency: rawRefund.amount_money.currency,
+        locationId: rawRefund.location_id ?? null,
+        updatedAt: rawRefund.updated_at ? new Date(rawRefund.updated_at) : null,
+      }
+      : null,
   };
 }
 
@@ -224,6 +277,9 @@ export const CLUB_WEBHOOK_OUTCOMES = [
   "AMOUNT_MISMATCH",
   "DUPLICATE_PAYMENT",
   "CHARGE_CANCELLED",
+  "REFUND_APPLIED",
+  "REFUND_NOT_COMPLETED",
+  "REFUND_EXCEEDS_PAYMENT",
   "IGNORED",
 ] as const;
 export type ClubWebhookOutcome = (typeof CLUB_WEBHOOK_OUTCOMES)[number];

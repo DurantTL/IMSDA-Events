@@ -7,6 +7,8 @@ import { FormMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { formatCents } from "@/modules/payments/format-cents";
 import { Money } from "@/components/exact-value";
+import { clubChargeRefundLabels } from "@/modules/club-payments/charge-domain";
+import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import type { PublicChargeView } from "@/modules/club-payments/charge-checkout";
 import styles from "./club-charge-payment.module.css";
 
@@ -184,6 +186,11 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
       <section aria-label="Payment" className={styles.card}>
         {summary}
         <p className="inline-notice success" role="status">{paidHere ? "Payment received. Thank you. A receipt is on its way to your email." : "This has been paid. Thank you."}</p>
+        {view.refund.state !== "NONE" && (
+          <p className="inline-notice" role="status">
+            {clubChargeRefundLabels[view.refund.state]}: <Money cents={view.refund.refundedCents} />{view.refund.refundedAt ? ` on ${conferenceDateFormat({ dateStyle: "medium" }).format(new Date(view.refund.refundedAt))}` : ""}.
+          </p>
+        )}
       </section>
     );
   }

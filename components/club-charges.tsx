@@ -12,7 +12,8 @@ import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { dollarsToCents } from "@/modules/club-ledger/domain";
-import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
+import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeRefundLabels, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
+import { formatCents } from "@/modules/payments/format-cents";
 import type { ClubChargesPage } from "@/modules/club-payments/charge-repository";
 import { Money } from "@/components/exact-value";
 import styles from "./club-charges.module.css";
@@ -233,12 +234,12 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
           {page.charges.map((charge) => (
             <li className={styles.charge} key={charge.id}>
               <h3 className={styles.title}>{charge.description}</h3>
-              <span className={`status-chip ${styles.chip} ${clubChargeStatusTones[charge.status]}`}>{clubChargeStatusLabels[charge.status]}</span>
+              <span className={`status-chip ${styles.chip} ${charge.refundState === "NONE" ? clubChargeStatusTones[charge.status] : "neutral"}`}>{charge.refundState === "NONE" ? clubChargeStatusLabels[charge.status] : clubChargeRefundLabels[charge.refundState]}</span>
               <p className={styles.amount}>
                 <Money cents={charge.amountCents} />
                 {charge.payerPaysCardFee ? <> (payer total with card fee <Money cents={charge.quote.totalCents} />)</> : " (club pays the card fee)"}
               </p>
-              <p className={styles.meta}>{[charge.memberName ? `For ${charge.memberName}` : null, `Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null].filter(Boolean).join(", ")}</p>
+              <p className={styles.meta}>{[charge.memberName ? `For ${charge.memberName}` : null, `Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null, charge.refundState !== "NONE" ? `${charge.refundState === "FULL" ? "refunded" : "partly refunded"} ${formatCents(charge.refundedCents)}${charge.refundedAt ? ` on ${day(charge.refundedAt)}` : ""}` : null].filter(Boolean).join(", ")}</p>
               {charge.status === "OPEN" && (
                 <>
                   {charge.paymentInProgress && <p className="inline-notice">A card payment is being confirmed. Cancelling, new links and emailing the link are paused until it is.</p>}
