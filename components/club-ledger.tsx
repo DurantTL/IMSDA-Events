@@ -199,7 +199,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
   const [removeError, setRemoveError] = useState("");
   const hasReceipt = Boolean(entry.receiptFileName);
   const what = `${clubLedgerKindLabels[entry.kind].toLowerCase()} line, ${entry.description}`;
-  const url = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/receipt`;
+  const receiptUrl = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/receipt`;
   if (!hasReceipt && entry.isVoided) return null;
 
   async function attach(file: File | undefined) {
@@ -211,7 +211,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
     try {
       const body = new FormData();
       body.append("file", file);
-      const response = await fetch(url, { method: "POST", body });
+      const response = await fetch(receiptUrl, { method: "POST", body });
       const result = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The receipt could not be saved.");
       onChanged(`Receipt attached to ${entry.description}.`);
@@ -228,7 +228,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
     setBusy(true);
     setRemoveError("");
     try {
-      const response = await fetch(url, { method: "DELETE" });
+      const response = await fetch(receiptUrl, { method: "DELETE" });
       const result = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The receipt could not be removed.");
       setRemoving(false);
@@ -248,7 +248,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
       <div className={styles.actions}>
         {hasReceipt ? (
           <>
-            <a className="secondary-button" href={url} rel="noopener" target="_blank">
+            <a className="secondary-button" href={receiptUrl} rel="noopener" target="_blank">
               <FileText aria-hidden="true" size={16} /> Attached receipt<span className="sr-only">{` for ${what}, ${entry.receiptFileName}. ${entry.receiptContentType === "application/pdf" ? "Downloads the PDF" : "Opens in a new tab"}`}</span>
             </a>
             <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setRemoveError(""); setRemoving(true); }} type="button">
