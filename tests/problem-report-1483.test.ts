@@ -184,7 +184,7 @@ describe("the popup section", () => {
     expect(html).toMatch(/<input[^>]*checked=""[^>]*type="checkbox"|<input[^>]*type="checkbox"[^>]*checked=""/);
     expect(html).toContain("Include technical details");
   });
-  it("is collapsed and is the fourth section of Forms help", () => {
+  it("is collapsed and is the fourth section of the Help popup", () => {
     expect(html).not.toMatch(/<details[^>]* open/);
     const sections = renderToStaticMarkup(createElement(FormsHelpSections, { contact: { email: "help@example.test", phone: "(515) 555-0100" } }));
     expect(sections.match(/<details/g)).toHaveLength(4);

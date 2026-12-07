@@ -8,7 +8,7 @@ page, who it is for and where it is in the menus, see the site map
 ## Staff workspaces (#1565)
 
 The staff shell has no sidebar. A branded header (the IMAdventist symbol, "Find a
-page or task", Help & learning, Create, notifications and the account menu) sits
+page or task", Help, Create, notifications and the account menu) sits
 over an 88px icon rail of at most five areas today: Events, Clubs, People, Reports and
 Admin (Home joins when #1568 builds its pages). An area shows when at least one
 of its tabs is a page that area owns, and its rail item opens its first such tab,

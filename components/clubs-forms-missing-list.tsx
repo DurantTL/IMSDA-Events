@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { FormsMissingTable } from "@/components/club-screen-tables";
 import type { ClubRequiredForms } from "@/modules/club-forms/required-domain";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 /**
  * The clubs behind the dashboard's "Clubs with forms missing" card (#1246), shown as the Missing forms view of Admin → Club forms
@@ -10,7 +11,7 @@ import type { ClubRequiredForms } from "@/modules/club-forms/required-domain";
 export function ClubsFormsMissingList({ clubs, clubYear }: { clubs: ClubRequiredForms[]; clubYear: string }) {
   return (
     <div className="panel" data-testid="forms-missing">
-      <p className="eyebrow">Club year {clubYear}</p>
+      <p className="eyebrow">Club year {yearLabel(clubYear)}</p>
       <h2 id="forms-missing-heading">Clubs with forms missing</h2>
       <p className="field-help" data-testid="forms-missing-count">
         {clubs.length} {clubs.length === 1 ? "club is" : "clubs are"} missing a required form. A form counts as done when the club has a submitted entry for the club year.

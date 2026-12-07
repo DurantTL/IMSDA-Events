@@ -381,6 +381,7 @@ const pages: PageSpec[] = [
   { ...area("baptism-follow-up", `/account/area-clubs/events/${clubEventId}/baptism-follow-up`), expectText: /Baptism follow-up/ },
   // The optional Gate mode (#1684) for an Area Coordinator: the switch, the gate lookup (when on) and the arrival list.
   { ...area("gate", `/account/area-clubs/events/${clubEventId}/gate`), expectText: /Gate mode/ },
+  { ...area("recognitions", `/account/area-clubs/events/${clubEventId}/recognitions`), expectText: /Recognitions/ },
   // The optional Inspections tool (#1896): the switch, the phone score entry and the CSV import (switched on in seedInspections).
   { ...area("inspections", `/account/area-clubs/events/${clubEventId}/inspections`), expectText: /Inspections/ },
   area("team-permissions", "/account/area-clubs/team-permissions"),
@@ -761,7 +762,7 @@ const dialogOpeners = [
   "[data-roster-sheet-trigger]",
   'button:has-text("Add club admin")',
   'button:has-text("New announcement")',
-  'button[aria-label^="Add or view honors"]',
+  'button[aria-label^="Edit honors for"]',
   'button[aria-label^="Honors for "]',
   'button[aria-label^="Edit "]',
   "button.record-card",

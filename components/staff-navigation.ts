@@ -205,6 +205,8 @@ export const staffPageTitles = {
 
 /** Help & learning (#1077): not a nav item (the sidebar draws its own link), so it is not in `staffPageTitles`. */
 export const helpPageTitle = "Help & learning";
+/** The header button for Help & learning reads "Help", like the club and area portal headers. */
+export const helpHeaderLabel = "Help";
 
 type SubpageRule = readonly [path: string, match: "exact" | "prefix" | "under", title: string];
 
