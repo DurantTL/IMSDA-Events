@@ -500,7 +500,7 @@ describe("the signed webhook", () => {
   });
 
   it("ignores events that are not payments", async () => {
-    const event = parseClubWebhook({ event_id: "evt-x", type: "refund.created", merchant_id: "MERCHANT-A", data: { object: {} } });
+    const event = parseClubWebhook({ event_id: "evt-x", type: "oauth.authorization.revoked", merchant_id: "MERCHANT-A", data: { object: {} } });
     expect((await apply(event)).outcome).toBe("IGNORED");
   });
 });

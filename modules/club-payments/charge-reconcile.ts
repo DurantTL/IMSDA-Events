@@ -56,6 +56,7 @@ export async function reconcileStaleClubAttempts(
           merchantId: attempt.providerAccountId,
           occurredAt: now,
           payment: { id: payment.id, status: payment.status, amountCents: payment.amountCents, currency: payment.currency, locationId: payment.locationId, referenceId: payment.referenceId },
+          refund: null,
         }, createHash("sha256").update(eventId).digest("hex"), now);
         if (result.outcome === "APPLIED" || result.outcome === "FAILED_PAYMENT") applied += 1;
         if (result.review) await alertClubPaymentNeedsReview(result.review);

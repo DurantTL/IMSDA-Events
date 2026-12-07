@@ -110,7 +110,7 @@ describe("the signed webhook", () => {
     });
   });
   it("treats other events as having no payment", () => {
-    expect(parseClubWebhook({ ...body, type: "refund.created", data: { object: {} } }).payment).toBeNull();
+    expect(parseClubWebhook({ ...body, type: "oauth.authorization.revoked", data: { object: {} } }).payment).toBeNull();
   });
   it("needs its own signature key and defaults the address to the club route", () => {
     expect(getSquareClubWebhookConfiguration({}).configured).toBe(false);

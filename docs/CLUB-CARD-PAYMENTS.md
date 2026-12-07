@@ -90,12 +90,40 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
    by the same code the webhook uses (paid, or failed and the charge freed), with the same account, location and amount
    checks. If Square cannot be reached, the attempt is left as it is.
 
-Refunds and ledger lines are #2095 and not built here. Conference events keep their own Square path
-(`modules/payments`), unchanged.
+## Refunds and ledger lines (#2095)
+
+8. **Refunds are made in the church's own Square dashboard**, never in this app. The same signed club webhook handles
+   `refund.created` and `refund.updated` (`modules/club-payments/charge-refund.ts`). A refund names the payment it came out
+   of; that payment must be the one a SUCCEEDED attempt recorded, the event's `merchant_id` must be the account the attempt
+   was made against and the connection's own, and the location and currency must match, so a refund in club A's account can
+   never reach club B's charge. Only COMPLETED refunds count. Each is kept once in `ClubChargeRefund`, unique on Square's
+   refund id, so the created and updated events of one refund, and any repeat, add it once. Partial refunds add up on the
+   charge (`refundedCents`, `lastRefundedAt`); the total can never pass what the payer paid (`paidCents`), and a refund that
+   would is kept out of the total and raises the same urgent alert. The charge stays `PAID` (it can't be paid again) and the
+   director's list and the payer's page show "Refunded" for a full refund; a partial refund keeps the "Paid in full" chip with a line under it ("partly refunded $20.00 on Dec 3, 2026"), and the payer's page says "Partly refunded" in its notice. The audit entry
+   holds ids and amounts only. Only the payment that was counted as paying the charge (`paidByAttemptId`) can be refunded
+   on it: a refund of a second payment, or of one taken for a cancelled charge, is kept as a record only and changes nothing
+   (outcome `REFUND_OF_REVIEWED_PAYMENT`). The migration fills in `paidByAttemptId` for charges already paid by card before it ran. A completed refund that arrives before its payment is counted raises the urgent
+   alert (`REFUND_BEFORE_PAYMENT`), as Square will not send it again. A refund of a payment id we do not know is ignored.
+   Refunds made after a church disconnects its Square account will not arrive, because Square stops sending notices once
+   access is revoked.
+9. **Ledger lines.** When the club has the optional ledger (#1693, `club-ledger`) on, each counted card payment is a
+   money-in line for everything the payer paid, and each completed refund a money-out line (category "Other",
+   `modules/club-payments/charge-ledger.ts`), added in the same transaction. The line's idempotency key is the attempt id or
+   the refund row id, so it is added once and a line the treasurer voided stays voided. A club without the ledger gets no line,
+   and turning the ledger on later does not back-fill. A refund line is added only when the club's ledger already has that payment's line, so the ledger never shows a refund without its payment (the refund still counts on the charge). Ledger lines are seen only by the club's director and deputy.
+10. **Conference money is separate.** None of this reads or writes the event card path (`Payment`, `Refund`,
+    `SquareWebhookEvent`), so the conference's Square reports and the event money report do not change.
+
+**Before deploying #2095:** in the Square developer app that owns the club webhook subscription, add `refund.created` and
+`refund.updated` to the events subscribed at `/api/webhooks/square-club` (next to `payment.created` and `payment.updated`).
+No new setting or key is needed. Until they are added, refunds made in a church's dashboard are not seen.
+
+Conference events keep their own Square path (`modules/payments`), unchanged.
 
 Server settings for part 2 (`.env.example`): `SQUARE_OAUTH_WEBHOOK_SIGNATURE_KEY` and, if the public address differs,
 `SQUARE_OAUTH_WEBHOOK_NOTIFICATION_URL` (default `APP_BASE_URL` + `/api/webhooks/square-club`). In the Square developer app,
-subscribe that URL to `payment.created` and `payment.updated`. Without the key the pay page offers no card option.
+subscribe that URL to `payment.created`, `payment.updated`, `refund.created` and `refund.updated`. Without the key the pay page offers no card option.
 
 ## Token renewal
 
