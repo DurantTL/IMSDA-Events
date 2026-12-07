@@ -73,7 +73,7 @@ describe("counts for checks that never ran", () => {
     const counts = rosterHealthCounts(rows);
     const home = renderToStaticMarkup(createElement(ClubHomeRosterHealth, { counts, notChecked: ["NO_HEALTH_RECORD", "NO_PHOTO_RELEASE"], href: "/x" }));
     expect(home.match(/Not checked/g)).toHaveLength(2);
-    expect(home).toMatch(/No health record<\/dt><dd class="club-home-count-value">Not checked/);
+    expect(home).toMatch(/No health record<\/dt><dd class="club-home-count-value"><span aria-hidden="true">—<\/span><\/dd><dd class="club-home-count-definition">Not checked/);
     expect(home).toMatch(/No emergency contact<\/dt><dd class="club-home-count-value">1</);
     const checked = renderToStaticMarkup(createElement(ClubHomeRosterHealth, { counts, href: "/x" }));
     expect(checked).not.toContain("Not checked");

@@ -263,7 +263,7 @@ export function clubHonorsEmptyState(allRows: readonly ClubHonorsRow[], visibleR
 
 export const clubHonorsEmptyCopy: Record<ClubHonorsEmptyState, string> = {
   NO_MEMBERS: "No members on the roster yet — add them on the Roster page first.",
-  NO_HONORS: "No honors recorded yet. Tick the names above, then choose Record honor.",
+  NO_HONORS: "No honors recorded yet. Choose Add honors to several members, or choose + Add on a row.",
   NO_MATCH: "No people match these filters.",
 };
 

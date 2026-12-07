@@ -8,6 +8,7 @@ import { GetFilterForm } from "@/components/get-filter-form";
 import { EmptyState } from "@/components/empty-state";
 import { ClubFormsStatus } from "@/components/club-forms-status";
 import { SendClubFormLink, StartClubFormsYearButton } from "@/components/club-forms-actions";
+import { ClubFormsGettingStarted } from "@/components/club-forms-getting-started";
 import { ClubOutingsSection } from "@/components/club-outings-section";
 import { ClubMadeFormsSection } from "@/components/club-made-forms-section";
 import { ClubFormLinksTable, CollapsibleList, FilledFormsList, PastYearsSection } from "@/components/club-forms-lists";
@@ -85,6 +86,9 @@ export default async function ClubFormsPage({
   const fillModeByKey = new Map(templates.map((template) => [template.key, template.fillMode]));
   const base = `/account/clubs/${organizationId}/forms`;
   const { families, club: clubForms } = groupClubFormsByFillMode(templates);
+  // A brand-new club has none of the four lists: show one "Getting started" box instead of separate empty boxes.
+  const nothingYet = templates.length === 0 && !slip.enabled && outings.length === 0 && madeForms.length === 0
+    && !("refused" in made && made.refused) && allSubmissions.length === 0 && allLinks.length === 0;
 
   return (
     <>
@@ -170,16 +174,18 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {templates.length === 0 ? (
+      {nothingYet ? <ClubFormsGettingStarted base={base} /> : null}
+
+      {!nothingYet && templates.length === 0 ? (
         <EmptyState className="empty-state panel" icon={<FileText aria-hidden="true" size={26} />} title="No forms are available yet">The conference turns each form on when it is needed.</EmptyState>
       ) : null}
       {templates.length === 0 ? (
         <ClubSetupHelp base={`/account/clubs/${organizationId}`} context="club forms" id="forms-none" />
       ) : null}
 
-      <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />
+      {!nothingYet && <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />}
 
-      <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />
+      {!nothingYet && <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />}
 
       {(families.length > 0 || links.length > 0) && (
         <section aria-labelledby="club-forms-families" className="club-form-group">
@@ -258,7 +264,7 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      <section className="public-manage-card">
+      {!nothingYet && <section className="public-manage-card">
         <FilledFormsList base={base} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
           <GetFilterForm action={base} className="club-form-filter">
             <label>
@@ -271,7 +277,7 @@ export default async function ClubFormsPage({
             <button className="secondary-button" type="submit">Show</button>
           </GetFilterForm>
         )} submissions={submissions} />
-      </section>
+      </section>}
 
       {pastYears.length > 0 && <PastYearsSection base={base} organizationId={organizationId} years={pastYears} />}
     </>

@@ -48,7 +48,14 @@ export function RosterHealthCountList({ counts, notChecked = [] }: { counts: Ros
         <div className="club-home-count" key={flag}>
           <dt>{rosterHealthFlagCountLabels[flag]}</dt>
           {/* A check that never ran is not zero: say so. */}
-          <dd className="club-home-count-value">{notChecked.includes(flag) ? "Not checked" : counts.byFlag[flag]}</dd>
+          {notChecked.includes(flag) ? (
+            <>
+              <dd className="club-home-count-value"><span aria-hidden="true">—</span></dd>
+              <dd className="club-home-count-definition">Not checked</dd>
+            </>
+          ) : (
+            <dd className="club-home-count-value">{counts.byFlag[flag]}</dd>
+          )}
         </div>
       ))}
     </dl>

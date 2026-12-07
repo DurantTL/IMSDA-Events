@@ -36,7 +36,7 @@ export default async function ClubAwardsPage() {
           <ClubAwardForm clubs={page.clubs} />
         </div>
         <div className="public-manage-card">
-          <PortalSectionHeading eyebrow="Club award certificates" title="Issued certificates" />
+          <PortalSectionHeading eyebrow="Past awards" title="Issued certificates" />
           <IssuedClubAwards rows={page.issued.rows} total={page.issued.total} />
         </div>
       </section>
