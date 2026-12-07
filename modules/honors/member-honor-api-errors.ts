@@ -11,6 +11,7 @@ const memberHonorErrorStatus = {
   VOID_NOT_ALLOWED: 403,
   ENTRY_ALREADY_VOIDED: 409,
   ENTRY_INVALID: 400,
+  ENTRY_NOT_REMOVABLE: 409,
 } as const;
 
 export function memberHonorApiError(error: unknown, action: string) {
