@@ -45,6 +45,7 @@ import {
 } from "@/modules/youth-directory/domain";
 import { listYouthDirectoryRows } from "@/modules/youth-directory/repository";
 import styles from "./youth-directory.module.css";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Youth directory" };
 export const dynamic = "force-dynamic";
@@ -90,7 +91,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   return (
     <section className={`page-stack ${styles.workspace}`}>
       <StaffPageHeader
-        description={`Club year ${clubYear}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership and class level only.`}
+        description={`Club year ${yearLabel(clubYear)}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership and class level only.`}
         primary={<ExportLink className="secondary-button" href={exportHref}>Download CSV</ExportLink>}
       />
 
@@ -241,7 +242,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
             {activeSort && <SortOrderNote>{sortOrderText(activeSort.label, sorting.order.dir, activeSort.kind)}</SortOrderNote>}
             <div className="report-table-wrap">
               <table role="table" className="report-table table-cards">
-                <caption className="sr-only">Youth on club rosters, club year {clubYear}</caption>
+                <caption className="sr-only">Youth on club rosters, club year {yearLabel(clubYear)}</caption>
                 <thead role="rowgroup">
                   <tr role="row">
                     <ColumnHeader column="name" label="Name" sorting={sorting} />

@@ -45,16 +45,16 @@ export default async function ProblemReportsPage() {
       <section className="panel" aria-labelledby="problem-reports-heading">
         <div className={systemStyles.sectionHeading}>
           <div>
-            <p className="eyebrow">Forms help</p>
+            <p className="eyebrow">Help</p>
             <h2 id="problem-reports-heading" tabIndex={-1}>Problem reports</h2>
-            <p>What people sent from the Forms help popup. The email, when given, is for following up. Mark a report completed once it is dealt with.</p>
+            <p>What people sent from the Help popup. The email, when given, is for following up. Mark a report completed once it is dealt with.</p>
           </div>
           <span>{open === null ? "Unavailable" : open === 0 ? "Nothing open" : `${open} open`}</span>
         </div>
         {reports === null ? (
           <p className={systemStyles.unavailable} role="status"><CircleAlert aria-hidden="true" size={16} /><span><strong>Unavailable.</strong> The reports could not be read just now. This is not zero. Reload to try again.</span></p>
         ) : reports.length === 0 ? (
-          <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No problem reports yet">Reports appear here when someone sends one from the Forms help popup. Until then, the System report shows how the site is doing.</EmptyState>
+          <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No problem reports yet">Reports appear here when someone sends one from the Help popup. Until then, the System report shows how the site is doing.</EmptyState>
         ) : (
           <ul className={styles.list} id="problem-report-list">
             {reports.map((report) => (

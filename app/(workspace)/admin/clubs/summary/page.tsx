@@ -37,6 +37,7 @@ import { AdminPageHeader } from "@/components/admin-page-header";
 import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import styles from "@/components/club-directory.module.css";
 import pointsStyles from "@/components/staff-points.module.css";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Club summary" };
 export const dynamic = "force-dynamic";
@@ -105,7 +106,7 @@ export default async function ClubSummaryAdminPage({ searchParams }: { searchPar
       <AdminPageHeader path="/admin/clubs/summary" year={clubYear} clubSummaryView={view} />
       <ClubSummaryLegacyAnchor />
       <StaffPageHeader
-        description={`Club year ${clubYear}. Find a club or choose a report. Roster counts are for the selected club year.`}
+        description={`Club year ${yearLabel(clubYear)}. Find a club or choose a report. Roster counts are for the selected club year.`}
         primary={(
           <AreaExportLinks
             basePath="/api/admin/club-reports/area-export"

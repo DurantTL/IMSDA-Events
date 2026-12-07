@@ -137,7 +137,7 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
       { href: "/admin/email", label: "Email", description: "The central sender, paused events, staff alerts, and email health.", icon: Bell, alsoActiveFor: ["/admin/notifications"] },
       { href: "/admin/site-content", label: "Homepage & site content", description: "Notices, announcements, featured events, header links and the footer on the public pages, with preview and publish.", icon: Megaphone },
       { href: "/admin/analytics", label: "Public analytics", description: "Anonymous 30-day counts: event views, registration funnel, sign-in rates, broken links and page speed.", icon: LineChart },
-      { href: "/admin/settings", label: "Platform settings", description: "Organization identity, passkeys, invoice header and new-event defaults.", icon: CloudCog },
+      { href: "/admin/settings", label: "Platform settings", description: "Organization name and logo, sign-in security, invoice header and new-event defaults.", icon: CloudCog },
       { href: "/admin/readiness", label: "System readiness", description: "Whether the platform is ready for an event.", icon: CheckCircle2 },
       { href: "/admin/system-report", label: "System report", description: "Every health reading in one place: what was checked, when and what it found.", icon: HeartPulse },
       { href: "/admin/pauses", label: "Pause an area", description: "Stop event registration, payments or the club portal for a few minutes while something is fixed. Pages stay readable.", icon: PauseCircle },
