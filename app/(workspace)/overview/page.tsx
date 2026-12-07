@@ -29,15 +29,12 @@ import { otherWorkspaceContextsForStaff } from "@/modules/access/workspace-conte
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { LivePageRefresh } from "@/components/live-page-refresh";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { compactEventDateRange } from "@/modules/calendar/domain";
 
 export const metadata: Metadata = { title: staffPageTitles.overview };
 
 function formatEventDates(start: Date, end: Date, timeZone: string) {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    dateStyle: "long",
-    timeZone,
-  });
-  return formatter.formatRange(start, end);
+  return compactEventDateRange(start, end, timeZone);
 }
 
 function registrationSummary(registration: Awaited<ReturnType<typeof listRegistrations>>[number]) {

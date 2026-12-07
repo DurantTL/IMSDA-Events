@@ -1,4 +1,5 @@
 import { effectiveLifecycleState, type EventLifecycleStateName } from "@/modules/events/lifecycle-state";
+import { compactEventDateRange } from "@/modules/calendar/domain";
 import { makeSearchMatcher } from "@/lib/search-match";
 import type { SortValue } from "@/lib/list-sort";
 
@@ -54,7 +55,7 @@ const toneFor: Record<DirectoryStatusWord, DirectoryStatusTone> = {
 export type EventDirectoryRow = {
   id: string;
   name: string;
-  /** "March 5 – 7, 2027", in the event's own time zone. */
+  /** "Mar 5–7, 2027", in the event's own time zone. */
   dates: string;
   startsAtMs: number;
   place: string;
@@ -64,7 +65,7 @@ export type EventDirectoryRow = {
 };
 
 export function formatDirectoryDates(start: Date, end: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone }).formatRange(start, end);
+  return compactEventDateRange(start, end, timeZone);
 }
 
 export function buildDirectoryRows(events: readonly DirectoryEventInput[]): EventDirectoryRow[] {
