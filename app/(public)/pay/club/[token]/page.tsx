@@ -24,9 +24,10 @@ export const metadata: Metadata = {
  * the amounts the server works out, and nothing else about the club. An unknown, replaced or malformed link is "not found".
  * Rate limited like the link's API.
  */
-export default async function ClubChargePayPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function ClubChargePayPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ stripe?: string }> }) {
   await connection();
   const { token } = await params;
+  const { stripe } = await searchParams;
   const requestLike = new Request("http://club-charges.invalid/", { headers: await headers() });
   const rateLimit = await checkClubChargePayRateLimit(requestLike, token, "read");
   if (!rateLimit.allowed) {
@@ -62,7 +63,7 @@ export default async function ClubChargePayPage({ params }: { params: Promise<{ 
         </div>
       </section>
       <div className="public-manage-layout">
-        <ClubChargePayment nonce={nonce} token={token} view={view} />
+        <ClubChargePayment nonce={nonce} returnedFrom={stripe === "canceled" || stripe === "paid" ? stripe : null} token={token} view={view} />
       </div>
     </main>
   );

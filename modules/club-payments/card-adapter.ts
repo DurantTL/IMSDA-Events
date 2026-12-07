@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
+import { createStripeClubCardProcessor } from "@/modules/club-payments/stripe-card-adapter";
 import { providerError, record, SquareAdapterError, type Fetcher } from "@/modules/payments/square-http";
 
 /**
@@ -20,6 +21,10 @@ export type ClubCardPaymentRequest = {
   referenceId: string;
   note: string;
   buyerEmail: string | null;
+  /** Stripe: the church's account the direct charge is made on. Square uses the token and location instead. */
+  accountId?: string;
+  /** Stripe: the pay page's own path, where the payer is sent back to after the hosted checkout. */
+  returnPath?: string;
 };
 
 export type ClubCardPaymentResult = {
@@ -30,12 +35,16 @@ export type ClubCardPaymentResult = {
   locationId: string | null;
   /** The reference we sent when the payment was made (the attempt's own id), when the provider returns it. */
   referenceId: string | null;
+  /** Stripe: the payment intent behind a checkout session, once there is one. */
+  paymentIntentId?: string | null;
+  /** Stripe: where to send the payer to pay, while the checkout is still open. */
+  checkoutUrl?: string | null;
 };
 
 export interface ClubCardProcessor {
   createPayment(request: ClubCardPaymentRequest): Promise<ClubCardPaymentResult>;
   /** Asks the club's own account for one payment by its id. Used to settle a payment whose signed confirmation never came. */
-  getPayment(request: { accessToken: string; paymentId: string }): Promise<ClubCardPaymentResult>;
+  getPayment(request: { accessToken: string; paymentId: string; accountId?: string }): Promise<ClubCardPaymentResult>;
 }
 
 export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {}): ClubCardProcessor {
@@ -133,12 +142,17 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
 }
 
 let square: ClubCardProcessor | null = null;
+let stripe: ClubCardProcessor | null = null;
 
-/** Which processor serves which provider. Stripe (#2096) and PayPal (#2102) add their own line here. */
+/** Which processor serves which provider. PayPal (#2102) adds its own line here. */
 export function getClubCardProcessor(provider: string): ClubCardProcessor | null {
   if (provider === "SQUARE") {
     square ??= createSquareClubCardProcessor();
     return square;
+  }
+  if (provider === "STRIPE") {
+    stripe ??= createStripeClubCardProcessor();
+    return stripe;
   }
   return null;
 }

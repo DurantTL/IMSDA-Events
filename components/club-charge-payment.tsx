@@ -14,9 +14,10 @@ import styles from "./club-charge-payment.module.css";
 
 /**
  * A club charge's private pay page (#2094). It shows the club, what the payment is for and the server's own amounts, then
- * Square's card fields for the CLUB's account. The browser sends only Square's one-time token, a request key and the receipt
- * address: never an amount. After sending, it waits for the signed confirmation and says so plainly; it never calls a
- * payment done on its own.
+ * Square's card fields for the CLUB's account, or, when the club's church uses Stripe (#2096), a button that sends the payer
+ * to Stripe's own secure page: a card number never touches this site. The browser sends only Square's one-time token (Square
+ * only), a request key and the receipt address: never an amount. After sending, it waits for the signed confirmation and says
+ * so plainly; it never calls a payment done on its own.
  */
 
 type SquareCard = {
@@ -44,7 +45,10 @@ async function readStatus(endpoint: string) {
   return body?.status ?? null;
 }
 
-export function ClubChargePayment({ token, view, nonce }: { token: string; view: PublicChargeView; nonce?: string }) {
+/** Stripe's hosted checkout is the only address a payer is ever sent to from here. */
+const STRIPE_CHECKOUT_PREFIX = "https://checkout.stripe.com/";
+
+export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token: string; view: PublicChargeView; nonce?: string; returnedFrom?: string | null }) {
   const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
   const cardId = useId().replace(/:/g, "");
   const cardRef = useRef<SquareCard | null>(null);
@@ -58,9 +62,12 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
   const [error, setError] = useState("");
-  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming ? "CONFIRMING" : "FORM");
   const state = view.state;
-  const square = state.available ? state.square : null;
+  const square = state.available && state.provider === "SQUARE" ? state.square : null;
+  const stripe = state.available && state.provider === "STRIPE";
+  // A payer who comes back from Stripe without paying can open the same checkout again; one who paid waits for the confirmation.
+  const cameBackUnpaid = stripe && returnedFrom === "canceled";
+  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming && !cameBackUnpaid ? "CONFIRMING" : "FORM");
 
   // The card stays attached while the payment is sent, and is torn down only once it is confirming or paid.
   const showingCard = phase === "FORM" || phase === "SENDING";
@@ -126,37 +133,48 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
       return;
     }
     setEmailError("");
-    if (!cardRef.current) {
+    if (!stripe && !cardRef.current) {
       setError("The card form is still loading. Try again in a moment.");
       return;
     }
     setPhase("SENDING");
     try {
       if (!pendingPayment.current) {
-        const tokenized = await cardRef.current.tokenize();
-        if (tokenized.status !== "OK" || !tokenized.token) {
-          throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
+        if (stripe) {
+          // Stripe takes the card on its own page, so there is no card token to send.
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "" };
+        } else {
+          const tokenized = await cardRef.current!.tokenize();
+          if (tokenized.status !== "OK" || !tokenized.token) {
+            throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
+          }
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token };
         }
-        pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token };
       }
       let response: Response;
       try {
         response = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sourceId: pendingPayment.current.sourceId, requestKey: pendingPayment.current.requestKey, payerEmail: email.trim() }),
+          body: JSON.stringify({ ...(pendingPayment.current.sourceId ? { sourceId: pendingPayment.current.sourceId } : {}), requestKey: pendingPayment.current.requestKey, payerEmail: email.trim() }),
         });
       } catch {
         // No answer: Square may have the payment, so the same key and token are kept for the retry.
         throw new Error("We couldn't confirm your payment yet. Please try again in a moment: you won't be charged twice.");
       }
-      const body = await response.json().catch(() => ({})) as { message?: string; outcome?: string };
+      const body = await response.json().catch(() => ({})) as { message?: string; outcome?: string; redirectUrl?: string };
       if (!response.ok) {
         // Only an uncertain answer keeps the key and token; a definite one starts over with a new card token and key.
         if (response.status !== 503 && response.status !== 429 && response.status < 500) pendingPayment.current = null;
         throw new Error(body.message ?? "The payment could not be completed.");
       }
       pendingPayment.current = null;
+      if (body.redirectUrl) {
+        if (!body.redirectUrl.startsWith(STRIPE_CHECKOUT_PREFIX)) throw new Error("The payment page could not be opened. Please try again.");
+        // The payer finishes on Stripe's page; the phase stays "sending" until the browser leaves.
+        window.location.assign(body.redirectUrl);
+        return;
+      }
       if (body.outcome === "PAID") {
         setPaidHere(true);
         setPhase("PAID");
@@ -243,13 +261,17 @@ export function ClubChargePayment({ token, view, nonce }: { token: string; view:
           />
           <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
         </div>
-        <div className={styles.field}>
-          <span id={`${cardId}-label`}>Card</span>
-          <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
-        </div>
+        {stripe ? (
+          <p className={styles.help}>You will finish paying on Stripe&apos;s secure page. Your card details go to Stripe, not to this site.</p>
+        ) : (
+          <div className={styles.field}>
+            <span id={`${cardId}-label`}>Card</span>
+            <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
+          </div>
+        )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
         <div className={styles.actions}>
-          <SubmitButton disabled={!cardReady} label={`Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel="Paying…" />
+          <SubmitButton disabled={!stripe && !cardReady} label={`Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={stripe ? "Opening Stripe…" : "Paying…"} />
         </div>
         <FormMessage message={error} tone="error" />
       </form>

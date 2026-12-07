@@ -83,7 +83,8 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
     if (event.merchantId !== attempt.providerAccountId || event.merchantId !== attempt.connection.providerAccountId) {
       return finish("MERCHANT_MISMATCH", attempt.id);
     }
-    if (attempt.providerPaymentId && attempt.providerPaymentId !== payment.id) return finish("UNMATCHED", attempt.id);
+    // The attempt may know the payment by an alias (Stripe: the checkout session, until the payment intent exists).
+    if (attempt.providerPaymentId && attempt.providerPaymentId !== payment.id && !payment.alsoKnownAs?.includes(attempt.providerPaymentId)) return finish("UNMATCHED", attempt.id);
     if ((payment.locationId && payment.locationId !== attempt.providerLocationId) || payment.currency !== attempt.currency || payment.amountCents !== attempt.amountCents) {
       return finish("AMOUNT_MISMATCH", attempt.id, null, payment.status === "COMPLETED" ? "AMOUNT_MISMATCH" : null);
     }
@@ -128,7 +129,7 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
     };
     if (charge.status !== "OPEN") {
       const reason = charge.status === "PAID" ? "DUPLICATE_PAYMENT" : "CHARGE_CANCELLED";
-      await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in Square.", payerEmail: null }, select: { id: true } });
+      await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in the club's payment account.", payerEmail: null }, select: { id: true } });
       return finish(reason, attempt.id, null, reason);
     }
     let receiptMessageId: string | null = null;

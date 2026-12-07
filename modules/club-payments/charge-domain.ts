@@ -111,7 +111,8 @@ export function payAvailability(input: {
   chargeStatus: ClubChargeStatusKey;
   connectionStatus: ClubPaymentStatus | null;
   featureOn: boolean;
-  squareConfigured: boolean;
+  /** Whether the server has everything the club's own payment company needs: its app settings and its webhook signing key. */
+  providerConfigured: boolean;
 }): { available: true } | { available: false; reason: PayBlockReason } {
   if (input.chargeStatus === "PAID") return { available: false, reason: "CHARGE_PAID" };
   if (input.chargeStatus === "CANCELLED") return { available: false, reason: "CHARGE_CANCELLED" };
@@ -119,7 +120,7 @@ export function payAvailability(input: {
   if (input.connectionStatus === "PAUSED") return { available: false, reason: "PAUSED" };
   if (input.connectionStatus !== "APPROVED") return { available: false, reason: "NOT_APPROVED" };
   if (!input.featureOn) return { available: false, reason: "FEATURE_OFF" };
-  if (!input.squareConfigured) return { available: false, reason: "NOT_CONFIGURED" };
+  if (!input.providerConfigured) return { available: false, reason: "NOT_CONFIGURED" };
   return { available: true };
 }
 
@@ -158,9 +159,12 @@ export const emailClubChargeLinkSchema = z.object({
 
 const uuid = z.string().trim().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "The payment request was not valid. Reload the page and try again.");
 
-/** What the browser sends to pay: Square's one-time token, a request key and the receipt address. Never an amount. */
+/**
+ * What the browser sends to pay: a request key and the receipt address, and, for Square only, Square's one-time card token
+ * (Stripe's card form is Stripe's own hosted page, so nothing about a card ever reaches this site). Never an amount.
+ */
 export const payClubChargeSchema = z.object({
-  sourceId: z.string().trim().min(1, "Enter your card details.").max(512),
+  sourceId: z.string().trim().min(1, "Enter your card details.").max(512).optional(),
   requestKey: uuid,
   payerEmail: z.string().trim().toLowerCase().email("Enter an email address for your receipt.").max(254),
 }).strict();
@@ -184,6 +188,8 @@ export type ClubWebhookPayment = {
   currency: string;
   locationId: string | null;
   referenceId: string | null;
+  /** Other ids the same payment is known by (Stripe: the checkout session, until the payment intent exists). */
+  alsoKnownAs?: string[];
 };
 
 export type ClubWebhookRefund = {

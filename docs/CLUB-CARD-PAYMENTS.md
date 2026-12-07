@@ -1,8 +1,8 @@
 # Club card payments
 
-Part 1 of 4 (#2093). A club's card payments go into the **local church's own** payment account, signed off by the church
-treasurer. This part only connects and approves the account. It charges nothing and refunds nothing (checkout is #2094,
-refunds #2095, Stripe #2096, PayPal #2102). Conference events keep using the conference Square account, unchanged.
+Part 1 of 5 (#2093). A club's card payments go into the **local church's own** payment account (Square or Stripe, PayPal
+later), signed off by the church treasurer. This part only connects and approves the account. It charges nothing and
+refunds nothing (checkout is #2094, refunds #2095, Stripe #2096, PayPal #2102). Conference events keep using the conference Square account, unchanged.
 
 ## How it works
 
@@ -131,8 +131,69 @@ subscribe that URL to `payment.created`, `payment.updated`, `refund.created` and
 `club-payment-token-renewal`). It renews up to 10 connections (and stops after about 30 seconds of work) whose access token has under 7 days left, replacing the stored
 tokens only if the connection is still not disconnected. A failure is counted and tried again on the next sweep.
 
-## Adding Stripe or PayPal
+## Stripe (#2096)
 
-Implement `ClubPaymentProviderAdapter` (`modules/club-payments/provider.ts`), add it to `modules/club-payments/adapters.ts`, and
-add its start and callback routes. The record (`ClubPaymentConnection`, with `provider` and the provider's own account and
-location ids), the approval steps and the staff page do not change.
+A church can connect **Stripe** instead of Square. Everything above (approval, pause, resume, disconnect, the per-charge
+card-fee choice, the pay link, refunds, ledger lines, who can do what) works the same; only the payment company differs.
+
+- **Connect:** the club's Card payments page shows **Connect Square** and/or **Connect Stripe**, each only when the server has
+  that company's settings. Stripe uses Stripe Connect OAuth for a **Standard** account, so the church keeps its own Stripe
+  dashboard and pays Stripe's fees itself. A club has one live connection, Square or Stripe, never both. Two clubs of one
+  church may connect the same Stripe account; payments are told apart by the attempt reference, as with Square.
+- **Charges** are **direct charges on the church's account**: the platform's secret key with the church's account id in the
+  `Stripe-Account` header. The platform takes **no application fee**; the conference takes no cut.
+- **Checkout** is a Stripe-hosted **Checkout Session** (card only). The payer clicks Pay on the pay page, is sent to Stripe's
+  own page and comes back to the pay link (`?stripe=paid` or `?stripe=canceled`). A card number never touches this site. The
+  amount is still worked out on the server; the browser sends only a request key and the receipt address. A payer who
+  leaves Stripe's page without paying, or opens the link again, is sent back to the same checkout (not a second one); a
+  checkout expires after about 31 minutes, which frees the charge.
+- **Confirmation:** only the signed connected-account webhook (`/api/webhooks/stripe-club`) marks a charge paid. It is read
+  into the same shape as a Square event and applied by the same code, so the club is found by the connected account (`account`
+  on the event, the "merchant"; a Stripe account has no separate location, so the account stands in for it), the amount and
+  currency must equal the attempt's, each event id is recorded once, and duplicates, a wrong account or a bad signature change
+  nothing. The signature is Stripe's `Stripe-Signature` (HMAC-SHA256 of `timestamp.body`, five minute tolerance). An event
+  from the other mode (live while in test, or the reverse) is ignored.
+- **Payment id:** the attempt knows its payment by the checkout session id until the payment exists; the paid event carries
+  the payment intent, which then becomes the payment id. A refund names the payment intent, so a refund that arrives
+  *before* the paid event is not matched (it is recorded as unmatched and has no effect).
+- **Refunds** are made in the church's own Stripe dashboard. `refund.created`, `refund.updated` and `charge.refund.updated` are
+  read (one refund counts once, by its id; only `succeeded` counts; partial and full; never more than was paid; only the
+  payment that paid the charge). `charge.refunded` is not used, so do not rely on it.
+- **Disconnect** (by the club or staff) wipes the stored tokens and asks Stripe to deauthorize the account
+  (`/oauth/deauthorize`); if another club still uses the same Stripe account the link stays and only this club's stored token
+  is dropped. A church that disconnects the app from inside its own Stripe dashboard is not noticed here yet: that club's
+  payments simply stop being confirmed, and staff can disconnect it.
+- **Test mode only until a human turns on production.** A live key (`sk_live_` or `rk_live_`) is refused unless
+  `STRIPE_CONNECT_ENABLE_PRODUCTION=true` is also set, and the account a church connects must be in the same mode as the key.
+- **Shared availability:** `getClubCardAvailability(clubId)` (`modules/club-payments/availability.ts`) says whether a club has an
+  approved, active card connection and which company it is with, and whether the server is set up for it. Use it, not a
+  Square-only check, wherever a card option is offered for a club.
+
+**Before turning Stripe on (Caleb's steps, test mode first):**
+
+1. In the conference's Stripe account (a platform), turn on **Connect** and set up the platform profile. In **Connect >
+   Settings > Onboarding options > OAuth**, switch on **OAuth for Standard accounts** and, in the Test-mode view, copy the
+   test **client id** (starts `ca_`).
+2. Add the redirect address `APP_BASE_URL` + `/api/club-payments/stripe/callback` (for example
+   `https://events.example.org/api/club-payments/stripe/callback`) to the OAuth **Redirects** list.
+3. In **Developers > Webhooks**, add an endpoint at `APP_BASE_URL` + `/api/webhooks/stripe-club`, with **Listen to: Events on
+   Connected accounts**, and subscribe it to exactly: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated` and
+   `charge.refund.updated`. Copy the endpoint's **signing secret** (starts `whsec_`).
+4. Set these server settings (`.env.example` lists them with empty values): `STRIPE_CONNECT_SECRET_KEY` (the platform's **test**
+   secret key, `sk_test_...`, or a restricted key `rk_test_...` that can write Checkout Sessions and read accounts and
+   refunds), `STRIPE_CONNECT_CLIENT_ID`, `STRIPE_CONNECT_WEBHOOK_SECRET` and, for real money only after approval,
+   `STRIPE_CONNECT_ENABLE_PRODUCTION=true` with the live key and a live client id, redirect and endpoint. `APP_BASE_URL` must
+   already be the public address.
+5. With the key and client id set, **Connect Stripe** appears on a club's Card payments page; without the signing secret the
+   pay page offers no card option. Connect a Stripe **test** account, approve it at **Clubs > Club card payments**, make a
+   charge, and pay it with Stripe's test card `4242 4242 4242 4242`; the charge turns to Paid once the webhook arrives.
+6. No database migration is needed for Stripe.
+
+## Adding PayPal
+
+Implement `ClubPaymentProviderAdapter` (`modules/club-payments/provider.ts`) and `ClubCardProcessor`
+(`modules/club-payments/card-adapter.ts`), add them to `modules/club-payments/adapters.ts` and `getClubCardProcessor`, read its
+events into `ParsedClubWebhook` the way `stripe-club-webhook.ts` does, and add its start and callback routes. The record
+(`ClubPaymentConnection`, with `provider` and the provider's own account and location ids), the approval steps and the staff page
+do not change.

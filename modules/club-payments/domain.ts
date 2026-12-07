@@ -1,8 +1,8 @@
 /**
  * Club card payments, part 1 (#2093), pure. A club's director connects the local church's own payment account; the
  * conference approves each connection. This part only records the connection: nothing is charged and nothing is refunded
- * here (checkout is #2094, refunds #2095). The record is provider-neutral so Stripe (#2096) and PayPal (#2102) plug in
- * later; Square is the only provider built.
+ * here (checkout is #2094, refunds #2095). The record is provider-neutral: Square and Stripe (#2096) are built, and PayPal (#2102) plugs in
+ * later.
  *
  * Nothing in this file touches a token. The conference sees a connection's business name, provider and status, never
  * totals and never credentials.
@@ -11,8 +11,8 @@
 export const CLUB_PAYMENT_PROVIDERS = ["SQUARE", "STRIPE", "PAYPAL"] as const;
 export type ClubPaymentProviderKey = (typeof CLUB_PAYMENT_PROVIDERS)[number];
 
-/** The providers a church can connect today. Stripe and PayPal are named so the record is ready for them, but not built. */
-export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE"];
+/** The providers a church can connect today. PayPal is named so the record is ready for it (#2102), but not built. */
+export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE", "STRIPE"];
 
 export const clubPaymentProviderLabels: Record<ClubPaymentProviderKey, string> = {
   SQUARE: "Square",
@@ -74,16 +74,16 @@ export function cardStateFor(status: ClubPaymentStatus | null): ClubPaymentCardS
   }
 }
 
-export const clubPaymentsEmptyStaffCopy = "No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's Square account.";
+export const clubPaymentsEmptyStaffCopy = "No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's Square or Stripe account.";
 
 export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body: string }> = {
   NOT_CONNECTED: {
     heading: "Not connected",
-    body: "Connect your church's Square account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.",
+    body: "Connect your church's Square or Stripe account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.",
   },
   WAITING: {
     heading: "Waiting for conference approval",
-    body: "Your church's Square account is connected. The conference has to approve it before your club can take card payments. Nothing is charged yet.",
+    body: "Your church's payment account is connected. The conference has to approve it before your club can take card payments. Nothing is charged yet.",
   },
   APPROVED: {
     heading: "Approved",
@@ -118,10 +118,10 @@ export type ConnectResult = (typeof CONNECT_RESULTS)[number];
 
 export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error"; message: string }> = {
   connected: { tone: "success", message: "Connected. The conference now needs to approve it before your club can take card payments." },
-  denied: { tone: "error", message: "The Square sign-in was cancelled, so nothing was connected. You can try again." },
-  failed: { tone: "error", message: "Square could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
-  expired: { tone: "error", message: "That connect link has expired or was already used. Start again with Connect Square." },
-  "not-configured": { tone: "error", message: "Square connections are not set up on this site yet. Ask the conference office." },
+  denied: { tone: "error", message: "The sign-in was cancelled, so nothing was connected. You can try again." },
+  failed: { tone: "error", message: "The payment company could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
+  expired: { tone: "error", message: "That connect link has expired or was already used. Start again with Connect Square or Connect Stripe." },
+  "not-configured": { tone: "error", message: "Card payment connections are not set up on this site yet. Ask the conference office." },
 };
 
 export function isConnectResult(value: unknown): value is ConnectResult {

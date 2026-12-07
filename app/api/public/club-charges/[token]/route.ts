@@ -8,8 +8,7 @@ import { checkClubChargePayRateLimit } from "@/modules/rate-limit/service";
 
 /**
  * A club charge's private pay link API (#2094): no account, only the token. An unknown, replaced or malformed token gets
- * the same 404. GET is the small status the page polls after paying; POST sends Square's one-time token, a request key and
- * the receipt address, and never an amount: the server works the amount out. A card is never confirmed here: only the signed
+ * the same 404. GET is the small status the page polls after paying; POST sends a request key and the receipt address (and, for Square, its one-time card token), and never an amount: the server works the amount out. A card is never confirmed here: only the signed
  * webhook marks a charge paid.
  */
 const maximumBodyBytes = 8_000;
@@ -66,7 +65,7 @@ async function postHandler(request: Request, context: RouteContext) {
     // Strict: an amount, a fee or anything else the browser might add is refused, not ignored.
     const input = payClubChargeSchema.parse(body);
     const result = await startClubCardPayment(token, input);
-    return json({ outcome: result.outcome }, { status: 202 }, rateLimit);
+    return json({ outcome: result.outcome, ...(result.redirectUrl ? { redirectUrl: result.redirectUrl } : {}) }, { status: 202 }, rateLimit);
   } catch (error) {
     return failure(error, "Paying a club charge", rateLimit);
   }
