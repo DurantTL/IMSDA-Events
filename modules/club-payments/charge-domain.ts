@@ -168,6 +168,8 @@ export const payClubChargeSchema = z.object({
   requestKey: uuid,
   payerEmail: z.string().trim().toLowerCase().email("Enter an email address for your receipt.").max(254),
 }).strict();
+/** The same request for a Square club, where the card token is required (the original 400 for a missing token). */
+export const squarePayClubChargeSchema = payClubChargeSchema.extend({ sourceId: z.string().trim().min(1, "Enter your card details.").max(512) });
 export type PayClubChargeInput = z.infer<typeof payClubChargeSchema>;
 
 /** The pay link's token is 32 random bytes, base64url. Anything else is not a token and is refused before any lookup. */

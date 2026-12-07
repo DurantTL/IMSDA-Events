@@ -6,12 +6,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * Stripe's events are read, the two adapters (connection and checkout) and the webhook route. Nothing reaches Stripe: every
  * call goes through a recording `fetch`. Synthetic values only.
  */
-const handled = vi.hoisted(() => ({ process: vi.fn(), alert: vi.fn(), review: vi.fn() }));
+const handled = vi.hoisted(() => ({ process: vi.fn(), alert: vi.fn(), review: vi.fn(), refundAlert: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: () => undefined }));
-vi.mock("@/modules/club-payments/charge-webhook", () => ({ processClubCardWebhook: (...args: unknown[]) => handled.process(...args) }));
-vi.mock("@/modules/club-payments/charge-alerts", () => ({ alertClubPaymentNeedsReview: (...args: unknown[]) => handled.review(...args) }));
+vi.mock("@/modules/club-payments/charge-webhook", () => ({
+  processClubCardWebhook: (...args: unknown[]) => handled.process(...args),
+  ClubRefundAwaitingPaymentError: class ClubRefundAwaitingPaymentError extends Error {
+    constructor(public refundId: string, public completed: boolean, public occurredAt: Date) { super("awaiting"); }
+  },
+}));
+vi.mock("@/modules/club-payments/charge-alerts", () => ({
+  alertClubPaymentNeedsReview: (...args: unknown[]) => handled.review(...args),
+  alertClubRefundNeedsReview: (...args: unknown[]) => handled.refundAlert(...args),
+}));
 vi.mock("@/modules/operations/alerting", () => ({ dispatchAlerts: (...args: unknown[]) => handled.alert(...args) }));
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: async () => undefined }));
 
@@ -240,21 +248,25 @@ describe("the Stripe connection adapter", () => {
     expect(form(calls[0]!)).toEqual({ grant_type: "refresh_token", refresh_token: "rt_church" });
   });
 
-  it("disconnects by asking Stripe to end the link, finding the account from the stored token", async () => {
-    const { calls, fetcher } = recorder([{ body: { id: "acct_church1" } }, { body: { stripe_user_id: "acct_church1" } }]);
-    expect(await createStripeOAuthAdapter({ configuration, fetcher }).revoke("church-access-token")).toBe("REVOKED");
-    expect(calls[0]).toMatchObject({ url: "https://api.stripe.com/v1/account", method: "GET" });
-    expect(calls[0]!.headers.Authorization).toBe("Bearer church-access-token");
-    expect(calls[1]).toMatchObject({ url: "https://connect.stripe.com/oauth/deauthorize", method: "POST" });
-    expect(form(calls[1]!)).toEqual({ client_id: "ca_syntheticClientId123", stripe_user_id: "acct_church1" });
-    expect(calls[1]!.headers.Authorization).toBe(`Bearer ${SECRET_KEY}`);
+  it("disconnects by asking Stripe to end the link for the stored account, without using the church's token", async () => {
+    const { calls, fetcher } = recorder([{ body: { stripe_user_id: "acct_church1" } }]);
+    expect(await createStripeOAuthAdapter({ configuration, fetcher }).revoke("church-access-token", { accountId: "acct_church1" })).toBe("REVOKED");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: "https://connect.stripe.com/oauth/deauthorize", method: "POST" });
+    expect(form(calls[0]!)).toEqual({ client_id: "ca_syntheticClientId123", stripe_user_id: "acct_church1" });
+    expect(calls[0]!.headers.Authorization).toBe(`Bearer ${SECRET_KEY}`);
+    expect(JSON.stringify(calls[0])).not.toContain("church-access-token");
   });
 
   it("reports a failed disconnect instead of throwing, and leaves the account linked while another club uses it", async () => {
-    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder([{ status: 401, body: {} }]).fetcher }).revoke("t")).toBe("FAILED");
-    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder(["network-error"]).fetcher }).revoke("t")).toBe("FAILED");
-    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder([{ body: { id: "acct_church1" } }, { status: 400, body: {} }]).fetcher }).revoke("t")).toBe("FAILED");
-    expect(await createStripeOAuthAdapter({ configuration: getStripeConnectConfiguration({}) }).revoke("t")).toBe("FAILED");
+    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder([{ status: 401, body: {} }]).fetcher }).revoke("t", { accountId: "acct_church1" })).toBe("FAILED");
+    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder(["network-error"]).fetcher }).revoke("t", { accountId: "acct_church1" })).toBe("FAILED");
+    expect(await createStripeOAuthAdapter({ configuration, fetcher: recorder([{ status: 400, body: {} }]).fetcher }).revoke("t", { accountId: "acct_church1" })).toBe("FAILED");
+    expect(await createStripeOAuthAdapter({ configuration: getStripeConnectConfiguration({}) }).revoke("t", { accountId: "acct_church1" })).toBe("FAILED");
+    // No stored account: nothing is sent.
+    const none = recorder([]);
+    expect(await createStripeOAuthAdapter({ configuration, fetcher: none.fetcher }).revoke("t")).toBe("FAILED");
+    expect(none.calls).toHaveLength(0);
     const shared = recorder([]);
     expect(await createStripeOAuthAdapter({ configuration, fetcher: shared.fetcher }).revoke("t", { onlyThisToken: true })).toBe("REVOKED");
     expect(shared.calls).toHaveLength(0);
@@ -292,7 +304,6 @@ describe("the Stripe checkout adapter", () => {
       mode: "payment",
       "payment_method_types[0]": "card",
       client_reference_id: "attempt-1",
-      customer_email: "payer@example.test",
       "line_items[0][quantity]": "1",
       "line_items[0][price_data][currency]": "usd",
       "line_items[0][price_data][unit_amount]": "2606",
@@ -302,6 +313,9 @@ describe("the Stripe checkout adapter", () => {
       expires_at: String(Math.floor(NOW.getTime() / 1000) + 31 * 60),
     });
     expect(Object.keys(sent).join(" ")).not.toMatch(/application_fee|transfer_data|on_behalf_of/);
+    // The payer's address stays on our side: a reopened checkout is never pre-filled with it.
+    expect(sent).not.toHaveProperty("customer_email");
+    expect(call.body).not.toContain("payer%40example.test");
     // No card data is part of the request.
     expect(call.body).not.toMatch(/card\[|number|cvc/i);
   });
@@ -410,6 +424,30 @@ describe("the Stripe webhook route", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ received: true, outcome: "IGNORED" });
     expect(handled.process).not.toHaveBeenCalled();
+  });
+
+  it("treats an event that does not say its mode as a mismatch", async () => {
+    const payload = JSON.stringify({ ...JSON.parse(envelope()), livemode: undefined });
+    const response = await call(payload, signed(payload));
+    expect(await response.json()).toEqual({ received: true, outcome: "IGNORED" });
+    expect(handled.process).not.toHaveBeenCalled();
+  });
+
+  it("asks Stripe to retry a refund that arrived before its payment, and raises it once it is an hour old", async () => {
+    const { ClubRefundAwaitingPaymentError } = await import("@/modules/club-payments/charge-webhook");
+    const fresh = new Date(Date.now() - 60_000);
+    handled.process.mockRejectedValueOnce(new ClubRefundAwaitingPaymentError("re_1", true, fresh));
+    const payload = envelope();
+    expect((await call(payload, signed(payload))).status).toBe(503);
+    expect(handled.process.mock.calls[0]![3]).toEqual({ retryRefundBeforePayment: true });
+    expect(handled.refundAlert).not.toHaveBeenCalled();
+    handled.process.mockRejectedValueOnce(new ClubRefundAwaitingPaymentError("re_1", true, new Date(Date.now() - 2 * 3_600_000)));
+    expect((await call(payload, signed(payload))).status).toBe(503);
+    expect(handled.refundAlert).toHaveBeenCalledWith("re_1");
+    handled.refundAlert.mockClear();
+    handled.process.mockRejectedValueOnce(new ClubRefundAwaitingPaymentError("re_2", false, new Date(Date.now() - 2 * 3_600_000)));
+    expect((await call(payload, signed(payload))).status).toBe(503);
+    expect(handled.refundAlert).not.toHaveBeenCalled();
   });
 
   it("answers 400 for a signed body that is not a valid payment event, and 500 (so Stripe retries) when processing fails", async () => {

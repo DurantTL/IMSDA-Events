@@ -13,7 +13,8 @@ import { SquareAdapterError } from "@/modules/payments/square-http";
  * the platform's key) and takes no platform fee: the church pays Stripe's fees itself and the conference takes no cut.
  *
  * Creating the session is not paying: the payer is sent to `checkoutUrl`, and only the signed webhook marks a charge paid.
- * The session id is the payment's id until the payment intent exists. Stripe's own error text is not returned.
+ * The payer's address is not sent to Stripe (so a reopened checkout is never pre-filled with someone else's address); it is
+ * kept on our side for the receipt. The session id is the payment's id until the payment intent exists. Stripe's own error text is not returned.
  *
  * It reuses `SquareAdapterError` only for its retry flag, which the pay route reads: retryable means "may have gone
  * through, repeat the same request".
@@ -74,7 +75,6 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
             mode: "payment",
             payment_method_types: ["card"],
             client_reference_id: request.referenceId,
-            customer_email: request.buyerEmail,
             line_items: [{
               quantity: 1,
               price_data: { currency: "usd", unit_amount: request.amountCents, product_data: { name: request.note.slice(0, 250) } },
@@ -113,6 +113,21 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
       }
       if (!response.ok) throw failureFor(response, "Stripe could not return this checkout.");
       return resultFrom(stripeRecord(response.body), request.accountId);
+    },
+
+    async expirePayment(request) {
+      const configuration = config();
+      if (!configuration.configured || !request.accountId || !request.paymentId.startsWith("cs_")) return;
+      try {
+        await stripeRequest(fetcher, {
+          url: `${STRIPE_API_URL}/v1/checkout/sessions/${encodeURIComponent(request.paymentId)}/expire`,
+          method: "POST",
+          secretKey: configuration.secretKey,
+          stripeAccount: request.accountId,
+        });
+      } catch {
+        // Best effort: the session ends by itself within its short window.
+      }
     },
   };
 }

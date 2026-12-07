@@ -18,6 +18,7 @@ import {
   clubPaymentTransitions,
 } from "@/modules/club-payments/domain";
 import { getClubPaymentAdapter } from "@/modules/club-payments/adapters";
+import { expireOpenStripeCheckouts } from "@/modules/club-payments/stripe-expire";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { ClubPaymentProviderError, type ClubPaymentProviderAdapter, type ProviderConnection } from "@/modules/club-payments/provider";
 import { openAccessToken, openRefreshToken, sealAccessToken, sealingAvailable, sealRefreshToken } from "@/modules/club-payments/token-store";
@@ -231,7 +232,14 @@ export async function completeClubPaymentConnection(
     // Whatever went wrong, the access Square just granted is not kept: give it back. This token was never stored, so
     // only it is revoked, with no database lookup first (the save may have failed because the database is down).
     const race = error instanceof ClubPaymentError;
-    await adapter.revoke(details.accessToken, { onlyThisToken: true }).catch(() => "FAILED");
+    // Stripe's access is the account's link to the platform, so it is ended unless another club still uses the account;
+    // if that cannot be checked, it is left in place. Square's own token is always the only thing revoked.
+    if (provider === "STRIPE") {
+      const inUse = await accountInUse(provider, details.accountId).catch(() => true);
+      await adapter.revoke(details.accessToken, { onlyThisToken: inUse, accountId: details.accountId }).catch(() => "FAILED");
+    } else {
+      await adapter.revoke(details.accessToken, { onlyThisToken: true }).catch(() => "FAILED");
+    }
     if (race) return { outcome: "failed", organizationId: record.organizationId };
     throw error;
   }
@@ -345,6 +353,7 @@ export async function changeClubPaymentConnection(
     return { provider: current.provider, organizationId: current.organizationId, sealedAccessToken: current.sealedAccessToken, providerAccountId: current.providerAccountId };
   });
 
+  if (action === "pause" || action === "disconnect") await expireOpenStripeCheckouts(connectionId);
   if (action === "disconnect") await revokeAfterDisconnect(connectionId, result, actor, options.adapter);
   const view = await getConnection(connectionId);
   if (!view) throw new ClubPaymentError("NOT_FOUND", "That connection could not be found.");
@@ -369,7 +378,7 @@ async function revokeAfterDisconnect(
   const adapter = adapterOverride === undefined ? getClubPaymentAdapter(held.provider) : adapterOverride;
   if (adapter && held.sealedAccessToken) {
     try {
-      outcome = await adapter.revoke(openAccessToken(connectionId, held.sealedAccessToken), { onlyThisToken: await accountInUse(held.provider, held.providerAccountId, connectionId) });
+      outcome = await adapter.revoke(openAccessToken(connectionId, held.sealedAccessToken), { onlyThisToken: await accountInUse(held.provider, held.providerAccountId, connectionId), ...(held.provider === "STRIPE" ? { accountId: held.providerAccountId } : {}) });
     } catch {
       // Nothing from the error is logged: it could hold the stored value's context.
       logWarn("A club card payment connection could not be revoked at the provider", { provider: held.provider });

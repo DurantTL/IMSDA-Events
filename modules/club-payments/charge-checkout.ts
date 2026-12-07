@@ -25,7 +25,7 @@ import { applyLookedUpPayment, reconcileStaleClubAttempts } from "@/modules/club
 import { clubProviderIdempotencyKey } from "@/modules/club-payments/charge-keys";
 import { ClubChargeError } from "@/modules/club-payments/charge-repository";
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import type { ClubPaymentStatus } from "@/modules/club-payments/domain";
+import type { ClubPaymentProviderKey, ClubPaymentStatus } from "@/modules/club-payments/domain";
 import { openAccessToken } from "@/modules/club-payments/token-store";
 import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
@@ -65,6 +65,8 @@ export type PublicChargeView = {
   state: PublicChargeState;
   /** Whether a card payment for this charge is being confirmed right now. */
   confirming: boolean;
+  /** Stripe: the active attempt is a hosted checkout that is still open, so the payer can be sent back to it (not "confirming"). */
+  stripeCheckoutOpen: boolean;
 };
 
 function tokenHash(token: string): string | null {
@@ -101,7 +103,7 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
       refundedCents: true,
       lastRefundedAt: true,
       organization: { select: { name: true, type: true, isActive: true } },
-      cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
+      cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true, provider: true, status: true, providerStatus: true }, take: 1 },
     },
   });
   if (!charge || charge.organization.type !== "CLUB" || !charge.organization.isActive) return null;
@@ -129,8 +131,19 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     quote: quoteClubCharge(charge),
     payerPaysCardFee: charge.payerPaysCardFee,
     confirming: charge.cardAttempts.length > 0,
+    stripeCheckoutOpen: charge.cardAttempts.some((attempt) => attempt.provider === "STRIPE" && attempt.status === "PROCESSING" && attempt.providerStatus === "OPEN"),
     state: available,
   };
+}
+
+/** The provider of the club's live connection for a pay link, or null for an unknown link or no connection. */
+export async function loadClubChargeProvider(token: string): Promise<ClubPaymentProviderKey | null> {
+  const hash = tokenHash(token);
+  if (!hash) return null;
+  const charge = await getPrisma().clubCharge.findUnique({ where: { payTokenHash: hash }, select: { organizationId: true } });
+  if (!charge) return null;
+  const connection = await liveConnection(charge.organizationId);
+  return (connection?.provider ?? null) as ClubPaymentProviderKey | null;
 }
 
 /** The small status the page polls after paying. Nothing about the card or the payer. */
@@ -226,7 +239,9 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       // A payer who left Stripe's page without paying (or opened the link again) picks the same checkout back up, rather
       // than being told to wait for it to expire.
       if (!stale && connection.provider === "STRIPE" && active.provider === "STRIPE" && active.status === "PROCESSING" && active.providerPaymentId) {
-        return { attempt: active, replay: true };
+        // The receipt goes to whoever is paying now, kept on our side only (Stripe is never told the address).
+        const resumed = await tx.clubCardPaymentAttempt.update({ where: { id: active.id }, data: { payerEmail: input.payerEmail }, select: { id: true, providerAccountId: true, providerPaymentId: true } });
+        return { attempt: { ...active, ...resumed }, replay: true };
       }
       if (!stale) throw new ClubChargeError("PAYMENT_IN_PROGRESS", "A payment for this is already being confirmed. Please wait a minute before trying again.");
       await tx.clubCardPaymentAttempt.update({

@@ -45,6 +45,8 @@ export interface ClubCardProcessor {
   createPayment(request: ClubCardPaymentRequest): Promise<ClubCardPaymentResult>;
   /** Asks the club's own account for one payment by its id. Used to settle a payment whose signed confirmation never came. */
   getPayment(request: { accessToken: string; paymentId: string; accountId?: string }): Promise<ClubCardPaymentResult>;
+  /** Stripe: ends a hosted checkout that has not been paid, so a paused or disconnected club cannot be paid through it. Best effort: never throws. */
+  expirePayment?(request: { paymentId: string; accountId: string }): Promise<void>;
 }
 
 export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {}): ClubCardProcessor {

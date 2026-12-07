@@ -16,3 +16,17 @@ export async function alertClubPaymentNeedsReview(review: { attemptId: string; r
     detail: "A club card payment or refund happened at the provider but could not be applied. Its attempt id is in the server log under the warning \"A club card payment needs review\". Look at it in the club's own payment account.",
   }]).catch(() => undefined);
 }
+
+/**
+ * A completed refund that still names no payment of ours after the provider has retried for a while. One alert per refund
+ * id (the alert key carries it), so the provider's repeats do not raise it again.
+ */
+export async function alertClubRefundNeedsReview(refundId: string): Promise<void> {
+  logWarn("A club card refund could not be matched to a payment", { refundId });
+  await dispatchAlerts([{
+    key: `system.club-payments.needs-review.refund:${refundId.slice(0, 80)}`,
+    severity: "URGENT",
+    summary: "A club card refund could not be matched",
+    detail: "A club card refund happened at the provider but its payment has not been applied yet. Its refund id is in the server log under the warning \"A club card refund could not be matched to a payment\". Look at it in the club's own payment account.",
+  }]).catch(() => undefined);
+}

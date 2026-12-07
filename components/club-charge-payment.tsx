@@ -67,7 +67,19 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   const stripe = state.available && state.provider === "STRIPE";
   // A payer who comes back from Stripe without paying can open the same checkout again; one who paid waits for the confirmation.
   const cameBackUnpaid = stripe && returnedFrom === "canceled";
-  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming && !cameBackUnpaid ? "CONFIRMING" : "FORM");
+  // A Stripe checkout that is still open (the link was opened again, or the payer left Stripe's page) is picked back up with a
+  // button, never reported as "sent". Only a payer who has just come back from Stripe's "paid" address waits for the confirmation.
+  const continueAtStripe = stripe && view.stripeCheckoutOpen && returnedFrom !== "paid";
+  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming && !cameBackUnpaid && !continueAtStripe ? "CONFIRMING" : "FORM");
+
+  // A page restored from the back-forward cache (the payer pressed Back from Stripe) must not stay on "Opening Stripe…".
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) setPhase((current) => (current === "SENDING" ? "FORM" : current));
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
 
   // The card stays attached while the payment is sent, and is torn down only once it is confirming or paid.
   const showingCard = phase === "FORM" || phase === "SENDING";
@@ -262,7 +274,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
         </div>
         {stripe ? (
-          <p className={styles.help}>You will finish paying on Stripe&apos;s secure page. Your card details go to Stripe, not to this site.</p>
+          <p className={styles.help}>{continueAtStripe ? "Your payment is not finished yet. Continue on Stripe's secure page to pay. " : "You will finish paying on Stripe's secure page. "}Your card details go to Stripe, not to this site.</p>
         ) : (
           <div className={styles.field}>
             <span id={`${cardId}-label`}>Card</span>
@@ -271,7 +283,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
         )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
         <div className={styles.actions}>
-          <SubmitButton disabled={!stripe && !cardReady} label={`Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={stripe ? "Opening Stripe…" : "Paying…"} />
+          <SubmitButton disabled={!stripe && !cardReady} label={continueAtStripe ? "Continue to Stripe" : `Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={stripe ? "Opening Stripe…" : "Paying…"} />
         </div>
         <FormMessage message={error} tone="error" />
       </form>

@@ -74,12 +74,15 @@ export function cardStateFor(status: ClubPaymentStatus | null): ClubPaymentCardS
   }
 }
 
-export const clubPaymentsEmptyStaffCopy = "No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's Square or Stripe account.";
+/** "Square or Stripe": only the companies a church can actually connect today. */
+const builtProviderChoice = BUILT_CLUB_PAYMENT_PROVIDERS.map((key) => clubPaymentProviderLabels[key]).join(" or ");
+
+export const clubPaymentsEmptyStaffCopy = `No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's ${builtProviderChoice} account.`;
 
 export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body: string }> = {
   NOT_CONNECTED: {
     heading: "Not connected",
-    body: "Connect your church's Square or Stripe account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.",
+    body: `Connect your church's ${builtProviderChoice} account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.`,
   },
   WAITING: {
     heading: "Waiting for conference approval",

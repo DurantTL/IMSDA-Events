@@ -146,22 +146,30 @@ card-fee choice, the pay link, refunds, ledger lines, who can do what) works the
   own page and comes back to the pay link (`?stripe=paid` or `?stripe=canceled`). A card number never touches this site. The
   amount is still worked out on the server; the browser sends only a request key and the receipt address. A payer who
   leaves Stripe's page without paying, or opens the link again, is sent back to the same checkout (not a second one); a
-  checkout expires after about 31 minutes, which frees the charge.
+  checkout expires after about 31 minutes, which frees the charge. While a checkout is open the pay page shows a **Continue to
+  Stripe** button (it never says "payment sent" for an unpaid checkout), and a page restored with the Back button resets its
+  button. The payer's address is **not sent to Stripe** (a reopened checkout is never pre-filled with someone else's); it is
+  kept on our side for the receipt, and the latest payer's address is the one used. Pausing or disconnecting a club asks Stripe
+  to expire its open checkouts (best effort); one that could not be ended still stops by itself within the 31 minute window.
+  A charge cannot be cancelled while a checkout is open, so cancelling never leaves one behind.
 - **Confirmation:** only the signed connected-account webhook (`/api/webhooks/stripe-club`) marks a charge paid. It is read
   into the same shape as a Square event and applied by the same code, so the club is found by the connected account (`account`
   on the event, the "merchant"; a Stripe account has no separate location, so the account stands in for it), the amount and
   currency must equal the attempt's, each event id is recorded once, and duplicates, a wrong account or a bad signature change
   nothing. The signature is Stripe's `Stripe-Signature` (HMAC-SHA256 of `timestamp.body`, five minute tolerance). An event
-  from the other mode (live while in test, or the reverse) is ignored.
+  from the other mode (live while in test, or the reverse), or one that does not say its mode, is ignored.
 - **Payment id:** the attempt knows its payment by the checkout session id until the payment exists; the paid event carries
   the payment intent, which then becomes the payment id. A refund names the payment intent, so a refund that arrives
-  *before* the paid event is not matched (it is recorded as unmatched and has no effect).
+  *before* the paid event cannot be matched yet. When that connected account has a checkout waiting for its paid event, the
+  refund is **not recorded** and the webhook answers 503, so Stripe sends it again (it retries for days) after the payment has
+  been applied; a completed refund still unmatched after an hour raises the urgent alert once per refund id. A refund for an
+  account with no waiting checkout (a payment that was never ours) is a quiet ignore.
 - **Refunds** are made in the church's own Stripe dashboard. `refund.created`, `refund.updated` and `charge.refund.updated` are
   read (one refund counts once, by its id; only `succeeded` counts; partial and full; never more than was paid; only the
   payment that paid the charge). `charge.refunded` is not used, so do not rely on it.
 - **Disconnect** (by the club or staff) wipes the stored tokens and asks Stripe to deauthorize the account
-  (`/oauth/deauthorize`); if another club still uses the same Stripe account the link stays and only this club's stored token
-  is dropped. A church that disconnects the app from inside its own Stripe dashboard is not noticed here yet: that club's
+  (`/oauth/deauthorize`) for the stored account id, without using the church's token; if another club still uses the same Stripe account the link stays and only this club's stored token
+  is dropped. The same applies when saving a new connection fails right after sign-in. A church that disconnects the app from inside its own Stripe dashboard is not noticed here yet: that club's
   payments simply stop being confirmed, and staff can disconnect it.
 - **Test mode only until a human turns on production.** A live key (`sk_live_` or `rk_live_`) is refused unless
   `STRIPE_CONNECT_ENABLE_PRODUCTION=true` is also set, and the account a church connects must be in the same mode as the key.

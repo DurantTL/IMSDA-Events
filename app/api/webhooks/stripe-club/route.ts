@@ -2,8 +2,8 @@ import { after } from "next/server";
 import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
-import { alertClubPaymentNeedsReview } from "@/modules/club-payments/charge-alerts";
-import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
+import { alertClubPaymentNeedsReview, alertClubRefundNeedsReview } from "@/modules/club-payments/charge-alerts";
+import { ClubRefundAwaitingPaymentError, processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { parseStripeClubWebhook, verifyStripeSignature } from "@/modules/club-payments/stripe-club-webhook";
 import { getStripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
@@ -20,6 +20,7 @@ export const runtime = "nodejs";
  * event means are the shared ones in `processClubCardWebhook`.
  */
 const maximumWebhookBytes = 1_024 * 1_024;
+const REFUND_ALERT_AFTER_MS = 60 * 60 * 1000;
 const noStoreHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 function json(body: unknown, status: number) {
@@ -53,8 +54,9 @@ async function postHandler(request: Request) {
   try {
     const { event, livemode } = parseStripeClubWebhook(JSON.parse(rawBody));
     // An event from the other mode (a live event while this site is in test mode, or the reverse) is never applied.
-    if (livemode !== null && livemode !== (configuration.mode === "live")) return json({ received: true, outcome: "IGNORED" }, 200);
-    const result = await processClubCardWebhook(event, squareWebhookPayloadHash(rawBody));
+    // An event that does not say which mode it is from is treated as a mismatch too.
+    if (livemode !== (configuration.mode === "live")) return json({ received: true, outcome: "IGNORED" }, 200);
+    const result = await processClubCardWebhook(event, squareWebhookPayloadHash(rawBody), new Date(), { retryRefundBeforePayment: true });
     if (result.receiptMessageId) {
       const messageId = result.receiptMessageId;
       after(async () => {
@@ -69,6 +71,12 @@ async function postHandler(request: Request) {
     if (result.review) await alertClubPaymentNeedsReview(result.review);
     return json({ received: true, outcome: result.outcome }, 200);
   } catch (error) {
+    if (error instanceof ClubRefundAwaitingPaymentError) {
+      // Nothing was recorded. Stripe sends the refund again, by which time the paid event has normally been applied. A completed
+      // refund that is still unmatched after an hour is raised to staff, once per refund.
+      if (error.completed && Date.now() - error.occurredAt.getTime() > REFUND_ALERT_AFTER_MS) await alertClubRefundNeedsReview(error.refundId);
+      return json({ error: "REFUND_AWAITING_PAYMENT" }, 503);
+    }
     if (error instanceof SyntaxError || error instanceof z.ZodError) {
       return json({ error: "INVALID_STRIPE_WEBHOOK", message: "The signed webhook payload is invalid." }, 400);
     }

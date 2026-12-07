@@ -9,7 +9,7 @@ import { CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, clubChargeReceiptEmail } from "@/modu
 import type { ClubWebhookOutcome, ParsedClubWebhook } from "@/modules/club-payments/charge-domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { internalPaymentState } from "@/modules/payments/square-domain";
+import { internalPaymentState, internalRefundStatus } from "@/modules/payments/square-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -29,7 +29,24 @@ import { loadBranding } from "@/modules/system-admin/branding";
 
 export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
 
-export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHash: string, now = new Date()): Promise<ClubWebhookResult> {
+/**
+ * Thrown (Stripe only) when a refund names a payment that no attempt knows yet while a checkout of the same account is still
+ * waiting for its paid event. The transaction is rolled back, so the event is not recorded, and the route answers with a
+ * retryable error: the provider sends the refund again after the payment has been applied.
+ */
+export class ClubRefundAwaitingPaymentError extends Error {
+  constructor(public readonly refundId: string, public readonly completed: boolean, public readonly occurredAt: Date) {
+    super("A refund arrived before its payment was applied.");
+    this.name = "ClubRefundAwaitingPaymentError";
+  }
+}
+
+export async function processClubCardWebhook(
+  event: ParsedClubWebhook,
+  payloadHash: string,
+  now = new Date(),
+  options: { retryRefundBeforePayment?: boolean } = {},
+): Promise<ClubWebhookResult> {
   const prisma = getPrisma();
   const branding = await loadBranding();
   return prisma.$transaction(async (tx) => {
@@ -55,6 +72,16 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
 
     if (event.refund) {
       const refunded = await applyClubRefund(tx, event, event.refund, now);
+      if (options.retryRefundBeforePayment && refunded.outcome === "UNMATCHED" && refunded.attemptId === null && event.merchantId) {
+        // The payment id is not known yet: Stripe knows an attempt only by its checkout session until the paid event arrives.
+        // Only when this connected account has such a checkout waiting is the refund held back; any other refund is a payment
+        // that was never ours and stays a quiet ignore.
+        const waiting = await tx.clubCardPaymentAttempt.findFirst({
+          where: { provider: "STRIPE", providerAccountId: event.merchantId, status: "PROCESSING", providerPaymentId: { startsWith: "cs_" } },
+          select: { id: true },
+        });
+        if (waiting) throw new ClubRefundAwaitingPaymentError(event.refund.id, internalRefundStatus(event.refund.status) === "SUCCEEDED", event.occurredAt);
+      }
       return finish(refunded.outcome, refunded.attemptId, null, refunded.review);
     }
     if (!payment) return finish("IGNORED", null);

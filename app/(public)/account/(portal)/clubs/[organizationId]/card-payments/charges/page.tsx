@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubCharges } from "@/components/club-charges";
+import { clubPaymentProviderLabels } from "@/modules/club-payments/domain";
 import { loadClubChargesPage } from "@/modules/club-payments/charge-repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 
@@ -21,6 +22,7 @@ export default async function ClubChargesPage({ params }: { params: Promise<{ or
   const page = await loadClubChargesPage(organizationId, access.capabilities);
   if (!page) notFound();
   const base = `/account/clubs/${organizationId}`;
+  const providerLabel = page.provider ? clubPaymentProviderLabels[page.provider] : "payment";
   return (
     <>
       <BackLink href={`${base}/card-payments`}>Back to Card payments</BackLink>
@@ -31,7 +33,7 @@ export default async function ClubChargesPage({ params }: { params: Promise<{ or
         </div>
         <p className="quiet-copy">
           Make a charge, then send the family its private pay link. They pay by card on a page that needs no sign-in, and the money goes
-          into your church&apos;s own Square account. A charge is marked paid only when Square confirms it.
+          into your church&apos;s own {providerLabel} account. A charge is marked paid only when {providerLabel} confirms it.
         </p>
         <ClubCharges organizationId={organizationId} page={page} />
       </section>

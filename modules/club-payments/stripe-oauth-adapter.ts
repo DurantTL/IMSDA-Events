@@ -37,15 +37,11 @@ export function createStripeOAuthAdapter(options: { fetcher?: StripeFetcher; con
     return { accessToken, refreshToken: stripeText(body.refresh_token), expiresAt: null };
   }
 
-  /** Ends the link between the platform and the account the token belongs to. Never throws. */
-  async function deauthorize(accessToken: string): Promise<"REVOKED" | "FAILED"> {
+  /** Ends the link between the platform and the stored account. Never throws. */
+  async function deauthorize(accountId: string | null | undefined): Promise<"REVOKED" | "FAILED"> {
     const configuration = config();
-    if (!configuration.configured) return "FAILED";
+    if (!configuration.configured || !accountId) return "FAILED";
     try {
-      // The stored token names its own account, so the disconnect needs nothing but the token.
-      const self = await stripeRequest(fetcher, { url: `${STRIPE_API_URL}/v1/account`, method: "GET", secretKey: accessToken });
-      const accountId = stripeText(self.body.id);
-      if (!self.ok || !accountId) return "FAILED";
       const response = await stripeRequest(fetcher, {
         url: `${STRIPE_CONNECT_URL}/oauth/deauthorize`,
         method: "POST",
@@ -92,7 +88,7 @@ export function createStripeOAuthAdapter(options: { fetcher?: StripeFetcher; con
       if (!accountId || !/^acct_[A-Za-z0-9]+$/.test(accountId)) throw new ClubPaymentProviderError("REJECTED", "Stripe did not return an account.");
       // A church account made in the other mode must never be kept: test charges against a live account, or the reverse.
       if (token.body.livemode !== (configuration.mode === "live")) {
-        await deauthorize(tokens.accessToken);
+        await deauthorize(accountId);
         throw new ClubPaymentProviderError("REJECTED", "Stripe account is in the wrong mode.");
       }
       // The business name is a convenience for the staff page: not being able to read it does not stop the connection.
@@ -125,11 +121,11 @@ export function createStripeOAuthAdapter(options: { fetcher?: StripeFetcher; con
       return { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken };
     },
 
-    async revoke(accessToken, revokeOptions = {}) {
+    async revoke(_accessToken, revokeOptions = {}) {
       // Stripe's access is the link between the platform and the church's account, not the token. When another club still
       // uses the same Stripe account the link must stay, and dropping this club's stored token is all there is to do.
       if (revokeOptions.onlyThisToken) return "REVOKED";
-      return deauthorize(accessToken);
+      return deauthorize(revokeOptions.accountId);
     },
   };
 }

@@ -30,6 +30,7 @@ function cond(value: unknown, test: unknown): boolean {
   if (test && typeof test === "object" && !(test instanceof Date)) {
     return Object.entries(test as Record<string, unknown>).every(([op, arg]) => {
       if (op === "not") return arg === null ? value !== null && value !== undefined : value !== arg;
+      if (op === "startsWith") return typeof value === "string" && value.startsWith(arg as string);
       if (op === "lt") return value instanceof Date && arg instanceof Date && value.getTime() < arg.getTime();
       return true;
     });
@@ -120,7 +121,17 @@ const client = {
       db.features.some((f) => f.organizationId === where.organizationId_featureKey.organizationId && f.featureKey === where.organizationId_featureKey.featureKey) ? { id: "f" } : null,
   },
   $queryRaw: async () => [],
-  $transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => fn(client),
+  // Like the real database, a transaction that throws leaves nothing behind.
+  $transaction: async <T,>(fn: (tx: unknown) => Promise<T>) => {
+    const lists = [db.connections, db.charges, db.attempts, db.events, db.refunds, db.ledger, db.outbox, db.audit];
+    const snapshot = lists.map((list) => list.map((row) => ({ ...row })));
+    try {
+      return await fn(client);
+    } catch (error) {
+      lists.forEach((list, index) => list.splice(0, list.length, ...snapshot[index]!));
+      throw error;
+    }
+  },
 };
 
 const processor = vi.hoisted(() => ({ createPayment: vi.fn(), getPayment: vi.fn() }));
@@ -142,7 +153,8 @@ import { getClubCardAvailability } from "@/modules/club-payments/availability";
 import { loadPublicClubCharge, startClubCardPayment } from "@/modules/club-payments/charge-checkout";
 import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { chargeRefundState } from "@/modules/club-payments/charge-domain";
-import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
+import { ClubRefundAwaitingPaymentError, processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
+import { expireOpenStripeCheckouts } from "@/modules/club-payments/stripe-expire";
 import { parseStripeClubWebhook } from "@/modules/club-payments/stripe-club-webhook";
 import { sealAccessToken } from "@/modules/club-payments/token-store";
 import { SquareAdapterError } from "@/modules/payments/square-http";
@@ -376,10 +388,36 @@ describe("starting a Stripe payment", () => {
   it("lets a payer who left Stripe's page pick the same checkout back up with a new request key", async () => {
     await pay("A");
     processor.getPayment.mockResolvedValue(openSession("A"));
-    const again = await pay("A", KEY_A2);
+    const again = await pay("A", KEY_A2, { payerEmail: "second@example.test" });
     expect(again).toMatchObject({ outcome: "CONFIRMING", redirectUrl: "https://checkout.stripe.com/c/pay/cs_test_A" });
     expect(processor.createPayment).toHaveBeenCalledTimes(1);
     expect(db.attempts).toHaveLength(1);
+    // The receipt goes to the person paying now, kept on our side.
+    expect(attemptFor("A").payerEmail).toBe("second@example.test");
+  });
+
+  it("tells the pay page when a Stripe checkout is still open, rather than saying the payment was sent", async () => {
+    expect(await loadPublicClubCharge(TOKEN_A)).toMatchObject({ confirming: false, stripeCheckoutOpen: false });
+    await pay("A");
+    expect(attemptFor("A").providerStatus).toBe("OPEN");
+    expect(await loadPublicClubCharge(TOKEN_A)).toMatchObject({ confirming: true, stripeCheckoutOpen: true });
+    // Once Stripe reports it as paid but not yet confirmed to us, it is no longer an open checkout.
+    attemptFor("A").providerStatus = "PENDING";
+    expect(await loadPublicClubCharge(TOKEN_A)).toMatchObject({ confirming: true, stripeCheckoutOpen: false });
+    // Another club is unaffected.
+    expect(await loadPublicClubCharge(TOKEN_B)).toMatchObject({ confirming: false, stripeCheckoutOpen: false });
+  });
+
+  it("ends the open Stripe checkouts of a connection on request, on that connection's account only, and never throws", async () => {
+    await pay("A");
+    await pay("B");
+    const expirer = { createPayment: vi.fn(), getPayment: vi.fn(), expirePayment: vi.fn(async () => undefined) };
+    expect(await expireOpenStripeCheckouts("conn-A", { processor: expirer })).toBe(1);
+    expect(expirer.expirePayment).toHaveBeenCalledTimes(1);
+    expect(expirer.expirePayment).toHaveBeenCalledWith({ paymentId: "cs_test_A", accountId: ACCOUNT.A });
+    expirer.expirePayment.mockRejectedValueOnce(new Error("network"));
+    await expect(expireOpenStripeCheckouts("conn-B", { processor: expirer })).resolves.toBe(1);
+    await expect(expireOpenStripeCheckouts("conn-B", { processor: null })).resolves.toBe(0);
   });
 
   it("does not hand out the checkout once the club is paused", async () => {
@@ -617,6 +655,42 @@ describe("refunds on a Stripe club charge", () => {
     const result = await apply(refundEvent({ eventId: "evt_early" }));
     expect(result.outcome).toBe("UNMATCHED");
     expect(chargeOf("A").refundedCents).toBe(0);
+  });
+
+  describe("a refund that arrives before its payment (the Stripe route asks for a retry)", () => {
+    const early = (event: ReturnType<typeof refundEvent>) => processClubCardWebhook(event, "hash", NOW, { retryRefundBeforePayment: true });
+
+    it("is not recorded, so Stripe sends it again, and is counted once the payment has been applied", async () => {
+      await pay("A");
+      const refund = refundEvent({ eventId: "evt_early", refundId: "re_early" });
+      await expect(early(refund)).rejects.toBeInstanceOf(ClubRefundAwaitingPaymentError);
+      expect(db.events).toHaveLength(0);
+      expect(db.refunds).toHaveLength(0);
+      await expect(early(refund)).rejects.toMatchObject({ refundId: "re_early", completed: true });
+      expect((await apply(sessionEvent("A"))).outcome).toBe("APPLIED");
+      // The same refund event, resent after the payment.
+      expect((await early(refund)).outcome).toBe("REFUND_APPLIED");
+      expect(chargeOf("A")).toMatchObject({ refundedCents: 1000 });
+      expect(db.refunds).toHaveLength(1);
+      expect((await early(refund)).outcome).toBe("ALREADY_APPLIED");
+    });
+
+    it("reports a refund that is not completed as not completed, so it is not alerted on", async () => {
+      await pay("A");
+      await expect(early(refundEvent({ eventId: "evt_pending", status: "pending" }))).rejects.toMatchObject({ completed: false });
+    });
+
+    it("stays a quiet ignore for an account we do not know, and for an account with no checkout waiting", async () => {
+      await pay("A");
+      expect((await early(refundEvent({ eventId: "evt_foreign", account: "acct_unknownZ" }))).outcome).toBe("UNMATCHED");
+      expect((await early(refundEvent({ eventId: "evt_other", account: ACCOUNT.B }))).outcome).toBe("UNMATCHED");
+      expect(db.events).toHaveLength(2);
+    });
+
+    it("stays a quiet ignore once the checkout was paid and the refund names some other payment", async () => {
+      await payAndConfirm("A");
+      expect((await early(refundEvent({ eventId: "evt_unrelated", paymentIntent: "pi_never_ours" }))).outcome).toBe("UNMATCHED");
+    });
   });
 });
 
