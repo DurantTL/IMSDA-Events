@@ -699,7 +699,7 @@ export function ClubHonorsWorkspace({
           honorId={requirementsFor.honorId}
           honorName={requirementsFor.honorName}
           memberId={historyFor.memberId}
-          memberName={`${historyFor.firstName} ${historyFor.lastName}`}
+          memberName={formatPersonName(historyFor)}
           onChanged={() => {
             // The honor was marked complete: reload this person's history and the page's rows.
             const memberId = historyFor.memberId;

@@ -26,7 +26,8 @@ const mocks = vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
-vi.mock("@/modules/honors/member-honor-repository", () => ({ recordMemberHonorEntries: mocks.recordMemberHonorEntries, lockPersonHonor: mocks.lockPersonHonor }));
+vi.mock("@/modules/honors/member-honor-repository", () => ({ recordMemberHonorEntries: mocks.recordMemberHonorEntries }));
+vi.mock("@/modules/honors/person-honor-lock", () => ({ lockPersonHonor: mocks.lockPersonHonor }));
 
 import { setClubFeature } from "@/modules/club-features/repository";
 import {

@@ -7,6 +7,7 @@ import { calendarDateIn } from "@/modules/calendar/domain";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { memberHonorEntryProblem } from "@/modules/honors/member-honor-domain";
 import { recordMemberHonorEntries, type MemberHonorActor } from "@/modules/honors/member-honor-repository";
+import { formatPersonName } from "@/lib/person-name";
 import { lockPersonHonor } from "@/modules/honors/person-honor-lock";
 import { groupRequirements } from "@/modules/requirements/domain";
 import {
@@ -206,7 +207,7 @@ async function buildView(db: Db, organizationId: string, member: LoadedMember, h
   const done = dates.length;
   return {
     honor: { id: honor.id, name: honor.name },
-    memberName: `${member.person.firstName} ${member.person.lastName}`,
+    memberName: formatPersonName(member.person),
     status,
     sections: viewSections,
     total,
