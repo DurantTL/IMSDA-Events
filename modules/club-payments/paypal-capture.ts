@@ -90,7 +90,7 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
   const club = await prisma.organization.count({ where: { id: attempt.organizationId, ...conferenceClubWhere() } });
   const stillOk = connection !== null && club === 1 && featureOn && connection.status === "APPROVED" && connection.providerAccountId === attempt.providerAccountId;
   if (!stillOk) {
-    await closeAttempt(attempt.id, "CONNECTION_UNAVAILABLE", now);
+    await closeAttempt(attempt.id, "CONNECTION_UNAVAILABLE", now, input.orderId);
     return "UNAVAILABLE";
   }
   if (!processor?.capturePayment) return "CONFIRMING";
@@ -113,9 +113,12 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
     } else if (error.providerCode === "RESOURCE_NOT_FOUND" || error.providerCode === "INVALID_RESOURCE_ID") {
       // PayPal not knowing the id is not proof that nothing is owed: the attempt stays open and is looked at again.
       return "CONFIRMING";
+    } else if (!DEFINITE_REFUSAL_CODES.has(error.providerCode ?? "")) {
+      // Anything we do not know to be a plain refusal (for example another capture still running) is looked at again, never closed.
+      return "CONFIRMING";
     } else {
       logWarn("PayPal refused to capture a club order", { attemptId: attempt.id, providerCode: error.providerCode ?? "NONE" });
-      await closeAttempt(attempt.id, error.providerCode ?? "REJECTED", now);
+      await closeAttempt(attempt.id, error.providerCode ?? "REJECTED", now, input.orderId);
       return "FAILED";
     }
   }
@@ -130,10 +133,14 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
   return "CONFIRMING";
 }
 
+/** PayPal answers that definitely mean no money moved. */
+const DEFINITE_REFUSAL_CODES = new Set(["INSTRUMENT_DECLINED", "PAYER_CANNOT_PAY", "TRANSACTION_REFUSED", "PERMISSION_DENIED", "NOT_AUTHORIZED", "AUTHORIZATION_ERROR"]);
+
 /** Ends an open attempt without taking money, freeing the charge. Never undoes one that was paid. */
-async function closeAttempt(attemptId: string, code: string, now: Date) {
+async function closeAttempt(attemptId: string, code: string, now: Date, orderId: string) {
   await getPrisma().clubCardPaymentAttempt.updateMany({
-    where: { id: attemptId, status: "PROCESSING" },
+    // Only while the attempt still holds the un-captured order, so a capture stored in the meantime is never undone.
+    where: { id: attemptId, status: "PROCESSING", providerPaymentId: orderId, providerStatus: { in: ["OPEN", "APPROVED"] } },
     data: { status: "FAILED", activeChargeKey: null, failureCode: code, failureMessage: "The payment was not taken.", completedAt: now, payerEmail: null },
   });
 }

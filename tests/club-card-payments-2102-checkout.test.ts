@@ -662,6 +662,13 @@ describe("capturing an approved order on the server", () => {
     expect(attemptFor("A")).toMatchObject({ status: "FAILED", activeChargeKey: null, failureCode: "INSTRUMENT_DECLINED" });
   });
 
+  it("leaves the attempt open when PayPal refuses a capture for a reason that is not a plain refusal", async () => {
+    await pay("A");
+    processor.capturePayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "busy", false, "PREVIOUS_REQUEST_IN_PROGRESS"));
+    expect(await capture()).toBe("CONFIRMING");
+    expect(attemptFor("A").status).toBe("PROCESSING");
+  });
+
   it("reads what the order became when someone else already captured it", async () => {
     await pay("A");
     processor.capturePayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "taken", false, "ORDER_ALREADY_CAPTURED"));
