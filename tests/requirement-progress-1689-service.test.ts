@@ -12,20 +12,21 @@ const mocks = vi.hoisted(() => {
     honor: { findUnique: vi.fn() },
     requirementSet: { findFirst: vi.fn() },
     memberHonorEntry: { findFirst: vi.fn() },
-    requirementProgress: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), delete: vi.fn() },
+    requirementProgress: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    guardianAuthority: { findMany: vi.fn() },
     attendeeAccount: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
     userPersonLink: { findMany: vi.fn() },
     attendeeAccountPersonLink: { findMany: vi.fn() },
     householdMember: { findMany: vi.fn() },
   };
-  return { prisma, writeAuditLog: vi.fn(), recordMemberHonorEntries: vi.fn() };
+  return { prisma, writeAuditLog: vi.fn(), recordMemberHonorEntries: vi.fn(), lockPersonHonor: vi.fn() };
 });
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
-vi.mock("@/modules/honors/member-honor-repository", () => ({ recordMemberHonorEntries: mocks.recordMemberHonorEntries }));
+vi.mock("@/modules/honors/member-honor-repository", () => ({ recordMemberHonorEntries: mocks.recordMemberHonorEntries, lockPersonHonor: mocks.lockPersonHonor }));
 
 import { setClubFeature } from "@/modules/club-features/repository";
 import {
@@ -56,7 +57,7 @@ function member(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-const row = (key: string, completedOn: string) => ({ requirementKey: key, completedOn, note: "", signedOffByAccount: { displayName: "Dana Leader" }, signedOffByUser: null });
+const row = (key: string, completedOn: string, requirementSetId = "set-1") => ({ requirementKey: key, requirementSetId, completedOn, note: "", signedOffByAccount: { displayName: "Dana Leader" }, signedOffByUser: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -71,7 +72,9 @@ beforeEach(() => {
   mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ status: "IN_PROGRESS" });
   mocks.prisma.requirementProgress.findMany.mockResolvedValue([]);
   mocks.prisma.requirementProgress.create.mockResolvedValue({ id: "progress-1" });
-  mocks.prisma.requirementProgress.findUnique.mockResolvedValue({ id: "progress-1" });
+  mocks.prisma.requirementProgress.findUnique.mockResolvedValue(null);
+  mocks.prisma.requirementProgress.update.mockResolvedValue({ id: "progress-1" });
+  mocks.prisma.guardianAuthority.findMany.mockResolvedValue([]);
   mocks.prisma.requirementProgress.delete.mockResolvedValue({});
   mocks.prisma.attendeeAccount.findUnique.mockResolvedValue({ email: "Dana@Example.test" });
   mocks.prisma.attendeeAccountPersonLink.findMany.mockResolvedValue([{ personId: "person-leader" }]);
@@ -131,6 +134,16 @@ describe("reading progress and % complete", () => {
     expect(view.suggestedCompletionDate).toBe("2026-12-02");
   });
 
+  it("shows a tick made under earlier wording but does not count it", async () => {
+    mocks.prisma.requirementProgress.findMany.mockResolvedValue([row("1", "2026-11-20", "set-0"), row("2", "2026-12-02")]);
+    const view = await loadRequirementProgress("club-1", "member-1", "honor-1", now);
+    const [first] = view.sections[0].items;
+    expect(first.tick).toBeNull();
+    expect(first.earlierTick).toEqual({ completedOn: "2026-11-20", signedOffBy: "Dana Leader" });
+    expect(view.done).toBe(1);
+    expect(view.canComplete).toBe(false);
+  });
+
   it("does not offer it for an honor that is already completed", async () => {
     mocks.prisma.requirementProgress.findMany.mockResolvedValue([row("1", "2026-11-20"), row("2", "2026-12-02")]);
     mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ status: "COMPLETED" });
@@ -181,6 +194,19 @@ describe("ticking", () => {
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
+  it("lets the leader tick again over a tick from earlier wording, replacing it", async () => {
+    mocks.prisma.requirementProgress.findUnique.mockResolvedValueOnce({ id: "progress-1", requirementSetId: "set-0" });
+    await tickRequirement("club-1", "member-1", "honor-1", input, actor, now);
+    expect(mocks.prisma.requirementProgress.create).not.toHaveBeenCalled();
+    expect(mocks.prisma.requirementProgress.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "progress-1" }, data: expect.objectContaining({ requirementSetId: "set-1", completedOn: "2026-12-01", signedOffByAccountId: "account-leader" }) }));
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "REQUIREMENT_TICKED", entityId: "progress-1" }), expect.anything());
+  });
+
+  it("still refuses a second tick under the current wording", async () => {
+    mocks.prisma.requirementProgress.findUnique.mockResolvedValueOnce({ id: "progress-1", requirementSetId: "set-1" });
+    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "ALREADY_TICKED" });
+  });
+
   it("says plainly that a honor with no requirements on file can't be tracked", async () => {
     mocks.prisma.requirementSet.findFirst.mockResolvedValue(null);
     await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "NO_REQUIREMENTS" });
@@ -208,12 +234,18 @@ describe("not your own, not your own child's", () => {
       .mockResolvedValueOnce([{ householdId: "household-1" }])
       .mockResolvedValueOnce([{ personId: "person-leader" }]);
     const error = await tickRequirement("club-1", "member-1", "honor-1", input, actor, now).catch((caught) => caught);
-    expect(error).toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/own child/) });
+    expect(error).toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/someone in your household/) });
   });
 
-  it("refuses a child whose parent contact is the leader's email", async () => {
+  it("refuses a youth whose parent contact is the leader's email, saying it is their own child", async () => {
     mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ parents: [{ email: "DANA@example.test" }] }));
-    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
+    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/own child/) });
+  });
+
+  it("refuses a leader who declared guardian authority for the member", async () => {
+    mocks.prisma.guardianAuthority.findMany.mockResolvedValue([{ adultPersonId: "person-leader" }]);
+    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/own child/) });
+    expect(mocks.prisma.guardianAuthority.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ minorPersonId: "person-kid", state: "ACTIVE" }) }));
   });
 
   it("applies the same rule to unticking", async () => {
@@ -229,6 +261,8 @@ describe("not your own, not your own child's", () => {
 });
 
 describe("unticking", () => {
+  beforeEach(() => { mocks.prisma.requirementProgress.findUnique.mockResolvedValue({ id: "progress-1" }); });
+
   it("deletes the row and writes an audit entry with ids only", async () => {
     await untickRequirement("club-1", "member-1", "honor-1", "1", actor, now);
     expect(mocks.prisma.requirementProgress.delete).toHaveBeenCalledWith({ where: { id: "progress-1" } });
@@ -254,7 +288,7 @@ describe("Mark honor complete", () => {
     mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
     await completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now);
     expect(mocks.recordMemberHonorEntries).toHaveBeenCalledTimes(1);
-    expect(mocks.recordMemberHonorEntries).toHaveBeenCalledWith("club-1", ["member-1"], { honorId: "honor-1", status: "COMPLETED", completionDate: "2026-12-02", note: "" }, actor, now);
+    expect(mocks.recordMemberHonorEntries).toHaveBeenCalledWith("club-1", ["member-1"], { honorId: "honor-1", status: "COMPLETED", completionDate: "2026-12-02", note: "" }, actor, now, { beforeWrite: expect.any(Function) });
   });
 
   it("uses the date the leader chose, unless it is in the future", async () => {
@@ -272,5 +306,53 @@ describe("Mark honor complete", () => {
     mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ status: "COMPLETED" });
     await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "NOT_IN_PROGRESS" });
     expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
+  });
+
+  it("refuses a leader completing their own honor, before anything is written", async () => {
+    mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
+    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ personId: "person-leader", attendeeType: "ADULT" }));
+    await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
+    expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
+  });
+
+  it("refuses a completion date earlier than the last tick", async () => {
+    mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
+    mocks.recordMemberHonorEntries.mockImplementation(async (_o, _m, _i, _a, _n, options) => { await options.beforeWrite(mocks.prisma, "person-kid"); });
+    await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "2026-12-01" }, actor, now)).rejects.toMatchObject({ code: "INVALID", message: expect.stringMatching(/2026-12-02/) });
+  });
+
+  describe("double submit and an untick race", () => {
+    // The write's own transaction re-checks, under the lock: the stand-in runs the hook like the real one does.
+    let written = 0;
+    beforeEach(() => {
+      written = 0;
+      mocks.recordMemberHonorEntries.mockImplementation(async (_o, _m, _i, _a, _n, options) => {
+        await options.beforeWrite(mocks.prisma, "person-kid");
+        written += 1;
+      });
+    });
+
+    it("writes one entry for two submits: the second finds the honor already completed", async () => {
+      mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
+      const first = await completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now).then(() => "ok", (e) => e);
+      // The second submit passed its first look (in progress) but, by the time it holds the lock, the first has completed.
+      mocks.prisma.memberHonorEntry.findFirst.mockResolvedValueOnce({ status: "IN_PROGRESS" }).mockResolvedValue({ status: "COMPLETED" });
+      const second = await completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now).catch((e) => e);
+      expect(first).toBe("ok");
+      expect(second).toMatchObject({ code: "NOT_IN_PROGRESS" });
+      expect(written).toBe(1);
+    });
+
+    it("writes nothing when a requirement is unticked after the first look", async () => {
+      mocks.prisma.requirementProgress.findMany.mockResolvedValueOnce(allTicked).mockResolvedValueOnce([row("1", "2026-11-20")]);
+      await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "NOT_FINISHED" });
+      expect(written).toBe(0);
+    });
+
+    it("does not count ticks from earlier wording at the moment of writing", async () => {
+      mocks.prisma.requirementProgress.findMany.mockResolvedValueOnce(allTicked).mockResolvedValueOnce([row("1", "2026-11-20", "set-0"), row("2", "2026-12-02")]);
+      await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "NOT_FINISHED" });
+      expect(written).toBe(0);
+    });
   });
 });

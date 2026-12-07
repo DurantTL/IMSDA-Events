@@ -49,13 +49,13 @@ vi.mock("@/modules/requirement-progress/repository", async () => {
   };
 });
 
-import { DELETE, GET, POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[honorId]/requirements/route";
-import { POST as COMPLETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[honorId]/requirements/complete/route";
+import { DELETE, GET, POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honor-requirements/[honorId]/route";
+import { POST as COMPLETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honor-requirements/[honorId]/complete/route";
 import { RequirementProgressError } from "@/modules/requirement-progress/repository";
 
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
 const params = { params: Promise.resolve({ organizationId: "club-1", memberId: "member-1", honorId: "honor-1" }) };
-const url = "https://events.imsda.test/api/attendee/clubs/club-1/roster/member-1/honors/honor-1/requirements";
+const url = "https://events.imsda.test/api/attendee/clubs/club-1/roster/member-1/honor-requirements/honor-1";
 const send = (method: string, body?: unknown) => new Request(url, {
   method,
   headers: { origin: "https://events.imsda.test", "content-type": "application/json" },
@@ -105,6 +105,24 @@ describe.each(calls)("the %s route", (_name, call, repo) => {
   it("refuses a reporter with 403", async () => {
     signedInAs("REPORTER");
     expect((await call()).status).toBe(403);
+    expect(repo()).not.toHaveBeenCalled();
+  });
+
+  it("answers MFA_SETUP_REQUIRED when no authenticator or passkey is set up, before anything is read or written", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.attendeeMfaEnrollment.findUnique.mockResolvedValue(null);
+    const response = await call();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "MFA_SETUP_REQUIRED" });
+    expect(repo()).not.toHaveBeenCalled();
+  });
+
+  it("answers MFA_UNLOCK_REQUIRED when the roster has not been unlocked this session", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.attendeeSession.findUnique.mockResolvedValue({ secondFactorVerifiedAt: null });
+    const response = await call();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "MFA_UNLOCK_REQUIRED" });
     expect(repo()).not.toHaveBeenCalled();
   });
 

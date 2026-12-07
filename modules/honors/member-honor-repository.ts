@@ -96,7 +96,7 @@ async function activeRosterPersons(tx: Prisma.TransactionClient, organizationId:
 const personHonorKey = (personId: string, honorId: string) => `${personId}:${honorId}`;
 
 /** The per-person-and-honor lock: recording, voiding and the Honors Weekend write-back all decide "what is current" under it. */
-async function lockPersonHonor(tx: Prisma.TransactionClient, personId: string, honorId: string) {
+export async function lockPersonHonor(tx: Prisma.TransactionClient, personId: string, honorId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`member-honor-entry:${personHonorKey(personId, honorId)}`}))`;
 }
 
@@ -112,6 +112,10 @@ async function lockPersonHonor(tx: Prisma.TransactionClient, personId: string, h
  * records COMPLETED entries but deliberately does not apply the supersede
  * rule: it is outside #790 and unchanged. Its completion is newer, so every
  * reader already hides the older in-progress entry.
+ *
+ * `options.beforeWrite` (requirement tracking, #1689) runs inside the same transaction, after the per-person-and-honor
+ * lock is held and before the entry is written; it may throw to refuse the write. Only a Completed entry takes the lock,
+ * so the hook is for Completed entries.
  */
 export async function recordMemberHonorEntries(
   organizationId: string,
@@ -119,6 +123,7 @@ export async function recordMemberHonorEntries(
   input: MemberHonorEntryInput | BulkMemberHonorEntryInput,
   actor: MemberHonorActor,
   now = new Date(),
+  options: { beforeWrite?: (tx: Prisma.TransactionClient, personId: string) => Promise<void> } = {},
 ) {
   const problem = memberHonorEntryProblem(input, today(now));
   if (problem) throw new MemberHonorError("ENTRY_INVALID", problem);
@@ -136,6 +141,7 @@ export async function recordMemberHonorEntries(
       // Same per-person-and-honor lock as the Honors Weekend write-back and the
       // manual voids, so two writers never both decide what is current.
       if (input.status === "COMPLETED") await lockPersonHonor(tx, personId, input.honorId);
+      if (options.beforeWrite) await options.beforeWrite(tx, personId);
       const entry = await tx.memberHonorEntry.create({
         data: {
           personId,

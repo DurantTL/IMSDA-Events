@@ -4,7 +4,9 @@ import {
   REQUIREMENT_NOTE_MAX,
   REQUIREMENT_TRACKING_FEATURE_KEY,
   SIGN_OFF_CHILD_MESSAGE,
+  SIGN_OFF_HOUSEHOLD_MESSAGE,
   SIGN_OFF_OWN_MESSAGE,
+  completionBeforeTicks,
   lastTickDate,
   percentComplete,
   requirementKeyFor,
@@ -56,6 +58,9 @@ describe("the date offered for Mark honor complete", () => {
   it("is the latest tick", () => {
     expect(lastTickDate(["2026-10-01", "2026-12-02", "2026-11-15"])).toBe("2026-12-02");
     expect(lastTickDate([])).toBeNull();
+    expect(completionBeforeTicks("2026-11-01", ["2026-11-15", "2026-10-01"])).toBe("2026-11-15");
+    expect(completionBeforeTicks("2026-11-15", ["2026-11-15"])).toBeNull();
+    expect(completionBeforeTicks("2026-11-15", [])).toBeNull();
   });
 });
 
@@ -63,7 +68,7 @@ describe("nobody signs off their own or their own child's work", () => {
   const base: SignOffFacts = {
     signerPersonIds: ["person-leader"],
     signerEmail: "leader@example.test",
-    member: { personId: "person-kid", attendeeType: "YOUTH", ownEmails: [], contactEmails: [], householdPersonIds: [] },
+    member: { personId: "person-kid", attendeeType: "YOUTH", ownEmails: [], contactEmails: [], householdPersonIds: [], guardianPersonIds: [] },
   };
 
   it("allows another leader to sign off an unrelated member", () => {
@@ -76,7 +81,8 @@ describe("nobody signs off their own or their own child's work", () => {
   });
 
   it("refuses a child who shares the signer's household, or whose parent email is the signer's", () => {
-    expect(signOffConflict({ ...base, member: { ...base.member, householdPersonIds: ["person-leader", "person-other"] } })).toBe(SIGN_OFF_CHILD_MESSAGE);
+    expect(signOffConflict({ ...base, member: { ...base.member, householdPersonIds: ["person-leader", "person-other"] } })).toBe(SIGN_OFF_HOUSEHOLD_MESSAGE);
+    expect(signOffConflict({ ...base, member: { ...base.member, guardianPersonIds: ["person-leader"] } })).toBe(SIGN_OFF_CHILD_MESSAGE);
     expect(signOffConflict({ ...base, member: { ...base.member, contactEmails: ["leader@example.test"] } })).toBe(SIGN_OFF_CHILD_MESSAGE);
   });
 

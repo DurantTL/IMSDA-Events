@@ -37,7 +37,7 @@ export function HonorRequirementProgress({
   onChanged: () => void;
   onClose: () => void;
 }) {
-  const url = `${base}/roster/${encodeURIComponent(memberId)}/honors/${encodeURIComponent(honorId)}/requirements`;
+  const url = `${base}/roster/${encodeURIComponent(memberId)}/honor-requirements/${encodeURIComponent(honorId)}`;
   const [view, setView] = useState<RequirementProgressView | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -48,9 +48,10 @@ export function HonorRequirementProgress({
   const [saving, setSaving] = useState(false);
   const [unticking, setUnticking] = useState<RequirementProgressItem | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState<RequirementProgressItem | null>(null);
   const [completionDate, setCompletionDate] = useState("");
   const request = useRef(0);
-  const confirming = Boolean(unticking) || completing;
+  const confirming = Boolean(unticking) || completing || Boolean(switchingTo);
   const dialogRef = useAccessibleDialog<HTMLElement>(!confirming, onClose);
   // A typed note is unsaved work (B6); an open date alone is not.
   useUnsavedChangesGuard(openKey !== null && note.trim() !== "", "You have a requirement note you have not saved. Leave this page and discard it?");
@@ -102,6 +103,12 @@ export function HonorRequirementProgress({
   }
 
   function startTick(item: RequirementProgressItem) {
+    // A note typed on another requirement is not silently thrown away: ask first.
+    if (openKey !== null && openKey !== item.key && note.trim() !== "") { setSwitchingTo(item); return; }
+    openTick(item);
+  }
+
+  function openTick(item: RequirementProgressItem) {
     setOpenKey(item.key);
     setDate(view?.today ?? "");
     setNote("");
@@ -184,6 +191,9 @@ export function HonorRequirementProgress({
                           ))}
                         </ul>
                       )}
+                      {item.earlierTick && (
+                        <p className={styles.status}>Ticked on {item.earlierTick.completedOn} under earlier wording of this requirement. It isn&apos;t counted; tick it again if it still applies.</p>
+                      )}
                       {item.tick ? (
                         <>
                           <p className={styles.status}>Done {item.tick.completedOn} · signed off by <span translate="no">{item.tick.signedOffBy}</span></p>
@@ -232,6 +242,16 @@ export function HonorRequirementProgress({
         )}
       </section>
 
+      <ConfirmDialog
+        confirmLabel="Discard the note"
+        destructive
+        onCancel={() => setSwitchingTo(null)}
+        onConfirm={() => { if (switchingTo) openTick(switchingTo); setSwitchingTo(null); }}
+        open={Boolean(switchingTo)}
+        title="Discard the note you typed?"
+      >
+        <p>You typed a note on another requirement that isn&apos;t saved yet. Opening this one discards it.</p>
+      </ConfirmDialog>
       <ConfirmDialog
         busy={saving}
         busyLabel="Unticking…"
