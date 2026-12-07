@@ -8,7 +8,7 @@ import { emptyClubSearchResult, type ClubSearchResult } from "@/modules/club-sea
 const pages = clubPageDestinations([
   { href: "/account/clubs/o1", label: "Home" },
   { href: "/account/clubs/o1/roster", label: "Roster" },
-  { href: "/account/clubs/o1/events", label: "Club events" },
+  { href: "/account/clubs/o1/events", label: "Events" },
 ]);
 
 function result(overrides: Partial<ClubSearchResult> = {}): ClubSearchResult {
@@ -30,7 +30,7 @@ describe("club search pages", () => {
     expect(pages.map((page) => [page.label, page.href])).toEqual([
       ["Home", "/account/clubs/o1"],
       ["Roster", "/account/clubs/o1/roster"],
-      ["Club events", "/account/clubs/o1/events"],
+      ["Events", "/account/clubs/o1/events"],
     ]);
   });
 

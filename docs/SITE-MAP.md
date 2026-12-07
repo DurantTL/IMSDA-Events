@@ -24,7 +24,7 @@ page that replaced them.
 | --- | --- | --- | --- |
 | Public site | Header | Home, Events, Calendar, Club ministry; then Sign in, or My account / Staff workspace for a signed-in person. Staff can add header and footer links on the site content page. | `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
 | Your account | Account tabs | Overview, My registrations, Profile, My club / My clubs, Club coordination, Leader directory, Help | `components/account-portal-nav.ts` |
-| Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster, Forms, Club events, Honors, Class tracking, Monthly Records, Orders, Health, Club settings | `modules/club-rosters/portal-nav.ts` |
+| Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster (pills: Roster, Honors, Class tracking), Events, Records (pills: Monthly Records, Forms, Health), Orders, Club tools, Club settings; Home also has a Jump to card | `modules/club-rosters/portal-nav.ts` |
 | Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it; Shared with you while a club has given the coordinator access to a club-made form | `components/area-clubs-subnav.tsx` |
 | A club an Area Coordinator is viewing | Club tabs (view only) | Home, Roster, Honors, Events, Club forms, Monthly Records, Earned awards | `modules/club-rosters/portal-nav.ts` (`areaViewedClubNavItems`) |
 | Staff workspace | Rail, area tabs, event tabs | See the [staff workspace route matrix](STAFF-WORKSPACE-ROUTES.md) | `components/staff-areas.ts`, `components/staff-event-tabs.ts` |
@@ -119,19 +119,19 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/roster/[memberId]/health` | Director, deputy, when health records are on | A member's Health tab on Roster | One member's Health Record |
 | `/account/clubs/[organizationId]/roster-health` | Director, deputy, when turned on | Club home card; button on Roster | Roster health list |
 | `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club settings | Staff certifications and workshops |
-| `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Honors | Members' honors |
+| `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |
-| `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Class tracking | Earned awards and class completions |
+| `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Roster, Class tracking pill | Earned awards and class completions |
 | `/account/clubs/[organizationId]/class-tracking/[personId]` | Director, deputy, registrar | A member on Class tracking | One member's class history |
 | `/account/clubs/[organizationId]/exports/class-tracking` | Director, deputy, registrar | Print on Class tracking | Printable class tracking report |
-| `/account/clubs/[organizationId]/events` | The club's leaders | Club tabs: Club events | The club's events |
-| `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Club events | One event: registration, team list, actions |
+| `/account/clubs/[organizationId]/events` | The club's leaders | Club tabs: Events | The club's events |
+| `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Events | One event: registration, team list, actions |
 | `/account/clubs/[organizationId]/events/[eventId]/packet` | The club's leaders | The event's page | Club packet for the event |
 | `/account/clubs/[organizationId]/events/[eventId]/schedule` | The club's leaders | The event's page (print view) | Printable class schedule |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form` | The club's leaders | The event's page | The club's team form |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form/blank` | The club's leaders | The event's page (print view) | Blank team form |
-| `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Forms | Club forms, filled forms and private links |
+| `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Records, Forms pill | Club forms, filled forms and private links |
 | `/account/clubs/[organizationId]/forms/[templateKey]/new` | Director, deputy | "Start a form" on Forms | Fill in a club form |
 | `/account/clubs/[organizationId]/forms/submissions/[submissionId]` | Director, deputy | A filled form on Forms | One filled form |
 | `/account/clubs/[organizationId]/forms/submissions/[submissionId]/roster` | Director, deputy | "Add to roster" on a filled form | Add a roster member from a form |
@@ -142,8 +142,8 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/forms/made/new` | Director, deputy (not staff acting as them) | "New form" under Club-made forms on Forms | New club-made form, or start from a conference sample |
 | `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close, CSV, ask for help (give or remove access), the access log, copy and reply email addresses |
 | `/account/clubs/[organizationId]/forms/made/[formId]/edit` | Director, deputy (not staff acting as them) | "Edit draft" on a club-made form | Edit a draft club-made form |
-| `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Health | The club's event health information |
-| `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Monthly Records | Monthly Records |
+| `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Records, Health pill | The club's event health information |
+| `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Records, Monthly Records pill | Monthly Records |
 | `/account/clubs/[organizationId]/reports/year-end/[year]` | Director, deputy, reporter | Monthly Records | Year-End Report |
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
 | `/account/clubs/[organizationId]/orders/print` | Director, deputy, registrar | Print on Orders (print view) | Printable order list |

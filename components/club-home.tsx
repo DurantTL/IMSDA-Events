@@ -256,3 +256,26 @@ export function ClubHomeUsefulLinks({ links }: { links: ClubHomeUsefulLink[] }) 
     </section>
   );
 }
+
+/**
+ * "Jump to" (the club menu has seven tabs, so the pages inside them are linked here too): Roster, Honors, Class tracking,
+ * Monthly Records, Forms and Health, each only when the role's menu has it. The links mirror the menu; every page still
+ * checks access on the server.
+ */
+export function ClubHomeJumpTo({ links }: { links: { href: string; label: string }[] }) {
+  if (links.length === 0) return null;
+  return (
+    <section aria-labelledby="club-home-jump-heading" className="public-manage-card club-home-useful">
+      <div className="public-manage-card-heading">
+        <h2 id="club-home-jump-heading">Jump to</h2>
+      </div>
+      <ul className="club-home-useful-list">
+        {links.map((link) => (
+          <li key={link.href}>
+            <Link href={link.href}>{link.label}</Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

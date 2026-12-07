@@ -21,6 +21,11 @@ export type AccountNavItem = {
    * "Events" above an "Events" tab: a scrolling row can't spare the width.
    */
   hideGroupLabel?: boolean;
+  /**
+   * The club menu's second level: the pages that share this tab. The tab stays lit on every one of them and shows the
+   * pill row on each; a tab with a single pill has no row. Showing a pill is not authorization: each page checks.
+   */
+  pills?: readonly AccountNavItem[];
 };
 
 export type ArrowFocusTarget = "start-arrow" | "end-arrow" | "first-tab" | "last-tab" | null;

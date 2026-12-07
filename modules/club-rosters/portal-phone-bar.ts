@@ -18,20 +18,32 @@ export const CLUB_PHONE_BAR_SLOTS = 5;
 
 /**
  * Splits the club shell's list (already built and ordered by `clubShellNavigation`, so no role gains a destination here)
- * between the phone's bottom bar and its More sheet (#1641). The bar names Home, Roster, Events (Club events) and
- * Records (Monthly Records), keeping only those the role has. A role with five tabs or fewer has every tab in the bar
+ * between the phone's bottom bar and its More sheet (#1641). The bar names Home, Roster, Events and
+ * Records, keeping only those the role has. A role with five tabs or fewer has every tab in the bar
  * and no More; with more, the tabs the bar does not name go to More, so together they reach every tab. `base` is the
  * club's path (`/account/clubs/<id>`).
  */
 export function clubPhoneBarSplit(items: readonly AccountNavItem[], base: string): { bar: ClubPhoneBarItem[]; more: AccountNavItem[] } {
-  const named = (item: AccountNavItem) => PHONE_BAR_SLOTS.find((slot) => item.href === `${base}${slot.suffix}`);
+  // The Records tab links to its first visible pill (Monthly Records, else Forms), so that slot is found by the tab's label too.
+  const is = (item: AccountNavItem, slot: (typeof PHONE_BAR_SLOTS)[number]) => item.href === `${base}${slot.suffix}` || (slot.key === "records" && item.label === "Records");
+  const named = (item: AccountNavItem) => PHONE_BAR_SLOTS.find((slot) => is(item, slot));
   if (items.length <= CLUB_PHONE_BAR_SLOTS) {
     return { bar: items.map((item) => ({ key: named(item)?.key ?? "other", label: named(item)?.label ?? item.label, item })), more: [] };
   }
   const bar = PHONE_BAR_SLOTS.flatMap((slot) => {
-    const item = items.find((candidate) => candidate.href === `${base}${slot.suffix}`);
+    const item = items.find((candidate) => is(candidate, slot));
     return item ? [{ key: slot.key, label: slot.label, item }] : [];
   });
   const inBar = new Set(bar.map((entry) => entry.item));
   return { bar, more: items.filter((item) => !inBar.has(item)) };
+}
+
+/**
+ * The pages the menu dialog and the More sheet list: each tab, then its pills that are not the tab's own page (a tab
+ * links to its first pill, so that pill would repeat it). A tab the phone bar already names (`inBar`) is left out, but its
+ * other pills stay, so Honors, Class tracking, Forms and Health are reachable from More on a phone as well as from the
+ * pill row on each page of their tab.
+ */
+export function clubSheetItems(items: readonly AccountNavItem[], inBar: ReadonlySet<AccountNavItem> = new Set()): AccountNavItem[] {
+  return items.flatMap((item) => [...(inBar.has(item) ? [] : [item]), ...(item.pills ?? []).filter((pill) => pill.href !== item.href)]);
 }

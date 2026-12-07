@@ -5,6 +5,7 @@ import { BackLink } from "@/components/back-link";
 import {
   ClubHomeDeadlinesUnavailable,
   ClubHomeEvents,
+  ClubHomeJumpTo,
   ClubHomeReadOnlyNotice,
   ClubHomeRoster,
   ClubHomeSummary,
@@ -33,6 +34,7 @@ import {
   type ClubHomeFormDrafts,
   type Loaded,
 } from "@/modules/club-rosters/home-view";
+import { clubJumpLinks, clubPortalNavItems } from "@/modules/club-rosters/portal-nav";
 import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import { listRoster } from "@/modules/club-rosters/repository";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
@@ -257,6 +259,7 @@ export default async function ClubHomePage({
         />
       )}
       {tasksFirst && tasksCard}
+      <ClubHomeJumpTo links={clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities }))} />
       <ClubHomeSummary clubYear={clubYear} summary={summary} />
       {checklist && (
         <SetupChecklistPanel

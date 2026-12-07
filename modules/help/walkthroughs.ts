@@ -153,7 +153,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     keywords: ["forms", "club forms", "yearly forms", "required forms", "fill in", "send link", "private link", "missing", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [`${CLUB}/forms/page.tsx`, `${CLUB}/forms/[templateKey]/new/page.tsx`, "components/club-forms-lists.tsx", "components/club-form-fill-in.tsx", ...SHELL, "components/club-forms-actions.tsx", "components/club-forms-lists.module.css", "components/club-form-date-input.tsx", "components/club-form-section-title.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
-      { id: "open-forms", text: "Open Forms in your club menu. On a phone, tap More at the bottom, then Forms.", alt: "A club page with Forms in the club menu marked. On a phone, the More button at the bottom is marked." },
+      { id: "open-forms", text: "Open Records in your club menu, then choose Forms. On a phone, tap Records at the bottom, then Forms.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "required", text: "Required forms are at the top. Missing means the form is not filled in yet.", alt: "The Forms page, with the Required forms list and a Missing label marked." },
       { id: "fill-in", text: "Choose Fill in beside a required form.", alt: "The Forms page with the Fill in button beside a required form marked." },
       { id: "form-who", text: "Under Who is this form for, pick the Roster member. If it is not for a roster member, leave it as it is.", alt: "A club form open, with the Roster member choice under Who is this form for marked." },
@@ -171,13 +171,13 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     summary: "Find an open club event, choose who is going, and fill in your registration.",
     needs: ["A club role of Director, Deputy or Registrar.", "People on your roster."],
     changes: ["Your choices are saved as a draft as you go. Registering holds a place for the people you choose. Payment follows the event's billing."],
-    verify: ["After you submit, Club events shows the event with its registration status."],
+    verify: ["After you submit, Events shows the event with its registration status."],
     next: "Build your order list.",
     destinationIds: ["club-events"],
     keywords: ["event", "events", "register", "registration", "club event", "who's going", "roster", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [`${CLUB}/events/page.tsx`, `${CLUB}/events/[eventId]/page.tsx`, "components/club-event-list.tsx", "components/club-registration-workspace.tsx", ...SHELL, "components/club-roster-age-field.tsx", "components/missing-age-summary.tsx", "components/public-registration-form.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
-      { id: "open-events", text: "Open Club events in your club menu. On a phone, tap Events at the bottom.", alt: "A club page with Club events in the club menu marked. On a phone, Events in the bar at the bottom is marked." },
+      { id: "open-events", text: "Open Events in your club menu. On a phone, tap Events at the bottom.", alt: "A club page with Events in the club menu marked. On a phone, Events in the bar at the bottom is marked." },
       { id: "register", text: "Choose Register beside an open event.", alt: "The Club events page, with the Register button beside an open event marked." },
       { id: "whos-going", text: "Tap each person who is going, or choose Select everyone.", alt: "The Who's going page with the Select everyone button marked." },
       { id: "continue", text: "Choose Continue with, then the number of people. For example, Continue with 8 people.", alt: "The Who's going page with everyone picked and the Continue with people button marked." },
@@ -223,7 +223,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     keywords: ["monthly records", "monthly record", "report", "reports", "due the 10th", "submit report", "points", "attendance", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [`${CLUB}/records/page.tsx`, "components/club-report-form.tsx", ...SHELL, "components/club-meeting-notes.tsx", "components/club-year-tiles.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
-      { id: "open-records", text: "Open Monthly Records in your club menu. On a phone, tap Records at the bottom.", alt: "A club page with Monthly Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
+      { id: "open-records", text: "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "open-month", text: "Choose Open beside the month that has no record.", alt: "The Monthly Records page, with the Open button beside a month marked." },
       { id: "open-form", text: "Choose Open Monthly Record.", alt: "The month's page with the Open Monthly Record button marked." },
       { id: "fill-record", text: "Fill in the meeting details and head counts, such as Average attendance.", alt: "A Monthly Record open for filling in, with the Average attendance box marked." },
@@ -243,7 +243,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     keywords: ["year-end", "year end", "year-end report", "yearly report", "april 1", "report", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [`${CLUB}/records/page.tsx`, `${CLUB}/reports/year-end/[year]/page.tsx`, "components/club-year-end-report-form.tsx", ...SHELL, "components/club-year-end-conference.tsx", "components/email-input.tsx", "components/phone-input.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
-      { id: "open-records", text: "Open Monthly Records in your club menu. On a phone, tap Records at the bottom.", alt: "A club page with Monthly Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
+      { id: "open-records", text: "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "open-report", text: "Under Year-End Report, choose Open report.", alt: "The Year-End Report list on Monthly Records, with an Open report button marked." },
       { id: "who-reporting", text: "Under Who is reporting, type your name and your email.", alt: "The Year-End Report with the Name and Email boxes under Who is reporting marked." },
       { id: "check-counts", text: "Check the counts, which are filled in from your roster. To fix one, type the right number.", alt: "The Membership section of the Year-End Report, with the Membership total marked." },

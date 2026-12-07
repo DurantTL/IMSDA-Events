@@ -4371,7 +4371,7 @@ type PortalMenuEntry = { href: string; ok: boolean; current: boolean };
 
 /**
  * The club portal's and coordinator's menus (#1641), opened for real: the menu line's button, or on a phone the bottom bar and
- * its More, must reach exactly the tabs the row has (the strip's links stay in the page, hidden, so they are the reference);
+ * its More, must reach every tab the row has (and the pill pages under them) (the strip's links stay in the page, hidden, so they are the reference);
  * every entry is a 44px target inside the window, one entry is marked `aria-current`, Escape closes the menu and gives focus
  * back to what opened it, and the page itself never scrolls sideways.
  */
@@ -4400,7 +4400,9 @@ async function auditPortalMenus(page: Page) {
       return { href: link.getAttribute("href") ?? "", ok: box.height >= 43.5 && box.left >= 0 && box.right <= window.innerWidth + 1, current: link.hasAttribute("aria-current") };
     }));
     const reached = [...barHrefs, ...entries.map((entry: PortalMenuEntry) => pathOf(entry.href))].sort();
-    if (reached.join("|") !== tabHrefs.join("|")) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations, the row has ${tabHrefs.length}`);
+    // The menu and More also list each tab's pill pages (Honors, Class tracking, Forms, Health), so they reach every tab, each once, and may reach more.
+    const missing = tabHrefs.filter((href: string) => !reached.includes(href));
+    if (missing.length > 0 || new Set(reached).size !== reached.length) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations; the row's ${tabHrefs.length} tabs need each reached once (missing: ${missing.join(", ") || "none"})`);
     if (entries.some((entry: PortalMenuEntry) => !entry.ok)) throw new Error("A menu entry is under 44px tall or outside the window");
     const currentCount = entries.filter((entry: PortalMenuEntry) => entry.current).length;
     if (currentCount > 1) throw new Error(`${currentCount} menu entries are marked aria-current`);
