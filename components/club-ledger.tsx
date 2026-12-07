@@ -249,7 +249,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
         {hasReceipt ? (
           <>
             <a className="secondary-button" href={url} rel="noopener" target="_blank">
-              <FileText aria-hidden="true" size={16} /> Attached receipt<span className="sr-only">{` for ${what}, ${entry.receiptFileName}. Opens in a new tab`}</span>
+              <FileText aria-hidden="true" size={16} /> Attached receipt<span className="sr-only">{` for ${what}, ${entry.receiptFileName}. ${entry.receiptContentType === "application/pdf" ? "Downloads the PDF" : "Opens in a new tab"}`}</span>
             </a>
             <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setRemoveError(""); setRemoving(true); }} type="button">
               <Trash2 aria-hidden="true" size={16} /> Remove receipt<span className="sr-only">{` for ${what}`}</span>

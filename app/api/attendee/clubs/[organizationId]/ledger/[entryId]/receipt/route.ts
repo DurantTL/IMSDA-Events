@@ -51,8 +51,12 @@ async function postHandler(request: Request, context: RouteContext) {
     if (Number(declaredLength) > MAX_BODY_BYTES) {
       return Response.json({ error: "FILE_TOO_LARGE", message: clubLedgerReceiptFileMessages.FILE_TOO_LARGE }, { status: 413 });
     }
-    const formData = await request.formData();
-    const file = formData.get("file");
+    let file: FormDataEntryValue | null = null;
+    try {
+      file = (await request.formData()).get("file");
+    } catch {
+      // A body that is not a readable form is the same as no file.
+    }
     if (!(file instanceof File)) {
       return Response.json({ error: "FILE_REQUIRED", message: clubLedgerReceiptFileMessages.FILE_REQUIRED }, { status: 422 });
     }

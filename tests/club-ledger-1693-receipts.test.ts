@@ -208,6 +208,21 @@ describe("what is refused", () => {
     expect(verifyReceiptUpload(png, "")).toBe("image/png");
   });
 
+  it("accepts the older labels some browsers send for real JPEGs and PDFs, and still refuses SVG", () => {
+    expect(verifyReceiptUpload(jpeg, "image/jpg")).toBe("image/jpeg");
+    expect(verifyReceiptUpload(jpeg, "image/pjpeg")).toBe("image/jpeg");
+    expect(verifyReceiptUpload(pdf, "application/x-pdf")).toBe("application/pdf");
+    expect(() => verifyReceiptUpload(png, "image/svg+xml")).toThrow();
+    // An alias that disagrees with the bytes is still refused.
+    expect(() => verifyReceiptUpload(png, "image/jpg")).toThrow();
+  });
+
+  it("answers 422 for a body that is not a readable form", async () => {
+    const body = new TextEncoder().encode("not multipart at all");
+    const response = await POST(new Request(url, { method: "POST", headers: { origin: "https://events.imsda.test", "content-type": "multipart/form-data; boundary=xyz", "content-length": String(body.byteLength) }, body }), routeParams());
+    expect(response.status).toBe(422);
+  });
+
   it("refuses a second receipt on a line that has one", async () => {
     expect((await post(png, "image/png")).status).toBe(201);
     const again = await post(pdf, "application/pdf", "second.pdf");

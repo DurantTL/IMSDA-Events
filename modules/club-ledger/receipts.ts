@@ -55,11 +55,23 @@ function typeFromBytes(bytes: Uint8Array): AllowedAssetType | null {
   return null;
 }
 
+/** Older browsers and some phone pickers label real JPEGs and PDFs with these; map them before the check. */
+const CLAIMED_TYPE_ALIASES: Record<string, string> = {
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+  "application/x-pdf": "application/pdf",
+};
+
+function normalizeClaimedType(claimedType: string): string {
+  const claimed = claimedType.trim().toLowerCase();
+  return CLAIMED_TYPE_ALIASES[claimed] ?? claimed;
+}
+
 /** The verified type of an upload, or the reason it is refused. A claimed type that disagrees with the bytes is refused. */
 export function verifyReceiptUpload(bytes: Uint8Array, claimedType: string): AllowedAssetType {
   if (bytes.byteLength === 0) throw new ClubLedgerReceiptFileError("FILE_EMPTY");
   if (bytes.byteLength > CLUB_LEDGER_RECEIPT_MAX_BYTES) throw new ClubLedgerReceiptFileError("FILE_TOO_LARGE");
-  const claimed = claimedType.trim().toLowerCase();
+  const claimed = normalizeClaimedType(claimedType);
   // A claimed type of anything off the list (SVG, HTML, a script) is refused outright, whatever the bytes say.
   if (claimed && claimed !== "application/octet-stream" && !isAllowedAssetType(claimed)) throw new ClubLedgerReceiptFileError("FILE_TYPE_NOT_ALLOWED");
   const actual = typeFromBytes(bytes);
