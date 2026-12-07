@@ -43,6 +43,12 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "events/[eventId]/baptism-follow-up/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/baptism-follow-up/settings/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/baptism-follow-up/[followUpId]/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  // Recognitions (#1683): the one narrow write an Area Coordinator has (switch, list, mark and undo, scan), the coordinator's own account only.
+  "events/[eventId]/recognitions/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/settings/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/marks/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/scan/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/[recognitionId]/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
   "events/[eventId]/club-teachers/route.ts": { gate: "requireAreaCoordinatorTeacherActor", actingStaff: "refused" },
   "events/[eventId]/event-scoring/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "events/[eventId]/inspections/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },

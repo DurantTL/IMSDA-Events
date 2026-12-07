@@ -77,7 +77,7 @@ allow("a cookie name written with dashes, already held in browsers", DASH_OR_COL
 
 // -- Token prefixes, signing and encryption context labels, and stored reference prefixes: changing one invalidates what is already signed, sealed or stored.
 allow("a token prefix, signing or key-derivation label, or stored reference prefix", DASH_OR_COLON_ID,
-  "components/check-in-scanner.tsx", "modules/access/password-breach-reachability.ts", "modules/access/password-breach.ts",
+  "components/check-in-qr-decoding.ts", "components/check-in-scanner.tsx", "modules/access/password-breach-reachability.ts", "modules/access/password-breach.ts",
   "modules/access/passwords.ts", "modules/checkin/attendee-pass-token.ts", "modules/checkin/club-pass-token.ts",
   "modules/communications/email-preferences.ts", "modules/payments/hosted-return-presentation.ts",
   "modules/public-access/repository.ts", "modules/rate-limit/domain.ts", "modules/staff-invitations/link.ts", "lib/secret-box.ts",

@@ -20,3 +20,12 @@
 @media (max-width: 639px) {
   .actions > button, .form button { flex: 1 1 100%; }
 }
+
+/* Scanning a pass and the recognition list controls (#1683). */
+.scanner { display: grid; gap: 8px; justify-items: start; }
+.scanner button { min-height: 44px; min-width: 44px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 8px; }
+.video { width: 100%; max-width: 420px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-card); background: var(--ink); }
+.defRow { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.defRow .field { flex: 1 1 220px; }
+.defRow button { min-height: 44px; min-width: 44px; padding: 8px 14px; }
+.scanned { border-color: var(--imsda-navy); }
