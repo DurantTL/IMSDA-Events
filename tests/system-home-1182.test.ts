@@ -471,7 +471,7 @@ describe("System home page", () => {
       expect(nav.has(href), href).toBe(true);
       expect(html).toContain(`href="${href}"`);
     }
-    for (const heading of ["Events", "Clubs", "Forms", "Staff and access", "Settings"]) expect(html).toContain(`<h3>${heading}</h3>`);
+    for (const heading of ["Events", "Clubs", "Forms", "People", "Settings"]) expect(html).toContain(`<h3>${heading}</h3>`);
   });
 
   it("refuses everyone who is not a signed-in system administrator", async () => {

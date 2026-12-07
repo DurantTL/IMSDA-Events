@@ -185,7 +185,7 @@ export default async function AttendeeListingPage({ searchParams }: { searchPara
           </tbody>
         </table>
       </div>
-      <ListPager hrefFor={pageHref} label="Attendees, pages" noun="attendees" nounOne="attendee" slice={slice} />
+      <ListPager hrefFor={pageHref} label="Attendees list pages" noun="attendees" nounOne="attendee" slice={slice} />
     </section>
   );
 }

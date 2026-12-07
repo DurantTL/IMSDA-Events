@@ -146,14 +146,14 @@ describe("count card notes", () => {
 describe("common tasks", () => {
   const navHrefs = new Set(systemNavGroups.flatMap((group) => group.items.map((item) => item.href)));
 
-  it("groups exactly Events, Clubs, Forms, Staff and access and Settings, each with its mockup tasks", () => {
+  it("groups exactly Events, Clubs, Forms, People and Settings, each with its mockup tasks", () => {
     const groups = new Map<string, string[]>();
     for (const task of commonTaskHrefs) groups.set(task.heading, [...(groups.get(task.heading) ?? []), task.href]);
-    expect([...groups.keys()]).toEqual(["Events", "Clubs", "Forms", "Staff and access", "Settings"]);
+    expect([...groups.keys()]).toEqual(["Events", "Clubs", "Forms", "People", "Settings"]);
     expect(groups.get("Events")).toHaveLength(5);
     expect(groups.get("Clubs")).toHaveLength(5);
     expect(groups.get("Forms")).toHaveLength(5);
-    expect(groups.get("Staff and access")).toEqual(["/admin/people"]);
+    expect(groups.get("People")).toEqual(["/admin/people"]);
     expect(groups.get("Settings")).toEqual(["/admin/email", "/admin/settings"]);
   });
 
@@ -162,7 +162,7 @@ describe("common tasks", () => {
   });
 
   it("keeps the tab destinations real", () => {
-    expect(systemHomeTabs.map((tab) => tab.label)).toEqual(["Overview", "Events", "Clubs", "Staff and access", "Forms", "Settings", "System health"]);
+    expect(systemHomeTabs.map((tab) => tab.label)).toEqual(["Overview", "Events", "Clubs", "People", "Forms", "Settings", "System health"]);
     for (const tab of systemHomeTabs) expect(tab.href.startsWith("#") || navHrefs.has(tab.href) || tab.href === "/admin", tab.href).toBe(true);
   });
 });
@@ -216,7 +216,7 @@ describe("the refreshed page", () => {
   it("shows the grouped common tasks with the mockup's names", async () => {
     const html = await renderHome();
     const tasks = html.slice(html.indexOf('data-testid="common-tasks"'), html.indexOf('id="system-health"'));
-    for (const heading of ["Events", "Clubs", "Forms", "Staff and access", "Settings"]) expect(tasks).toContain(`<h3>${heading}</h3>`);
+    for (const heading of ["Events", "Clubs", "Forms", "People", "Settings"]) expect(tasks).toContain(`<h3>${heading}</h3>`);
     for (const label of ["Create an event", "Conference calendar", "Copy from a past event", "Event templates", "Archived events", "Clubs and churches", "Monthly Records", "Club summary", "New club applications", "Club member transfers", "All forms", "Club forms", "Form templates", "Question library", "Information forms", "Staff and access", "Email", "Platform settings"]) {
       expect(tasks, label).toContain(`>${label.replace("&", "&amp;")}<`);
     }

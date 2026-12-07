@@ -62,7 +62,7 @@ beforeEach(() => {
 
 describe("system navigation groups", () => {
   it("lists the groups in order, with only Catalogs and settings collapsed by default on the dashboard", () => {
-    expect(systemNavGroups.map((group) => group.label)).toEqual(["Events", "Clubs", "Staff and access", "Forms", "Catalogs and settings"]);
+    expect(systemNavGroups.map((group) => group.label)).toEqual(["Events", "Clubs", "People", "Forms", "Catalogs and settings"]);
     expect(systemNavGroups.filter((group) => group.collapsedByDefault).map((group) => group.label)).toEqual(["Catalogs and settings"]);
   });
 
@@ -115,7 +115,7 @@ describe("the Admin area on /admin pages", () => {
   it("shows a system admin the rail's Admin area with its six tabs, and no sidebar groups", () => {
     const markup = render(admin);
     const row = tabsOf(markup);
-    for (const label of ["System administration", "Events", "Clubs", "Staff and access", "Forms", "Catalogs and settings"]) expect(row).toContain(`>${label}`);
+    for (const label of ["System administration", "Events", "Clubs", "People", "Forms", "Catalogs and settings"]) expect(row).toContain(`>${label}`);
     expect(row.match(/<li>/g)).toHaveLength(6);
     expect(railOf(markup)).toContain("<span>Admin</span>");
     expect(markup).not.toContain("nav-group-toggle");
@@ -127,7 +127,7 @@ describe("the Admin area on /admin pages", () => {
     const row = tabsOf(render(admin));
     expect(row).toContain('href="/admin/hubs/events?event=evt_one">Events');
     expect(row).toContain('href="/admin/hubs/clubs?event=evt_one">Clubs');
-    expect(row).toContain('href="/admin/hubs/people?event=evt_one">Staff and access');
+    expect(row).toContain('href="/admin/hubs/people?event=evt_one">People');
     expect(row).toContain('href="/admin/hubs/forms?event=evt_one">Forms');
     expect(row).toContain('href="/admin/hubs/catalogs?event=evt_one">Catalogs and settings');
     expect(row).toContain('aria-current="page" href="/admin?event=evt_one">System administration');
