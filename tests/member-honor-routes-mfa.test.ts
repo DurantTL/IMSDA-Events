@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   listActiveHonorOptions: vi.fn(),
   recordMemberHonorEntries: vi.fn(),
   voidMemberHonorEntry: vi.fn(),
+  removeMemberHonorEntry: vi.fn(),
   listMemberHonorHistory: vi.fn(),
   auditClubHonorsExport: vi.fn(),
 }));
@@ -55,6 +56,7 @@ vi.mock("@/modules/honors/member-honor-repository", async () => {
     listActiveHonorOptions: mocks.listActiveHonorOptions,
     recordMemberHonorEntries: mocks.recordMemberHonorEntries,
     voidMemberHonorEntry: mocks.voidMemberHonorEntry,
+    removeMemberHonorEntry: mocks.removeMemberHonorEntry,
     listMemberHonorHistory: mocks.listMemberHonorHistory,
     auditClubHonorsExport: mocks.auditClubHonorsExport,
   };
@@ -63,6 +65,7 @@ vi.mock("@/modules/honors/member-honor-repository", async () => {
 import { GET as CLUB_HONORS_GET, POST as CLUB_HONORS_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/route";
 import { GET as CSV_GET } from "@/app/api/attendee/clubs/[organizationId]/honors/csv/route";
 import { GET as MEMBER_GET, POST as MEMBER_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/route";
+import { DELETE as REMOVE_DELETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/route";
 import { POST as VOID_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/void/route";
 
 const club = { organizationId: "club-1", name: "Test Pathfinders", role: "DIRECTOR", sponsoringChurch: null };
@@ -86,6 +89,7 @@ const calls = [
   ["GET member history", () => MEMBER_GET(getRequest(), memberCtx())],
   ["POST member entry", () => MEMBER_POST(postRequest(entry), memberCtx())],
   ["POST void entry", () => VOID_POST(postRequest({ reason: "Wrong person" }), voidCtx())],
+  ["DELETE remove entry", () => REMOVE_DELETE(new Request("https://events.imsda.test/api/attendee/x", { method: "DELETE", headers: { origin: "https://events.imsda.test" } }), voidCtx())],
 ] as const;
 
 beforeEach(() => {
@@ -102,6 +106,7 @@ beforeEach(() => {
   mocks.listActiveHonorOptions.mockResolvedValue([]);
   mocks.recordMemberHonorEntries.mockResolvedValue(undefined);
   mocks.voidMemberHonorEntry.mockResolvedValue(undefined);
+  mocks.removeMemberHonorEntry.mockResolvedValue(undefined);
   mocks.listMemberHonorHistory.mockResolvedValue({ firstName: "Test", lastName: "Member", current: [], history: [] });
   mocks.auditClubHonorsExport.mockResolvedValue(undefined);
 });
@@ -111,6 +116,7 @@ function expectNothingRead() {
   expect(mocks.listMemberHonorHistory).not.toHaveBeenCalled();
   expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
   expect(mocks.voidMemberHonorEntry).not.toHaveBeenCalled();
+  expect(mocks.removeMemberHonorEntry).not.toHaveBeenCalled();
   expect(mocks.auditClubHonorsExport).not.toHaveBeenCalled();
 }
 
@@ -158,6 +164,42 @@ describe("honors routes refuse exactly like the roster", () => {
     mocks.findOrganization.mockResolvedValue({ type: "CHURCH", isActive: true });
     const church = await CLUB_HONORS_GET(getRequest(), ctx());
     expect(church.status).toBe(404);
+  });
+});
+
+describe("remove route permissions (#2163)", () => {
+  const removeCall = () => REMOVE_DELETE(new Request("https://events.imsda.test/api/attendee/x", { method: "DELETE", headers: { origin: "https://events.imsda.test" } }), voidCtx());
+
+  it.each(["DIRECTOR", "DEPUTY"])("lets a %s of the club remove an entry", async (role) => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role }]);
+    const response = await removeCall();
+    expect(response.status).toBe(200);
+    expect(mocks.removeMemberHonorEntry).toHaveBeenCalledWith("club-1", "member-1", "entry-1", { accountId: "director-1" });
+  });
+
+  it.each(["REGISTRAR", "REPORTER"])("refuses a %s, who may not remove", async (role) => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role }]);
+    expect((await removeCall()).status).toBe(403);
+    expect(mocks.removeMemberHonorEntry).not.toHaveBeenCalled();
+  });
+
+  it("refuses a different club's director and an Area Coordinator", async () => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, organizationId: "club-2" }]);
+    expect((await removeCall()).status).toBe(404);
+    mocks.listDirectedClubs.mockResolvedValue([]);
+    mocks.findAreaGrant.mockResolvedValue({ revokedAt: null, expiresAt: null });
+    expect((await removeCall()).status).toBe(404);
+    expect(mocks.removeMemberHonorEntry).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 telling the user to use Void when a certificate exists, and 403 for another club's entry", async () => {
+    const { MemberHonorError } = await import("@/modules/honors/member-honor-repository");
+    mocks.removeMemberHonorEntry.mockRejectedValueOnce(new MemberHonorError("ENTRY_NOT_REMOVABLE", "A certificate exists. Use Void instead."));
+    const refused = await removeCall();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: "ENTRY_NOT_REMOVABLE", message: expect.stringContaining("Use Void") });
+    mocks.removeMemberHonorEntry.mockRejectedValueOnce(new MemberHonorError("VOID_NOT_ALLOWED", "Only the club that recorded this entry can remove it."));
+    expect((await removeCall()).status).toBe(403);
   });
 });
 

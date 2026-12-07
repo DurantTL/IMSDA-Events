@@ -50,7 +50,8 @@ export type MemberHonorErrorCode =
   | "ENTRY_INVALID"
   | "ENTRY_NOT_FOUND"
   | "VOID_NOT_ALLOWED"
-  | "ENTRY_ALREADY_VOIDED";
+  | "ENTRY_ALREADY_VOIDED"
+  | "ENTRY_NOT_REMOVABLE";
 
 export class MemberHonorError extends Error {
   constructor(public readonly code: MemberHonorErrorCode, message: string) {
@@ -217,6 +218,7 @@ function serializeHistoryEntry(
       };
     };
   }>,
+  removable = false,
 ): MemberHonorEntryRecord {
   return {
     id: entry.id,
@@ -230,6 +232,7 @@ function serializeHistoryEntry(
     recordedAtOrganizationId: entry.organizationId,
     recordedAtOrganizationName: entry.organization.name,
     createdAt: entry.createdAt.toISOString(),
+    removable,
     voided: entry.void
       ? {
         reason: entry.void.reason,
@@ -238,6 +241,28 @@ function serializeHistoryEntry(
       }
       : null,
   };
+}
+
+/**
+ * Which of a person's entries can't be removed (#2163): any entry for an honor
+ * that has a certificate (voided ones too, matched on person, kind and honor),
+ * and any entry a weekend class completion points at (deleting it would let the
+ * write-back job record it again). Those can only be voided.
+ */
+async function entriesBlockedFromRemoval(
+  client: Prisma.TransactionClient | ReturnType<typeof getPrisma>,
+  personId: string,
+  entries: Array<{ id: string; honorId: string }>,
+) {
+  if (entries.length === 0) return new Set<string>();
+  const honorIds = [...new Set(entries.map((entry) => entry.honorId))];
+  const [certificates, links] = await Promise.all([
+    client.clubCertificate.findMany({ where: { personId, kind: "HONOR", refId: { in: honorIds } }, select: { refId: true } }),
+    client.honorWeekendCompletionLink.findMany({ where: { memberHonorEntryId: { in: entries.map((entry) => entry.id) } }, select: { memberHonorEntryId: true } }),
+  ]);
+  const certified = new Set(certificates.map((row) => row.refId));
+  const linked = new Set(links.map((row) => row.memberHonorEntryId));
+  return new Set(entries.filter((entry) => certified.has(entry.honorId) || linked.has(entry.id)).map((entry) => entry.id));
 }
 
 /** Every entry ever recorded for this person, newest first, voided ones included (#591) — the append-only history behind the current status. */
@@ -267,7 +292,8 @@ export async function listMemberHonorHistory(organizationId: string, memberId: s
       },
     },
   });
-  const history = entries.map(serializeHistoryEntry);
+  const blocked = await entriesBlockedFromRemoval(getPrisma(), member.personId, entries.map((entry) => ({ id: entry.id, honorId: entry.honorId })));
+  const history = entries.map((entry) => serializeHistoryEntry(entry, !blocked.has(entry.id)));
   return {
     firstName: member.person?.firstName ?? "",
     lastName: member.person?.lastName ?? "",
@@ -320,7 +346,7 @@ export async function listClubHonorsPage(organizationId: string, clubYear: strin
   }
   return members
     .map((member) => {
-      const history = (byPerson.get(member.person!.id) ?? []).map(serializeHistoryEntry);
+      const history = (byPerson.get(member.person!.id) ?? []).map((entry) => serializeHistoryEntry(entry));
       return {
         memberId: member.id,
         firstName: member.person?.firstName ?? "",
@@ -446,6 +472,89 @@ export async function voidMemberHonorEntryAsStaff(entryId: string, reason: strin
     if (!entry) throw new MemberHonorError("ENTRY_NOT_FOUND", "That honor entry could not be found.");
     await writeVoid(tx, entry, trimmed, { voidedByUserId: staffUserId }, { actorUserId: staffUserId, metadata: { staffVoid: true } });
   }));
+}
+
+const removableEntrySelect = {
+  id: true, honorId: true, organizationId: true, personId: true, status: true, completionDate: true,
+  honor: { select: { name: true } },
+  void: { select: { id: true } },
+} as const;
+
+type RemovableEntry = Prisma.MemberHonorEntryGetPayload<{ select: typeof removableEntrySelect }>;
+
+/**
+ * Deletes one honor entry inside `tx` (#2163), for a mistake that should leave
+ * nothing on the member's record. Refused (`ENTRY_NOT_REMOVABLE`) once a
+ * certificate exists for this person and honor, or a weekend completion points
+ * at the entry: those are voided instead. The void row, if any, goes with it
+ * (cascade). No other entry is touched, and an in-progress entry a completion
+ * replaced stays voided (there is no un-void). The audit row keeps ids, the
+ * status and date, and who; no names.
+ */
+async function deleteEntry(
+  tx: Prisma.TransactionClient,
+  entry: RemovableEntry,
+  audit: { actorUserId?: string; metadata: Prisma.InputJsonObject },
+) {
+  const blocked = await entriesBlockedFromRemoval(tx, entry.personId, [{ id: entry.id, honorId: entry.honorId }]);
+  if (blocked.has(entry.id)) {
+    throw new MemberHonorError("ENTRY_NOT_REMOVABLE", "A certificate or weekend completion exists for this honor, so it can't be removed. Use Void instead.");
+  }
+  await tx.memberHonorEntry.delete({ where: { id: entry.id } });
+  await writeAuditLog({
+    ...(audit.actorUserId ? { actorUserId: audit.actorUserId } : {}),
+    action: "MEMBER_HONOR_REMOVED",
+    entityType: "MemberHonorEntry",
+    entityId: entry.id,
+    summary: `Removed a ${entry.honor.name} honor entry from a club roster member's honors.`,
+    metadata: {
+      entryOrganizationId: entry.organizationId,
+      personId: entry.personId,
+      honorId: entry.honorId,
+      status: entry.status,
+      completionDate: entry.completionDate,
+      wasVoided: Boolean(entry.void),
+      ...audit.metadata,
+    },
+  }, tx);
+}
+
+/**
+ * Removes one honor entry (#2163) for the club that recorded it. The caller
+ * has checked the actor is a director or deputy of `organizationId` (or staff
+ * acting as one); this re-checks the entry is that club's, for that club's
+ * member, and that no certificate exists (`ENTRY_NOT_REMOVABLE`, 409).
+ */
+export async function removeMemberHonorEntry(organizationId: string, memberId: string, entryId: string, actor: MemberHonorActor) {
+  await getPrisma().$transaction(async (tx) => {
+    const member = await tx.clubRosterMember.findFirst({
+      where: { id: memberId, organizationId, status: { not: "REMOVED" } },
+      select: { personId: true },
+    });
+    if (!member?.personId) throw new MemberHonorError("MEMBER_NOT_FOUND", "That person isn't on this club's roster.");
+    const found = await tx.memberHonorEntry.findFirst({ where: { id: entryId, personId: member.personId }, select: removableEntrySelect });
+    if (!found) throw new MemberHonorError("ENTRY_NOT_FOUND", "That honor entry could not be found.");
+    await lockPersonHonor(tx, found.personId, found.honorId);
+    const entry = await tx.memberHonorEntry.findFirst({ where: { id: entryId, personId: member.personId }, select: removableEntrySelect });
+    if (!entry) throw new MemberHonorError("ENTRY_NOT_FOUND", "That honor entry could not be found.");
+    if (entry.organizationId !== organizationId) {
+      throw new MemberHonorError("VOID_NOT_ALLOWED", "Only the club that recorded this entry can remove it.");
+    }
+    const who = actorAuditFields(actor);
+    await deleteEntry(tx, entry, { actorUserId: "userId" in actor ? actor.userId : undefined, metadata: { organizationId, memberId, ...who.metadata } });
+  });
+}
+
+/** Staff removal (#2163): by entry id, with no recording-club check, like the staff void. The caller has checked the permission. */
+export async function removeMemberHonorEntryAsStaff(entryId: string, staffUserId: string) {
+  await getPrisma().$transaction(async (tx) => {
+    const found = await tx.memberHonorEntry.findUnique({ where: { id: entryId }, select: removableEntrySelect });
+    if (!found) throw new MemberHonorError("ENTRY_NOT_FOUND", "That honor entry could not be found.");
+    await lockPersonHonor(tx, found.personId, found.honorId);
+    const entry = await tx.memberHonorEntry.findUnique({ where: { id: entryId }, select: removableEntrySelect });
+    if (!entry) throw new MemberHonorError("ENTRY_NOT_FOUND", "That honor entry could not be found.");
+    await deleteEntry(tx, entry, { actorUserId: staffUserId, metadata: { organizationId: entry.organizationId, staffRemove: true } });
+  });
 }
 
 /**

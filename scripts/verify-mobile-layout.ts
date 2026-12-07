@@ -759,7 +759,7 @@ const dialogOpeners = [
   "[data-roster-sheet-trigger]",
   'button:has-text("Add club admin")',
   'button:has-text("New announcement")',
-  'button[aria-label^="Add or view honors"]',
+  'button[aria-label^="Edit honors for"]',
   'button[aria-label^="Honors for "]',
   'button[aria-label^="Edit "]',
   "button.record-card",
