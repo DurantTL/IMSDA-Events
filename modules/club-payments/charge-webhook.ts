@@ -34,6 +34,9 @@ export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId:
  * waiting for its paid event. The transaction is rolled back, so the event is not recorded, and the route answers with a
  * retryable error: the provider sends the refund again after the payment has been applied.
  */
+const REFUND_CANDIDATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const REFUND_HOLD_BACK_MS = 72 * 60 * 60 * 1000;
+
 export class ClubRefundAwaitingPaymentError extends Error {
   constructor(public readonly refundId: string, public readonly completed: boolean, public readonly occurredAt: Date) {
     super("A refund arrived before its payment was applied.");
@@ -74,13 +77,31 @@ export async function processClubCardWebhook(
       const refunded = await applyClubRefund(tx, event, event.refund, now);
       if (options.retryRefundBeforePayment && refunded.outcome === "UNMATCHED" && refunded.attemptId === null && event.merchantId) {
         // The payment id is not known yet: Stripe knows an attempt only by its checkout session until the paid event arrives.
-        // Only when this connected account has such a checkout waiting is the refund held back; any other refund is a payment
-        // that was never ours and stays a quiet ignore.
+        // The refund is held back only when an attempt could actually be the payment it came out of: one on this connected
+        // account (still connected), of the same currency and at least the refunded amount, started within a day before the
+        // refund and not after it. Any other refund is a payment that was never ours and stays a quiet ignore.
+        const completed = internalRefundStatus(event.refund.status) === "SUCCEEDED";
         const waiting = await tx.clubCardPaymentAttempt.findFirst({
-          where: { provider: "STRIPE", providerAccountId: event.merchantId, status: "PROCESSING", providerPaymentId: { startsWith: "cs_" } },
+          where: {
+            provider: "STRIPE",
+            providerAccountId: event.merchantId,
+            status: "PROCESSING",
+            providerPaymentId: { startsWith: "cs_" },
+            currency: event.refund.currency,
+            amountCents: { gte: event.refund.amountCents },
+            createdAt: { gte: new Date(event.occurredAt.getTime() - REFUND_CANDIDATE_WINDOW_MS), lte: event.occurredAt },
+            connection: { status: { not: "DISCONNECTED" }, providerAccountId: event.merchantId },
+          },
           select: { id: true },
         });
-        if (waiting) throw new ClubRefundAwaitingPaymentError(event.refund.id, internalRefundStatus(event.refund.status) === "SUCCEEDED", event.occurredAt);
+        if (waiting) {
+          // Stripe retries for days. Past three days the refund is recorded as unmatched, and a completed one goes to staff.
+          if (now.getTime() - event.occurredAt.getTime() > REFUND_HOLD_BACK_MS) {
+            await tx.clubCardWebhookEvent.update({ where: { providerEventId: event.eventId }, data: { outcome: "UNMATCHED", attemptId: null }, select: { id: true } });
+            return { outcome: "UNMATCHED" as const, receiptMessageId: null, review: completed ? { attemptId: waiting.id, reason: "REFUND_BEFORE_PAYMENT" } : null };
+          }
+          throw new ClubRefundAwaitingPaymentError(event.refund.id, completed, event.occurredAt);
+        }
       }
       return finish(refunded.outcome, refunded.attemptId, null, refunded.review);
     }

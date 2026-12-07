@@ -193,6 +193,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
   if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { processor: deps.processor, now });
 
   // Step 1: the attempt, written durably before Square is contacted.
+  let resumedAttemptId: string | null = null;
   const { attempt, replay } = await prisma.$transaction(async (tx) => {
     const found = await tx.clubCharge.findUnique({ where: { payTokenHash: hash }, select: { id: true } });
     if (!found) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
@@ -239,9 +240,9 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       // A payer who left Stripe's page without paying (or opened the link again) picks the same checkout back up, rather
       // than being told to wait for it to expire.
       if (!stale && connection.provider === "STRIPE" && active.provider === "STRIPE" && active.status === "PROCESSING" && active.providerPaymentId) {
-        // The receipt goes to whoever is paying now, kept on our side only (Stripe is never told the address).
-        const resumed = await tx.clubCardPaymentAttempt.update({ where: { id: active.id }, data: { payerEmail: input.payerEmail }, select: { id: true, providerAccountId: true, providerPaymentId: true } });
-        return { attempt: { ...active, ...resumed }, replay: true };
+        // The receipt address is saved after this transaction (the paid webhook locks the attempt before the charge).
+        resumedAttemptId = active.id;
+        return { attempt: active, replay: true };
       }
       if (!stale) throw new ClubChargeError("PAYMENT_IN_PROGRESS", "A payment for this is already being confirmed. Please wait a minute before trying again.");
       await tx.clubCardPaymentAttempt.update({
@@ -278,6 +279,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       throw error;
     }
   });
+
+  // A payer who picked a waiting Stripe checkout back up: the receipt goes to whoever is paying now, kept on our side only
+  // (Stripe is never told the address). Written here, not under the charge lock, so it never waits on the attempt row while a
+  // paid webhook holds it; an attempt that has just been paid or closed keeps no address.
+  if (resumedAttemptId) {
+    await prisma.clubCardPaymentAttempt.updateMany({ where: { id: resumedAttemptId, status: "PROCESSING", activeChargeKey: { not: null } }, data: { payerEmail: input.payerEmail } });
+  }
 
   // A request key that already has an attempt: answer from what is stored, and only reach Square again for an attempt
   // that never got a payment id (the uncertain case), with the same idempotency key.

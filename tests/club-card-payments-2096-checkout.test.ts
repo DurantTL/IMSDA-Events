@@ -32,12 +32,20 @@ function cond(value: unknown, test: unknown): boolean {
       if (op === "not") return arg === null ? value !== null && value !== undefined : value !== arg;
       if (op === "startsWith") return typeof value === "string" && value.startsWith(arg as string);
       if (op === "lt") return value instanceof Date && arg instanceof Date && value.getTime() < arg.getTime();
+      if (op === "gte") return value instanceof Date && arg instanceof Date ? value.getTime() >= arg.getTime() : typeof value === "number" && value >= (arg as number);
+      if (op === "lte") return value instanceof Date && arg instanceof Date && value.getTime() <= arg.getTime();
       return true;
     });
   }
   return (value ?? null) === (test ?? null);
 }
-const matches = (row: Row, where: Record<string, unknown> = {}) => Object.entries(where).every(([key, test]) => key === "organization" || cond(row[key], test));
+const matches = (row: Row, where: Record<string, unknown> = {}): boolean =>
+  Object.entries(where).every(([key, test]) => {
+    if (key === "organization") return true;
+    // A relation filter on an attempt's connection.
+    if (key === "connection") return matches(db.connections.find((c) => c.id === row.connectionId) ?? {}, test as Record<string, unknown>);
+    return cond(row[key], test);
+  });
 
 function pick(row: Row, select?: Record<string, any>): Row { // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!select) return { ...row };
@@ -256,12 +264,12 @@ function sessionEvent(id: "A" | "B", input: { eventId?: string; type?: string; a
   }).event;
 }
 
-function refundEvent(input: { eventId: string; refundId?: string; paymentIntent?: string | null; account?: string; status?: string; amount?: number; type?: string; currency?: string }) {
+function refundEvent(input: { eventId: string; refundId?: string; paymentIntent?: string | null; account?: string; status?: string; amount?: number; type?: string; currency?: string; created?: Date }) {
   return parseStripeClubWebhook({
     id: input.eventId,
     type: input.type ?? "refund.updated",
     account: input.account ?? ACCOUNT.A,
-    created: Math.floor(new Date("2026-12-11T16:00:00Z").getTime() / 1000),
+    created: Math.floor((input.created ?? new Date(NOW.getTime() + 60 * 60 * 1000)).getTime() / 1000),
     livemode: false,
     data: { object: { id: input.refundId ?? "re_1", object: "refund", status: input.status ?? "succeeded", amount: input.amount ?? 1000, currency: input.currency ?? "usd", payment_intent: input.paymentIntent === undefined ? "pi_synth_A" : input.paymentIntent } },
   }).event;
@@ -685,6 +693,43 @@ describe("refunds on a Stripe club charge", () => {
       expect((await early(refundEvent({ eventId: "evt_foreign", account: "acct_unknownZ" }))).outcome).toBe("UNMATCHED");
       expect((await early(refundEvent({ eventId: "evt_other", account: ACCOUNT.B }))).outcome).toBe("UNMATCHED");
       expect(db.events).toHaveLength(2);
+    });
+
+    it("is not held back for a refund the open checkout cannot be: another currency, a larger amount, or a checkout far older", async () => {
+      await pay("A");
+      expect((await early(refundEvent({ eventId: "evt_eur", refundId: "re_eur", currency: "eur" }))).outcome).toBe("UNMATCHED");
+      expect((await early(refundEvent({ eventId: "evt_big", refundId: "re_big", amount: PAID_CENTS + 1 }))).outcome).toBe("UNMATCHED");
+      // A refund more than a day after the checkout started, and one stamped before it started.
+      expect((await early(refundEvent({ eventId: "evt_old", refundId: "re_old", created: new Date(NOW.getTime() + 25 * 3_600_000) }))).outcome).toBe("UNMATCHED");
+      expect((await early(refundEvent({ eventId: "evt_before", refundId: "re_before", created: new Date(NOW.getTime() - 3_600_000) }))).outcome).toBe("UNMATCHED");
+      expect(db.events).toHaveLength(4);
+    });
+
+    it("is not held back by a leftover checkout on a connection that was disconnected", async () => {
+      await pay("A");
+      db.connections.find((c) => c.id === "conn-A")!.status = "DISCONNECTED";
+      expect((await early(refundEvent({ eventId: "evt_disc", refundId: "re_disc" }))).outcome).toBe("UNMATCHED");
+      expect(db.events).toHaveLength(1);
+    });
+
+    it("stops being held once the waiting checkout has expired", async () => {
+      await pay("A");
+      const refund = refundEvent({ eventId: "evt_exp", refundId: "re_exp" });
+      await expect(early(refund)).rejects.toBeInstanceOf(ClubRefundAwaitingPaymentError);
+      attemptFor("A").status = "CANCELED";
+      attemptFor("A").activeChargeKey = null;
+      expect((await early(refund)).outcome).toBe("UNMATCHED");
+    });
+
+    it("is recorded as unmatched, with the review for a completed refund, once it is more than 72 hours old", async () => {
+      await pay("A");
+      const refund = refundEvent({ eventId: "evt_72", refundId: "re_72" });
+      const later = new Date(NOW.getTime() + 80 * 3_600_000);
+      const result = await processClubCardWebhook(refund, "hash", later, { retryRefundBeforePayment: true });
+      expect(result).toMatchObject({ outcome: "UNMATCHED", review: { attemptId: attemptFor("A").id, reason: "REFUND_BEFORE_PAYMENT" } });
+      expect(db.events).toHaveLength(1);
+      const pending = refundEvent({ eventId: "evt_72p", refundId: "re_72p", status: "pending" });
+      expect(await processClubCardWebhook(pending, "hash", later, { retryRefundBeforePayment: true })).toMatchObject({ outcome: "UNMATCHED", review: null });
     });
 
     it("stays a quiet ignore once the checkout was paid and the refund names some other payment", async () => {

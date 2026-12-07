@@ -160,10 +160,15 @@ card-fee choice, the pay link, refunds, ledger lines, who can do what) works the
   from the other mode (live while in test, or the reverse), or one that does not say its mode, is ignored.
 - **Payment id:** the attempt knows its payment by the checkout session id until the payment exists; the paid event carries
   the payment intent, which then becomes the payment id. A refund names the payment intent, so a refund that arrives
-  *before* the paid event cannot be matched yet. When that connected account has a checkout waiting for its paid event, the
-  refund is **not recorded** and the webhook answers 503, so Stripe sends it again (it retries for days) after the payment has
-  been applied; a completed refund still unmatched after an hour raises the urgent alert once per refund id. A refund for an
-  account with no waiting checkout (a payment that was never ours) is a quiet ignore.
+  *before* the paid event cannot be matched yet. The refund is held back only when a checkout could actually be its payment:
+  one on that connected account, still connected (not disconnected), still waiting for its paid event, in the refund's
+  currency, for at least the refunded amount, and started within 24 hours before the refund (never after it). Then the refund is
+  **not recorded** and the webhook answers 503, so Stripe sends it again after the payment has been applied. The hold-back
+  ends when that checkout is paid, expires or is closed, when the connection is disconnected, or once the refund is more than
+  72 hours old: it is then recorded as unmatched, and a completed one raises the urgent alert. A completed refund still held
+  back after an hour raises its own alert, **once per refund id**: the alert key sits outside the `system.` keys the alert scan
+  clears, and it is never repeated. A refund that no waiting checkout could be (a payment that was never ours, or an unrelated
+  open checkout) is a quiet ignore.
 - **Refunds** are made in the church's own Stripe dashboard. `refund.created`, `refund.updated` and `charge.refund.updated` are
   read (one refund counts once, by its id; only `succeeded` counts; partial and full; never more than was paid; only the
   payment that paid the charge). `charge.refunded` is not used, so do not rely on it.

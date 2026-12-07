@@ -450,6 +450,21 @@ describe("the Stripe webhook route", () => {
     expect(handled.refundAlert).not.toHaveBeenCalled();
   });
 
+  it("answers 503 without any alert for a hold-back under an hour old, and the unmatched record (200) once the hold-back is over", async () => {
+    const { ClubRefundAwaitingPaymentError } = await import("@/modules/club-payments/charge-webhook");
+    handled.process.mockRejectedValueOnce(new ClubRefundAwaitingPaymentError("re_9", true, new Date(Date.now() - 30 * 60_000)));
+    const payload = envelope();
+    expect((await call(payload, signed(payload))).status).toBe(503);
+    expect(handled.refundAlert).not.toHaveBeenCalled();
+    expect(handled.review).not.toHaveBeenCalled();
+    // The hold-back ended (the waiting checkout expired or its connection was disconnected): the event is accepted.
+    handled.process.mockResolvedValueOnce({ outcome: "UNMATCHED", receiptMessageId: null, review: null });
+    const response = await call(payload, signed(payload));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ received: true, outcome: "UNMATCHED" });
+    expect(handled.refundAlert).not.toHaveBeenCalled();
+  });
+
   it("answers 400 for a signed body that is not a valid payment event, and 500 (so Stripe retries) when processing fails", async () => {
     const bad = envelope({ data: { object: { id: "cs_1" } } });
     expect((await call(bad, signed(bad))).status).toBe(400);
