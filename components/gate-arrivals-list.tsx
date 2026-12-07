@@ -32,7 +32,7 @@ export function GateArrivalsList({ arrivals, total, exportHref, headingLevel = 3
               </li>
             ))}
           </ul>
-          {total > arrivals.length && <p className={styles.arrivalsHelp}>Showing the latest {arrivals.length} of {total}. The CSV has them all.</p>}
+          {total > arrivals.length && <p className={styles.arrivalsHelp}>The latest {arrivals.length} of {total} are listed here. The CSV has them all.</p>}
         </>
       )}
     </section>
