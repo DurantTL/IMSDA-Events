@@ -51,6 +51,7 @@ const client = {
   },
   clubMadeFormLink: { findMany: mocks.linkFindMany },
   clubMadeFormReply: { findMany: mocks.replyFindMany },
+  clubCharge: { findMany: async () => [] },
   messageOutbox: { findMany: mocks.outboxFindMany },
   clubMadeFormHelpGrant: {
     findFirst: async ({ where }: { where: Where }) => state.grants.find((grant) => matches(grant, where, new Date())) ?? null,

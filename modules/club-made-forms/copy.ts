@@ -1,5 +1,6 @@
 import "server-only";
 
+import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { viewerAuditFields, type ClubFormsViewer } from "@/modules/club-forms/domain";
@@ -49,7 +50,7 @@ async function createDraft(
 ) {
   return getPrisma().$transaction(async (tx) => {
     const form = await tx.clubMadeForm.create({
-      data: { organizationId, clubYear: clubYearFor(now), name: input.name, note: input.note, questions: input.questions, createdByAccountId: leader.actor.accountId },
+      data: { organizationId, clubYear: clubYearFor(now), name: input.name, note: input.note, questions: input.questions, ...(input.fee ? { fee: input.fee } : {}), createdByAccountId: leader.actor.accountId },
       select: { id: true },
     });
     const who = viewerAuditFields(leader);
@@ -71,11 +72,11 @@ export async function copyMadeForm(viewer: ClubFormsViewer, organizationId: stri
   const leader = madeFormsLeaderOnly(viewer, organizationId);
   await activeClub(organizationId);
   // The club is part of the lookup, so another club's form is never found.
-  const row = await getPrisma().clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { name: true, note: true, questions: true } });
+  const row = await getPrisma().clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { name: true, note: true, questions: true, fee: true } });
   const stored = row ? readStoredMadeForm(row) : null;
   if (!row) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That form could not be found.");
   if (!stored) throw new ClubFormError("MADE_FORM_NOT_COPYABLE", NOT_COPYABLE);
-  const input = revalidate({ name: madeFormCopyName(stored.name), note: stored.note, questions: stored.questions });
+  const input = revalidate({ name: madeFormCopyName(stored.name), note: stored.note, questions: stored.questions, fee: stored.fee });
   return createDraft(leader, organizationId, input, {
     action: "CLUB_MADE_FORM_COPIED",
     summary: "Copied a club-made form into a new draft.",
