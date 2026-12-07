@@ -38,6 +38,7 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
   const providers = [
     { key: "SQUARE" as const, configured: page.squareConfigured, testMode: page.testMode },
     { key: "STRIPE" as const, configured: page.stripeConfigured, testMode: page.stripeTestMode },
+    { key: "PAYPAL" as const, configured: page.paypalConfigured, testMode: page.paypalTestMode },
   ];
   const anyConfigured = providers.some((provider) => provider.configured);
   const shown = error ? { tone: "error" as const, message: error } : result ? connectResultCopy[result] : null;

@@ -3,6 +3,7 @@ import "server-only";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { CARD_PAYMENTS_FEATURE_KEY, type ClubPaymentCardState, type ClubPaymentProviderKey, cardStateFor } from "@/modules/club-payments/domain";
 import { getLiveConnection } from "@/modules/club-payments/repository";
+import { getPayPalPartnerConfiguration } from "@/modules/club-payments/paypal-partner-config";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
 import { getStripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -21,6 +22,9 @@ export type ClubCardPaymentsPage = {
   stripeConfigured: boolean;
   /** Stripe's test mode. */
   stripeTestMode: boolean;
+  paypalConfigured: boolean;
+  /** PayPal's sandbox. */
+  paypalTestMode: boolean;
 };
 
 /**
@@ -31,7 +35,7 @@ export type ClubCardPaymentsPage = {
 export async function loadClubCardPaymentsPage(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubCardPaymentsPage | null> {
   if (!capabilities.editProfile) return null;
   const featureOn = await isClubFeatureEnabled(organizationId, CARD_PAYMENTS_FEATURE_KEY);
-  const [connection, square, stripe] = [await getLiveConnection(organizationId), getSquareOAuthConfiguration(), getStripeConnectConfiguration()];
+  const [connection, square, stripe, paypal] = [await getLiveConnection(organizationId), getSquareOAuthConfiguration(), getStripeConnectConfiguration(), getPayPalPartnerConfiguration()];
   // With the feature off the page is gone, unless a connection is still live: then it shows status and Disconnect only.
   if (!featureOn && !connection) return null;
   return {
@@ -44,5 +48,7 @@ export async function loadClubCardPaymentsPage(organizationId: string, capabilit
     testMode: square.environment === "sandbox",
     stripeConfigured: stripe.configured,
     stripeTestMode: stripe.mode === "test",
+    paypalConfigured: paypal.configured,
+    paypalTestMode: paypal.mode === "sandbox",
   };
 }

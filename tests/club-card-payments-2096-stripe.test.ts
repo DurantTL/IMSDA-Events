@@ -183,9 +183,9 @@ const form = (call: Call) => Object.fromEntries(new URLSearchParams(call.body ??
 describe("the Stripe connection adapter", () => {
   const configuration = getStripeConnectConfiguration(ENV);
 
-  it("sends the church to Stripe's own sign-in with the state, the client id and our redirect address", () => {
+  it("sends the church to Stripe's own sign-in with the state, the client id and our redirect address", async () => {
     const adapter = createStripeOAuthAdapter({ configuration });
-    const url = new URL(adapter.authorizeUrl("state-123"));
+    const url = new URL(await adapter.authorizeUrl("state-123"));
     expect(url.origin + url.pathname).toBe("https://connect.stripe.com/oauth/authorize");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       response_type: "code", client_id: "ca_syntheticClientId123", scope: "read_write", state: "state-123", redirect_uri: "https://events.example.test/api/club-payments/stripe/callback",

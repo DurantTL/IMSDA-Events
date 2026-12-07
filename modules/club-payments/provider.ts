@@ -1,8 +1,8 @@
 import type { ClubPaymentProviderKey } from "@/modules/club-payments/domain";
 
 /**
- * What a payment company has to offer for a club connection (#2093). Square implements it now; Stripe (#2096) and PayPal
- * (#2102) implement the same few calls later, so the connection record, the approval steps and the staff page do not
+ * What a payment company has to offer for a club connection (#2093). Square, Stripe (#2096) and PayPal
+ * (#2102) each implement the same few calls, so the connection record, the approval steps and the staff page do not
  * change. Everything a provider returns that is a secret is a token string handed straight to the sealed store; an error
  * here never carries what the provider sent back.
  */
@@ -29,10 +29,13 @@ export interface ClubPaymentProviderAdapter {
   readonly provider: ClubPaymentProviderKey;
   /** Whether the server has what it needs to start a connection (the conference's developer app settings). */
   isConfigured(): boolean;
-  /** The provider's own sign-in address for this state. */
-  authorizeUrl(state: string): string;
-  /** Turns the one-time code from the redirect into tokens, and reads the business name and location. */
-  completeConnection(code: string): Promise<ProviderConnection>;
+  /** The provider's own sign-in address for this state. PayPal asks its partner service for it, so it may be a promise. */
+  authorizeUrl(state: string): string | Promise<string>;
+  /**
+   * Turns the one-time code from the redirect into tokens, and reads the business name and location. `context.state` is the
+   * connect state this site issued: PayPal looks the church's account up by it rather than trusting what the browser sent back.
+   */
+  completeConnection(code: string, context?: { state: string }): Promise<ProviderConnection>;
   /** Swaps the refresh token for fresh tokens. */
   renew(refreshToken: string): Promise<ProviderTokens>;
   /**

@@ -1,8 +1,7 @@
 /**
  * Club card payments, part 1 (#2093), pure. A club's director connects the local church's own payment account; the
  * conference approves each connection. This part only records the connection: nothing is charged and nothing is refunded
- * here (checkout is #2094, refunds #2095). The record is provider-neutral: Square and Stripe (#2096) are built, and PayPal (#2102) plugs in
- * later.
+ * here (checkout is #2094, refunds #2095). The record is provider-neutral: Square, Stripe (#2096) and PayPal (#2102) are built.
  *
  * Nothing in this file touches a token. The conference sees a connection's business name, provider and status, never
  * totals and never credentials.
@@ -11,8 +10,8 @@
 export const CLUB_PAYMENT_PROVIDERS = ["SQUARE", "STRIPE", "PAYPAL"] as const;
 export type ClubPaymentProviderKey = (typeof CLUB_PAYMENT_PROVIDERS)[number];
 
-/** The providers a church can connect today. PayPal is named so the record is ready for it (#2102), but not built. */
-export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE", "STRIPE"];
+/** The providers a church can connect today. */
+export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE", "STRIPE", "PAYPAL"];
 
 export const clubPaymentProviderLabels: Record<ClubPaymentProviderKey, string> = {
   SQUARE: "Square",
@@ -74,8 +73,12 @@ export function cardStateFor(status: ClubPaymentStatus | null): ClubPaymentCardS
   }
 }
 
-/** "Square or Stripe": only the companies a church can actually connect today. */
-const builtProviderChoice = BUILT_CLUB_PAYMENT_PROVIDERS.map((key) => clubPaymentProviderLabels[key]).join(" or ");
+/** "Square, Stripe or PayPal": only the companies a church can actually connect today. */
+const builtProviderNames = BUILT_CLUB_PAYMENT_PROVIDERS.map((key) => clubPaymentProviderLabels[key]);
+const builtProviderChoice = `${builtProviderNames.slice(0, -1).join(", ")} or ${builtProviderNames[builtProviderNames.length - 1]}`;
+
+/** "Connect Square, Stripe or PayPal", for the words that tell a church what to do. */
+export const connectProviderChoice = builtProviderChoice;
 
 export const clubPaymentsEmptyStaffCopy = `No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's ${builtProviderChoice} account.`;
 
@@ -123,7 +126,7 @@ export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error
   connected: { tone: "success", message: "Connected. The conference now needs to approve it before your club can take card payments." },
   denied: { tone: "error", message: "The sign-in was cancelled, so nothing was connected. You can try again." },
   failed: { tone: "error", message: "The payment company could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
-  expired: { tone: "error", message: "That connect link has expired or was already used. Start again with Connect Square or Connect Stripe." },
+  expired: { tone: "error", message: "That connect link has expired or was already used. Start again from the Connect button for your payment company." },
   "not-configured": { tone: "error", message: "Card payment connections are not set up on this site yet. Ask the conference office." },
 };
 

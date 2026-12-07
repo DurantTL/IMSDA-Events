@@ -307,14 +307,15 @@ describe("connecting a Stripe account (#2096)", () => {
     if (status === 200) expect(state.states[0]).toMatchObject({ provider: "STRIPE", organizationId: CLUB_A });
   });
 
-  it("starts Square when no company is named, and refuses a company that is not built or unknown", async () => {
+  it("starts Square when no company is named, and starts PayPal when it is named, and refuses a company that is unknown", async () => {
     signInAs("director");
     expect((await connectRoute(post(), params(CLUB_A))).status).toBe(200);
     expect(state.states[0]).toMatchObject({ provider: "SQUARE" });
-    expect((await connectRoute(post({ provider: "PAYPAL" }), params(CLUB_A))).status).toBe(400);
+    expect((await connectRoute(post({ provider: "PAYPAL" }), params(CLUB_A))).status).toBe(200);
+    expect(state.states[1]).toMatchObject({ provider: "PAYPAL" });
     expect((await connectRoute(post({ provider: "nope" }), params(CLUB_A))).status).toBe(400);
     expect((await connectRoute(post({ provider: 7 }), params(CLUB_A))).status).toBe(400);
-    expect(state.states).toHaveLength(1);
+    expect(state.states).toHaveLength(2);
   });
 
   it("only lets each company's own return complete its own state", async () => {

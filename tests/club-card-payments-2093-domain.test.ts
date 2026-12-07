@@ -43,8 +43,8 @@ describe("connection status rules", () => {
     expect(cardStateFor("PAUSED")).toBe("PAUSED");
   });
 
-  it("builds Square and Stripe, and Square asks for only the payment and business-name permissions", () => {
-    expect(BUILT_CLUB_PAYMENT_PROVIDERS).toEqual(["SQUARE", "STRIPE"]);
+  it("builds Square, Stripe and PayPal, and Square asks for only the payment and business-name permissions", () => {
+    expect(BUILT_CLUB_PAYMENT_PROVIDERS).toEqual(["SQUARE", "STRIPE", "PAYPAL"]);
     expect([...SQUARE_OAUTH_SCOPES]).toEqual(["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"]);
   });
 });

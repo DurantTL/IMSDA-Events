@@ -18,6 +18,7 @@ import {
   clubPaymentTransitions,
 } from "@/modules/club-payments/domain";
 import { getClubPaymentAdapter } from "@/modules/club-payments/adapters";
+import { closeOpenPayPalOrders } from "@/modules/club-payments/paypal-expire";
 import { expireOpenStripeCheckouts } from "@/modules/club-payments/stripe-expire";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { ClubPaymentProviderError, type ClubPaymentProviderAdapter, type ProviderConnection } from "@/modules/club-payments/provider";
@@ -168,7 +169,13 @@ export async function startClubPaymentConnection(
       expiresAt: new Date(now.getTime() + OAUTH_STATE_MINUTES * 60_000),
     },
   });
-  return { redirectUrl: adapter.authorizeUrl(raw) };
+  try {
+    // PayPal asks its partner service for the sign-in address, so this may take a call and may fail.
+    return { redirectUrl: await adapter.authorizeUrl(raw) };
+  } catch (error) {
+    logWarn("A club card payment sign-in address could not be made", { provider, reason: error instanceof ClubPaymentProviderError ? error.code : "ERROR" });
+    throw new ClubPaymentError("PROVIDER_UNAVAILABLE", `${clubPaymentProviderLabels[provider]} could not be started right now. Try again in a few minutes.`);
+  }
 }
 
 /** The club a live (unused, unexpired) connect state was issued for, so the callback can check who is signed in. Spends nothing. */
@@ -220,7 +227,7 @@ export async function completeClubPaymentConnection(
   if (!adapter || !adapter.isConfigured()) return { outcome: "not-configured", organizationId: record.organizationId };
   let details: ProviderConnection;
   try {
-    details = await adapter.completeConnection(input.code);
+    details = await adapter.completeConnection(input.code, { state: input.state });
   } catch (error) {
     // A fixed word only: the provider's reply is never logged.
     logWarn("A club card payment connection could not be completed", { provider, reason: error instanceof ClubPaymentProviderError ? error.code : "ERROR" });
@@ -353,7 +360,10 @@ export async function changeClubPaymentConnection(
     return { provider: current.provider, organizationId: current.organizationId, sealedAccessToken: current.sealedAccessToken, providerAccountId: current.providerAccountId };
   });
 
-  if (action === "pause" || action === "disconnect") await expireOpenStripeCheckouts(connectionId);
+  if (action === "pause" || action === "disconnect") {
+    if (result.provider === "PAYPAL") await closeOpenPayPalOrders(connectionId, now);
+    else await expireOpenStripeCheckouts(connectionId);
+  }
   if (action === "disconnect") await revokeAfterDisconnect(connectionId, result, actor, options.adapter);
   const view = await getConnection(connectionId);
   if (!view) throw new ClubPaymentError("NOT_FOUND", "That connection could not be found.");

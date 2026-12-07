@@ -21,6 +21,7 @@ function view(overrides: Partial<PublicChargeView> = {}, provider: "STRIPE" | "S
     payerPaysCardFee: true,
     confirming: false,
     stripeCheckoutOpen: false,
+    paypalCheckoutOpen: false,
     state: provider === "STRIPE"
       ? { available: true, provider: "STRIPE", stripe: { mode: "test" } }
       : { available: true, provider: "SQUARE", square: { applicationId: "sq0idp-synthetic", locationId: "LOC", scriptUrl: "https://sandbox.web.squarecdn.com/v1/square.js", environment: "sandbox" } },
