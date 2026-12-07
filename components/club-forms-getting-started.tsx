@@ -19,7 +19,6 @@ export function ClubFormsGettingStarted({ base }: { base: string }) {
       <div className="club-form-template-actions">
         <Link className="primary-button" href={`${base}/made/new`}><Plus aria-hidden="true" size={14} /> New form</Link>
       </div>
-      <p className={`field-help ${styles.help}`}>Forms you fill in or receive by private link will be listed here.</p>
     </section>
   );
 }

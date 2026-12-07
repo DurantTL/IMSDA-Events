@@ -272,7 +272,7 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {!nothingYet && <section className="public-manage-card">
+      <section className="public-manage-card">
         <FilledFormsList base={base} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
           <GetFilterForm action={base} className="club-form-filter">
             <label>
@@ -285,7 +285,7 @@ export default async function ClubFormsPage({
             <button className="secondary-button" type="submit">Show</button>
           </GetFilterForm>
         )} submissions={submissions} />
-      </section>}
+      </section>
 
       {pastYears.length > 0 && <PastYearsSection base={base} organizationId={organizationId} years={pastYears} />}
     </>
