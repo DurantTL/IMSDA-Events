@@ -13582,6 +13582,17 @@ model ClubLedgerEntry {
   checkNumber        String?             @db.VarChar(40)
   /// Sent with a recorded dues payment so a double submit adds one line. Unique per club.
   idempotencyKey     String?             @db.VarChar(80)
+  /// One photo or PDF of a paper receipt (#1693, piece 3), all null when none is attached. `receiptStorageKey` is a
+  /// generated path under the shared asset storage (partition `club-ledger-receipts`), never the uploader's file name;
+  /// `receiptFileName` is the sanitized original name, kept only as a label. Voiding a line keeps its receipt.
+  receiptStorageKey  String?             @db.VarChar(200)
+  receiptFileName    String?             @db.VarChar(120)
+  receiptContentType String?             @db.VarChar(40)
+  receiptByteSize    Int?
+  receiptChecksum    String?             @db.VarChar(64)
+  receiptAddedAt     DateTime?
+  receiptAddedByAccountId String?
+  receiptAddedByUserId    String?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
