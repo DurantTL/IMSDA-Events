@@ -58,10 +58,19 @@ describe("recording a certificate (Record and print)", () => {
     mocks.prisma.memberHonorEntry.findFirst.mockResolvedValueOnce(null);
     const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
     expect(mocks.prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    expect(mocks.prisma.memberHonorEntry.findFirst).toHaveBeenCalledWith({ where: { personId: "p1", honorId: "h1", status: "COMPLETED", void: null }, select: { id: true } });
+    expect(mocks.prisma.memberHonorEntry.findFirst).toHaveBeenCalledWith({ where: { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-04", void: null }, select: { id: true } });
     expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
     expect(result?.sheets).toEqual([]);
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("records nothing when the only Completed entry left has a different completion date than the sheet", async () => {
+    // The in-lock re-check matches the certificate's date: removing the entry for 2026-10-04 leaves one for another day.
+    mocks.prisma.memberHonorEntry.findFirst.mockImplementationOnce(async ({ where }: { where: { completionDate: string } }) => (where.completionDate === "2026-09-01" ? { id: "entry-other" } : null));
+    const result = await recordCertificateSheets("club-1", director, "h:m1:h1", actor, now);
+    expect(mocks.prisma.memberHonorEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ completionDate: "2026-10-04" }) }));
+    expect(mocks.prisma.clubCertificate.create).not.toHaveBeenCalled();
+    expect(result?.sheets).toEqual([]);
   });
 
   it("makes one record with an 8-character number, a snapshot of what was printed, and the director who printed it", async () => {

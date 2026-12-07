@@ -690,7 +690,7 @@ export function ClubHonorsWorkspace({
         <p>
           The {removeTarget?.honorName} entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
           removed it and when.
-          {removeTarget?.status === "COMPLETED" && " A patch request for it that is not yet ordered is withdrawn from the club's order list."}
+          {removeTarget?.status === "COMPLETED" && " If no other completion remains, a patch request for it that is not yet ordered is withdrawn from the club's order list."}
           {" "}Use Void instead to keep the entry on record.
         </p>
       </ConfirmDialog>

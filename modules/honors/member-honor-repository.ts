@@ -242,9 +242,10 @@ function serializeHistoryEntry(
  * Which of a person's entries can't be removed (#2163): any entry for an honor
  * that has a certificate (voided ones too, matched on person, kind and honor),
  * any entry a weekend class completion points at (deleting it would let the
- * write-back job record it again), and the last Completed entry for an honor
- * whose patch request is already ordered, received or awarded (like a printed
- * certificate, it is kept on record). Those can only be voided.
+ * write-back job record it again), and a Completed entry (voided or not) for an
+ * honor whose patch request is already ordered, received or awarded when no
+ * other non-voided Completed entry remains (like a printed certificate, it is
+ * kept on record). Those can only be voided.
  */
 async function entriesBlockedFromRemoval(
   client: Prisma.TransactionClient | ReturnType<typeof getPrisma>,
@@ -276,7 +277,8 @@ async function entriesBlockedFromRemoval(
   }
   return new Set(entries.filter((entry) => certified.has(entry.honorId)
     || linked.has(entry.id)
-    || (entry.status === "COMPLETED" && !entry.voided && ordered.has(honorNeedSourceId(personId, entry.honorId)) && (completedCount.get(entry.honorId) ?? 0) <= 1)).map((entry) => entry.id));
+    // A voided Completed entry isn't in the count, so it only stays when no valid completion is left.
+    || (entry.status === "COMPLETED" && ordered.has(honorNeedSourceId(personId, entry.honorId)) && (completedCount.get(entry.honorId) ?? 0) <= (entry.voided ? 0 : 1))).map((entry) => entry.id));
 }
 
 /** Every entry ever recorded for this person, newest first, voided ones included (#591) — the append-only history behind the current status. */
@@ -518,17 +520,21 @@ async function deleteEntry(
   // The patch request follows the entry: with no non-voided Completed entry
   // left for this person and honor, a request still NEEDED is withdrawn (an
   // ordered one was refused above). Same rule the order list applies to a void.
+  // Any deleted entry can matter: a voided Completed entry leaves the request
+  // NEEDED until the next order-list sync, which never withdraws it once no
+  // entry exists.
   let withdrawnRequests = 0;
-  if (entry.status === "COMPLETED" && !entry.void) {
-    const remaining = await tx.memberHonorEntry.findMany({
-      where: { personId: entry.personId, honorId: entry.honorId },
-      select: { status: true, void: { select: { id: true } } },
-    });
-    if (!remaining.some((row) => row.status === "COMPLETED" && !row.void)) {
-      const withdrawn = await tx.clubOrderNeed.deleteMany({
-        where: { sourceType: "HONOR", sourceId: honorNeedSourceId(entry.personId, entry.honorId), status: "NEEDED" },
-      });
-      withdrawnRequests = withdrawn.count;
+  const remaining = await tx.memberHonorEntry.findMany({
+    where: { personId: entry.personId, honorId: entry.honorId },
+    select: { status: true, void: { select: { id: true } } },
+  });
+  if (!remaining.some((row) => row.status === "COMPLETED" && !row.void)) {
+    const sourceId = honorNeedSourceId(entry.personId, entry.honorId);
+    const withdrawn = await tx.clubOrderNeed.deleteMany({ where: { sourceType: "HONOR", sourceId, status: "NEEDED" } });
+    withdrawnRequests = withdrawn.count;
+    // An order committed between the check above and this delete: roll back.
+    if (await tx.clubOrderNeed.count({ where: { sourceType: "HONOR", sourceId, status: { not: "NEEDED" } } }) > 0) {
+      throw new MemberHonorError("ENTRY_NOT_REMOVABLE", "A certificate, weekend completion or ordered patch exists for this honor, so it can't be removed. Use Void instead.");
     }
   }
   await writeAuditLog({

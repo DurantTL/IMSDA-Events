@@ -37,6 +37,7 @@ function fakeDatabase() {
     certificates: [] as Row[],
     weekendLinks: [] as Row[],
     needs: [] as Row[],
+    hooks: { beforeNeedDelete: null as null | (() => void) },
     accounts: [{ id: "account-director", displayName: "Dana Director" }] as Row[],
     /** The advisory-lock keys taken, in order. */
     locks: [] as string[],
@@ -82,7 +83,10 @@ function fakeDatabase() {
       findMany: async ({ where }: { where: { sourceType: string; sourceId: { in: string[] }; status: { not: string } } }) => db.needs
         .filter((row) => row.sourceType === where.sourceType && where.sourceId.in.includes(row.sourceId as string) && row.status !== where.status.not)
         .map((row) => ({ sourceId: row.sourceId })),
+      count: async ({ where }: { where: { sourceType: string; sourceId: string; status: { not: string } } }) => db.needs
+        .filter((row) => row.sourceType === where.sourceType && row.sourceId === where.sourceId && row.status !== where.status.not).length,
       deleteMany: async ({ where }: { where: { sourceType: string; sourceId: string; status: string } }) => {
+        db.hooks.beforeNeedDelete?.();
         const gone = db.needs.filter((row) => row.sourceType === where.sourceType && row.sourceId === where.sourceId && row.status === where.status);
         db.needs.splice(0, db.needs.length, ...db.needs.filter((row) => !gone.includes(row)));
         return { count: gone.length };
@@ -695,6 +699,47 @@ describe("removeMemberHonorEntry (#2163)", () => {
     const result = await removeMemberHonorEntry("club-1", member.id as string, db.entries[1].id, actor);
     expect(result).toEqual({ withdrawnRequests: 0 });
     expect(db.needs).toHaveLength(1);
+  });
+
+  it("withdraws the request after a voided Completed entry is removed (the void alone left it NEEDED)", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "NEEDED" });
+    await voidMemberHonorEntry("club-1", member.id as string, db.entries[0].id, "Wrong person", actor);
+    const result = await removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor);
+    expect(result).toEqual({ withdrawnRequests: 1 });
+    expect(db.needs).toHaveLength(0);
+  });
+
+  it("withdraws the request when an in-progress entry is the last one left after a voided Completed entry", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    await voidMemberHonorEntry("club-1", member.id as string, db.entries[0].id, "Wrong person", actor);
+    await record(member, "IN_PROGRESS");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "NEEDED" });
+    const result = await removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor);
+    expect(result).toEqual({ withdrawnRequests: 1 });
+    expect(db.entries).toHaveLength(1);
+  });
+
+  it("keeps a voided Completed entry whose request is ordered when no valid completion remains, and the history agrees", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    await voidMemberHonorEntry("club-1", member.id as string, db.entries[0].id, "Wrong person", actor);
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "ORDERED" });
+    expect((await listMemberHonorHistory("club-1", member.id as string)).history[0].removable).toBe(false);
+    await expect(removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor)).rejects.toMatchObject({ code: "ENTRY_NOT_REMOVABLE" });
+    expect(db.entries).toHaveLength(1);
+  });
+
+  it("refuses (so the transaction rolls back) when the request is ordered between the check and the delete", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    db.needs.push({ id: "need-1", sourceType: "HONOR", sourceId: `${member.personId}:honor-1`, status: "NEEDED" });
+    db.hooks.beforeNeedDelete = () => { db.needs[0].status = "ORDERED"; };
+    await expect(removeMemberHonorEntry("club-1", member.id as string, db.entries[0].id, actor)).rejects.toMatchObject({ code: "ENTRY_NOT_REMOVABLE" });
+    expect(db.needs).toHaveLength(1);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalledWith(expect.objectContaining({ action: "MEMBER_HONOR_REMOVED" }), expect.anything());
   });
 
   it.each(["ORDERED", "RECEIVED", "AWARDED"])("refuses removing the Completed entry once its patch request is %s, and says Use Void", async (status) => {

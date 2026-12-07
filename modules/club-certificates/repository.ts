@@ -155,14 +155,14 @@ async function clubForSheets(organizationId: string) {
 /**
  * Records an honor certificate under the person-and-honor lock that recording,
  * voiding and removing an honor entry take, re-checking that a current
- * (non-voided) Completed entry still exists, so a printed certificate can't
+ * (non-voided) Completed entry with this completion date still exists, so a printed certificate can't
  * land for a completion removed at the same moment (#2163). Null when it is gone.
  * A unique-key clash rolls this transaction back; the caller re-reads the winner.
  */
 async function createHonorCertificate(prisma: ReturnType<typeof getPrisma>, data: Prisma.ClubCertificateUncheckedCreateInput & { personId: string; refId: string }) {
   return prisma.$transaction(async (tx) => {
     await lockPersonHonor(tx, data.personId, data.refId);
-    const entry = await tx.memberHonorEntry.findFirst({ where: { personId: data.personId, honorId: data.refId, status: "COMPLETED", void: null }, select: { id: true } });
+    const entry = await tx.memberHonorEntry.findFirst({ where: { personId: data.personId, honorId: data.refId, status: "COMPLETED", completionDate: data.completedOn, void: null }, select: { id: true } });
     if (!entry) return null;
     return tx.clubCertificate.create({ data, select: { id: true, code: true } });
   });
