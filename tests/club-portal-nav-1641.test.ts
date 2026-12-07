@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearch
 
 import { ClubPortalNav } from "@/components/club-portal-nav";
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
+import { isAccountNavItemActive } from "@/components/account-nav-model";
 import { clubSheetItems } from "@/modules/club-rosters/portal-phone-bar";
 import { areaViewedClubNavItems, clubPhoneBarSplit, clubPortalNavItems, clubReporterNavItems, clubShellNavigation } from "@/modules/club-rosters/portal-nav";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -72,6 +73,15 @@ describe("clubPhoneBarSplit (#1641)", () => {
     expect(labels(clubSheetItems(items, new Set(bar.map((entry) => entry.item))))).toEqual(["Honors", "Class tracking", "Forms", "Health", "Orders", "Club settings"]);
   });
 
+  it("marks the year-end report page in the menu: the Records entry carries Monthly Records' extra match prefix", () => {
+    const items = shell("DIRECTOR");
+    const records = clubSheetItems(items).find((item) => item.label === "Records")!;
+    expect(isAccountNavItemActive(`${base}/reports/2026`, { ...records, pills: undefined })).toBe(true);
+    expect(isAccountNavItemActive(`${base}/forms`, { ...records, pills: undefined })).toBe(false);
+    // The tab itself is unchanged, and a tab whose first pill has no extra prefix is returned as it was.
+    expect(clubSheetItems(items).find((item) => item.label === "Roster")).toBe(items.find((item) => item.label === "Roster"));
+  });
+
   it("puts five tabs or fewer all in the bar, whatever they are, with no More", () => {
     const items = [{ href: base, label: "Home" }, { href: `${base}/honors`, label: "Honors" }, { href: `${base}/orders`, label: "Orders" }];
     const { bar, more } = clubPhoneBarSplit(items, base);
@@ -124,14 +134,22 @@ describe("ClubPortalNav markup (#1641)", () => {
 
   it("carries one 'page' in each layout's accessibility tree: the strip, the menu line or the bar (the others are hidden by CSS)", () => {
     const html = render({ items: shell("DIRECTOR"), base, phoneBar: true }, `${base}/roster`);
-    // strip + menu line label + bar item + the Roster pill: four in the markup, exactly one of them visible at any width.
-    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(4);
-    expect(html).toMatch(/<span class="[^"]*current[^"]*" aria-current="page">Roster<\/span>/);
+    // Roster has a pill row, so the strip tab, the menu line label and the bar item say "true" (the current section) and only
+    // the Roster pill says "page": exactly one "page" in the markup, so exactly one is visible at any width.
+    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+    expect(html).toMatch(/aria-current="page"[^>]*>Roster</);
+    expect(html).toMatch(/<span class="[^"]*current[^"]*" aria-current="true">Roster<\/span>/);
     const css = read("components/club-portal-nav.module.css");
     expect(css).toMatch(/\.nav\[data-phone-bar="on"\] \.line \{\s*display: none;/);
     expect(css).toMatch(/\.tabs \{\s*position: absolute;[^}]*visibility: hidden;/);
     const plain = render({ items: shell("DIRECTOR"), base }, `${base}/roster`);
-    expect([...plain.matchAll(/aria-current="page"/g)]).toHaveLength(3);
+    expect([...plain.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+  });
+
+  it("keeps 'page' on a tab with no pill row (Events) and uses it for the strip, menu line and bar item", () => {
+    const html = render({ items: shell("DIRECTOR"), base, phoneBar: true }, `${base}/events`);
+    // strip tab + menu line label + bar item: three in the markup, one visible at any width; no pill row, so no pill.
+    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(3);
   });
 
   it("marks More as current on a phone when the page is one of the tabs under More", () => {

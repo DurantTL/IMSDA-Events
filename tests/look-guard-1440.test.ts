@@ -153,6 +153,7 @@ describe("L5: buttons use the shared button classes", () => {
     "components/form-message.tsx:styles.undo": "Undo link-button inside the shared Saved message (#1455)",
     "components/club-uniform-section.tsx:styles.chipRemove": "tiny remove (x) inside a chip",
     "components/club-earned-awards-workspace.tsx:styles.chipRemove": "tiny remove (x) inside a chip",
+    "components/communications-tabs.tsx:styles.tab": "view switcher in a nav row of tabs, not a command button",
   };
   /**
    * The className expression of every `<button ...>` in a file, read with brace matching so `className={x ?? styles.y}`

@@ -3,6 +3,7 @@ import { ListPager } from "@/components/list-pager";
 import { ArrowRight, CalendarDays, CircleAlert, FileText, Info, UsersRound } from "lucide-react";
 import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import { ClubSetupHelp } from "@/components/role-setup-help";
+import jumpStyles from "@/components/club-home-jump.module.css";
 import {
   yearLabel,
   type ClubHomeEventCardData,
@@ -269,10 +270,10 @@ export function ClubHomeJumpTo({ links }: { links: { href: string; label: string
       <div className="public-manage-card-heading">
         <h2 id="club-home-jump-heading">Jump to</h2>
       </div>
-      <ul className="club-home-useful-list">
+      <ul className={jumpStyles.grid}>
         {links.map((link) => (
           <li key={link.href}>
-            <Link href={link.href}>{link.label}</Link>
+            <Link className={jumpStyles.link} href={link.href}>{link.label}</Link>
           </li>
         ))}
       </ul>

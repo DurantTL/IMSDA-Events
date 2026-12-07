@@ -116,6 +116,8 @@ function ClubPortalNavView({
   const barTabs = useMemo(() => new Set(bar ? bar.bar.map((entry) => entry.item) : []), [bar]);
   const sheetEntries = (which: "all" | "more") => entries(which === "more" ? clubSheetItems(items, barTabs) : clubSheetItems(items));
   const pills = current.pills ?? [];
+  // A tab with a pill row shows that row, and the pill carries the one "page"; its own mark says "true" (the current section).
+  const tabMark = (item: AccountNavItem, active: boolean) => (!active ? undefined : (item.pills?.length ?? 0) > 1 ? "true" : "page");
 
   if (items.length === 0) return null;
   return (
@@ -126,7 +128,7 @@ function ClubPortalNavView({
             {items.map((item) => (
               <li key={item.href}>
                 <Link
-                  aria-current={isAccountNavItemActive(pathname, item) ? "page" : undefined}
+                  aria-current={tabMark(item, isAccountNavItemActive(pathname, item))}
                   className={styles.link}
                   href={hrefOf.get(item) ?? item.href}
                 >
@@ -138,7 +140,7 @@ function ClubPortalNavView({
         </nav>
         <div className={styles.menuline} data-club-portal-menu-line>
           {/* The strip is hidden while this line shows (and the reverse), so only one of them is in the accessibility tree. */}
-          <span className={styles.current} aria-current={isAccountNavItemActive(pathname, current) ? "page" : undefined}>{current.label}</span>
+          <span className={styles.current} aria-current={tabMark(current, isAccountNavItemActive(pathname, current))}>{current.label}</span>
           <button
             ref={menuButtonRef}
             type="button"
@@ -172,7 +174,7 @@ function ClubPortalNavView({
             const Icon = phoneIcons[key];
             // The strip and the menu line are hidden while the bar shows, so the bar's current item is the one "page".
             return (
-              <Link key={item.href} className={styles.phoneItem} href={hrefOf.get(item) ?? item.href} aria-current={isAccountNavItemActive(pathname, item) ? "page" : undefined}>
+              <Link key={item.href} className={styles.phoneItem} href={hrefOf.get(item) ?? item.href} aria-current={tabMark(item, isAccountNavItemActive(pathname, item))}>
                 <Icon aria-hidden="true" size={22} /><span>{text}</span>
               </Link>
             );

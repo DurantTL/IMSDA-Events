@@ -1,4 +1,4 @@
-/* The one Communications row: a wrapping run of tabs with a thin divider before Attendee community. 44px targets, 14px text. */
+/* The one Communications row: a wrapping run of tabs with a thin divider before Attendee community (wide screens only). 44px targets, 14px text. */
 .row {
   border-bottom: 1px solid var(--line);
   padding-bottom: 10px;
@@ -8,7 +8,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -23,20 +23,20 @@
 .item[data-divider-before="true"] {
   border-left: 1px solid var(--line);
   margin-left: 4px;
-  padding-left: 11px;
+  padding-left: 5px;
 }
 
 .tab {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-element);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  padding: 8px 11px;
+  padding: 8px 7px;
   font: inherit;
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
   font-weight: 800;
@@ -66,6 +66,22 @@
   min-width: 19px;
   justify-content: center;
   padding: 2px 8px;
+}
+
+/*
+ * Eight tabs do not fit one line beside the staff rail at 1280px with an icon each, so below 1400px the icons are left off
+ * (each tab's name says it) and the divider with them: a divider that wrapped to the start of a line would stand alone.
+ */
+@media (min-width: 701px) and (max-width: 1399px) {
+  .icon {
+    display: none;
+  }
+
+  .item[data-divider-before="true"] {
+    border-left: 0;
+    margin-left: 0;
+    padding-left: 0;
+  }
 }
 
 @media (max-width: 700px) {

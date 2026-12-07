@@ -23,7 +23,7 @@ export type AccountNavItem = {
   hideGroupLabel?: boolean;
   /**
    * The club menu's second level: the pages that share this tab. The tab stays lit on every one of them and shows the
-   * pill row on each; a tab with a single pill has no row. Showing a pill is not authorization: each page checks.
+   * pill row on each; a tab with a single pill has no row. A visible pill is not authorization: each page checks.
    */
   pills?: readonly AccountNavItem[];
 };

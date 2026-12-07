@@ -93,7 +93,9 @@ describe("the club shell navigation bar (#1319)", () => {
     mocks.pathname = pathname;
     return renderToStaticMarkup(createElement(ClubPortalNav, { items: list }));
   };
-  const currentLabels = (html: string) => [...html.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  // Exactly one "page" is visible: a tab with a pill row says "true" (the current section) and its pill carries the "page".
+  const currentLabels = (html: string) => [...html.matchAll(/<a [^>]*aria-current="(?:page|true)"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  const pageLabels = (html: string) => [...html.matchAll(/<a [^>]*aria-current="page"[^>]*>([^<]+)</g)].map((m) => m[1]);
 
   it("renders every tab as a link in order, with no More control on the strip", () => {
     const html = render(base);
@@ -108,6 +110,7 @@ describe("the club shell navigation bar (#1319)", () => {
   // The strip's lit tab first, then the lit pill in the row under it (a tab with one visible pill has no row).
   it("marks the current tab, and its pill in the row under it", () => {
     expect(currentLabels(render(`${base}/roster`))).toEqual(["Roster", "Roster"]);
+    expect(pageLabels(render(`${base}/roster`))).toEqual(["Roster"]);
     expect(currentLabels(render(base))).toEqual(["Home"]);
   });
 

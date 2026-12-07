@@ -45,5 +45,13 @@ export function clubPhoneBarSplit(items: readonly AccountNavItem[], base: string
  * pill row on each page of their tab.
  */
 export function clubSheetItems(items: readonly AccountNavItem[], inBar: ReadonlySet<AccountNavItem> = new Set()): AccountNavItem[] {
-  return items.flatMap((item) => [...(inBar.has(item) ? [] : [item]), ...(item.pills ?? []).filter((pill) => pill.href !== item.href)]);
+  return items.flatMap((item) => [...(inBar.has(item) ? [] : [withFirstPillMatch(item)]), ...(item.pills ?? []).filter((pill) => pill.href !== item.href)]);
+}
+
+/** The tab's entry stands for its first pill (same href), so it also lights on that pill's extra pages (Monthly Records: the year-end report). */
+function withFirstPillMatch(item: AccountNavItem): AccountNavItem {
+  const first = item.pills?.find((pill) => pill.href === item.href);
+  if (!first?.alsoMatchPrefix) return item;
+  const list = (value: AccountNavItem["alsoMatchPrefix"]) => (value === undefined ? [] : typeof value === "string" ? [value] : [...value]);
+  return { ...item, alsoMatchPrefix: [...new Set([...list(item.alsoMatchPrefix), ...list(first.alsoMatchPrefix)])] };
 }

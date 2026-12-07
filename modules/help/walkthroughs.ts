@@ -178,7 +178,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     sourceFiles: [`${CLUB}/events/page.tsx`, `${CLUB}/events/[eventId]/page.tsx`, "components/club-event-list.tsx", "components/club-registration-workspace.tsx", ...SHELL, "components/club-roster-age-field.tsx", "components/missing-age-summary.tsx", "components/public-registration-form.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
     steps: [
       { id: "open-events", text: "Open Events in your club menu. On a phone, tap Events at the bottom.", alt: "A club page with Events in the club menu marked. On a phone, Events in the bar at the bottom is marked." },
-      { id: "register", text: "Choose Register beside an open event.", alt: "The Club events page, with the Register button beside an open event marked." },
+      { id: "register", text: "Choose Register beside an open event.", alt: "The Events page, with the Register button beside an open event marked." },
       { id: "whos-going", text: "Tap each person who is going, or choose Select everyone.", alt: "The Who's going page with the Select everyone button marked." },
       { id: "continue", text: "Choose Continue with, then the number of people. For example, Continue with 8 people.", alt: "The Who's going page with everyone picked and the Continue with people button marked." },
       { id: "contact", text: "Check the contact details. Change anything that is wrong.", alt: "The Contact step of the registration form, with the name and email boxes marked." },

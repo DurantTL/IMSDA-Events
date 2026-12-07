@@ -15,7 +15,7 @@ type TabSpec = { key: CommunicationsTabKey; label: string; icon: LucideIcon; pag
  * The one row for Communications: Announcements, Balance reminders, Shirt sizes, Message templates, Scheduled emails and
  * Delivery log, a thin divider, then Attendee community and Settings. Scheduled emails (`/communications/scheduled`) and
  * Attendee community (`/community`) are their own pages, so they are links; the rest are views of `/communications`. The
- * same row shows on all three pages. Showing a tab is not authorization: each page and route checks on the server.
+ * same row shows on all three pages. A visible tab is not authorization: each page and route checks on the server.
  */
 export const COMMUNICATIONS_TABS: readonly TabSpec[] = [
   { key: "announcements", label: "Announcements", icon: Megaphone },
@@ -53,7 +53,7 @@ export function CommunicationsTabs({ current, eventId, onSelectView, panelFor = 
         {COMMUNICATIONS_TABS.map(({ key, label, icon: Icon, page }) => {
           const content = (
             <>
-              <Icon aria-hidden="true" size={17} /> {label}
+              <Icon aria-hidden="true" className={styles.icon} size={17} /> {label}
               {key === "deliveries" && deliveryCount !== undefined && <span className="count-badge">{deliveryCount}</span>}
             </>
           );

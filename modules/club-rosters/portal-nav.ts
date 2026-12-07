@@ -1,5 +1,6 @@
 import type { AccountNavItem } from "@/components/account-section-nav";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
+import { clubNavLinks } from "@/modules/club-rosters/nav-year-links";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export { CLUB_PHONE_BAR_SLOTS, clubPhoneBarSplit, type ClubPhoneBarItem, type ClubPhoneBarKey } from "@/modules/club-rosters/portal-phone-bar";
@@ -70,11 +71,13 @@ export function flattenNavItems(items: readonly AccountNavItem[]): AccountNavIte
 
 /** The pages of the club's Home "Jump to" card: Roster, Honors, Class tracking, Monthly Records, Forms and Health, each only when the menu has it. */
 export const CLUB_JUMP_LABELS = ["Roster", "Honors", "Class tracking", "Monthly Records", "Forms", "Health"] as const;
-export function clubJumpLinks(items: readonly AccountNavItem[]): { href: string; label: string }[] {
+export function clubJumpLinks(items: readonly AccountNavItem[], base = "", years: string[] = []): { href: string; label: string }[] {
   const pages = flattenNavItems(items);
+  // A read-only `?year=` rides on the Roster link like the tab strip's (clubNavLinks); every other link stays as given.
+  const hrefOf = new Map(clubNavLinks(pages, base, years).map(({ item, href }) => [item, href]));
   return CLUB_JUMP_LABELS.flatMap((label) => {
     const page = pages.find((item) => item.label === label);
-    return page ? [{ href: page.href, label }] : [];
+    return page ? [{ href: hrefOf.get(page) ?? page.href, label }] : [];
   });
 }
 

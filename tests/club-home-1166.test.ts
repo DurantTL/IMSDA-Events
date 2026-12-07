@@ -367,10 +367,11 @@ describe("Home empty, error and read-only states", () => {
 describe("Home shortcuts follow capabilities", () => {
   it("lists only what the role may open", () => {
     const keys = (role: "DIRECTOR" | "REGISTRAR" | "REPORTER") =>
-      clubHomeUsefulLinks({ base, capabilities: clubCapabilities(role), formsRole: role === "DIRECTOR" }).map((link) => link.key);
-    expect(keys("DIRECTOR")).toEqual(["records", "forms", "team"]);
+      clubHomeUsefulLinks({ base, capabilities: clubCapabilities(role) }).map((link) => link.key);
+    // Monthly Records and Forms moved to the "Jump to" card; only the team link stays here.
+    expect(keys("DIRECTOR")).toEqual(["team"]);
     expect(keys("REGISTRAR")).toEqual([]);
-    expect(keys("REPORTER")).toEqual(["records"]);
+    expect(keys("REPORTER")).toEqual([]);
     expect(leaderCapabilities.manageTeam).toBe(true);
   });
 });
