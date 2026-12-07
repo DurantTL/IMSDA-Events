@@ -27,6 +27,7 @@ export function AccountShellBar({
   clubRoles,
   areaRoleLabel,
   clubCount,
+  areaCoordinator,
   contexts,
   staffSignInEnded = false,
   signOut,
@@ -37,13 +38,15 @@ export function AccountShellBar({
   clubRoles: Readonly<Record<string, string>>;
   areaRoleLabel: string;
   clubCount: number;
+  /** Whether the person holds the Area Coordinator role (the layout already loads it). */
+  areaCoordinator: boolean;
   contexts: WorkspaceContext[];
   staffSignInEnded?: boolean;
   signOut: AccountSignOutMode;
   /** The shared Help button (`PublicBarHelp`: the Forms help popup under the name "Help"). */
   help: ReactNode;
 }) {
-  const model = accountShellModel({ pathname: usePathname(), identity, acting, clubRoles, areaRoleLabel, clubCount });
+  const model = accountShellModel({ pathname: usePathname(), identity, acting, clubRoles, areaRoleLabel, clubCount, areaCoordinator });
   const who = (className: string): ReactNode => {
     if (model.actingLabel) return <span className={className}>{model.actingLabel}</span>;
     if (!model.name) return null;

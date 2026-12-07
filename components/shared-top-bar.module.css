@@ -18,6 +18,8 @@
 .panelNav { display: none; }
 .nav { display: flex; align-items: center; gap: 4px 18px; margin-left: auto; }
 .help { display: flex; align-items: center; }
+/* No tabs (the account shell): the right-hand group, Help first, sits at the far right on wide screens. */
+.brand + .help { margin-left: auto; }
 .account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-shrink: 0; }
 /* The skip link is the first thing Tab reaches; it shows only while focused (the `skip-link` class is the same one the staff shell uses). */
 .skip { text-align: center; }

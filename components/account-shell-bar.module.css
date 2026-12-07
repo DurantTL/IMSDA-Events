@@ -36,3 +36,5 @@
 .strip :global(.account-announcement) :global(.account-announcement-event) { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .strip :global(.account-announcement) a { font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .strip > :global(.text-button) { min-height: 44px; }
+/* The Dismiss control is a 44px target. */
+.strip :global(.account-announcement) :global(.icon-button) { width: 44px; height: 44px; flex-shrink: 0; margin-left: auto; }

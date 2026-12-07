@@ -32,12 +32,19 @@ describe("accountShellSection", () => {
 });
 
 describe("accountShellModel", () => {
-  const base = { identity: "Casey Sample", acting: null, clubRoles: { "club-1": "Club director" }, areaRoleLabel: "Area Coordinator", clubCount: 2 };
+  const base = { identity: "Casey Sample", acting: null, clubRoles: { "club-1": "Club director" }, areaRoleLabel: "Area Coordinator", clubCount: 2, areaCoordinator: true };
 
   it("names the part of the account and the person's role there", () => {
     expect(accountShellModel({ ...base, pathname: "/account" })).toMatchObject({ subtitle: "My account", name: "Casey Sample", role: null, showWorkspaceMenu: false, showWorkspaceLinks: true, showSwitchClub: false });
     expect(accountShellModel({ ...base, pathname: "/account/clubs/club-1/records" })).toMatchObject({ subtitle: "Club portal", role: "Club director", showWorkspaceMenu: true, showWorkspaceLinks: false, showSwitchClub: true });
     expect(accountShellModel({ ...base, pathname: "/account/area-clubs/overview" })).toMatchObject({ subtitle: "Club coordination", role: "Area Coordinator", showWorkspaceMenu: true, showSwitchClub: false });
+  });
+
+  it("shows the area section and role only to an Area Coordinator; anyone else gets the family bar", () => {
+    const other = accountShellModel({ ...base, areaCoordinator: false, pathname: "/account/area-clubs/overview" });
+    expect(other).toMatchObject({ section: "family", subtitle: "My account", role: null, showWorkspaceMenu: false, showWorkspaceLinks: true });
+    expect(accountShellModel({ ...base, areaCoordinator: false, pathname: "/account/waitlists" }).section).toBe("family");
+    expect(accountShellModel({ ...base, areaCoordinator: false, acting: { role: "AREA_COORDINATOR" }, pathname: "/account/area-clubs/overview" }).section).toBe("area");
   });
 
   it("never reads a staff act-as as a real grant, and shows no name", () => {
@@ -55,7 +62,7 @@ describe("AccountShellBar", () => {
   const render = (pathname: string) => {
     mocks.pathname = pathname;
     return renderToStaticMarkup(createElement(AccountShellBar, {
-      identity: "Casey Sample", acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 1, contexts: [], signOut: "attendee",
+      identity: "Casey Sample", acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 1, areaCoordinator: true, contexts: [], signOut: "attendee",
       help: createElement("button", { type: "button" }, "Help"),
     }));
   };
@@ -72,6 +79,11 @@ describe("AccountShellBar", () => {
     expect(at("Casey Sample")).toBeLessThan(at(">Help<"));
     expect(at(">Help<")).toBeLessThan(at("<span>Menu</span>"));
     expect(at("<span>Menu</span>")).toBeLessThan(at("Sign out"));
+  });
+
+  it("pushes the right-hand group to the far right when the bar has no tabs, and keeps a 44px Dismiss target", () => {
+    expect(read("components/shared-top-bar.module.css")).toMatch(/\.brand \+ \.help \{ margin-left: auto; \}/);
+    expect(read("components/account-shell-bar.module.css")).toMatch(/icon-button\) \{ width: 44px; height: 44px;/);
   });
 
   it("says Help, never Forms help, and has no tab links of its own (the tab row is under the band)", () => {

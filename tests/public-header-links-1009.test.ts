@@ -105,7 +105,7 @@ describe("PublicHeaderSessionLinks (#1009)", () => {
 
 describe("account shell bar buttons (#1009)", () => {
   const render = (input: Parameters<typeof otherWorkspaceContextsForAttendee>[0], signOut: AccountSignOutMode) =>
-    renderToStaticMarkup(createElement(AccountShellBar, { contexts: otherWorkspaceContextsForAttendee(input), signOut, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, help: null }));
+    renderToStaticMarkup(createElement(AccountShellBar, { contexts: otherWorkspaceContextsForAttendee(input), signOut, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, areaCoordinator: false, help: null }));
 
   it("attendee with no staff session: Sign out only", () => {
     const html = render({ hasStaffSession: false, isSystemAdmin: true }, "attendee");

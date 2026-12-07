@@ -54,8 +54,12 @@ export function accountShellModel(input: {
   /** The label for an Area Coordinator ("Area Coordinator"). */
   areaRoleLabel: string;
   clubCount: number;
+  /** Whether the person holds the Area Coordinator role. Without it (and not acting as one) a coordinator address falls back to the family bar. */
+  areaCoordinator: boolean;
 }): AccountShellModel {
-  const { section, organizationId } = accountShellSection(input.pathname);
+  const found = accountShellSection(input.pathname);
+  const { organizationId } = found;
+  const section: AccountShellSection = found.section === "area" && !input.acting && !input.areaCoordinator ? "family" : found.section;
   const words = SUBTITLES[section];
   const base = { section, ...words, showWorkspaceMenu: section !== "family", showWorkspaceLinks: section === "family" };
   if (input.acting && section !== "family") {

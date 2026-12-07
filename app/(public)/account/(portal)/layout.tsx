@@ -107,6 +107,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
             clubRoles={Object.fromEntries(clubs.map((club) => [club.organizationId, clubDirectorRoleLabels[club.role]]))}
             areaRoleLabel={systemRoleText.AREA_COORDINATOR.name}
             clubCount={clubs.length}
+            areaCoordinator={areaCoordinator}
             contexts={workspaceContexts}
             staffSignInEnded={staffSignInEnded}
             signOut={accountSignOutMode({ hasAttendeeAccount: Boolean(account), hasStaffSession: Boolean(staffSession.user), actingAsClubRole: Boolean(acting) })}

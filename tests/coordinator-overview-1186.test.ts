@@ -370,7 +370,7 @@ describe("coordinator bar and navigation (#1186, #442)", () => {
   const base = { account: { displayName: "Sample Coordinator" }, secondStepPending: false, actingAs: false, isCoordinator: true };
   const bar = (over: Partial<Parameters<typeof AccountShellBar>[0]> = {}) =>
     renderWithSeededBranding(createElement(AccountShellBar, {
-      identity: "Sample Coordinator", acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, contexts: [], signOut: "attendee", help: createElement("button", { type: "button" }, "Help"), ...over,
+      identity: "Sample Coordinator", acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, areaCoordinator: true, contexts: [], signOut: "attendee", help: createElement("button", { type: "button" }, "Help"), ...over,
     }));
 
   it("shows the IMSDA identity, Club coordination, the person and the coordinator role", () => {

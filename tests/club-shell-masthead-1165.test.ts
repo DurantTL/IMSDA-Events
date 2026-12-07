@@ -17,6 +17,7 @@ const base = {
   clubRoles: { "club-1": "Club director" },
   areaRoleLabel: "Area Coordinator",
   clubCount: 1,
+  areaCoordinator: true,
   contexts: [],
   signOut: "attendee" as const,
   help: createElement("button", { type: "button" }, "Help"),

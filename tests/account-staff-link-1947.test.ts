@@ -33,7 +33,7 @@ import { staffEndedMarkerFrom, staffSignInEndedMarker } from "@/modules/account-
 function topBar(input: { staffSession: boolean; staffSignInEnded: boolean }) {
   const contexts = otherWorkspaceContextsForAttendee({ hasStaffSession: input.staffSession, isSystemAdmin: false });
   const signOut = accountSignOutMode({ hasAttendeeAccount: true, hasStaffSession: input.staffSession, actingAsClubRole: false });
-  return renderToStaticMarkup(createElement(AccountShellBar, { contexts, signOut, identity: "Sam Sample", staffSignInEnded: input.staffSignInEnded, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, help: null }));
+  return renderToStaticMarkup(createElement(AccountShellBar, { contexts, signOut, identity: "Sam Sample", staffSignInEnded: input.staffSignInEnded, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, areaCoordinator: false, help: null }));
 }
 
 describe("account portal top bar staff link (#1947)", () => {

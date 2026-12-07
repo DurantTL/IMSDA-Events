@@ -13,7 +13,6 @@ vi.mock("@/components/workspace-shell", () => ({}));
 vi.mock("@/components/club-access-gate", () => ({}));
 vi.mock("@/components/club-gate-slot", () => ({}));
 vi.mock("@/components/club-banner-year", () => ({}));
-vi.mock("@/components/club-portal-masthead", () => ({}));
 vi.mock("@/components/club-portal-nav", () => ({}));
 vi.mock("@/components/event-settings-workspace", () => ({}));
 vi.mock("@/modules/access/auth-service", () => ({}));
