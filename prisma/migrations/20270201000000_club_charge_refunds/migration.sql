@@ -8,6 +8,17 @@ ADD COLUMN "paidByAttemptId" TEXT,
 ADD COLUMN "refundedCents" INTEGER NOT NULL DEFAULT 0,
 ADD COLUMN "lastRefundedAt" TIMESTAMP(3);
 
+-- Back-fill: a charge already paid by card before this migration points at the one attempt that was counted for it
+-- (succeeded with no review code), so a later refund of that payment is counted on the charge.
+UPDATE "ClubCharge" c
+SET "paidByAttemptId" = a."id", "paidCents" = COALESCE(c."paidCents", a."amountCents")
+FROM "ClubCardPaymentAttempt" a
+WHERE a."chargeId" = c."id"
+  AND c."status" = 'PAID'
+  AND a."status" = 'SUCCEEDED'
+  AND a."failureCode" IS NULL
+  AND c."paidByAttemptId" IS NULL;
+
 -- CreateTable
 CREATE TABLE "ClubChargeRefund" (
     "id" TEXT NOT NULL,

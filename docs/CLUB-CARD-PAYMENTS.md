@@ -103,7 +103,7 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
    director's list and the payer's page show "Refunded" for a full refund; a partial refund keeps the "Paid in full" chip with a line under it ("partly refunded $20.00 on Dec 3, 2026"), and the payer's page says "Partly refunded" in its notice. The audit entry
    holds ids and amounts only. Only the payment that was counted as paying the charge (`paidByAttemptId`) can be refunded
    on it: a refund of a second payment, or of one taken for a cancelled charge, is kept as a record only and changes nothing
-   (outcome `REFUND_OF_REVIEWED_PAYMENT`). A completed refund that arrives before its payment is counted raises the urgent
+   (outcome `REFUND_OF_REVIEWED_PAYMENT`). The migration fills in `paidByAttemptId` for charges already paid by card before it ran. A completed refund that arrives before its payment is counted raises the urgent
    alert (`REFUND_BEFORE_PAYMENT`), as Square will not send it again. A refund of a payment id we do not know is ignored.
    Refunds made after a church disconnects its Square account will not arrive, because Square stops sending notices once
    access is revoked.
