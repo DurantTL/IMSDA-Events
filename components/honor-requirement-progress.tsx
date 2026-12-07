@@ -168,7 +168,7 @@ export function HonorRequirementProgress({
                 <p className={styles.completeTitle}>Every requirement is ticked.</p>
                 <label className={styles.field}>
                   Completion date
-                  <input max={view.today} onChange={(event) => setCompletionDate(event.target.value)} type="date" value={completionDate} />
+                  <input max={view.today} min={view.suggestedCompletionDate ?? undefined} onChange={(event) => setCompletionDate(event.target.value)} type="date" value={completionDate} />
                   <small>Defaults to the last tick. This records the honor as Completed in the member&apos;s honor history.</small>
                 </label>
                 <div className={styles.actions}>
@@ -214,7 +214,7 @@ export function HonorRequirementProgress({
                           <div className={styles.row}>
                             <label className={styles.field}>
                               Date done
-                              <input max={view.today} onChange={(event) => setDate(event.target.value)} required type="date" value={date} />
+                              <input max={view.today} min={view.suggestedCompletionDate ?? undefined} onChange={(event) => setDate(event.target.value)} required type="date" value={date} />
                             </label>
                             <label className={styles.field}>
                               Note (optional)

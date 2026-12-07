@@ -257,11 +257,13 @@ export async function tickRequirement(
     let created: { id: string };
     try {
       if (existing) {
-        created = await tx.requirementProgress.update({
-          where: { id: existing.id },
+        // Only replace the tick if it is still the earlier-wording one we read (two leaders re-ticking at once).
+        const replaced = await tx.requirementProgress.updateMany({
+          where: { id: existing.id, requirementSetId: existing.requirementSetId },
           data: { requirementSetId: setId, completedOn: input.completedOn, note: input.note.trim(), signedOffByAccountId: null, signedOffByUserId: null, ...who.signer },
-          select: { id: true },
         });
+        if (replaced.count === 0) throw new RequirementProgressError("ALREADY_TICKED", "That requirement is already ticked.");
+        created = { id: existing.id };
       } else created = await tx.requirementProgress.create({
         data: {
           organizationId,

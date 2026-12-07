@@ -42,7 +42,7 @@ export function lastTickDate(dates: readonly string[]): string | null {
 }
 
 export const SIGN_OFF_OWN_MESSAGE = "You can't sign off your own requirements. Ask another leader in the club.";
-export const SIGN_OFF_CHILD_MESSAGE = "You can't sign off your own child's requirements. Ask another leader in the club.";
+export const SIGN_OFF_CHILD_MESSAGE = "You can't sign off requirements for your own child or for a member you are the responsible adult for. Ask another leader in the club.";
 export const SIGN_OFF_HOUSEHOLD_MESSAGE = "You can't sign off a requirement for someone in your household. Ask another leader in the club.";
 
 export type SignOffFacts = {

@@ -13,7 +13,7 @@ hides it and keeps every tick.
   to each tick and the percent complete. Unticking asks first and deletes the tick.
 - When the last requirement is ticked the dialog offers **Mark honor complete**. It records the honor as Completed through
   the existing `recordMemberHonorEntries` (the in-progress entry is replaced and kept in the audit record), dated the last
-  tick unless the leader picks another day (a date earlier than the last tick is refused). The button is also
+  tick unless the leader picks another day (a date earlier than the last tick is refused).
   It is signed off in the leader's name, so the own-and-child rule below applies to it. It checks again inside the write's own
   transaction, under the per-person-and-honor lock, that the honor is still in progress and every requirement is still
   ticked, so a double submit or a simultaneous untick writes no second or wrong entry. A wrong entry is voided the usual way.

@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => {
     honor: { findUnique: vi.fn() },
     requirementSet: { findFirst: vi.fn() },
     memberHonorEntry: { findFirst: vi.fn() },
-    requirementProgress: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    requirementProgress: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
     guardianAuthority: { findMany: vi.fn() },
     attendeeAccount: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -74,6 +74,7 @@ beforeEach(() => {
   mocks.prisma.requirementProgress.create.mockResolvedValue({ id: "progress-1" });
   mocks.prisma.requirementProgress.findUnique.mockResolvedValue(null);
   mocks.prisma.requirementProgress.update.mockResolvedValue({ id: "progress-1" });
+  mocks.prisma.requirementProgress.updateMany.mockResolvedValue({ count: 1 });
   mocks.prisma.guardianAuthority.findMany.mockResolvedValue([]);
   mocks.prisma.requirementProgress.delete.mockResolvedValue({});
   mocks.prisma.attendeeAccount.findUnique.mockResolvedValue({ email: "Dana@Example.test" });
@@ -198,7 +199,7 @@ describe("ticking", () => {
     mocks.prisma.requirementProgress.findUnique.mockResolvedValueOnce({ id: "progress-1", requirementSetId: "set-0" });
     await tickRequirement("club-1", "member-1", "honor-1", input, actor, now);
     expect(mocks.prisma.requirementProgress.create).not.toHaveBeenCalled();
-    expect(mocks.prisma.requirementProgress.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "progress-1" }, data: expect.objectContaining({ requirementSetId: "set-1", completedOn: "2026-12-01", signedOffByAccountId: "account-leader" }) }));
+    expect(mocks.prisma.requirementProgress.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "progress-1" }), data: expect.objectContaining({ requirementSetId: "set-1", completedOn: "2026-12-01", signedOffByAccountId: "account-leader" }) }));
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "REQUIREMENT_TICKED", entityId: "progress-1" }), expect.anything());
   });
 
