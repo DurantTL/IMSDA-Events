@@ -11,6 +11,8 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
 import { Download, ListPlus, Plus, Search, UsersRound, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { formatPersonName } from "@/lib/person-name";
+import styles from "@/components/club-honors-workspace.module.css";
 import { HonorCombobox } from "@/components/honor-combobox";
 import { HonorsSummaryCell, MemberHonorsViewDialog } from "@/components/honors-summary";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
@@ -47,6 +49,8 @@ type HistoryResponse = {
   history: MemberHonorEntryRecord[];
   message?: string;
   issues?: Array<{ message?: string }>;
+  /** Set by a removal: patch requests not yet ordered that went with the entry. */
+  withdrawnRequests?: number;
 };
 
 /**
@@ -118,10 +122,14 @@ export function ClubHonorsWorkspace({
   const [voidTarget, setVoidTarget] = useState<MemberHonorEntryRecord | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voidError, setVoidError] = useState("");
+  // Remove (#2163): a mistaken entry with no certificate is deleted after a confirm.
+  const [removeTarget, setRemoveTarget] = useState<MemberHonorEntryRecord | null>(null);
+  const [removeError, setRemoveError] = useState("");
+  const [removing, setRemoving] = useState(false);
   // Typed values in the single-record form: the honor combobox is controlled, the rest are uncontrolled, so a change event marks it (#1468).
   const [singleEdited, setSingleEdited] = useState(false);
   const closeHistory = () => { historyRequest.current += 1; setHistoryFor(null); setSingleEdited(false); };
-  const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(historyFor) && !voidTarget, closeHistory);
+  const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(historyFor) && !voidTarget && !removeTarget, closeHistory);
   // Filters, search and ticked members are not unsaved work; typed record fields are (#1468).
   const unsavedHonors =
     (bulkOpen && (bulkHonorId !== "" || bulkDate !== "" || bulkNote.trim() !== "")) ||
@@ -287,6 +295,40 @@ export function ClubHonorsWorkspace({
     }
   }
 
+  async function confirmRemove() {
+    if (!historyFor || !removeTarget) return;
+    const memberId = historyFor.memberId;
+    const request = historyRequest.current;
+    const target = removeTarget;
+    setRemoving(true);
+    setRemoveError("");
+    try {
+      const removeUrl = staff
+        ? `/api/admin/honor-entries/${encodeURIComponent(target.id)}`
+        : `${base}/roster/${encodeURIComponent(memberId)}/honors/${encodeURIComponent(target.id)}`;
+      const response = await fetch(removeUrl, { method: "DELETE" });
+      const result = await response.json().catch(() => ({})) as HistoryResponse;
+      if (!response.ok) throw new Error(result.message ?? "That entry could not be removed.");
+      // The entry is gone; whatever happens to the reloads below, it stays removed.
+      setRemoveTarget(null);
+      if (staff) {
+        if (request === historyRequest.current) await loadHistory(memberId, request);
+      } else if (request === historyRequest.current) {
+        setHistory(result);
+        setHistoryError("");
+      }
+      const refreshed = await fetch(listUrl, { cache: "no-store" });
+      const refreshedBody = await refreshed.json().catch(() => ({})) as { rows?: ClubHonorsRow[] };
+      if (refreshedBody.rows) setRows(refreshedBody.rows);
+      const withdrawn = result.withdrawnRequests ?? 0;
+      setNotice(`Removed ${target.honorName}.${withdrawn > 0 ? " Its patch request was taken off the club's order list." : ""}`);
+    } catch (caught) {
+      setRemoveError(caught instanceof Error ? caught.message : "That entry could not be removed.");
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   async function submitVoid(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!historyFor || !voidTarget) return;
@@ -409,7 +451,7 @@ export function ClubHonorsWorkspace({
                   <SortableHeader active={honorsSort.key === "name" || honorsSort.key === null} className="honors-col-name" direction={honorsSort.dir} label="Name" onSort={() => honorsSort.toggle("name")} />
                   <SortableHeader active={honorsSort.key === "class"} className="honors-col-class" direction={honorsSort.dir} label="Current class" onSort={() => honorsSort.toggle("class")} />
                   <SortableHeader active={honorsSort.key === "honors"} className="honors-col-honors" direction={honorsSort.dir} label="Honors" onSort={() => honorsSort.toggle("honors", "desc")} />
-                  <th className={readOnly ? "honors-col-add is-view-only" : "honors-col-add"} role="columnheader" scope="col"><span className="sr-only">{readOnly ? "View honor history" : "Add honor and history"}</span></th>
+                  <th className={readOnly ? "honors-col-add is-view-only" : "honors-col-add"} role="columnheader" scope="col"><span className="sr-only">{readOnly ? "View honor history" : "Edit honors and history"}</span></th>
                 </tr>
               </thead>
               <tbody role="rowgroup">
@@ -421,8 +463,8 @@ export function ClubHonorsWorkspace({
                       <HonorsSummaryCell honorFilter={chosenHonor ? { id: chosenHonor.id, name: chosenHonor.name } : null} honors={fullHonors(row)} onView={() => setViewing(row.memberId)} person={`${row.firstName} ${row.lastName}`} statusFilter={(statusFilter || null) as "IN_PROGRESS" | "COMPLETED" | null} />
                     </td>
                     <td {...cardCell(null)}>
-                      <button aria-label={`${readOnly ? "View history for" : "Add or view honors for"} ${row.firstName} ${row.lastName}`} className="secondary-button honor-add-button" onClick={() => openHistory(row)} type="button">
-                        {readOnly ? "View history" : <><Plus aria-hidden="true" size={13} /> Add</>}
+                      <button aria-label={`${readOnly ? "View history for" : "Edit honors for"} ${row.firstName} ${row.lastName}`} className="secondary-button honor-add-button" onClick={() => openHistory(row)} type="button">
+                        {readOnly ? "View history" : <><Plus aria-hidden="true" size={13} /> Edit</>}
                       </button>
                     </td>
                   </tr>
@@ -577,16 +619,28 @@ export function ClubHonorsWorkspace({
                         {entry.note ? ` · ${entry.note}` : ""}
                       </small>
                     </span>
-                    {(staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
-                      <button
-                        aria-label={`Void ${entry.honorName} entry`}
-                        className="honor-void-button"
-                        onClick={() => { setVoidError(""); setVoidReason(""); setVoidTarget(entry); }}
-                        type="button"
-                      >
-                        Void
-                      </button>
-                    )}
+                    <div className={styles.entryActions}>
+                      {(staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
+                        <button
+                          aria-label={`Void ${entry.honorName} entry`}
+                          className="honor-void-button"
+                          onClick={() => { setVoidError(""); setVoidReason(""); setVoidTarget(entry); }}
+                          type="button"
+                        >
+                          Void
+                        </button>
+                      )}
+                      {entry.removable && (staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
+                        <button
+                          aria-label={`Remove ${entry.honorName} entry`}
+                          className="honor-void-button"
+                          onClick={() => { setRemoveError(""); setRemoveTarget(entry); }}
+                          type="button"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -622,6 +676,25 @@ export function ClubHonorsWorkspace({
           </section>
         </div>
       )}
+
+      <ConfirmDialog
+        busy={removing}
+        busyLabel="Removing…"
+        confirmLabel={`Remove ${removeTarget?.honorName ?? "honor"}`}
+        destructive
+        error={removeError}
+        onCancel={() => setRemoveTarget(null)}
+        onConfirm={() => void confirmRemove()}
+        open={Boolean(removeTarget) && Boolean(historyFor)}
+        title={`Remove ${removeTarget?.honorName ?? "this honor"} from ${historyFor ? formatPersonName(historyFor) : ""}'s honors?`}
+      >
+        <p>
+          The {removeTarget?.honorName} entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
+          removed it and when.
+          {removeTarget?.status === "COMPLETED" && " If no other completion remains, a patch request for it that is not yet ordered is withdrawn from the club's order list."}
+          {" "}Use Void instead to keep the entry on record.
+        </p>
+      </ConfirmDialog>
 
       {historyFor && voidTarget && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeVoid(); }} role="presentation">
