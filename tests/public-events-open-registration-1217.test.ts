@@ -253,7 +253,8 @@ describe("featured events on /events (#1218)", () => {
     const order = ["Fictitious c", "Fictitious b", "Fictitious a"].map((title) => html.indexOf(title));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((x, y) => x - y)).toEqual(order);
-    expect(html.match(/Fictitious c Weekend/g)).toHaveLength(1);
+    // The card shows once: one title link (the Register button repeats the name only for screen readers).
+    expect(html.match(/Fictitious c Weekend<\/a>/g)).toHaveLength(1);
     expect(html.match(/open-events-featured/g)).toHaveLength(2);
   });
 
