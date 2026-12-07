@@ -625,7 +625,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -666,6 +666,12 @@ jobs:
       - run: npm i --no-save playwright@1.63.0
       # Shared setup (#1872): retries the Ubuntu mirror and carries on with the runner's own libraries when it is down.
       - run: scripts/ci/install-playwright-browsers.sh chromium
+        env:
+          # A stuck package install must give up in minutes, not eat the job's whole time limit: two short tries,
+          # then the script carries on with the runner image's own libraries and test-launches the browser.
+          PLAYWRIGHT_SETUP_ATTEMPTS: "2"
+          PLAYWRIGHT_SETUP_DEPS_TIMEOUT: "120"
+          PLAYWRIGHT_SETUP_DOWNLOAD_TIMEOUT: "180"
       # Fictitious CI-only values for production mode. The first seven are the same values as the "http-scripts"
       # job's block (keep them in step with it); RESEND_API_URL is only here: it points the app's email at the
       # suite's dev outbox on port 3999, and RESEND_API_KEY stays the placeholder so nothing is ever sent.
@@ -773,6 +779,12 @@ jobs:
       - run: npm i --no-save playwright@1.63.0
       # Shared setup (#1872): retries the Ubuntu mirror and carries on with the runner's own libraries when it is down.
       - run: scripts/ci/install-playwright-browsers.sh chromium
+        env:
+          # A stuck package install must give up in minutes, not eat the job's whole time limit: two short tries,
+          # then the script carries on with the runner image's own libraries and test-launches the browser.
+          PLAYWRIGHT_SETUP_ATTEMPTS: "2"
+          PLAYWRIGHT_SETUP_DEPS_TIMEOUT: "120"
+          PLAYWRIGHT_SETUP_DOWNLOAD_TIMEOUT: "180"
       # Fictitious CI-only values for production mode: the same block as the "club-journeys" job (keep them in step), plus the
       # fictitious Square values from browser-privacy.yml. The second app has the Security check on with Cloudflare's published
       # test keys (the same ones browser-privacy.yml uses).

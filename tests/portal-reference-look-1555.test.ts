@@ -46,7 +46,7 @@ describe("L9: the Area Coordinator header uses the club portal's shared pieces (
     }
   });
 
-  it("gives the coordinator the Forms help button, like the club masthead", () => {
+  it("gives the coordinator the Help button, like the club masthead", () => {
     expect(read("components/coordinator-shell-header.tsx")).toMatch(/formsHelpContact=\{await getFormsHelpContact\(\)\}/);
     expect(read("components/club-portal-masthead.tsx")).toMatch(/formsHelpContact=\{await getFormsHelpContact\(\)\}/);
   });

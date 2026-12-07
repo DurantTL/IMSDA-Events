@@ -173,7 +173,7 @@ describe("what it shows", () => {
     expect(html).toContain('id="new-clubs-heading" tabindex="-1"');
     expect(html).toContain('data-testid="new-clubs-status"');
     expect(html).toContain("Search by club or church name");
-    expect(html).toContain("Every active club today; records below are for club year 2026-27");
+    expect(html).toContain("Every active club today; records below are for club year 2026–27");
   });
 
   it("says so when no club event is coming", async () => {

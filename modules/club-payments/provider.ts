@@ -38,7 +38,7 @@ export interface ClubPaymentProviderAdapter {
   /**
    * Tells the provider to stop honoring the access. `onlyThisToken` ends just this one token and leaves the account's
    * other connections to the app alone (used when another club shares the same account). Never throws: a failure is
-   * reported as FAILED.
+   * reported as FAILED. `accountId` is the stored provider account, for a provider whose access is tied to the account rather than a token.
    */
-  revoke(accessToken: string, options?: { onlyThisToken?: boolean }): Promise<"REVOKED" | "FAILED">;
+  revoke(accessToken: string, options?: { onlyThisToken?: boolean; accountId?: string | null }): Promise<"REVOKED" | "FAILED">;
 }

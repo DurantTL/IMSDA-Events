@@ -34,6 +34,7 @@ import { countLabel, pluralize } from "@/lib/pluralize";
 import { GetFilterForm } from "@/components/get-filter-form";
 import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import styles from "./admin-clubs.module.css";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Club administration" };
 export const dynamic = "force-dynamic";
@@ -114,7 +115,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
         <label>
           Club year
           <select name="year" defaultValue={clubYear}>
-            {clubYearOptions(clubYear, now).map((year) => <option key={year} value={year}>{year}</option>)}
+            {clubYearOptions(clubYear, now).map((year) => <option key={year} value={year}>{yearLabel(year)}</option>)}
           </select>
         </label>
         <button className="secondary-button" type="submit">Show</button>
@@ -127,7 +128,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
             <span className={styles.cardIcon}><Tent aria-hidden="true" size={20} /></span>
             <strong>{counts.activeClubs}</strong>
             <p>Active clubs</p>
-            <small>Every active club today; records below are for club year {clubYear}</small>
+            <small>Every active club today; records below are for club year {yearLabel(clubYear)}</small>
             <small><Link className={styles.cardLink} href={href.summary}>Go to all clubs</Link></small>
           </article>
           <article data-card="new-applications">
@@ -155,7 +156,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
             <span className={styles.cardIcon}><ClipboardList aria-hidden="true" size={20} /></span>
             <strong>{counts.clubsWithFormsMissing}</strong>
             <p>Clubs with forms missing</p>
-            <small>Clubs missing a required form for club year {clubYear}</small>
+            <small>Clubs missing a required form for club year {yearLabel(clubYear)}</small>
             <small><Link className={styles.cardLink} href={href.formsMissing}>See what each is missing</Link></small>
           </article>
           <article data-card="next-event">
@@ -217,7 +218,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
       <section className={`panel ${styles.panel}`} id="registered-clubs" aria-labelledby="registered-clubs-heading">
         <div className={styles.sectionHeading}>
           <div>
-            <p className="eyebrow">Club year {clubYear}</p>
+            <p className="eyebrow">Club year {yearLabel(clubYear)}</p>
             <h2 id="registered-clubs-heading">Registered clubs</h2>
             <p>{home.reportMonthLabel} records. Clubs with records not submitted or awaiting review appear first.</p>
           </div>

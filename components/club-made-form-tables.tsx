@@ -8,7 +8,8 @@ import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list
 import { cardCell } from "@/components/table-card-labels";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
 import { emailDeliveryLabel, formatDate } from "@/components/club-forms-lists";
-import { madeFormLinkStateLabel, type MadeFormTotal } from "@/modules/club-made-forms/domain";
+import { madeFormLinkStateLabel, madeFormPaidByCard, madeFormPaymentLabel, type MadeFormTotal } from "@/modules/club-made-forms/domain";
+import { formatCents } from "@/modules/payments/format-cents";
 import type { MadeFormListRow, MadeFormTracking } from "@/modules/club-made-forms/repository";
 import styles from "./club-made-form.module.css";
 
@@ -125,8 +126,12 @@ export function MadeFormTotals({ totals }: { totals: MadeFormTotal[] }) {
   );
 }
 
-/** Each reply's answers, with the Paid tick. */
-export function MadeFormReplies({ organizationId, formId, members }: { organizationId: string; formId: string; members: MadeFormTracking["members"] }) {
+/**
+ * Each reply's answers, with the Paid tick. On a form with a fee (#2100) each reply also says what was owed and how it stands:
+ * paid by card (and refunded, if the club refunded it), paid by hand or unpaid. A reply paid by card has no tick: the money is
+ * in the club's account, and a refund is made there. A form with no fee shows exactly what it showed before.
+ */
+export function MadeFormReplies({ organizationId, formId, members, hasFee = false }: { organizationId: string; formId: string; members: MadeFormTracking["members"]; hasFee?: boolean }) {
   const answered = members.filter((member) => member.reply);
   return (
     <div className="form-stack" data-testid="made-form-replies">
@@ -134,7 +139,14 @@ export function MadeFormReplies({ organizationId, formId, members }: { organizat
         <article className={styles.reply} key={member.memberId}>
           <div className={styles.replyHead}>
             <h3 translate="no">{member.name}</h3>
-            <PaidTick formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paid} replyId={member.reply.id} />
+            {hasFee && (
+              <small className="field-help" data-testid="made-form-payment">
+                {member.reply.feeCents === 0 ? "Nothing owed" : <>{member.reply.feeCents !== null && `${formatCents(member.reply.feeCents)} owed. `}{madeFormPaymentLabel[member.reply.payment]}</>}
+              </small>
+            )}
+            {!(hasFee && (madeFormPaidByCard(member.reply.payment) || member.reply.feeCents === 0)) && (
+              <PaidTick closesCardCharge={member.reply.payment === "CARD_PENDING"} formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paidAt !== null} replyId={member.reply.id} />
+            )}
           </div>
           <dl className={styles.answerRows}>
             {member.reply.rows.map((row, index) => (

@@ -17,8 +17,8 @@ async function postHandler(request: Request, context: RouteContext) {
     const { organizationId, formId, replyId } = await context.params;
     const viewer = await requireClubMadeFormsViewer(organizationId);
     const { paid } = paidSchema.parse(await readClubFormJson(request));
-    await setMadeFormReplyPaid(viewer, organizationId, formId, replyId, paid);
-    return Response.json({ ok: true, paid }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
+    const { reopened } = await setMadeFormReplyPaid(viewer, organizationId, formId, replyId, paid);
+    return Response.json({ ok: true, paid, reopened }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
   } catch (error) {
     return clubFormApiError(error, "Marking a club-made form reply paid");
   }

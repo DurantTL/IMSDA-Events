@@ -1,0 +1,46 @@
+# Club ledger receipt uploads (#1693, piece 3)
+
+The optional club ledger (switched on per club in Club settings, off by default) lets the club's director and deputy attach
+one photo or PDF of a paper receipt to a ledger line, mainly money-out lines. Nothing changes for a club that has not
+switched the ledger on.
+
+## What a person sees
+
+On the ledger page each line has **Attach receipt** (a JPG, PNG or WebP photo, or a PDF, up to 10 MB). A line with a
+receipt shows **Attached receipt** (opens the file in a new tab; a PDF downloads) and **Remove receipt** (asks first). To
+replace a receipt, remove it and attach the new one. Wrong type, too large and empty files each get a plain message. A
+voided line keeps its receipt, which can still be opened or removed, but a new one can't be attached to it. The printable
+receipt and year-end summary do not include the image.
+
+## Who can use it
+
+Only the club's director and deputy (the same `editProfile` capability as the ledger), and staff acting as the club's
+director. A registrar or reporter gets a refusal; another club, an Area Coordinator, staff without an act-as and a person
+signed out get nothing. A club with the ledger off gets "not found".
+
+## How it is stored and served
+
+- Columns `receipt*` on `ClubLedgerEntry` (migration `20270201300000_club_ledger_receipt_files`, additive, all optional):
+  the generated storage key, the sanitized original name (a label only), the verified type, size and SHA-256.
+- The file is in the shared asset storage (`modules/events/asset-storage.ts`) under
+  `ASSET_STORAGE_DIR/club-ledger-receipts/<clubId>/<generated name>`. The uploader's file name never becomes a path.
+- The type comes from the file's bytes (JPEG, PNG, WebP, PDF; SVG and anything else is refused) and must agree with the
+  type the browser claims. HEIC is not accepted; phones normally convert a photo to JPEG when a page asks for one.
+- The only way to read a file is `GET /api/attendee/clubs/<clubId>/ledger/<lineId>/receipt`, which checks the club role and
+  the feature on every request and looks the line up inside that club. The response carries the verified type,
+  `Content-Disposition`, `X-Content-Type-Options: nosniff`, a sandboxing content security policy and
+  `Cache-Control: private, no-store`.
+- `POST` (field `file`, multipart) attaches; `DELETE` removes. Both are rate limited with the ledger's other writes.
+
+## Records and retention
+
+Adding and removing a receipt each write an audit entry (`CLUB_LEDGER_RECEIPT_ADDED`, `CLUB_LEDGER_RECEIPT_REMOVED`) with
+club, line, size and type or nothing more, never the file name. Removing deletes the file. The file is kept as long as the
+line exists (lines are never deleted, only voided). Retention rules for uploads in general belong to #151.
+
+## What Caleb must provide on the server
+
+Nothing new. Receipts use the same storage directory as event files and message files: `ASSET_STORAGE_DIR`, which Compose
+and `deploy/xcloud` set to `/app/storage/event-assets` on the persistent `imsda_events_assets` volume. Receipts therefore
+survive a redeploy and are in the nightly assets backup. Confirm that volume is still mounted and backed up, because a
+receipt photo is the only copy of the paper receipt once the paper is thrown away.
