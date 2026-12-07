@@ -55,7 +55,7 @@ const HANDOUT_PAGE_SIZE = 20;
  * Event recognitions (#1683): find an attendee by name (or page through everyone), mark or undo a recognition, and read the
  * totals and the per-club hand-out list. The server decides who may do each step and checks it again on every call.
  */
-export function RecognitionsWorkspace({ eventId, initial, canDefine, endpointBase }: { eventId: string; initial: State; canDefine: boolean; endpointBase?: string }) {
+export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefinitions = canDefine, endpointBase }: { eventId: string; initial: State; canDefine: boolean; canEditDefinitions?: boolean; endpointBase?: string }) {
   // Staff use the event routes; an Area Coordinator passes their own coordinator routes, which answer to their own limits.
   const base = endpointBase ?? `/api/events/${encodeURIComponent(eventId)}/recognitions`;
   const [state, setState] = useState(initial);
@@ -241,8 +241,15 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, endpointBas
       {canDefine && (
         <section className="panel page-stack" aria-labelledby="recognitions-define-heading">
           <h2 id="recognitions-define-heading">Recognitions for this event</h2>
+          {!canEditDefinitions && <p className={styles.muted}>The event director changes these names and switches a recognition on or off. You can add one, and mark and undo your own marks.</p>}
           <ul className={styles.list}>
-            {state.definitions.map((definition) => {
+            {!canEditDefinitions && state.definitions.map((definition) => (
+              <li key={definition.id}>
+                <strong translate="no">{definition.name}</strong>{" "}
+                <span className={styles.muted}>Earns a {itemName(definition.item)}. {definition.isActive ? "On." : "Switched off."}</span>
+              </li>
+            ))}
+            {canEditDefinitions && state.definitions.map((definition) => {
               const draft = renames[definition.id] ?? definition.name;
               const working = busyKey === `update:${definition.id}`;
               const rowError = rowErrors[definition.id];

@@ -28,7 +28,7 @@ import {
 } from "@/modules/recognitions/domain";
 
 export class RecognitionError extends Error {
-  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE", message: string) {
+  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE" | "NOT_YOUR_MARK", message: string) {
     super(message);
     this.name = "RecognitionError";
   }
@@ -100,9 +100,13 @@ export async function createRecognition(eventId: string, rawActor: RecognitionAc
   }
 }
 
-/** Renames a recognition or switches it off (or back on). Marks are never touched: a recognition that is off stops counting toward the order counts and cannot be marked, and its marks and history stay. */
+/**
+ * Renames a recognition or switches it off (or back on). Marks are never touched: a recognition that is off stops counting toward the order counts and cannot be marked, and its marks and history stay.
+ * Staff only (Caleb, 2026-12-07): an Area Coordinator may not rename or switch off a recognition, so a coordinator actor is refused here as well as having no route.
+ */
 export async function updateRecognition(eventId: string, recognitionId: string, rawActor: RecognitionActor | string, rawInput: unknown): Promise<RecognitionDefinition> {
   const actor = asActor(rawActor);
+  if (actor.kind !== "staff") throw new RecognitionError("NOT_FOUND", "That recognition was not found for this event.");
   const who = auditWho(actor);
   const input = recognitionUpdateSchema.parse(rawInput);
   const existing = await getPrisma().eventTag.findFirst({ where: { id: recognitionId, eventId, recognitionItem: { not: null } }, select: { id: true, name: true, isActive: true, recognitionItem: true } });
@@ -158,12 +162,19 @@ export async function markRecognition(eventId: string, attendeeId: string, recog
   await applyAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
 }
 
-/** Undo removes the mark through the same path: the row stays with its remover and time, so history is kept. */
+/**
+ * Undo removes the mark through the same path: the row stays with its remover and time, so history is kept. An Area Coordinator may
+ * undo only a mark they applied themselves (`appliedByAttendeeAccountId`); a mark a director or staff member made is refused.
+ */
 export async function undoRecognition(eventId: string, attendeeId: string, recognitionId: string, rawActor: RecognitionActor | string) {
   const actor = asActor(rawActor);
   await recognitionTag(eventId, recognitionId);
   // A coordinator can only undo for a person in their own clubs, the same limit as marking.
-  if (actor.kind === "area-coordinator") await assertClubAttendee(eventId, attendeeId, actor);
+  if (actor.kind === "area-coordinator") {
+    await assertClubAttendee(eventId, attendeeId, actor);
+    const active = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { appliedByAttendeeAccountId: true } });
+    if (active && active.appliedByAttendeeAccountId !== actor.accountId) throw new RecognitionError("NOT_YOUR_MARK", "This was marked by someone else, so it cannot be undone here. Ask the event director.");
+  }
   await removeAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
 }
 

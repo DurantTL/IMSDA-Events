@@ -67,7 +67,7 @@ export default async function AreaRecognitionsPage({ params }: { params: Promise
           {loaded.enabled ? (
             <>
               <p className="field-help" role="status">Recognitions are on for this event.</p>
-              <RecognitionsWorkspace canDefine endpointBase={base} eventId={eventId} initial={loaded.initial} />
+              <RecognitionsWorkspace canDefine canEditDefinitions={false} endpointBase={base} eventId={eventId} initial={loaded.initial} />
               <RecognitionsSwitch enabled endpoint={`${base}/settings`} eventId={eventId} />
             </>
           ) : (

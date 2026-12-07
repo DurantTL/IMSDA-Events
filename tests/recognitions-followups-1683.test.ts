@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -67,7 +67,7 @@ import * as acSettings from "@/app/api/attendee/area-clubs/events/[eventId]/reco
 import * as acAttendees from "@/app/api/attendee/area-clubs/events/[eventId]/recognitions/attendees/route";
 import * as acMarks from "@/app/api/attendee/area-clubs/events/[eventId]/recognitions/marks/route";
 import * as acScan from "@/app/api/attendee/area-clubs/events/[eventId]/recognitions/scan/route";
-import * as acUpdate from "@/app/api/attendee/area-clubs/events/[eventId]/recognitions/[recognitionId]/route";
+import { updateRecognition } from "@/modules/recognitions/repository";
 
 const lookup = (role: string | null) => (async () => (role ? { eventId: "event-1", userId: "u", role, status: "ACTIVE" as const, permissions: [] } : null)) as unknown as MembershipLookup;
 const session = (globalRole: "SYSTEM_ADMIN" | null = null) => ({ user: { id: "u1", email: "u@example.org", displayName: "Staff Sample", globalRole } });
@@ -135,7 +135,6 @@ const acHandlers: Array<[string, () => Promise<Response>]> = [
   ["POST mark", () => acMarks.POST(req("POST", { attendeeId: "att-1", recognitionId: "tag-1" }), ctx)],
   ["DELETE mark", () => acMarks.DELETE(req("DELETE", { attendeeId: "att-1", recognitionId: "tag-1" }), ctx)],
   ["POST scan", () => acScan.POST(req("POST", { pass: passFor("att-1") }), ctx)],
-  ["PATCH rename", () => acUpdate.PATCH(req("PATCH", { name: "Verses" }), ctxTag)],
 ];
 
 describe("Area Coordinator routes answer only a signed-in, active coordinator (#1683)", () => {
@@ -195,7 +194,7 @@ describe("an Area Coordinator marks and undoes for their own clubs only (#1683)"
 
   it("undo is limited the same way, and stamps the removal with the account", async () => {
     asCoordinator();
-    mocks.assignmentFindFirst.mockResolvedValue({ id: "as-1", tag: { name: "Memory verses", recognitionItem: "PIN" } });
+    mocks.assignmentFindFirst.mockResolvedValue({ id: "as-1", appliedByAttendeeAccountId: "acct-1", tag: { name: "Memory verses", recognitionItem: "PIN" } });
     const response = await acMarks.DELETE(req("DELETE", { attendeeId: "att-1", recognitionId: "tag-1" }), ctx);
     expect(response.status).toBe(200);
     expect(mocks.assignmentUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "as-1" }, data: { removedAt: expect.any(Date), removedByAttendeeAccountId: "acct-1" } }));
@@ -205,6 +204,22 @@ describe("an Area Coordinator marks and undoes for their own clubs only (#1683)"
     mocks.attendeeFindFirst.mockResolvedValue(null);
     expect((await acMarks.DELETE(req("DELETE", { attendeeId: "someone-else", recognitionId: "tag-1" }), ctx)).status).toBe(404);
     expect(mocks.assignmentUpdate).not.toHaveBeenCalled();
+  });
+
+  it("lets a coordinator undo only a mark they applied themselves, and answers a staff or other coordinator's mark with a neutral refusal", async () => {
+    asCoordinator();
+    for (const appliedByAttendeeAccountId of [null, "acct-other"]) {
+      mocks.assignmentFindFirst.mockResolvedValue({ id: "as-1", appliedByAttendeeAccountId, tag: { name: "Memory verses", recognitionItem: "PIN" } });
+      const response = await acMarks.DELETE(req("DELETE", { attendeeId: "att-1", recognitionId: "tag-1" }), ctx);
+      expect(response.status).toBe(409);
+      expect((await response.json()).message).toBe("This was marked by someone else, so it cannot be undone here. Ask the event director.");
+    }
+    expect(mocks.assignmentUpdate).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
+    // Staff are unchanged: they undo any mark.
+    as("EVENT_ADMIN");
+    mocks.assignmentFindFirst.mockResolvedValue({ id: "as-1", appliedByAttendeeAccountId: "acct-other", tag: { name: "Memory verses", recognitionItem: "PIN" } });
+    expect((await staffMarks.DELETE(req("DELETE", { attendeeId: "att-1", recognitionId: "tag-1" }), ctx)).status).toBe(200);
   });
 
   it("searches and totals only the coordinator's clubs", async () => {
@@ -326,23 +341,26 @@ describe("listing, renaming and switching off a recognition (#1683)", () => {
 
   it("answers a coordinator's name clash with the same neutral message, whatever it clashed with", async () => {
     asCoordinator();
-    mocks.tagUpdate.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
-    const taken = await acUpdate.PATCH(req("PATCH", { name: "Taken name" }), ctxTag);
+    mocks.tagCreate.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
+    const taken = await acRoute.POST(req("POST", { name: "Taken name", item: "PIN" }), ctx);
     expect(taken.status).toBe(409);
     const body = await taken.json();
     expect(body.message).toBe("Choose a different name.");
     expect(body.message).not.toMatch(/tag/i);
     as("EVENT_ADMIN");
+    mocks.tagUpdate.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }));
     const staff = await staffUpdate.PATCH(req("PATCH", { name: "Taken name" }), ctxTag);
     expect((await staff.json()).message).toBe("A recognition or tag with that name already exists for this event.");
   });
 
-  it("lets a coordinator rename, audited under their account", async () => {
+  it("gives a coordinator no way to rename or switch off a recognition: there is no coordinator route, and the repository refuses a coordinator actor", async () => {
     asCoordinator();
-    expect((await acUpdate.PATCH(req("PATCH", { name: "Verses" }), ctxTag)).status).toBe(200);
-    const audit = mocks.auditCreate.mock.calls[0]![0].data as Record<string, unknown>;
-    expect(audit).toMatchObject({ action: "TAG_UPDATED", metadata: expect.objectContaining({ actorAttendeeAccountId: "acct-1", viaAreaCoordinator: true }) });
-    expect(audit).not.toHaveProperty("actorUserId");
+    expect(existsSync("app/api/attendee/area-clubs/events/[eventId]/recognitions/[recognitionId]/route.ts")).toBe(false);
+    for (const body of [{ name: "Verses" }, { isActive: false }]) {
+      await expect(updateRecognition("event-1", "tag-1", { kind: "area-coordinator", accountId: "acct-1", clubKinds: ["PATHFINDER"] }, body)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(mocks.tagUpdate).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
   });
 
   it("counts a switched-off recognition nowhere in the order counts, while its marks stay stored", async () => {

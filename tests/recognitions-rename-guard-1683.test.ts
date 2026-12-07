@@ -38,3 +38,16 @@ describe("recognitions workspace source", () => {
     expect(source).not.toMatch(/setDefineMessage\(\{ tone: "error"[^\n]*\n[^\n]*setRenames/);
   });
 });
+
+describe("coordinator page is read-only for names and on or off (Caleb, 2026-12-07)", () => {
+  const source = readFileSync(join(__dirname, "..", "components/recognitions-workspace.tsx"), "utf8");
+  const page = readFileSync(join(__dirname, "..", "app/(public)/account/(portal)/area-clubs/events/[eventId]/recognitions/page.tsx"), "utf8");
+  it("passes canEditDefinitions={false} from the coordinator page and shows the director note", () => {
+    expect(page).toContain("canEditDefinitions={false}");
+    expect(source).toContain("The event director changes these names");
+  });
+  it("only renders the rename and switch controls when editing is allowed", () => {
+    expect(source).toMatch(/canEditDefinitions && state\.definitions\.map/);
+    expect(source).toMatch(/!canEditDefinitions && state\.definitions\.map/);
+  });
+});
