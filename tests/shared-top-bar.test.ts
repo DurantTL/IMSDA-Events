@@ -29,14 +29,32 @@ describe("SharedTopBar", () => {
     expect(html).not.toContain(">Home<");
   });
 
-  it("keeps Help in the bar and the tabs and account link in the Menu panel", () => {
-    const panel = /<div class="[^"]*" data-open="false" id="([^"]+)">([\s\S]*?)<\/div><div class="[^"]*"><button type="button">Help/.exec(html);
+  it("keeps the markup order equal to the screen order: logo, tabs, Help, Menu, then the panel", () => {
+    const at = (needle: string) => html.indexOf(needle);
+    expect(at("Skip to main content")).toBeLessThan(at("Logo"));
+    expect(at("Logo")).toBeLessThan(at('aria-label="Explore"'));
+    expect(at('aria-label="Explore"')).toBeLessThan(at(">Help<"));
+    expect(at(">Help<")).toBeLessThan(at("<span>Menu</span>"));
+    expect(at("<span>Menu</span>")).toBeLessThan(at('data-open="false"'));
+    expect(at('data-open="false"')).toBeLessThan(at("Sign in"));
+  });
+
+  it("puts the account link and a second copy of the tabs in the Menu panel, and Help outside it", () => {
+    const panel = /<div class="[^"]*" data-open="false" id="([^"]+)">([\s\S]*?)<\/div><span id="main-content"/.exec(html);
     expect(panel).not.toBeNull();
     expect(panel![2]).toContain('aria-label="Explore"');
     expect(panel![2]).toContain("Sign in");
     expect(panel![2]).not.toContain("Help");
     expect(html).toContain(`aria-controls="${panel![1]}"`);
     expect(html).toMatch(/aria-expanded="false"[^>]*type="button"><svg[^>]*aria-hidden="true"[\s\S]*<span>Menu<\/span>/);
+  });
+
+  it("starts with a skip link to an anchor that exists, and leaves the account out when there is none", () => {
+    expect(html).toContain('<a class="skip-link');
+    expect(html).toContain('href="#main-content">Skip to main content</a>');
+    expect(html).toContain('id="main-content"');
+    const noAccount = renderToStaticMarkup(createElement(SharedTopBar, { brand: createElement("a", { href: "/" }, "Logo"), links: publicExploreLinks("events") }));
+    expect(noAccount).not.toContain("Sign in");
   });
 
   it("shows no Menu button when there is nothing to put in the panel", () => {
@@ -60,6 +78,15 @@ describe("the pages on the shared bar", () => {
       const source = read(file);
       expect(source, file).toContain("<PublicSiteBar");
       expect(source, file).not.toContain("public-registration-header");
+    }
+  });
+
+  it("leave out the account button and the card's own logo and Forms help on the sign-in family", () => {
+    for (const file of ["app/sign-in/page.tsx", "app/forgot-password/page.tsx", "app/reset-password/page.tsx", "app/(public)/account/sign-in/code/page.tsx", "app/(public)/account/sign-up/page.tsx", "app/(public)/verify/page.tsx", "app/(public)/recover-registration/page.tsx", "app/(public)/unsubscribe/[token]/page.tsx"]) {
+      const source = read(file);
+      expect(source, file).toContain("<PublicSiteBar hideAccount />");
+      expect(source, file).not.toContain("auth-brand");
+      expect(source, file).not.toContain("<FormsHelp");
     }
   });
 

@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { openDialogCount } from "@/components/use-accessible-dialog";
 import styles from "@/components/shared-top-bar.module.css";
+
+/** The id the "Skip to main content" link points at: an anchor at the end of the bar, so it works whether the page's `<main>` wraps the bar or follows it. */
+export const MAIN_CONTENT_ID = "main-content";
 
 /** One tab in the bar. `current` sets aria-current ("page" on the page itself, "location" for a page inside that section). */
 export type SharedTopBarLink = {
@@ -51,6 +55,8 @@ export function SharedTopBar({
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // The Help popup (or any dialog) opened over the phone menu owns this Escape; the menu stays open until the next one.
+      if (event.defaultPrevented || openDialogCount() > 0 || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       setOpen(false);
       menuButton.current?.focus();
     };
@@ -58,26 +64,29 @@ export function SharedTopBar({
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const tabs = (className: string) => links.length > 0 && (
+    <nav aria-label={navLabel} className={className} onClick={() => setOpen(false)}>
+      {links.map((link) => {
+        const mark = link.current ? ({ "aria-current": link.current } as const) : {};
+        return link.plain
+          ? <a key={link.href} href={link.href} {...mark}>{link.label}</a>
+          : <Link key={link.href} href={link.href} {...mark}>{link.label}</Link>;
+      })}
+    </nav>
+  );
+
+  // DOM order = screen order at both widths, so Tab follows what the eye sees. Wide: logo, tabs, Help, account. Phone: logo,
+  // Help, Menu, then the open panel right after its button. The tabs are drawn twice (the wide copy and the phone panel copy);
+  // CSS shows one, and the hidden copy is `display: none`, so it is neither read nor tabbed to.
   return (
     <header className={styles.bar} data-shared-top-bar="">
+      <a className={`skip-link ${styles.skip}`} href={`#${MAIN_CONTENT_ID}`}>Skip to main content</a>
       <div className={styles.inner}>
         <div className={styles.brand}>
           {brand}
           {brandAddon}
         </div>
-        <div className={styles.panel} data-open={open ? "true" : "false"} id={panelId}>
-          {links.length > 0 && (
-            <nav aria-label={navLabel} className={styles.nav} onClick={() => setOpen(false)}>
-              {links.map((link) => {
-                const mark = link.current ? ({ "aria-current": link.current } as const) : {};
-                return link.plain
-                  ? <a key={link.href} href={link.href} {...mark}>{link.label}</a>
-                  : <Link key={link.href} href={link.href} {...mark}>{link.label}</Link>;
-              })}
-            </nav>
-          )}
-          {account && <div className={styles.account}>{account}</div>}
-        </div>
+        {tabs(styles.nav)}
         {help && <div className={styles.help}>{help}</div>}
         {hasPanel && (
           <button
@@ -92,7 +101,12 @@ export function SharedTopBar({
             <span>{menuLabel}</span>
           </button>
         )}
+        <div className={styles.panel} data-open={open ? "true" : "false"} id={panelId}>
+          {tabs(styles.panelNav)}
+          {account && <div className={styles.account}>{account}</div>}
+        </div>
       </div>
+      <span id={MAIN_CONTENT_ID} tabIndex={-1} />
     </header>
   );
 }

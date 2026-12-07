@@ -1,10 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BackToEventsLink } from "@/components/back-to-events-link";
-import { BrandLink } from "@/components/brand-link";
-import { FormsHelp } from "@/components/forms-help";
 import { LoginForm } from "@/components/login-form";
-import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
 import { AttendeeGoogleButton, attendeeSignInErrorMessage } from "@/components/attendee-google-button";
 import { CombinedPasskeySignInButton } from "@/components/combined-passkey-sign-in-button";
 import { isGoogleSignInConfigured } from "@/integrations/oauth/google";
@@ -69,16 +66,14 @@ export default async function SignInPage({
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <h1>Sign in</h1>
             <p>Use your email and password. Some accounts will be asked for a second step after the password.</p>
           </div>
-          <FormsHelp contact={await getFormsHelpContact()} />
           {staffTimedOut && <p className="form-notice" role="status">{STAFF_TIMED_OUT_NOTICE}</p>}
           {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
           {(googleAvailable || passkeysAvailable) && (

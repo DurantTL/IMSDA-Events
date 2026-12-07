@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { PublicSiteBar } from "@/components/public-site-bar";
 
@@ -24,7 +23,6 @@ export default function AuthenticatorHelpPage() {
       <PublicSiteBar />
       <main className="auth-page">
         <section className="auth-card">
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">Two-step sign-in</p>
             <h1>Setting up an authenticator app</h1>

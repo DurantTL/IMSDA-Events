@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { BackToEventsLink } from "@/components/back-to-events-link";
-import { BrandLink } from "@/components/brand-link";
 import { PasswordResetForm } from "@/components/password-reset-form";
 import { describeAccountToken } from "@/modules/access/auth-service";
 import { PublicSiteBar } from "@/components/public-site-bar";
@@ -17,11 +16,10 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">{activating ? "Account activation" : "Account recovery"}</p>
             <h1>{activating ? "Activate your account" : "Choose a new password"}</h1>

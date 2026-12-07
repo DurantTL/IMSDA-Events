@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BackToEventsLink } from "@/components/back-to-events-link";
-import { BrandLink } from "@/components/brand-link";
 import { AttendeeSignUpForm } from "@/components/attendee-sign-up-form";
 import {
   AttendeeGoogleButton,
@@ -43,11 +42,10 @@ export default async function AttendeeSignUpPage({
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
-          <BrandLink className="auth-brand" wordmark />
           {invite ? (
             <div className="auth-heading">
               <p className="eyebrow">{invite === "area" ? "Area Coordinator invite" : "Club invite"}</p>

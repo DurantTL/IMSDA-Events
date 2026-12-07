@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { BackToEventsLink } from "@/components/back-to-events-link";
-import { BrandLink } from "@/components/brand-link";
 import { PasswordResetRequestForm } from "@/components/password-reset-request-form";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
@@ -20,11 +19,10 @@ export default async function ForgotPasswordPage() {
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">Account recovery</p>
             <h1>Reset your password</h1>

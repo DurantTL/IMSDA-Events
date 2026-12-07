@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { Mail } from "lucide-react";
 import { AttendeeSignOutButton } from "@/components/attendee-sign-out-button";
 import { BackToEventsLink } from "@/components/back-to-events-link";
-import { BrandLink } from "@/components/brand-link";
 import { SignInCodeForm } from "@/components/sign-in-code-form";
 import styles from "@/components/sign-in-code-form.module.css";
 import { SIGN_IN_CODE_LIFETIME_MINUTES } from "@/modules/attendee-accounts/codes";
@@ -46,11 +45,10 @@ export default async function SignInCodePage({
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <span className={styles.icon}><Mail size={22} aria-hidden="true" /></span>
             <p className="eyebrow">Step 2 of 2</p>

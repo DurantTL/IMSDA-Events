@@ -79,7 +79,7 @@ describe("the group's registration form (#650)", () => {
     expect(markup).not.toContain("Price per person");
     expect(markup).not.toContain("club_name");
     // The shared top bar names "Club ministry" in its tabs; the form below it asks no club question.
-    expect(markup.replace("Events &amp; Club Ministry", "").replace("Club ministry", "")).not.toContain("Club");
+    expect(markup.replace("Events &amp; Club Ministry", "").replaceAll("Club ministry", "")).not.toContain("Club");
   });
 
   it("keeps a church-billed club registrant's per-person price, with no total", () => {

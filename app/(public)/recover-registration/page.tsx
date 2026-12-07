@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { BrandLink } from "@/components/brand-link";
 import { PublicRegistrationRecoveryForm } from "@/components/public-registration-recovery-form";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -27,10 +26,9 @@ export default async function RecoverRegistrationPage({
     : undefined;
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">Private registration access</p>
             <h1>Manage my registration</h1>

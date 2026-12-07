@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { BrandLink } from "@/components/brand-link";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { getPrisma } from "@/lib/prisma";
 import { getAnnouncementOptOutState, resolveUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
@@ -70,10 +69,9 @@ export default async function UnsubscribePage({
 
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">Email preferences</p>
             <h1>{event ? "Event announcements and reminders" : club ? (calendar ? "Club calendar reminders" : "Club messages") : "Club messages and announcements"}</h1>

@@ -102,6 +102,8 @@ describe("Forms help placements", () => {
     // The link under Submit sits after the navy submit card, not inside it: navy text on navy is unreadable, and the card
     // hides its own direct-child buttons on phones (#1445 review).
     expect(readFileSync("components/public-registration-form.tsx", "utf8")).toMatch(/<\/section>\s*\{formsHelpContact && <FormsHelpRow contact=\{formsHelpContact\} \/>\}/);
-    expect(readFileSync("app/sign-in/page.tsx", "utf8")).toContain("<FormsHelp");
+    // The sign-in page gets its Help button from the shared top bar (Dec 7, 2026), not a second "Forms help" link in the card.
+    expect(readFileSync("app/sign-in/page.tsx", "utf8")).not.toContain("<FormsHelp");
+    expect(readFileSync("components/public-site-bar.tsx", "utf8")).toContain("<PublicBarHelp");
   });
 });

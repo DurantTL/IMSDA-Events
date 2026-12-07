@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
 import { CertificateCheckForm } from "@/components/certificate-check-form";
 import { ExactValue } from "@/components/exact-value";
 import { CERTIFICATE_NOT_FOUND_MESSAGE, CLUB_AWARD_VOIDED_MESSAGE, CERTIFICATE_VOIDED_MESSAGE, certificateCheckView } from "@/modules/club-certificates/domain";
@@ -26,10 +25,9 @@ export default async function VerifyResultPage({ params }: { params: Promise<{ c
   const view = certificateCheckView(await findCertificateForCheck(code));
   return (
     <>
-      <PublicSiteBar />
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
-          <BrandLink className="auth-brand" wordmark />
           <div className="auth-heading">
             <p className="eyebrow">Certificate check</p>
             {view.status === "GENUINE" && (
