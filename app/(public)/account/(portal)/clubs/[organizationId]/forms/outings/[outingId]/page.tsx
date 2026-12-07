@@ -61,7 +61,7 @@ export default async function OutingPage({ params }: { params: Promise<{ organiz
           <Link className="secondary-button" href={`${base}/outings/${outingId}/print`}><Printer aria-hidden="true" size={14} /> Print view</Link>
           <Link className="secondary-button" href={`${base}/outings/new?copy=${encodeURIComponent(outingId)}`}><Copy aria-hidden="true" size={14} /> Copy for a new outing</Link>
           {open && <CloseOutingButton openCount={tracking.counts.NOT_YET} organizationId={organizationId} outingId={outingId} />}
-          {tracking.deletable && <DeleteOutingButton formsHref={base} organizationId={organizationId} outingId={outingId} sentCount={tracking.members.length} />}
+          {tracking.deletable && <DeleteOutingButton formsHref={base} organizationId={organizationId} outingId={outingId} sentCount={tracking.counts.NOT_YET} />}
         </div>
       </section>
 

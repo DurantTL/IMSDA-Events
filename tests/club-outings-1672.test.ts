@@ -656,6 +656,13 @@ describe("the parent's private link (#1672)", () => {
     await expect(submitClubFormViaLink(TOKEN, withoutName, now)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
+  it("never shows a label the director typed on a link with no roster member", async () => {
+    mocks.linkFindUnique.mockResolvedValue(outingLink({ rosterMemberId: null, subjectName: "Coach's note" }));
+    const view = await resolveClubFormLinkForFill(TOKEN, now);
+    expect(view.outing?.child).toBeNull();
+    expect(JSON.stringify(view)).not.toContain("Coach");
+  });
+
   it("enforces the club's required question and its choices", async () => {
     const withoutRequired: Record<string, string> = { ...parentAnswers };
     delete withoutRequired.outing_q_1;

@@ -211,7 +211,7 @@ export function CloseOutingButton({ organizationId, outingId, openCount }: { org
  * Deletes an outing no family has signed (#2146): never sent, or sent with nothing signed yet. Its unsigned links stop
  * working. The server refuses once a slip is signed: then the outing can only be closed.
  */
-export function DeleteOutingButton({ organizationId, outingId, formsHref, sentCount }: { organizationId: string; outingId: string; formsHref: string; sentCount: number }) {
+export function DeleteOutingButton({ organizationId, outingId, formsHref, sentCount }: { organizationId: string; outingId: string; formsHref: string; /** Links still open, unsigned. */ sentCount: number }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -220,7 +220,7 @@ export function DeleteOutingButton({ organizationId, outingId, formsHref, sentCo
   async function remove() {
     if (!(await askConfirm({
       title: "Delete this outing",
-      body: <p>{sentCount > 0 ? `No family has signed yet. The ${sentCount === 1 ? "link already sent" : `${sentCount} links already sent`} will stop working. ` : ""}The outing and its questions will be deleted. This can&apos;t be undone.</p>,
+      body: <p>{sentCount > 0 ? `No family has signed yet. The ${sentCount === 1 ? "link still waiting to be signed" : `${sentCount} links still waiting to be signed`} will stop working. ` : ""}The outing and its questions will be deleted. This can&apos;t be undone.</p>,
       confirmLabel: "Delete outing",
       destructive: true,
     }))) return;

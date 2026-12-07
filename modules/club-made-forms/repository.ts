@@ -119,7 +119,9 @@ export async function deleteMadeFormDraft(viewer: ClubFormsViewer, organizationI
   return getPrisma().$transaction(async (tx) => {
     const form = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true, status: true } });
     if (!form) throw NOT_FOUND();
-    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${form.id} FOR UPDATE`;
+    // The form's row first (NO KEY UPDATE: a send waits on it, but a parent's reply, which only needs a key lock on the
+    // form, doesn't), then every link. A send takes the form's row first too, so the two never cross.
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${form.id} FOR NO KEY UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "ClubMadeFormLink" WHERE "formId" = ${form.id} FOR UPDATE`;
     const answered = await tx.clubMadeFormReply.findFirst({ where: { formId: form.id }, select: { id: true } });
     const spent = await tx.clubMadeFormLink.findFirst({ where: { formId: form.id, status: "USED" }, select: { id: true } });
@@ -363,6 +365,8 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, bra
 
   return prisma.$transaction(async (tx) => {
     // One send per member at a time: a double click queues up behind the first and then sees its link.
+    // The form's row is held (shared) for the send, so a delete (#2146) waits for it or has already gone.
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${row.id} FOR SHARE`;
     await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${input.rosterMemberId} FOR UPDATE`;
     const current = await tx.clubMadeForm.findFirst({ where: { id: row.id, organizationId: input.organizationId }, select: { status: true } });
     if (!current) throw NOT_FOUND();

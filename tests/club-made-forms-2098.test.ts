@@ -345,6 +345,7 @@ describe("first send and deleting a draft", () => {
     await expect(deleteMadeFormDraft(director, "club-a", "form-1")).resolves.toEqual({ formId: "form-1" });
     // The form's row and every link are locked before anything is checked.
     expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    expect(mocks.queryRaw.mock.calls[0][0].join("")).toContain("FOR NO KEY UPDATE");
     expect(mocks.outboxUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["msg-1"] }, status: "PENDING" } }));
     expect(mocks.formDelete).toHaveBeenCalledWith({ where: { id: "form-1" } });
     expect(mocks.writeAuditLog.mock.calls[0][0]).toMatchObject({ action: "CLUB_MADE_FORM_DELETED", metadata: { withdrawnLinks: 2 } });
@@ -480,7 +481,7 @@ describe("the link email", () => {
     const content = clubMadeFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Camp-out sign-up", days: 14, expiresOn: "November 24, 2026", productName: "Example Events", personName: "Riley Sample" });
     expect(content.subject).toBe("Camp-out sign-up for Riley Sample from Riverton Pathfinders");
     expect(content.bodyText).toContain("fill in this form for Riley Sample: Camp-out sign-up.");
-    expect(content.bodyText).toContain("This link is for Riley Sample only.");
+    expect(content.bodyText).toContain("This link is for Riley Sample only. Each person gets their own email and link.");
   });
 
   it("mints the token at delivery and stores only its hash", async () => {

@@ -36,7 +36,7 @@ export function clubMadeFormLinkEmailContent(input: {
       person
         ? `${input.clubName} has asked you to fill in this form for ${person}: ${input.formName}.`
         : `${input.clubName} has asked you to fill in this form: ${input.formName}.`,
-      ...(person ? ["", `This link is for ${person} only. If you have more than one child in the club, each child gets their own email and link.`] : []),
+      ...(person ? ["", `This link is for ${person} only. Each person gets their own email and link.`] : []),
       "",
       "Open your private link:",
       "",
