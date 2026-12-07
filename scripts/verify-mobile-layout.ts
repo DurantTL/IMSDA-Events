@@ -379,6 +379,8 @@ const pages: PageSpec[] = [
   { ...area("event-staffing", `/account/area-clubs/events/${clubEventId}/staffing`), expectText: /Event staffing/ },
   // The optional Baptism follow-up (#1680) for an Area Coordinator: the switch, the lead addresses and the names with their followed-up forms.
   { ...area("baptism-follow-up", `/account/area-clubs/events/${clubEventId}/baptism-follow-up`), expectText: /Baptism follow-up/ },
+  // The optional Gate mode (#1684) for an Area Coordinator: the switch, the gate lookup (when on) and the arrival list.
+  { ...area("gate", `/account/area-clubs/events/${clubEventId}/gate`), expectText: /Gate mode/ },
   // The optional Inspections tool (#1896): the switch, the phone score entry and the CSV import (switched on in seedInspections).
   { ...area("inspections", `/account/area-clubs/events/${clubEventId}/inspections`), expectText: /Inspections/ },
   area("team-permissions", "/account/area-clubs/team-permissions"),

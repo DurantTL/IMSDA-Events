@@ -10,6 +10,7 @@ import { clubPassTokenPrefix } from "@/modules/checkin/club-pass-token";
 import { resolvePassLookupForEvent } from "@/modules/checkin/pass-lookup";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { teamLabel } from "@/modules/club-teams/domain";
+import { toCsv } from "@/modules/reporting/csv";
 import {
   GATE_NAME_OR_PASS_MESSAGE,
   GATE_RESULT_LIMIT,
@@ -24,6 +25,48 @@ import {
 import { CheckInStationError, type ResolvedStation } from "@/modules/checkin-stations/repository";
 import { StationServiceError } from "@/modules/checkin-stations/service";
 import { activeRegistrationStatuses, calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+
+/**
+ * Who is using gate mode: a check-in station (a staff-run device) or an Area Coordinator signed in with their own
+ * account in the coordinator portal (#1684). Both get the same lookups, the same minimal answers and the same audit
+ * entries; only the "who" in the audit entry and the arrival row differs.
+ */
+export type GateActor = {
+  eventId: string;
+  stationId: string | null;
+  recordedByUserId: string | null;
+  /** What the audit summaries say after the action, e.g. " (check-in station \"Front gate\")". */
+  suffix: string;
+  /** The audit row's actor (a staff user) and the metadata that names who acted, never a person looked up. */
+  actorUserId?: string;
+  who: Record<string, unknown>;
+};
+
+export function stationGateActor(station: ResolvedStation): GateActor {
+  return {
+    eventId: station.station.eventId,
+    stationId: station.station.id,
+    recordedByUserId: station.starter.id,
+    suffix: stationSummarySuffix(station.station.label),
+    actorUserId: station.starter.id,
+    who: { channel: "CHECK_IN_STATION", station: { id: station.station.id, label: station.station.label } },
+  };
+}
+
+/** An active Area Coordinator using gate mode from the coordinator portal. The route has already proven the grant and the second step. */
+export function areaCoordinatorGateActor(eventId: string, attendeeAccountId: string): GateActor {
+  return {
+    eventId,
+    stationId: null,
+    recordedByUserId: null,
+    suffix: " (Area Coordinator)",
+    who: { channel: "AREA_COORDINATOR", actorAttendeeAccountId: attendeeAccountId, viaAreaCoordinator: true },
+  };
+}
+
+function toGateActor(input: ResolvedStation | GateActor): GateActor {
+  return "who" in input ? input : stationGateActor(input);
+}
 
 const CLUB_PASS_MESSAGE = "This club pass does not name one person. Search the person's name instead.";
 
@@ -70,7 +113,7 @@ async function requireGateMode(eventId: string) {
  * Staff switch gate mode on or off for one event (the caller has already proven MANAGE_CHECK_IN). Setting what it
  * already is changes nothing and writes no audit entry. Turning it off hides gate mode; arrivals already logged stay.
  */
-export async function setGateMode(eventId: string, actorUserId: string, enabled: boolean) {
+export async function setGateMode(eventId: string, actor: string | { attendeeAccountId: string }, enabled: boolean) {
   const prisma = getPrisma();
   const changed = await prisma.event.updateMany({
     where: { id: eventId, checkInGateModeEnabled: !enabled },
@@ -83,12 +126,14 @@ export async function setGateMode(eventId: string, actorUserId: string, enabled:
   }
   await writeAuditLog({
     eventId,
-    actorUserId,
+    ...(typeof actor === "string" ? { actorUserId: actor } : {}),
     action: enabled ? "CHECK_IN_GATE_MODE_ENABLED" : "CHECK_IN_GATE_MODE_DISABLED",
     entityType: "Event",
     entityId: eventId,
     summary: enabled ? "Turned on gate mode for check-in stations." : "Turned off gate mode for check-in stations.",
-    metadata: { enabled },
+    metadata: typeof actor === "string"
+      ? { enabled }
+      : { enabled, actorAttendeeAccountId: actor.attendeeAccountId, viaAreaCoordinator: true },
   });
   return { enabled, changed: true };
 }
@@ -157,22 +202,21 @@ async function gateResultsFor(eventId: string, timeZone: string, ids: string[]):
 }
 
 async function auditGateLookup(
-  station: ResolvedStation,
+  actor: GateActor,
   method: "PASS" | "NAME",
   attendeeIds: string[],
   outcome: string,
 ) {
   await writeAuditLog({
-    eventId: station.station.eventId,
-    actorUserId: station.starter.id,
+    eventId: actor.eventId,
+    ...(actor.actorUserId ? { actorUserId: actor.actorUserId } : {}),
     action: "CHECK_IN_GATE_LOOKUP",
     entityType: "Event",
-    entityId: station.station.eventId,
-    summary: `Looked up a person at the gate by ${method === "PASS" ? "pass" : "name"}${stationSummarySuffix(station.station.label)}: ${attendeeIds.length} found.`,
+    entityId: actor.eventId,
+    summary: `Looked up a person at the gate by ${method === "PASS" ? "pass" : "name"}${actor.suffix}: ${attendeeIds.length} found.`,
     // Never the typed text and never a name: only who the station matched, by id.
     metadata: {
-      channel: "CHECK_IN_STATION",
-      station: { id: station.station.id, label: station.station.label },
+      ...actor.who,
       method,
       outcome,
       resultCount: attendeeIds.length,
@@ -187,10 +231,11 @@ async function auditGateLookup(
  * gate arrival time, never anything else about the person.
  */
 export async function gateLookup(
-  station: ResolvedStation,
+  who: ResolvedStation | GateActor,
   lookup: { kind: "pass" | "name"; value: string },
 ): Promise<GateLookupResponse> {
-  const eventId = station.station.eventId;
+  const station = toGateActor(who);
+  const eventId = station.eventId;
   const { timeZone } = await requireGateMode(eventId);
   const method = lookup.kind === "pass" ? "PASS" : "NAME";
 
@@ -260,10 +305,11 @@ export async function gateLookup(
  * with the same key gets the saved time back and writes no second row or audit entry.
  */
 export async function recordGateArrival(
-  station: ResolvedStation,
+  who: ResolvedStation | GateActor,
   input: { attendeeId: string; idempotencyKey: string },
 ): Promise<GateArrivalResponse> {
-  const eventId = station.station.eventId;
+  const station = toGateActor(who);
+  const eventId = station.eventId;
   const { timeZone } = await requireGateMode(eventId);
   const prisma = getPrisma();
 
@@ -288,8 +334,8 @@ export async function recordGateArrival(
       data: {
         eventId,
         attendeeId: attendee.id,
-        stationId: station.station.id,
-        recordedByUserId: station.starter.id,
+        stationId: station.stationId,
+        recordedByUserId: station.recordedByUserId,
         idempotencyKey: input.idempotencyKey,
       },
       select: { id: true, arrivedAt: true },
@@ -309,16 +355,105 @@ export async function recordGateArrival(
   }
   await writeAuditLog({
     eventId,
-    actorUserId: station.starter.id,
+    ...(station.actorUserId ? { actorUserId: station.actorUserId } : {}),
     action: "CHECK_IN_GATE_ARRIVAL_RECORDED",
     entityType: "RegistrationAttendee",
     entityId: attendee.id,
-    summary: `Logged an arrival at the gate${stationSummarySuffix(station.station.label)}.`,
+    summary: `Logged an arrival at the gate${station.suffix}.`,
     metadata: {
-      channel: "CHECK_IN_STATION",
-      station: { id: station.station.id, label: station.station.label },
+      ...station.who,
       arrivalId: arrival.id,
     },
   });
   return { attendeeId: attendee.id, arrivedAtLabel: gateTimeLabel(arrival.arrivedAt, timeZone) };
+}
+
+/** One logged arrival, for the list: name, club and when. Nothing else about the person. */
+export type GateArrivalRow = {
+  id: string;
+  displayName: string;
+  clubName: string | null;
+  arrivedAt: string;
+  /** In the event's own zone, with the date: "Oct 1, 2026, 3:42 PM CDT". */
+  arrivedAtLabel: string;
+};
+
+export const GATE_ARRIVAL_LIST_LIMIT = 2000;
+
+function fullTimeLabel(at: Date, timeZone: string) {
+  const options = { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
+  try {
+    return formatInTimeZone(at, timeZone, options);
+  } catch {
+    return formatInTimeZone(at, "UTC", options);
+  }
+}
+
+/**
+ * The gate arrival log of one event, newest first (the caller has proven access: MANAGE_CHECK_IN, or an Area Coordinator
+ * on a club event). It still lists arrivals after gate mode is switched off: the data is kept. Name, club and time only.
+ */
+export async function listGateArrivals(eventId: string): Promise<{ arrivals: GateArrivalRow[]; total: number; timeZone: string }> {
+  const prisma = getPrisma();
+  const [event, total, rows] = await Promise.all([
+    prisma.event.findUnique({ where: { id: eventId }, select: { timezone: true } }),
+    prisma.checkInGateArrival.count({ where: { eventId } }),
+    prisma.checkInGateArrival.findMany({
+      where: { eventId },
+      orderBy: [{ arrivedAt: "desc" }, { id: "desc" }],
+      take: GATE_ARRIVAL_LIST_LIMIT,
+      select: {
+        id: true,
+        arrivedAt: true,
+        attendee: {
+          select: {
+            profileSnapshot: true,
+            person: { select: { firstName: true, lastName: true } },
+            registration: { select: { clubRegistration: { select: { teamName: true, organization: { select: { name: true } } } } } },
+          },
+        },
+      },
+    }),
+  ]);
+  const timeZone = event?.timezone || "UTC";
+  return {
+    total,
+    timeZone,
+    arrivals: rows.map((row) => {
+      const club = row.attendee.registration.clubRegistration;
+      return {
+        id: row.id,
+        displayName: formatPersonName({
+          firstName: snapshotName(row.attendee.profileSnapshot, row.attendee.person.firstName, "firstName"),
+          lastName: snapshotName(row.attendee.profileSnapshot, row.attendee.person.lastName, "lastName"),
+        }),
+        clubName: club ? teamLabel(club.organization.name, club.teamName) : null,
+        arrivedAt: row.arrivedAt.toISOString(),
+        arrivedAtLabel: fullTimeLabel(row.arrivedAt, timeZone),
+      };
+    }),
+  };
+}
+
+/**
+ * The arrival list as a CSV (name, club, arrived), written by the shared CSV writer. Every download is audited with the count
+ * and who asked, never a name.
+ */
+export async function gateArrivalsCsv(actor: GateActor | { actorUserId: string; eventId: string }): Promise<string> {
+  const eventId = actor.eventId;
+  const { arrivals, total } = await listGateArrivals(eventId);
+  const who = "who" in actor ? actor : { actorUserId: actor.actorUserId, who: {} as Record<string, unknown> };
+  await writeAuditLog({
+    eventId,
+    ...(who.actorUserId ? { actorUserId: who.actorUserId } : {}),
+    action: "CHECK_IN_GATE_ARRIVALS_EXPORTED",
+    entityType: "Event",
+    entityId: eventId,
+    summary: `Downloaded the gate arrival list: ${arrivals.length} rows.`,
+    metadata: { ...who.who, rowCount: arrivals.length, total },
+  });
+  return toCsv([
+    ["Name", "Club", "Arrived at gate"],
+    ...arrivals.map((row) => [row.displayName, row.clubName ?? "", row.arrivedAtLabel]),
+  ]);
 }

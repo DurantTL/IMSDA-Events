@@ -48,6 +48,10 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "events/[eventId]/inspections/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "events/[eventId]/inspections/import/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "team-permissions/[permissionId]/route.ts": { gate: "currentAreaCoordinator", actingStaff: "refused" },
+  // Gate mode (#1684): the switch, the lookup and the arrival log are the coordinator's own account only; acting staff use Check-in instead.
+  "events/[eventId]/gate/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/gate/lookup/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/gate/arrival/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   // Exports (#1760, #1761): POST only for the cross-site check; they write only the audit log, never club data.
   "roster-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },
   "records-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },

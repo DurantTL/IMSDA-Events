@@ -1,8 +1,8 @@
 /* Gate mode on the check-in station (#1684). One column, large cards, status in words as well as colour. */
 .modeSwitch { display: flex; gap: 8px; }
 .modeButton { flex: 1 1 0; min-height: 48px; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
-.modeSwitch .modeButton[aria-pressed="true"]:not(:disabled) { border-color: var(--imsda-navy); background: var(--imsda-navy); color: var(--card); }
-.modeSwitch .modeButton[aria-pressed="true"]:focus-visible { outline-color: var(--focus-ring); }
+.modeSwitch .modeButtonSelected:not(:disabled) { border-color: var(--imsda-navy); background: var(--imsda-navy); color: var(--card); }
+.modeSwitch .modeButtonSelected:focus-visible { outline-color: var(--focus-ring); }
 .gate { display: grid; gap: 16px; min-width: 0; }
 .gateCard { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--card); padding: 18px; }
 .gateRow { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
