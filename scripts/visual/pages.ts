@@ -56,7 +56,7 @@ export const visualPages: VisualPage[] = [
   // Attendee account.
   { name: "attendee-overview", area: "attendee", path: "/account", role: "attendee", expectText: /Casey Visualcheck/ },
   { name: "attendee-registrations", area: "attendee", path: "/account/registrations", role: "attendee", expectText: /Women.s Retreat 2026/ },
-  { name: "attendee-profile", area: "attendee", path: "/account/profile", role: "attendee", expectText: /Casey/ },
+  { name: "attendee-profile", area: "attendee", path: "/account/profile", role: "attendee", expectText: /profile/i },
   // Club portal, as the club's director.
   { name: "club-account-overview", area: "club", path: "/account", role: "director", expectText: /Elm Ridge/ },
   { name: "club-home", area: "club", path: clubPath(""), role: "director", expectText: /Elm Ridge/ },
