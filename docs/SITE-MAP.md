@@ -185,6 +185,7 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/clubs` | Area Coordinators | Coordinator tabs: Clubs | Club list and search |
 | `/account/area-clubs/reports` | Area Coordinators | Coordinator tabs: Monthly Records | Monthly Record status by club and month |
 | `/account/area-clubs/reports/export` | Area Coordinators | "More export options" on Monthly Records and Points | Monthly Record exports |
+| `/account/area-clubs/reports/to-review` | Area Coordinators | A link with a count on Overview and Monthly Records, shown only while item review is on and a record waits | Submitted Monthly Records still waiting for item review, each opening the record |
 | `/account/area-clubs/points` | Area Coordinators | Coordinator tabs: Points | Club points |
 | `/account/area-clubs/roster-export` | Area Coordinators | "Export rosters" on Overview, Clubs and club pages | Roster export |
 | `/account/area-clubs/events` | Area Coordinators | Coordinator tabs: Club events | Club events, with a button row per event |
