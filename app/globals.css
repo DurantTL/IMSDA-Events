@@ -13169,7 +13169,7 @@ html:has(.calendar-sticky-bar) { scroll-padding-top: calc(var(--calendar-bar-hei
 .calendar-sticky-bar .calendar-categories { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 2px; }
 .calendar-sticky-bar .calendar-categories a { font-size: 0.875rem; }
 /* Wide screens have room: the chips wrap onto a second line instead of being clipped at the edge (phones keep the sideways scroll). */
-@media (min-width: 861px) { .calendar-sticky-bar .calendar-categories { flex-wrap: wrap; overflow-x: visible; } }
+@media (min-width: 861px) { .calendar-sticky-bar .calendar-categories { flex-wrap: wrap; overflow-x: visible; } :root { --calendar-bar-height: 172px; } }
 :root .calendar-sticky-bar .calendar-month-nav .secondary-button { width: 44px; min-width: 44px; min-height: 44px; }
 .calendar-sticky-bar .calendar-categories a[aria-current="page"] { border-color: var(--imsda-navy); background: var(--imsda-navy); color: #fff; }
 .calendar-sticky-bar a:focus-visible, .calendar-month-more > summary:focus-visible, .calendar-subscribe-toggle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }

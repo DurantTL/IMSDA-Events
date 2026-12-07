@@ -219,6 +219,7 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
           <section aria-labelledby="home-months-heading" className="home-season home-season-months">
             <h2 id="home-months-heading">Next three months</h2>
             {months.length === 0 && <p className="calendar-empty">Nothing scheduled in the next three months.</p>}
+            {months.length > 0 && (
             <ol className="season-month-list">
               {months.map((month) => (
                 <li key={month.key}>
@@ -237,6 +238,7 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
                 </li>
               ))}
             </ol>
+            )}
             <p className="home-more">
               <a className="primary-button home-calendar-button" href={fullCalendarHref}>
                 <CalendarDays size={18} aria-hidden="true" /> See the full calendar
