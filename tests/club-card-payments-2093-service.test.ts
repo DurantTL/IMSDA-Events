@@ -243,6 +243,12 @@ describe("finishing a connection", () => {
     expect(db.connections).toHaveLength(1);
   });
 
+  it("gives a missing PayPal permission its own result, apart from a cancelled sign-in", async () => {
+    const { redirectUrl } = await startClubPaymentConnection(CLUB_A, "SQUARE", director, { now: NOW });
+    const refusing = { ...adapter, completeConnection: vi.fn().mockRejectedValue(new ClubPaymentProviderError("REJECTED", "synthetic", "PERMISSION_MISSING")) };
+    await expect(completeClubPaymentConnection({ state: stateFrom(redirectUrl), code: "c", actor: director, organizationId: CLUB_A }, { now: NOW, adapter: refusing })).resolves.toMatchObject({ outcome: "permission-missing" });
+  });
+
   it("rejects an expired state, an unknown state, a wrong club and a wrong person without connecting anything", async () => {
     const start = async () => stateFrom((await startClubPaymentConnection(CLUB_A, "SQUARE", director, { now: NOW })).redirectUrl);
     const later = new Date(NOW.getTime() + 11 * 60_000);

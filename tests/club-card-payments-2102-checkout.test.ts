@@ -586,6 +586,42 @@ describe("capturing an approved order on the server", () => {
     expect(chargeOf("A")).toMatchObject({ status: "PAID", paidCents: PAID_CENTS });
   });
 
+  it("never captures with a stored capture id: a return carrying it reads the payment and leaves the attempt open", async () => {
+    await pay("A");
+    const attempt = db.attempts.find((a) => a.id === attemptFor("A").id)!;
+    // A capture is pending: the attempt now stores the capture id and its status.
+    attempt.providerPaymentId = captureIdOf("A");
+    attempt.providerStatus = "PENDING";
+    processor.getPayment.mockResolvedValue(capturedOrder("A", { id: captureIdOf("A"), status: "PENDING", paymentIntentId: captureIdOf("A") }));
+    processor.capturePayment.mockRejectedValue(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "no", false, "RESOURCE_NOT_FOUND"));
+    expect(await capture("A", captureIdOf("A"))).toBe("CONFIRMING");
+    expect(processor.capturePayment).not.toHaveBeenCalled();
+    expect(attemptFor("A")).toMatchObject({ status: "PROCESSING" });
+    expect(attemptFor("A").failureCode ?? null).toBeNull();
+    // PayPal not being able to answer is still not a reason to end it.
+    processor.getPayment.mockRejectedValue(new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "down", true));
+    expect(await capture("A", captureIdOf("A"))).toBe("CONFIRMING");
+    expect(attemptFor("A").status).toBe("PROCESSING");
+  });
+
+  it("leaves the attempt open when PayPal does not know the order at capture time", async () => {
+    await pay("A");
+    for (const code of ["RESOURCE_NOT_FOUND", "INVALID_RESOURCE_ID"]) {
+      processor.capturePayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_REJECTED", "no", false, code));
+      expect(await capture()).toBe("CONFIRMING");
+      expect(attemptFor("A")).toMatchObject({ status: "PROCESSING", activeChargeKey: expect.any(String) });
+    }
+  });
+
+  it("leaves the attempt open when PayPal keeps refusing the platform's sign-in during a capture", async () => {
+    await pay("A");
+    // The client repeats a refused call once; if the sign-in is still refused it is thrown as uncertain (retryable).
+    processor.capturePayment.mockRejectedValueOnce(new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "PayPal did not confirm the capture. It is safe to retry.", true));
+    expect(await capture()).toBe("CONFIRMING");
+    expect(attemptFor("A").status).toBe("PROCESSING");
+    expect(chargeOf("A").status).toBe("OPEN");
+  });
+
   it("does not take money for a club that was paused or disconnected, and closes the attempt", async () => {
     await pay("A");
     db.connections[0]!.status = "PAUSED";

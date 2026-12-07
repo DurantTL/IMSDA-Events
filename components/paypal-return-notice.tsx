@@ -1,6 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import styles from "@/components/paypal-return-notice.module.css";
 
 const NOTES: Record<string, string> = {
   declined: "PayPal was not connected: the permission was not given. Nothing was changed. Your club's director can try Connect PayPal again from the club's Card payments page.",
@@ -11,5 +12,5 @@ const NOTES: Record<string, string> = {
 export function PayPalReturnNotice() {
   const word = useSearchParams().get("paypal");
   const note = word && Object.hasOwn(NOTES, word) ? NOTES[word] : null;
-  return note ? <p className="inline-notice" role="status">{note}</p> : null;
+  return note ? <div className={styles.wrap}><p className="inline-notice error" role="status">{note}</p></div> : null;
 }

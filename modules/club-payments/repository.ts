@@ -192,7 +192,7 @@ export async function spendOAuthState(state: string, now = new Date()): Promise<
   await getPrisma().clubPaymentOAuthState.updateMany({ where: { stateHash: hashOpaqueToken(state), usedAt: null }, data: { usedAt: now } });
 }
 
-export type ConnectOutcome = "connected" | "expired" | "failed" | "not-configured" | "denied" | "email-unconfirmed";
+export type ConnectOutcome = "connected" | "expired" | "failed" | "not-configured" | "denied" | "email-unconfirmed" | "permission-missing";
 
 /**
  * Finishes a connection from the provider's redirect. The state must be one this site issued: unused, unexpired, for this
@@ -233,7 +233,7 @@ export async function completeClubPaymentConnection(
     logWarn("A club card payment connection could not be completed", { provider, reason: error instanceof ClubPaymentProviderError ? error.code : "ERROR" });
     const reason = error instanceof ClubPaymentProviderError ? error.reason : undefined;
     if (reason === "EMAIL_UNCONFIRMED") return { outcome: "email-unconfirmed", organizationId: record.organizationId };
-    if (reason === "PERMISSION_MISSING") return { outcome: "denied", organizationId: record.organizationId };
+    if (reason === "PERMISSION_MISSING") return { outcome: "permission-missing", organizationId: record.organizationId };
     return { outcome: "failed", organizationId: record.organizationId };
   }
   try {

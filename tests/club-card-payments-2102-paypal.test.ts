@@ -33,6 +33,7 @@ vi.mock("@/modules/club-payments/repository", () => ({
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubChargePayRateLimit: (...args: unknown[]) => limited.check(...args) }));
 vi.mock("@/modules/club-payments/access", () => ({ requireClubPaymentsAccess: (...args: unknown[]) => callback.access(...args) }));
 
+import { connectResultCopy, isConnectResult } from "@/modules/club-payments/domain";
 import { centsToPayPalValue, createPayPalClient, payPalAuthAssertion, payPalValueToCents } from "@/modules/club-payments/paypal-api";
 import { createPayPalClubCardProcessor, payPalOrderResult } from "@/modules/club-payments/paypal-card-adapter";
 import { parsePayPalClubWebhook, payPalEventEnvironment, verifyPayPalWebhook } from "@/modules/club-payments/paypal-club-webhook";
@@ -201,6 +202,9 @@ describe("checking a PayPal webhook", () => {
   it("says so when PayPal cannot be asked, so the route can ask PayPal to resend rather than reject", async () => {
     await expect(verify([{ status: 503 }]).result).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(verify(["network-error"]).result).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    // A platform sign-in refused on both tries says nothing about the event, so it is uncertain, not a failed signature.
+    await expect(verify([{ status: 401 }, { status: 401 }]).result).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    expect(await verify([{ status: 401 }, { body: { verification_status: "SUCCESS" } }]).result).toBe(true);
   });
 });
 
@@ -487,6 +491,14 @@ describe("the PayPal order adapter", () => {
     expect(refused).toMatchObject({ retryable: false, providerCode: "ORDER_NOT_APPROVED" });
   });
 
+  it("treats a platform sign-in PayPal refuses twice as uncertain for a lookup and a capture, and recovers after one refusal", async () => {
+    const twice = () => createPayPalClubCardProcessor({ configuration, fetcher: recorder([{ status: 401 }, { status: 401 }]).fetcher });
+    await expect(twice().getPayment({ accessToken: "", paymentId: "ORDER1SYNTH01", accountId: "MERCHSYNTHA01" })).rejects.toMatchObject({ retryable: true });
+    await expect(twice().capturePayment!({ paymentId: "ORDER1SYNTH01", accountId: "MERCHSYNTHA01", idempotencyKey: "k" })).rejects.toMatchObject({ retryable: true });
+    const once = createPayPalClubCardProcessor({ configuration, fetcher: recorder([{ status: 401 }, { status: 201, body: captured() }]).fetcher });
+    expect(await once.capturePayment!({ paymentId: "ORDER1SYNTH01", accountId: "MERCHSYNTHA01", idempotencyKey: "k" })).toMatchObject({ status: "COMPLETED" });
+  });
+
   it("looks a stored capture id up as a capture when it is not an order, so a pending capture can complete", async () => {
     const pending = { id: "CAP1SYNTH0001", status: "PENDING", amount: { currency_code: "USD", value: "26.06" }, custom_id: "attempt-1", payee: { merchant_id: "MERCHSYNTHA01" } };
     const done = { ...pending, status: "COMPLETED" };
@@ -587,18 +599,27 @@ describe("the PayPal webhook route", () => {
     expect(handled.alert.mock.calls[0]![0][0].key).toBe("system.club-payments.paypal-credentials-rejected");
   });
 
-  it("forgets the platform token when PayPal answers 401, and signs in again for the next call", async () => {
+  it("forgets the platform token when PayPal answers 401, signs in again and repeats the call once", async () => {
     let signIns = 0;
     let first = true;
-    const fetcher = (async (url: string) => {
+    const seen: string[] = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
       if (url.endsWith("/v1/oauth2/token")) { signIns += 1; return new Response(JSON.stringify({ access_token: `token-${signIns}`, expires_in: 3600 }), { status: 200 }); }
+      seen.push((init.headers as Record<string, string>).Authorization!);
       if (first) { first = false; return new Response("{}", { status: 401 }); }
       return new Response("{}", { status: 200 });
     }) as unknown as typeof fetch;
     const client = createPayPalClient(fetcher, () => configuration);
-    expect((await client.request({ path: "/x", method: "GET" })).status).toBe(401);
     expect((await client.request({ path: "/x", method: "GET" })).status).toBe(200);
+    expect(seen).toEqual(["Bearer token-1", "Bearer token-2"]);
     expect(signIns).toBe(2);
+  });
+
+  it("treats a 401 that survives a new sign-in as uncertain, never as an answer, and still verifies nothing", async () => {
+    verification = { status: 401 };
+    expect((await call(body)).status).toBe(503);
+    expect(handled.process).not.toHaveBeenCalled();
+    expect(handled.alert).not.toHaveBeenCalled();
   });
 
   it("asks PayPal to resend, without an alert, when PayPal cannot be asked to verify", async () => {
@@ -681,10 +702,10 @@ describe("where the payer comes back to after PayPal", () => {
     limited.check.mockResolvedValue({ allowed: true });
   });
 
-  it("is rate limited like the pay route, and captures nothing for a payer over the limit", async () => {
+  it("is rate limited on its own budget, and captures nothing for a payer over the limit", async () => {
     limited.check.mockResolvedValue({ allowed: false });
     expect(where(await callReturn("clxattempt0000000000001", "?token=ORDER1SYNTH01"))).toBe("/pay/club/paypal-return?outcome=confirming");
-    expect(limited.check).toHaveBeenCalledWith(expect.any(Request), "clxattempt0000000000001", "pay");
+    expect(limited.check).toHaveBeenCalledWith(expect.any(Request), "clxattempt0000000000001", "paypal-return");
     expect(handled.capture).not.toHaveBeenCalled();
   });
 
@@ -767,5 +788,10 @@ describe("where PayPal sends the church back to after the partner sign-up", () =
     callback.find.mockResolvedValue("club-a");
     callback.complete.mockResolvedValue({ outcome: "email-unconfirmed", organizationId: "club-a" });
     expect((await callCallback("?merchantId=state-123")).headers.get("location")).toBe("/account/clubs/club-a/card-payments?result=email-unconfirmed");
+    callback.complete.mockResolvedValue({ outcome: "permission-missing", organizationId: "club-a" });
+    expect((await callCallback("?merchantId=state-123")).headers.get("location")).toBe("/account/clubs/club-a/card-payments?result=permission-missing");
+    expect(isConnectResult("permission-missing")).toBe(true);
+    expect(connectResultCopy["permission-missing"]).toEqual({ tone: "error", message: "PayPal did not give this site permission to take payments and refunds. Connect again and allow both." });
+    expect(connectResultCopy.denied.message).toContain("cancelled");
   });
 });

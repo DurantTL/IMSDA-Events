@@ -33,7 +33,7 @@ async function getHandler(request: Request, context: { params: Promise<{ attempt
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(orderId)) return back("unknown");
   try {
     // The attempt stands in for the pay link's token here (that link never travels through PayPal), so a payer cannot be hammered or guessed at.
-    const rateLimit = await checkClubChargePayRateLimit(request, attemptId, "pay");
+    const rateLimit = await checkClubChargePayRateLimit(request, attemptId, "paypal-return");
     if (!rateLimit.allowed) return back("confirming");
     return back(words[await capturePayPalOrder({ attemptId, orderId })]);
   } catch {

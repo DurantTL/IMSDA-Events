@@ -61,7 +61,7 @@ export type PayPalRequest = {
   requestId?: string;
 };
 
-/** One call as the platform, with a fresh-or-cached platform token. A network failure or timeout is thrown as UNAVAILABLE; an HTTP error status is returned, not thrown. */
+/** One call as the platform, with a fresh-or-cached platform token. A network failure, a timeout, or a sign-in refused twice in a row is thrown as UNAVAILABLE; any other HTTP error status is returned, not thrown. */
 export function createPayPalClient(fetcher: PayPalFetcher, configuration: () => PayPalPartnerConfiguration, now: () => Date = () => new Date()) {
   let cached: { key: string; token: string; expiresAt: number } | null = null;
 
@@ -109,12 +109,11 @@ export function createPayPalClient(fetcher: PayPalFetcher, configuration: () => 
   return {
     async request(request: PayPalRequest): Promise<PayPalResponse> {
       const config = configuration();
-      const token = await platformToken();
       const hasBody = request.json !== undefined || request.rawBody !== undefined;
-      const response = await send(`${config.apiUrl}${request.path}`, {
+      const attempt = async () => send(`${config.apiUrl}${request.path}`, {
         method: request.method,
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${await platformToken()}`,
           ...(hasBody ? { "Content-Type": "application/json" } : {}),
           ...(request.asMerchant ? { "PayPal-Auth-Assertion": payPalAuthAssertion(config.clientId, request.asMerchant) } : {}),
           ...(request.requestId ? { "PayPal-Request-Id": request.requestId } : {}),
@@ -123,9 +122,15 @@ export function createPayPalClient(fetcher: PayPalFetcher, configuration: () => 
         },
         ...(request.rawBody !== undefined ? { body: request.rawBody } : request.json !== undefined ? { body: JSON.stringify(request.json) } : {}),
       });
-      // The platform token was refused (it may have been ended early): forget it so the next call signs in again.
-      if (response.status === 401) cached = null;
-      return response;
+      const response = await attempt();
+      if (response.status !== 401) return response;
+      // The platform token was refused (it may have been ended early): forget it and try once more with a new one.
+      cached = null;
+      const second = await attempt();
+      if (second.status !== 401) return second;
+      // Still refused after a new sign-in. That says nothing about this payment, so it is never a final answer for it.
+      cached = null;
+      throw new ClubPaymentProviderError("UNAVAILABLE", "PayPal did not accept the platform sign-in just now.");
     },
   };
 }

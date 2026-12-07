@@ -11,20 +11,6 @@ import {
   type ProviderTokens,
 } from "@/modules/club-payments/provider";
 
-/**
- * The PayPal side of a club connection (#2102): PayPal's partner sign-up (Partner Referrals). The conference is the partner
- * platform. The church is sent to PayPal, signs in to its own business account and grants the platform permission to take
- * payments for it; PayPal then sends the person back and the platform looks the account up by the tracking id it made up
- * (our connect state), reading the merchant (payer) id, whether the account can receive payments and has a confirmed email,
- * and the business name.
- *
- * The church gives the platform no token and no secret: payments are made with the platform's own credentials acting as the
- * church's merchant (see `paypal-card-adapter`). The sealed "access token" a connection keeps is therefore only a marker
- * made from the merchant id, so the shared record, the renewal sweep and the disconnect wipe work as they do for the others.
- *
- * The merchant id comes from PayPal's answer for our tracking id, never from the address the browser came back to: what the
- * address says is only cross-checked. Nothing PayPal sends back is logged or placed in an error.
- */
 const REQUIRED_PAYPAL_SCOPE_PARTS = ["payments/payment", "payments/refund"] as const;
 
 /** Whether the seller status lists this platform's app with payment and refund permission. */
@@ -41,6 +27,20 @@ function grantsPlatformPermission(body: Record<string, unknown>, clientId: strin
   return false;
 }
 
+/**
+ * The PayPal side of a club connection (#2102): PayPal's partner sign-up (Partner Referrals). The conference is the partner
+ * platform. The church is sent to PayPal, signs in to its own business account and grants the platform permission to take
+ * payments for it; PayPal then sends the person back and the platform looks the account up by the tracking id it made up
+ * (our connect state), reading the merchant (payer) id, whether the account can receive payments and has a confirmed email,
+ * and the business name.
+ *
+ * The church gives the platform no token and no secret: payments are made with the platform's own credentials acting as the
+ * church's merchant (see `paypal-card-adapter`). The sealed "access token" a connection keeps is therefore only a marker
+ * made from the merchant id, so the shared record, the renewal sweep and the disconnect wipe work as they do for the others.
+ *
+ * The merchant id comes from PayPal's answer for our tracking id, never from the address the browser came back to: what the
+ * address says is only cross-checked. Nothing PayPal sends back is logged or placed in an error.
+ */
 export function createPayPalOnboardingAdapter(options: { fetcher?: PayPalFetcher; configuration?: PayPalPartnerConfiguration } = {}): ClubPaymentProviderAdapter {
   const fetcher = options.fetcher ?? fetch;
   const config = () => options.configuration ?? getPayPalPartnerConfiguration();

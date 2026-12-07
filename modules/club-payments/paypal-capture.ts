@@ -40,6 +40,7 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
       providerAccountId: true,
       providerLocationId: true,
       providerPaymentId: true,
+      providerStatus: true,
       providerIdempotencyKey: true,
     },
   });
@@ -48,9 +49,14 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
   // The order the payer came back with must be this attempt's own before any outcome is given. While the order is what the attempt
   // stores that is a plain comparison; once it stores the capture instead (paid, or a pending capture), PayPal is asked for the
   // order, as the church, and the order must name this attempt.
-  const orderIsStored = attempt.providerPaymentId === input.orderId;
-  if (!orderIsStored) {
-    if (!attempt.providerPaymentId || !processor) return "UNKNOWN";
+  const storedPaymentId = attempt.providerPaymentId;
+  if (!storedPaymentId) return "UNKNOWN";
+  const tokenIsStored = storedPaymentId === input.orderId;
+  // The stored id is an order only while the attempt is still open or approved. After that (a pending capture, a paid one) it is
+  // a capture id, and a capture id is never sent to the capture call, whatever the return address carries.
+  const storedIsOrder = attempt.providerStatus === "OPEN" || attempt.providerStatus === "APPROVED";
+  if (!tokenIsStored) {
+    if (!processor) return "UNKNOWN";
     try {
       const order = await processor.getPayment({ accessToken: "", paymentId: input.orderId, accountId: attempt.providerAccountId });
       if (order.referenceId !== attempt.id) return "UNKNOWN";
@@ -62,11 +68,11 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
   // tab, or the webhook getting there first) is answered from what is stored.
   if (attempt.status === "SUCCEEDED") return "PAID";
   if (attempt.status !== "PROCESSING") return "FAILED";
-  const storedPaymentId = attempt.providerPaymentId;
-  if (!orderIsStored && storedPaymentId) {
-    // A capture is already pending: read what it became rather than capturing again.
+  if (!tokenIsStored || !storedIsOrder) {
+    // A capture is already pending (or the stored id is not known to be an order): read what it became rather than capturing.
+    if (!processor) return "CONFIRMING";
     try {
-      const payment = await processor!.getPayment({ accessToken: "", paymentId: storedPaymentId, accountId: attempt.providerAccountId });
+      const payment = await processor.getPayment({ accessToken: "", paymentId: storedPaymentId, accountId: attempt.providerAccountId });
       await applyLookedUpPayment(attempt, payment, now);
     } catch {
       return "CONFIRMING";
@@ -104,6 +110,9 @@ export async function capturePayPalOrder(input: { attemptId: string; orderId: st
     } else if (error.providerCode === "ORDER_NOT_APPROVED" || error.providerCode === "PAYER_ACTION_REQUIRED") {
       // The payer has not said yes on PayPal's page. The order stays open and can be continued from the pay link.
       return "NOT_APPROVED";
+    } else if (error.providerCode === "RESOURCE_NOT_FOUND" || error.providerCode === "INVALID_RESOURCE_ID") {
+      // PayPal not knowing the id is not proof that nothing is owed: the attempt stays open and is looked at again.
+      return "CONFIRMING";
     } else {
       logWarn("PayPal refused to capture a club order", { attemptId: attempt.id, providerCode: error.providerCode ?? "NONE" });
       await closeAttempt(attempt.id, error.providerCode ?? "REJECTED", now);

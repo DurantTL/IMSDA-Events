@@ -85,7 +85,7 @@ export const clubPaymentsEmptyStaffCopy = `No club has connected a payment accou
 export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body: string }> = {
   NOT_CONNECTED: {
     heading: "Not connected",
-    body: `Connect your church's ${builtProviderChoice} account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.`,
+    body: `Connect your church's ${builtProviderChoice} account so your club can take payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.`,
   },
   WAITING: {
     heading: "Waiting for conference approval",
@@ -127,7 +127,7 @@ export function tokenNeedsRenewal(expiresAt: Date | null, now: Date): boolean {
 export const PAYPAL_REMOVE_APP_STEP = "Disconnected here, so no PayPal payments can be taken. This site cannot end the permission it was given in PayPal. To finish, the church signs in to its PayPal account and removes the app under Account settings, Data sharing.";
 
 /** The plain reasons a connect attempt can end without a connection, as the page's `?result=` word and its message. */
-export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured", "email-unconfirmed", "paypal-disconnected"] as const;
+export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured", "email-unconfirmed", "permission-missing", "paypal-disconnected"] as const;
 export type ConnectResult = (typeof CONNECT_RESULTS)[number];
 
 export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error"; message: string }> = {
@@ -136,6 +136,7 @@ export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error
   failed: { tone: "error", message: "The payment company could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
   expired: { tone: "error", message: "That connect link has expired or was already used. Start again from the Connect button for your payment company." },
   "paypal-disconnected": { tone: "success", message: PAYPAL_REMOVE_APP_STEP },
+  "permission-missing": { tone: "error", message: "PayPal did not give this site permission to take payments and refunds. Connect again and allow both." },
   "email-unconfirmed": { tone: "error", message: "The PayPal account's email address is not confirmed yet. Nothing was connected. Confirm the email in PayPal, then connect again." },
   "not-configured": { tone: "error", message: "Card payment connections are not set up on this site yet. Ask the conference office." },
 };
