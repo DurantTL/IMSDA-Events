@@ -1,3 +1,4 @@
+import { clubFormsNothingYet } from "@/modules/club-forms/forms-page-empty";
 import type { Metadata } from "next";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
@@ -87,8 +88,15 @@ export default async function ClubFormsPage({
   const base = `/account/clubs/${organizationId}/forms`;
   const { families, club: clubForms } = groupClubFormsByFillMode(templates);
   // A brand-new club has none of the four lists: show one "Getting started" box instead of separate empty boxes.
-  const nothingYet = templates.length === 0 && !slip.enabled && outings.length === 0 && madeForms.length === 0
-    && !("refused" in made && made.refused) && allSubmissions.length === 0 && allLinks.length === 0;
+  const nothingYet = clubFormsNothingYet({
+    templateCount: templates.length,
+    slipEnabled: slip.enabled,
+    outingCount: outings.length,
+    madeFormCount: madeForms.length,
+    madeFormsRefused: "refused" in made && Boolean(made.refused),
+    submissionCount: allSubmissions.length,
+    linkCount: allLinks.length,
+  });
 
   return (
     <>

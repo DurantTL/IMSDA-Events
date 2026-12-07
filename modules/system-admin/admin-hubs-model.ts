@@ -282,7 +282,7 @@ const hubDefs: Record<HubKey, HubDef> = {
     stats: [
       { metric: "formsTotal", singular: "Form", plural: "Forms", gate: hubGates.system },
       { metric: "clubFormsOn", singular: "Club form turned on", plural: "Club forms turned on", gate: (v) => !v.isSystemAdmin && v.clubsAdmin },
-      { metric: "draftForms", singular: "Form draft", plural: "Form drafts", gate: hubGates.system },
+      { metric: "draftForms", singular: "Event registration form draft", plural: "Event registration form drafts", gate: hubGates.system },
       { metric: "formTemplates", singular: "Form template", plural: "Form templates", gate: hubGates.system },
       { metric: "savedQuestions", singular: "Saved question", plural: "Saved questions", gate: hubGates.system },
     ],
