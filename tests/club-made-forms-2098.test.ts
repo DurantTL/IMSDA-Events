@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   formUpdate: vi.fn(),
   formUpdateMany: vi.fn(),
   formDeleteMany: vi.fn(),
+  formDelete: vi.fn(),
+  replyFindFirst: vi.fn(),
+  outboxUpdateMany: vi.fn(),
   linkCreate: vi.fn(),
   linkUpdate: vi.fn(),
   linkUpdateMany: vi.fn(),
@@ -33,10 +36,10 @@ const mocks = vi.hoisted(() => ({
 
 const client = {
   $queryRaw: mocks.queryRaw,
-  clubMadeForm: { create: mocks.formCreate, findFirst: mocks.formFindFirst, findMany: mocks.formFindMany, update: mocks.formUpdate, updateMany: mocks.formUpdateMany, deleteMany: mocks.formDeleteMany },
+  clubMadeForm: { create: mocks.formCreate, findFirst: mocks.formFindFirst, findMany: mocks.formFindMany, update: mocks.formUpdate, updateMany: mocks.formUpdateMany, deleteMany: mocks.formDeleteMany, delete: mocks.formDelete },
   clubMadeFormLink: { create: mocks.linkCreate, update: mocks.linkUpdate, updateMany: mocks.linkUpdateMany, findUnique: mocks.linkFindUnique, findFirst: mocks.linkFindFirst, findMany: mocks.linkFindMany },
-  clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, updateMany: mocks.replyUpdateMany },
-  messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },
+  clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, findFirst: mocks.replyFindFirst, updateMany: mocks.replyUpdateMany },
+  messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany, updateMany: mocks.outboxUpdateMany },
   organization: { findUnique: mocks.organizationFindUnique },
   platformSettings: { findUnique: mocks.platformSettingsFindUnique },
   clubRosterMember: { findFirst: mocks.rosterFindFirst, findMany: mocks.rosterFindMany },
@@ -323,15 +326,39 @@ describe("first send and deleting a draft", () => {
   });
 
   it("deletes a never-sent draft with ids only in the audit row", async () => {
-    mocks.formDeleteMany.mockResolvedValue({ count: 1 });
+    mocks.formFindFirst.mockResolvedValue(formRow({ status: "DRAFT" }));
+    mocks.linkFindFirst.mockResolvedValue(null);
+    mocks.replyFindFirst.mockResolvedValue(null);
+    mocks.linkFindMany.mockResolvedValue([]);
     await expect(deleteMadeFormDraft(director, "club-a", "form-1")).resolves.toEqual({ formId: "form-1" });
-    expect(mocks.formDeleteMany).toHaveBeenCalledWith({ where: { id: "form-1", organizationId: "club-a", status: "DRAFT", links: { none: {} } } });
+    expect(mocks.formDelete).toHaveBeenCalledWith({ where: { id: "form-1" } });
+    expect(mocks.outboxUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog.mock.calls[0][0].action).toBe("CLUB_MADE_FORM_DRAFT_DELETED");
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls[0][0])).not.toContain("Camp-out");
   });
 
-  it("refuses to delete a form that was sent, and another club's form is not found", async () => {
-    mocks.formDeleteMany.mockResolvedValue({ count: 0 });
+  it("deletes a sent form nobody has answered, cancelling link emails still waiting (#2146)", async () => {
+    mocks.formFindFirst.mockResolvedValue(formRow({ status: "OPEN" }));
+    mocks.linkFindFirst.mockResolvedValue(null);
+    mocks.replyFindFirst.mockResolvedValue(null);
+    mocks.linkFindMany.mockResolvedValue([{ messageId: "msg-1" }, { messageId: null }]);
+    await expect(deleteMadeFormDraft(director, "club-a", "form-1")).resolves.toEqual({ formId: "form-1" });
+    // The form's row and every link are locked before anything is checked.
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    expect(mocks.outboxUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["msg-1"] }, status: "PENDING" } }));
+    expect(mocks.formDelete).toHaveBeenCalledWith({ where: { id: "form-1" } });
+    expect(mocks.writeAuditLog.mock.calls[0][0]).toMatchObject({ action: "CLUB_MADE_FORM_DELETED", metadata: { withdrawnLinks: 2 } });
+    expect(JSON.stringify(mocks.writeAuditLog.mock.calls[0][0])).not.toContain("example.test");
+  });
+
+  it("refuses to delete a form someone answered, and another club's form is not found", async () => {
+    mocks.formFindFirst.mockResolvedValue(formRow({ status: "OPEN" }));
+    mocks.replyFindFirst.mockResolvedValue({ id: "reply-1" });
     await expect(deleteMadeFormDraft(director, "club-a", "form-1")).rejects.toMatchObject({ code: "MADE_FORM_LOCKED" });
+    mocks.replyFindFirst.mockResolvedValue(null);
+    mocks.linkFindFirst.mockResolvedValue({ id: "link-1" });
+    await expect(deleteMadeFormDraft(director, "club-a", "form-1")).rejects.toMatchObject({ code: "MADE_FORM_LOCKED" });
+    expect(mocks.formDelete).not.toHaveBeenCalled();
     mocks.formFindFirst.mockResolvedValue(null);
     await expect(deleteMadeFormDraft(director, "club-a", "form-of-b")).rejects.toMatchObject({ code: "MADE_FORM_NOT_FOUND" });
   });
@@ -447,6 +474,13 @@ describe("the link email", () => {
     const content = clubMadeFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Camp-out sign-up", days: 14, expiresOn: "November 24, 2026", productName: "Example Events" });
     expect(content.bodyText).toContain("Riverton Pathfinders has asked you to fill in this form: Camp-out sign-up.");
     expect(content.bodyText).toContain(CLUB_MADE_FORM_LINK_SENTINEL);
+  });
+
+  it("names the person the link is for, so a parent of several children can tell the emails apart (#2146)", () => {
+    const content = clubMadeFormLinkEmailContent({ clubName: "Riverton Pathfinders", formName: "Camp-out sign-up", days: 14, expiresOn: "November 24, 2026", productName: "Example Events", personName: "Riley Sample" });
+    expect(content.subject).toBe("Camp-out sign-up for Riley Sample from Riverton Pathfinders");
+    expect(content.bodyText).toContain("fill in this form for Riley Sample: Camp-out sign-up.");
+    expect(content.bodyText).toContain("This link is for Riley Sample only.");
   });
 
   it("mints the token at delivery and stores only its hash", async () => {

@@ -107,25 +107,41 @@ export async function updateMadeForm(viewer: ClubFormsViewer, organizationId: st
   });
 }
 
-/** Deletes a form that has never been sent. Once sent (or closed) it stays. */
+/**
+ * Deletes a form nobody has answered (#2146): a draft, or a sent or closed form with no replies. A form with a reply
+ * stays (close it instead), since replies are the club's records. Every link of the form is locked first, and a
+ * parent's submit spends its link with a guarded update on the same row, so a reply racing this delete either lands
+ * first (and the delete is refused) or finds its link gone and is rolled back. Link emails still waiting to go out are
+ * cancelled; one already sent points at a link that no longer exists.
+ */
 export async function deleteMadeFormDraft(viewer: ClubFormsViewer, organizationId: string, formId: string) {
   const leader = madeFormsLeaderOnly(viewer, organizationId);
   return getPrisma().$transaction(async (tx) => {
-    const deleted = await tx.clubMadeForm.deleteMany({ where: { id: formId, organizationId, status: "DRAFT", links: { none: {} } } });
-    if (deleted.count === 0) {
-      const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
-      if (!exists) throw NOT_FOUND();
-      throw new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so it can't be deleted. Close it instead.");
+    const form = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true, status: true } });
+    if (!form) throw NOT_FOUND();
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${form.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeFormLink" WHERE "formId" = ${form.id} FOR UPDATE`;
+    const answered = await tx.clubMadeFormReply.findFirst({ where: { formId: form.id }, select: { id: true } });
+    const spent = await tx.clubMadeFormLink.findFirst({ where: { formId: form.id, status: "USED" }, select: { id: true } });
+    if (answered || spent) {
+      throw new ClubFormError("MADE_FORM_LOCKED", "Someone has already answered this form, so it can't be deleted. Close it instead.");
+    }
+    const links = await tx.clubMadeFormLink.findMany({ where: { formId: form.id }, select: { messageId: true } });
+    const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
+    if (messageIds.length > 0) {
+      await tx.messageOutbox.updateMany({ where: { id: { in: messageIds }, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
     }
     const who = viewerAuditFields(leader);
     await writeAuditLog({
       actorUserId: who.actorUserId,
-      action: "CLUB_MADE_FORM_DRAFT_DELETED",
+      action: form.status === "DRAFT" && links.length === 0 ? "CLUB_MADE_FORM_DRAFT_DELETED" : "CLUB_MADE_FORM_DELETED",
       entityType: "ClubMadeForm",
-      entityId: formId,
-      summary: "Deleted a club-made form draft.",
-      metadata: { ...who.metadata, organizationId },
+      entityId: form.id,
+      summary: form.status === "DRAFT" && links.length === 0 ? "Deleted a club-made form draft." : "Deleted a club-made form nobody had answered.",
+      // Counts only: no recipient and no form text.
+      metadata: { ...who.metadata, organizationId, withdrawnLinks: links.length },
     }, tx);
+    await tx.clubMadeForm.delete({ where: { id: form.id } });
     return { formId };
   });
 }
@@ -326,7 +342,10 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, bra
   if (row.status === "CLOSED") throw new ClubFormError("MADE_FORM_CLOSED", "This form is closed, so it can't be sent.");
   // The same refusal rules as on save, so a form saved before a rule was added still can't go out.
   parseMadeFormInput(form);
-  const member = await prisma.clubRosterMember.findFirst({ where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" }, select: { id: true } });
+  const member = await prisma.clubRosterMember.findFirst({
+    where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" },
+    select: { id: true, person: { select: { firstName: true, lastName: true } } },
+  });
   if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
   const clubYear = effectiveClubYear(row, now);
   const days = clampLinkDays(input.expiresInDays);
@@ -339,6 +358,7 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, bra
     productName: branding.productName,
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+    personName: member.person ? formatPersonName(member.person) : "",
   });
 
   return prisma.$transaction(async (tx) => {

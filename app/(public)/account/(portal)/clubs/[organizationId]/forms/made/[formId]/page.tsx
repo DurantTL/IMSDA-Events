@@ -69,7 +69,7 @@ export default async function ClubMadeFormPage({ params }: { params: Promise<{ o
         </ol>
         <div className="intro-actions">
           {tracking.status === "DRAFT" && <Link className="secondary-button" href={`${base}/made/${formId}/edit`}><Pencil aria-hidden="true" size={14} /> Edit draft</Link>}
-          {tracking.status === "DRAFT" && <DeleteMadeFormDraftButton formId={formId} formsHref={base} organizationId={organizationId} />}
+          {tracking.counts.ANSWERED === 0 && <DeleteMadeFormDraftButton formId={formId} formsHref={base} organizationId={organizationId} sent={tracking.status !== "DRAFT"} />}
           <CopyMadeFormButton formId={formId} formName={tracking.name} formsHref={base} organizationId={organizationId} />
           {tracking.status === "OPEN" && <CloseMadeFormButton formId={formId} organizationId={organizationId} waitingCount={tracking.counts.WAITING} />}
         </div>

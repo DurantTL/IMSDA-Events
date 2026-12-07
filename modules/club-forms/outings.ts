@@ -182,6 +182,10 @@ export async function getOutingTracking(viewer: ClubFormsViewer, organizationId:
   return {
     id: row.id,
     status: row.status,
+    /** Until the first slip goes out the details and questions can be changed (#2146); after that, Copy makes a new outing. */
+    editable: row.status === "OPEN" && links.length === 0,
+    /** An outing with no signed slip can be deleted (#2146); one with a signed slip is a record and can only be closed. */
+    deletable: !links.some((link) => link.status === "USED" || link.submission),
     clubYear: row.clubYear,
     details: outing.details,
     /** The details as read-only rows, with the slip's own labels for activity, date and ride-with. */
@@ -193,6 +197,92 @@ export async function getOutingTracking(viewer: ClubFormsViewer, organizationId:
 }
 
 export type OutingTracking = Awaited<ReturnType<typeof getOutingTracking>>;
+
+const OUTING_LOCKED = () => new ClubFormError("OUTING_LOCKED", "Slips for this outing have been sent, so it can't be changed. Copy it for a new outing instead.");
+
+/** An outing's details and questions to edit (#2146): only while it is open and no slip has been sent. */
+export async function getOutingForEdit(viewer: ClubFormsViewer, organizationId: string, outingId: string): Promise<OutingInput> {
+  leaderOnly(viewer, organizationId);
+  const { row, outing } = await findOuting(organizationId, outingId);
+  if (row.status !== "OPEN") throw new ClubFormError("OUTING_CLOSED", "This outing is closed, so it can't be changed.");
+  const sent = await getPrisma().clubFormLink.findFirst({ where: { outingId: row.id }, select: { id: true } });
+  if (sent) throw OUTING_LOCKED();
+  return outing;
+}
+
+/**
+ * Changes an outing's details and questions (#2146), for an outing postponed or set up wrong before anything went out.
+ * Only while it is open and no slip has been sent for it: once a family has a slip, what they were sent stays as it was
+ * (Copy makes a new outing). The outing's row is locked, and a send holds the same row while it makes a link, so an edit
+ * and a send can't cross: whichever comes second sees the other.
+ */
+export async function updateOuting(viewer: ClubFormsViewer, organizationId: string, outingId: string, rawInput: unknown) {
+  const leader = leaderOnly(viewer, organizationId);
+  const input = parseOutingInput(rawInput);
+  return getPrisma().$transaction(async (tx) => {
+    const outing = await tx.clubFormOuting.findFirst({ where: { id: outingId, organizationId }, select: { id: true } });
+    if (!outing) throw OUTING_NOT_FOUND();
+    await tx.$queryRaw`SELECT "id" FROM "ClubFormOuting" WHERE "id" = ${outing.id} FOR UPDATE`;
+    const current = await tx.clubFormOuting.findFirst({ where: { id: outing.id, organizationId }, select: { status: true } });
+    if (!current) throw OUTING_NOT_FOUND();
+    if (current.status !== "OPEN") throw new ClubFormError("OUTING_CLOSED", "This outing is closed, so it can't be changed.");
+    const sent = await tx.clubFormLink.findFirst({ where: { outingId: outing.id }, select: { id: true } });
+    if (sent) throw OUTING_LOCKED();
+    await tx.clubFormOuting.update({
+      where: { id: outing.id },
+      data: { activity: input.details.activity, startDate: input.details.startDate, details: input.details, questions: input.questions },
+    });
+    const who = viewerAuditFields(leader);
+    // Counts and ids only: no activity text and no question wording.
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_FORM_OUTING_UPDATED",
+      entityType: "ClubFormOuting",
+      entityId: outing.id,
+      summary: "Changed an outing permission slip before it was sent.",
+      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+    }, tx);
+    return { outingId: outing.id };
+  });
+}
+
+/**
+ * Deletes an outing that no family has signed (#2146): never sent, or sent with no slip signed yet. Its unsigned links
+ * are deleted with it (so they stop working) and any link email still waiting to go out is cancelled. An outing with a
+ * signed slip is a record and can only be closed. The outing's row and every one of its links are locked first; a
+ * parent's submit spends its link with a guarded update on the same row, so a signature racing this delete either
+ * lands first (and the delete is refused) or finds its link gone and is rolled back.
+ */
+export async function deleteOuting(viewer: ClubFormsViewer, organizationId: string, outingId: string) {
+  const leader = leaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const outing = await tx.clubFormOuting.findFirst({ where: { id: outingId, organizationId }, select: { id: true } });
+    if (!outing) throw OUTING_NOT_FOUND();
+    await tx.$queryRaw`SELECT "id" FROM "ClubFormOuting" WHERE "id" = ${outing.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "outingId" = ${outing.id} FOR UPDATE`;
+    const links = await tx.clubFormLink.findMany({ where: { outingId: outing.id }, select: { id: true, status: true, messageId: true, submission: { select: { id: true } } } });
+    if (links.some((link) => link.status === "USED" || link.submission)) {
+      throw new ClubFormError("OUTING_LOCKED", "A family has already signed this slip, so the outing can't be deleted. Close it instead.");
+    }
+    const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
+    if (messageIds.length > 0) {
+      await tx.messageOutbox.updateMany({ where: { id: { in: messageIds }, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The outing was deleted before this was sent." } });
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_FORM_OUTING_DELETED",
+      entityType: "ClubFormOuting",
+      entityId: outing.id,
+      summary: "Deleted an outing permission slip no family had signed.",
+      // Counts only: no activity text and no address.
+      metadata: { ...who.metadata, organizationId, withdrawnLinks: links.length },
+    }, tx);
+    if (links.length > 0) await tx.clubFormLink.deleteMany({ where: { outingId: outing.id } });
+    await tx.clubFormOuting.delete({ where: { id: outing.id } });
+    return { deletedLinks: links.length };
+  });
+}
 
 /** Closes an outing: no more sends, and every link still open stops working. Slips already signed stay. */
 export async function closeOuting(viewer: ClubFormsViewer, organizationId: string, outingId: string, now = new Date()) {
@@ -325,7 +415,7 @@ export async function sendOuting(
           continue;
         }
         // A closed outing, a switched-off slip or email not set up stops the whole send; any other problem is that member's alone.
-        if (error instanceof ClubFormError && ["OUTING_CLOSED", "OUTING_NOT_FOUND", "TEMPLATE_NOT_FOUND", "EMAIL_NOT_CONFIGURED", "FORM_UNAVAILABLE", "FORBIDDEN"].includes(error.code)) throw error;
+        if (error instanceof ClubFormError && ["OUTING_CLOSED", "OUTING_NOT_FOUND", "OUTING_CHANGED", "TEMPLATE_NOT_FOUND", "EMAIL_NOT_CONFIGURED", "FORM_UNAVAILABLE", "FORBIDDEN"].includes(error.code)) throw error;
         done("FAILED");
       }
     }

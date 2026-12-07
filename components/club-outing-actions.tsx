@@ -206,3 +206,46 @@ export function CloseOutingButton({ organizationId, outingId, openCount }: { org
   );
 }
 
+
+/**
+ * Deletes an outing no family has signed (#2146): never sent, or sent with nothing signed yet. Its unsigned links stop
+ * working. The server refuses once a slip is signed: then the outing can only be closed.
+ */
+export function DeleteOutingButton({ organizationId, outingId, formsHref, sentCount }: { organizationId: string; outingId: string; formsHref: string; sentCount: number }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
+
+  async function remove() {
+    if (!(await askConfirm({
+      title: "Delete this outing",
+      body: <p>{sentCount > 0 ? `No family has signed yet. The ${sentCount === 1 ? "link already sent" : `${sentCount} links already sent`} will stop working. ` : ""}The outing and its questions will be deleted. This can&apos;t be undone.</p>,
+      confirmLabel: "Delete outing",
+      destructive: true,
+    }))) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/outings/${encodeURIComponent(outingId)}`, { method: "DELETE" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { message?: string };
+        setError(result.message ?? "The outing could not be deleted.");
+        return;
+      }
+      router.push(`${formsHref}?deleted=outing`);
+    } catch {
+      setError("The outing could not be deleted. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {confirmDialog}
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete outing"}</button>
+      {error && <small className="club-report-problem" role="alert">{error}</small>}
+    </>
+  );
+}

@@ -42,7 +42,12 @@ type Props = {
   /** Today in the conference zone (Chicago), from the server, so signing dates fill in the same day on both sides (#719). */
   todayDate?: string;
   /** An outing permission slip's details (#1672), shown read-only inside the permission section. Never answers: the server sets them. */
-  outing?: { detailRows: Array<{ label: string; value: string }>; sectionId: string } | null;
+  outing?: {
+    detailRows: Array<{ label: string; value: string }>;
+    sectionId: string;
+    /** The child a slip sent for one roster member is for (#2146), shown read-only in its section: the parent can't type another name. */
+    child?: { name: string; label: string; sectionId: string } | null;
+  } | null;
   /** Public open application only (#1399): from `securityCheckConfigForPage()`; null while Turnstile is off. */
   securityCheck?: SecurityCheckConfig;
 } & (
@@ -350,12 +355,24 @@ export function ClubFormFillIn(props: Props) {
       {definition.sections.map((section) => {
         const fields = section.fields.filter((field) => isFieldVisible(field, answers));
         const outingDetails = props.outing && props.outing.sectionId === section.id ? props.outing.detailRows : null;
-        if (fields.length === 0 && !outingDetails) return null;
+        const pinnedChild = props.outing?.child && props.outing.child.sectionId === section.id ? props.outing.child : null;
+        if (fields.length === 0 && !outingDetails && !pinnedChild) return null;
         return (
           <fieldset className="public-manage-card form-stack" disabled={saving} key={section.id}>
             <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
             {section.description && <p className="field-help">{section.description}</p>}
             {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index}>{note}</p>)}
+            {pinnedChild && (
+              <>
+                <p className="field-help">This slip is for one child only. Each child in the club gets their own slip.</p>
+                <dl className="club-form-answers" data-testid="outing-child">
+                  <div>
+                    <dt>{pinnedChild.label}</dt>
+                    <dd translate="no">{pinnedChild.name}</dd>
+                  </div>
+                </dl>
+              </>
+            )}
             {outingDetails && (
               <>
                 <p className="field-help">These details were set by the club. You don&apos;t need to type them.</p>

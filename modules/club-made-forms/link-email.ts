@@ -24,13 +24,19 @@ export function clubMadeFormLinkEmailContent(input: {
   days: number;
   expiresOn: string;
   productName: string;
+  /** The roster member the link is for (#2146), so a parent with several children in the club can tell the emails apart. */
+  personName?: string;
 }) {
+  const person = input.personName?.trim() ?? "";
   return {
-    subject: `${input.formName} from ${input.clubName}`,
+    subject: person ? `${input.formName} for ${person} from ${input.clubName}` : `${input.formName} from ${input.clubName}`,
     bodyText: [
       "Hello,",
       "",
-      `${input.clubName} has asked you to fill in this form: ${input.formName}.`,
+      person
+        ? `${input.clubName} has asked you to fill in this form for ${person}: ${input.formName}.`
+        : `${input.clubName} has asked you to fill in this form: ${input.formName}.`,
+      ...(person ? ["", `This link is for ${person} only. If you have more than one child in the club, each child gets their own email and link.`] : []),
       "",
       "Open your private link:",
       "",

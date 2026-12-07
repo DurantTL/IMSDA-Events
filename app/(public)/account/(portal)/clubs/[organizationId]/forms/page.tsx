@@ -44,9 +44,9 @@ export default async function ClubFormsPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ member?: string; draftDeleted?: string }>;
+  searchParams: Promise<{ member?: string; draftDeleted?: string; deleted?: string }>;
 }) {
-  const [{ organizationId }, { member, draftDeleted }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { member, draftDeleted, deleted }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) {
@@ -98,6 +98,8 @@ export default async function ClubFormsPage({
         </p>
         <ClubFormsStatus />
         {draftDeleted === "1" && <p className="inline-notice success" role="status" data-testid="made-form-draft-deleted">Draft deleted.</p>}
+        {deleted === "form" && <p className="inline-notice success" role="status" data-testid="made-form-deleted">Form deleted.</p>}
+        {deleted === "outing" && <p className="inline-notice success" role="status" data-testid="outing-deleted">Outing deleted.</p>}
       </section>
 
       {requiredItems.length > 0 && (
