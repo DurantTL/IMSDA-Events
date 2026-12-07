@@ -391,7 +391,7 @@ describe("tracking, Paid and closing", () => {
   });
 
   it("ticks and clears Paid by hand", async () => {
-    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now)).resolves.toEqual({ paid: true });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now)).resolves.toEqual({ paid: true, reopened: false });
     expect(mocks.replyUpdateMany.mock.calls[0][0].data).toEqual({ paidAt: now, paidByAccountId: "acct-1" });
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now);
     expect(mocks.replyUpdateMany.mock.calls[1][0].data).toEqual({ paidAt: null, paidByAccountId: null });

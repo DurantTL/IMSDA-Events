@@ -10,6 +10,8 @@ type Grant = { id: string; formId: string; organizationId: string; helperKind: "
 
 const state = vi.hoisted(() => ({
   grants: [] as Grant[],
+  withFee: false,
+  charges: [] as Array<Record<string, unknown>>,
   audit: [] as Array<{ actorUserId?: string; action: string; entityId?: string; summary: string; metadata: Record<string, unknown> }>,
   forms: new Map<string, { id: string; organizationId: string; status: string; name: string }>(),
   coordinators: new Map<string, { ministries: string[]; revokedAt: Date | null }>(),
@@ -46,12 +48,12 @@ const client = {
     findFirst: async ({ where }: { where: { id: string; organizationId: string } }) => {
       const form = state.forms.get(where.id);
       if (!form || form.organizationId !== where.organizationId) return null;
-      return { ...form, clubYear: "2026-27", note: "Bring a sleeping bag.", questions: [{ label: "Can you come?", type: "YES_NO", required: true, options: [] }, { label: "Anything to add?", type: "SHORT_TEXT", required: false, options: [] }], closedAt: null, createdAt: new Date("2026-11-01T12:00:00Z") };
+      return { ...form, ...(state.withFee ? { fee: { fixedCents: 500, choices: [], payerPaysCardFee: true } } : {}), clubYear: "2026-27", note: "Bring a sleeping bag.", questions: [{ label: "Can you come?", type: "YES_NO", required: true, options: [] }, { label: "Anything to add?", type: "SHORT_TEXT", required: false, options: [] }], closedAt: null, createdAt: new Date("2026-11-01T12:00:00Z") };
     },
   },
   clubMadeFormLink: { findMany: mocks.linkFindMany },
   clubMadeFormReply: { findMany: mocks.replyFindMany },
-  clubCharge: { findMany: async () => [] },
+  clubCharge: { findMany: async () => state.charges },
   messageOutbox: { findMany: mocks.outboxFindMany },
   clubMadeFormHelpGrant: {
     findFirst: async ({ where }: { where: Where }) => state.grants.find((grant) => matches(grant, where, new Date())) ?? null,
@@ -136,6 +138,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   state.grants = [];
+  state.withFee = false;
+  state.charges = [];
   state.audit = [];
   state.nextId = 1;
   state.forms = new Map([
@@ -244,6 +248,27 @@ describe("giving access", () => {
     await give(staffHelper, "form-1", 1);
     vi.setSystemTime(new Date(now.getTime() + 2 * day));
     await expect(give(coordinatorOne)).resolves.toMatchObject({ grantId: expect.any(String) });
+  });
+});
+
+describe("a helper never gets the club's money details", () => {
+  const MONEY_KEYS = new Set(["fee", "feeSummary", "feeCents", "payment", "paidCents", "refundedCents", "amountCents"]);
+  const moneyKeysIn = (value: unknown, path = "$"): string[] => {
+    if (Array.isArray(value)) return value.flatMap((item, index) => moneyKeysIn(item, `${path}[${index}]`));
+    if (value === null || typeof value !== "object") return [];
+    return Object.entries(value).flatMap(([key, inner]) => [...(MONEY_KEYS.has(key) ? [`${path}.${key}`] : []), ...moneyKeysIn(inner, `${path}.${key}`)]);
+  };
+
+  it("leaves the fee, what was owed and how a reply was paid out of what the page is given", async () => {
+    state.withFee = true;
+    mocks.replyFindMany.mockResolvedValue([{ id: "reply-1", linkId: "link-1", answers: { q_1: "Yes", q_2: SECRET_ANSWER }, submittedAt: new Date("2026-11-05T12:00:00Z"), paidAt: null, feeCents: 500 }]);
+    state.charges = [{ formReplyId: "reply-1", status: "PAID", amountCents: 500, payerPaysCardFee: true, paidCents: 500, refundedCents: 0 }];
+    await give(coordinatorOne);
+    const shared = await openSharedMadeForm(coordinatorOne, "form-1");
+    expect(moneyKeysIn(shared)).toEqual([]);
+    expect(JSON.stringify(shared)).not.toContain("$5.00");
+    // What the helper view needs is still there.
+    expect(shared.tracking.members.find((member) => member.reply)?.reply).toMatchObject({ id: "reply-1", paid: true, rows: [{ label: "Can you come?", value: "Yes" }, expect.anything()] });
   });
 });
 

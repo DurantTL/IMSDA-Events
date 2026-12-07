@@ -17,7 +17,7 @@ const apiBase = (organizationId: string, formId: string) => `/api/attendee/clubs
 
 async function post(url: string, body?: Record<string, unknown>) {
   const response = await fetch(url, { method: "POST", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const result = await response.json().catch(() => ({})) as { message?: string; sent?: number; results?: SendResult[] };
+  const result = await response.json().catch(() => ({})) as { message?: string; sent?: number; results?: SendResult[]; reopened?: boolean };
   return { ok: response.ok, result };
 }
 
@@ -240,6 +240,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name, closesCa
   const [checked, setChecked] = useState(paid);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [reopened, setReopened] = useState(false);
 
   async function change(next: boolean) {
     if (saving) return;
@@ -253,6 +254,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name, closesCa
     setChecked(next);
     setSaving(true);
     setError("");
+    setReopened(false);
     try {
       const { ok, result } = await post(`${apiBase(organizationId, formId)}/replies/${encodeURIComponent(replyId)}/paid`, { paid: next });
       if (!ok) {
@@ -260,6 +262,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name, closesCa
         setError(result.message ?? "Paid could not be saved.");
         return;
       }
+      if (result.reopened === true) setReopened(true);
       announceClubForms(savedMessage());
       router.refresh();
     } catch {
@@ -278,6 +281,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name, closesCa
         Paid<span className="sr-only"> by {name}</span>
       </label>
       {error && <small className="club-report-problem" role="alert">{error}</small>}
+      {reopened && <small className="field-help" role="status">The card payment is open again. Make a new pay link from Charges.</small>}
     </>
   );
 }

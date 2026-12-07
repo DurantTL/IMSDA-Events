@@ -300,7 +300,8 @@ export type MadeFormTracking = Awaited<ReturnType<typeof loadMadeFormTracking>>;
 export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, paid: boolean, now = new Date()) {
   const leader = madeFormsLeaderOnly(viewer, organizationId);
   // A card payment that was accepted but never confirmed is settled first, so a stale attempt can't block the tick.
-  await reconcileStaleClubAttempts({ organizationId }, { now });
+  const owner = await getPrisma().clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true } });
+  if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { now });
   return getPrisma().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "formReplyId" = ${replyId} AND "organizationId" = ${organizationId} FOR UPDATE`;
     const charge = await tx.clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true, status: true } });
@@ -329,7 +330,9 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
       const closedByTick = await tx.clubMadeFormReply.updateMany({ where: { id: replyId, formId, organizationId, cardClosedByTickAt: { not: null } }, data: { cardClosedByTickAt: null } });
       if (closedByTick.count > 0) {
         const reopened = await tx.clubCharge.updateMany({
-          where: { id: charge.id, organizationId, status: "CANCELLED", paidAt: null, paidCents: null },
+          // Money that arrived after the charge was cancelled is recorded on the attempt, not the charge, so an attempt that
+          // succeeded or is still being confirmed also keeps the charge closed. Clearing the tick still clears the tick.
+          where: { id: charge.id, organizationId, status: "CANCELLED", paidAt: null, paidCents: null, cardAttempts: { none: { OR: [{ status: "SUCCEEDED" }, { activeChargeKey: { not: null } }] } } },
           data: { status: "OPEN", cancelledAt: null, payTokenHash: null, updatedByAccountId: leader.actor.accountId },
         });
         reopenedCharge = reopened.count > 0;
@@ -344,7 +347,7 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
       summary: paid ? "Ticked Paid on a club-made form reply." : "Cleared Paid on a club-made form reply.",
       metadata: { ...who.metadata, organizationId, formId, ...(cancelledCharge ? { cancelledChargeId: charge?.id } : {}), ...(reopenedCharge ? { reopenedChargeId: charge?.id } : {}) },
     }, tx);
-    return { paid };
+    return { paid, reopened: reopenedCharge };
   });
 }
 

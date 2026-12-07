@@ -384,9 +384,16 @@ describe("the Paid tick on a reply with a card charge", () => {
     expect(mocks.replyUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("settles stale card attempts before checking, so one can't keep blocking the tick", async () => {
+  it("settles stale card attempts on this reply's charge before checking, so one can't keep blocking the tick", async () => {
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "OPEN" });
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
-    expect(mocks.reconcile).toHaveBeenCalledWith({ organizationId: "club-a" }, { now });
+    expect(mocks.reconcile).toHaveBeenCalledWith({ chargeId: "charge-1" }, { now });
+  });
+
+  it("settles nothing when the reply has no charge", async () => {
+    mocks.chargeFindFirst.mockResolvedValue(null);
+    await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
+    expect(mocks.reconcile).not.toHaveBeenCalled();
   });
 
   it("opens the charge again when the tick that closed it is cleared, without a pay link", async () => {
@@ -398,9 +405,38 @@ describe("the Paid tick on a reply with a card charge", () => {
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now);
     expect(mocks.replyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "r1", cardClosedByTickAt: { not: null } }), data: { cardClosedByTickAt: null } }));
     expect(mocks.chargeUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "charge-1", organizationId: "club-a", status: "CANCELLED", paidAt: null, paidCents: null },
+      where: { id: "charge-1", organizationId: "club-a", status: "CANCELLED", paidAt: null, paidCents: null, cardAttempts: { none: { OR: [{ status: "SUCCEEDED" }, { activeChargeKey: { not: null } }] } } },
       data: expect.objectContaining({ status: "OPEN", cancelledAt: null, payTokenHash: null }),
     }));
+  });
+
+  it("says whether the charge was opened again", async () => {
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "CANCELLED" });
+    mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.chargeUpdateMany.mockResolvedValue({ count: 1 });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now)).resolves.toEqual({ paid: false, reopened: true });
+    mocks.chargeUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now)).resolves.toEqual({ paid: false, reopened: false });
+  });
+
+  it("does not open a cancelled charge again when a card payment arrived after it was cancelled, or is still being confirmed", async () => {
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "CANCELLED" });
+    mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
+    // A stand-in for the database: the guarded update matches nothing when the charge has a succeeded or an active attempt.
+    const attempts: Array<{ status: string; activeChargeKey: string | null }> = [];
+    mocks.chargeUpdateMany.mockImplementation(async ({ where }: { where: { cardAttempts: { none: { OR: Array<{ status?: string; activeChargeKey?: unknown }> } } } }) => {
+      const blocked = attempts.some((attempt) => where.cardAttempts.none.OR.some((rule) => (rule.status ? attempt.status === rule.status : attempt.activeChargeKey !== null)));
+      return { count: blocked ? 0 : 1 };
+    });
+    attempts.push({ status: "SUCCEEDED", activeChargeKey: null });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now)).resolves.toEqual({ paid: false, reopened: false });
+    attempts.length = 0;
+    attempts.push({ status: "PENDING", activeChargeKey: "key-1" });
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now)).resolves.toEqual({ paid: false, reopened: false });
+    // The tick itself is still cleared.
+    expect(mocks.replyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { paidAt: null, paidByAccountId: null } }));
+    attempts.length = 0;
+    await expect(setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now)).resolves.toEqual({ paid: false, reopened: true });
   });
 
   it("leaves a charge cancelled from the Charges page alone when the tick is cleared", async () => {
