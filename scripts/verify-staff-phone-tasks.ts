@@ -296,7 +296,7 @@ const tasks: Task[] = [
       }));
       check(isPhone(width) ? place.bar.length === 1 && /More/.test(place.bar[0] ?? "") : place.rail === 1, "the parent area is lit (People, so More on the phone bar)");
       check(place.tab, "the parent tab (Staff and access) is marked");
-      const back = page.locator('main.workspace a:has-text("Back to People")').first();
+      const back = page.locator('main.workspace a:has-text("Back to Staff and access")').first();
       await back.waitFor({ state: "visible", timeout: 5000 });
       await back.click();
       await page.waitForURL(/\/admin\/people(\?|$)/, { timeout: 15000 });
