@@ -164,7 +164,7 @@ export async function processClubCardWebhook(event: ParsedClubWebhook, payloadHa
       receiptMessageId = message.id;
     }
     await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: null, failureMessage: null, receiptMessageId, payerEmail: null }, select: { id: true } });
-    await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "PAID", paidAt: now, paidCents: attempt.amountCents }, select: { id: true } });
+    await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "PAID", paidAt: now, paidCents: attempt.amountCents, paidByAttemptId: attempt.id }, select: { id: true } });
     await addCardLedgerLine(tx, {
       kind: "INCOME",
       key: cardPaymentLedgerKey(attempt.id),

@@ -1,9 +1,10 @@
--- Club card payments, part 3 (#2095). Additive: three nullable or defaulted columns on "ClubCharge" and one new table for
+-- Club card payments, part 3 (#2095). Additive: four nullable or defaulted columns on "ClubCharge" and one new table for
 -- completed refunds. Nothing is written until a club's own payment account sends a signed refund notice. The event card
 -- path ("Payment", "Refund", "SquareWebhookEvent") is not touched. Applying it in production is a human step.
 
 -- AlterTable
 ALTER TABLE "ClubCharge" ADD COLUMN "paidCents" INTEGER,
+ADD COLUMN "paidByAttemptId" TEXT,
 ADD COLUMN "refundedCents" INTEGER NOT NULL DEFAULT 0,
 ADD COLUMN "lastRefundedAt" TIMESTAMP(3);
 

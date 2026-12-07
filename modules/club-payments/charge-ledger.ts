@@ -27,6 +27,12 @@ export type CardLedgerLine =
 export const cardPaymentLedgerKey = (attemptId: string): `card-payment:${string}` => `card-payment:${attemptId}`;
 export const cardRefundLedgerKey = (refundRowId: string): `card-refund:${string}` => `card-refund:${refundRowId}`;
 
+/** Whether the club's ledger already holds the line with this key (false when the club has no ledger). */
+export async function hasCardLedgerLine(tx: Tx, organizationId: string, key: string): Promise<boolean> {
+  const existing = await tx.clubLedgerEntry.findFirst({ where: { organizationId, idempotencyKey: key }, select: { id: true } });
+  return Boolean(existing);
+}
+
 /** Adds the line if the club's ledger is on and the line is not there yet. Returns the new line's id, or null when none was added. */
 export async function addCardLedgerLine(tx: Tx, line: CardLedgerLine): Promise<string | null> {
   const feature = await tx.clubOptionalFeature.findUnique({

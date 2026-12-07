@@ -2,7 +2,7 @@ import "server-only";
 
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import type { ClubWebhookOutcome, ClubWebhookRefund } from "@/modules/club-payments/charge-domain";
-import { addCardLedgerLine, cardRefundLedgerKey } from "@/modules/club-payments/charge-ledger";
+import { addCardLedgerLine, cardPaymentLedgerKey, cardRefundLedgerKey, hasCardLedgerLine } from "@/modules/club-payments/charge-ledger";
 import { internalRefundStatus } from "@/modules/payments/square-domain";
 import type { getPrisma } from "@/lib/prisma";
 
@@ -17,7 +17,11 @@ import type { getPrisma } from "@/lib/prisma";
  *   refund (and a repeat of either) add it once. The charge row is locked while the total moves.
  * - **Never more than was paid.** A refund that would take the total past what the payer paid is kept out of the total and
  *   raised to staff.
- * - The refund is a money-out line in the club's ledger when the club has the ledger on.
+ * - **Only the payment that was counted.** A payment taken for a charge that could not accept it (a second payment, or one for
+ *   a cancelled charge) is kept for staff and was never counted, so a refund of it is kept as a record only: it changes
+ *   neither the charge nor the ledger.
+ * - **A completed refund that arrives before its payment is counted** is raised to staff, as the provider will not send it again.
+ * - The refund is a money-out line in the club's ledger when the club has the ledger on and already has that payment's line.
  */
 
 type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
@@ -31,6 +35,8 @@ export async function applyClubRefund(
   now: Date,
 ): Promise<ClubRefundResult> {
   if (!event.merchantId) return { outcome: "UNMATCHED", attemptId: null, review: null };
+  // Lock the attempt first, as the payment path does, so a refund and its payment never interleave.
+  await tx.$queryRaw`SELECT "id" FROM "ClubCardPaymentAttempt" WHERE "providerPaymentId" = ${refund.paymentId} FOR UPDATE`;
   const attempt = await tx.clubCardPaymentAttempt.findUnique({
     where: { providerPaymentId: refund.paymentId },
     select: {
@@ -45,11 +51,15 @@ export async function applyClubRefund(
       connection: { select: { providerAccountId: true } },
     },
   });
-  if (!attempt || attempt.status !== "SUCCEEDED") return { outcome: "UNMATCHED", attemptId: attempt?.id ?? null, review: null };
+  if (!attempt) return { outcome: "UNMATCHED", attemptId: null, review: null };
   if (event.merchantId !== attempt.providerAccountId || event.merchantId !== attempt.connection.providerAccountId) {
     return { outcome: "MERCHANT_MISMATCH", attemptId: attempt.id, review: null };
   }
   const completed = internalRefundStatus(refund.status) === "SUCCEEDED";
+  if (attempt.status !== "SUCCEEDED") {
+    // The payment is not counted yet, and a completed refund will not be sent again: staff must look at it.
+    return { outcome: "UNMATCHED", attemptId: attempt.id, review: completed ? "REFUND_BEFORE_PAYMENT" : null };
+  }
   if ((refund.locationId && refund.locationId !== attempt.providerLocationId) || refund.currency !== attempt.currency) {
     return { outcome: "AMOUNT_MISMATCH", attemptId: attempt.id, review: completed ? "REFUND_MISMATCH" : null };
   }
@@ -59,13 +69,32 @@ export async function applyClubRefund(
   await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "id" = ${attempt.chargeId} FOR UPDATE`;
   const charge = await tx.clubCharge.findUnique({
     where: { id: attempt.chargeId },
-    select: { id: true, organizationId: true, description: true, paidCents: true, refundedCents: true },
+    select: { id: true, organizationId: true, description: true, paidCents: true, paidByAttemptId: true, refundedCents: true },
   });
   if (!charge || charge.organizationId !== attempt.organizationId) return { outcome: "UNMATCHED", attemptId: attempt.id, review: null };
 
   // The same refund seen again, from its other event or a repeat, is already in the total.
   const known = await tx.clubChargeRefund.findUnique({ where: { providerRefundId: refund.id }, select: { id: true } });
   if (known) return { outcome: "ALREADY_APPLIED", attemptId: attempt.id, review: null };
+
+  const counted = charge.paidByAttemptId === attempt.id;
+  if (!counted) {
+    // Money taken for a charge that could not accept it. Keep the refund as a record; the charge and the ledger do not move.
+    await tx.clubChargeRefund.create({
+      data: {
+        organizationId: charge.organizationId,
+        chargeId: charge.id,
+        attemptId: attempt.id,
+        providerRefundId: refund.id,
+        providerPaymentId: refund.paymentId,
+        amountCents: refund.amountCents,
+        currency: refund.currency,
+        refundedAt: refund.updatedAt ?? event.occurredAt ?? now,
+      },
+      select: { id: true },
+    });
+    return { outcome: "REFUND_OF_REVIEWED_PAYMENT", attemptId: attempt.id, review: null };
+  }
 
   const paidCents = charge.paidCents ?? attempt.amountCents;
   if (charge.refundedCents + refund.amountCents > paidCents) {
@@ -91,7 +120,8 @@ export async function applyClubRefund(
     data: { refundedCents: charge.refundedCents + refund.amountCents, lastRefundedAt: refundedAt, paidCents },
     select: { id: true },
   });
-  await addCardLedgerLine(tx, {
+  // A refund line only where the payment's own line is there, so the ledger never shows money out that it never took in.
+  if (await hasCardLedgerLine(tx, charge.organizationId, cardPaymentLedgerKey(attempt.id))) await addCardLedgerLine(tx, {
     kind: "EXPENSE",
     key: cardRefundLedgerKey(row.id),
     organizationId: charge.organizationId,

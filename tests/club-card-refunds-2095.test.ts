@@ -238,6 +238,45 @@ describe("refunds on a club charge", () => {
     expect(db.refunds).toHaveLength(0);
   });
 
+  it("raises a completed refund that arrives before its payment is counted, and stays quiet for an unknown payment", async () => {
+    const early = await refund({ eventId: "evt-early" });
+    expect(early).toMatchObject({ outcome: "UNMATCHED", review: { attemptId: "attempt-A", reason: "REFUND_BEFORE_PAYMENT" } });
+    expect((await refund({ eventId: "evt-early-pending", refundId: "refund-p", status: "PENDING" })).review).toBeNull();
+    expect((await refund({ eventId: "evt-unknown", refundId: "refund-u", paymentId: "pay-unknown" })).review).toBeNull();
+    expect(db.refunds).toHaveLength(0);
+  });
+
+  it("keeps a refund of a duplicate payment as a record only: the charge, chip and ledger do not move", async () => {
+    await paid("A");
+    db.attempts.push({ ...db.attempts[0], id: "attempt-A2", status: "PROCESSING", providerPaymentId: "pay-A2" });
+    const dup = await apply({
+      event_id: "evt-dup",
+      type: "payment.updated",
+      merchant_id: "MERCHANT-A",
+      created_at: "2026-12-10T15:05:00Z",
+      data: { object: { payment: { id: "pay-A2", status: "COMPLETED", amount_money: { amount: PAID_CENTS, currency: "USD" }, location_id: "LOCATION-A", reference_id: "attempt-A2" } } },
+    });
+    expect(dup.outcome).toBe("DUPLICATE_PAYMENT");
+    const result = await refund({ eventId: "evt-dup-r", refundId: "refund-dup", paymentId: "pay-A2" });
+    expect(result).toMatchObject({ outcome: "REFUND_OF_REVIEWED_PAYMENT", review: null });
+    expect(chargeA()).toMatchObject({ refundedCents: 0, lastRefundedAt: null, status: "PAID" });
+    expect(chargeRefundState(chargeA())).toBe("NONE");
+    expect(db.ledger.filter((l) => l.kind === "EXPENSE")).toHaveLength(0);
+    expect(balance("club-a")).toBe(PAID_CENTS);
+    expect(db.refunds).toHaveLength(1);
+    // Seen again, it is not recorded twice.
+    expect((await refund({ eventId: "evt-dup-r2", refundId: "refund-dup", paymentId: "pay-A2" })).outcome).toBe("ALREADY_APPLIED");
+    expect(db.refunds).toHaveLength(1);
+  });
+
+  it("keeps a refund of a payment taken for a cancelled charge as a record only", async () => {
+    chargeA().status = "CANCELLED";
+    expect((await paid("A")).outcome).toBe("CHARGE_CANCELLED");
+    expect((await refund({ eventId: "evt-can-r" })).outcome).toBe("REFUND_OF_REVIEWED_PAYMENT");
+    expect(chargeA()).toMatchObject({ refundedCents: 0, lastRefundedAt: null, status: "CANCELLED" });
+    expect(db.ledger).toHaveLength(0);
+  });
+
   it("keeps a refund that would pass what was paid out of the total and raises it", async () => {
     await paid("A");
     const result = await refund({ eventId: "evt-big", amount: PAID_CENTS + 1 });
@@ -281,6 +320,15 @@ describe("the club ledger lines", () => {
     await refund({ eventId: "evt-off" });
     expect(db.ledger).toHaveLength(0);
     expect(chargeA().refundedCents).toBe(1000);
+  });
+
+  it("adds no refund line when the ledger was turned on after the payment (no back-fill)", async () => {
+    db.features.splice(0, db.features.length, ...db.features.filter((f) => !(f.organizationId === "club-a" && f.featureKey === "club-ledger")));
+    await paid("A");
+    db.features.push({ organizationId: "club-a", featureKey: "club-ledger" });
+    expect((await refund({ eventId: "evt-late" })).outcome).toBe("REFUND_APPLIED");
+    expect(chargeA().refundedCents).toBe(1000);
+    expect(db.ledger).toHaveLength(0);
   });
 
   it("puts a club's lines only in that club's ledger", async () => {

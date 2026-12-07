@@ -100,13 +100,18 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
    refund id, so the created and updated events of one refund, and any repeat, add it once. Partial refunds add up on the
    charge (`refundedCents`, `lastRefundedAt`); the total can never pass what the payer paid (`paidCents`), and a refund that
    would is kept out of the total and raises the same urgent alert. The charge stays `PAID` (it can't be paid again) and the
-   director's list and the payer's page show "Refunded" or "Partly refunded" with the amount and date. The audit entry
-   holds ids and amounts only.
+   director's list and the payer's page show "Refunded" for a full refund; a partial refund keeps the "Paid in full" chip with a line under it ("partly refunded $20.00 on Dec 3, 2026"), and the payer's page says "Partly refunded" in its notice. The audit entry
+   holds ids and amounts only. Only the payment that was counted as paying the charge (`paidByAttemptId`) can be refunded
+   on it: a refund of a second payment, or of one taken for a cancelled charge, is kept as a record only and changes nothing
+   (outcome `REFUND_OF_REVIEWED_PAYMENT`). A completed refund that arrives before its payment is counted raises the urgent
+   alert (`REFUND_BEFORE_PAYMENT`), as Square will not send it again. A refund of a payment id we do not know is ignored.
+   Refunds made after a church disconnects its Square account will not arrive, because Square stops sending notices once
+   access is revoked.
 9. **Ledger lines.** When the club has the optional ledger (#1693, `club-ledger`) on, each counted card payment is a
    money-in line for everything the payer paid, and each completed refund a money-out line (category "Other",
    `modules/club-payments/charge-ledger.ts`), added in the same transaction. The line's idempotency key is the attempt id or
    the refund row id, so it is added once and a line the treasurer voided stays voided. A club without the ledger gets no line,
-   and turning the ledger on later does not back-fill. Ledger lines are seen only by the club's director and deputy.
+   and turning the ledger on later does not back-fill. A refund line is added only when the club's ledger already has that payment's line, so the ledger never shows a refund without its payment (the refund still counts on the charge). Ledger lines are seen only by the club's director and deputy.
 10. **Conference money is separate.** None of this reads or writes the event card path (`Payment`, `Refund`,
     `SquareWebhookEvent`), so the conference's Square reports and the event money report do not change.
 

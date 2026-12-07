@@ -280,6 +280,7 @@ export const CLUB_WEBHOOK_OUTCOMES = [
   "REFUND_APPLIED",
   "REFUND_NOT_COMPLETED",
   "REFUND_EXCEEDS_PAYMENT",
+  "REFUND_OF_REVIEWED_PAYMENT",
   "IGNORED",
 ] as const;
 export type ClubWebhookOutcome = (typeof CLUB_WEBHOOK_OUTCOMES)[number];

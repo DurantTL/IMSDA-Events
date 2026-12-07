@@ -234,7 +234,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
           {page.charges.map((charge) => (
             <li className={styles.charge} key={charge.id}>
               <h3 className={styles.title}>{charge.description}</h3>
-              <span className={`status-chip ${styles.chip} ${charge.refundState === "NONE" ? clubChargeStatusTones[charge.status] : "neutral"}`}>{charge.refundState === "NONE" ? clubChargeStatusLabels[charge.status] : clubChargeRefundLabels[charge.refundState]}</span>
+              <span className={`status-chip ${styles.chip} ${charge.refundState === "FULL" ? "neutral" : clubChargeStatusTones[charge.status]}`}>{charge.refundState === "FULL" ? clubChargeRefundLabels.FULL : clubChargeStatusLabels[charge.status]}</span>
               <p className={styles.amount}>
                 <Money cents={charge.amountCents} />
                 {charge.payerPaysCardFee ? <> (payer total with card fee <Money cents={charge.quote.totalCents} />)</> : " (club pays the card fee)"}

@@ -7363,6 +7363,8 @@ model ClubCharge {
   paidAt             DateTime?
   /// What the payer paid in all (price plus any card fee), set when the payment is counted (#2095). Null before then.
   paidCents          Int?
+  /// The card payment attempt whose money was counted as this charge being paid (#2095). A refund counts only against that payment.
+  paidByAttemptId    String?
   /// The total of completed refunds (#2095), made in the club's own payment dashboard and read from its signed webhook.
   refundedCents      Int                  @default(0)
   lastRefundedAt     DateTime?
