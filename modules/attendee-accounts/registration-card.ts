@@ -1,3 +1,4 @@
+import { compactEventDateRange } from "@/modules/calendar/domain";
 import { formatCents } from "@/modules/payments/format-cents";
 import { registrationMoneyStatus } from "@/modules/registrations/status-words";
 import type { AttendeeRegistrationSummary } from "@/modules/attendee-accounts/registrations-repository";
@@ -82,13 +83,10 @@ export function registrationMoneySummary(registration: CardRegistration): Regist
 export function eventCardDates(event: { startsAt: string; endsAt: string; timezone: string }) {
   const part = (options: Intl.DateTimeFormatOptions, iso: string) =>
     new Intl.DateTimeFormat("en-US", { ...options, timeZone: event.timezone }).format(new Date(iso));
-  const full = { month: "long", day: "numeric", year: "numeric" } as const;
-  const start = part(full, event.startsAt);
-  const end = part(full, event.endsAt);
   return {
     month: part({ month: "short" }, event.startsAt),
     day: part({ day: "numeric" }, event.startsAt),
-    range: start === end ? start : `${start} – ${end}`,
+    range: compactEventDateRange(new Date(event.startsAt), new Date(event.endsAt), event.timezone),
   };
 }
 
