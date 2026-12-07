@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Ban, Pencil, Plus, Receipt } from "lucide-react";
+import { Ban, FileText, Paperclip, Pencil, Plus, Receipt, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { GetFilterForm } from "@/components/get-filter-form";
@@ -23,6 +23,11 @@ import {
   type ClubLedgerKind,
   type LedgerEntryView,
 } from "@/modules/club-ledger/domain";
+import {
+  CLUB_LEDGER_RECEIPT_ACCEPT,
+  CLUB_LEDGER_RECEIPT_MAX_BYTES,
+  clubLedgerReceiptFileMessages,
+} from "@/modules/club-ledger/receipt-rules";
 import type { ClubLedgerPageView } from "@/modules/club-ledger/repository";
 import { Money } from "@/components/exact-value";
 import { formatCents } from "@/modules/payments/format-cents";
@@ -179,6 +184,104 @@ function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organi
   );
 }
 
+/**
+ * One line's paper receipt (#1693, piece 3): "Attach receipt" while there is none, then a link to open it and "Remove
+ * receipt" (with the shared confirm dialog). A voided line keeps its receipt, so the link and Remove stay; attaching to a
+ * voided line is not offered. The file's type and size are checked again on the server.
+ */
+function ReceiptControls({ organizationId, entry, onChanged }: { organizationId: string; entry: LedgerEntryView; onChanged: (text: string) => void }) {
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const attachRef = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState("");
+  const [removeError, setRemoveError] = useState("");
+  const hasReceipt = Boolean(entry.receiptFileName);
+  const what = `${clubLedgerKindLabels[entry.kind].toLowerCase()} line, ${entry.description}`;
+  const receiptUrl = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/receipt`;
+  if (!hasReceipt && entry.isVoided) return null;
+
+  async function attach(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    if (file.size === 0) return setError(notSavedMessage(clubLedgerReceiptFileMessages.FILE_EMPTY));
+    if (file.size > CLUB_LEDGER_RECEIPT_MAX_BYTES) return setError(notSavedMessage(clubLedgerReceiptFileMessages.FILE_TOO_LARGE));
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(receiptUrl, { method: "POST", body });
+      const result = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(result.message ?? "The receipt could not be saved.");
+      onChanged(`Receipt attached to ${entry.description}.`);
+      router.refresh();
+    } catch (caught) {
+      setError(notSavedMessage(caught instanceof Error ? caught.message : "The receipt could not be saved."));
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    setRemoveError("");
+    try {
+      const response = await fetch(receiptUrl, { method: "DELETE" });
+      const result = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(result.message ?? "The receipt could not be removed.");
+      setRemoving(false);
+      onChanged(`Receipt removed from ${entry.description}.`);
+      router.refresh();
+      // The Remove button goes away with the receipt: focus lands on this line's Attach button when it is there.
+      window.setTimeout(() => attachRef.current?.focus(), 150);
+    } catch (caught) {
+      setRemoveError(notSavedMessage(caught instanceof Error ? caught.message : "The receipt could not be removed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className={styles.actions}>
+        {hasReceipt ? (
+          <>
+            <a className="secondary-button" href={receiptUrl} rel="noopener" target="_blank">
+              <FileText aria-hidden="true" size={16} /> Attached receipt<span className="sr-only">{` for ${what}, ${entry.receiptFileName}. ${entry.receiptContentType === "application/pdf" ? "Downloads the PDF" : "Opens in a new tab"}`}</span>
+            </a>
+            <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setRemoveError(""); setRemoving(true); }} type="button">
+              <Trash2 aria-hidden="true" size={16} /> Remove receipt<span className="sr-only">{` for ${what}`}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <input accept={CLUB_LEDGER_RECEIPT_ACCEPT} aria-hidden="true" className="sr-only" onChange={(event) => void attach(event.target.files?.[0])} ref={inputRef} tabIndex={-1} type="file" />
+            <button className="secondary-button" disabled={busy} onClick={() => inputRef.current?.click()} ref={attachRef} type="button">
+              <Paperclip aria-hidden="true" size={16} /> {busy ? "Attaching…" : "Attach receipt"}<span className="sr-only">{` to ${what}`}</span>
+            </button>
+          </>
+        )}
+      </div>
+      {error ? <p className="inline-notice error" role="alert">{error}</p> : null}
+      <ConfirmDialog
+        busy={busy}
+        busyLabel="Removing…"
+        confirmLabel="Remove receipt"
+        destructive
+        error={removeError}
+        onCancel={() => setRemoving(false)}
+        onConfirm={() => void remove()}
+        open={removing}
+        title="Remove this receipt?"
+      >
+        <p>The attached file is deleted. The ledger line stays as it is, and you can attach a receipt again.</p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
 function EntryActions({ organizationId, entry, onVoided }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -253,7 +356,7 @@ function EntryActions({ organizationId, entry, onVoided }: { organizationId: str
   );
 }
 
-function EntryRow({ organizationId, entry, onVoided }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void }) {
+function EntryRow({ organizationId, entry, onVoided, onReceipt }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void; onReceipt: (text: string) => void }) {
   const kind: ClubLedgerKind = entry.kind;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusAfterVoid = useRef(false);
@@ -277,6 +380,7 @@ function EntryRow({ organizationId, entry, onVoided }: { organizationId: string;
       {entry.runningBalanceCents !== null ? <p className={styles.meta}>Balance after this line: <Money cents={entry.runningBalanceCents} /></p> : null}
       {entry.isVoided && entry.voidReason ? <p className={styles.meta}>{`Reason: ${entry.voidReason}`}</p> : null}
       {entry.isVoided ? null : <EntryActions entry={entry} onVoided={() => { focusAfterVoid.current = true; onVoided(); }} organizationId={organizationId} />}
+      <ReceiptControls entry={entry} onChanged={onReceipt} organizationId={organizationId} />
     </li>
   );
 }
@@ -312,7 +416,7 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
         ? <p className="inline-notice">{`Nothing recorded for ${view.year}.`} Add a line below.</p>
         : (
           <ul aria-label={`Ledger lines for ${view.year}, newest first`} className={styles.list}>
-            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onVoided={() => announce(`Line voided: ${entry.description}.`)} organizationId={organizationId} />)}
+            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onReceipt={announce} onVoided={() => announce(`Line voided: ${entry.description}.`)} organizationId={organizationId} />)}
           </ul>
         )}
       <details className={`${styles.panel} ${styles.add}`}>

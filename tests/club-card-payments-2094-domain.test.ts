@@ -66,7 +66,7 @@ describe("making a charge", () => {
 });
 
 describe("card option", () => {
-  const ok = { chargeStatus: "OPEN" as const, connectionStatus: "APPROVED" as const, featureOn: true, squareConfigured: true };
+  const ok = { chargeStatus: "OPEN" as const, connectionStatus: "APPROVED" as const, featureOn: true, providerConfigured: true };
   it("is offered only for an open charge on an approved connection with the feature on and Square set up", () => {
     expect(payAvailability(ok)).toEqual({ available: true });
     expect(payAvailability({ ...ok, connectionStatus: "PAUSED" })).toMatchObject({ available: false, reason: "PAUSED" });
@@ -74,7 +74,7 @@ describe("card option", () => {
     expect(payAvailability({ ...ok, connectionStatus: null })).toMatchObject({ available: false, reason: "NO_CONNECTION" });
     expect(payAvailability({ ...ok, connectionStatus: "PENDING_APPROVAL" })).toMatchObject({ available: false, reason: "NOT_APPROVED" });
     expect(payAvailability({ ...ok, featureOn: false })).toMatchObject({ available: false, reason: "FEATURE_OFF" });
-    expect(payAvailability({ ...ok, squareConfigured: false })).toMatchObject({ available: false, reason: "NOT_CONFIGURED" });
+    expect(payAvailability({ ...ok, providerConfigured: false })).toMatchObject({ available: false, reason: "NOT_CONFIGURED" });
     expect(payAvailability({ ...ok, chargeStatus: "PAID" })).toMatchObject({ available: false, reason: "CHARGE_PAID" });
     expect(payAvailability({ ...ok, chargeStatus: "CANCELLED" })).toMatchObject({ available: false, reason: "CHARGE_CANCELLED" });
   });
