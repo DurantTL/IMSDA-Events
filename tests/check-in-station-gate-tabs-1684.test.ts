@@ -76,6 +76,39 @@ describe("station modes (#1684)", () => {
     expect(document.getElementById("cis-gate-entry")).toBeNull();
   });
 
+  it("opens on Check-in, not Gate, when gate mode is switched off and on again", async () => {
+    gateEnabled = true;
+    mount(true);
+    await act(async () => { tabs()[1]!.click(); });
+    gateEnabled = false;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    gateEnabled = true;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["Check-in", "true"], ["Gate", "false"]]);
+    expect(document.getElementById("cis-gate-entry")).toBeNull();
+  });
+
+  it("does not take focus back from the tab when returning to Check-in, but does on first load", async () => {
+    mount(true);
+    expect(document.activeElement?.id).toBe("cis-code");
+    await act(async () => { tabs()[1]!.click(); });
+    await act(async () => { tabs()[0]!.click(); });
+    expect(document.activeElement?.id).not.toBe("cis-code");
+  });
+
+  it("stops polling once stopped: a 401 from the status check stops the station and no more polls follow", async () => {
+    vi.useFakeTimers();
+    const calls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([path]) => String(path).endsWith("/gate-status")).length;
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: "STATION_INACTIVE", message: "This station has stopped." }), { status: 401 }))));
+    mount(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(calls()).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+    expect(calls()).toBe(1);
+  });
+
   it("also asks every minute", async () => {
     vi.useFakeTimers();
     mount(false);

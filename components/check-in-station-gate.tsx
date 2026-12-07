@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, ShieldAlert, WifiOff, XCircle } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   GATE_NAME_MESSAGE,
   GATE_NAME_MIN_LENGTH,
@@ -91,6 +91,13 @@ export function CheckInStationGate({
   const [arrivalError, setArrivalError] = useState("");
   const keys = useRef(new Map<string, string>());
   const inputRef = useRef<HTMLInputElement>(null);
+  // After "Log arrival at gate" the button is gone, so focus moves to the "Arrived at gate" line that replaced it.
+  const [focusArrival, setFocusArrival] = useState("");
+  const arrivedLines = useRef(new Map<string, HTMLParagraphElement>());
+  useEffect(() => {
+    if (!focusArrival) return;
+    arrivedLines.current.get(focusArrival)?.focus();
+  }, [focusArrival]);
 
   async function lookup(event: FormEvent) {
     event.preventDefault();
@@ -149,6 +156,7 @@ export function CheckInStationGate({
     }
     keys.current.delete(person.attendeeId);
     setArrivals((current) => ({ ...current, [person.attendeeId]: result.data.arrivedAtLabel }));
+    setFocusArrival(person.attendeeId);
     onArrival?.();
   }
 
@@ -209,7 +217,16 @@ export function CheckInStationGate({
               </p>
               <p className={styles.gateReminder}>{gateStateReminder(person.state)}</p>
               {arrivedLabel ? (
-                <p className={styles.gateArrived}>Arrived at gate {arrivedLabel}</p>
+                <p
+                  className={styles.gateArrived}
+                  tabIndex={-1}
+                  ref={(node) => {
+                    if (node) arrivedLines.current.set(person.attendeeId, node);
+                    else arrivedLines.current.delete(person.attendeeId);
+                  }}
+                >
+                  Arrived at gate {arrivedLabel}
+                </p>
               ) : (
                 <button
                   type="button"

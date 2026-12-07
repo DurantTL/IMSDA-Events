@@ -5,6 +5,7 @@ import { loadScopedToolEvent, ScopedToggleError } from "@/modules/event-modules/
 import { isAreaCoordinator } from "@/modules/organizations/area-coordinators";
 import { areaCoordinatorGateActor, type GateActor } from "@/modules/checkin-stations/gate-service";
 import { stationApiError, stationJson } from "@/modules/checkin-stations/http";
+import { StationServiceError } from "@/modules/checkin-stations/service";
 
 /**
  * Gate mode (#1684) for an Area Coordinator, from the coordinator portal. It is one narrow ability: switch the optional gate tool
@@ -23,9 +24,15 @@ export async function gateActorForCoordinator(actor: { accountId: string }, even
   return (await gateEventForCoordinator(actor, eventId)).gate;
 }
 
+export const GATE_MODE_OFF_COORDINATOR_MESSAGE = "Gate mode is off. Switch it on above to use it.";
+
 /** The same answers as the station routes, and a refusal that tells a non-coordinator nothing. */
 export function gateCoordinatorApiError(error: unknown) {
   if (error instanceof ScopedToggleError) return stationJson({ error: error.code, message: error.message }, { status: 404 });
   if (error instanceof AccessDeniedError) return stationJson({ error: error.code, message: error.message }, { status: error.status });
+  // The station's wording points at the Gate tab; the coordinator's switch is on the same page.
+  if (error instanceof StationServiceError && error.code === "GATE_MODE_OFF") {
+    return stationJson({ error: error.code, message: GATE_MODE_OFF_COORDINATOR_MESSAGE }, { status: 403 });
+  }
   return stationApiError(error);
 }

@@ -157,7 +157,9 @@ describe("coordinator gate routes (#1684)", () => {
 
   it("refuses a lookup while gate mode is off", async () => {
     mocks.gateLookup.mockRejectedValue(new mocks.MockServiceError("GATE_MODE_OFF"));
-    expect((await lookupPost(send(`${base}/lookup`, { kind: "name", value: "Avery" }), context)).status).toBe(403);
+    const response = await lookupPost(send(`${base}/lookup`, { kind: "name", value: "Avery" }), context);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "GATE_MODE_OFF", message: "Gate mode is off. Switch it on above to use it." });
   });
 
   it("logs an arrival and downloads the list as a named CSV", async () => {
@@ -183,6 +185,8 @@ describe("staff export and the station's gate status (#1684)", () => {
     const response = await gateStatusPost(send("/api/check-in-station/gate-status", {}));
     expect(await response.json()).toEqual({ enabled: true });
     expect(mocks.isGateModeEnabled).toHaveBeenCalledWith("event_1");
+    // A background poll must not bump the station's last-seen time.
+    expect(mocks.resolveStation).toHaveBeenCalledWith(expect.any(Date), { touch: false });
     mocks.resolveStation.mockResolvedValue(null);
     expect((await gateStatusPost(send("/api/check-in-station/gate-status", {}))).status).toBe(401);
   });

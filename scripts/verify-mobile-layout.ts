@@ -521,7 +521,7 @@ const pages: PageSpec[] = [
     role: "station",
     expectText: /Check-in station/i,
     prepare: async (page) => {
-      await page.getByRole("button", { name: /^Gate$/ }).click();
+      await page.getByRole("tab", { name: "Gate" }).click();
       await page.getByLabel(/Search a name or scan a pass/i).fill("Quillfeather");
       await page.getByRole("button", { name: /Look up/i }).click();
       await page.getByText(/Registered/).first().waitFor({ timeout: 5000 }).catch(() => undefined);

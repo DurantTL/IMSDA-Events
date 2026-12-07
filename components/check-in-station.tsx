@@ -148,6 +148,8 @@ export function CheckInStationScreen({
   gateModeEnabled?: boolean;
 }) {
   const [mode, setMode] = useState<StationMode>("check-in");
+  // The code box takes focus on first load only; coming back to the Check-in tab by keyboard keeps focus on the tab.
+  const [switchedTabs, setSwitchedTabs] = useState(false);
   // Gate mode can be switched on while this station is open: it is read again when the screen comes back into view and every
   // minute, so the Gate tab appears (or goes) without a reload.
   const [gateOn, setGateOn] = useState(gateModeEnabled);
@@ -201,6 +203,7 @@ export function CheckInStationScreen({
   const stoppedRef = useRef(false);
   const familyRef = useRef<StationFamily | null>(null);
   const syncRef = useRef<() => Promise<void>>(async () => {});
+  const markStoppedRef = useRef<() => void>(() => {});
   const offline = !online || unreachable;
   const waiting = stationQueuedPeopleCount(queue);
   const queuedIds = stationQueuedAttendeeIds(queue);
@@ -234,9 +237,17 @@ export function CheckInStationScreen({
   useEffect(() => {
     let cancelled = false;
     async function refreshGateMode() {
-      if (document.visibilityState === "hidden" || !navigator.onLine) return;
+      if (stoppedRef.current || document.visibilityState === "hidden" || !navigator.onLine) return;
       const result = await post<{ enabled: boolean }>("/api/check-in-station/gate-status", {});
-      if (!cancelled && result.ok && typeof result.data.enabled === "boolean") setGateOn(result.data.enabled);
+      if (cancelled) return;
+      if (!result.ok) {
+        if (result.status === 401) markStoppedRef.current();
+        return;
+      }
+      if (typeof result.data.enabled !== "boolean") return;
+      setGateOn(result.data.enabled);
+      // Off: back to Check-in, so switching gate mode on again later does not open on Gate.
+      if (!result.data.enabled) setMode("check-in");
     }
     const timer = window.setInterval(() => { void refreshGateMode(); }, 60_000);
     const onVisible = () => { void refreshGateMode(); };
@@ -429,6 +440,10 @@ export function CheckInStationScreen({
     writeJustIn(stationId, []);
     setStopped(true);
   }
+
+  useEffect(() => {
+    markStoppedRef.current = markStopped;
+  });
 
   function reset() {
     setHandOut(noHandOut);
@@ -716,7 +731,7 @@ export function CheckInStationScreen({
         )}
       </div>
 
-      {gateOn && <StationModeSwitch mode={mode} onChange={setMode} />}
+      {gateOn && <StationModeSwitch mode={mode} onChange={(next) => { setSwitchedTabs(true); setMode(next); }} />}
       {inGate && (
         <div role="tabpanel" id={stationModePanel("gate").id} aria-labelledby={stationModePanel("gate").tabId} tabIndex={0}>
           <CheckInStationGate offline={offline} send={send} onStopped={markStopped} />
@@ -732,7 +747,7 @@ export function CheckInStationScreen({
             ref={inputRef}
             value={entry}
             onChange={(event) => setEntry(event.target.value)}
-            autoFocus
+            autoFocus={!switchedTabs}
             autoComplete="off"
             autoCapitalize="characters"
             autoCorrect="off"
