@@ -314,7 +314,8 @@ export function PlatformSettingsWorkspace({
       </p>
       <p className="settings-scope-note">
         <strong>Central value</strong> means one setting for the whole platform, used everywhere on the site. <strong>A template copy</strong> means
-        a starting value that is copied into each new event, which can then change its own.
+        a starting value that is copied into each new event, which can then change its own. <strong>Owned by Email</strong> means the
+        value is edited on the Email page, not here.
       </p>
 
       {confirmDialog}

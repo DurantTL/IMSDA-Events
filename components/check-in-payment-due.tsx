@@ -28,6 +28,7 @@ export function CheckInPaymentDue({
         <CreditCard aria-hidden="true" size={13} />
         <span>
           Balance due <b translate="no">{formatCents(quote.balanceCents)}</b>
+          {partySize > 1 && <> · whole registration ({partySize})</>}
         </span>
       </span>
     );

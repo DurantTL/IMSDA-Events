@@ -61,7 +61,7 @@ export default async function StaffSearchPage({ searchParams }: { searchParams: 
   const statusMessage = !state.query ? "" : shown.length > 0 ? `${shown.map((view) => `${view.entries.length} ${view.entries.length === 1 ? view.singular : view.plural}`).join(", ")}.` : notes.length > 0 ? "" : pastTheEnd ? "No more results." : "Nothing matches.";
   const resultTotal = shown.reduce((sum, view) => sum + view.entries.length, 0);
   const resultsMayContinue = views.some((view) => view.more);
-  const countLine = state.query && !limited && !pastTheEnd && resultTotal > 0 ? `${resultTotal}${resultsMayContinue ? "+" : ""} ${resultTotal === 1 && !resultsMayContinue ? "result" : "results"} for \u201c${state.query}\u201d` : "";
+  const countLine = state.query && !state.type && !limited && !pastTheEnd && resultTotal > 0 ? `${resultTotal}${resultsMayContinue ? "+" : ""} ${resultTotal === 1 && !resultsMayContinue ? "result" : "results"} for \u201c${state.query}\u201d` : "";
   const hrefFor = (page: number) => staffSearchPageHref({ query: state.query, type: state.type, page, includePast: state.includePast, includeCancelled: state.includeCancelled, event: state.event });
 
   return (

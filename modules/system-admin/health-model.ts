@@ -129,6 +129,7 @@ function sweepSignal(sweep: SweepHeartbeat | null | undefined, health: SystemHea
     return {
       key, name, checked, state: "bad", label: "Stale: stopped?", freshness: "stale", observedAt: last,
       detail: `Last succeeded ${agoLabel(sweep.ageMs ?? 0)}. Failed email is not being retried and no alerts are raised until it runs again. Ask your technical contact to check the five-minute email job.`,
+      technical: "The five-minute script should post to /api/internal/outbox/sweep.",
       when: `Stale. Last observed ${lastTime ?? "at an unknown time"}, more than 15 minutes before this page loaded. It does not show whether the job is running now.`,
     };
   }

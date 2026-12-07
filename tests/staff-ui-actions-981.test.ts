@@ -149,6 +149,8 @@ describe("empty states and the check-in desk (#981 batch 3)", () => {
     expect(compact).not.toContain("Cash or check");
     const single = renderToStaticMarkup(createElement(CheckInPaymentDue, { balanceCents: 52_500, confirmationCode: "TEST-1003", partySize: 1, compact: true }));
     expect(single).not.toContain("people on");
+    expect(single).not.toContain("whole registration");
+    expect(compact).toContain("whole registration (3)");
     const quote = inPersonCardQuote(52_500)!;
     const help = read("components/check-in-workspace.tsx");
     expect(help).toContain("How to take a card payment in the Square app");
