@@ -408,7 +408,7 @@ export function PlatformSettingsWorkspace({
           <label>
             Default timezone
             <input required maxLength={60} {...field("defaultTimezone")} {...invalidProps("defaultTimezone")} />
-            <small>An IANA name such as America/Chicago. Each event can still choose its own timezone.</small>
+            <small>For example America/Chicago. Each event can still choose its own timezone.</small>
             {fieldError("defaultTimezone")}
           </label>
           <label>

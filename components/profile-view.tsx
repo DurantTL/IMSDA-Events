@@ -93,7 +93,7 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
           <div>
             <p className="eyebrow">Your account</p>
             <h2>Edit profile</h2>
-            <p>Your details, two-step sign-in, passkeys and signed-in devices.</p>
+            <p>Your details, sign-in security and signed-in devices.</p>
           </div>
         </div>
         {staffSections}
@@ -129,7 +129,7 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
   return (
     <>
       <AccountPageBanner title="Edit profile">
-        <p>Your details, two-step sign-in, passkeys and signed-in devices.</p>
+        <p>Your details, sign-in security and signed-in devices.</p>
       </AccountPageBanner>
 
       {staffSections && <div className="account-page-body profile-portal-staff">{staffSections}</div>}

@@ -4,6 +4,7 @@ import { Money } from "@/components/exact-value";
 import styles from "@/components/home-modules.module.css";
 import type { EventsFillingUpView, MonthlyRecordsView, SeasonNumbersView } from "@/modules/system-admin/home-modules-model";
 import type { ClubApplicationsView, LiveCheckInView, MoneyThisSeasonView } from "@/modules/system-admin/home-extra-modules-model";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 /** The shared "could not read" message: never shown as zero or as nothing waiting. */
 function Unavailable({ what }: { what: string }) {
@@ -74,7 +75,7 @@ export function SeasonNumbersModule({ view }: { view: SeasonNumbersView | null }
   if (!view) return <Unavailable what="The season numbers" />;
   return (
     <div className={styles.module} data-testid="home-season-numbers">
-      <p className={styles.rowText}>Club year {view.clubYear}</p>
+      <p className={styles.rowText}>Club year {yearLabel(view.clubYear)}</p>
       <ul className={styles.tiles}>
         {view.tiles.map((tile) => (
           <li key={tile.key} className={styles.tile} data-tile={tile.key}>
@@ -167,13 +168,13 @@ export function MoneyThisSeasonModule({ view }: { view: MoneyThisSeasonView | nu
   if (view.totals.eventCount === 0) {
     return (
       <div className={styles.module} data-testid="home-money-this-season">
-        <p className={styles.message} data-testid="home-money-empty"><strong>No events this season that you can open Payments for.</strong> They show here once they are set up for club year {view.clubYear}.</p>
+        <p className={styles.message} data-testid="home-money-empty"><strong>No events this season that you can open Payments for.</strong> They show here once they are set up for club year {yearLabel(view.clubYear)}.</p>
       </div>
     );
   }
   return (
     <div className={styles.module} data-testid="home-money-this-season">
-      <p className={styles.rowText}>Club year {view.clubYear}, {view.totals.eventCount === 1 ? "1 event" : `${view.totals.eventCount} events`}</p>
+      <p className={styles.rowText}>Club year {yearLabel(view.clubYear)}, {view.totals.eventCount === 1 ? "1 event" : `${view.totals.eventCount} events`}</p>
       <dl className={`${styles.counts} ${styles.moneyCounts}`} data-testid="home-money-totals">
         <div><dt>Collected</dt><dd><Money cents={view.totals.collectedCents} /></dd></div>
         <div><dt>Still owed</dt><dd><Owed cents={view.totals.owedCents} /></dd></div>
