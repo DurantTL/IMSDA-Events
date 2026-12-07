@@ -109,6 +109,8 @@ export type MemberHonorEntryRecord = {
   recordedAtOrganizationId: string;
   recordedAtOrganizationName: string;
   createdAt: string;
+  /** Whether Remove is offered (#2163): false once a certificate exists for this person and honor, or a weekend completion points at it. */
+  removable?: boolean;
   /** Null unless the entry was voided; the entry itself is never changed. */
   voided: MemberHonorEntryVoidRecord | null;
 };
