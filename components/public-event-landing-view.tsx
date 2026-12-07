@@ -8,9 +8,7 @@ import {
   Megaphone,
   Paperclip,
 } from "lucide-react";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
 import { calendarDateIn } from "@/modules/calendar/domain";
@@ -248,15 +246,7 @@ export function PublicEventLandingView({
 
   return (
     <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="events" currentKind="location" />
-          <div className="public-header-links">
-            <PublicHeaderSessionLinks navLinks={[]} />
-          </div>
-        </div>
-      </header>
+      <PublicSiteBar current="events" currentKind="location" />
       {!preview && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
       <SiteNoticesView notices={activeNotices(hubContent, calendarDateIn(new Date()))} />
       <TranslateHint />

@@ -50,6 +50,9 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
     const source = read("components/brand-link.tsx");
     expect(source).toContain('BRAND_HOME_HREF = "/"');
     expect(source).toContain('destination = "calendar"');
+    // The shared top bar (`PublicSiteBar`) sends the logo Home only when the page names its section with `current`.
+    expect(sourceFiles.filter((file) => /destination="home"/.test(read(file))).sort()).toEqual(["components/public-site-bar.tsx"]);
+    expect(read("components/public-site-bar.tsx")).toMatch(/current\s*\?[\s\S]*destination="home"/);
     const homePages = [
       "components/public-home-page.tsx",
       "app/(public)/calendar/page.tsx",
@@ -59,9 +62,7 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
       "components/public-event-landing-view.tsx",
       "app/(public)/events/[eventSlug]/loading.tsx",
     ];
-    const found = sourceFiles.filter((file) => /destination="home"/.test(read(file))).sort();
-    expect(found).toEqual([...homePages].sort());
-    for (const file of homePages) expect(read(file), file).toContain('destination="home"');
+    for (const file of homePages) expect(read(file), file).toMatch(/<PublicSiteBar current="/);
   });
 
   it("opens the calendar in the top window from the embedded registration pages", () => {

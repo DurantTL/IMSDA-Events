@@ -22,7 +22,7 @@ page that replaced them.
 
 | Area | Menu | Items | Source |
 | --- | --- | --- | --- |
-| Public site | Header | Home, Events, Calendar, Club ministry; then Sign in, or My account / Staff workspace for a signed-in person. Staff can add header and footer links on the site content page. | `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
+| Public site | Top bar (shared with the sign-in and registration pages) | Logo (Home); tabs Events, Calendar, Club ministry; a Help button; then Sign in, or My account / Staff workspace for a signed-in person. On a phone the tabs and Sign in are in a Menu. Staff can add header and footer links on the site content page. | `components/shared-top-bar.tsx`, `components/public-site-bar.tsx`, `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
 | Your account | Account tabs | Overview, My registrations, Profile, My club / My clubs, Club coordination, Leader directory, Help | `components/account-portal-nav.ts` |
 | Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster, Forms, Club events, Honors, Class tracking, Monthly Records, Orders, Health, Club settings | `modules/club-rosters/portal-nav.ts` |
 | Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it; Shared with you while a club has given the coordinator access to a club-made form | `components/area-clubs-subnav.tsx` |

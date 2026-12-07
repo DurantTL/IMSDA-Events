@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { BrandLink } from "@/components/brand-link";
 import { CertificateCheckForm } from "@/components/certificate-check-form";
 import { CERTIFICATE_NOT_FOUND_MESSAGE, normalizeCertificateCode } from "@/modules/club-certificates/domain";
+import { PublicSiteBar } from "@/components/public-site-bar";
 
 export const dynamic = "force-dynamic";
 
@@ -24,17 +25,20 @@ export default async function VerifyPage({ searchParams }: { searchParams: Promi
     if (code) redirect(`/verify/${code}`);
   }
   return (
-    <main className="auth-page">
-      <section className="auth-card">
-        <BrandLink className="auth-brand" wordmark />
-        <div className="auth-heading">
-          <p className="eyebrow">Certificate check</p>
-          <h1>Check a certificate</h1>
-          <p>Type the verification number printed on the certificate, or scan its QR code.</p>
-        </div>
-        {entered !== undefined && entered.trim() !== "" && <p className="inline-notice" role="alert">{CERTIFICATE_NOT_FOUND_MESSAGE}</p>}
-        <CertificateCheckForm />
-      </section>
-    </main>
+    <>
+      <PublicSiteBar />
+      <main className="auth-page">
+        <section className="auth-card">
+          <BrandLink className="auth-brand" wordmark />
+          <div className="auth-heading">
+            <p className="eyebrow">Certificate check</p>
+            <h1>Check a certificate</h1>
+            <p>Type the verification number printed on the certificate, or scan its QR code.</p>
+          </div>
+          {entered !== undefined && entered.trim() !== "" && <p className="inline-notice" role="alert">{CERTIFICATE_NOT_FOUND_MESSAGE}</p>}
+          <CertificateCheckForm />
+        </section>
+      </main>
+    </>
   );
 }

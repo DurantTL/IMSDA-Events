@@ -4,6 +4,7 @@ import { BrandLink } from "@/components/brand-link";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { getPrisma } from "@/lib/prisma";
 import { getAnnouncementOptOutState, resolveUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import {
   maskEmailAddress,
   unsubscribeApiPath,
@@ -68,64 +69,67 @@ export default async function UnsubscribePage({
   const action = unsubscribeApiPath(token);
 
   return (
-    <main className="auth-page">
-      <section className="auth-card">
-        <BrandLink className="auth-brand" wordmark />
-        <div className="auth-heading">
-          <p className="eyebrow">Email preferences</p>
-          <h1>{event ? "Event announcements and reminders" : club ? (calendar ? "Club calendar reminders" : "Club messages") : "Club messages and announcements"}</h1>
-          <p>
-            Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : club ? `${clubThing} from ${club.name}` : `messages from clubs and announcements from ${branding.productName}`}.
+    <>
+      <PublicSiteBar />
+      <main className="auth-page">
+        <section className="auth-card">
+          <BrandLink className="auth-brand" wordmark />
+          <div className="auth-heading">
+            <p className="eyebrow">Email preferences</p>
+            <h1>{event ? "Event announcements and reminders" : club ? (calendar ? "Club calendar reminders" : "Club messages") : "Club messages and announcements"}</h1>
+            <p>
+              Settings for <strong>{maskEmailAddress(subject.email)}</strong>, for {event ? `announcements and reminders from ${event.name}` : club ? `${clubThing} from ${club.name}` : `messages from clubs and announcements from ${branding.productName}`}.
+            </p>
+          </div>
+          {done && <p className="inline-notice success" role="status">{done}</p>}
+          <p role="status">
+            {state.all
+              ? (club ? `You are not getting club messages, calendar reminders or ${branding.productName} announcements.` : `You are not getting announcements or reminders for any ${branding.shortName} event.`)
+              : state.event
+                ? "You are not getting announcements or reminders for this event."
+                : state.club && club
+                  ? `You are not getting ${clubThing} from ${club.name}.`
+                  : event
+                    ? "You are getting announcements and reminders for this event."
+                    : club
+                      ? `You are getting ${clubThing} from ${club.name}.`
+                      : `You are getting club messages and ${branding.productName} announcements.`}
           </p>
-        </div>
-        {done && <p className="inline-notice success" role="status">{done}</p>}
-        <p role="status">
-          {state.all
-            ? (club ? `You are not getting club messages, calendar reminders or ${branding.productName} announcements.` : `You are not getting announcements or reminders for any ${branding.shortName} event.`)
-            : state.event
-              ? "You are not getting announcements or reminders for this event."
-              : state.club && club
-                ? `You are not getting ${clubThing} from ${club.name}.`
-                : event
-                  ? "You are getting announcements and reminders for this event."
-                  : club
-                    ? `You are getting ${clubThing} from ${club.name}.`
-                    : `You are getting club messages and ${branding.productName} announcements.`}
-        </p>
-        {event && !state.event && !state.all && (
-          <form method="post" action={action}>
-            <input type="hidden" name="action" value="event" />
-            <button className="primary-button" type="submit">Stop announcements and reminders for this event</button>
-          </form>
-        )}
-        {club && !state.club && !state.all && (
-          <form method="post" action={action}>
-            <input type="hidden" name="action" value="club" />
-            <button className="primary-button" type="submit">Stop {calendar ? "calendar reminders" : "messages"} from {club.name}</button>
-          </form>
-        )}
-        {!state.all && (
-          <form method="post" action={action}>
-            <input type="hidden" name="action" value="all" />
-            <button className="secondary-button" type="submit">Stop all {branding.productName} announcements and reminders</button>
-          </form>
-        )}
-        {optedOut && (
-          <form method="post" action={action}>
-            <input type="hidden" name="action" value="resubscribe" />
-            <button className="secondary-button" type="submit">{club && !state.all ? `Start getting ${clubThing} from ${club.name} again` : "Start getting announcements and reminders again"}</button>
-          </form>
-        )}
-        <p className="quiet-copy">
-          {event
-            ? "This only covers announcements and reminders from the event team, such as a reminder to finish a club registration. "
-            : club && !state.all
-              ? `Stopping ${clubThing} from ${club.name} does not change anything else you get from ${branding.productName}${calendar ? ", including that club's messages" : ""}. `
-              : `This covers messages from clubs and announcements from ${branding.productName}. `}
-          You will still get messages about your registration: confirmations, receipts,
-          balance reminders, waitlist and transfer notices, and safety or schedule changes.
-        </p>
-      </section>
-    </main>
+          {event && !state.event && !state.all && (
+            <form method="post" action={action}>
+              <input type="hidden" name="action" value="event" />
+              <button className="primary-button" type="submit">Stop announcements and reminders for this event</button>
+            </form>
+          )}
+          {club && !state.club && !state.all && (
+            <form method="post" action={action}>
+              <input type="hidden" name="action" value="club" />
+              <button className="primary-button" type="submit">Stop {calendar ? "calendar reminders" : "messages"} from {club.name}</button>
+            </form>
+          )}
+          {!state.all && (
+            <form method="post" action={action}>
+              <input type="hidden" name="action" value="all" />
+              <button className="secondary-button" type="submit">Stop all {branding.productName} announcements and reminders</button>
+            </form>
+          )}
+          {optedOut && (
+            <form method="post" action={action}>
+              <input type="hidden" name="action" value="resubscribe" />
+              <button className="secondary-button" type="submit">{club && !state.all ? `Start getting ${clubThing} from ${club.name} again` : "Start getting announcements and reminders again"}</button>
+            </form>
+          )}
+          <p className="quiet-copy">
+            {event
+              ? "This only covers announcements and reminders from the event team, such as a reminder to finish a club registration. "
+              : club && !state.all
+                ? `Stopping ${clubThing} from ${club.name} does not change anything else you get from ${branding.productName}${calendar ? ", including that club's messages" : ""}. `
+                : `This covers messages from clubs and announcements from ${branding.productName}. `}
+            You will still get messages about your registration: confirmations, receipts,
+            balance reminders, waitlist and transfer notices, and safety or schedule changes.
+          </p>
+        </section>
+      </main>
+    </>
   );
 }

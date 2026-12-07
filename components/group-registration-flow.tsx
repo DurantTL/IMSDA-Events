@@ -4,6 +4,8 @@ import type { SecurityCheckConfig } from "@/components/security-check/security-c
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, UsersRound } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
+import { publicExploreLinks } from "@/components/public-explore-nav";
+import { SharedTopBar } from "@/components/shared-top-bar";
 import { ClassPickFields } from "@/components/class-pick-fields";
 import { ClubLocationPicker, locationUnavailableLabel } from "@/components/club-location-picker";
 import { PublicRegistrationForm, type FormResponses, type RosterAttendee } from "@/components/public-registration-form";
@@ -47,7 +49,7 @@ function readSaved(eventSlug: string): Saved | null {
  * is no payment step. The server prices, checks ages and takes the seats; this
  * only guides.
  */
-export function GroupRegistrationFlow({ eventSlug, ready, topContent, securityCheck = null }: { eventSlug: string; ready: Ready; topContent?: ReactNode; securityCheck?: SecurityCheckConfig }) {
+export function GroupRegistrationFlow({ eventSlug, ready, topContent, securityCheck = null, topBarSlots }: { eventSlug: string; ready: Ready; topContent?: ReactNode; securityCheck?: SecurityCheckConfig; topBarSlots?: { help?: ReactNode; account?: ReactNode } }) {
   const { experience, locations, honorsCatalog } = ready;
   const definition = experience.form.definition;
   const pickableLocations = locations.filter((location) => (
@@ -143,11 +145,12 @@ export function GroupRegistrationFlow({ eventSlug, ready, topContent, securityCh
   if (!started) {
     return (
       <main className="public-registration-page">
-        <header className="public-registration-header">
-          <div className="public-registration-header-inner">
-            <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
-          </div>
-        </header>
+        <SharedTopBar
+          account={topBarSlots?.account}
+          brand={<BrandLink className="public-registration-brand public-event-brand-link" wordmark />}
+          help={topBarSlots?.help}
+          links={publicExploreLinks()}
+        />
         <section className="public-manage-card public-group-flow-card">
           <p className="public-registration-eyebrow">{`${GROUP_LABEL} registration · ${ready.event.name}`}</p>
           <h1><UsersRound aria-hidden="true" size={22} /> Register as a group or individual</h1>
@@ -195,6 +198,7 @@ export function GroupRegistrationFlow({ eventSlug, ready, topContent, securityCh
       pricingDate={experience.pricingDate}
       topContent={topContent}
       securityCheck={securityCheck}
+      topBarSlots={topBarSlots}
     />
   );
 }

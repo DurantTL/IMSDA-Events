@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listPublishedRegistrationInfoCards: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/attendee-accounts/passkey-offer-eligibility", () => ({ passkeyOfferForPage: vi.fn().mockResolvedValue(false) }));
 vi.mock("@/modules/registration-themes/repository", () => ({ getPublishedThemeRowBySlug: vi.fn().mockResolvedValue(null) }));

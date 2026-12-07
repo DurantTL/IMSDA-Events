@@ -1,10 +1,8 @@
 import { ExactValue } from "@/components/exact-value";
 import Link from "next/link";
 import { CalendarDays, ChevronRight } from "lucide-react";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { HomepageMinistryIconView } from "@/components/homepage-ministry-icon";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, isFullLoadPagePath, SiteNoticesView } from "@/components/site-notices-view";
 import { eventSlugFromHref, eventTransitionNames } from "@/modules/events/view-transition";
@@ -163,13 +161,7 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
 
   return (
     <Wrapper className={`public-registration-page public-calendar-page public-home-page ${styles.page}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="home" />
-          <div className="public-header-links"><PublicHeaderSessionLinks navLinks={[]} /></div>
-        </div>
-      </header>
+      <PublicSiteBar current="home" />
 
       {!preview && <PublicMetricsBeacon />}
       <SiteNoticesView notices={activeNotices(content, today)} />

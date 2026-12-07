@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
+vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
 import { ClassPickFields } from "@/components/class-pick-fields";
@@ -76,7 +78,8 @@ describe("the group's registration form (#650)", () => {
     expect(markup).not.toContain("Your church is billed");
     expect(markup).not.toContain("Price per person");
     expect(markup).not.toContain("club_name");
-    expect(markup.replace("Events &amp; Club Ministry", "")).not.toContain("Club");
+    // The shared top bar names "Club ministry" in its tabs; the form below it asks no club question.
+    expect(markup.replace("Events &amp; Club Ministry", "").replace("Club ministry", "")).not.toContain("Club");
   });
 
   it("keeps a church-billed club registrant's per-person price, with no total", () => {
