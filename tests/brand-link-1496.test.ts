@@ -75,13 +75,13 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
     expect(read("components/public-registration-form.tsx")).toContain('target={embedded ? "_top" : undefined}');
   });
 
-  it("keeps the unsaved-changes guard on the app shell and both mastheads", () => {
-    for (const file of ["components/app-shell.tsx", "components/club-portal-masthead-view.tsx", "components/coordinator-masthead-view.tsx"]) {
+  it("keeps the unsaved-changes guard on the app shell and the account shell bar", () => {
+    for (const file of ["components/app-shell.tsx", "components/account-shell-bar.tsx"]) {
       expect(read(file), file).toContain("<BrandLink");
     }
     expect(read("components/app-shell.tsx")).toContain("<BrandLink guarded");
     expect(read("components/brand-link.tsx")).toContain("GuardedLink");
-    // Both mastheads rely on the form hook's document-level click listener, which guards any plain link.
+    // The account shell bar relies on the form hook's document-level click listener, which guards any plain link.
     expect(read("components/use-unsaved-changes-guard.ts")).toContain('document.addEventListener("click"');
   });
 });

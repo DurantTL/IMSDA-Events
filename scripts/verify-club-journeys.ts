@@ -576,7 +576,7 @@ async function helpJourney(ctx: Ctx, page: J.Page) {
 async function formsHelpJourney(ctx: Ctx, page: J.Page) {
   const { world, rec } = ctx;
   await visit(ctx, page, "Forms (help popup)", S.clubPath(world.clubId, "/forms"));
-  const opener = page.getByRole("button", { name: /Forms help/ }).first();
+  const opener = page.getByRole("button", { name: /^Help$/ }).first();
   await opener.click();
   const dialog = page.locator('[role="dialog"]').filter({ hasText: /Having form issues/ });
   await dialog.waitFor({ state: "visible", timeout: 10_000 });

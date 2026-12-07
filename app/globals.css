@@ -10261,9 +10261,7 @@ button.accent-button:hover:not(:disabled) { border-color: var(--imsda-purple); b
 .account-content { min-width: 0; }
 @media print { .account-workspace-menu { display: none !important; } }
 
-/* Club shell (#1165): Club portal masthead, navy club banner and the tab row (club-portal-nav.module.css). On club
-   pages the shell's own masthead replaces the account header and the account tabs (the "Your account" drop-down sits in the masthead row). */
-.account-portal:has(.club-shell) > .account-masthead { display: none; }
+/* Club shell (#1165): navy club banner and the tab row (club-portal-nav.module.css), under the account shell's top bar (account-shell-bar.tsx). */
 .club-shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; }
 .club-masthead { border-bottom: 1px solid var(--line); background: #fff; }
 .club-masthead-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 8px 0; }
@@ -12515,11 +12513,10 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
 @media (min-width: 801px) {
   .account-header-identity { max-width: 34ch; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 }
-/* The IMAdventist descriptor is a second line of text; on a phone it crowds Sign out, the name and header back links (#1549). The link keeps its aria-label. */
+/* The IMAdventist descriptor is a second line of text; on a phone it crowds header back links (#1549). The link keeps its aria-label.
+   (The account shell's bar is the shared top bar, which keeps the section name under the logo on a phone: shared-top-bar.module.css.) */
 @media (max-width: 420px) {
-  .account-portal .public-registration-brand > span small,
   .public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
-  .account-portal .public-registration-header-inner,
   .public-registration-header-inner:has(> .back-link) { gap: 8px; }
 }
 .attendee-ov-layout {
@@ -12653,9 +12650,7 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
   .attendee-reg-history-body { padding: 14px 12px 16px; }
 }
 
-/* Coordinator workspace (#1186): "Club coordination" masthead (reuses the club masthead rules), the Overview summary, clubs table,
-   follow-up and help panels. On these pages the shell's masthead replaces the account header and tabs, as on club pages. */
-.account-portal:has(.coordinator-shell) > .account-masthead { display: none; }
+/* Coordinator workspace (#1186): the Overview summary, clubs table, follow-up and help panels, under the account shell's top bar. */
 .coordinator-shell { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin-bottom: 16px; }
 .coordinator-overview { min-width: 0; }
 .coordinator-overview-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: 20px; align-items: start; }

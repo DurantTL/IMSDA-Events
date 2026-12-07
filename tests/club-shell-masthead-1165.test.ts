@@ -2,24 +2,37 @@ import { createElement, type ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => "/account/clubs/club-1" }));
+const mocks = vi.hoisted(() => ({ pathname: "/account/clubs/club-1" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => mocks.pathname }));
 
+import { AccountShellBar } from "@/components/account-shell-bar";
 import { AccountWorkspaceMenuProvider } from "@/components/account-workspace-menu-context";
 import { clubBannerYearLabel } from "@/components/club-banner-year";
-import { clubMastheadModel, ClubPortalMastheadView } from "@/components/club-portal-masthead-view";
-import { readFileSync } from "node:fs";
 
-/** The club masthead identity and the banner's year (#1165). Synthetic names only. */
+/** The account shell's top bar on a club page (#1165, #442) and the banner's year. Synthetic names only. */
 
-const account = { displayName: "Sample Director" };
-const base = { account, secondStepPending: false, actingAs: false, clubCount: 1, signOut: "attendee" as const };
-const html = (over: Partial<Parameters<typeof clubMastheadModel>[0]>) => renderToStaticMarkup(createElement(ClubPortalMastheadView, { model: clubMastheadModel({ ...base, ...over }), role: "DIRECTOR" }));
+const base = {
+  identity: "Sample Director",
+  acting: null,
+  clubRoles: { "club-1": "Club director" },
+  areaRoleLabel: "Area Coordinator",
+  clubCount: 1,
+  contexts: [],
+  signOut: "attendee" as const,
+  help: createElement("button", { type: "button" }, "Help"),
+};
+const html = (over: Partial<Parameters<typeof AccountShellBar>[0]> = {}, pathname = "/account/clubs/club-1") => {
+  mocks.pathname = pathname;
+  return renderToStaticMarkup(createElement(AccountShellBar, { ...base, ...over }));
+};
 
-describe("club masthead identity (#1165, #442)", () => {
-  it("shows the attendee and Sign out for a signed-in director of one club, with no Switch club and no My account button (#1555)", () => {
-    const out = html({ clubCount: 1 });
+describe("club portal bar identity (#1165, #442)", () => {
+  it("shows the club portal name, the person and role, Help and Sign out for a signed-in director of one club, with no Switch club", () => {
+    const out = html();
+    expect(out).toContain("Club portal");
     expect(out).toContain("Sample Director");
-    expect(out).not.toContain("My account");
+    expect(out).toContain("Club director");
+    expect(out).toContain("Help");
     expect(out).not.toContain("Switch club");
     expect(out).toContain("Sign out");
   });
@@ -34,43 +47,38 @@ describe("club masthead identity (#1165, #442)", () => {
   });
 
   it("shows no attendee identity or Switch club while a staff act-as is active, and says so", () => {
-    const out = html({ actingAs: true, clubCount: 3, signOut: "none" });
+    const out = html({ identity: undefined, acting: { role: "CLUB_DIRECTOR" }, clubCount: 3, signOut: "none" });
     expect(out).toContain("Acting as club director");
     expect(out).not.toContain("Sample Director");
-    expect(out).not.toContain("My account");
     expect(out).not.toContain("Switch club");
     expect(out).not.toContain("Sign out");
   });
 
   it("hides the attendee identity and Switch club while this session's second step is pending", () => {
-    const out = html({ secondStepPending: true, clubCount: 3 });
+    const out = html({ identity: undefined, clubCount: 3 });
     expect(out).not.toContain("Sample Director");
-    expect(out).not.toContain("My account");
     expect(out).not.toContain("Switch club");
     expect(out).not.toContain("Acting as");
   });
 
-  it("renders the Your account drop-down inside the masthead header from the layout's list, and nothing without one (#1555)", () => {
-    const model = clubMastheadModel({ ...base });
+  it("renders the Your account drop-down inside the bar's header from the layout's list, on club pages only (#1555)", () => {
     const items = [{ href: "/account/registrations", label: "My registrations" }, { href: "/account/clubs", label: "My club", matchChildren: true }];
-    const out = renderToStaticMarkup(createElement(AccountWorkspaceMenuProvider as ComponentType<{ items: typeof items }>, { items }, createElement(ClubPortalMastheadView, { model, role: "DIRECTOR" })));
+    const withMenu = (pathname: string) => {
+      mocks.pathname = pathname;
+      return renderToStaticMarkup(createElement(AccountWorkspaceMenuProvider as ComponentType<{ items: typeof items }>, { items }, createElement(AccountShellBar, base)));
+    };
+    const out = withMenu("/account/clubs/club-1");
     const header = out.slice(out.indexOf("<header"), out.indexOf("</header>"));
     expect(header).toContain("Your account");
     expect(header).toContain('href="/account/registrations"');
-    expect(header).toContain('aria-current="page"');
-    expect(html({})).not.toContain("Your account");
+    expect(withMenu("/account/registrations")).not.toContain("Your account");
+    expect(html({}, "/account/registrations")).not.toContain("Your account");
   });
 
-  it("never links to a staff or system destination", () => {
-    for (const over of [{}, { clubCount: 2 }, { actingAs: true }, { secondStepPending: true }]) {
-      expect(html(over)).not.toMatch(/href="\/(admin|overview|system|staff)/);
+  it("never links to a staff or system destination on a club page", () => {
+    for (const over of [{}, { clubCount: 2 }, { acting: { role: "CLUB_DIRECTOR" } }, { identity: undefined }]) {
+      expect(html(over)).not.toMatch(/href="\/(admin|overview|system|staff|home)/);
     }
-  });
-
-  it("is rendered from the same act-as and second-step signals the portal layout uses", () => {
-    const source = readFileSync("components/club-portal-masthead.tsx", "utf8");
-    expect(source).toContain("accountNeedsSecondStep");
-    expect(source).toContain("currentStaffActingContext");
   });
 });
 

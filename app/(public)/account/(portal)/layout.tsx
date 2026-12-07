@@ -1,7 +1,9 @@
 import { AccountContent } from "@/components/account-content";
 import { AccountWorkspaceMenuProvider } from "@/components/account-workspace-menu-context";
 import { redirect } from "next/navigation";
-import { AccountPortalMasthead } from "@/components/account-portal-masthead";
+import { AccountShellBar } from "@/components/account-shell-bar";
+import shellStyles from "@/components/account-shell-bar.module.css";
+import { PublicBarHelp } from "@/components/public-bar-help";
 import { AccountInstallPromptCapture } from "@/components/account-install-card";
 import { AccountAnnouncementBanner } from "@/components/account-announcement-banner";
 import { accountPortalNavItems, workspaceMenuNavItems } from "@/components/account-portal-nav";
@@ -22,10 +24,13 @@ import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { canViewLeaderDirectory } from "@/modules/leader-directory/domain";
 import { isLeaderDirectoryEnabled } from "@/modules/leader-directory/repository";
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
+import { clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
+import { systemRoleText } from "@/modules/access/role-descriptions";
 
 /**
- * The signed-in attendee area: one header (the club portal's masthead look) and one row of tabs (drawn under each page's banner), with each
- * job (registrations, clubs, profile, sign-in security) on its own page.
+ * The signed-in attendee area, the account shell: one top bar (`AccountShellBar`, the shared top bar for the family account,
+ * the club portal and the Area Coordinator pages), the announcements strip, then each page's navy band and one row of tabs
+ * (drawn under the band), with each job (registrations, clubs, profile, sign-in security) on its own page.
  * Every page still checks the session itself; this layout is only chrome,
  * except that it sends a session that owes the sign-in step (#1410) on: the
  * emailed code for a club role without two-step sign-in, or the authenticator
@@ -94,18 +99,22 @@ export default async function AccountPortalLayout({ children }: { children: Reac
       <HelpReturnTracker />
       {/* Keeps the browser's install prompt if it fires on any account page (#1713). */}
       <AccountInstallPromptCapture />
-      <AccountPortalMasthead
-        identity={acting ? undefined : chromeAccount?.displayName}
-        contexts={workspaceContexts}
-        staffSignInEnded={staffSignInEnded}
-        signOut={accountSignOutMode({ hasAttendeeAccount: Boolean(account), hasStaffSession: Boolean(staffSession.user), actingAsClubRole: Boolean(acting) })}
-      />
-      <ActAsBanner acting={acting} inAccount />
-      {chromeAccount && <AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} />}
-      {/* The club and coordinator mastheads show this list as their "Your account" drop-down (#1555); it is worked out once, here. */}
-      {/* The tab row is drawn by each page's banner, right under its navy band (AccountPageBanner, #1555); the list is worked out once, here. */}
       <AccountPortalTabsProvider items={items}>
         <AccountWorkspaceMenuProvider items={workspaceMenuItems}>
+          <AccountShellBar
+            identity={acting ? undefined : chromeAccount?.displayName}
+            acting={acting ? { role: acting.role ?? null } : null}
+            clubRoles={Object.fromEntries(clubs.map((club) => [club.organizationId, clubDirectorRoleLabels[club.role]]))}
+            areaRoleLabel={systemRoleText.AREA_COORDINATOR.name}
+            clubCount={clubs.length}
+            contexts={workspaceContexts}
+            staffSignInEnded={staffSignInEnded}
+            signOut={accountSignOutMode({ hasAttendeeAccount: Boolean(account), hasStaffSession: Boolean(staffSession.user), actingAsClubRole: Boolean(acting) })}
+            help={<PublicBarHelp />}
+          />
+          <ActAsBanner acting={acting} inAccount />
+          {/* Published event announcements, a thin dismissible strip under the bar on every account page (family, club, coordinator). */}
+          {chromeAccount && <AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} />}
           <AccountContent>{children}</AccountContent>
         </AccountWorkspaceMenuProvider>
       </AccountPortalTabsProvider>

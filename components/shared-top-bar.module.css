@@ -26,11 +26,11 @@
 .nav a[aria-current], .panelNav a[aria-current] { border-bottom-color: var(--imsda-gold); }
 .nav a:focus-visible, .panelNav a:focus-visible, .account a:focus-visible, .menuButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
-/* The session links: "Sign in", "My account", "Staff workspace" and "Staff sign-in" are navy main buttons; any other link is quiet text. */
-.account a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 10px; color: var(--imsda-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
-.account a:hover { text-decoration: underline; }
-.account a[href="/sign-in"], .account a[href="/account"], .account a[href="/home"], .account a[href^="/sign-in?"] { min-height: 44px; border-radius: var(--radius-element); background: var(--imsda-navy); padding: 0 18px; color: var(--card); font-weight: 800; }
-.account a[href="/sign-in"]:hover, .account a[href="/account"]:hover, .account a[href="/home"]:hover, .account a[href^="/sign-in?"]:hover { text-decoration: none; opacity: 0.92; }
+/* The session links (not in the account shell, `data-shell`, which draws its own buttons): "Sign in", "My account", "Staff workspace" and "Staff sign-in" are navy main buttons; any other link is quiet text. */
+.account:not([data-shell]) a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 10px; color: var(--imsda-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.account:not([data-shell]) a:hover { text-decoration: underline; }
+.account:not([data-shell]) a[href="/sign-in"], .account:not([data-shell]) a[href="/account"], .account:not([data-shell]) a[href="/home"], .account:not([data-shell]) a[href^="/sign-in?"] { min-height: 44px; border-radius: var(--radius-element); background: var(--imsda-navy); padding: 0 18px; color: var(--card); font-weight: 800; }
+.account:not([data-shell]) a[href="/sign-in"]:hover, .account:not([data-shell]) a[href="/account"]:hover, .account:not([data-shell]) a[href="/home"]:hover, .account:not([data-shell]) a[href^="/sign-in?"]:hover { text-decoration: none; opacity: 0.92; }
 
 /* The Help button (FormsHelp, label "Help"). */
 .bar .helpButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-element); background: none; padding: 0 10px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }

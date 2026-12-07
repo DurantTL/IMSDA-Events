@@ -25,30 +25,23 @@ import { coordinatorBannerYearLabel } from "@/components/coordinator-banner-year
  * Round 3 adds the attendee account (its header, banner, tabs and section headings). Source scans only.
  */
 
-const clubMasthead = read("components/club-portal-masthead-view.tsx");
-const coordinatorMasthead = read("components/coordinator-masthead-view.tsx");
-const sharedActions = read("components/portal-masthead-actions.tsx");
+const shellBar = read("components/account-shell-bar.tsx");
 const menu = read("components/account-workspace-menu.tsx");
 const portalLayout = read("app/(public)/account/(portal)/layout.tsx");
 const globalsCss = read("app/globals.css");
 
 describe("L9: the Area Coordinator header uses the club portal's shared pieces (#1555)", () => {
-  it("renders both mastheads' actions through one shared component built on the club masthead's outlined button", () => {
-    for (const source of [clubMasthead, coordinatorMasthead]) expect(source).toContain("<PortalMastheadActions");
-    expect(sharedActions).toContain('from "@/components/club-portal-masthead-view.module.css"');
-    for (const part of ["styles.account", "styles.action", "<FormsHelp", "<AttendeeSignOutButton", "<AccountWorkspaceMenu"]) expect(sharedActions).toContain(part);
+  it("draws one bar for the account, club and coordinator pages: the shared top bar with the account's buttons", () => {
+    expect(shellBar).toContain("<SharedTopBar");
+    expect(shellBar).toContain("accountShellModel(");
+    for (const part of ["styles.action", "<AttendeeSignOutButton", "<AccountWorkspaceMenu"]) expect(shellBar).toContain(part);
+    expect(shellBar).not.toContain("text-button");
+    expect(shellBar).not.toContain("club-masthead");
   });
 
-  it("no longer draws the coordinator's buttons as plain text links", () => {
-    for (const source of [coordinatorMasthead, sharedActions]) {
-      expect(source).not.toContain("club-masthead-link");
-      expect(source).not.toContain("text-button");
-    }
-  });
-
-  it("gives the coordinator the Forms help button, like the club masthead", () => {
-    expect(read("components/coordinator-shell-header.tsx")).toMatch(/formsHelpContact=\{await getFormsHelpContact\(\)\}/);
-    expect(read("components/club-portal-masthead.tsx")).toMatch(/formsHelpContact=\{await getFormsHelpContact\(\)\}/);
+  it("gives every account page the Help button, as the club and coordinator headers had", () => {
+    expect(portalLayout).toContain("help={<PublicBarHelp />}");
+    expect(read("components/public-bar-help.tsx")).toMatch(/contact=\{await getFormsHelpContact\(\)\}/);
   });
 
   it("uses the club banner, with the year box, on the coordinator band", () => {
@@ -70,19 +63,20 @@ describe("L9: the Area Coordinator header uses the club portal's shared pieces (
     expect(subnav).toContain('alsoMatchPrefix: "/account/area/"');
   });
 
-  it("keeps the club portal's purple, and no tab row scrolls sideways: a menu line when it does not fit (#1641)", () => {
+  it("marks the current tab with the gold accent, and no tab row scrolls sideways: a menu line when it does not fit (#1641)", () => {
     const css = read("components/club-portal-nav.module.css");
-    expect(css).toContain("var(--imsda-purple)");
-    expect(css).not.toContain("--imsda-gold");
+    expect(css).toContain("border-bottom-color: var(--imsda-gold)");
+    expect(css).toContain("border-bottom: 3px solid var(--imsda-gold)");
+    expect(css).not.toMatch(/border-bottom(-color)?: (3px solid )?var\(--imsda-purple\)/);
     expect(css).not.toMatch(/overflow-x:\s*(auto|scroll)/);
     expect(read("components/club-portal-nav.tsx")).toContain('data-fit={tight ? "tight" : "ok"}');
     expect(read("components/area-clubs-subnav.tsx")).toContain('menuLabel="Coordinator menu"');
   });
 });
 
-describe("L9: the account drop-down lives in the masthead row, not on a bar of its own (#1555)", () => {
-  it("is rendered by the shared masthead actions, which both mastheads use", () => {
-    expect(sharedActions).toContain("<AccountWorkspaceMenu />");
+describe("L9: the account drop-down lives in the top bar, not on a bar of its own (#1555)", () => {
+  it("is rendered by the account shell's bar on club and coordinator pages", () => {
+    expect(shellBar).toContain("model.showWorkspaceMenu && <AccountWorkspaceMenu />");
   });
 
   it("the portal layout hands its list down and no longer renders the standalone bar", () => {
@@ -101,35 +95,26 @@ describe("L9: the account drop-down lives in the masthead row, not on a bar of i
     expect(css).toMatch(/@media \(max-width: 640px\) \{\s*\.menu \{\s*position: static;/);
   });
 
-  it("does not recompute the menu items in a masthead", () => {
-    for (const source of [clubMasthead, coordinatorMasthead, sharedActions, menu]) expect(source).not.toContain("workspaceMenuNavItems");
+  it("does not recompute the menu items in the bar", () => {
+    for (const source of [shellBar, menu]) expect(source).not.toContain("workspaceMenuNavItems");
   });
 });
 
 describe("L9: the attendee account uses the club portal's shared pieces (#1555)", () => {
-  const masthead = read("components/account-portal-masthead.tsx");
-  const actions = read("components/account-header-actions.tsx");
   const banner = read("components/account-page-banner.tsx");
 
-  it("draws its header as the club masthead row, with the shared outlined buttons and no account drop-down", () => {
-    expect(portalLayout).toContain("<AccountPortalMasthead");
+  it("draws its header as the shared top bar (account variant), with the shared outlined buttons and no account drop-down", () => {
+    expect(portalLayout).toContain("<AccountShellBar");
     expect(portalLayout).not.toContain("public-registration-header");
-    expect(masthead).toContain('className="club-masthead account-masthead"');
-    expect(masthead).toContain("club-masthead-inner");
-    expect(masthead).toContain("club-masthead-brand");
-    expect(masthead).toContain("<AccountHeaderActions");
-    expect(actions).toContain("<PortalMastheadActions");
-    expect(actions).toContain("accountMenu={false}");
-    expect(actions).toContain("styles.action");
-    expect(actions).not.toContain("text-button");
-    expect(sharedActions).toContain("accountMenu && <AccountWorkspaceMenu />");
+    expect(shellBar).toContain("model.showWorkspaceLinks && contexts.map");
+    expect(shellBar).toContain("styles.action");
+    expect(read("components/account-shell-model.ts")).toContain('showWorkspaceMenu: section !== "family"');
   });
 
   it("keeps the workspace switch, the sign-out mode and the act-as behaviour", () => {
     expect(portalLayout).toContain("otherWorkspaceContextsForAttendee");
     expect(portalLayout).toContain("accountSignOutMode(");
     expect(portalLayout).toContain("identity={acting ? undefined : chromeAccount?.displayName}");
-    expect(actions).toContain("contexts.map");
   });
 
   it("uses the club portal's underline tabs, fed by accountPortalNavItems", () => {
@@ -144,9 +129,10 @@ describe("L9: the attendee account uses the club portal's shared pieces (#1555)"
     expect(portalLayout).toContain("accountPortalNavItems({");
   });
 
-  it("hides the account header and tabs on club and coordinator pages, which draw their own masthead", () => {
-    expect(globalsCss).toContain(".account-portal:has(.club-shell) > .account-masthead { display: none; }");
-    expect(globalsCss).toContain(".account-portal:has(.coordinator-shell) > .account-masthead { display: none; }");
+  it("has one bar for the whole account: no second masthead on club and coordinator pages", () => {
+    expect(globalsCss).not.toContain("> .account-masthead");
+    expect(read("app/(public)/account/(portal)/clubs/[organizationId]/layout.tsx")).not.toContain("Masthead");
+    expect(read("components/coordinator-shell-header.tsx")).not.toContain("Masthead");
   });
 
   it("opens every attendee page with the navy club banner, not the gradient hero", () => {

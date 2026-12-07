@@ -17,9 +17,9 @@ vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ userSession: { findUnique: m.findSession }, user: { findFirst: m.findUser } }) }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: m.staff }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: m.attendee }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), unstable_rethrow: () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/account", unstable_rethrow: () => {} }));
 
-import { AccountHeaderActions } from "@/components/account-header-actions";
+import { AccountShellBar } from "@/components/account-shell-bar";
 import {
   StaffSignInEndedNotice,
   dismissNotice,
@@ -33,7 +33,7 @@ import { staffEndedMarkerFrom, staffSignInEndedMarker } from "@/modules/account-
 function topBar(input: { staffSession: boolean; staffSignInEnded: boolean }) {
   const contexts = otherWorkspaceContextsForAttendee({ hasStaffSession: input.staffSession, isSystemAdmin: false });
   const signOut = accountSignOutMode({ hasAttendeeAccount: true, hasStaffSession: input.staffSession, actingAsClubRole: false });
-  return renderToStaticMarkup(createElement(AccountHeaderActions, { contexts, signOut, identity: "Sam Sample", staffSignInEnded: input.staffSignInEnded }));
+  return renderToStaticMarkup(createElement(AccountShellBar, { contexts, signOut, identity: "Sam Sample", staffSignInEnded: input.staffSignInEnded, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, help: null }));
 }
 
 describe("account portal top bar staff link (#1947)", () => {
@@ -41,14 +41,12 @@ describe("account portal top bar staff link (#1947)", () => {
     const html = topBar({ staffSession: true, staffSignInEnded: false });
     expect(html).toContain("Staff workspace");
     expect(html).toContain('href="/home"');
-    expect(html).toContain('aria-label="Staff workspace"');
     expect(html).not.toContain("Staff sign-in");
   });
 
   it("staff side ended: Staff sign-in to /sign-in?staff=1, no Staff workspace", () => {
     const html = topBar({ staffSession: false, staffSignInEnded: true });
     expect(html).toContain("Staff sign-in");
-    expect(html).toContain('aria-label="Staff sign-in"');
     expect(html).toContain('href="/sign-in?staff=1"');
     expect(html).not.toContain("Staff workspace");
   });

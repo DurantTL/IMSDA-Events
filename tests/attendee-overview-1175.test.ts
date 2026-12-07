@@ -35,6 +35,7 @@ vi.mock("@/components/account-portal-tabs", () => ({
   },
 }));
 vi.mock("@/components/act-as-banner", () => ({ ActAsBanner: () => null }));
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/components/account-announcement-banner", () => ({ AccountAnnouncementBanner: () => null }));
 vi.mock("@/modules/communications/account-banner", () => ({ listAccountBannerAnnouncements: async () => [] }));
 vi.mock("@/components/attendee-sign-in-form", () => ({ AttendeeAuthReturn: () => null }));
@@ -329,7 +330,7 @@ describe("account header and tabs (#1175)", () => {
     mocks.acting = { role: "CLUB_DIRECTOR" };
     const html = renderToStaticMarkup(await AccountPortalLayout({ children: null }));
     expect(html).not.toContain("Taylor Lane");
-    expect(html).not.toContain("club-masthead-identity");
+    expect(html).not.toMatch(/Acting as/);
   });
 
   it("shows no attendee name while the sign-in step is still pending", async () => {

@@ -1,0 +1,38 @@
+/* The account variant of the shared top bar (components/account-shell-bar.tsx): who is signed in, and the account's buttons. */
+
+/* "MY ACCOUNT" / "CLUB PORTAL" / "CLUB COORDINATION" under the product name. */
+.section small { text-transform: uppercase; }
+
+/* The person's name and role as plain text beside Help. Wide screens show it in the bar; a phone shows it in the Menu panel. */
+.whoBar, .whoPanel { min-width: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.whoBar { margin-right: 6px; text-align: right; }
+.whoPanel { display: none; padding: 4px 0; }
+.name { color: var(--imsda-navy); font-weight: 700; }
+
+/* The buttons in the account slot: outlined navy, 44px, the look the club and coordinator headers already had. */
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; min-width: 0; position: relative; }
+.actions .action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid var(--imsda-navy); border-radius: var(--radius-element); background: var(--card); padding: 8px 14px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.9rem); font-weight: 800; line-height: 1.2; text-decoration: none; white-space: nowrap; }
+.actions .action:hover:not(:disabled) { background: var(--imsda-navy-soft); text-decoration: none; }
+.actions .action:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.actions .action:disabled { cursor: var(--cursor-busy); opacity: 0.7; }
+
+@media (max-width: 760px) {
+  /* In the Menu panel the "Your account" button keeps its words (its own stylesheet shows an icon alone up to 640px). */
+  .actions summary { width: auto; gap: 8px; padding: 8px 14px; }
+  .actions summary span, .actions summary svg { display: inline; }
+  .whoBar { display: none; }
+  .whoPanel { display: block; flex: 1 1 100%; }
+  .actions { justify-content: flex-start; }
+}
+
+/* The announcements strip under the bar (AccountAnnouncementBanner): a thin full-width band on every account page. It keeps the
+   component's own markup and dismissal; only the look is slimmer than the cards it used to draw. */
+.strip { display: block; margin: 0; border-bottom: 1px solid var(--line); background: var(--imsda-gold-soft); padding: 2px max(16px, calc((100% - 1180px) / 2)); }
+.strip :global(.account-announcement) { align-items: center; gap: 10px; border: 0; border-radius: 0; background: transparent; padding: 2px 0; }
+.strip :global(.account-announcement.is-urgent) { background: transparent; color: var(--danger, #8f3a30); }
+.strip :global(.account-announcement) > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
+.strip :global(.account-announcement) p { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.strip :global(.account-announcement) h2 { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.strip :global(.account-announcement) :global(.account-announcement-event) { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.strip :global(.account-announcement) a { font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.strip > :global(.text-button) { min-height: 44px; }

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/site-content/hub-content", async () => ({ getPublishedHubContent: async () => (await import("@/modules/site-content/hub-content-domain")).defaultHubContent() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), unstable_rethrow: () => {} }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/account", unstable_rethrow: () => {} }));
 
 const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/account-merge/staff-timeout", () => ({ isStaffSessionTimedOutForLinkedAttendee: mocks.staffTimedOut }));
 
-import { AccountHeaderActions } from "@/components/account-header-actions";
+import { AccountShellBar } from "@/components/account-shell-bar";
 import { PublicHeaderLinks } from "@/components/public-header-links";
 import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
 import { accountSignOutMode, otherWorkspaceContextsForAttendee, type AccountSignOutMode } from "@/modules/access/workspace-contexts";
@@ -103,9 +103,9 @@ describe("PublicHeaderSessionLinks (#1009)", () => {
   });
 });
 
-describe("account header actions (#1009)", () => {
+describe("account shell bar buttons (#1009)", () => {
   const render = (input: Parameters<typeof otherWorkspaceContextsForAttendee>[0], signOut: AccountSignOutMode) =>
-    renderToStaticMarkup(createElement(AccountHeaderActions, { contexts: otherWorkspaceContextsForAttendee(input), signOut }));
+    renderToStaticMarkup(createElement(AccountShellBar, { contexts: otherWorkspaceContextsForAttendee(input), signOut, acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, help: null }));
 
   it("attendee with no staff session: Sign out only", () => {
     const html = render({ hasStaffSession: false, isSystemAdmin: true }, "attendee");
