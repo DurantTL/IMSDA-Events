@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { FieldError } from "@/components/field-error";
 import { FormErrorSummary, useFormErrorSummary } from "@/components/form-error-summary";
 import { SubmitButton } from "@/components/submit-button";
-import { formatCents } from "@/modules/payments/format-cents";
+import { Money } from "@/components/exact-value";
 import { centsToDollarsText, dollarsToCents } from "@/modules/club-ledger/domain";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
@@ -249,7 +249,7 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
               </p>
               <label>Fixed amount (optional)
                 <input aria-describedby={problems.fee ? errorId("fee") : undefined} aria-invalid={problems.fee ? true : undefined} id={fieldId("fee")} inputMode="decimal" onChange={(event) => setFixedFee(event.target.value)} placeholder="For example 15.00" type="text" value={fixedFee} />
-                <small className="field-help">At least {formatCents(MADE_FORM_FEE_MIN_CENTS)} and at most {formatCents(MADE_FORM_FEE_MAX_CENTS)} in all. Prices on choices are entered under each pick question above.</small>
+                <small className="field-help">At least <Money cents={MADE_FORM_FEE_MIN_CENTS} /> and at most <Money cents={MADE_FORM_FEE_MAX_CENTS} /> in all. Prices on choices are entered under each pick question above.</small>
               </label>
               <FieldError id={errorId("fee")}>{problems.fee}</FieldError>
               <label className="checkbox-label">

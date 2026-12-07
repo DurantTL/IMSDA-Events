@@ -6,6 +6,7 @@ import { madeFormFeeCents } from "@/modules/club-made-forms/domain";
 import type { PublicMadeForm } from "@/modules/club-made-forms/public";
 import { canChargeByCard, clubCardFeeCents } from "@/modules/club-payments/charge-domain";
 import { formatCents } from "@/modules/payments/format-cents";
+import { Money } from "@/components/exact-value";
 import type { RegistrationFormDefinition } from "@/modules/forms/definition";
 
 /**
@@ -36,11 +37,11 @@ export function ClubMadeFormFillIn({ definition, fee, sectionNotes, sensitiveFie
                 {fee.lines.map((line, lineIndex) => (
                   <div key={`${lineIndex}-${line.label}`}>
                     <dt>{line.label}</dt>
-                    <dd>{formatCents(line.cents)}</dd>
+                    <dd><Money cents={line.cents} /></dd>
                   </div>
                 ))}
               </dl>
-              <p aria-live="polite" data-testid="made-form-fee-total"><strong>Your total: {formatCents(total)}</strong></p>
+              <p aria-live="polite" data-testid="made-form-fee-total"><strong>Your total: <Money cents={total} /></strong></p>
               <p className="field-help">
                 {byCard
                   ? `After you send your answers you can pay by card to the club${fee.payerPaysCardFee ? `. A card fee (about ${formatCents(clubCardFeeCents(total))}) is added at checkout` : ""}. The club works out the total again when you send.`
