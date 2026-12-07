@@ -1956,6 +1956,13 @@ body:has(.auth-page) { padding-bottom: 0; }
 .public-registration-embed .public-registration-header {
   display: none;
 }
+.public-registration-embed [data-shared-top-bar] {
+  display: none;
+}
+/* The sign-in style pages sit under the shared top bar: the page fills the rest of the screen, not a whole screen below it. */
+[data-shared-top-bar] + .auth-page {
+  min-height: calc(100vh - 76px);
+}
 .public-registration-embed .public-registration-page {
   min-height: 0;
 }
