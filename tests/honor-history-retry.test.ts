@@ -29,12 +29,12 @@ describe("honor history dialog failure state", () => {
     const voidBody = source.slice(source.indexOf("async function submitVoid"));
     expect(voidBody.indexOf("closeVoid();")).toBeLessThan(voidBody.indexOf("await loadHistory"));
     expect(voidBody).toContain('setVoidError("");');
-    expect(source.match(/setHistory\(result\);\s+setHistoryError\(""\);/g)?.length).toBe(2);
+    expect(source.match(/setHistory\(result\);\s+setHistoryError\(""\);/g)?.length).toBe(3);
   });
 
-  it("guards recordSingle and submitVoid against stale replies and closing", () => {
-    expect(source.match(/const request = historyRequest\.current;/g)?.length).toBe(2);
-    expect(source.match(/if \(request === historyRequest\.current\)/g)?.length).toBe(3);
+  it("guards recordSingle, submitVoid and confirmRemove against stale replies and closing", () => {
+    expect(source.match(/const request = historyRequest\.current;/g)?.length).toBe(3);
+    expect(source.match(/if \(request === historyRequest\.current\)/g)?.length).toBe(5);
     expect(source).toContain("historyRequest.current += 1; setHistoryFor(null);");
   });
 
