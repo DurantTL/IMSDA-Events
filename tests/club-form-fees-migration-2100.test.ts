@@ -15,6 +15,7 @@ describe("club form fees migration (#2100)", () => {
     expect(sql).toMatch(/ALTER TABLE "ClubMadeForm" ADD COLUMN "fee" JSONB;/);
     expect(sql).toMatch(/ALTER TABLE "ClubMadeFormReply" ADD COLUMN "feeCents" INTEGER;/);
     expect(sql).toMatch(/ALTER TABLE "ClubCharge" ADD COLUMN "formReplyId" TEXT;/);
+    expect(sql).toMatch(/ALTER TABLE "ClubMadeFormReply" ADD COLUMN "cardClosedByTickAt" TIMESTAMP\(3\);/);
     expect(sql).toMatch(/CREATE UNIQUE INDEX "ClubCharge_formReplyId_key"/);
     expect(sql).toMatch(/ON DELETE SET NULL/);
   });

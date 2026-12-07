@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -19,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   chargeFindFirst: vi.fn(),
   chargeFindMany: vi.fn(),
   chargeUpdate: vi.fn(),
+  chargeUpdateMany: vi.fn(),
+  reconcile: vi.fn(),
   attemptFindFirst: vi.fn(),
   connectionFindFirst: vi.fn(),
   featureFindUnique: vi.fn(),
@@ -32,7 +36,7 @@ const client = {
   clubMadeForm: { findFirst: mocks.formFindFirst },
   clubMadeFormLink: { updateMany: mocks.linkUpdateMany, findUnique: mocks.linkFindUnique, findMany: mocks.linkFindMany },
   clubMadeFormReply: { create: mocks.replyCreate, findMany: mocks.replyFindMany, updateMany: mocks.replyUpdateMany },
-  clubCharge: { create: mocks.chargeCreate, findFirst: mocks.chargeFindFirst, findMany: mocks.chargeFindMany, update: mocks.chargeUpdate },
+  clubCharge: { create: mocks.chargeCreate, findFirst: mocks.chargeFindFirst, findMany: mocks.chargeFindMany, update: mocks.chargeUpdate, updateMany: mocks.chargeUpdateMany },
   clubCardPaymentAttempt: { findFirst: mocks.attemptFindFirst },
   clubPaymentConnection: { findFirst: mocks.connectionFindFirst },
   clubOptionalFeature: { findUnique: mocks.featureFindUnique },
@@ -44,6 +48,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ APP_BASE_URL: "https://events.imsda.test" }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: mocks.reconcile }));
 vi.mock("@/modules/club-made-forms/reply-alert", () => ({ sendMadeFormReplyAlert: mocks.sendAlert }));
 vi.mock("@/modules/club-payments/square-oauth-config", () => ({
   getSquareOAuthConfiguration: () => ({ configured: mocks.config.oauth, environment: "sandbox", applicationId: "sandbox-sq0idb-synthetic" }),
@@ -184,6 +189,9 @@ beforeEach(() => {
   mocks.chargeFindFirst.mockResolvedValue(null);
   mocks.chargeFindMany.mockResolvedValue([]);
   mocks.attemptFindFirst.mockResolvedValue(null);
+  mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.chargeUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.reconcile.mockResolvedValue(0);
   mocks.connectionFindFirst.mockResolvedValue(approved);
   mocks.featureFindUnique.mockResolvedValue({ id: "feature-1" });
   mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
@@ -366,7 +374,7 @@ describe("the Paid tick on a reply with a card charge", () => {
     mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "OPEN" });
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
     expect(mocks.chargeUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "charge-1" }, data: expect.objectContaining({ status: "CANCELLED", payTokenHash: null }) }));
-    expect(mocks.replyUpdateMany.mock.calls[0][0].data).toEqual({ paidAt: now, paidByAccountId: "acct-1" });
+    expect(mocks.replyUpdateMany.mock.calls[0][0].data).toEqual({ paidAt: now, paidByAccountId: "acct-1", cardClosedByTickAt: now });
 
     mocks.chargeUpdate.mockClear();
     mocks.replyUpdateMany.mockClear();
@@ -376,8 +384,54 @@ describe("the Paid tick on a reply with a card charge", () => {
     expect(mocks.replyUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("settles stale card attempts before checking, so one can't keep blocking the tick", async () => {
+    await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
+    expect(mocks.reconcile).toHaveBeenCalledWith({ organizationId: "club-a" }, { now });
+  });
+
+  it("opens the charge again when the tick that closed it is cleared, without a pay link", async () => {
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "OPEN" });
+    await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
+    mocks.replyUpdateMany.mockClear();
+    mocks.replyUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "CANCELLED" });
+    await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now);
+    expect(mocks.replyUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "r1", cardClosedByTickAt: { not: null } }), data: { cardClosedByTickAt: null } }));
+    expect(mocks.chargeUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "charge-1", organizationId: "club-a", status: "CANCELLED", paidAt: null, paidCents: null },
+      data: expect.objectContaining({ status: "OPEN", cancelledAt: null, payTokenHash: null }),
+    }));
+  });
+
+  it("leaves a charge cancelled from the Charges page alone when the tick is cleared", async () => {
+    mocks.chargeFindFirst.mockResolvedValue({ id: "charge-1", status: "CANCELLED" });
+    // The reply carries no mark that a tick closed this charge, so the guarded update matches nothing.
+    mocks.replyUpdateMany.mockImplementation(async (args: { data: Record<string, unknown> }) => ({ count: "cardClosedByTickAt" in args.data ? 0 : 1 }));
+    await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", false, now);
+    expect(mocks.chargeUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.chargeUpdate).not.toHaveBeenCalled();
+  });
+
   it("looks for the charge by reply and club only", async () => {
     await setMadeFormReplyPaid(director, "club-a", "form-1", "r1", true, now);
     expect(mocks.chargeFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { formReplyId: "r1", organizationId: "club-a" } }));
+  });
+});
+
+describe("what each page shows about money", () => {
+  const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
+
+  it("keeps money detail off the helper views: they say only marked paid or not", () => {
+    const shared = read("components/club-made-form-shared.tsx");
+    expect(shared).not.toMatch(/formatCents|madeFormPaymentLabel|feeCents/);
+    expect(shared).toContain("Marked paid by the club");
+    expect(shared).toContain("Not marked paid");
+  });
+
+  it("asks before a Paid tick closes an open card payment, and says nothing owed for a $0 total", () => {
+    expect(read("components/club-made-form-actions.tsx")).toContain("This closes the card payment link for this family.");
+    const tables = read("components/club-made-form-tables.tsx");
+    expect(tables).toContain("Nothing owed");
+    expect(tables).toContain('closesCardCharge={member.reply.payment === "CARD_PENDING"}');
   });
 });

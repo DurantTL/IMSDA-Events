@@ -9456,6 +9456,9 @@ model ClubMadeFormReply {
   /// What the family owed when they answered (#2100), worked out on the server from the form's fee and the stored answers.
   /// Null on a form with no fee.
   feeCents        Int?
+  /// Set when ticking Paid by hand closed this reply's open card charge (#2100), so clearing the tick can open it again. Only a
+  /// charge closed this way is ever reopened; one cancelled from the Charges page is left alone.
+  cardClosedByTickAt DateTime?
   createdAt       DateTime  @default(now())
 
   form         ClubMadeForm      @relation(fields: [formId], references: [id], onDelete: Cascade)

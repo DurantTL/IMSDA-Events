@@ -7,8 +7,7 @@ import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list
 import { cardCell } from "@/components/table-card-labels";
 import { formatDate } from "@/components/club-forms-lists";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
-import { madeFormLinkStateLabel, madeFormPaymentLabel } from "@/modules/club-made-forms/domain";
-import { formatCents } from "@/modules/payments/format-cents";
+import { madeFormLinkStateLabel } from "@/modules/club-made-forms/domain";
 import type { SharedFormRow } from "@/modules/club-made-forms/help-access";
 import type { MadeFormTracking } from "@/modules/club-made-forms/repository";
 import styles from "./club-made-form.module.css";
@@ -108,7 +107,7 @@ export function SharedFormAnswers({ tracking }: { tracking: MadeFormTracking }) 
               <article className={styles.reply} key={member.memberId}>
                 <div className={styles.replyHead}>
                   <h3 translate="no">{member.name}</h3>
-                  <small className="field-help">{tracking.fee ? `${member.reply.feeCents !== null ? `${formatCents(member.reply.feeCents)} owed. ` : ""}${madeFormPaymentLabel[member.reply.payment]}` : member.reply.paid ? "Marked paid by the club" : "Not marked paid"}</small>
+                  <small className="field-help">{member.reply.paid ? "Marked paid by the club" : "Not marked paid"}</small>
                 </div>
                 <dl className={styles.answerRows}>
                   {member.reply.rows.map((row, index) => (

@@ -31,6 +31,7 @@ import {
   type MadeFormLinkState,
   type MadeFormSendOutcome,
 } from "@/modules/club-made-forms/domain";
+import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { chargeRefundState } from "@/modules/club-payments/charge-domain";
 import { CLUB_MADE_FORM_LINK_TEMPLATE_KEY, clubMadeFormLinkEmailContent } from "@/modules/club-made-forms/link-email";
 
@@ -294,10 +295,12 @@ export type MadeFormTracking = Awaited<ReturnType<typeof loadMadeFormTracking>>;
  * Ticks or unticks Paid on one reply, by hand. The reply must belong to this club's form. A reply already paid by card is not
  * changed by a tick (the money is in the club's account; a refund is made in the club's own payment account, #2095). Ticking
  * Paid by hand on a reply whose card charge is still open cancels that charge, so the family can't pay twice; that is refused
- * while a card payment is being confirmed.
+ * while a card payment is being confirmed. Clearing the tick opens a charge that tick closed again (without a pay link).
  */
 export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, paid: boolean, now = new Date()) {
   const leader = madeFormsLeaderOnly(viewer, organizationId);
+  // A card payment that was accepted but never confirmed is settled first, so a stale attempt can't block the tick.
+  await reconcileStaleClubAttempts({ organizationId }, { now });
   return getPrisma().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "formReplyId" = ${replyId} AND "organizationId" = ${organizationId} FOR UPDATE`;
     const charge = await tx.clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true, status: true } });
@@ -305,6 +308,7 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
       throw new ClubFormError("MADE_FORM_LOCKED", "This was paid by card, so Paid can't be changed here. A refund is made in your club's payment account.");
     }
     let cancelledCharge = false;
+    let reopenedCharge = false;
     if (paid && charge?.status === "OPEN") {
       const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, activeChargeKey: { not: null } }, select: { id: true } });
       if (active) throw new ClubFormError("MADE_FORM_LOCKED", "A card payment for this is being confirmed. Try again in a few minutes.");
@@ -314,9 +318,23 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
     // The reply must be this club's, on this form. A miss throws, which also undoes a charge cancelled just above.
     const updated = await tx.clubMadeFormReply.updateMany({
       where: { id: replyId, formId, organizationId },
-      data: paid ? { paidAt: now, paidByAccountId: leader.actor.accountId } : { paidAt: null, paidByAccountId: null },
+      data: paid
+        ? { paidAt: now, paidByAccountId: leader.actor.accountId, ...(cancelledCharge ? { cardClosedByTickAt: now } : {}) }
+        : { paidAt: null, paidByAccountId: null },
     });
     if (updated.count === 0) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That reply could not be found.");
+    if (!paid && charge?.status === "CANCELLED") {
+      // Only a charge this tick closed is opened again, and only if no card payment was ever taken on it. It comes back with no
+      // pay link; the director makes a new one from Charges.
+      const closedByTick = await tx.clubMadeFormReply.updateMany({ where: { id: replyId, formId, organizationId, cardClosedByTickAt: { not: null } }, data: { cardClosedByTickAt: null } });
+      if (closedByTick.count > 0) {
+        const reopened = await tx.clubCharge.updateMany({
+          where: { id: charge.id, organizationId, status: "CANCELLED", paidAt: null, paidCents: null },
+          data: { status: "OPEN", cancelledAt: null, payTokenHash: null, updatedByAccountId: leader.actor.accountId },
+        });
+        reopenedCharge = reopened.count > 0;
+      }
+    }
     const who = viewerAuditFields(leader);
     await writeAuditLog({
       actorUserId: who.actorUserId,
@@ -324,7 +342,7 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
       entityType: "ClubMadeFormReply",
       entityId: replyId,
       summary: paid ? "Ticked Paid on a club-made form reply." : "Cleared Paid on a club-made form reply.",
-      metadata: { ...who.metadata, organizationId, formId, ...(cancelledCharge ? { cancelledChargeId: charge?.id } : {}) },
+      metadata: { ...who.metadata, organizationId, formId, ...(cancelledCharge ? { cancelledChargeId: charge?.id } : {}), ...(reopenedCharge ? { reopenedChargeId: charge?.id } : {}) },
     }, tx);
     return { paid };
   });

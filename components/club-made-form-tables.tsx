@@ -141,11 +141,11 @@ export function MadeFormReplies({ organizationId, formId, members, hasFee = fals
             <h3 translate="no">{member.name}</h3>
             {hasFee && (
               <small className="field-help" data-testid="made-form-payment">
-                {member.reply.feeCents !== null && `${formatCents(member.reply.feeCents)} owed. `}{madeFormPaymentLabel[member.reply.payment]}
+                {member.reply.feeCents === 0 ? "Nothing owed" : <>{member.reply.feeCents !== null && `${formatCents(member.reply.feeCents)} owed. `}{madeFormPaymentLabel[member.reply.payment]}</>}
               </small>
             )}
-            {!(hasFee && madeFormPaidByCard(member.reply.payment)) && (
-              <PaidTick formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paidAt !== null} replyId={member.reply.id} />
+            {!(hasFee && (madeFormPaidByCard(member.reply.payment) || member.reply.feeCents === 0)) && (
+              <PaidTick closesCardCharge={member.reply.payment === "CARD_PENDING"} formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paidAt !== null} replyId={member.reply.id} />
             )}
           </div>
           <dl className={styles.answerRows}>

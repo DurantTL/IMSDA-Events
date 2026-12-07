@@ -233,8 +233,9 @@ export function CloseMadeFormButton({ organizationId, formId, waitingCount }: { 
 }
 
 /** The director's own Paid tick for one reply. It records what the director collected by hand; no money moves here. */
-export function PaidTick({ organizationId, formId, replyId, paid, name }: { organizationId: string; formId: string; replyId: string; paid: boolean; name: string }) {
+export function PaidTick({ organizationId, formId, replyId, paid, name, closesCardCharge = false }: { organizationId: string; formId: string; replyId: string; paid: boolean; name: string; closesCardCharge?: boolean }) {
   const router = useRouter();
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
   // Moves at once, is held while saving and goes back if the save fails.
   const [checked, setChecked] = useState(paid);
   const [saving, setSaving] = useState(false);
@@ -242,6 +243,12 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
 
   async function change(next: boolean) {
     if (saving) return;
+    // Ticking Paid on a reply with an open card payment closes that card payment link, so it is asked first.
+    if (next && closesCardCharge && !(await askConfirm({
+      title: `Mark ${name} as paid`,
+      body: <p>This closes the card payment link for this family. If you clear the tick later, the card payment opens again and you can make a new link from Charges.</p>,
+      confirmLabel: "Mark paid and close the link",
+    }))) return;
     const before = checked;
     setChecked(next);
     setSaving(true);
@@ -265,6 +272,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
 
   return (
     <>
+      {confirmDialog}
       <label className="checkbox-label">
         <input checked={checked} disabled={saving} onChange={(event) => void change(event.target.checked)} type="checkbox" />
         Paid<span className="sr-only"> by {name}</span>

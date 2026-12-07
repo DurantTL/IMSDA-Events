@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FieldError } from "@/components/field-error";
 import { FormErrorSummary, useFormErrorSummary } from "@/components/form-error-summary";
 import { SubmitButton } from "@/components/submit-button";
+import { formatCents } from "@/modules/payments/format-cents";
 import { centsToDollarsText, dollarsToCents } from "@/modules/club-ledger/domain";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
@@ -244,11 +245,11 @@ export function ClubMadeFormBuilder({ organizationId, formsHref, formId, initial
           {chargeFee && (
             <div className={styles.fee}>
               <p className={`field-help ${styles.help}`}>
-                Set one fixed amount, a price on a choice (a camp-out $25, a shirt $12), or both. The total is worked out on the server from the answers. The money goes to your club&apos;s own connected payment account: if your club has no approved card connection, families see the cost and you tick Paid yourself.
+                Set one fixed amount, a price on a choice (a camp-out $25, a shirt $12), or both. Prices go on Pick one or Pick several choices, so use Pick one for a yes or no question that costs money. The total is worked out on the server from the answers. The money goes to your club&apos;s own connected payment account: if your club has no approved card connection, families see the cost and you tick Paid yourself.
               </p>
               <label>Fixed amount (optional)
                 <input aria-describedby={problems.fee ? errorId("fee") : undefined} aria-invalid={problems.fee ? true : undefined} id={fieldId("fee")} inputMode="decimal" onChange={(event) => setFixedFee(event.target.value)} placeholder="For example 15.00" type="text" value={fixedFee} />
-                <small className="field-help">At least ${(MADE_FORM_FEE_MIN_CENTS / 100).toFixed(2)} and at most ${(MADE_FORM_FEE_MAX_CENTS / 100).toFixed(2)} in all. Prices on choices are entered under each pick question above.</small>
+                <small className="field-help">At least {formatCents(MADE_FORM_FEE_MIN_CENTS)} and at most {formatCents(MADE_FORM_FEE_MAX_CENTS)} in all. Prices on choices are entered under each pick question above.</small>
               </label>
               <FieldError id={errorId("fee")}>{problems.fee}</FieldError>
               <label className="checkbox-label">

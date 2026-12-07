@@ -33,8 +33,8 @@ export function ClubMadeFormFillIn({ definition, fee, sectionNotes, sensitiveFie
             <fieldset className="public-manage-card form-stack" data-testid="made-form-fee">
               <ClubFormSectionTitle>Cost</ClubFormSectionTitle>
               <dl className="club-form-answers">
-                {fee.lines.map((line) => (
-                  <div key={line.label}>
+                {fee.lines.map((line, lineIndex) => (
+                  <div key={`${lineIndex}-${line.label}`}>
                     <dt>{line.label}</dt>
                     <dd>{formatCents(line.cents)}</dd>
                   </div>
