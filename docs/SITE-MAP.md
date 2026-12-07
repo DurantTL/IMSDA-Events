@@ -137,6 +137,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/forms/submissions/[submissionId]/roster` | Director, deputy | "Add to roster" on a filled form | Add a roster member from a form |
 | `/account/clubs/[organizationId]/forms/outings/new` | Director, deputy | "New outing" on Forms | New outing permission slip |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]` | Director, deputy | An outing on Forms | One outing and its signatures |
+| `/account/clubs/[organizationId]/forms/outings/[outingId]/edit` | Director, deputy | Edit outing on the outing, until the first slip is sent | Edit outing permission slip |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]/print` | Director, deputy | Print on the outing (print view) | Outing binder page |
 | `/account/clubs/[organizationId]/forms/made/new` | Director, deputy (not staff acting as them) | "New form" under Club-made forms on Forms | New club-made form, or start from a conference sample |
 | `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close, CSV, ask for help (give or remove access), the access log, copy and reply email addresses |

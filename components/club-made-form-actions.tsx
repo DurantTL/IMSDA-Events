@@ -274,18 +274,24 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
   );
 }
 
-/** Deletes a draft that was never sent. The server refuses once it has been sent. */
-export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }: { organizationId: string; formId: string; formsHref: string }) {
+/**
+ * Deletes a form nobody has answered (#2146): a draft, or a sent form with no replies. The server refuses once someone
+ * has answered: a form with replies can only be closed.
+ */
+export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref, sent = false }: { organizationId: string; formId: string; formsHref: string; sent?: boolean }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const { confirm: askConfirm, confirmDialog } = useConfirm();
+  const noun = sent ? "form" : "draft";
 
   async function remove() {
     if (!(await askConfirm({
-      title: "Delete this draft",
-      body: <p>The draft and its questions will be deleted. This can&apos;t be undone.</p>,
-      confirmLabel: "Delete draft",
+      title: `Delete this ${noun}`,
+      body: sent
+        ? <p>Nobody has answered this form yet. The form and its questions will be deleted, and the links already sent will stop working. This can&apos;t be undone.</p>
+        : <p>The draft and its questions will be deleted. This can&apos;t be undone.</p>,
+      confirmLabel: `Delete ${noun}`,
       destructive: true,
     }))) return;
     setSaving(true);
@@ -294,12 +300,12 @@ export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }:
       const response = await fetch(apiBase(organizationId, formId), { method: "DELETE" });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };
-        setError(result.message ?? "The draft could not be deleted.");
+        setError(result.message ?? `The ${noun} could not be deleted.`);
         return;
       }
-      router.push(`${formsHref}?draftDeleted=1`);
+      router.push(sent ? `${formsHref}?deleted=form` : `${formsHref}?draftDeleted=1`);
     } catch {
-      setError("The draft could not be deleted. Check your connection and try again.");
+      setError(`The ${noun} could not be deleted. Check your connection and try again.`);
     } finally {
       setSaving(false);
     }
@@ -308,7 +314,7 @@ export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }:
   return (
     <>
       {confirmDialog}
-      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete draft"}</button>
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : `Delete ${noun}`}</button>
       {error && <small className="club-report-problem" role="alert">{error}</small>}
     </>
   );

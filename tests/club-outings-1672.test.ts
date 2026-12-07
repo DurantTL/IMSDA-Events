@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   outingFindFirst: vi.fn(),
   outingFindMany: vi.fn(),
   outingUpdate: vi.fn(),
+  outingDelete: vi.fn(),
+  linkFindFirst: vi.fn(),
+  linkDeleteMany: vi.fn(),
+  outboxUpdateMany: vi.fn(),
   linkCreate: vi.fn(),
   linkUpdate: vi.fn(),
   linkUpdateMany: vi.fn(),
@@ -33,16 +37,18 @@ const client = {
   clubFormTemplate: { findFirst: mocks.templateFindFirst, findUnique: mocks.templateFindUnique },
   $queryRaw: mocks.queryRaw,
   $executeRaw: mocks.executeRaw,
-  clubFormOuting: { create: mocks.outingCreate, findFirst: mocks.outingFindFirst, findMany: mocks.outingFindMany, update: mocks.outingUpdate },
+  clubFormOuting: { create: mocks.outingCreate, findFirst: mocks.outingFindFirst, findMany: mocks.outingFindMany, update: mocks.outingUpdate, delete: mocks.outingDelete },
   clubFormLink: {
     create: mocks.linkCreate,
     update: mocks.linkUpdate,
     updateMany: mocks.linkUpdateMany,
     findUnique: mocks.linkFindUnique,
     findMany: mocks.linkFindMany,
+    findFirst: mocks.linkFindFirst,
+    deleteMany: mocks.linkDeleteMany,
   },
   clubFormSubmission: { create: mocks.submissionCreate },
-  messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },
+  messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany, updateMany: mocks.outboxUpdateMany },
   organization: { findUnique: mocks.organizationFindUnique, findMany: mocks.organizationFindMany },
   clubRosterMember: { findFirst: mocks.rosterFindFirst, findMany: mocks.rosterFindMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
@@ -77,7 +83,7 @@ import { clubFormTemplateSeeds } from "@/modules/club-forms/definitions";
 import { isClubFormsRole, type ClubFormsViewer } from "@/modules/club-forms/domain";
 import { resolveClubFormLinkForFill, submitClubFormViaLink } from "@/modules/club-forms/links";
 import { checkClubFormOutingRecipientRateLimit } from "@/modules/rate-limit/service";
-import { closeOuting, createOuting, getOutingForCopy, getOutingTracking, listOutingRosterChoices, listOutings, sendOuting } from "@/modules/club-forms/outings";
+import { closeOuting, createOuting, deleteOuting, getOutingForCopy, getOutingForEdit, getOutingTracking, listOutingRosterChoices, listOutings, sendOuting, updateOuting } from "@/modules/club-forms/outings";
 
 const now = new Date("2026-11-10T15:00:00Z");
 const director: ClubFormsViewer = { kind: "CLUB_LEADER", organizationId: "club-a", actor: { kind: "ATTENDEE", accountId: "acct-1" } };
@@ -136,6 +142,7 @@ function outingRow(overrides: Record<string, unknown> = {}) {
     status: "OPEN",
     closedAt: null,
     createdAt: new Date("2026-11-09T12:00:00Z"),
+    updatedAt: new Date("2026-11-09T12:00:00Z"),
     template: { definition: slipRow().definition },
     ...overrides,
   };
@@ -198,6 +205,10 @@ beforeEach(() => {
   mocks.outingFindFirst.mockImplementation(async ({ where }: { where: { id: string; organizationId: string } }) => (["outing-1", "outing-2"].includes(where.id) && where.organizationId === "club-a" ? outingRow({ id: where.id }) : null));
   mocks.outingFindMany.mockResolvedValue([]);
   mocks.outingUpdate.mockResolvedValue({});
+  mocks.outingDelete.mockResolvedValue({});
+  mocks.linkFindFirst.mockResolvedValue(null);
+  mocks.linkDeleteMany.mockResolvedValue({ count: 0 });
+  mocks.outboxUpdateMany.mockResolvedValue({ count: 0 });
   let linkNumber = 0;
   mocks.linkCreate.mockImplementation(async () => ({ id: `link-${++linkNumber}` }));
   mocks.linkUpdate.mockResolvedValue({});
@@ -311,6 +322,10 @@ describe("sending to the chosen families (#1672)", () => {
       const message = call[0].data;
       expect(message.recipientEmail).not.toContain(",");
       expect(message.subjectSnapshot).toContain("Canoe trip");
+      // Each email names its child (#2146): siblings on one address get emails a parent can tell apart.
+      expect(message.subjectSnapshot).toBe("Permission slip for Riley Sample: Canoe trip with Example Pathfinders");
+      expect(message.bodyTextSnapshot).toContain("a permission slip for Riley Sample to take part in Canoe trip");
+      expect(message.bodyTextSnapshot).toContain("This link is for Riley Sample only.");
       expect(message.bodyTextSnapshot).toContain("Canoe trip");
       expect(message.bodyTextSnapshot).toContain("{{club_form_link}}");
     }
@@ -406,7 +421,8 @@ describe("sending to the chosen families (#1672)", () => {
     for (const memberId of ["member-1", "member-2"]) {
       expect(mocks.linkUpdateMany).toHaveBeenCalledWith({ where: { outingId: "outing-1", rosterMemberId: memberId, status: "OPEN" }, data: { status: "REVOKED", revokedAt: now } });
     }
-    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    // Per send: the outing's row (shared, #2146), then the member's row.
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(4);
     const order = mocks.linkUpdateMany.mock.invocationCallOrder[0];
     expect(order).toBeLessThan(mocks.linkCreate.mock.invocationCallOrder[0]);
   });
@@ -564,15 +580,20 @@ describe("the parent's private link (#1672)", () => {
     const keys = view.form.definition.sections.flatMap((section) => section.fields.map((field) => field.key));
     // The parent has no field for the three details: they cannot type them.
     for (const preset of ["activity", "activity_date", "ride_with"]) expect(keys).not.toContain(preset);
-    expect(keys).toEqual(expect.arrayContaining(["child_name", "parent_signature", "emergency_contact_phone", "outing_q_1", "outing_q_2"]));
+    // The slip was sent for one child (#2146): the name is shown read-only and the parent has no field to type another.
+    expect(keys).not.toContain("child_name");
+    expect(view.outing?.child).toEqual({ name: "Riley Sample", label: "Child's name", sectionId: "sec_child" });
+    expect(keys).toEqual(expect.arrayContaining(["street", "parent_signature", "emergency_contact_phone", "outing_q_1", "outing_q_2"]));
     const seed = clubFormTemplateSeeds.find((template) => template.key === "off_premises_permission_slip")!;
-    for (const id of ["sec_child", "sec_parent", "sec_medical"]) {
+    for (const id of ["sec_parent", "sec_medical"]) {
       expect(view.form.definition.sections.find((section) => section.id === id)).toEqual(seed.definition.sections.find((section) => section.id === id));
     }
+    const seedChild = seed.definition.sections.find((section) => section.id === "sec_child")!;
+    expect(view.form.definition.sections.find((section) => section.id === "sec_child")?.fields).toEqual(seedChild.fields.filter((field) => field.key !== "child_name"));
     expect(view.form.sectionNotes).toEqual(seed.sectionNotes);
-    // Nothing about the club or the roster leaks.
+    // Nothing else about the club or the roster leaks: the child's name is the only roster detail.
     const serialized = JSON.stringify(view);
-    for (const leaked of ["Riley", "member-1", "club-a", "link-1", "subjectName", "recipientEmail", "acct-1", "outing-1"]) expect(serialized, leaked).not.toContain(leaked);
+    for (const leaked of ["member-1", "club-a", "link-1", "subjectName", "recipientEmail", "acct-1", "outing-1"]) expect(serialized, leaked).not.toContain(leaked);
   });
 
   it("an ordinary link is unchanged: no outing, all three typed fields", async () => {
@@ -593,7 +614,7 @@ describe("the parent's private link (#1672)", () => {
   });
 
   it("sets activity, date and ride-with from the outing whatever the parent sends, and keeps the club's answers", async () => {
-    await submitClubFormViaLink(TOKEN, { ...parentAnswers, activity: "Something else", activity_date: "2030-01-01", ride_with: "A stranger" }, now);
+    await submitClubFormViaLink(TOKEN, { ...parentAnswers, child_name: "Another Child", activity: "Something else", activity_date: "2030-01-01", ride_with: "A stranger" }, now);
     const data = mocks.submissionCreate.mock.calls[0][0].data;
     expect(data.answers).toMatchObject({
       activity: "Canoe trip",
@@ -608,12 +629,38 @@ describe("the parent's private link (#1672)", () => {
   });
 
   it("still requires every required section of the conference slip", async () => {
-    for (const missing of ["child_name", "parent_signature", "relationship", "emergency_contact_phone", "street"]) {
+    for (const missing of ["parent_signature", "relationship", "emergency_contact_phone", "street"]) {
       const rest: Record<string, string> = { ...parentAnswers };
       delete rest[missing];
       await expect(submitClubFormViaLink(TOKEN, rest, now), missing).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
     }
     expect(mocks.submissionCreate).not.toHaveBeenCalled();
+  });
+
+  it("sets the child's name from the roster, so one slip can't be signed for another child or for two (#2146)", async () => {
+    const withoutName: Record<string, string> = { ...parentAnswers };
+    delete withoutName.child_name;
+    await submitClubFormViaLink(TOKEN, withoutName, now);
+    expect(mocks.submissionCreate.mock.calls[0][0].data.answers.child_name).toBe("Riley Sample");
+    await submitClubFormViaLink(TOKEN, { ...parentAnswers, child_name: "Riley and Jordan Sample" }, now);
+    expect(mocks.submissionCreate.mock.calls[1][0].data.answers.child_name).toBe("Riley Sample");
+  });
+
+  it("keeps the typed child name on an outing link with no roster member", async () => {
+    mocks.linkFindUnique.mockResolvedValue(outingLink({ rosterMemberId: null, subjectName: "" }));
+    const view = await resolveClubFormLinkForFill(TOKEN, now);
+    expect(view.outing?.child).toBeNull();
+    expect(view.form.definition.sections.flatMap((section) => section.fields.map((field) => field.key))).toContain("child_name");
+    const withoutName: Record<string, string> = { ...parentAnswers };
+    delete withoutName.child_name;
+    await expect(submitClubFormViaLink(TOKEN, withoutName, now)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("never shows a label the director typed on a link with no roster member", async () => {
+    mocks.linkFindUnique.mockResolvedValue(outingLink({ rosterMemberId: null, subjectName: "Coach's note" }));
+    const view = await resolveClubFormLinkForFill(TOKEN, now);
+    expect(view.outing?.child).toBeNull();
+    expect(JSON.stringify(view)).not.toContain("Coach");
   });
 
   it("enforces the club's required question and its choices", async () => {
@@ -629,5 +676,95 @@ describe("the parent's private link (#1672)", () => {
     const data = mocks.submissionCreate.mock.calls[0][0].data;
     expect(data.hasSensitiveAnswers).toBe(false);
     expect(data.sealedSensitiveAnswers).toBeNull();
+  });
+});
+
+describe("editing and deleting an outing (#2146)", () => {
+  const changed = { details: { ...details, startDate: "2026-12-05" }, questions: [swim] };
+
+  it("edits an open outing no slip has been sent for, with counts only in the audit row", async () => {
+    await expect(updateOuting(director, "club-a", "outing-1", changed)).resolves.toEqual({ outingId: "outing-1" });
+    expect(mocks.queryRaw).toHaveBeenCalled();
+    expect(mocks.outingUpdate).toHaveBeenCalledWith({
+      where: { id: "outing-1" },
+      data: { activity: "Canoe trip", startDate: "2026-12-05", details: changed.details, questions: [swim] },
+    });
+    const audit = mocks.writeAuditLog.mock.calls[0][0];
+    expect(audit).toMatchObject({ action: "CLUB_FORM_OUTING_UPDATED", metadata: { questionCount: 1 } });
+    expect(JSON.stringify(audit)).not.toContain("Canoe");
+    await expect(getOutingForEdit(director, "club-a", "outing-1")).resolves.toMatchObject({ details: { activity: "Canoe trip", startDate: "2026-11-21" } });
+  });
+
+  it("locks the outing once a slip has been sent, and a closed one can't be edited", async () => {
+    mocks.linkFindFirst.mockResolvedValue({ id: "link-1" });
+    await expect(updateOuting(director, "club-a", "outing-1", changed)).rejects.toMatchObject({ code: "OUTING_LOCKED" });
+    await expect(getOutingForEdit(director, "club-a", "outing-1")).rejects.toMatchObject({ code: "OUTING_LOCKED" });
+    mocks.linkFindFirst.mockResolvedValue(null);
+    mocks.outingFindFirst.mockResolvedValue(outingRow({ status: "CLOSED" }));
+    await expect(updateOuting(director, "club-a", "outing-1", changed)).rejects.toMatchObject({ code: "OUTING_CLOSED" });
+    expect(mocks.outingUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a birth-date or medical question on edit, like on create", async () => {
+    await expect(updateOuting(director, "club-a", "outing-1", { details, questions: [{ label: "Any allergies?", type: "TEXT", required: false, options: [] }] })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(mocks.outingUpdate).not.toHaveBeenCalled();
+  });
+
+  it("deletes an outing never sent", async () => {
+    await expect(deleteOuting(director, "club-a", "outing-1")).resolves.toEqual({ deletedLinks: 0 });
+    expect(mocks.outingDelete).toHaveBeenCalledWith({ where: { id: "outing-1" } });
+    expect(mocks.writeAuditLog.mock.calls[0][0]).toMatchObject({ action: "CLUB_FORM_OUTING_DELETED", metadata: { withdrawnLinks: 0 } });
+  });
+
+  it("deletes an outing sent but not signed: its links go and any email still waiting is cancelled", async () => {
+    mocks.linkFindMany.mockResolvedValue([
+      { id: "link-1", status: "OPEN", messageId: "message-1", submission: null },
+      { id: "link-2", status: "REVOKED", messageId: null, submission: null },
+    ]);
+    await expect(deleteOuting(director, "club-a", "outing-1")).resolves.toEqual({ deletedLinks: 2 });
+    // The outing's row and every link are locked before anything is checked.
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(2);
+    expect(mocks.outboxUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["message-1"] }, status: "PENDING" } }));
+    expect(mocks.linkDeleteMany).toHaveBeenCalledWith({ where: { outingId: "outing-1" } });
+    expect(mocks.outingDelete).toHaveBeenCalled();
+  });
+
+  it("never deletes an outing with a signed slip: it can only be closed", async () => {
+    mocks.linkFindMany.mockResolvedValue([{ id: "link-1", status: "USED", messageId: null, submission: { id: "submission-1" } }]);
+    await expect(deleteOuting(director, "club-a", "outing-1")).rejects.toMatchObject({ code: "OUTING_LOCKED" });
+    expect(mocks.linkDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.outingDelete).not.toHaveBeenCalled();
+  });
+
+  it("refuses everyone but the club's director and deputy, and another club's outing is not found", async () => {
+    for (const viewer of [areaCoordinator, staff, otherDirector]) {
+      await expect(updateOuting(viewer, "club-a", "outing-1", changed)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(deleteOuting(viewer, "club-a", "outing-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(getOutingForEdit(viewer, "club-a", "outing-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+    await expect(updateOuting(otherDirector, "club-b", "outing-1", changed)).rejects.toMatchObject({ code: "OUTING_NOT_FOUND" });
+    await expect(deleteOuting(otherDirector, "club-b", "outing-1")).rejects.toMatchObject({ code: "OUTING_NOT_FOUND" });
+    expect(mocks.outingUpdate).not.toHaveBeenCalled();
+    expect(mocks.outingDelete).not.toHaveBeenCalled();
+  });
+
+  it("refuses a send that started before the outing was edited, so no family is emailed the old details", async () => {
+    mocks.rosterFindMany.mockResolvedValue([member("member-1", "Riley", ["pat.one@example.test"])]);
+    let reads = 0;
+    mocks.outingFindFirst.mockImplementation(async () => outingRow({ updatedAt: new Date(reads++ < 2 ? "2026-11-09T12:00:00Z" : "2026-11-10T14:00:00Z") }));
+    await expect(sendOuting(director, "club-a", "outing-1", { memberIds: ["member-1"] }, {}, now)).rejects.toMatchObject({ code: "OUTING_CHANGED" });
+    expect(mocks.linkCreate).not.toHaveBeenCalled();
+  });
+
+  it("tells the tracking page whether the outing can still be edited or deleted", async () => {
+    await expect(getOutingTracking(director, "club-a", "outing-1", now)).resolves.toMatchObject({ editable: true, deletable: true });
+    mocks.linkFindMany.mockResolvedValue([
+      { id: "link-1", messageId: null, rosterMemberId: "member-1", status: "OPEN", expiresAt: new Date("2026-11-24T15:00:00Z"), usedAt: null, revokedAt: null, createdAt: now, rosterMember: { person: { firstName: "Riley", lastName: "Sample" } }, submission: null },
+    ]);
+    await expect(getOutingTracking(director, "club-a", "outing-1", now)).resolves.toMatchObject({ editable: false, deletable: true });
+    mocks.linkFindMany.mockResolvedValue([
+      { id: "link-1", messageId: null, rosterMemberId: "member-1", status: "USED", expiresAt: new Date("2026-11-24T15:00:00Z"), usedAt: now, revokedAt: null, createdAt: now, rosterMember: { person: { firstName: "Riley", lastName: "Sample" } }, submission: { id: "s-1" } },
+    ]);
+    await expect(getOutingTracking(director, "club-a", "outing-1", now)).resolves.toMatchObject({ editable: false, deletable: false });
   });
 });

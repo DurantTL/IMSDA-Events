@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Copy, Printer } from "lucide-react";
+import { Copy, Pencil, Printer } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
-import { CloseOutingButton, SendOutingPanel } from "@/components/club-outing-actions";
+import { CloseOutingButton, DeleteOutingButton, SendOutingPanel } from "@/components/club-outing-actions";
 import { OutingTrackingTable } from "@/components/club-outing-tables";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
@@ -39,6 +39,7 @@ export default async function OutingPage({ params }: { params: Promise<{ organiz
         <p className="public-registration-eyebrow">{`${access.club.name} · Club year ${tracking.clubYear}`}</p>
         <h2 id="outing-heading" translate="no">{tracking.details.activity}</h2>
         <p className="field-help">{open ? "Open: you can send and resend slips." : "Closed: no more slips can be sent. Signed slips stay on file."}</p>
+        {tracking.editable && <p className="field-help" data-testid="outing-editable">You can edit this outing until you send the first slip.</p>}
         <dl className="club-form-answers">
           {rows.map((row) => (
             <div key={row.label}>
@@ -56,9 +57,11 @@ export default async function OutingPage({ params }: { params: Promise<{ organiz
           </>
         )}
         <div className="intro-actions">
+          {tracking.editable && <Link className="secondary-button" href={`${base}/outings/${outingId}/edit`}><Pencil aria-hidden="true" size={14} /> Edit outing</Link>}
           <Link className="secondary-button" href={`${base}/outings/${outingId}/print`}><Printer aria-hidden="true" size={14} /> Print view</Link>
           <Link className="secondary-button" href={`${base}/outings/new?copy=${encodeURIComponent(outingId)}`}><Copy aria-hidden="true" size={14} /> Copy for a new outing</Link>
           {open && <CloseOutingButton openCount={tracking.counts.NOT_YET} organizationId={organizationId} outingId={outingId} />}
+          {tracking.deletable && <DeleteOutingButton formsHref={base} organizationId={organizationId} outingId={outingId} sentCount={tracking.counts.NOT_YET} />}
         </div>
       </section>
 

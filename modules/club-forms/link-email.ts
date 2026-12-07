@@ -25,19 +25,30 @@ export function clubFormLinkEmailContent(input: {
   formName: string;
   days: number;
   expiresOn: string;
-  /** An outing permission slip (#1672): the activity and date the parent is asked to sign for. */
-  outing?: { activity: string; dateLabel: string };
+  /**
+   * An outing permission slip (#1672): the activity and date the parent is asked to sign for, and the child the slip is
+   * for (#2146), so a parent with several children in the club can tell their emails apart.
+   */
+  outing?: { activity: string; dateLabel: string; childName?: string };
   /** The product's name from Platform settings, the closing line. */
   productName: string;
 }) {
+  const child = input.outing?.childName?.trim() ?? "";
   return {
-    subject: input.outing ? `Permission slip for ${input.outing.activity} with ${input.clubName}` : `A form to fill in for ${input.clubName}`,
+    subject: input.outing
+      ? child
+        ? `Permission slip for ${child}: ${input.outing.activity} with ${input.clubName}`
+        : `Permission slip for ${input.outing.activity} with ${input.clubName}`
+      : `A form to fill in for ${input.clubName}`,
     bodyText: [
       "Hello,",
       "",
       input.outing
-        ? `${input.clubName} has asked you to review and sign a permission slip for ${input.outing.activity} on ${input.outing.dateLabel}.`
+        ? child
+          ? `${input.clubName} has asked you to review and sign a permission slip for ${child} to take part in ${input.outing.activity} on ${input.outing.dateLabel}.`
+          : `${input.clubName} has asked you to review and sign a permission slip for ${input.outing.activity} on ${input.outing.dateLabel}.`
         : `${input.clubName} has asked you to fill in this form: ${input.formName}.`,
+      ...(child ? ["", `This link is for ${child} only. If you have more than one child in the club, each child gets their own email and link.`] : []),
       "",
       "Open your private link:",
       "",

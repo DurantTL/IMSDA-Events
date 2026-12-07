@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   createOuting: vi.fn(),
   closeOuting: vi.fn(),
   sendOuting: vi.fn(),
+  updateOuting: vi.fn(),
+  deleteOuting: vi.fn(),
   checkClubFormOutingSendRateLimit: vi.fn(),
   checkClubFormOutingRecipientRateLimit: vi.fn(),
   processAccountEmailQueue: vi.fn(),
@@ -17,7 +19,13 @@ vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
 vi.mock("@/modules/club-forms/access", () => ({ requireClubLeaderViewer: mocks.requireClubLeaderViewer }));
-vi.mock("@/modules/club-forms/outings", () => ({ createOuting: mocks.createOuting, closeOuting: mocks.closeOuting, sendOuting: mocks.sendOuting }));
+vi.mock("@/modules/club-forms/outings", () => ({
+  createOuting: mocks.createOuting,
+  closeOuting: mocks.closeOuting,
+  sendOuting: mocks.sendOuting,
+  updateOuting: mocks.updateOuting,
+  deleteOuting: mocks.deleteOuting,
+}));
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: mocks.processAccountEmailQueue }));
 vi.mock("@/modules/rate-limit/service", () => ({
   checkClubFormOutingSendRateLimit: mocks.checkClubFormOutingSendRateLimit,
@@ -37,6 +45,7 @@ vi.mock("@/modules/club-rosters/api-errors", () => ({
 
 import { POST as CREATE } from "@/app/api/attendee/clubs/[organizationId]/forms/outings/route";
 import { POST as CLOSE } from "@/app/api/attendee/clubs/[organizationId]/forms/outings/[outingId]/close/route";
+import { DELETE as REMOVE, PATCH as EDIT } from "@/app/api/attendee/clubs/[organizationId]/forms/outings/[outingId]/route";
 import { POST as SEND } from "@/app/api/attendee/clubs/[organizationId]/forms/outings/[outingId]/send/route";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { RosterAccessError } from "@/modules/club-rosters/access";
@@ -54,6 +63,8 @@ beforeEach(() => {
   mocks.checkClubFormOutingRecipientRateLimit.mockResolvedValue({ allowed: true });
   mocks.createOuting.mockResolvedValue({ outingId: "outing-1" });
   mocks.closeOuting.mockResolvedValue({ closedLinks: 2 });
+  mocks.updateOuting.mockResolvedValue({ outingId: "outing-1" });
+  mocks.deleteOuting.mockResolvedValue({ deletedLinks: 0 });
   mocks.sendOuting.mockResolvedValue({ sent: 1, messageIds: ["message-1"], results: [{ memberId: "member-1", name: "Riley Sample", outcome: "SENT" }] });
 });
 
@@ -133,5 +144,32 @@ describe("the outing routes (#1672)", () => {
     expect((await SEND(post({ memberIds: ["member-1"] }), outing())).status).toBe(404);
     mocks.closeOuting.mockRejectedValue(new ClubFormError("OUTING_NOT_FOUND", "That outing could not be found."));
     expect((await CLOSE(post(), outing())).status).toBe(404);
+  });
+});
+
+describe("editing and deleting an outing (#2146)", () => {
+  const patch = (body: unknown) => new Request("https://events.imsda.test/x", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const remove = () => new Request("https://events.imsda.test/x", { method: "DELETE" });
+
+  it("saves an edit and deletes for the club's leader, never cached", async () => {
+    const edited = await EDIT(patch({ details: {}, questions: [] }), outing());
+    expect(edited.status).toBe(200);
+    expect(edited.headers.get("Cache-Control")).toContain("no-store");
+    expect(mocks.updateOuting).toHaveBeenCalledWith(leader, "club-a", "outing-1", { details: {}, questions: [] });
+    const deleted = await REMOVE(remove(), outing());
+    expect(deleted.status).toBe(200);
+    expect(mocks.deleteOuting).toHaveBeenCalledWith(leader, "club-a", "outing-1");
+  });
+
+  it("answers 409 once the outing is locked, and refuses a cross-origin request before anything runs", async () => {
+    mocks.updateOuting.mockRejectedValueOnce(new ClubFormError("OUTING_LOCKED", "Slips for this outing have been sent."));
+    expect((await EDIT(patch({}), outing())).status).toBe(409);
+    mocks.deleteOuting.mockRejectedValueOnce(new ClubFormError("OUTING_LOCKED", "A family has already signed."));
+    expect((await REMOVE(remove(), outing())).status).toBe(409);
+    mocks.rejectCrossOriginRequest.mockReturnValue(new Response(null, { status: 403 }));
+    expect((await REMOVE(remove(), outing())).status).toBe(403);
+    expect((await EDIT(patch({}), outing())).status).toBe(403);
+    expect(mocks.deleteOuting).toHaveBeenCalledTimes(1);
+    expect(mocks.updateOuting).toHaveBeenCalledTimes(1);
   });
 });
