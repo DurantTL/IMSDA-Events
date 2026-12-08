@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { formatPersonName } from "@/lib/person-name";
 import styles from "@/components/club-honors-workspace.module.css";
 import { HonorCombobox } from "@/components/honor-combobox";
+import { HonorRequirementProgress } from "@/components/honor-requirement-progress";
 import { HonorsSummaryCell, MemberHonorsViewDialog } from "@/components/honors-summary";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 import { bulkScopeSummary } from "@/lib/confirmation-copy";
@@ -70,10 +71,12 @@ export function ClubHonorsWorkspace({
   honorOptions,
   readOnly = false,
   canVoid = false,
+  canSignOff = false,
   staff = false,
   initialHonorFilter = "",
   initialStatusFilter = "",
   honorPageBase,
+  requirementTracking = false,
 }: {
   organizationId: string;
   clubYear: string;
@@ -81,12 +84,16 @@ export function ClubHonorsWorkspace({
   honorOptions: HonorOption[];
   readOnly?: boolean;
   canVoid?: boolean;
+  /** A director or deputy may mark an honor complete from its requirements (the server checks again); a registrar sees a note instead. */
+  canSignOff?: boolean;
   staff?: boolean;
   /** Start with the honor or status filter already chosen (the page's own filters, preset). */
   initialHonorFilter?: string;
   initialStatusFilter?: "" | "IN_PROGRESS" | "COMPLETED";
   /** Where an honor's requirements page lives (`<base>/<honorId>`, #2054); its name in a member's history links there. */
   honorPageBase?: string;
+  /** The club has switched Requirement tracking on (#1689): an in-progress honor offers a Requirements button. Never for staff or an Area Coordinator. */
+  requirementTracking?: boolean;
 }) {
   const [rows, setRows] = useState(initialRows);
   const [honorFilter, setHonorFilter] = useState(initialHonorFilter);
@@ -121,6 +128,7 @@ export function ClubHonorsWorkspace({
   const historyRequest = useRef(0);
   const [voidTarget, setVoidTarget] = useState<MemberHonorEntryRecord | null>(null);
   const [voidReason, setVoidReason] = useState("");
+  const [requirementsFor, setRequirementsFor] = useState<{ honorId: string; honorName: string } | null>(null);
   const [voidError, setVoidError] = useState("");
   // Remove (#2163): a mistaken entry with no certificate is deleted after a confirm.
   const [removeTarget, setRemoveTarget] = useState<MemberHonorEntryRecord | null>(null);
@@ -128,8 +136,8 @@ export function ClubHonorsWorkspace({
   const [removing, setRemoving] = useState(false);
   // Typed values in the single-record form: the honor combobox is controlled, the rest are uncontrolled, so a change event marks it (#1468).
   const [singleEdited, setSingleEdited] = useState(false);
-  const closeHistory = () => { historyRequest.current += 1; setHistoryFor(null); setSingleEdited(false); };
-  const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(historyFor) && !voidTarget && !removeTarget, closeHistory);
+  const closeHistory = () => { historyRequest.current += 1; setHistoryFor(null); setRequirementsFor(null); setSingleEdited(false); };
+  const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(historyFor) && !voidTarget && !removeTarget && !requirementsFor, closeHistory);
   // Filters, search and ticked members are not unsaved work; typed record fields are (#1468).
   const unsavedHonors =
     (bulkOpen && (bulkHonorId !== "" || bulkDate !== "" || bulkNote.trim() !== "")) ||
@@ -620,6 +628,17 @@ export function ClubHonorsWorkspace({
                       </small>
                     </span>
                     <div className={styles.entryActions}>
+                      {requirementTracking && !readOnly && !staff && entry.status === "IN_PROGRESS" && (
+                        <button
+                          aria-haspopup="dialog"
+                          aria-label={`Requirements for ${entry.honorName}`}
+                          className="secondary-button"
+                          onClick={() => setRequirementsFor({ honorId: entry.honorId, honorName: entry.honorName })}
+                          type="button"
+                        >
+                          Requirements
+                        </button>
+                      )}
                       {(staff || (!readOnly && canVoid && entry.recordedAtOrganizationId === organizationId)) && (
                         <button
                           aria-label={`Void ${entry.honorName} entry`}
@@ -675,6 +694,24 @@ export function ClubHonorsWorkspace({
             )}
           </section>
         </div>
+      )}
+
+      {historyFor && requirementsFor && requirementTracking && !readOnly && !staff && (
+        <HonorRequirementProgress
+          base={base}
+          honorId={requirementsFor.honorId}
+          canSignOff={canSignOff}
+          honorName={requirementsFor.honorName}
+          memberId={historyFor.memberId}
+          memberName={formatPersonName(historyFor)}
+          onChanged={() => {
+            // The honor was marked complete: reload this person's history and the page's rows.
+            const memberId = historyFor.memberId;
+            void loadHistory(memberId, ++historyRequest.current);
+            void fetch(listUrl, { cache: "no-store" }).then((response) => response.json()).then((body: { rows?: ClubHonorsRow[] }) => { if (body.rows) setRows(body.rows); }).catch(() => undefined);
+          }}
+          onClose={() => setRequirementsFor(null)}
+        />
       )}
 
       <ConfirmDialog

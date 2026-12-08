@@ -924,6 +924,7 @@ model User {
   healthSnapshotHoldsLifted    HealthSnapshotHold[]        @relation("HealthSnapshotHoldLiftedBy")
   healthSnapshotBreakGlass     HealthSnapshotBreakGlass[]
   healthBreakGlassUses         HealthBreakGlassUse[]
+  requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffByUser")
   emailSuppressionsReenabled EmailAddressSuppression[] @relation("EmailSuppressionReenabledBy")
   email         String            @unique
   displayName   String
@@ -1347,6 +1348,7 @@ model AttendeeAccount {
   updatedAt          DateTime              @updatedAt
 
   honorInstructorRoles         HonorInstructor[]
+  requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffBy")
   visitingClubRequests         VisitingClubRequest[]
   credential                   AttendeeCredential?
   identities                   AttendeeIdentity[]
@@ -3182,6 +3184,7 @@ model Person {
   mergesAsSecondary         PersonMerge[]                       @relation("PersonMergeSecondary")
   anonymization             PersonAnonymization?
   clubRosterMemberships ClubRosterMember[]
+  requirementProgress   RequirementProgress[]
   staffTrainingRecords  ClubStaffTrainingRecord[]
   healthSnapshots       HealthRecordSnapshot[]
   healthSnapshotHolds   HealthSnapshotHold[]
@@ -3419,6 +3422,7 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  requirementProgress RequirementProgress[]
   announcementOptOuts EmailAnnouncementOptOut[]
   unsubscribeTokens EmailUnsubscribeToken[]
   monthlyRecordReminders MonthlyRecordReminderLog[]
@@ -6599,6 +6603,7 @@ model RequirementSet {
 
   honor        Honor?        @relation(fields: [honorId], references: [id], onDelete: Restrict)
   requirements Requirement[]
+  progress     RequirementProgress[]
 
   @@index([honorId, language])
   @@index([classLevel, language])
@@ -6623,6 +6628,38 @@ model Requirement {
 
   @@unique([setId, position])
   @@unique([setId, section, number, label])
+}
+
+/// One ticked requirement for one person (#1689): a leader signed off a single requirement of an honor (a class level
+/// later) on a date. Nothing is stored for a requirement that is not ticked, and unticking deletes the row (audited with
+/// ids only). `kind` and `subjectId` are generic so class requirements can reuse the table: for HONOR `subjectId` is the
+/// honor id, and `requirementKey` is the top-level requirement's number (`section#number` when it has a section).
+/// `requirementSetId` remembers which version of the wording was ticked. The person is the durable `Person`, like the
+/// honor record. Exactly one of the two signer columns is set when written (a staff "act as" director uses the user);
+/// the FKs are SET NULL so deleting an account keeps the tick, so the migration's CHECK allows at most one, never both.
+model RequirementProgress {
+  id                   String             @id @default(cuid())
+  organizationId       String
+  personId             String
+  kind                 RequirementSubject
+  subjectId            String
+  requirementKey       String
+  requirementSetId     String?
+  /// A calendar date (`YYYY-MM-DD`), never in the future.
+  completedOn          String
+  note                 String             @default("")
+  signedOffByAccountId String?
+  signedOffByUserId    String?
+  createdAt            DateTime           @default(now())
+
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person             Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  requirementSet     RequirementSet?  @relation(fields: [requirementSetId], references: [id], onDelete: Restrict)
+  signedOffByAccount AttendeeAccount? @relation("RequirementProgressSignedOffBy", fields: [signedOffByAccountId], references: [id], onDelete: SetNull)
+  signedOffByUser    User?            @relation("RequirementProgressSignedOffByUser", fields: [signedOffByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, personId, kind, subjectId, requirementKey])
+  @@index([personId, kind, subjectId])
 }
 
 /// Every section of the club supply catalog (#531). The last ten are the

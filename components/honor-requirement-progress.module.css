@@ -1,0 +1,24 @@
+/* Honor requirement tracking (#1689): a dialog with each requirement, its tick and the percent complete. Done is shown by words and a date as well as colour. */
+.summary { display: grid; gap: 6px; margin: 0 0 14px; }
+.summaryLine { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.bar { width: 100%; height: 12px; border-radius: var(--radius-pill); accent-color: var(--imsda-purple); }
+.sectionTitle { margin: 16px 0 8px; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.item { display: grid; gap: 8px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius-card); background: var(--card); }
+.done { border-left-color: var(--imsda-purple); }
+.text { margin: 0; overflow-wrap: anywhere; }
+.number { font-weight: 700; color: var(--imsda-navy); }
+.parts { display: grid; gap: 4px; margin: 0; padding: 0 0 0 16px; list-style: none; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.partDeep { padding-left: 16px; }
+.status { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; overflow-wrap: anywhere; }
+.note { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button { min-height: 44px; }
+.form { display: grid; gap: 10px; }
+.row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field input { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field small { margin: 4px 0 0; font-weight: 400; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.fieldError { margin: 0; color: var(--danger, var(--imsda-navy)); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.complete { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--imsda-purple); border-radius: var(--radius-card); background: var(--card); }
+.completeTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }

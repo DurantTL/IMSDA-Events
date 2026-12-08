@@ -110,6 +110,10 @@ async function activeRosterPersons(tx: Prisma.TransactionClient, organizationId:
  * rule: it is outside #790 and unchanged. Its completion is newer, so every
  * reader already hides the older in-progress entry.
  *
+ * `options.beforeWrite` (requirement tracking, #1689) runs inside the same transaction, after the per-person-and-honor
+ * lock is held and before the entry is written; it may throw to refuse the write. Only a Completed entry takes the lock,
+ * so the hook is for Completed entries.
+ *
  * Returns the entry created for each member (`memberId` to `entryId`), so a caller that
  * must be able to take its own entry back (an event recognition, #1683) can name it.
  */
@@ -119,7 +123,10 @@ export async function recordMemberHonorEntries(
   input: MemberHonorEntryInput | BulkMemberHonorEntryInput,
   actor: MemberHonorActor,
   now = new Date(),
-  options: { skipIfHeld?: boolean } = {},
+  options: {
+    beforeWrite?: (tx: Prisma.TransactionClient, personId: string) => Promise<void>;
+    skipIfHeld?: boolean;
+  } = {},
 ) {
   const problem = memberHonorEntryProblem(input, today(now));
   if (problem) throw new MemberHonorError("ENTRY_INVALID", problem);
@@ -138,6 +145,7 @@ export async function recordMemberHonorEntries(
       // Same per-person-and-honor lock as the Honors Weekend write-back and the
       // manual voids, so two writers never both decide what is current.
       if (input.status === "COMPLETED") await lockPersonHonor(tx, personId, input.honorId);
+      if (options.beforeWrite) await options.beforeWrite(tx, personId);
       // `skipIfHeld` (a recognition's honor, #1683): a person who already holds the honor as completed is left alone. Decided under the
       // lock, so two devices cannot both record it.
       if (options.skipIfHeld && input.status === "COMPLETED") {
