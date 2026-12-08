@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImageIcon } from "lucide-react";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -28,6 +28,18 @@ export function AiImageSettingsPanel({ initial }: { initial: AiImageSettingsView
   const [notice, setNotice] = useState("");
   const { confirm, confirmDialog } = useConfirm();
   const keyRef = useRef<HTMLInputElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const replaceRef = useRef<HTMLButtonElement>(null);
+  const focusAfter = useRef<"key" | "messages" | "replace" | null>(null);
+  // The clicked button disappears when the view swaps, so move focus to what replaces it.
+  useEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    focusAfter.current = null;
+    if (target === "key") keyRef.current?.focus();
+    else if (target === "replace") replaceRef.current?.focus();
+    else messagesRef.current?.focus();
+  }, [editing, notice]);
   useUnsavedChangesGuard(editing && key.trim() !== "", "The key has not been saved. Leave and discard it?");
 
   async function call(body: unknown, method: "PUT" | "PATCH" | "DELETE", onError: (message: string) => void = setError) {
@@ -58,6 +70,7 @@ export function AiImageSettingsPanel({ initial }: { initial: AiImageSettingsView
     const data = await call({ key }, "PUT", setKeyError);
     if (!data) return;
     setKey("");
+    focusAfter.current = "messages";
     setEditing(false);
     setNotice("Saved. Event editors now see Generate header image on the banner.");
   }
@@ -72,6 +85,7 @@ export function AiImageSettingsPanel({ initial }: { initial: AiImageSettingsView
     if (!ok) return;
     const data = await call(undefined, "DELETE");
     if (data) {
+      focusAfter.current = "messages";
       setEditing(true);
       setNotice("Removed. The Generate header image button is hidden.");
     }
@@ -125,12 +139,12 @@ export function AiImageSettingsPanel({ initial }: { initial: AiImageSettingsView
           </div>
           <div className={styles.actions}>
             <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save key"}</button>
-            {settings.connected && <button className="secondary-button" disabled={busy} onClick={() => { setEditing(false); setKey(""); setKeyError(""); }} type="button">Cancel</button>}
+            {settings.connected && <button className="secondary-button" disabled={busy} onClick={() => { focusAfter.current = "replace"; setEditing(false); setKey(""); setKeyError(""); }} type="button">Cancel</button>}
           </div>
         </form>
       ) : (
         <div className={styles.actions}>
-          <button className="secondary-button" disabled={busy} onClick={() => setEditing(true)} type="button">Replace</button>
+          <button className="secondary-button" disabled={busy} onClick={() => { focusAfter.current = "key"; setEditing(true); }} ref={replaceRef} type="button">Replace</button>
           <button className="secondary-button" disabled={busy} onClick={() => void remove()} type="button">Remove</button>
         </div>
       )}
@@ -146,7 +160,7 @@ export function AiImageSettingsPanel({ initial }: { initial: AiImageSettingsView
         Used so far this month: <strong>{settings.usedThisMonth}</strong> of {settings.monthlyCap}. Counted per picture made, for the whole conference. Zero turns generating off.
       </small>
 
-      <div className={styles.messages} tabIndex={-1}>
+      <div className={styles.messages} ref={messagesRef} tabIndex={-1}>
         {error && <p className="form-error" role="alert">{error}</p>}
         {notice && <p className="inline-notice" role="status">{notice}</p>}
       </div>

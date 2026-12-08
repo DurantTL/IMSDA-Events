@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { FormMessage } from "@/components/form-message";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import type { EventAssetRecord } from "@/modules/events/asset-repository";
 import { DEFAULT_OPTIONS, MAX_DESCRIPTION_LENGTH, MAX_OPTIONS, MIN_OPTIONS } from "@/modules/image-generation/house-style";
 import type { HeaderGeneratorStatus, HeaderOption } from "@/modules/image-generation/header-images";
@@ -30,9 +31,11 @@ export function HeaderImageGenerator({
   const [count, setCount] = useState(DEFAULT_OPTIONS);
   const [busy, setBusy] = useState<"" | "make" | "save">("");
   const [options, setOptions] = useState<HeaderOption[]>([]);
-  const [madeFor, setMadeFor] = useState("");
+  const [madeFor, setMadeFor] = useState({ description: "", preset: "natural" });
   const [error, setError] = useState("");
   const uid = useId();
+  // A typed description (or options not yet chosen) is lost on leaving the page; the outer page guard only knows its own fields.
+  useUnsavedChangesGuard(open && (description.trim() !== "" || options.length > 0), "The picture description or options have not been used. Leave and discard them?");
 
   useEffect(() => {
     let cancelled = false;
@@ -50,8 +53,7 @@ export function HeaderImageGenerator({
 
   const enough = status.remaining >= count;
 
-  async function generate(event: React.FormEvent) {
-    event.preventDefault();
+  async function generate() {
     setBusy("make");
     setError("");
     setOptions([]);
@@ -65,7 +67,7 @@ export function HeaderImageGenerator({
       if (!response.ok) throw new Error(body.message ?? "The pictures could not be made. Try again.");
       const usage = body.usage as { used: number; cap: number; remaining: number };
       setOptions(body.options as HeaderOption[]);
-      setMadeFor(description);
+      setMadeFor({ description, preset });
       setStatus((current) => (current ? { ...current, ...usage } : current));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The pictures could not be made. Try again.");
@@ -86,7 +88,7 @@ export function HeaderImageGenerator({
       const saved = await fetch(`/api/events/${eventId}/image-library/generate/save`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ description: madeFor, preset, imageBase64 }),
+        body: JSON.stringify({ description: madeFor.description, preset: madeFor.preset, imageBase64 }),
       });
       const savedBody = await readJson(saved);
       if (!saved.ok) throw new Error(savedBody.message ?? "That picture could not be saved. Try again.");
@@ -95,6 +97,7 @@ export function HeaderImageGenerator({
       if (!used.ok || !usedBody.asset) throw new Error(usedBody.message ?? "That picture could not be used. Try again.");
       onChoose({ assets: usedBody.assets as EventAssetRecord[], asset: usedBody.asset as EventAssetRecord, altText: savedBody.altText as string });
       setOptions([]);
+      setDescription("");
       setOpen(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That picture could not be saved. Try again.");
@@ -111,14 +114,13 @@ export function HeaderImageGenerator({
         </button>
       </div>
       {open && (
-        <form className={styles.panel} onSubmit={generate} aria-busy={busy === "make" || undefined}>
-          <h3 className={styles.title}>Generate header image</h3>
+        <div className={styles.panel} role="group" aria-labelledby={`${uid}-title`} aria-busy={busy === "make" || undefined}>
+          <h3 className={styles.title} id={`${uid}-title`}>Generate header image</h3>
           <label className={styles.field}>
             Describe the picture
             <textarea
               value={description}
               maxLength={MAX_DESCRIPTION_LENGTH}
-              required
               disabled={busy !== ""}
               aria-describedby={`${uid}-help`}
               onChange={(event) => setDescription(event.target.value)}
@@ -150,7 +152,7 @@ export function HeaderImageGenerator({
             {!enough && " Not enough left for that many options."}
           </p>
           <div className={styles.actions}>
-            <button type="submit" className="primary-button" disabled={busy !== "" || !enough}>
+            <button type="button" className="primary-button" disabled={busy !== "" || !enough || description.trim() === ""} onClick={() => void generate()}>
               {busy === "make" ? "Making pictures…" : options.length > 0 ? "Make new options" : "Make pictures"}
             </button>
             <button type="button" className="secondary-button" disabled={busy !== ""} onClick={() => { setOpen(false); setOptions([]); setError(""); }}>
@@ -166,7 +168,7 @@ export function HeaderImageGenerator({
                 {options.map((option, index) => (
                   <li className={styles.option} key={option.id}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className={styles.thumb} src={option.dataUrl} alt={`Option ${index + 1}: ${madeFor}`} />
+                    <img className={styles.thumb} src={option.dataUrl} alt={`Option ${index + 1}: ${madeFor.description}`} />
                     <button type="button" className="primary-button" disabled={busy !== ""} onClick={() => void choose(option)}>
                       {busy === "save" ? "Saving…" : `Use option ${index + 1}`}
                     </button>
@@ -175,7 +177,7 @@ export function HeaderImageGenerator({
               </ul>
             </>
           )}
-        </form>
+        </div>
       )}
     </div>
   );

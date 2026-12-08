@@ -169,15 +169,19 @@ export async function saveChosenHeaderImage(input: {
     if (error instanceof ImageLibraryError) throw new HeaderImageError("INVALID_IMAGE", error.message);
     throw error;
   }
-  await writeAuditLog({
-    eventId: input.eventId,
-    actorUserId: input.actorUserId,
-    action: "EVENT_HEADER_IMAGE_GENERATED_SAVED",
-    entityType: "EventImageLibraryImage",
-    entityId: saved.id,
-    summary: "Saved a generated header image to the shared library.",
-    metadata: { imageId: saved.id, description: checked.description, preset, created: saved.created },
-  });
+  try {
+    await writeAuditLog({
+      eventId: input.eventId,
+      actorUserId: input.actorUserId,
+      action: "EVENT_HEADER_IMAGE_GENERATED_SAVED",
+      entityType: "EventImageLibraryImage",
+      entityId: saved.id,
+      summary: "Saved a generated header image to the shared library.",
+      metadata: { imageId: saved.id, description: checked.description, preset, created: saved.created },
+    });
+  } catch (error) {
+    logWarn("Header image saved but its audit row could not be written", { imageId: saved.id, error: error instanceof Error ? error.message : String(error) });
+  }
   return { imageId: saved.id, created: saved.created, altText: checked.description.slice(0, 200) };
 }
 
