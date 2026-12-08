@@ -423,7 +423,7 @@ const D = EMAIL_PALETTE.dark;
  * (`themed`) keeps its own bar and button backgrounds (its main color already passes white-text contrast), so those rules,
  * and the bar's two text colors that were chosen for the navy bar, are left out; everything else is the same.
  */
-function darkModeCss(themed: boolean) {
+function darkModeCss(themed: boolean, callout: boolean) {
   return [
     ":root{color-scheme:light dark;supported-color-schemes:light dark;}",
     "@media (prefers-color-scheme: dark){",
@@ -442,19 +442,26 @@ function darkModeCss(themed: boolean) {
     `.em-body a{color:${D.link}!important;}`,
     `.em-body code{background:${D.codeBg}!important;color:${D.ink}!important;}`,
     `.em-body hr{border-top-color:${D.line}!important;}`,
-    ...(themed ? [] : [`.em-body td[bgcolor]{background:${D.btnBg}!important;}`]),
+    ...(themed ? [] : [`.em-body td[bgcolor]${callout ? ":not(.em-callout)" : ""}{background:${D.btnBg}!important;}`]),
     `.em-body a.em-btn-a{color:${D.btnInk}!important;}`,
     ...(themed ? [] : [`.em-btn{background:${D.btnBg}!important;}`]),
     `.em-code{background:${D.codeBg}!important;border-color:${D.codeLine}!important;}`,
     `.em-code-ink{color:${D.codeInk}!important;}`,
+    ...(callout ? [
+      `.em-body .em-callout{background:${D.noteBg}!important;border-left-color:${D.link}!important;}`,
+      `.em-body .em-callout a{color:${D.link}!important;}`,
+    ] : []),
     `.em-note{background:${D.noteBg}!important;border-color:${D.noteLine}!important;}`,
     `.em-note-title{color:${D.head}!important;}`,
     "}",
   ].join("\n");
 }
 
-const DARK_MODE_CSS = darkModeCss(false);
-const THEMED_DARK_MODE_CSS = darkModeCss(true);
+// The highlighted-callout rules (#837) are added only to a message that has a callout, so every other email is unchanged.
+const DARK_MODE_CSS = darkModeCss(false, false);
+const THEMED_DARK_MODE_CSS = darkModeCss(true, false);
+const DARK_MODE_CSS_CALLOUT = darkModeCss(false, true);
+const THEMED_DARK_MODE_CSS_CALLOUT = darkModeCss(true, true);
 
 const BODY_PARAGRAPH_STYLE = `margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;`;
 
@@ -611,7 +618,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<meta name="color-scheme" content="light dark" />',
     '<meta name="supported-color-schemes" content="light dark" />',
     `<title>${title}</title>`,
-    `<style>${look ? THEMED_DARK_MODE_CSS : DARK_MODE_CSS}</style>`,
+    `<style>${bodyHtml.includes('class="em-callout"') ? (look ? THEMED_DARK_MODE_CSS_CALLOUT : DARK_MODE_CSS_CALLOUT) : (look ? THEMED_DARK_MODE_CSS : DARK_MODE_CSS)}</style>`,
     "</head>",
     `<body class="em-bg" style="margin:0;padding:0;background:${L.bg};-webkit-font-smoothing:antialiased;">`,
     ...(preheaderHtml ? [preheaderHtml] : []),

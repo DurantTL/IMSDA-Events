@@ -10,15 +10,24 @@
  * public, "published to feed" is a separate step, and so are a schedule's
  * approval and the emails it queues.
  */
+import type { AnnouncementSectionsPayload } from "@/modules/communications/announcement-sections";
 
-export type AnnouncementDraftValues = { title: string; body: string; priority: string; /** The email's inbox preview line (#836). */ preheader?: string };
+export type AnnouncementDraftValues = {
+  title: string;
+  body: string;
+  priority: string;
+  /** The email's inbox preview line (#836). */
+  preheader?: string;
+  /** The ready-made sections the message is built from (#837); null or absent for a plain message. A reorder or edit is a change. */
+  sections?: AnnouncementSectionsPayload | null;
+};
 
 export type AnnouncementDraftBaseline = AnnouncementDraftValues & { attachmentIds: string[] };
 
-export const blankAnnouncementValues: AnnouncementDraftValues = { title: "", body: "", priority: "NORMAL", preheader: "" };
+export const blankAnnouncementValues: AnnouncementDraftValues = { title: "", body: "", priority: "NORMAL", preheader: "", sections: null };
 
 function key(values: AnnouncementDraftValues, attachmentIds: readonly string[]) {
-  return JSON.stringify([values.title, values.body, values.priority, [...attachmentIds], values.preheader ?? ""]);
+  return JSON.stringify([values.title, values.body, values.priority, [...attachmentIds], values.preheader ?? "", values.sections ?? null]);
 }
 
 export function announcementDraftBaseline(

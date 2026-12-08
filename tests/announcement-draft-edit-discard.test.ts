@@ -45,7 +45,7 @@ import { DELETE, PATCH, PUT } from "@/app/api/events/[eventId]/announcements/[an
 
 const context = { params: Promise.resolve({ eventId: "event-1", announcementId: "announcement-1" }) };
 
-type Row = { id: string; eventId: string; title: string; body: string; status: "DRAFT" | "PUBLISHED"; publishedAt: Date | null };
+type Row = { id: string; eventId: string; title: string; body: string; status: "DRAFT" | "PUBLISHED"; publishedAt: Date | null; sections?: unknown };
 
 /** A stateful fake that honors `where` (id, eventId, status), like the real table. */
 function fakePrisma(initial: Partial<Row> | null) {
@@ -253,5 +253,49 @@ describe("draft card controls", () => {
     const html = render(false);
     expect(html).not.toContain("Edit draft");
     expect(html).not.toContain("Discard draft");
+  });
+});
+
+describe("editing a draft built from sections (#837)", () => {
+  const sections = {
+    version: 1,
+    sections: [
+      { id: "a1", type: "callout", title: "Please note", text: "Gates close at 9 PM." },
+      { id: "a2", type: "scripture", text: "Be still.", reference: "Psalm 46:10" },
+    ],
+  };
+
+  it("stores the sections and the Markdown compiled from them, ignoring the typed body", async () => {
+    const db = fakePrisma({});
+    mocks.getPrisma.mockReturnValue(db.client);
+    const response = await PUT(request("PUT", { ...validBody, body: "ignored", sections }), context);
+    expect(response.status).toBe(200);
+    const update = db.tx.announcement.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(update.data.sections).toEqual(sections);
+    expect(update.data.body).toBe(":::callout\n**Please note**\n\nGates close at 9 PM.\n:::\n\n_“Be still.”_\n— Psalm 46:10");
+    const json = await response.json() as { announcement: { body: string; sections: unknown } };
+    expect(json.announcement.sections).toEqual(sections);
+  });
+
+  it("refuses invalid sections with a plain message and writes nothing", async () => {
+    const db = fakePrisma({});
+    mocks.getPrisma.mockReturnValue(db.client);
+    const bad = { version: 1, sections: [{ id: "a1", type: "photo", src: "http://example.org/a.jpg", alt: "", caption: "" }] };
+    const response = await PUT(request("PUT", { ...validBody, sections: bad }), context);
+    expect(response.status).toBe(400);
+    const json = await response.json() as { error: string; message: string };
+    expect(json.error).toBe("INVALID_ANNOUNCEMENT_SECTIONS");
+    expect(json.message).toContain("Photo with caption 1");
+    expect(db.tx.announcement.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("clears the sections when the draft is saved as a plain message", async () => {
+    const db = fakePrisma({ sections });
+    mocks.getPrisma.mockReturnValue(db.client);
+    const response = await PUT(request("PUT", validBody), context);
+    expect(response.status).toBe(200);
+    const update = db.tx.announcement.updateMany.mock.calls[0][0] as { data: Record<string, unknown> };
+    expect(update.data).toHaveProperty("sections");
+    expect(update.data.body).toBe(validBody.body);
   });
 });
