@@ -292,10 +292,14 @@ export async function recordRecognitionAward(
  * handed out is kept ("kept"). Only needs a recognition made can be reached from here. A need that is gone answers "none".
  * Nothing was superseded when it was recorded (an existing open need is never replaced), so there is nothing to restore.
  */
-export async function withdrawRecognitionAward(needId: string, actor: RecognitionAwardActor): Promise<"none" | "removed" | "kept"> {
+export async function withdrawRecognitionAward(ref: { needId: string | null; assignmentId: string }, actor: RecognitionAwardActor): Promise<"none" | "removed" | "kept"> {
   const prisma = getPrisma();
-  const need = await prisma.clubOrderNeed.findUnique({ where: { id: needId }, select: { organizationId: true, sourceType: true, sourceId: true } });
+  // Found by the id the mark names, or else by the key the mark made it under, so a cleared link does not strand the need.
+  const need = ref.needId
+    ? await prisma.clubOrderNeed.findUnique({ where: { id: ref.needId }, select: { id: true, organizationId: true, sourceType: true, sourceId: true } })
+    : await prisma.clubOrderNeed.findUnique({ where: { sourceType_sourceId: { sourceType: "AWARD", sourceId: recognitionAwardSourceId(ref.assignmentId) } }, select: { id: true, organizationId: true, sourceType: true, sourceId: true } });
   if (!need || need.sourceType !== "AWARD" || !need.sourceId.startsWith("award:recognition:")) return "none";
+  const needId = ref.needId ?? need.id;
   return prisma.$transaction(async (tx) => {
     await lockClubOrders(tx, need.organizationId);
     const removed = await tx.clubOrderNeed.deleteMany({ where: { id: needId, organizationId: need.organizationId, sourceType: "AWARD", status: "NEEDED" } });

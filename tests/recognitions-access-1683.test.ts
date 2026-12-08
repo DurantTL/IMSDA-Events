@@ -37,6 +37,7 @@ vi.mock("@/lib/prisma", () => {
     eventModule: { findUnique: mocks.moduleFindUnique, createMany: mocks.moduleCreateMany, deleteMany: mocks.moduleDeleteMany },
     eventTag: { findFirst: mocks.tagFindFirst, create: mocks.tagCreate, findMany: mocks.tagFindMany },
     registrationAttendee: { findFirst: mocks.attendeeFindFirst, findMany: mocks.attendeeFindMany, count: mocks.attendeeCount },
+    clubOrderNeed: { findUnique: async () => null },
     attendeeTagAssignment: { findFirst: mocks.assignmentFindFirst, findMany: mocks.assignmentFindMany, create: mocks.assignmentCreate, update: mocks.assignmentUpdate, delete: mocks.assignmentDelete, findUniqueOrThrow: mocks.assignmentFindUniqueOrThrow },
     auditLog: { create: mocks.auditCreate },
     $transaction: async (run: (tx: unknown) => unknown) => run(client),

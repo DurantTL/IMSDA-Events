@@ -291,6 +291,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                           {definition.earnedAwardId && !(choices.awards ?? []).some((choice) => choice.id === definition.earnedAwardId) && <option value={definition.earnedAwardId}>Saved award (no longer in the list)</option>}
                           {(choices.awards ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.catalogNumber ? ` (${choice.catalogNumber})` : ""}</option>)}
                         </select>
+                        <span className={styles.muted}>Must be a different item from the supply item to order above, or each member would be ordered it twice.</span>
                       </label>
                     </>
                   )}

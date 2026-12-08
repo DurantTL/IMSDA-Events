@@ -47,6 +47,7 @@ vi.mock("@/lib/prisma", () => {
       findMany: async () => m.entries,
       findUnique: async () => ({ personId: "person-1", organizationId: "club-a" }),
     },
+    clubOrderNeed: { findUnique: async () => null },
     attendeeTagAssignment: { findFirst: async () => m.active, update: m.assignmentUpdate },
     auditLog: { create: vi.fn() },
     $transaction: async (run: (tx: unknown) => unknown) => run(client),

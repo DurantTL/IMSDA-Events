@@ -31,9 +31,7 @@ vi.mock("@/modules/honors/member-honor-repository", () => ({
   recordMemberHonorEntries: m.recordMemberHonorEntries,
   removeMemberHonorEntry: vi.fn(),
 }));
-vi.mock("@/modules/club-orders/repository", () => ({
-  ClubOrderError: class ClubOrderError extends Error { constructor(public code: string, message: string) { super(message); } },
-}));
+vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/modules/earned-awards/order-source", () => ({ recordRecognitionAward: m.recordRecognitionAward, withdrawRecognitionAward: m.withdrawRecognitionAward }));
 vi.mock("@/lib/prisma", () => {
   const client = {
@@ -53,7 +51,6 @@ vi.mock("@/lib/prisma", () => {
 });
 
 import { markRecognition, undoRecognition, updateRecognition, RecognitionError, type RecognitionActor } from "@/modules/recognitions/repository";
-import { ClubOrderError } from "@/modules/club-orders/repository";
 
 const staff: RecognitionActor = { kind: "staff", userId: "staff-1" };
 const coordinator: RecognitionActor = { kind: "area-coordinator", accountId: "acct-1", clubKinds: ["PATHFINDER"] as never };
@@ -106,7 +103,7 @@ describe("marking a recognition linked to an earned award", () => {
   });
 
   it("answers 409 when the award write fails after the mark is saved, and the same tap again records it", async () => {
-    m.recordRecognitionAward.mockRejectedValueOnce(new ClubOrderError("ITEM_NOT_ORDERABLE", "bad"));
+    m.recordRecognitionAward.mockRejectedValueOnce(new Error("database unavailable"));
     m.active = { id: "assign-1", awardNeedId: null };
     await expect(markRecognition("event-1", "att-1", "tag-1", staff)).rejects.toMatchObject({ code: "AWARD_NOT_RECORDED", message: "Marked, but the earned award was not recorded. Try again." });
     expect(m.applyAttendeeTag).toHaveBeenCalled();
@@ -130,7 +127,7 @@ describe("undoing a recognition linked to an earned award", () => {
   it("takes back the need the mark recorded", async () => {
     m.active = { id: "assign-1", honorEntryId: null, awardNeedId: "need-1" };
     expect(await undoRecognition("event-1", "att-1", "tag-1", staff)).toEqual({ honor: "none", award: "removed" });
-    expect(m.withdrawRecognitionAward).toHaveBeenCalledWith("need-1", { userId: "staff-1" });
+    expect(m.withdrawRecognitionAward).toHaveBeenCalledWith({ needId: "need-1", assignmentId: "assign-1" }, { userId: "staff-1" });
   });
 
   it("reports a need already ordered or handed out as kept", async () => {
@@ -140,10 +137,16 @@ describe("undoing a recognition linked to an earned award", () => {
     expect(m.removeAttendeeTag).toHaveBeenCalled();
   });
 
-  it("touches no award when the mark recorded none", async () => {
+  it("looks the need up by the mark's key when its link was cleared, and says nothing when there is none", async () => {
     m.active = { id: "assign-1", honorEntryId: null, awardNeedId: null };
+    m.withdrawRecognitionAward.mockResolvedValue("none");
     expect(await undoRecognition("event-1", "att-1", "tag-1", staff)).toEqual({ honor: "none" });
-    expect(m.withdrawRecognitionAward).not.toHaveBeenCalled();
+    expect(m.withdrawRecognitionAward).toHaveBeenCalledWith({ needId: null, assignmentId: "assign-1" }, { userId: "staff-1" });
+  });
+
+  it("withdraws a need found only by the mark's key", async () => {
+    m.active = { id: "assign-1", honorEntryId: null, awardNeedId: null };
+    expect(await undoRecognition("event-1", "att-1", "tag-1", staff)).toEqual({ honor: "none", award: "removed" });
   });
 
   it("an Area Coordinator cannot undo a mark someone else made, so its award is untouched", async () => {
@@ -174,6 +177,16 @@ describe("who may set the earned award link", () => {
     m.tag.earnedAwardId = null;
     m.awardFindFirst.mockResolvedValue(null);
     await expect(updateRecognition("event-1", "tag-1", staff, { earnedAwardId: "item-x" })).rejects.toMatchObject({ code: "LINK_NOT_ALLOWED" });
+    expect(m.tagUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refuses the same item as the earned award and the supply item, whichever is being changed", async () => {
+    m.tag.earnedAwardId = null;
+    m.tag.orderItemId = "same-1";
+    await expect(updateRecognition("event-1", "tag-1", staff, { earnedAwardId: "same-1" })).rejects.toMatchObject({ code: "LINK_NOT_ALLOWED" });
+    m.tag.earnedAwardId = "same-2";
+    m.tag.orderItemId = null;
+    await expect(updateRecognition("event-1", "tag-1", staff, { orderItemId: "same-2" })).rejects.toMatchObject({ code: "LINK_NOT_ALLOWED" });
     expect(m.tagUpdate).not.toHaveBeenCalled();
   });
 

@@ -14,7 +14,7 @@ import { normalizedTagName } from "@/modules/tags/domain";
 import { applyAttendeeTag, removeAttendeeTag, TagConfigurationError } from "@/modules/tags/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { EVENT_PATCH_SECTIONS } from "@/modules/earned-awards/event-items";
-import { ClubOrderError } from "@/modules/club-orders/repository";
+import { logError } from "@/lib/logger";
 import { recordRecognitionAward, withdrawRecognitionAward } from "@/modules/earned-awards/order-source";
 import { AWARD_SECTIONS } from "@/modules/earned-awards/domain";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -155,6 +155,10 @@ export async function updateRecognition(eventId: string, recognitionId: string, 
   const earnedAwardChanged = earnedAwardId !== existing.earnedAwardId;
   const definitionOf = (row: { id: string; name: string; isActive: boolean; recognitionItem: unknown; orderItemId: string | null; honorId: string | null; earnedAwardId: string | null }): RecognitionDefinition => ({ id: row.id, name: row.name, isActive: row.isActive, item: row.recognitionItem as RecognitionItemValue, orderItemId: row.orderItemId, honorId: row.honorId, earnedAwardId: row.earnedAwardId });
   if (!nameChanged && !activeChanged && !orderItemChanged && !honorChanged && !earnedAwardChanged) return definitionOf(existing);
+  // The supply item and the earned award must differ: the same catalog item in both would order it twice for each member.
+  if ((orderItemChanged || earnedAwardChanged) && orderItemId !== null && orderItemId === earnedAwardId) {
+    throw new RecognitionError("LINK_NOT_ALLOWED", "Choose a different item for the earned award. The supply item to order and the earned award cannot be the same item, or each member would be ordered it twice.");
+  }
   // Only an active AdventSource item from an event-patch section, and an active honor, may be linked (a link already saved may be kept).
   if (orderItemChanged && orderItemId !== null) {
     const item = await getPrisma().clubSupplyItem.findFirst({ where: { id: orderItemId, isActive: true, supplier: "ADVENTSOURCE", section: { in: [...EVENT_PATCH_SECTIONS] } }, select: { id: true } });
@@ -235,10 +239,11 @@ export async function markRecognition(eventId: string, attendeeId: string, recog
   let awardRecorded = false;
   if (wantAward) {
     try {
-      awardRecorded = await recordLinkedAward(attendeeId, assignment.id, tag.earnedAwardId, actor);
+      awardRecorded = await recordLinkedAward(eventId, attendeeId, assignment.id, tag.earnedAwardId, actor);
     } catch (error) {
-      if (error instanceof ClubOrderError) throw new RecognitionError("AWARD_NOT_RECORDED", "Marked, but the earned award was not recorded. Try again.");
-      throw error;
+      // The mark is already saved, so any failure of the award write answers 409 and the same tap again retries it.
+      logError("Recognition earned award was not recorded", error, { eventId, recognitionId });
+      throw new RecognitionError("AWARD_NOT_RECORDED", "Marked, but the earned award was not recorded. Try again.");
     }
   }
   return { honorRecorded, awardRecorded };
@@ -292,9 +297,9 @@ async function recordLinkedHonor(eventId: string, attendeeId: string, assignment
  * Nothing is recorded when the person is not an active member of the club they registered with, or already has that award open.
  * The need is named on the mark in the same transaction, so undo can find it.
  */
-async function recordLinkedAward(attendeeId: string, assignmentId: string, itemId: string, actor: RecognitionActor, now = new Date()) {
+async function recordLinkedAward(eventId: string, attendeeId: string, assignmentId: string, itemId: string, actor: RecognitionActor, now = new Date()) {
   const attendee = await getPrisma().registrationAttendee.findFirst({
-    where: { id: attendeeId },
+    where: { id: attendeeId, eventId },
     select: { personId: true, event: { select: { startsAt: true } }, registration: { select: { clubRegistration: { select: { organizationId: true } } } } },
   });
   const organizationId = attendee?.registration.clubRegistration?.organizationId;
@@ -358,8 +363,10 @@ export async function undoRecognition(eventId: string, attendeeId: string, recog
   await removeAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
   const honor = marked ? await withdrawLinkedHonor(eventId, marked, actor) : "none";
   // An earned award the mark recorded is taken back while it is still only needed; once ordered or handed out it stays.
-  if (!marked?.awardNeedId) return { honor };
-  return { honor, award: await withdrawRecognitionAward(marked.awardNeedId, honorActorOf(actor)) };
+  // Found by the key too, so a need whose link on the mark was cleared is still taken back (only while it is still needed).
+  if (!marked) return { honor };
+  const award = await withdrawRecognitionAward({ needId: marked.awardNeedId, assignmentId: marked.id }, honorActorOf(actor));
+  return award === "none" && !marked.awardNeedId ? { honor } : { honor, award };
 }
 
 async function assertClubAttendee(eventId: string, attendeeId: string, actor: RecognitionActor) {
