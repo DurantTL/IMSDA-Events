@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { HeaderImageGenerator } from "@/components/header-image-generator";
+import { applyRegistrationLook, matchRegistrationLook, REGISTRATION_LOOKS } from "@/modules/registration-themes/looks";
 import Link from "next/link";
 import { Palette } from "lucide-react";
 import { checkThemeContrast } from "@/modules/registration-themes/contrast";
@@ -9,6 +11,7 @@ import { themeCssVariables } from "@/modules/registration-themes/resolve";
 import {
   PLATFORM_DEFAULT_THEME,
   THEME_ALT_MAX,
+  THEME_BUTTON_RADII,
   THEME_COLOR_KEYS,
   THEME_FONT_KEYS,
   THEME_FONT_LABELS,
@@ -85,6 +88,8 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
   const [savedIds, setSavedIds] = useState<ImageIds>(() => startingIds(initialState));
   const [hexText, setHexText] = useState<Record<ThemeColorKey, string>>(() => ({ ...startingTokens(initialState) } as Record<ThemeColorKey, string>));
   const { confirm: askConfirm, confirmDialog } = useConfirm();
+  // The colour and font controls sit behind "Customize colors and fonts". They start open only for a look that is not one of the ready-made ones.
+  const [customizeOpen, setCustomizeOpen] = useState(() => matchRegistrationLook(startingTokens(initialState)) === null);
   // Which button is working: it reads its "…ing" label and is aria-busy until the answer comes back.
   const [pending, setPending] = useState<"save" | "publish" | "discard" | "revert" | "club" | null>(null);
   const busy = pending !== null;
@@ -94,6 +99,7 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
   const dirty = JSON.stringify(tokens) !== JSON.stringify(saved) || JSON.stringify(ids) !== JSON.stringify(savedIds);
   useUnsavedChangesGuard(dirty);
   const report = checkThemeContrast(tokens);
+  const matchedLook = matchRegistrationLook(tokens);
   const hexProblems = THEME_COLOR_KEYS.filter((key) => !HEX.test(hexText[key]));
   const altProblems = {
     logo: ids.logoAssetId !== null && !tokens.logoAlt,
@@ -116,6 +122,14 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
   function setColor(key: ThemeColorKey, value: string) {
     setHexText((current) => ({ ...current, [key]: value }));
     if (HEX.test(value)) setTokens((current) => ({ ...current, [key]: value.toLowerCase() }));
+  }
+  function pickLook(key: string) {
+    const look = REGISTRATION_LOOKS.find((item) => item.key === key);
+    if (!look) return;
+    const next = applyRegistrationLook(tokens, look);
+    setTokens(next);
+    setHexText({ ...next } as Record<ThemeColorKey, string>);
+    setMessage(null);
   }
   function setChoice(key: ChoiceKey, value: string) {
     setTokens((current) => ({ ...current, [key]: value }) as RegistrationThemeTokens);
@@ -251,6 +265,33 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
       <div className={styles.layout}>
         <form className={`form-stack ${styles.controls}`} onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}>
           <fieldset className={styles.group}>
+            <legend>Ready-made looks</legend>
+            <p className={styles.help}>Pick one to fill in every color and style setting at once. Each one passes the readability checks. Nothing goes public until you publish.</p>
+            <div className={styles.looks}>
+              {REGISTRATION_LOOKS.map((look) => {
+                const chosen = matchedLook?.key === look.key;
+                return (
+                  <label className={`${styles.look} ${chosen ? styles.lookChosen : ""}`} key={look.key}>
+                    <input checked={chosen} name="registration-look" type="radio" value={look.key} onChange={() => pickLook(look.key)} />
+                    <span aria-hidden="true" className={styles.lookPreview} style={{ background: look.tokens.pageBackground, borderRadius: look.tokens.cardRadius === "square" ? "4px" : "10px" }}>
+                      <span className={styles.lookBar} style={{ background: look.tokens.primary }} />
+                      <span className={styles.lookBar} style={{ background: look.tokens.muted, width: "80%" }} />
+                      <span className={styles.lookButton} style={{ background: look.tokens.primary, borderRadius: THEME_BUTTON_RADII[look.tokens.buttonShape] }}>Register</span>
+                    </span>
+                    <strong>{look.name}</strong>
+                    <small>{look.description}</small>
+                  </label>
+                );
+              })}
+            </div>
+            <p className={styles.help} data-testid="registration-look-current">
+              {matchedLook ? `Current look: ${matchedLook.name}.` : "Current look: Custom (you changed a color or style setting)."}
+            </p>
+          </fieldset>
+
+          <details className={styles.customize} data-testid="registration-look-customize" open={customizeOpen} onToggle={(event) => setCustomizeOpen(event.currentTarget.open)}>
+            <summary>Customize colors and fonts</summary>
+          <fieldset className={styles.group}>
             <legend>Colors</legend>
             {THEME_COLOR_KEYS.map((key) => {
               const invalid = !HEX.test(hexText[key]);
@@ -315,6 +356,8 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
             <small className={styles.help}>Fonts are the ones every device already has. Nothing is downloaded.</small>
           </fieldset>
 
+          </details>
+
           <fieldset className={styles.group}>
             <legend>Logo and banner</legend>
             <ImagePicker
@@ -342,6 +385,18 @@ export function RegistrationThemePanel({ eventId, initialState }: { eventId: str
               eventId={eventId}
               value={ids.heroAssetId}
               onChange={(assetId) => pickImage("hero", assetId)}
+            />
+            {/* Shown only when the platform has an OpenAI key and the person may use it; the server decides. */}
+            <HeaderImageGenerator
+              eventId={eventId}
+              onChoose={({ asset, altText: suggested }) => {
+                setState((current) => ({
+                  ...current,
+                  images: [{ id: asset.id, name: asset.displayName, contentType: asset.contentType, byteSize: asset.byteSize, url: asset.url }, ...current.images.filter((image) => image.id !== asset.id)],
+                }));
+                pickImage("hero", asset.id);
+                if (suggested) setAlt("hero", suggested);
+              }}
             />
             {ids.heroAssetId && (
               <>
