@@ -115,6 +115,6 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-calendar": "Your club's meetings, outings and deadlines.",
   "club-units": "Split the club into units and place members in them.",
   "club-messages": "Email your club's parents or staff, one message a day.",
-  "card-payments": "Connect your local church's Square account for card payments.",
+  "card-payments": "Connect your local church's Square, Stripe or PayPal account for card payments.",
   "club-ledger": "Money in and out, with a running balance.",
 };

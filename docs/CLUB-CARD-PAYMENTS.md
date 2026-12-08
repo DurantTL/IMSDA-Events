@@ -1,8 +1,7 @@
 # Club card payments
 
-Part 1 of 5 (#2093). A club's card payments go into the **local church's own** payment account (Square or Stripe, PayPal
-later), signed off by the church treasurer. This part only connects and approves the account. It charges nothing and
-refunds nothing (checkout is #2094, refunds #2095, Stripe #2096, PayPal #2102). Conference events keep using the conference Square account, unchanged.
+Part 1 of 5 (#2093). A club's card payments go into the **local church's own** payment account (Square, Stripe or PayPal), signed off by the church treasurer. This part only connects and approves the account. It charges nothing and
+refunds nothing (checkout is #2094, refunds #2095, Stripe #2096, PayPal #2102; all built). Conference events keep using the conference Square account, unchanged.
 
 ## How it works
 
@@ -203,10 +202,81 @@ card-fee choice, the pay link, refunds, ledger lines, who can do what) works the
    charge, and pay it with Stripe's test card `4242 4242 4242 4242`; the charge turns to Paid once the webhook arrives.
 6. No database migration is needed for Stripe.
 
-## Adding PayPal
+## PayPal (#2102)
 
-Implement `ClubPaymentProviderAdapter` (`modules/club-payments/provider.ts`) and `ClubCardProcessor`
-(`modules/club-payments/card-adapter.ts`), add them to `modules/club-payments/adapters.ts` and `getClubCardProcessor`, read its
-events into `ParsedClubWebhook` the way `stripe-club-webhook.ts` does, and add its start and callback routes. The record
-(`ClubPaymentConnection`, with `provider` and the provider's own account and location ids), the approval steps and the staff page
-do not change.
+A church can connect **PayPal** instead of Square or Stripe. Everything above (approval, pause, resume, disconnect, the per-charge
+card-fee choice, the pay link, refunds, ledger lines, who can do what) works the same; only the payment company differs. A club
+has one live connection, never two.
+
+- **Partner model.** The conference is the PayPal **partner platform**. The church's director clicks **Connect PayPal**, is sent to
+  PayPal's partner sign-up, signs in to the church's own **PayPal business account** and grants the conference app permission to
+  take payments and refund for it (permission features `PAYMENT` and `REFUND`; no partner fee). The site makes a PayPal *partner
+  referral* with our connect state as its tracking id; PayPal sends the person back to `/api/club-payments/paypal/callback`, and
+  the site then asks PayPal for that tracking id's account (`merchant-integrations`) and keeps only the church's **merchant id**
+  (PayPal's "payer id"), the business name and its status. The merchant id comes from PayPal's own answer, never from the address
+  the browser came back to (which is only cross-checked). The account must be able to receive payments and have a confirmed email,
+  or nothing is connected. The church gives the site **no token and no secret**: the sealed "access token" a connection keeps is a
+  marker made from the merchant id so the shared record works unchanged.
+- **Payments** are **PayPal Orders v2** with the church as the seller (merchant of record): the order names the church's merchant id
+  as `payee` and is made with the conference's platform credentials and a `PayPal-Auth-Assertion` for that merchant. There is **no platform fee**
+  (the order has no `platform_fees`): the church pays PayPal's fees itself and the conference takes no cut. The payer is sent to PayPal's
+  own approval page (card or wallet details never touch this site), and the order carries the attempt's id as `custom_id`. The
+  payer's address is **not sent to PayPal**; it stays on our side for the receipt.
+- **Return and capture.** PayPal sends the payer back to `/api/club-payments/paypal/return/<attempt id>` (a short address keyed by
+  the attempt, so the private pay link never travels through PayPal). The order PayPal names must be the one stored on that open
+  attempt; the site then **captures it on the server** and sends the payer to `/pay/club/paypal-return`, a short page that says how
+  it ended and names no club, amount or person. A payer who cancels there is told so, and the order stays open: opening the pay link
+  again shows **Continue to PayPal** (never "payment sent") and sends them to the same order. An order the payer approved but never
+  came back to is captured when they reopen the pay link, when PayPal's `CHECKOUT.ORDER.APPROVED` event arrives, or by the
+  lookup that runs when someone opens the pay page or the club's charges page (there is no hourly job). The capture goes through the same code as the webhook (merchant, amount, currency, once-only), and PayPal answers a repeat of
+  a capture (same request id) with the same capture, so the money is taken once however many of these get there.
+- **Confirmation.** The signed webhook `/api/webhooks/paypal-club` is checked with PayPal's **verify-webhook-signature** service
+  against the webhook id (the raw body is passed along unchanged). A webhook id belongs to one environment, and an event whose
+  addresses say the other environment is ignored too. The club is found by the capture's **payee merchant id** plus the attempt id in
+  `custom_id`; the amount and currency must equal the attempt's, each event id is recorded once, and duplicates, a wrong merchant,
+  or a bad signature change nothing. If PayPal cannot be reached to verify, the webhook answers 503 (PayPal resends) with no alert; a
+  failed verification answers 403 and raises an urgent alert. If a signed event does not name its merchant, the site asks PayPal
+  whether the capture belongs to the merchant of the attempt it names, and only then uses it.
+- **Payment id.** The attempt knows its payment by the **order id** until the capture exists; the completed capture's id then becomes the
+  payment id (the order is kept as an alias). A refund names the **capture**, so one that arrives *before* the capture is applied is
+  held back exactly as for Stripe: only when an open order of that merchant (connection not disconnected, same currency, at least the
+  refunded amount, started within 24 hours before the refund) could be its payment; then it is not recorded and the webhook answers 503 so
+  PayPal sends it again. The hold-back ends when that order is captured, closed, or disconnected, or once the refund is 72 hours old (recorded
+  as unmatched, with the urgent alert for a completed one). A completed refund still held after an hour raises its own alert **once per refund id**.
+- **Refunds** are made in the church's own PayPal account. `PAYMENT.CAPTURE.REFUNDED` and `PAYMENT.CAPTURE.REVERSED` are read (a reversal is
+  counted like a refund, once, by its id); only a completed one counts, partial and full, never more than was paid, only the payment that paid the charge.
+- **Pause and disconnect.** PayPal has no call that cancels an order, but an order only moves money when this site captures it, and the capture
+  refuses a connection that is no longer approved. So pausing or disconnecting closes the club's open orders on our side (frees the charges), and a
+  payer still on PayPal's page cannot finish into the switched-off account. **Disconnecting cannot revoke the church's permission at PayPal** (PayPal
+  has no such call): the connection ends here, the stored marker is deleted, and the audit trail records "PayPal did not confirm the revoke". The
+  church can remove the app itself in its PayPal account (Account settings, Data sharing).
+- **Sandbox only until a human turns on production.** `PAYPAL_PARTNER_ENVIRONMENT=live` is refused unless `PAYPAL_PARTNER_ENABLE_PRODUCTION=true`
+  is also set. The default is the sandbox.
+- **Shared availability:** `getClubCardAvailability` and `clubProviderPayReady` know PayPal, so a club-made form's fee (`form-charge`) offers it too.
+
+**Before turning PayPal on (Caleb's steps, sandbox first):**
+
+1. **Apply to PayPal to be a partner** (a human step; this is the long pole). In the conference's PayPal business account, request PayPal's
+   *Partner / PPCP (Seller Onboarding)* access and get the platform approved to onboard third-party sellers. PayPal must approve the conference before
+   any real money. Ask PayPal for the **partner attribution (BN) code** if it issues one.
+2. In the PayPal developer dashboard (sandbox first), **create an app** under the conference's partner account. Copy the sandbox **client id** and
+   **secret**, and the partner's **merchant id** (the PayPal "payer id" of the conference's account). In the app's features, turn on **Accept payments**
+   and the partner/third-party onboarding features that PayPal approved.
+3. **Add a webhook** to that app at `APP_BASE_URL` + `/api/webhooks/paypal-club` (for example `https://events.example.org/api/webhooks/paypal-club`) and
+   subscribe it to exactly: `PAYMENT.CAPTURE.COMPLETED`, `PAYMENT.CAPTURE.PENDING`, `PAYMENT.CAPTURE.DENIED`, `PAYMENT.CAPTURE.DECLINED`, `PAYMENT.CAPTURE.REFUNDED`,
+   `PAYMENT.CAPTURE.REVERSED` and `CHECKOUT.ORDER.APPROVED`. Copy the webhook's **id**.
+4. **Return address.** Nothing to register for the payer's return (it is sent with each order: `APP_BASE_URL` + `/api/club-payments/paypal/return/<attempt>`).
+   For the church sign-up, PayPal returns to `APP_BASE_URL` + `/api/club-payments/paypal/callback`; if PayPal's app settings ask for allowed return URLs, add both
+   paths. `APP_BASE_URL` must already be the public address.
+5. Set these server settings (`.env.example` lists them, empty): `PAYPAL_PARTNER_CLIENT_ID`, `PAYPAL_PARTNER_CLIENT_SECRET`, `PAYPAL_PARTNER_MERCHANT_ID`,
+   `PAYPAL_PARTNER_WEBHOOK_ID`, optionally `PAYPAL_PARTNER_ATTRIBUTION_ID`, and `PAYPAL_PARTNER_ENVIRONMENT=sandbox`. For real money only after PayPal's
+   approval: `PAYPAL_PARTNER_ENVIRONMENT=live` and `PAYPAL_PARTNER_ENABLE_PRODUCTION=true` with the **live** app's client id, secret, partner merchant id and webhook id.
+6. With the client id, secret and partner merchant id set, **Connect PayPal** appears on a club's Card payments page; without the webhook id the pay page offers no card
+   option. Connect a PayPal **sandbox business** account (create one in the developer dashboard's sandbox accounts), approve it at **Clubs > Club card payments**, make a
+   charge, and pay it with a sandbox **personal** account; the charge turns to Paid when the capture completes.
+7. No database migration is needed for PayPal. A PayPal connect click is good for an hour (Square and Stripe: ten minutes), since PayPal's sign-up can include making an account and confirming an email.
+
+**Not verifiable without a real PayPal sandbox (check these in step 6):** the exact query names on the church's return address (`merchantId` is read as our tracking id,
+`merchantIdInPayPal` as the merchant id), the exact fields of the two `merchant-integrations` answers (the tracking-id lookup gives `merchant_id` and `tracking_id`; the seller status for that merchant gives `legal_name`, `payments_receivable`,
+`primary_email_confirmed` and the `oauth_integrations` permission list, which must name this app with payment and refund scopes), that sending both `payee.merchant_id` and `PayPal-Auth-Assertion` is accepted for a third-party-permission seller, and whether capture
+and refund webhooks carry `payee.merchant_id` (if they do not, the site asks PayPal who owns the capture, as described above).

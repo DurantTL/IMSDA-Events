@@ -1,8 +1,7 @@
 /**
  * Club card payments, part 1 (#2093), pure. A club's director connects the local church's own payment account; the
  * conference approves each connection. This part only records the connection: nothing is charged and nothing is refunded
- * here (checkout is #2094, refunds #2095). The record is provider-neutral: Square and Stripe (#2096) are built, and PayPal (#2102) plugs in
- * later.
+ * here (checkout is #2094, refunds #2095). The record is provider-neutral: Square, Stripe (#2096) and PayPal (#2102) are built.
  *
  * Nothing in this file touches a token. The conference sees a connection's business name, provider and status, never
  * totals and never credentials.
@@ -11,8 +10,8 @@
 export const CLUB_PAYMENT_PROVIDERS = ["SQUARE", "STRIPE", "PAYPAL"] as const;
 export type ClubPaymentProviderKey = (typeof CLUB_PAYMENT_PROVIDERS)[number];
 
-/** The providers a church can connect today. PayPal is named so the record is ready for it (#2102), but not built. */
-export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE", "STRIPE"];
+/** The providers a church can connect today. */
+export const BUILT_CLUB_PAYMENT_PROVIDERS: readonly ClubPaymentProviderKey[] = ["SQUARE", "STRIPE", "PAYPAL"];
 
 export const clubPaymentProviderLabels: Record<ClubPaymentProviderKey, string> = {
   SQUARE: "Square",
@@ -74,15 +73,19 @@ export function cardStateFor(status: ClubPaymentStatus | null): ClubPaymentCardS
   }
 }
 
-/** "Square or Stripe": only the companies a church can actually connect today. */
-const builtProviderChoice = BUILT_CLUB_PAYMENT_PROVIDERS.map((key) => clubPaymentProviderLabels[key]).join(" or ");
+/** "Square, Stripe or PayPal": only the companies a church can actually connect today. */
+const builtProviderNames = BUILT_CLUB_PAYMENT_PROVIDERS.map((key) => clubPaymentProviderLabels[key]);
+const builtProviderChoice = `${builtProviderNames.slice(0, -1).join(", ")} or ${builtProviderNames[builtProviderNames.length - 1]}`;
+
+/** "Connect Square, Stripe or PayPal", for the words that tell a church what to do. */
+export const connectProviderChoice = builtProviderChoice;
 
 export const clubPaymentsEmptyStaffCopy = `No club has connected a payment account yet. A club director turns on Card payments in Club settings, then connects the church's ${builtProviderChoice} account.`;
 
 export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body: string }> = {
   NOT_CONNECTED: {
     heading: "Not connected",
-    body: `Connect your church's ${builtProviderChoice} account so your club can take card payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.`,
+    body: `Connect your church's ${builtProviderChoice} account so your club can take payments later. The money goes straight into your church's account, and your church treasurer should sign off first. Nothing is charged by connecting.`,
   },
   WAITING: {
     heading: "Waiting for conference approval",
@@ -104,8 +107,13 @@ export const cardStateCopy: Record<ClubPaymentCardState, { heading: string; body
  */
 export const SQUARE_OAUTH_SCOPES = ["PAYMENTS_WRITE", "PAYMENTS_READ", "MERCHANT_PROFILE_READ"] as const;
 
-/** A connect click is good for ten minutes, once. */
+/** A connect click is good for ten minutes, once. PayPal's sign-up can include making an account and confirming an email, so it is good for an hour. */
 export const OAUTH_STATE_MINUTES = 10;
+export const PAYPAL_OAUTH_STATE_MINUTES = 60;
+
+export function oauthStateMinutes(provider: ClubPaymentProviderKey): number {
+  return provider === "PAYPAL" ? PAYPAL_OAUTH_STATE_MINUTES : OAUTH_STATE_MINUTES;
+}
 
 /** Tokens are renewed once they have less than this left (Square's access tokens last 30 days). */
 export const TOKEN_RENEW_BEFORE_DAYS = 7;
@@ -115,15 +123,21 @@ export function tokenNeedsRenewal(expiresAt: Date | null, now: Date): boolean {
   return expiresAt.getTime() - now.getTime() < TOKEN_RENEW_BEFORE_DAYS * 86_400_000;
 }
 
+/** PayPal has no way for this site to end a church's permission, so the church removes it in its own PayPal account. */
+export const PAYPAL_REMOVE_APP_STEP = "Disconnected here, so no PayPal payments can be taken. This site cannot end the permission it was given in PayPal. To finish, the church signs in to its PayPal account and removes the app under Account settings, Data sharing.";
+
 /** The plain reasons a connect attempt can end without a connection, as the page's `?result=` word and its message. */
-export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured"] as const;
+export const CONNECT_RESULTS = ["connected", "denied", "failed", "expired", "not-configured", "email-unconfirmed", "permission-missing", "paypal-disconnected"] as const;
 export type ConnectResult = (typeof CONNECT_RESULTS)[number];
 
 export const connectResultCopy: Record<ConnectResult, { tone: "success" | "error"; message: string }> = {
   connected: { tone: "success", message: "Connected. The conference now needs to approve it before your club can take card payments." },
   denied: { tone: "error", message: "The sign-in was cancelled, so nothing was connected. You can try again." },
   failed: { tone: "error", message: "The payment company could not finish connecting. Nothing was connected. Try again, and tell the conference office if it keeps happening." },
-  expired: { tone: "error", message: "That connect link has expired or was already used. Start again with Connect Square or Connect Stripe." },
+  expired: { tone: "error", message: "That connect link has expired or was already used. Start again from the Connect button for your payment company." },
+  "paypal-disconnected": { tone: "success", message: PAYPAL_REMOVE_APP_STEP },
+  "permission-missing": { tone: "error", message: "PayPal did not give this site permission to take payments and refunds. Connect again and allow both." },
+  "email-unconfirmed": { tone: "error", message: "The PayPal account's email address is not confirmed yet. Nothing was connected. Confirm the email in PayPal, then connect again." },
   "not-configured": { tone: "error", message: "Card payment connections are not set up on this site yet. Ask the conference office." },
 };
 

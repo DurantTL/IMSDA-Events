@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createPayPalClubCardProcessor } from "@/modules/club-payments/paypal-card-adapter";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
 import { createStripeClubCardProcessor } from "@/modules/club-payments/stripe-card-adapter";
 import { providerError, record, SquareAdapterError, type Fetcher } from "@/modules/payments/square-http";
@@ -21,9 +22,9 @@ export type ClubCardPaymentRequest = {
   referenceId: string;
   note: string;
   buyerEmail: string | null;
-  /** Stripe: the church's account the direct charge is made on. Square uses the token and location instead. */
+  /** Stripe, PayPal: the church's account the payment is made on. Square uses the token and location instead. */
   accountId?: string;
-  /** Stripe: the pay page's own path, where the payer is sent back to after the hosted checkout. */
+  /** Stripe: the pay page's own path, where the payer is sent back to after the hosted checkout. (PayPal returns by the attempt's own address instead.) */
   returnPath?: string;
 };
 
@@ -35,9 +36,9 @@ export type ClubCardPaymentResult = {
   locationId: string | null;
   /** The reference we sent when the payment was made (the attempt's own id), when the provider returns it. */
   referenceId: string | null;
-  /** Stripe: the payment intent behind a checkout session, once there is one. */
+  /** The payment itself once there is one, when the provider's first id is a checkout (Stripe: the payment intent; PayPal: the capture). */
   paymentIntentId?: string | null;
-  /** Stripe: where to send the payer to pay, while the checkout is still open. */
+  /** Stripe, PayPal: where to send the payer to pay, while the hosted checkout is still open. */
   checkoutUrl?: string | null;
 };
 
@@ -47,6 +48,13 @@ export interface ClubCardProcessor {
   getPayment(request: { accessToken: string; paymentId: string; accountId?: string }): Promise<ClubCardPaymentResult>;
   /** Stripe: ends a hosted checkout that has not been paid, so a paused or disconnected club cannot be paid through it. Best effort: never throws. */
   expirePayment?(request: { paymentId: string; accountId: string }): Promise<void>;
+  /** PayPal: takes the money for an order the payer approved. The same request id gives the same answer, so a repeat is safe. */
+  capturePayment?(request: { paymentId: string; accountId: string; idempotencyKey: string }): Promise<ClubCardPaymentResult>;
+  /**
+   * PayPal: asks PayPal whether this payment capture belongs to the merchant, for an event that does not name its merchant.
+   * Returns the merchant PayPal says owns it, or null when PayPal does not know it for that merchant.
+   */
+  confirmCaptureOwner?(request: { captureId: string; accountId: string }): Promise<string | null>;
 }
 
 export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {}): ClubCardProcessor {
@@ -145,8 +153,9 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
 
 let square: ClubCardProcessor | null = null;
 let stripe: ClubCardProcessor | null = null;
+let paypal: ClubCardProcessor | null = null;
 
-/** Which processor serves which provider. PayPal (#2102) adds its own line here. */
+/** Which processor serves which provider. */
 export function getClubCardProcessor(provider: string): ClubCardProcessor | null {
   if (provider === "SQUARE") {
     square ??= createSquareClubCardProcessor();
@@ -155,6 +164,10 @@ export function getClubCardProcessor(provider: string): ClubCardProcessor | null
   if (provider === "STRIPE") {
     stripe ??= createStripeClubCardProcessor();
     return stripe;
+  }
+  if (provider === "PAYPAL") {
+    paypal ??= createPayPalClubCardProcessor();
+    return paypal;
   }
   return null;
 }

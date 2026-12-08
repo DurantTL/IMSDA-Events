@@ -29,6 +29,8 @@ import type { ClubPaymentProviderKey, ClubPaymentStatus } from "@/modules/club-p
 import { openAccessToken } from "@/modules/club-payments/token-store";
 import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
+import { getPayPalPartnerConfiguration } from "@/modules/club-payments/paypal-partner-config";
+import { capturePayPalOrder } from "@/modules/club-payments/paypal-capture";
 import { getStripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { internalPaymentState } from "@/modules/payments/square-domain";
@@ -52,6 +54,8 @@ export type PublicChargeState =
   | { available: true; provider: "SQUARE"; square: { applicationId: string; locationId: string; scriptUrl: string; environment: "sandbox" | "production" } }
   /** Stripe: the payer is sent to Stripe's own hosted page, so there is nothing to load here. */
   | { available: true; provider: "STRIPE"; stripe: { mode: "test" | "live" } }
+  /** PayPal: the payer is sent to PayPal's own approval page, so there is nothing to load here either. */
+  | { available: true; provider: "PAYPAL"; paypal: { mode: "sandbox" | "live" } }
   | { available: false; reason: PayBlockReason; message: string };
 
 export type PublicChargeView = {
@@ -67,7 +71,14 @@ export type PublicChargeView = {
   confirming: boolean;
   /** Stripe: the active attempt is a hosted checkout that is still open, so the payer can be sent back to it (not "confirming"). */
   stripeCheckoutOpen: boolean;
+  /** PayPal: the active attempt is an order the payer has not finished (or has approved and we are about to take), so the payer can be sent back to it. */
+  paypalCheckoutOpen: boolean;
 };
+
+/** Providers whose payment is made on the provider's own hosted page, so the pay route sends the payer there. */
+const isHostedProvider = (provider: string) => provider === "STRIPE" || provider === "PAYPAL";
+/** A PayPal order is approved within three hours or not at all; past this, a payer is asked to start again rather than sent back to it. */
+const PAYPAL_RESUME_MAX_MS = 150 * 60 * 1000;
 
 function tokenHash(token: string): string | null {
   return isPayToken(token) ? hashOpaqueToken(token) : null;
@@ -122,7 +133,9 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     ? { available: false, reason: availability.available ? "NO_CONNECTION" : availability.reason, message: payBlockCopy[availability.available ? "NO_CONNECTION" : availability.reason] }
     : usable.provider === "STRIPE"
       ? { available: true, provider: "STRIPE", stripe: { mode: getStripeConnectConfiguration().mode } }
-      : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
+      : usable.provider === "PAYPAL"
+        ? { available: true, provider: "PAYPAL", paypal: { mode: getPayPalPartnerConfiguration().mode } }
+        : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
   return {
     clubName: charge.organization.name,
     description: charge.description,
@@ -132,6 +145,7 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     payerPaysCardFee: charge.payerPaysCardFee,
     confirming: charge.cardAttempts.length > 0,
     stripeCheckoutOpen: charge.cardAttempts.some((attempt) => attempt.provider === "STRIPE" && attempt.status === "PROCESSING" && attempt.providerStatus === "OPEN"),
+    paypalCheckoutOpen: charge.cardAttempts.some((attempt) => attempt.provider === "PAYPAL" && attempt.status === "PROCESSING" && (attempt.providerStatus === "OPEN" || attempt.providerStatus === "APPROVED")),
     state: available,
   };
 }
@@ -175,7 +189,7 @@ const DECLINE_CODES = new Set([
 const GENERIC_FAILURE = "The payment could not be completed. Please check your card details and try again.";
 const DECLINED_FAILURE = "Your card was not accepted. Please check the details or try a different card.";
 
-/** `redirectUrl` is set when the payer must be sent to the payment company's own page to pay (Stripe). */
+/** `redirectUrl` is set when the payer must be sent to the payment company's own page to pay (Stripe, PayPal). */
 export type StartPaymentResult = { outcome: "CONFIRMING" | "PAID"; attemptId: string; redirectUrl?: string };
 
 type StartDeps = { processor?: ClubCardProcessor | null; now?: Date };
@@ -231,15 +245,15 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     if (!availability.available || !connection?.providerAccountId || !connection.providerLocationId) {
       throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy[availability.available ? "NO_CONNECTION" : availability.reason]);
     }
-    if (connection.provider !== "SQUARE" && connection.provider !== "STRIPE") throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NO_CONNECTION);
+    if (connection.provider !== "SQUARE" && !isHostedProvider(connection.provider)) throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NO_CONNECTION);
     // Square's card fields hand over a one-time token; Stripe's hosted page takes the card, so there is none to send.
     if (connection.provider === "SQUARE" && !input.sourceId) throw new ClubChargeError("PAYMENT_FAILED", "Enter your card details.");
     const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, activeChargeKey: { not: null } } });
     if (active) {
       const stale = active.providerPaymentId === null && now.getTime() - active.createdAt.getTime() > STALE_ATTEMPT_MS;
-      // A payer who left Stripe's page without paying (or opened the link again) picks the same checkout back up, rather
-      // than being told to wait for it to expire.
-      if (!stale && connection.provider === "STRIPE" && active.provider === "STRIPE" && active.status === "PROCESSING" && active.providerPaymentId) {
+      // A payer who left Stripe's or PayPal's page without paying (or opened the link again) picks the same checkout back up,
+      // rather than being told to wait for it to expire.
+      if (!stale && isHostedProvider(connection.provider) && active.provider === connection.provider && active.status === "PROCESSING" && active.providerPaymentId) {
         // The receipt address is saved after this transaction (the paid webhook locks the attempt before the charge).
         resumedAttemptId = active.id;
         return { attempt: active, replay: true };
@@ -259,7 +273,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
           chargeId: charge.id,
           connectionId: connection.id,
           provider: connection.provider,
-          environment: connection.provider === "STRIPE" ? getStripeConnectConfiguration().mode : getSquareOAuthConfiguration().environment,
+          environment: connection.provider === "STRIPE" ? getStripeConnectConfiguration().mode : connection.provider === "PAYPAL" ? getPayPalPartnerConfiguration().mode : getSquareOAuthConfiguration().environment,
           providerAccountId: connection.providerAccountId,
           providerLocationId: connection.providerLocationId,
           clientIdempotencyKey: input.requestKey,
@@ -294,7 +308,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     if (attempt.status === "FAILED" || attempt.status === "CANCELED") {
       throw new ClubChargeError("PAYMENT_FAILED", attempt.failureCode && DECLINE_CODES.has(attempt.failureCode) ? DECLINED_FAILURE : GENERIC_FAILURE);
     }
-    if (attempt.providerPaymentId && attempt.provider !== "STRIPE") return { outcome: "CONFIRMING", attemptId: attempt.id };
+    if (attempt.providerPaymentId && !isHostedProvider(attempt.provider)) return { outcome: "CONFIRMING", attemptId: attempt.id };
     if (!attempt.providerPaymentId) await prisma.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { requestCount: { increment: 1 }, lastRequestedAt: now }, select: { id: true } });
   }
 
@@ -323,9 +337,12 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     await closeUnsent(attempt.id, "PROCESSOR_UNAVAILABLE", now);
     throw new ClubChargeError("PAYMENT_UNAVAILABLE", payBlockCopy.NOT_CONFIGURED);
   }
-  // Stripe: an attempt that already has its checkout is picked back up, not charged again.
+  // Stripe, PayPal: an attempt that already has its checkout is picked back up, not charged again.
   if (replay && attempt.provider === "STRIPE" && attempt.providerPaymentId) {
     return resumeStripeCheckout({ id: attempt.id, providerAccountId: attempt.providerAccountId, providerPaymentId: attempt.providerPaymentId }, processor, now);
+  }
+  if (replay && attempt.provider === "PAYPAL" && attempt.providerPaymentId) {
+    return resumePayPalOrder({ id: attempt.id, providerAccountId: attempt.providerAccountId, providerPaymentId: attempt.providerPaymentId, createdAt: attempt.createdAt }, processor, now);
   }
   let accessToken: string;
   try {
@@ -401,6 +418,46 @@ async function resumeStripeCheckout(
   if (session.status === "CANCELED") {
     await applyLookedUpPayment(attempt, session, now);
     throw new ClubChargeError("PAYMENT_FAILED", "That payment page expired. Please start again.");
+  }
+  return { outcome: "CONFIRMING", attemptId: attempt.id };
+}
+
+/**
+ * Picks an open PayPal order back up. Still waiting for the payer: the payer is sent to the same PayPal page. Approved but not yet
+ * taken (the payer said yes and never came back): it is captured now. Paid: that is counted. Too old or closed: the attempt ends
+ * here (the charge is free again) and the payer is asked to start over.
+ */
+async function resumePayPalOrder(
+  attempt: { id: string; providerAccountId: string; providerPaymentId: string; createdAt: Date },
+  processor: ClubCardProcessor,
+  now: Date,
+): Promise<StartPaymentResult> {
+  let order;
+  try {
+    order = await processor.getPayment({ accessToken: "", paymentId: attempt.providerPaymentId, accountId: attempt.providerAccountId });
+  } catch {
+    throw new ClubChargeError("PAYMENT_UNCERTAIN", "We couldn't confirm your payment yet. Please try again in a moment: you won't be charged twice.");
+  }
+  if (order.status === "APPROVED") {
+    const taken = await capturePayPalOrder({ attemptId: attempt.id, orderId: attempt.providerPaymentId }, { processor, now });
+    if (taken === "PAID") return { outcome: "PAID", attemptId: attempt.id };
+    if (taken === "FAILED" || taken === "UNAVAILABLE") throw new ClubChargeError("PAYMENT_FAILED", GENERIC_FAILURE);
+    return { outcome: "CONFIRMING", attemptId: attempt.id };
+  }
+  if (order.status === "OPEN") {
+    if (now.getTime() - attempt.createdAt.getTime() <= PAYPAL_RESUME_MAX_MS && order.checkoutUrl) {
+      return { outcome: "CONFIRMING", attemptId: attempt.id, redirectUrl: order.checkoutUrl };
+    }
+    await applyLookedUpPayment(attempt, { ...order, status: "CANCELED" }, now);
+    throw new ClubChargeError("PAYMENT_FAILED", "That payment page expired. Please start again.");
+  }
+  if (order.status === "FAILED" || order.status === "CANCELED") {
+    await applyLookedUpPayment(attempt, order, now);
+    throw new ClubChargeError("PAYMENT_FAILED", "That payment page expired. Please start again.");
+  }
+  if (order.status === "COMPLETED") {
+    const applied = await applyLookedUpPayment(attempt, order, now);
+    return { outcome: applied ? "PAID" : "CONFIRMING", attemptId: attempt.id };
   }
   return { outcome: "CONFIRMING", attemptId: attempt.id };
 }

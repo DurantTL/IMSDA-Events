@@ -21,7 +21,7 @@ async function chosenProvider(request: Request): Promise<ClubPaymentProviderKey 
 }
 
 /**
- * The club's director or deputy starts connecting the church's Square or Stripe account (#2093, #2096). Only while the club has Card
+ * The club's director or deputy starts connecting the church's Square, Stripe or PayPal account (#2093, #2096, #2102). Only while the club has Card
  * payments switched on. Answers with the address of the payment company's own sign-in page; nothing is connected until the person
  * signs in there and comes back.
  */
@@ -36,7 +36,7 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many tries. Try again later." }, { status: 429 }), rateLimit);
     }
     const provider = await chosenProvider(request);
-    if (!provider) return applyRateLimitHeaders(Response.json({ error: "INVALID_PROVIDER", message: "Choose Square or Stripe." }, { status: 400 }), rateLimit);
+    if (!provider) return applyRateLimitHeaders(Response.json({ error: "INVALID_PROVIDER", message: "Choose Square, Stripe or PayPal." }, { status: 400 }), rateLimit);
     const { redirectUrl } = await startClubPaymentConnection(organizationId, provider, actor);
     return applyRateLimitHeaders(Response.json({ redirectUrl }, { headers: { "cache-control": "no-store" } }), rateLimit);
   } catch (error) {
