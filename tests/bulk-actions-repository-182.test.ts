@@ -114,7 +114,7 @@ function cond(value: unknown, test: unknown): boolean {
   if (test && typeof test === "object" && !(test instanceof Date)) {
     const t = test as Record<string, unknown>;
     if ("in" in t) return (t.in as unknown[]).includes(value);
-    if ("not" in t) return value !== t.not;
+    if ("not" in t) return JSON.stringify(value) !== JSON.stringify(t.not);
     if ("gt" in t) return (num(value) as number) > (num(t.gt) as number);
     if ("gte" in t) return (num(value) as number) >= (num(t.gte) as number);
     if ("lt" in t) return value != null && (num(value) as number) < (num(t.lt) as number);
@@ -137,8 +137,8 @@ function installPrisma() {
       const found = runs.find((run) => runMatches(run, where));
       return found ? { ...found } : null;
     }),
-    findMany: vi.fn(async ({ where, take }: { where: Record<string, unknown>; take: number }) =>
-      runs.filter((run) => runMatches(run, where)).sort((a, b) => b.previewedAt.getTime() - a.previewedAt.getTime()).slice(0, take).map((run) => ({ ...run, actor: { displayName: "Alex Sample" } }))),
+    findMany: vi.fn(async ({ where, take, orderBy }: { where: Record<string, unknown>; take: number; orderBy?: { previewedAt?: "asc" | "desc" } }) =>
+      runs.filter((run) => runMatches(run, where)).sort((a, b) => (orderBy?.previewedAt === "asc" ? 1 : -1) * (a.previewedAt.getTime() - b.previewedAt.getTime())).slice(0, take).map((run) => ({ ...run, actor: { displayName: "Alex Sample" } }))),
     updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Run }) => {
       const hit = runs.filter((run) => runMatches(run, where));
       if (hit.length > 0 && data.idempotencyKey && runs.some((run) => run.eventId === (where.eventId ?? "event-1") && run.idempotencyKey === data.idempotencyKey && !hit.includes(run))) {
@@ -557,7 +557,7 @@ describe("a run always ends", () => {
   it("returns no file and FAILED outcomes when an export cannot be built", async () => {
     const runId = await previewed(exportInput(["code"]));
     const prisma = mocks.getPrisma();
-    prisma.registration.findMany.mockResolvedValueOnce([{ id: "reg-1", confirmationCode: "X", updatedAt: new Date("2027-02-01T10:00:00.000Z") }, { id: "reg-2", updatedAt: new Date("2027-02-01T10:00:00.000Z") }, { id: "reg-3", updatedAt: new Date("2027-02-01T10:00:00.000Z") }]);
+    // An export reads no versions, so its one read is the rows themselves.
     prisma.registration.findMany.mockRejectedValueOnce(new Error("read failed"));
     const { summary, file } = await confirmBulkAction(viewer(), runId, KEY);
     expect(file).toBeNull();
@@ -786,14 +786,16 @@ describe("export", () => {
     expect(file!.body.trim().split("\r\n").slice(1, 3)).toEqual(['"CODE0001","0.00","Billed to church"', '"CODE0002","0.00","Billed to group contact"']);
   });
 
-  it("leaves out records that changed or no longer match, and counts them", async () => {
-    const runId = await previewed(exportInput(["code"]));
+  it("reads a record that changed after the preview as it is now, and still leaves out one that no longer matches", async () => {
+    const runId = await previewed(exportInput(["code", "attendeeCount"]));
     regs.get("reg-1")!.updatedAt = new Date("2027-02-25T00:00:00.000Z");
+    regs.get("reg-1")!._count = { attendees: 7 };
     matching = ["reg-1", "reg-2"];
     const { summary, file } = await confirmBulkAction(viewer(), runId, KEY);
-    expect(file!.body.trim().split("\r\n")).toEqual(['"Confirmation code"', '"CODE0002"']);
-    expect(summary).toMatchObject({ exportRowCount: 1, counts: { completed: 1, conflict: 1, obsolete: 1 } });
+    expect(file!.body.trim().split("\r\n")).toEqual(['"Confirmation code","Number of attendees"', '"CODE0001","7"', '"CODE0002","2"']);
+    expect(summary).toMatchObject({ exportRowCount: 2, counts: { completed: 2, conflict: 0, obsolete: 1 } });
   });
+
 
   it("makes the file once: the same key again returns the stored summary and no second file", async () => {
     const runId = await previewed(exportInput(["code"]));
@@ -836,5 +838,84 @@ describe("history", () => {
     await previewed();
     vi.setSystemTime(new Date(NOW.getTime() + 45 * 60_000));
     expect((await listRecentBulkActions("event-1"))[0].status).toBe("EXPIRED");
+  });
+});
+
+describe("preview limit and cleanup (#182)", () => {
+  it("expires the oldest waiting preview when one person holds the maximum, and keeps other people's", async () => {
+    const first = await previewed(tagInput({ query: "q=Oldest&status=CONFIRMED" }));
+    runs.push({ ...runs[0], id: "other-user-run", actorUserId: "user-b", previewedAt: new Date(NOW.getTime() - 1000) });
+    for (let index = 1; index < 20; index += 1) {
+      vi.setSystemTime(new Date(NOW.getTime() + index * 1000));
+      await previewed();
+    }
+    expect(runs.filter((run) => run.actorUserId === "user-a" && run.status === "PREVIEWED")).toHaveLength(20);
+    vi.setSystemTime(new Date(NOW.getTime() + 25_000));
+    const newest = await previewed();
+    const held = runs.filter((run) => run.actorUserId === "user-a" && run.status === "PREVIEWED");
+    expect(held).toHaveLength(20);
+    expect(held.map((run) => run.id)).toContain(newest);
+    const oldest = runs.find((run) => run.id === first)!;
+    expect(oldest).toMatchObject({ status: "EXPIRED", snapshot: [], queryString: "q=%5Btext%5D&status=CONFIRMED" });
+    expect(runs.find((run) => run.id === "other-user-run")!.status).toBe("PREVIEWED");
+    expect((await refusal(confirmBulkAction(viewer(), first, KEY))).code).toBe("EXPIRED");
+  });
+
+  it("clears the list of reviewed records when a preview expires, on confirm or in bulk", async () => {
+    const viaConfirm = await previewed();
+    const viaSweep = await previewed();
+    vi.setSystemTime(new Date(NOW.getTime() + 31 * 60_000));
+    await refusal(confirmBulkAction(viewer(), viaConfirm, KEY));
+    expect(runs.find((run) => run.id === viaConfirm)).toMatchObject({ status: "EXPIRED", snapshot: [], selectedIds: expect.anything(), candidateCount: 3 });
+    await listRecentBulkActions("event-1");
+    expect(runs.find((run) => run.id === viaSweep)).toMatchObject({ status: "EXPIRED", snapshot: [] });
+  });
+
+  it("clears an old expired preview's list left from before, and an applied run's list after a day, keeping counts", async () => {
+    const legacy = await previewed();
+    runs.find((run) => run.id === legacy)!.status = "EXPIRED";
+    const applied = await previewed();
+    await confirmBulkAction(viewer(), applied, KEY);
+    await listRecentBulkActions("event-1");
+    expect(runs.find((run) => run.id === legacy)!.snapshot).toEqual([]);
+    expect(runs.find((run) => run.id === applied)!.snapshot).toHaveLength(3);
+    vi.setSystemTime(new Date(NOW.getTime() + 25 * 3_600_000));
+    await listRecentBulkActions("event-1");
+    expect(runs.find((run) => run.id === applied)).toMatchObject({ snapshot: [], status: "APPLIED", completedCount: 3 });
+  });
+});
+
+describe("recovered runs and tag checks (#182)", () => {
+  const appliedMeta = () => mocks.writeAuditLog.mock.calls.find((call) => call[0].action === "BULK_ACTION_APPLIED")![0].metadata;
+
+  it("marks the applied audit row recovered when a stalled run is ended, and not for a normal run", async () => {
+    const normal = await previewed();
+    await confirmBulkAction(viewer(), normal, KEY);
+    expect(appliedMeta()).not.toHaveProperty("recovered");
+    mocks.writeAuditLog.mockClear();
+    const runId = await previewed();
+    const run = runs.find((row) => row.id === runId)!;
+    Object.assign(run, { status: "APPLYING", idempotencyKey: "other-key-0002", confirmedAt: new Date(NOW.getTime() - 20 * 60_000) });
+    await confirmBulkAction(viewer(), runId, "other-key-0002");
+    expect(appliedMeta()).toMatchObject({ recovered: true });
+  });
+
+  it("checks the tag before every write and fails the rest once it is gone", async () => {
+    seed(5);
+    const runId = await previewed();
+    mocks.listActiveTags.mockClear();
+    let writes = 0;
+    mocks.applyTag.mockImplementation(async (_event: string, registrationId: string, tagId: string) => {
+      assigned.add(`${registrationId}|${tagId}`);
+      writes += 1;
+      // The tag is deleted right after the second write.
+      if (writes === 2) mocks.listActiveTags.mockResolvedValue([]);
+    });
+    const { summary } = await confirmBulkAction(viewer(), runId, KEY);
+    expect(mocks.applyTag).toHaveBeenCalledTimes(2);
+    expect(summary.counts).toMatchObject({ completed: 2, failed: 3 });
+    expect(outcomes.filter((row) => row.reason === "TAG_UNAVAILABLE")).toHaveLength(3);
+    // One check at confirm, then one before each of the three attempted writes.
+    expect(mocks.listActiveTags.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 });

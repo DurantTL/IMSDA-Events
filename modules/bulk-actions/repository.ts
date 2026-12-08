@@ -11,6 +11,8 @@ import {
   BULK_ACTION_CATALOG,
   BULK_BASE_PERMISSION,
   BULK_RECORD_UNIT,
+  FINISHED_SNAPSHOT_KEEP_HOURS,
+  PREVIEWS_PER_USER_MAX,
   BulkActionError,
   EXPORT_FIELDS,
   auditParams,
@@ -79,6 +81,8 @@ const CHECKPOINT_EVERY = 25;
 type PreviewSkip = { id: string; reason: BulkReasonCode };
 
 type ActionHandler = {
+  /** A handler that only reads: a record changed since the preview is still read as it is now, not left out. */
+  readOnly?: boolean;
   /** Whole-run conditions, checked at preview and again at confirm. Throws a refusal; changes nothing. */
   assertReady(viewer: BulkActionViewer, params: BulkActionParams): Promise<{ proposed: string }>;
   /** Candidates the action would skip right now, shown in the preview. */
@@ -121,6 +125,18 @@ const tagHandler: ActionHandler = {
         outcomes.push({ registrationId, outcome: "SKIPPED", reason: applying ? "ALREADY_APPLIED" : "NOT_APPLIED" });
         continue;
       }
+      // The tag is checked again before each write, so one retired or deleted part-way stops the rest at once.
+      try {
+        await requireTag(eventId, params.tagId, applying);
+      } catch (error) {
+        if (error instanceof BulkActionError && error.code === "TAG_UNAVAILABLE") {
+          for (const rest of ids.slice(index)) outcomes.push({ registrationId: rest, outcome: "FAILED", reason: "TAG_UNAVAILABLE" });
+          return {};
+        }
+        logError("A bulk tag check failed for one registration", error, { runId });
+        outcomes.push({ registrationId, outcome: "FAILED", reason: "WRITE_FAILED" });
+        continue;
+      }
       try {
         // The tag service writes the change and its own audit row, linked to this run by the correlation id.
         if (applying) await applyRegistrationTag(eventId, registrationId, params.tagId, actorUserId, { correlationId: runId });
@@ -157,6 +173,7 @@ function text(value: unknown) {
 }
 
 const exportHandler: ActionHandler = {
+  readOnly: true,
   async assertReady(_viewer, params) {
     if (params.action !== "EXPORT_FIELDS") throw new BulkActionError("INVALID_REQUEST", "Choose the fields to export.");
     const labels = params.fields.map((key) => exportFieldSpec(key)?.label ?? key);
@@ -444,6 +461,26 @@ export function refuseUnknownAction(raw: unknown): BulkActionKey {
 
 const SKIP_SAMPLE = 20;
 
+/** What an expired preview keeps: no typed search text and no list of records, only the counts and the fingerprint. */
+function expiredData(queryString: string) {
+  return { status: "EXPIRED" as const, queryString: auditQueryString(queryString), snapshot: [] as Prisma.InputJsonValue, selectedIds: Prisma.JsonNull };
+}
+
+/** One person holds at most `PREVIEWS_PER_USER_MAX` waiting previews per event: a new one expires the oldest past that. */
+async function makeRoomForPreview(prisma: Db, eventId: string, userId: string, now: Date) {
+  const held = await prisma.bulkActionRun.findMany({
+    where: { eventId, actorUserId: userId, status: "PREVIEWED", expiresAt: { gt: now } },
+    orderBy: { previewedAt: "asc" },
+    select: { id: true, queryString: true },
+    take: PREVIEWS_PER_USER_MAX + 50,
+  });
+  const surplus = held.length - (PREVIEWS_PER_USER_MAX - 1);
+  if (surplus <= 0) return;
+  for (const row of held.slice(0, surplus)) {
+    await prisma.bulkActionRun.updateMany({ where: { id: row.id, eventId, actorUserId: userId, status: "PREVIEWED" }, data: expiredData(row.queryString) });
+  }
+}
+
 /* ---------- preview ---------- */
 
 export async function createBulkPreview(
@@ -499,6 +536,7 @@ export async function createBulkPreview(
   const stored = storedParams(params);
   const runId = randomUUID();
   const expiresAt = new Date(now.getTime() + PREVIEW_TTL_MINUTES * 60_000);
+  await makeRoomForPreview(prisma, viewer.eventId, viewer.userId, now);
   await prisma.bulkActionRun.create({
     data: {
       id: runId,
@@ -630,7 +668,7 @@ export async function confirmBulkAction(
   if (run.status === "APPLIED" || run.status === "APPLYING") return replay(prisma, run, idempotencyKey, now);
   if (run.status === "EXPIRED" || isExpired(run, now)) {
     // Typed search text is not kept once the run can no longer be applied.
-    await prisma.bulkActionRun.updateMany({ where: { id: run.id, status: "PREVIEWED" }, data: { status: "EXPIRED", queryString: auditQueryString(run.queryString) } });
+    await prisma.bulkActionRun.updateMany({ where: { id: run.id, status: "PREVIEWED" }, data: expiredData(run.queryString) });
     throw new BulkActionError("EXPIRED", "This preview has expired. Preview again to continue.", 409);
   }
 
@@ -698,12 +736,13 @@ export async function confirmBulkAction(
   let missingReason: BulkReasonCode = "NOT_CHANGED";
   let handlerFailed = false;
   try {
-    const versions = await prisma.registration.findMany({ where: { eventId: viewer.eventId, id: { in: snapshotIds } }, select: { id: true, updatedAt: true } });
+    // A read-only action (an export) reads each record as it is now, so a change after the preview is not a conflict.
+    const versions = handler.readOnly ? [] : await prisma.registration.findMany({ where: { eventId: viewer.eventId, id: { in: snapshotIds } }, select: { id: true, updatedAt: true } });
     const currentVersion = new Map(versions.map((row) => [row.id, row.updatedAt.toISOString()]));
     const eligible: string[] = [];
     for (const entry of snapshot) {
       if (!stillMatching.has(entry.id)) pending.push({ registrationId: entry.id, outcome: "OBSOLETE", reason: "NO_LONGER_MATCHES" });
-      else if (currentVersion.get(entry.id) !== entry.v) pending.push({ registrationId: entry.id, outcome: "CONFLICT", reason: "RECORD_CHANGED" });
+      else if (!handler.readOnly && currentVersion.get(entry.id) !== entry.v) pending.push({ registrationId: entry.id, outcome: "CONFLICT", reason: "RECORD_CHANGED" });
       else eligible.push(entry.id);
     }
     await flush();
@@ -748,7 +787,7 @@ async function writeOutcomes(prisma: Db, runId: string, batch: readonly RecordOu
  * the stored rows, so an outcome saved earlier is never replaced. Only the request whose status update changes the one row
  * audits it and returns its own summary; any other gets the stored summary.
  */
-async function finishRun(prisma: Db, run: RunRow, actorUserId: string, params: BulkActionParams, extras: { file?: ExportFile; exportRowCount?: number }, missingReason: BulkReasonCode): Promise<{ summary: BulkSummary; won: boolean }> {
+async function finishRun(prisma: Db, run: RunRow, actorUserId: string, params: BulkActionParams, extras: { file?: ExportFile; exportRowCount?: number }, missingReason: BulkReasonCode, recovered = false): Promise<{ summary: BulkSummary; won: boolean }> {
   const have = await prisma.bulkActionRecordOutcome.findMany({ where: { runId: run.id }, select: { registrationId: true } });
   const reached = new Set(have.map((row) => row.registrationId));
   const missing = parseSnapshot(run.snapshot).filter((entry) => !reached.has(entry.id)).map((entry): RecordOutcome => ({ registrationId: entry.id, outcome: "FAILED", reason: missingReason }));
@@ -792,6 +831,8 @@ async function finishRun(prisma: Db, run: RunRow, actorUserId: string, params: B
       candidateCount: run.candidateCount,
       counts,
       actorUserId,
+      // Ended by the stalled-run recovery, not by the request that applied it.
+      ...(recovered ? { recovered: true } : {}),
       ...(extras.file ? { export: { fields: "fields" in stored ? stored.fields : [], filters: auditQueryString(run.queryString), rowCount: exportRowCount, exportedAt: completedAt.toISOString() } } : {}),
     } as Prisma.InputJsonValue,
   });
@@ -807,7 +848,7 @@ async function recoverStuckRun(prisma: Db, run: RunRow, now: Date): Promise<Bulk
   const cutoff = new Date(now.getTime() - APPLYING_STALE_MINUTES * 60_000);
   const claim = await prisma.bulkActionRun.updateMany({ where: { id: run.id, status: "APPLYING", confirmedAt: { lt: cutoff } }, data: { confirmedAt: now } });
   if (claim.count !== 1) return null;
-  const { summary } = await finishRun(prisma, run, run.actorUserId, paramsFromStored(run.action, run.params), {}, "INTERRUPTED");
+  const { summary } = await finishRun(prisma, run, run.actorUserId, paramsFromStored(run.action, run.params), {}, "INTERRUPTED", true);
   // A run that recorded nothing as done leaves nothing behind that could act later.
   if (summary.counts.completed === 0) await runCleanup(run.action, run.eventId, run.id, run.actorUserId);
   return { ...summary, replayed: true };
@@ -843,8 +884,20 @@ async function expireStalePreviews(prisma: Db, eventId: string, now: Date) {
     groups.set(redacted, [...(groups.get(redacted) ?? []), row.id]);
   }
   for (const [queryString, ids] of groups) {
-    await prisma.bulkActionRun.updateMany({ where: { id: { in: ids }, eventId, status: "PREVIEWED", expiresAt: { lte: now } }, data: { status: "EXPIRED", queryString } });
+    await prisma.bulkActionRun.updateMany({ where: { id: { in: ids }, eventId, status: "PREVIEWED", expiresAt: { lte: now } }, data: { ...expiredData(queryString), queryString } });
   }
+}
+
+/**
+ * Drops the list of reviewed records from runs that no longer need it: an expired preview that still has one (from before
+ * expiry cleared it), and an applied run once its keep time has passed. Counts, outcomes and the fingerprint stay.
+ */
+async function clearOldSnapshots(prisma: Db, eventId: string, now: Date) {
+  const empty = [] as Prisma.InputJsonValue;
+  const data = { snapshot: empty, selectedIds: Prisma.JsonNull };
+  await prisma.bulkActionRun.updateMany({ where: { eventId, status: "EXPIRED", snapshot: { not: empty } }, data });
+  const cutoff = new Date(now.getTime() - FINISHED_SNAPSHOT_KEEP_HOURS * 3_600_000);
+  await prisma.bulkActionRun.updateMany({ where: { eventId, status: "APPLIED", completedAt: { lt: cutoff }, snapshot: { not: empty } }, data });
 }
 
 /** Ends runs that have been APPLYING past the limit, with the same atomic recovery a retry uses. */
@@ -859,6 +912,7 @@ async function sweep(eventId: string, now: Date) {
   try {
     await expireStalePreviews(prisma, eventId, now);
     await endStuckRuns(prisma, eventId, now);
+    await clearOldSnapshots(prisma, eventId, now);
   } catch (error) {
     // Housekeeping never stops a page or a preview.
     logError("Bulk action housekeeping failed", error, { eventId });
