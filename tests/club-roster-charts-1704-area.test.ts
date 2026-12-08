@@ -82,7 +82,7 @@ beforeEach(() => {
   mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
   mocks.prisma.clubRosterMember.findMany.mockImplementation(async (args: { select: Record<string, unknown> }) => (args.select.sealedBirthDate && !args.select.attendeeType ? roster.map(({ sealedBirthDate }) => ({ sealedBirthDate })) : roster));
   mocks.prisma.clubMeetingAttendance.findMany.mockResolvedValue([]);
-  mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([{ personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-05" }]);
+  mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([{ personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-05", organizationId: "club-1" }]);
   mocks.prisma.memberClassCompletion.findMany.mockResolvedValue([]);
 });
 
@@ -104,6 +104,16 @@ describe("the Area Coordinator's roster charts", () => {
     expect(page).not.toMatch(/Ann|Example|Bo Test|2015|2012|1985/);
     expect(page).not.toMatch(/birthday/i);
     expect(page).not.toMatch(/name="month"/);
+  });
+
+  it("links back to the club and tells a coordinator the director records what is missing", async () => {
+    asCoordinator([CLUB_KIND]);
+    mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([]);
+    const page = await html();
+    expect(page).toContain('href="/account/area/club-1"');
+    expect(page).toContain("Back to the club");
+    expect(page).toContain("No honors completed yet this club year. The club&#x27;s director records them.");
+    expect(page).toContain("No classes completed yet this club year. The club&#x27;s director records them.");
   });
 
   it("asks only for the birth dates of the roster, as a lone column, and writes no audit entry", async () => {

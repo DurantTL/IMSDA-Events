@@ -94,9 +94,11 @@ beforeEach(() => {
     { present: false, meetingNote: { id: "n1", meetingDate: "2026-10-10" } },
   ]);
   mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([
-    { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-05" },
-    { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-20" },
-    { personId: "p2", honorId: "h2", status: "COMPLETED", completionDate: "2026-12-01" },
+    { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-05", organizationId: "club-1" },
+    { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-20", organizationId: "club-1" },
+    // Recorded by another club, and dated after the pinned today (2026-11-12): neither is counted.
+    { personId: "p1", honorId: "h3", status: "COMPLETED", completionDate: "2026-10-25", organizationId: "club-2" },
+    { personId: "p2", honorId: "h2", status: "COMPLETED", completionDate: "2026-12-01", organizationId: "club-1" },
   ]);
   mocks.prisma.memberClassCompletion.findMany.mockResolvedValue([{ completedOn: "2026-11-03" }]);
   mocks.prisma.$transaction.mockImplementation(async (work: (tx: typeof mocks.prisma) => unknown) => work(mocks.prisma));
@@ -197,7 +199,7 @@ describe("the charts page", () => {
     const page = await html();
     expect(page).toContain("Honors completed, by month");
     expect(page).toContain("Classes completed, by month");
-    expect(page).toContain("Honors completed this club year, 3 in all, by month: Oct 2026 2, Nov 2026 0, Dec 2026 1.");
+    expect(page).toContain("Honors completed this club year, 2 in all, by month: Oct 2026 2.");
     expect(page).toContain("Classes completed this club year, 1 in all, by month: Nov 2026 1.");
     const completed = page.slice(page.indexOf("Honors completed, by month"), page.indexOf("Classes completed, by month") + 400);
     expect(completed).not.toMatch(/Ann|Bo Test|Cy Sample|Example/);
@@ -207,7 +209,22 @@ describe("the charts page", () => {
     signedInAs("REGISTRAR");
     await html();
     expect(mocks.prisma.memberHonorEntry.findMany.mock.calls[0]![0]).toMatchObject({ where: { personId: { in: ["p1", "p2", "p3"] }, void: null }, orderBy: { seq: "desc" } });
-    expect(mocks.prisma.memberClassCompletion.findMany.mock.calls[0]![0].where).toMatchObject({ organizationId: "club-1", personId: { in: ["p1", "p2", "p3"] } });
+    // Bounds are the club year (September to August), ended at the pinned today (2026-11-12).
+    expect(mocks.prisma.memberClassCompletion.findMany.mock.calls[0]![0].where).toMatchObject({
+      organizationId: "club-1",
+      personId: { in: ["p1", "p2", "p3"] },
+      completedOn: { gte: "2026-09-01", lte: "2026-11-12" },
+    });
+    expect(mocks.prisma.memberHonorEntry.findMany.mock.calls[0]![0].select).toMatchObject({ organizationId: true });
+  });
+
+  it("says where to record honors and classes when none are completed yet", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([]);
+    mocks.prisma.memberClassCompletion.findMany.mockResolvedValue([]);
+    const page = await html();
+    expect(page).toContain("Record them on the Honors page, under Roster.");
+    expect(page).toContain("Record them on the Class tracking page, under Roster.");
   });
 
   it("lets the director pick another month", async () => {

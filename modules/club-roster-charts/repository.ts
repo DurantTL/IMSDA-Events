@@ -14,6 +14,7 @@ import {
   countByMemberType,
   countBySchoolGrade,
   completionsByMonth,
+  rangeUpToToday,
   currentHonorCompletionDates,
   conferenceMonthOf,
   conferenceToday,
@@ -85,6 +86,8 @@ async function loadCounts(organizationId: string, now: Date): Promise<Counts> {
   const prisma = getPrisma();
   const clubYear = clubYearFor(now);
   const range = clubYearDateBounds(clubYear);
+  // Completions are counted up to today: one dated in the future is left out, and the charts never run into months to come.
+  const completedRange = rangeUpToToday(range, conferenceToday(now));
   const [members, attendanceRows] = await Promise.all([
     prisma.clubRosterMember.findMany({
       where: { organizationId, clubYear, status: "ACTIVE" },
@@ -106,8 +109,9 @@ async function loadCounts(organizationId: string, now: Date): Promise<Counts> {
     perMeeting.set(row.meetingNote.id, entry);
   }
 
-  // Honors and classes completed by the people on the roster now: dates only, nobody is named. An honor record follows
-  // the person (not the club), so every non-voided entry counts; a class completion is the club's own record.
+  // Honors and classes completed by the people on the roster now: dates only, nobody is named. Like the year-end report,
+  // only an honor this club recorded counts (its current status still comes from the person's latest entry, by any
+  // club); a class completion is the club's own record.
   const personIds = [...new Set(members.flatMap((member) => (member.personId ? [member.personId] : [])))];
   const [honorEntries, classRows] = personIds.length === 0
     ? [[], []]
@@ -115,10 +119,10 @@ async function loadCounts(organizationId: string, now: Date): Promise<Counts> {
         prisma.memberHonorEntry.findMany({
           where: { personId: { in: personIds }, void: null },
           orderBy: { seq: "desc" },
-          select: { personId: true, honorId: true, status: true, completionDate: true },
+          select: { personId: true, honorId: true, status: true, completionDate: true, organizationId: true },
         }),
         prisma.memberClassCompletion.findMany({
-          where: { organizationId, personId: { in: personIds }, completedOn: { gte: range.from, lte: range.to } },
+          where: { organizationId, personId: { in: personIds }, completedOn: { gte: completedRange.from, lte: completedRange.to } },
           select: { completedOn: true },
         }),
       ]);
@@ -130,8 +134,8 @@ async function loadCounts(organizationId: string, now: Date): Promise<Counts> {
     bySchoolGrade: countBySchoolGrade(members),
     byMemberType: countByMemberType(members),
     attendance: attendanceByMonth([...perMeeting.values()]),
-    honorsCompleted: completionsByMonth(currentHonorCompletionDates(honorEntries), range),
-    classesCompleted: completionsByMonth(classRows.map((row) => row.completedOn), range),
+    honorsCompleted: completionsByMonth(currentHonorCompletionDates(honorEntries, organizationId), completedRange),
+    classesCompleted: completionsByMonth(classRows.map((row) => row.completedOn), completedRange),
   };
 }
 

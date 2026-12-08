@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { BackLink } from "@/components/back-link";
 import { ClubRosterCharts } from "@/components/club-roster-charts";
 import { getPrisma } from "@/lib/prisma";
 import { loadAreaRosterCharts } from "@/modules/club-roster-charts/repository";
@@ -25,16 +26,19 @@ export default async function AreaClubRosterChartsPage({ params }: { params: Pro
   const view = await loadAreaRosterCharts(organizationId);
   if (!view) notFound();
   return (
-    <section aria-labelledby="roster-charts-heading" className="public-manage-card">
-      <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">{`Club year ${yearLabel(view.clubYear)}`}</p>
-        <h2 id="roster-charts-heading">Roster charts</h2>
-      </div>
-      <p className="quiet-copy">
-        Counts of the active people on the club&apos;s roster this club year, with age groups. Each chart has a table you can
-        open under it. No names or birth dates are shown here.
-      </p>
-      <ClubRosterCharts action={`/account/area/${organizationId}/charts`} view={view} />
-    </section>
+    <>
+      <BackLink href={`/account/area/${encodeURIComponent(organizationId)}`}>Back to the club</BackLink>
+      <section aria-labelledby="roster-charts-heading" className="public-manage-card">
+        <div className="public-manage-card-heading">
+          <p className="public-registration-eyebrow">{`Club year ${yearLabel(view.clubYear)}`}</p>
+          <h2 id="roster-charts-heading">Roster charts</h2>
+        </div>
+        <p className="quiet-copy">
+          Counts of the active people on the club&apos;s roster this club year, with age groups. Each chart has a table you can
+          open under it. No names or birth dates are shown here.
+        </p>
+        <ClubRosterCharts action={`/account/area/${organizationId}/charts`} view={view} />
+      </section>
+    </>
   );
 }

@@ -172,23 +172,30 @@ export function attendanceByMonth(meetings: readonly MeetingAttendance[]): Atten
 /* ------------------------------------------------------------------ Completions */
 
 /** One honor entry as read: only what is needed to tell whether the person's current status is "completed", and when. */
-export type HonorEntryInput = { personId: string; honorId: string; status: string; completionDate: string };
+export type HonorEntryInput = { personId: string; honorId: string; status: string; completionDate: string; organizationId: string };
 
 /**
- * The completion dates (YYYY-MM-DD) of the honors that are currently completed. `entries` are one person's or many
- * people's non-voided entries, newest first (highest `seq` first): the first entry seen per person and honor is that
- * person's current status for the honor, as everywhere else on the site, so an honor later reopened is not counted.
+ * The completion dates (YYYY-MM-DD) of the honors this club recorded that are currently completed, the same rule as the
+ * year-end report (`prefillHonorsForClub`). `entries` are many people's non-voided entries, newest first (highest `seq`
+ * first): the first entry seen per person and honor is that person's current status for the honor, whichever club
+ * recorded it, so an honor later reopened is not counted. Only a current entry recorded by `clubId` is counted, so an
+ * honor another club recorded is never counted here.
  */
-export function currentHonorCompletionDates(entries: readonly HonorEntryInput[]): string[] {
+export function currentHonorCompletionDates(entries: readonly HonorEntryInput[], clubId: string): string[] {
   const seen = new Set<string>();
   const dates: string[] = [];
   for (const entry of entries) {
     const key = `${entry.personId}:${entry.honorId}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    if (entry.status === "COMPLETED" && entry.completionDate) dates.push(entry.completionDate);
+    if (entry.organizationId === clubId && entry.status === "COMPLETED" && entry.completionDate) dates.push(entry.completionDate);
   }
   return dates;
+}
+
+/** The club year's date range, ended at today (YYYY-MM-DD) at the latest, so a completion dated in the future is left out and the chart never runs into months to come. */
+export function rangeUpToToday(range: { from: string; to: string }, today: string): { from: string; to: string } {
+  return { from: range.from, to: today < range.to ? today : range.to };
 }
 
 export type CompletionMonth = { month: string; label: string; count: number };

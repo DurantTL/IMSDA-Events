@@ -5,10 +5,10 @@ import { MONTH_NAMES, summarizeAttendance, summarizeCompletions, summarizeCounts
 import type { RosterChartsView } from "@/modules/club-roster-charts/repository";
 import styles from "./club-roster-charts.module.css";
 
-function CompletionsChart({ id, title, what, empty, months }: { id: string; title: string; what: string; empty: string; months: readonly CompletionMonth[] }) {
+function CompletionsChart({ title, what, empty, months }: { title: string; what: string; empty: string; months: readonly CompletionMonth[] }) {
+  // TrendChart carries the title, so the section has no heading of its own: the name is not repeated.
   return (
-    <section aria-labelledby={id} className={styles.section}>
-      <h3 id={id}>{title}</h3>
+    <section aria-label={title} className={styles.section}>
       {months.length === 0 ? (
         <p className={styles.empty}>{empty}</p>
       ) : (
@@ -35,6 +35,7 @@ function CompletionsChart({ id, title, what, empty, months }: { id: string; titl
 export function ClubRosterCharts({ view, action }: { view: RosterChartsView; action: string }) {
   const { birthdayView, areaAgeView } = view;
   const ageBands = birthdayView ? (birthdayView.locked ? null : birthdayView.ageBands) : areaAgeView && !areaAgeView.locked ? areaAgeView.ageBands : null;
+  const areaView = Boolean(areaAgeView);
   const ageLocked = Boolean(birthdayView?.locked || areaAgeView?.locked);
   return (
     <>
@@ -64,8 +65,8 @@ export function ClubRosterCharts({ view, action }: { view: RosterChartsView; act
           />
         )}
       </section>
-      <CompletionsChart empty="No honors completed yet this club year by the people on the roster." id="roster-charts-honors" months={view.honorsCompleted} title="Honors completed" what="Honors completed" />
-      <CompletionsChart empty="No classes recorded as completed yet this club year." id="roster-charts-classes" months={view.classesCompleted} title="Classes completed" what="Classes completed" />
+      <CompletionsChart empty={areaView ? "No honors completed yet this club year. The club's director records them." : "No honors completed yet this club year. Record them on the Honors page, under Roster."} months={view.honorsCompleted} title="Honors completed" what="Honors completed" />
+      <CompletionsChart empty={areaView ? "No classes completed yet this club year. The club's director records them." : "No classes completed yet this club year. Record them on the Class tracking page, under Roster."} months={view.classesCompleted} title="Classes completed" what="Classes completed" />
       {ageLocked && (
         <section aria-labelledby="roster-charts-birthdays" className={styles.section}>
           <h3 id="roster-charts-birthdays">{birthdayView ? "Age groups and birthdays" : "Age groups"}</h3>

@@ -49,7 +49,7 @@ export default async function AreaClubPage({ params }: { params: Promise<{ organ
         </Link>
         {showRosterCharts && (
           <Link className={styles.exportLink} href={`/account/area/${encodeURIComponent(organizationId)}/charts`}>
-            View roster charts
+            Roster charts
           </Link>
         )}
       </p>
