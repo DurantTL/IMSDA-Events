@@ -192,6 +192,46 @@ export function RevokeMadeFormLinkButton({ organizationId, formId, linkId, name 
   );
 }
 
+/** Deletes one family's answer and their link, so the form can be sent to them again. The server refuses an answer paid by card. */
+export function DeleteMadeFormReplyButton({ organizationId, formId, replyId, name, markedPaid = false }: { organizationId: string; formId: string; replyId: string; name: string; markedPaid?: boolean }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
+
+  async function remove() {
+    if (!(await askConfirm({
+      title: `Delete the answer from ${name}`,
+      body: <p>This deletes their answers and their link. You can send the form to them again afterwards.{markedPaid && " It is ticked Paid: that mark is deleted with the answer, so keep your own record of the payment."} This can&apos;t be undone.</p>,
+      confirmLabel: "Delete answer",
+      destructive: true,
+    }))) return;
+    setSaving(true);
+    setError("");
+    try {
+      const { ok, result } = await post(`${apiBase(organizationId, formId)}/replies/${encodeURIComponent(replyId)}/delete`);
+      if (!ok) {
+        setError(result.message ?? "The answer could not be deleted.");
+        return;
+      }
+      announceClubForms("Answer deleted.");
+      router.refresh();
+    } catch {
+      setError("The answer could not be deleted. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {confirmDialog}
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete"}<span className="sr-only"> the answer from {name}</span></button>
+      {error && <small className="club-report-problem" role="alert">{error}</small>}
+    </>
+  );
+}
+
 /** Closes the form: links still open stop working and nothing more can be sent. Answers already in stay. */
 export function CloseMadeFormButton({ organizationId, formId, waitingCount }: { organizationId: string; formId: string; waitingCount: number }) {
   const router = useRouter();

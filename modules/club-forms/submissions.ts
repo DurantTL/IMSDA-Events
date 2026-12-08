@@ -323,6 +323,10 @@ const listSelect = {
   updatedAt: true,
   enteredVia: true,
   hasSensitiveAnswers: true,
+  templateId: true,
+  rosterAction: true,
+  rosterActionMemberId: true,
+  rosterActionMember: { select: { status: true } },
   template: { select: { key: true, name: true } },
   unlistedClubName: true,
   organization: { select: { id: true, name: true } },
@@ -348,6 +352,31 @@ function toListRow(row: ListedRow) {
   };
 }
 
+/**
+ * For a club's director or deputy only: which listed forms can be added to the roster right now (the template's
+ * setting is on and passes every check, the form is submitted and has not been added). Holds no answer.
+ */
+async function rosterAddableIds(viewer: ClubFormsViewer, rows: ListedRow[]) {
+  const addable = new Set<string>();
+  if (viewer.kind !== "CLUB_LEADER") return addable;
+  const candidates = rows.filter((row) => row.status === "SUBMITTED" && !(row.rosterAction && row.rosterActionMemberId && row.rosterActionMember?.status !== "REMOVED"));
+  const templateIds = [...new Set(candidates.map((row) => row.templateId))];
+  if (templateIds.length === 0) return addable;
+  const templates = await getPrisma().clubFormTemplate.findMany({
+    where: { id: { in: templateIds } },
+    select: {
+      id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
+      sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, rosterMapping: true, enabled: true, customizedAt: true,
+    },
+  });
+  const usable = new Set(templates.filter((template) => {
+    const current = parseClubFormTemplate(template);
+    return usableRosterMapping(current.rosterMapping, current) !== null;
+  }).map((template) => template.id));
+  for (const row of candidates) if (usable.has(row.templateId)) addable.add(row.id);
+  return addable;
+}
+
 /** Submissions a viewer may list. Never reads answers, sealed or plain. */
 export async function listSubmissionsForViewer(viewer: ClubFormsViewer, filter: ClubFormListFilter = {}) {
   const rows = await getPrisma().clubFormSubmission.findMany({
@@ -356,7 +385,8 @@ export async function listSubmissionsForViewer(viewer: ClubFormsViewer, filter: 
     take: 500,
     select: listSelect,
   });
-  return rows.map(toListRow);
+  const addable = await rosterAddableIds(viewer, rows);
+  return rows.map((row) => ({ ...toListRow(row), canAddToRoster: addable.has(row.id) }));
 }
 
 /** The staff list's sortable columns (#1458). The address names one of these; this map, never the raw param, picks the `orderBy`. */
@@ -420,7 +450,8 @@ export async function pageSubmissionsForViewer(
   return { rows: rows.map(toListRow), total, page, pageCount, pageSize: options.pageSize };
 }
 
-export type ClubFormSubmissionListRow = Awaited<ReturnType<typeof listSubmissionsForViewer>>[number];
+/** `canAddToRoster` is set only by `listSubmissionsForViewer`, and only true for a club director or deputy. */
+export type ClubFormSubmissionListRow = ReturnType<typeof toListRow> & { canAddToRoster?: boolean };
 
 export type SubmissionViewPurpose = "VIEW" | "EDIT" | "PRINT" | "ROSTER_ADD";
 

@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { ClubFormFillIn } from "@/components/club-form-fill-in";
 import { ClubFormSubmissionView } from "@/components/club-form-submission-view";
-import { PrintFormButton } from "@/components/club-forms-actions";
+import { DeleteClubFormSubmissionButton, PrintFormButton } from "@/components/club-forms-actions";
+import { clubMayDeleteSubmission } from "@/modules/club-forms/domain";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -84,6 +85,9 @@ export default async function ClubFormSubmissionPage({
         )}
         {!submission.rosterAdd?.done && submission.rosterAdd?.available && (
           <Link className="primary-button" href={`${base}/submissions/${submissionId}/roster`}>Add to roster</Link>
+        )}
+        {viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "ATTENDEE" && clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers }) && (
+          <DeleteClubFormSubmissionButton formName={submission.template.name} organizationId={organizationId} redirectTo={base} subjectName={submission.subjectName || undefined} submissionId={submissionId} />
         )}
       </div>
       <ClubFormSubmissionView submission={submission} />
