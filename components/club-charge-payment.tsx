@@ -14,8 +14,8 @@ import styles from "./club-charge-payment.module.css";
 
 /**
  * A club charge's private pay page (#2094). It shows the club, what the payment is for and the server's own amounts, then
- * Square's card fields for the CLUB's account, or, when the club's church uses Stripe (#2096), a button that sends the payer
- * to Stripe's own secure page: a card number never touches this site. The browser sends only Square's one-time token (Square
+ * Square's card fields for the CLUB's account, or, when the club's church uses Stripe (#2096) or PayPal (#2102), a button that sends
+ * the payer to that company's own secure page: a card number never touches this site. The browser sends only Square's one-time token (Square
  * only), a request key and the receipt address: never an amount. After sending, it waits for the signed confirmation and says
  * so plainly; it never calls a payment done on its own.
  */
@@ -45,8 +45,11 @@ async function readStatus(endpoint: string) {
   return body?.status ?? null;
 }
 
-/** Stripe's hosted checkout is the only address a payer is ever sent to from here. */
-const STRIPE_CHECKOUT_PREFIX = "https://checkout.stripe.com/";
+/** The hosted pages a payer is ever sent to from here: Stripe's checkout, or PayPal's own website (sandbox or live). */
+const HOSTED_PREFIXES: Record<"STRIPE" | "PAYPAL", string[]> = {
+  STRIPE: ["https://checkout.stripe.com/"],
+  PAYPAL: ["https://www.paypal.com/", "https://www.sandbox.paypal.com/"],
+};
 
 export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token: string; view: PublicChargeView; nonce?: string; returnedFrom?: string | null }) {
   const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
@@ -65,14 +68,19 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   const state = view.state;
   const square = state.available && state.provider === "SQUARE" ? state.square : null;
   const stripe = state.available && state.provider === "STRIPE";
+  const paypal = state.available && state.provider === "PAYPAL";
+  // Stripe and PayPal take the card (or wallet) on their own page: there is no card form here, and the club's own company is named.
+  const hosted = stripe || paypal;
+  const hostedName = paypal ? "PayPal" : "Stripe";
   // A payer who comes back from Stripe without paying can open the same checkout again; one who paid waits for the confirmation.
   const cameBackUnpaid = stripe && returnedFrom === "canceled";
   // A Stripe checkout that is still open (the link was opened again, or the payer left Stripe's page) is picked back up with a
   // button, never reported as "sent". Only a payer who has just come back from Stripe's "paid" address waits for the confirmation.
-  const continueAtStripe = stripe && view.stripeCheckoutOpen && returnedFrom !== "paid";
-  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming && !cameBackUnpaid && !continueAtStripe ? "CONFIRMING" : "FORM");
+  // A PayPal order that is still open is picked back up the same way: "Continue to PayPal", never "payment sent".
+  const continueAtHosted = (stripe && view.stripeCheckoutOpen && returnedFrom !== "paid") || (paypal && view.paypalCheckoutOpen);
+  const [phase, setPhase] = useState<Phase>(view.status === "PAID" ? "PAID" : view.confirming && !cameBackUnpaid && !continueAtHosted ? "CONFIRMING" : "FORM");
 
-  // A page restored from the back-forward cache (the payer pressed Back from Stripe) must not stay on "Opening Stripe…".
+  // A page restored from the back-forward cache (the payer pressed Back from Stripe or PayPal) must not stay on "Opening…".
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) setPhase((current) => (current === "SENDING" ? "FORM" : current));
@@ -145,15 +153,15 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       return;
     }
     setEmailError("");
-    if (!stripe && !cardRef.current) {
+    if (!hosted && !cardRef.current) {
       setError("The card form is still loading. Try again in a moment.");
       return;
     }
     setPhase("SENDING");
     try {
       if (!pendingPayment.current) {
-        if (stripe) {
-          // Stripe takes the card on its own page, so there is no card token to send.
+        if (hosted) {
+          // Stripe and PayPal take the payment on their own page, so there is no card token to send.
           pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "" };
         } else {
           const tokenized = await cardRef.current!.tokenize();
@@ -182,8 +190,8 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       }
       pendingPayment.current = null;
       if (body.redirectUrl) {
-        if (!body.redirectUrl.startsWith(STRIPE_CHECKOUT_PREFIX)) throw new Error("The payment page could not be opened. Please try again.");
-        // The payer finishes on Stripe's page; the phase stays "sending" until the browser leaves.
+        if (!hosted || !HOSTED_PREFIXES[paypal ? "PAYPAL" : "STRIPE"].some((prefix) => body.redirectUrl!.startsWith(prefix))) throw new Error("The payment page could not be opened. Please try again.");
+        // The payer finishes on the company's page; the phase stays "sending" until the browser leaves.
         window.location.assign(body.redirectUrl);
         return;
       }
@@ -273,8 +281,8 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           />
           <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
         </div>
-        {stripe ? (
-          <p className={styles.help}>{continueAtStripe ? "Your payment is not finished yet. Continue on Stripe's secure page to pay. " : "You will finish paying on Stripe's secure page. "}Your card details go to Stripe, not to this site.</p>
+        {hosted ? (
+          <p className={styles.help}>{continueAtHosted ? `Your payment is not finished yet. Continue on ${hostedName}'s secure page to pay. ` : `You will finish paying on ${hostedName}'s secure page. `}{`Your payment details go to ${hostedName}, not to this site.`}</p>
         ) : (
           <div className={styles.field}>
             <span id={`${cardId}-label`}>Card</span>
@@ -283,7 +291,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
         )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
         <div className={styles.actions}>
-          <SubmitButton disabled={!stripe && !cardReady} label={continueAtStripe ? "Continue to Stripe" : `Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={stripe ? "Opening Stripe…" : "Paying…"} />
+          <SubmitButton disabled={!hosted && !cardReady} label={continueAtHosted ? `Continue to ${hostedName}` : `Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={hosted ? `Opening ${hostedName}…` : "Paying…"} />
         </div>
         <FormMessage message={error} tone="error" />
       </form>

@@ -30,7 +30,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
 export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
 
 /**
- * Thrown (Stripe only) when a refund names a payment that no attempt knows yet while a checkout of the same account is still
+ * Thrown (Stripe and PayPal only) when a refund names a payment that no attempt knows yet while a checkout or order of the same account is still
  * waiting for its paid event. The transaction is rolled back, so the event is not recorded, and the route answers with a
  * retryable error: the provider sends the refund again after the payment has been applied.
  */
@@ -48,7 +48,7 @@ export async function processClubCardWebhook(
   event: ParsedClubWebhook,
   payloadHash: string,
   now = new Date(),
-  options: { retryRefundBeforePayment?: boolean } = {},
+  options: { retryRefundBeforePayment?: boolean | "STRIPE" | "PAYPAL" } = {},
 ): Promise<ClubWebhookResult> {
   const prisma = getPrisma();
   const branding = await loadBranding();
@@ -76,17 +76,18 @@ export async function processClubCardWebhook(
     if (event.refund) {
       const refunded = await applyClubRefund(tx, event, event.refund, now);
       if (options.retryRefundBeforePayment && refunded.outcome === "UNMATCHED" && refunded.attemptId === null && event.merchantId) {
-        // The payment id is not known yet: Stripe knows an attempt only by its checkout session until the paid event arrives.
-        // The refund is held back only when an attempt could actually be the payment it came out of: one on this connected
+        // The payment id is not known yet: Stripe knows an attempt only by its checkout session, and PayPal only by its order,
+        // until the paid event arrives. The refund is held back only when an attempt could actually be the payment it came out of: one on this connected
         // account (still connected), of the same currency and at least the refunded amount, started within a day before the
         // refund and not after it. Any other refund is a payment that was never ours and stays a quiet ignore.
         const completed = internalRefundStatus(event.refund.status) === "SUCCEEDED";
+        const holdBackProvider = options.retryRefundBeforePayment === "PAYPAL" ? "PAYPAL" : "STRIPE";
         const waiting = await tx.clubCardPaymentAttempt.findFirst({
           where: {
-            provider: "STRIPE",
+            provider: holdBackProvider,
             providerAccountId: event.merchantId,
             status: "PROCESSING",
-            providerPaymentId: { startsWith: "cs_" },
+            providerPaymentId: holdBackProvider === "PAYPAL" ? { not: null } : { startsWith: "cs_" },
             currency: event.refund.currency,
             amountCents: { gte: event.refund.amountCents },
             createdAt: { gte: new Date(event.occurredAt.getTime() - REFUND_CANDIDATE_WINDOW_MS), lte: event.occurredAt },
@@ -95,7 +96,7 @@ export async function processClubCardWebhook(
           select: { id: true },
         });
         if (waiting) {
-          // Stripe retries for days. Past three days the refund is recorded as unmatched, and a completed one goes to staff.
+          // The provider retries for days. Past three days the refund is recorded as unmatched, and a completed one goes to staff.
           if (now.getTime() - event.occurredAt.getTime() > REFUND_HOLD_BACK_MS) {
             await tx.clubCardWebhookEvent.update({ where: { providerEventId: event.eventId }, data: { outcome: "UNMATCHED", attemptId: null }, select: { id: true } });
             return { outcome: "UNMATCHED" as const, receiptMessageId: null, review: completed ? { attemptId: waiting.id, reason: "REFUND_BEFORE_PAYMENT" } : null };

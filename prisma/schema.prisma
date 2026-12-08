@@ -2714,15 +2714,23 @@ model EventTag {
   /// Set when the tag is an event recognition (#1683): what marking it earns. Null for an ordinary tag. Recognition tags are
   /// applied and removed through the same audited attendee tag path and are kept out of the general tag lists.
   recognitionItem RecognitionItem?
+  /// The supply catalog item a recognition is ordered as (#1683). Null: it is only counted and never reaches a club's order list. Event staff set it.
+  orderItemId    String?
+  /// The one honor marking a recognition also records on the member's club record (#1683). Null by default. Event staff set it.
+  honorId        String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   event                   Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
   registrationAssignments RegistrationTagAssignment[]
   attendeeAssignments     AttendeeTagAssignment[]
+  orderItem               ClubSupplyItem?             @relation("RecognitionOrderItem", fields: [orderItemId], references: [id], onDelete: SetNull)
+  honor                   Honor?                      @relation("RecognitionHonor", fields: [honorId], references: [id], onDelete: SetNull)
 
   @@unique([eventId, normalizedName])
   @@index([eventId, isActive, name])
+  @@index([orderItemId])
+  @@index([honorId])
 }
 
 /// Applying and removing a tag are both recorded rows. Removal sets
@@ -2763,8 +2771,11 @@ model AttendeeTagAssignment {
   removedByUserId String?
   removedByAttendeeAccountId String?
   removedAt       DateTime?
+  /// The honor entry this mark recorded on the member's club record (#1683), so undoing the mark can take it back. Null when nothing was recorded.
+  honorEntryId    String?
 
   event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  honorEntry MemberHonorEntry?   @relation("RecognitionHonorEntry", fields: [honorEntryId], references: [id], onDelete: SetNull)
   attendee  RegistrationAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
   tag       EventTag             @relation(fields: [tagId], references: [id], onDelete: Restrict)
   appliedBy User?                @relation("AttendeeTagAppliedBy", fields: [appliedByUserId], references: [id], onDelete: Restrict)
@@ -2776,6 +2787,7 @@ model AttendeeTagAssignment {
   @@index([tagId, removedAt])
   @@index([appliedByAttendeeAccountId])
   @@index([removedByAttendeeAccountId])
+  @@index([honorEntryId])
 }
 
 /// Attached to exactly one of a registration, an attendee, or a person (a
@@ -6516,6 +6528,7 @@ model Honor {
   weekendCompletionLinks HonorWeekendCompletionLink[]
   memberEntries   MemberHonorEntry[]
   clubSupplyItems ClubSupplyItem[]
+  recognitionTags EventTag[] @relation("RecognitionHonor")
   clubOrderHonorLines ClubOrderHonorLine[]
   masterAwardGroupHonors MasterAwardRuleGroupHonor[]
   /// Requirement text (#2054), one current set per language; older versions stay.
@@ -6701,6 +6714,7 @@ model ClubSupplyItem {
   orderListLines ClubOrderListLine[]
   eventAwardItems EventAwardItem[]
   masterAwardRules MasterAwardRule[]
+  recognitionTags EventTag[] @relation("RecognitionOrderItem")
 
   @@unique([section, normalizedName])
   @@index([catalogNumber])
@@ -6741,6 +6755,8 @@ enum ClubOrderSourceType {
   HONOR
   UNIFORM
   AWARD
+  /// A pin, patch or star earned at a club event (#1683): one need per member per recognition marked.
+  RECOGNITION
 }
 
 /// How one need for a catalog item has moved along (#487): completed/needed
@@ -8333,6 +8349,7 @@ model MemberHonorEntry {
   recordedByAccount AttendeeAccount? @relation("MemberHonorEntryRecordedBy", fields: [recordedByAccountId], references: [id], onDelete: SetNull)
   recordedByUser    User?            @relation("MemberHonorEntryRecordedByUser", fields: [recordedByUserId], references: [id], onDelete: SetNull)
   weekendCompletionLinks HonorWeekendCompletionLink[]
+  recognitionMarks       AttendeeTagAssignment[] @relation("RecognitionHonorEntry")
   /// Set when the entry was voided (#591); the entry row itself is never changed.
   void                   MemberHonorEntryVoid?
 

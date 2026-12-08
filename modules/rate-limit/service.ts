@@ -1234,11 +1234,13 @@ export async function checkClubChargeEmailRateLimit(
 
 /**
  * Budgets for a club charge's public pay link (#2094), per 15 minutes. The token is a 256-bit secret, so these only stop
- * scripted guessing and hammering: `read` is opening the page or checking its status, `pay` is sending a card.
+ * scripted guessing and hammering: `read` is opening the page or checking its status, `pay` is sending a card, `paypal-return` is a payer coming back from PayPal.
  */
 const clubChargePayBudgets = {
   read: { client: 120, token: 120, clientToken: 60 },
   pay: { client: 20, token: 10, clientToken: 6 },
+  // A payer coming back from PayPal (#2102): its own budget, so a few refreshes never use up the pay button's.
+  "paypal-return": { client: 30, token: 20, clientToken: 12 },
 } as const;
 
 export async function checkClubChargePayRateLimit(

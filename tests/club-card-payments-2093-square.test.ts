@@ -38,8 +38,8 @@ beforeEach(() => {
 });
 
 describe("Square's sign-in address", () => {
-  it("goes to the sandbox host with minimal scopes, the state and the callback address", () => {
-    const url = new URL(adapter.authorizeUrl("state-123"));
+  it("goes to the sandbox host with minimal scopes, the state and the callback address", async () => {
+    const url = new URL(await adapter.authorizeUrl("state-123"));
     expect(url.origin).toBe("https://connect.squareupsandbox.com");
     expect(url.pathname).toBe("/oauth2/authorize");
     expect(url.searchParams.get("client_id")).toBe("sandbox-sq0idb-synthetic");
@@ -49,7 +49,7 @@ describe("Square's sign-in address", () => {
     expect(url.toString()).not.toContain("synthetic-app-secret");
   });
 
-  it("uses the production host only when production is enabled", () => {
+  it("uses the production host only when production is enabled", async () => {
     const production = createSquareOAuthAdapter({
       fetcher,
       configuration: getSquareOAuthConfiguration({
@@ -60,7 +60,7 @@ describe("Square's sign-in address", () => {
         SQUARE_OAUTH_APPLICATION_SECRET: "synthetic-app-secret",
       }),
     });
-    expect(new URL(production.authorizeUrl("s")).origin).toBe("https://connect.squareup.com");
+    expect(new URL(await production.authorizeUrl("s")).origin).toBe("https://connect.squareup.com");
   });
 
   it("says it is not configured, and refuses to start, without the app settings", () => {

@@ -12,6 +12,11 @@ import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { formatPersonName } from "@/lib/person-name";
 import { normalizedTagName } from "@/modules/tags/domain";
 import { applyAttendeeTag, removeAttendeeTag, TagConfigurationError } from "@/modules/tags/repository";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { EVENT_PATCH_SECTIONS } from "@/modules/earned-awards/event-items";
+import { clubYearFor } from "@/modules/club-rosters/domain";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
+import { MemberHonorError, recordMemberHonorEntries, removeMemberHonorEntry, type MemberHonorActor } from "@/modules/honors/member-honor-repository";
 import {
   RECOGNITION_MODULE_KEY,
   RECOGNITION_PAGE_SIZE,
@@ -22,13 +27,14 @@ import {
   summarizeRecognitions,
   type RecognitionDefinition,
   type RecognitionItemValue,
+  type RecognitionLinkChoices,
   type RecognitionMark,
   type RecognitionSearchPage,
   type RecognitionSearchResult,
 } from "@/modules/recognitions/domain";
 
 export class RecognitionError extends Error {
-  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE" | "NOT_YOUR_MARK", message: string) {
+  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE" | "NOT_YOUR_MARK" | "LINK_NOT_ALLOWED" | "HONOR_NOT_RECORDED", message: string) {
     super(message);
     this.name = "RecognitionError";
   }
@@ -73,9 +79,27 @@ export async function listRecognitions(eventId: string): Promise<RecognitionDefi
   const rows = await getPrisma().eventTag.findMany({
     where: { eventId, recognitionItem: { not: null } },
     orderBy: [{ recognitionItem: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, isActive: true, recognitionItem: true },
+    select: { id: true, name: true, isActive: true, recognitionItem: true, orderItemId: true, honorId: true },
   });
-  return rows.map((row) => ({ id: row.id, name: row.name, isActive: row.isActive, item: row.recognitionItem as RecognitionItemValue }));
+  return rows.map((row) => ({ id: row.id, name: row.name, isActive: row.isActive, item: row.recognitionItem as RecognitionItemValue, orderItemId: row.orderItemId, honorId: row.honorId }));
+}
+
+/**
+ * What staff may pick when linking a recognition (#1683): the catalog items an event pin, patch or star can be ordered as (the same
+ * sections event patches use, and only AdventSource items, since a conference item never reaches the AdventSource order list), and
+ * the active honors.
+ */
+export async function listRecognitionLinkChoices(): Promise<RecognitionLinkChoices> {
+  const prisma = getPrisma();
+  const [items, honors] = await Promise.all([
+    prisma.clubSupplyItem.findMany({
+      where: { isActive: true, supplier: "ADVENTSOURCE", section: { in: [...EVENT_PATCH_SECTIONS] } },
+      orderBy: [{ section: "asc" }, { name: "asc" }],
+      select: { id: true, name: true, catalogNumber: true },
+    }),
+    prisma.honor.findMany({ where: { isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
+  return { items, honors };
 }
 
 export async function createRecognition(eventId: string, rawActor: RecognitionActor | string, rawInput: unknown): Promise<RecognitionDefinition> {
@@ -109,29 +133,43 @@ export async function updateRecognition(eventId: string, recognitionId: string, 
   if (actor.kind !== "staff") throw new RecognitionError("NOT_FOUND", "That recognition was not found for this event.");
   const who = auditWho(actor);
   const input = recognitionUpdateSchema.parse(rawInput);
-  const existing = await getPrisma().eventTag.findFirst({ where: { id: recognitionId, eventId, recognitionItem: { not: null } }, select: { id: true, name: true, isActive: true, recognitionItem: true } });
+  const existing = await getPrisma().eventTag.findFirst({ where: { id: recognitionId, eventId, recognitionItem: { not: null } }, select: { id: true, name: true, isActive: true, recognitionItem: true, orderItemId: true, honorId: true } });
   if (!existing) throw new RecognitionError("NOT_FOUND", "That recognition was not found for this event.");
   const name = input.name ?? existing.name;
   const isActive = input.isActive ?? existing.isActive;
+  const orderItemId = input.orderItemId === undefined ? existing.orderItemId : input.orderItemId;
+  const honorId = input.honorId === undefined ? existing.honorId : input.honorId;
   const nameChanged = name !== existing.name;
   const activeChanged = isActive !== existing.isActive;
-  if (!nameChanged && !activeChanged) return { id: existing.id, name: existing.name, isActive: existing.isActive, item: existing.recognitionItem as RecognitionItemValue };
+  const orderItemChanged = orderItemId !== existing.orderItemId;
+  const honorChanged = honorId !== existing.honorId;
+  const definitionOf = (row: { id: string; name: string; isActive: boolean; recognitionItem: unknown; orderItemId: string | null; honorId: string | null }): RecognitionDefinition => ({ id: row.id, name: row.name, isActive: row.isActive, item: row.recognitionItem as RecognitionItemValue, orderItemId: row.orderItemId, honorId: row.honorId });
+  if (!nameChanged && !activeChanged && !orderItemChanged && !honorChanged) return definitionOf(existing);
+  // Only an active AdventSource item from an event-patch section, and an active honor, may be linked (a link already saved may be kept).
+  if (orderItemChanged && orderItemId !== null) {
+    const item = await getPrisma().clubSupplyItem.findFirst({ where: { id: orderItemId, isActive: true, supplier: "ADVENTSOURCE", section: { in: [...EVENT_PATCH_SECTIONS] } }, select: { id: true } });
+    if (!item) throw new RecognitionError("LINK_NOT_ALLOWED", "Choose an active camporee, PBE, TLT or miscellaneous item from the supply catalog.");
+  }
+  if (honorChanged && honorId !== null) {
+    const honor = await getPrisma().honor.findFirst({ where: { id: honorId, isActive: true }, select: { id: true } });
+    if (!honor) throw new RecognitionError("LINK_NOT_ALLOWED", "Choose an active honor.");
+  }
   try {
     return await getPrisma().$transaction(async (tx) => {
       const updated = await tx.eventTag.update({
         where: { id: recognitionId },
-        data: { ...(nameChanged ? { name, normalizedName: normalizedTagName(name) } : {}), ...(activeChanged ? { isActive } : {}) },
-        select: { id: true, name: true, isActive: true, recognitionItem: true },
+        data: { ...(nameChanged ? { name, normalizedName: normalizedTagName(name) } : {}), ...(activeChanged ? { isActive } : {}), ...(orderItemChanged ? { orderItemId } : {}), ...(honorChanged ? { honorId } : {}) },
+        select: { id: true, name: true, isActive: true, recognitionItem: true, orderItemId: true, honorId: true },
       });
       await tx.auditLog.create({
         data: {
           eventId, ...(who.actorUserId ? { actorUserId: who.actorUserId } : {}), action: "TAG_UPDATED", entityType: "EventTag", entityId: recognitionId, correlationId: randomUUID(),
-          summary: activeChanged && !nameChanged ? `Switched recognition ${existing.name} ${isActive ? "on" : "off"}.` : `Updated recognition ${existing.name}.`,
-          // Recognition names are event setup, not attendee data; the marks themselves are not touched.
-          metadata: { recognitionItem: existing.recognitionItem, nameChanged, activeChanged, previousName: existing.name, newName: updated.name, isActive: updated.isActive, ...who.metadata },
+          summary: activeChanged && !nameChanged && !orderItemChanged && !honorChanged ? `Switched recognition ${existing.name} ${isActive ? "on" : "off"}.` : `Updated recognition ${existing.name}.`,
+          // Recognition names and the catalog item or honor linked are event setup, not attendee data; the marks themselves are not touched.
+          metadata: { recognitionItem: existing.recognitionItem, nameChanged, activeChanged, previousName: existing.name, newName: updated.name, isActive: updated.isActive, orderItemChanged, previousOrderItemId: existing.orderItemId, orderItemId: updated.orderItemId, honorChanged, previousHonorId: existing.honorId, honorId: updated.honorId, ...who.metadata },
         },
       });
-      return { id: updated.id, name: updated.name, isActive: updated.isActive, item: updated.recognitionItem as RecognitionItemValue };
+      return definitionOf(updated);
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -150,23 +188,106 @@ function nameConflict(actor: RecognitionActor) {
 }
 
 async function recognitionTag(eventId: string, recognitionId: string) {
-  const tag = await getPrisma().eventTag.findFirst({ where: { id: recognitionId, eventId, recognitionItem: { not: null } }, select: { id: true } });
+  const tag = await getPrisma().eventTag.findFirst({ where: { id: recognitionId, eventId, recognitionItem: { not: null } }, select: { id: true, honorId: true } });
   if (!tag) throw new RecognitionError("NOT_FOUND", "That recognition was not found for this event.");
+  return tag;
 }
 
 /** Marks through the audited attendee tag path, so who marked it and when is kept. Marking twice changes nothing. */
-export async function markRecognition(eventId: string, attendeeId: string, recognitionId: string, rawActor: RecognitionActor | string) {
+export async function markRecognition(eventId: string, attendeeId: string, recognitionId: string, rawActor: RecognitionActor | string): Promise<{ honorRecorded: boolean }> {
   const actor = asActor(rawActor);
-  await recognitionTag(eventId, recognitionId);
+  const tag = await recognitionTag(eventId, recognitionId);
   await assertClubAttendee(eventId, attendeeId, actor);
-  await applyAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
+  const already = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { id: true, honorEntryId: true } });
+  const assignment = await applyAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
+  // Marking twice changes nothing: a second tap never records the honor again. The exception is a mark whose honor write failed
+  // last time (no entry named on it), so the same tap again is the retry.
+  if (!tag.honorId || (already && already.honorEntryId)) return { honorRecorded: false };
+  try {
+    return { honorRecorded: await recordLinkedHonor(eventId, attendeeId, assignment.id, tag.honorId, actor) };
+  } catch (error) {
+    if (error instanceof MemberHonorError) throw new RecognitionError("HONOR_NOT_RECORDED", "Marked, but the honor was not recorded. Try again.");
+    throw error;
+  }
+}
+
+const honorActorOf = (actor: RecognitionActor): MemberHonorActor => (actor.kind === "staff" ? { userId: actor.userId } : { accountId: actor.accountId });
+
+const calendarDay = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: CONFERENCE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+
+/**
+ * A recognition linked to an honor also records that honor as completed on the member's club record (#1683), through the same
+ * `recordMemberHonorEntries` path the Honors page uses, so it is the same audited entry, voidable like any other. Nothing is
+ * recorded when the person is not an active member of the club they registered with this year, or when they already hold the honor
+ * as completed (their existing record is left alone and is not ours to take back). The entry is named on the mark so undo can find it.
+ */
+async function recordLinkedHonor(eventId: string, attendeeId: string, assignmentId: string, honorId: string, actor: RecognitionActor, now = new Date()) {
+  const prisma = getPrisma();
+  const attendee = await prisma.registrationAttendee.findFirst({
+    where: { id: attendeeId, eventId },
+    select: { personId: true, event: { select: { startsAt: true } }, registration: { select: { clubRegistration: { select: { organizationId: true } } } } },
+  });
+  const organizationId = attendee?.registration.clubRegistration?.organizationId;
+  if (!attendee || !organizationId) return false;
+  const member = await prisma.clubRosterMember.findFirst({
+    where: { organizationId, personId: attendee.personId, clubYear: clubYearFor(now), status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!member) return false;
+  const today = calendarDay(now);
+  const earnedOn = calendarDay(attendee.event.startsAt);
+  const created = await recordMemberHonorEntries(organizationId, [member.id], { honorId, status: "COMPLETED", completionDate: earnedOn > today ? today : earnedOn, note: "" }, honorActorOf(actor), now, { skipIfHeld: true });
+  // Empty when the person already holds the honor as completed, decided under the per-person-and-honor lock.
+  const entryId = created[0]?.entryId;
+  if (!entryId) return false;
+  await prisma.attendeeTagAssignment.update({ where: { id: assignmentId }, data: { honorEntryId: entryId } });
+  await writeAuditLog({
+    ...(actor.kind === "staff" ? { actorUserId: actor.userId } : {}),
+    eventId,
+    action: "RECOGNITION_HONOR_RECORDED",
+    entityType: "AttendeeTagAssignment",
+    entityId: assignmentId,
+    summary: "Recorded the honor linked to a recognition on a club member's record.",
+    metadata: { honorId, entryId, organizationId, ...auditWho(actor).metadata },
+  });
+  return true;
+}
+
+/** Takes back the honor entry a mark recorded, unless it is no longer plain: a certificate, weekend completion or ordered patch keeps it. */
+async function withdrawLinkedHonor(eventId: string, assignment: { id: string; honorEntryId: string | null }, actor: RecognitionActor): Promise<"none" | "removed" | "kept"> {
+  if (!assignment.honorEntryId) return "none";
+  const prisma = getPrisma();
+  const entry = await prisma.memberHonorEntry.findUnique({ where: { id: assignment.honorEntryId }, select: { personId: true, organizationId: true } });
+  if (!entry) return "none";
+  const member = await prisma.clubRosterMember.findFirst({ where: { organizationId: entry.organizationId, personId: entry.personId, status: { not: "REMOVED" } }, select: { id: true } });
+  if (!member) return "kept";
+  try {
+    // Undo also brings back the club's own in-progress entry the completion replaced (#790), so the record returns to how it was.
+    await removeMemberHonorEntry(entry.organizationId, member.id, assignment.honorEntryId, honorActorOf(actor), { restoreSuperseded: true });
+  } catch (error) {
+    if (error instanceof MemberHonorError && (error.code === "ENTRY_NOT_REMOVABLE" || error.code === "VOID_NOT_ALLOWED")) {
+      await writeAuditLog({
+        ...(actor.kind === "staff" ? { actorUserId: actor.userId } : {}),
+        eventId,
+        action: "RECOGNITION_HONOR_KEPT",
+        entityType: "AttendeeTagAssignment",
+        entityId: assignment.id,
+        summary: "Undid a recognition but kept its honor entry, which is already in use.",
+        metadata: { entryId: assignment.honorEntryId, ...auditWho(actor).metadata },
+      });
+      return "kept";
+    }
+    if (error instanceof MemberHonorError && error.code === "ENTRY_NOT_FOUND") return "none";
+    throw error;
+  }
+  return "removed";
 }
 
 /**
  * Undo removes the mark through the same path: the row stays with its remover and time, so history is kept. An Area Coordinator may
  * undo only a mark they applied themselves (`appliedByAttendeeAccountId`); a mark a director or staff member made is refused.
  */
-export async function undoRecognition(eventId: string, attendeeId: string, recognitionId: string, rawActor: RecognitionActor | string) {
+export async function undoRecognition(eventId: string, attendeeId: string, recognitionId: string, rawActor: RecognitionActor | string): Promise<{ honor: "none" | "removed" | "kept" }> {
   const actor = asActor(rawActor);
   await recognitionTag(eventId, recognitionId);
   // A coordinator can only undo for a person in their own clubs, the same limit as marking.
@@ -175,7 +296,9 @@ export async function undoRecognition(eventId: string, attendeeId: string, recog
     const active = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { appliedByAttendeeAccountId: true } });
     if (active && active.appliedByAttendeeAccountId !== actor.accountId) throw new RecognitionError("NOT_YOUR_MARK", "This was marked by someone else, so it cannot be undone here. Ask the event director.");
   }
+  const marked = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { id: true, honorEntryId: true } });
   await removeAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
+  return { honor: marked ? await withdrawLinkedHonor(eventId, marked, actor) : "none" };
 }
 
 async function assertClubAttendee(eventId: string, attendeeId: string, actor: RecognitionActor) {

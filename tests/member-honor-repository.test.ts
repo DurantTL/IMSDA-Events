@@ -65,6 +65,11 @@ function fakeDatabase() {
   };
   const client = {
     memberHonorEntryVoid: {
+      deleteMany: async ({ where }: { where: { entryId: { in: string[] }; reason: string } }) => {
+        const gone = db.voids.filter((row) => where.entryId.in.includes(row.entryId as string) && row.reason === where.reason);
+        db.voids.splice(0, db.voids.length, ...db.voids.filter((row) => !gone.includes(row)));
+        return { count: gone.length };
+      },
       create: async ({ data }: { data: Row }) => {
         if (db.voids.some((row) => row.entryId === data.entryId)) {
           throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
@@ -73,6 +78,12 @@ function fakeDatabase() {
         db.voids.push(row);
         return { id: row.id };
       },
+    },
+    auditLog: {
+      findMany: async ({ where }: { where: { action: string; metadata: { path: string[]; equals: string } } }) => mocks.writeAuditLog.mock.calls
+        .map(([call]) => call as { action: string; entityId: string; metadata: Record<string, unknown> })
+        .filter((call) => call.action === where.action && call.metadata[where.metadata.path[0]] === where.metadata.equals)
+        .map((call) => ({ entityId: call.entityId })),
     },
     clubCertificate: {
       findMany: async ({ where }: { where: { personId: string; kind: string; refId: { in: string[] } } }) => db.certificates
@@ -142,8 +153,10 @@ function fakeDatabase() {
         const row = db.entries.find((entry) => entry.id === where.id);
         return row ? { ...row, honor: db.honors.find((honor) => honor.id === row.honorId), void: db.voids.some((v) => v.entryId === row.id) ? { id: "void" } : null } : null;
       },
-      findFirst: async ({ where }: { where: { id: string; personId: string } }) => {
-        const row = db.entries.find((entry) => entry.id === where.id && entry.personId === where.personId);
+      findFirst: async ({ where }: { where: { id?: string; personId: string; honorId?: string; status?: string; void?: null } }) => {
+        const row = db.entries.find((entry) => (where.id === undefined || entry.id === where.id) && entry.personId === where.personId
+          && (where.honorId === undefined || entry.honorId === where.honorId) && (where.status === undefined || entry.status === where.status)
+          && (where.void === undefined || !db.voids.some((voidRow) => voidRow.entryId === entry.id)));
         return row ? { ...row, honor: db.honors.find((honor) => honor.id === row.honorId), void: db.voids.some((v) => v.entryId === row.id) ? { id: "void" } : null } : null;
       },
       findMany: async ({ where }: { where: { personId: string | { in: string[] }; honorId?: string | { in: string[] }; status?: string; void?: null; organizationId?: string; seq?: { lt: number } } }) => {
@@ -635,6 +648,29 @@ describe("removeMemberHonorEntry (#2163)", () => {
     expect(db.entries).toHaveLength(1);
     expect(db.voids).toEqual([expect.objectContaining({ entryId: db.entries[0].id, reason: SUPERSEDED_VOID_REASON })]);
     expect((await listMemberHonorHistory("club-1", member.id as string)).current).toEqual([]);
+  });
+
+  it("brings back an in-progress entry the completion replaced when asked to (a recognition's undo), and not one voided by hand", async () => {
+    const member = addMember(db);
+    await record(member, "IN_PROGRESS");
+    await record(member, "IN_PROGRESS");
+    db.voids.push({ id: "void-hand", entryId: db.entries[1].id, reason: "Recorded by mistake", createdAt: now });
+    await record(member, "COMPLETED");
+    expect(db.voids.map((row) => row.entryId)).toEqual([db.entries[1].id, db.entries[0].id]);
+    await removeMemberHonorEntry("club-1", member.id as string, db.entries[2].id, actor, { restoreSuperseded: true });
+    expect(db.entries).toHaveLength(2);
+    expect(db.voids).toEqual([expect.objectContaining({ entryId: db.entries[1].id, reason: "Recorded by mistake" })]);
+    const current = (await listMemberHonorHistory("club-1", member.id as string)).current;
+    expect(current).toEqual([expect.objectContaining({ status: "IN_PROGRESS" })]);
+    expect(mocks.writeAuditLog.mock.calls.at(-1)![0]).toMatchObject({ action: "MEMBER_HONOR_REMOVED", metadata: expect.objectContaining({ restoredEntries: 1 }) });
+  });
+
+  it("skipIfHeld records nothing for a person who already holds the honor as completed", async () => {
+    const member = addMember(db);
+    await record(member, "COMPLETED");
+    const created = await recordMemberHonorEntries("club-1", [member.id as string], { honorId: "honor-1", status: "COMPLETED", completionDate: "2026-09-02", note: "" }, actor, now, { skipIfHeld: true });
+    expect(created).toEqual([]);
+    expect(db.entries).toHaveLength(1);
   });
 
   it("removes a voided entry and its void row", async () => {

@@ -38,6 +38,7 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
   const providers = [
     { key: "SQUARE" as const, configured: page.squareConfigured, testMode: page.testMode },
     { key: "STRIPE" as const, configured: page.stripeConfigured, testMode: page.stripeTestMode },
+    { key: "PAYPAL" as const, configured: page.paypalConfigured, testMode: page.paypalTestMode },
   ];
   const anyConfigured = providers.some((provider) => provider.configured);
   const shown = error ? { tone: "error" as const, message: error } : result ? connectResultCopy[result] : null;
@@ -63,7 +64,7 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
     try {
       await post(`${base}/disconnect`);
       setConfirming(false);
-      router.replace(`/account/clubs/${organizationId}/card-payments`);
+      router.replace(`/account/clubs/${organizationId}/card-payments${page.provider === "PAYPAL" ? "?result=paypal-disconnected" : ""}`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be done.");
@@ -118,7 +119,14 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
         open={confirming}
         title={`Disconnect ${connectedLabel}?`}
       >
-        <p>{`Your club will stop being able to take card payments right away, and ${connectedLabel} will be asked to end the connection. The change is recorded. You can connect again later, and the conference will need to approve it again.`}</p>
+        {page.provider === "PAYPAL" ? (
+          <>
+            <p>Your club will stop being able to take card payments right away. This site cannot end the permission it was given in PayPal. The change is recorded here. You can connect again later, and the conference will need to approve it again.</p>
+            <p>Next step: have the church sign in to its PayPal account and remove the app under Account settings, Data sharing.</p>
+          </>
+        ) : (
+          <p>{`Your club will stop being able to take card payments right away, and ${connectedLabel} will be asked to end the connection. The change is recorded. You can connect again later, and the conference will need to approve it again.`}</p>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -154,7 +162,7 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
     try {
       await post(`/api/admin/club-payment-connections/${encodeURIComponent(row.id)}`, { action });
       setConfirm(null);
-      setDone(`${staffDoneWords[action]} ${row.clubName}.`);
+      setDone(`${staffDoneWords[action]} ${row.clubName}.${action === "disconnect" && row.provider === "PAYPAL" ? " PayPal still shows the permission until the church removes the app in its PayPal account (Account settings, Data sharing)." : ""}`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be done.");
@@ -211,7 +219,14 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
         open={confirm !== null}
         title={confirm ? `Disconnect ${confirm.clubName}?` : "Disconnect?"}
       >
-        <p>The club stops being able to take card payments right away, its stored access is deleted, and the payment company is asked to revoke it. The club would have to connect again and be approved again. The change is recorded.</p>
+        {confirm?.provider === "PAYPAL" ? (
+          <>
+            <p>The club stops being able to take card payments right away and its stored connection marker is deleted. This site cannot end the permission it was given in PayPal. The club would have to connect again and be approved again. The change is recorded.</p>
+            <p>Next step: ask the church to sign in to its PayPal account and remove the app under Account settings, Data sharing.</p>
+          </>
+        ) : (
+          <p>The club stops being able to take card payments right away, its stored access is deleted, and the payment company is asked to revoke it. The club would have to connect again and be approved again. The change is recorded.</p>
+        )}
       </ConfirmDialog>
     </>
   );

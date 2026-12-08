@@ -153,7 +153,7 @@ export type NeedCandidate = { sourceId: string; personId: string; itemId: string
  * Only editors' visits and write paths call it; view-only roles read what's
  * on file.
  */
-export async function syncOrderNeeds(organizationId: string, sourceType: "HONOR", candidates: readonly NeedCandidate[], now = new Date()) {
+export async function syncOrderNeeds(organizationId: string, sourceType: "HONOR" | "RECOGNITION", candidates: readonly NeedCandidate[], now = new Date()) {
   if (candidates.length === 0) return { count: 0 };
   // Under the club's lock, and only for people still ACTIVE on this club's
   // roster: a removal (#566) holds the same lock, so a need can't be created
@@ -197,7 +197,7 @@ export async function syncOrderNeeds(organizationId: string, sourceType: "HONOR"
  */
 export async function reconcileNeededNeeds(
   organizationId: string,
-  sourceType: "HONOR",
+  sourceType: "HONOR" | "RECOGNITION",
   itemBySourceId: ReadonlyMap<string, string | null>,
   withdrawnSourceIds: readonly string[],
 ) {
@@ -701,7 +701,7 @@ export async function listAwardableNeeds(organizationId: string): Promise<Awarda
 export type WaitingNeed = {
   needId: string;
   /** Where the need came from: only honors get the "completed before you started ordering" prompt (#497). */
-  sourceType: "HONOR" | "UNIFORM" | "AWARD";
+  sourceType: "HONOR" | "UNIFORM" | "AWARD" | "RECOGNITION";
   itemName: string | null;
   sourceLabel: string;
   sourceDate: string;
