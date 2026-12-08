@@ -563,7 +563,7 @@ const pages: PageSpec[] = [
   { ...staff("admin-hub-events", "/admin/hubs/events", "system-admin"), expectText: /Start something/ },
   { ...staff("admin-hub-clubs", "/admin/hubs/clubs", "system-admin"), expectText: /Directory/ },
   { ...staff("admin-hub-people", "/admin/hubs/people", "system-admin"), expectText: /Health records/ },
-  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Building blocks/ },
+  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Templates and saved questions/ },
   { ...staff("admin-hub-catalogs", "/admin/hubs/catalogs", "system-admin"), expectText: /Website and email/ },
   // Break-glass and legal holds (#1617). The audit server runs with HEALTH_RECORDS_ENABLED off, so the page skips the
   // acknowledgment gate and shows the real grants and holds.
