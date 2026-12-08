@@ -98,5 +98,7 @@ describe("the Club settings switch", () => {
     expect(html).not.toContain('href="/account/clubs/club-1/roster-health"');
     expect(html).not.toContain("Sterling Volunteers check");
     expect(html).toContain("Needs a payment account first");
+    const none = renderToStaticMarkup(createElement(ClubOptionalFeatures, { organizationId: "club-1", initialEnabled: [] }));
+    expect(none).not.toContain('href="/account/clubs/club-1/tools"');
   });
 });

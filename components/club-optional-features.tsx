@@ -61,7 +61,7 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
           <h2 id="club-optional-features-heading">Optional features</h2>
         </div>
       </div>
-      <p className={`field-help ${styles.helpText}`}>These are off until you turn them on. Nothing here is required, and turning one off hides it without losing anything. Every change is recorded. See what each one does on <Link href={`/account/clubs/${organizationId}/tools`}>Club tools</Link>.</p>
+      <p className={`field-help ${styles.helpText}`}>These are off until you turn them on. Nothing here is required, and turning one off hides it without losing anything. Every change is recorded. {saved.length > 0 ? <>See what each one does on <Link href={`/account/clubs/${organizationId}/tools`}>Club tools</Link>.</> : "Once one is on, Club tools shows what it does."}</p>
       {CLUB_OPTIONAL_FEATURE_KEYS.map((key) => {
         const definition = clubOptionalFeatureDefinitions[key];
         const on = enabled.includes(key);
