@@ -198,7 +198,7 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
         // Only a member of this club who is still on its roster: another club's member is "not found".
         const member = await tx.clubRosterMember.findFirst({
           where: { id: input.memberId, organizationId: input.organizationId, status: { not: "REMOVED" } },
-          select: { id: true, clubYear: true, attendeeType: true },
+          select: { id: true, clubYear: true, attendeeType: true, directContact: true },
         });
         if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
         if ((await claim(tx, "LINKED", member.id)).count === 0) {
@@ -209,7 +209,8 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
         const linkedContact = member.attendeeType === "YOUTH"
           ? rosterPrefillFromAnswers(mapping, (row.answers ?? {}) as Record<string, unknown>, template).directContact
           : null;
-        if (linkedContact) {
+        // A family that removed its consent stays removed: only the family's own control puts it back, never a later form.
+        if (linkedContact && member.directContact !== "WITHDRAWN") {
           await tx.clubRosterMember.update({
             where: { id: member.id },
             data: {

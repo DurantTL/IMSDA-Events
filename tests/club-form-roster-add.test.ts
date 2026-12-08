@@ -334,6 +334,13 @@ describe("linking to an existing member (#721)", () => {
     expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ directContact: "DECLINED" });
   });
 
+  it("keeps a withdrawn consent withdrawn when a later form is linked", async () => {
+    mocks.submissionFindFirst.mockResolvedValue(submissionRow({ answers: { ...answers, youth_director_contact: true } }));
+    mocks.memberFindFirst.mockResolvedValue({ id: "member-9", clubYear: "2026-27", attendeeType: "YOUTH", directContact: "WITHDRAWN" });
+    await link("member-9");
+    expect(mocks.memberUpdate).not.toHaveBeenCalled();
+  });
+
   it("leaves the member alone for a form without the box or a staff member", async () => {
     await link("member-9");
     mocks.submissionFindFirst.mockResolvedValue(submissionRow({ answers: { ...answers, youth_director_contact: true } }));
