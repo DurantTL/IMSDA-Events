@@ -12,6 +12,21 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
+/** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
+export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
+  "roster-health-flags": "Shows who on your roster has something missing or out of date.",
+  "staff-training-records": "NAD certifications and workshops for your adults.",
+  "master-guide-tracking": "Candidates and where each is in the approval chain.",
+  "fill-in-letters": "Letter templates that fill in each member's name.",
+  "completion-certificates": "Print certificates for completed honors and classes.",
+  "roster-charts": "Counts by class, grade and type; this month's birthdays.",
+  "club-calendar": "Meetings, outings and deadlines beside conference events.",
+  "club-units": "Split the club into units and place members in them.",
+  "club-messages": "Email your parents or staff, one message a day.",
+  "card-payments": "Take card payments through your church's account. Needs a payment account first.",
+  "club-ledger": "Money in and out, with a running balance.",
+};
+
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
   "roster-health-flags": {
     title: "Roster health flags",

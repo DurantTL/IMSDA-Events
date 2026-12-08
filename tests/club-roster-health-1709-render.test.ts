@@ -91,9 +91,12 @@ describe("the Club settings switch", () => {
     expect(html).toContain("Save optional features");
   });
 
-  it("links to the list once it is on", () => {
+  it("shows only a one-line description and points to Club tools, with no Open buttons", () => {
     const html = renderToStaticMarkup(createElement(ClubOptionalFeatures, { organizationId: "club-1", initialEnabled: ["roster-health-flags"] }));
     expect(html).toContain("checked");
-    expect(html).toContain('href="/account/clubs/club-1/roster-health"');
+    expect(html).toContain('href="/account/clubs/club-1/tools"');
+    expect(html).not.toContain('href="/account/clubs/club-1/roster-health"');
+    expect(html).not.toContain("Sterling Volunteers check");
+    expect(html).toContain("Needs a payment account first");
   });
 });
