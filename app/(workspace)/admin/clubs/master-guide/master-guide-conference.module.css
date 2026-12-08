@@ -1,0 +1,52 @@
+/* Master Guide conference approval and investiture list (#1698). Tokens only. */
+.workspace {
+  padding-bottom: 32px;
+}
+
+.toolbar {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 12px;
+  margin: 0 0 12px;
+}
+
+.toolbar label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 12rem;
+  max-width: 22rem;
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+}
+
+.toolbar select,
+.toolbar input {
+  width: 100%;
+  max-width: 100%;
+  min-height: var(--touch-target);
+  box-sizing: border-box;
+}
+
+.toolbar button,
+.toolbar a {
+  min-height: var(--touch-target);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 12px;
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  line-height: 1.55;
+}
