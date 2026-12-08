@@ -1,0 +1,16 @@
+/* AI header image generator (#1913 part 2), inside the banner editor. */
+.panel { display: grid; gap: 16px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.title { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 800; }
+.panel .help { margin: 4px 0 0; font-weight: 400; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.field { display: grid; gap: 4px; font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.field textarea { width: 100%; min-height: 88px; }
+.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; margin: 0; padding: 0; border: 0; }
+.presets legend { padding: 0; margin: 0 0 4px; font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.preset { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.preset input { width: 20px; height: 20px; margin: 2px 0 0; }
+.preset small { display: block; font-weight: 400; }
+.counter { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.option { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--paper); }
+.thumb { display: block; width: 100%; aspect-ratio: 12 / 5; object-fit: cover; border-radius: var(--radius-sm); background: var(--imsda-navy-soft); }

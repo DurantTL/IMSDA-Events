@@ -1,0 +1,187 @@
+import "server-only";
+
+import { logWarn } from "@/lib/logger";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { addGeneratedImageToLibrary, ImageLibraryError } from "@/modules/events/image-library";
+import { getImageGenerationAdapter, ImageGenerationError, OPENAI_IMAGE_MODEL } from "@/modules/image-generation/adapter";
+import { finishHeaderImage } from "@/modules/image-generation/finish";
+import {
+  buildHeaderPrompt,
+  checkDescription,
+  clampOptionCount,
+  HEADER_HEIGHT,
+  HEADER_WIDTH,
+  isStylePresetId,
+  STYLE_PRESETS,
+  type StylePresetId,
+} from "@/modules/image-generation/house-style";
+import { isOpenAiKeyConfigured, readOpenAiKey } from "@/modules/image-generation/key-settings";
+import { getUsage, refundImages, reserveImages, type UsageSnapshot } from "@/modules/image-generation/usage";
+import sharp from "sharp";
+
+/**
+ * The AI header image generator (#1913 part 2). Event editors type a short description; this adds the house style,
+ * counts the images against the monthly cap, asks the provider, finishes each picture to exactly 1920 x 800 with the
+ * navy fade, and hands the options back. Options are not stored. Only the one staff choose is saved to the shared
+ * library (with its prompt and author), and nothing is published by either step.
+ */
+
+export class HeaderImageError extends Error {
+  constructor(
+    public readonly code: "NOT_CONFIGURED" | "INVALID_REQUEST" | "CAP_REACHED" | "GENERATION_FAILED" | "INVALID_IMAGE",
+    message: string,
+  ) {
+    super(message);
+    this.name = "HeaderImageError";
+  }
+}
+
+const MAX_CHOSEN_BYTES = 6 * 1024 * 1024;
+
+export type HeaderGeneratorStatus = {
+  available: boolean;
+  used: number;
+  cap: number;
+  remaining: number;
+  presets: Array<{ id: StylePresetId; label: string; help: string }>;
+};
+
+/** What the editor needs to decide whether to show the button. The key itself is never part of it. */
+export async function getHeaderGeneratorStatus(now = new Date()): Promise<HeaderGeneratorStatus> {
+  const available = await isOpenAiKeyConfigured();
+  const usage: UsageSnapshot = await getUsage(now);
+  return {
+    available,
+    used: usage.used,
+    cap: usage.cap,
+    remaining: Math.max(0, usage.cap - usage.used),
+    presets: STYLE_PRESETS.map(({ id, label, help }) => ({ id, label, help })),
+  };
+}
+
+export type HeaderOption = { id: string; dataUrl: string };
+
+export async function generateHeaderOptions(input: {
+  eventId: string;
+  actorUserId: string;
+  description: unknown;
+  preset: unknown;
+  count: unknown;
+  now?: Date;
+}): Promise<{ options: HeaderOption[]; usage: { used: number; cap: number; remaining: number } }> {
+  const checked = checkDescription(input.description);
+  if (!checked.ok) throw new HeaderImageError("INVALID_REQUEST", checked.message);
+  const preset: StylePresetId = isStylePresetId(input.preset) ? input.preset : "natural";
+  const count = clampOptionCount(input.count);
+
+  const apiKey = await readOpenAiKey();
+  if (!apiKey) throw new HeaderImageError("NOT_CONFIGURED", "Header image generation is not set up. Ask a system administrator to add the key in Platform settings.");
+
+  const reservation = await reserveImages(count, input.now);
+  if (!reservation.ok) {
+    const left = Math.max(0, reservation.cap - reservation.used);
+    throw new HeaderImageError(
+      "CAP_REACHED",
+      left === 0
+        ? `This month's limit of ${reservation.cap} generated images has been reached. A system administrator can raise it in Platform settings.`
+        : `Only ${left} generated image${left === 1 ? "" : "s"} left this month. Ask for fewer options.`,
+    );
+  }
+
+  let finished: Buffer[] = [];
+  try {
+    const raw = await getImageGenerationAdapter().generate({ apiKey, prompt: buildHeaderPrompt(checked.description, preset), count });
+    const results = await Promise.allSettled(raw.slice(0, count).map((bytes) => finishHeaderImage(bytes)));
+    finished = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    if (finished.length === 0) throw new ImageGenerationError("bad-response");
+  } catch (error) {
+    // A failed request does not count against the cap.
+    await refundImages(reservation.month, count).catch((refundError) =>
+      logWarn("Giving back the reserved image count failed.", { error: refundError instanceof Error ? refundError.name : typeof refundError }),
+    );
+    const kind = error instanceof ImageGenerationError ? error.kind : "unexpected";
+    logWarn("A header image request failed.", { eventId: input.eventId, kind });
+    if (error instanceof ImageGenerationError) throw new HeaderImageError("GENERATION_FAILED", error.message);
+    throw new HeaderImageError("GENERATION_FAILED", "The pictures could not be made. Try again in a few minutes.");
+  }
+
+  const unmade = count - finished.length;
+  if (unmade > 0) await refundImages(reservation.month, unmade).catch(() => undefined);
+  const used = reservation.used - unmade;
+
+  try {
+    // The audit row names the event, the person (by id), the staff-typed description and the numbers. Never the key,
+    // never the full prompt text the house style wraps around it, and no personal data.
+    await writeAuditLog({
+      eventId: input.eventId,
+      actorUserId: input.actorUserId,
+      action: "EVENT_HEADER_IMAGES_GENERATED",
+      entityType: "Event",
+      entityId: input.eventId,
+      summary: `Generated ${finished.length} header image option${finished.length === 1 ? "" : "s"}.`,
+      metadata: { description: checked.description, preset, requested: count, generated: finished.length, month: reservation.month, model: OPENAI_IMAGE_MODEL },
+    });
+  } catch (error) {
+    logWarn("Could not audit a header image request.", { error: error instanceof Error ? error.name : typeof error });
+  }
+
+  return {
+    options: finished.map((bytes, index) => ({ id: `option-${index + 1}`, dataUrl: `data:image/jpeg;base64,${bytes.toString("base64")}` })),
+    usage: { used, cap: reservation.cap, remaining: Math.max(0, reservation.cap - used) },
+  };
+}
+
+/** Saves the chosen option to the library. The browser sends back the picture it was shown. */
+export async function saveChosenHeaderImage(input: {
+  eventId: string;
+  actorUserId: string;
+  description: unknown;
+  preset: unknown;
+  imageBase64: unknown;
+}): Promise<{ imageId: string; created: boolean; altText: string }> {
+  const checked = checkDescription(input.description);
+  if (!checked.ok) throw new HeaderImageError("INVALID_REQUEST", checked.message);
+  const preset: StylePresetId = isStylePresetId(input.preset) ? input.preset : "natural";
+  if (typeof input.imageBase64 !== "string" || input.imageBase64.length === 0 || input.imageBase64.length > MAX_CHOSEN_BYTES * 1.4) {
+    throw new HeaderImageError("INVALID_IMAGE", "That picture could not be read. Make the options again.");
+  }
+  const bytes = new Uint8Array(Buffer.from(input.imageBase64, "base64"));
+  try {
+    const meta = await sharp(bytes).metadata();
+    if (meta.format !== "jpeg" || meta.width !== HEADER_WIDTH || meta.height !== HEADER_HEIGHT) {
+      throw new HeaderImageError("INVALID_IMAGE", "That picture is not one of the options. Make the options again.");
+    }
+  } catch (error) {
+    if (error instanceof HeaderImageError) throw error;
+    throw new HeaderImageError("INVALID_IMAGE", "That picture could not be read. Make the options again.");
+  }
+  const slug = checked.description.slice(0, 50);
+  let saved: { id: string; created: boolean };
+  try {
+    saved = await addGeneratedImageToLibrary(bytes, {
+      actorUserId: input.actorUserId,
+      prompt: checked.description,
+      style: preset,
+      altText: checked.description.slice(0, 200),
+      displayName: `AI header ${slug}.jpg`,
+    });
+  } catch (error) {
+    if (error instanceof ImageLibraryError) throw new HeaderImageError("INVALID_IMAGE", error.message);
+    throw error;
+  }
+  await writeAuditLog({
+    eventId: input.eventId,
+    actorUserId: input.actorUserId,
+    action: "EVENT_HEADER_IMAGE_GENERATED_SAVED",
+    entityType: "EventImageLibraryImage",
+    entityId: saved.id,
+    summary: "Saved a generated header image to the shared library.",
+    metadata: { imageId: saved.id, description: checked.description, preset, created: saved.created },
+  });
+  return { imageId: saved.id, created: saved.created, altText: checked.description.slice(0, 200) };
+}
+
+/** Used by the Platform settings page. */
+export async function getMonthUsed(now = new Date()) {
+  return (await getUsage(now)).used;
+}
