@@ -126,9 +126,9 @@ describe("the CSV export route", () => {
     expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="2026-27-youth-directory-2026-11-12.csv"');
     const text = (await response.text()).replace(/^﻿/, "");
     const lines = text.trim().split("\r\n");
-    expect(lines[0]).toBe('"Name","Club","Age","Age source","Grade","School type","Church member","Class level"');
+    expect(lines[0]).toBe('"Name","Club","Age","Age source","Grade","School type","Church member","Class level","Direct contact"');
     expect(lines).toHaveLength(3);
-    expect(lines[1]).toBe('"Synthetic1, Avery","Alpha Pathfinders","12","Birth date","7th grade","Public school","Yes","Explorer"');
+    expect(lines[1]).toBe('"Synthetic1, Avery","Alpha Pathfinders","12","Birth date","7th grade","Public school","Yes","Explorer","Not asked"');
     expect(lines[2]).toContain('"13","Reported"');
     // No birth date and nothing beyond the directory's columns.
     expect(text).not.toContain("2014-03-01");
@@ -167,6 +167,6 @@ describe("the CSV export route", () => {
     expect(args.where).toEqual({ clubYear: "2026-27", status: "ACTIVE", attendeeType: "YOUTH", organization: { type: "CLUB", isActive: true, guestEventId: null } });
     const selected = JSON.stringify(args.select);
     expect(selected).not.toMatch(/gender|guardian|health|createdBy|sourceRegistration/i);
-    expect(Object.keys(args.select).sort()).toEqual(["attendeeType", "churchMember", "classLevel", "id", "isTlt", "organization", "person", "reportedAge", "schoolGrade", "schoolType", "sealedBirthDate"]);
+    expect(Object.keys(args.select).sort()).toEqual(["attendeeType", "churchMember", "classLevel", "directContact", "id", "isTlt", "organization", "person", "reportedAge", "schoolGrade", "schoolType", "sealedBirthDate"]);
   });
 });

@@ -135,6 +135,8 @@ function normalizeField(field: RegistrationFormField): RegistrationFormField {
   if (isChoiceFieldType(next.type) && !next.optionSource && next.options.length === 0) next.options = ["Option 1", "Option 2"];
   // Only a date question can fill in today's date (#719).
   if (next.type !== "DATE" || !next.autoDate) delete next.autoDate;
+  // Only a checkbox can start checked (#1685).
+  if (next.type !== "CHECKBOX" || !next.defaultChecked) delete next.defaultChecked;
   return next;
 }
 

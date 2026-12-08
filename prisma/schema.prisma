@@ -850,6 +850,14 @@ enum ClubRosterChurchMember {
   NOT_SURE
 }
 
+/// Whether the family lets the conference youth director contact them directly (#1685). No row value means the family was never asked.
+/// DECLINED is an unchecked box on the form; WITHDRAWN is a family that removed it later. The Youth directory shows both as "Declined or removed".
+enum ClubRosterDirectContact {
+  AGREED
+  DECLINED
+  WITHDRAWN
+}
+
 /// Whether a roster member is baptized (#1852). Its own enum, not the church-member one.
 enum ClubRosterBaptized {
   YES
@@ -7161,6 +7169,13 @@ model ClubRosterMember {
   churchMember         ClubRosterChurchMember?
   /// Baptized (#1852), any member type. Optional, never flagged as missing. Unlike school type and church member, shown to everyone who can see the roster, Area Coordinators included.
   baptized             ClubRosterBaptized?
+  /// Direct contact by the conference youth director (#1685), youth only. Null means never asked. It only says whether the
+  /// youth director may contact the family directly; the Youth directory lists every youth either way. Never in audit metadata with a name.
+  directContact        ClubRosterDirectContact?
+  /// When it last changed, and who: an attendee account id or a staff user id (no names, no foreign key, so a deleted account leaves the id as it was).
+  directContactChangedAt DateTime?
+  directContactChangedByAccountId String?
+  directContactChangedByUserId String?
   /// Age as a form reported it (#376), for people imported without a birth
   /// date. Shown with "birth date needed" until the director adds one.
   reportedAge          Int?

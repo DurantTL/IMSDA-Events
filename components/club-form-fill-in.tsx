@@ -9,7 +9,7 @@ import { DraftRestoredNotice } from "@/components/draft-restored-notice";
 import { useAnswerDraft } from "@/components/use-answer-draft";
 import { shortHash } from "@/modules/forms/answer-draft";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
-import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers } from "@/components/club-form-state";
+import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers, withDefaultCheckedAnswers } from "@/components/club-form-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { LockKeyhole } from "lucide-react";
 import type { ReactNode } from "react";
@@ -97,7 +97,8 @@ export function ClubFormFillIn(props: Props) {
   const today = props.todayDate ?? todayDateValue();
   const [initialAnswers] = useState<Answers>(() => {
     const cleaned = dropStaleRankedChoices(props.definition, props.initialAnswers ?? {});
-    if (props.mode !== "club") return withAutoDateAnswers(props.definition, cleaned, today, true);
+    // A box that starts checked (#1685) is set only on a parent-facing form nobody has saved yet (private link or public). A director typing a paper form starts it unchecked, so nothing is consented on a family's behalf.
+    if (props.mode !== "club") return withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today, true));
     return props.submissionId ? cleaned : withAutoDateAnswers(props.definition, cleaned, today);
   });
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
@@ -597,8 +598,10 @@ export function FieldInput({
       return (
         <label className={`checkbox-label ${className ?? "club-form-field-wide"}`}>
           <input {...controlProps} checked={value === true} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
-          {label}
-          {help}
+          <span className="checkbox-label-text" style={{ display: "block", minWidth: 0 }}>
+            {label}
+            {help}
+          </span>
         </label>
       );
     case "ADDRESS": {
