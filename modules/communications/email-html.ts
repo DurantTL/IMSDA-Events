@@ -378,7 +378,7 @@ function renderBlock(block: Block): string {
   if (block.kind === "callout") {
     return [
       '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 14px;">',
-      `<tr><td bgcolor="#eef6f8" style="${CALLOUT_CELL_STYLE}">`,
+      `<tr><td bgcolor="#eef6f8" class="em-callout" style="${CALLOUT_CELL_STYLE}">`,
       block.blocks.map(renderBlock).join("\n"),
       "</td></tr></table>",
     ].join("");

@@ -15,7 +15,7 @@
 
 import { z } from "zod";
 import { isApprovedImageSource, isApprovedLinkTarget } from "@/modules/communications/send-check";
-import { MESSAGE_FILE_ID_PATTERN, MESSAGE_FILE_SCHEME } from "@/modules/communications/message-file-rules";
+import { MESSAGE_FILE_ID_PATTERN, MESSAGE_FILE_SCHEME, unwrapCalloutFences } from "@/modules/communications/message-file-rules";
 import { markdownToPlainText } from "@/modules/communications/email-html";
 
 export const ANNOUNCEMENT_SECTIONS_VERSION = 1;
@@ -202,6 +202,17 @@ export function compileSectionsToMarkdown(payload: AnnouncementSectionsPayload) 
 }
 
 /**
+ * The message as one plain Markdown message, for "Switch to plain text": the compiled text without the callout fence
+ * lines (the callout's own text is kept). `tooLong` is set when the result is over the plain message's limit, in which
+ * case the switch would leave a draft that cannot be saved.
+ */
+export function sectionsToPlainMessage(payload: AnnouncementSectionsPayload) {
+  const body = unwrapCalloutFences(compileSectionsToMarkdown(payload));
+  const length = Array.from(body).length;
+  return { body, length, tooLong: length > LEGACY_ANNOUNCEMENT_BODY_MAX };
+}
+
+/**
  * What a public page or an account banner shows: the compiled message as plain text, the same flattening the email's
  * text part gets, with picture markup reduced to its description.
  */
@@ -240,6 +251,9 @@ const STRUCTURAL_LINE = /^(?:#|[-*>]|\d+[.)]\s|:::|_{3,}$)/;
 /** A text section is Markdown (headings, lists, links), so only the callout fence could break its neighbours. */
 const FENCE_LINE = /^:::/;
 
+/** Inline picture or link syntax typed into a field that should only hold words. */
+const INLINE_MARKUP = /!\[|\]\(/;
+
 /** Brackets end a link or a picture description early. */
 const BRACKETS = /[[\]]/;
 
@@ -252,7 +266,8 @@ function publicHttpsUrl(raw: string) {
   const target = raw.trim();
   if (!target.toLowerCase().startsWith("https://")) return false;
   if (/[\s()<>"']/.test(target)) return false;
-  return isApprovedLinkTarget(target);
+  // The same check a photo address gets: https only, no username or password, no private or local host.
+  return isApprovedLinkTarget(target) && isApprovedImageSource(target);
 }
 
 export function validateAnnouncementSections(
@@ -282,6 +297,7 @@ export function validateAnnouncementSections(
       if (Array.from(trimmed).length > max) add(field, `${name} is too long (${Array.from(trimmed).length} characters; the limit is ${max}).`);
       if (!options.multiline && /[\r\n]/.test(trimmed)) add(field, `${name} must be on one line.`);
       if (options.brackets && BRACKETS.test(trimmed)) add(field, `${name} cannot contain [ or ].`);
+      else if (!options.markdown && INLINE_MARKUP.test(trimmed)) add(field, `${name} cannot contain ![ or ](. Pictures and links have their own fields.`);
       const startsLikeMarkdown = trimmed.split(/\r?\n/).some((line) => (options.markdown ? FENCE_LINE : STRUCTURAL_LINE).test(line.trim()));
       if (options.markdown && startsLikeMarkdown) add(field, `${name} has a line that starts with :::, which is reserved. Start the line with a word instead.`);
       else if (startsLikeMarkdown) add(field, `${name} has a line that starts with #, -, *, >, a number and a period, or :::. Start the line with a word instead.`);

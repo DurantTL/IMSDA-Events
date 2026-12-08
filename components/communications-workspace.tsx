@@ -68,7 +68,10 @@ import { AnnouncementSectionsEditor } from "@/components/announcement-sections-e
 import sectionStyles from "@/components/announcement-sections-editor.module.css";
 import {
   blankSection,
+  LEGACY_ANNOUNCEMENT_BODY_MAX,
+  announcementDisplaySource,
   compileSectionsToMarkdown,
+  sectionsToPlainMessage,
   validateAnnouncementSections,
   type AnnouncementSection,
   type AnnouncementSectionsPayload,
@@ -207,6 +210,7 @@ const templateTokenLabels: Readonly<Record<string, string>> = Object.fromEntries
  * template writes its portal link as `[text]({{portal_url}})`, and a bracketed
  * note in that position renders as broken markup rather than a button.
  */
+const SECTION_FIX_MESSAGE = "Fix the highlighted sections, then save again.";
 const PREVIEW_MANAGE_URL = "https://example.org/manage/preview-link-not-live";
 /** The origin the preview treats as the site's own, so text-only previews show the same buttons delivery sends. */
 const PREVIEW_ORIGINS = [new URL(PREVIEW_MANAGE_URL).origin];
@@ -356,6 +360,8 @@ export function CommunicationsWorkspace({
   const [draftBaseline, setDraftBaseline] = useState<AnnouncementDraftBaseline | null>(null);
   // The section list's findings show after the first save attempt, so a new empty section is not scolded (#837).
   const [sectionIssuesShown, setSectionIssuesShown] = useState(false);
+  // Where focus goes after the composer switches between sections and plain text: the old control is gone (#837).
+  const modeFocusRef = useRef<"sections" | "plain" | null>(null);
   const draftReviewingRef = useRef(false);
   // An attachment upload still running counts as unsaved work: it will add a file to this editor when it lands (#1104).
   const [draftUploading, setDraftUploading] = useState(false);
@@ -578,6 +584,23 @@ export function CommunicationsWorkspace({
   const reminderDirty = reminderConfirmed;
   const shirtSizeDirty = shirtSizeConfirmed;
   const resendDirty = resendConfirmed || resendRecipientEmail.trim().length > 0;
+  useEffect(() => {
+    const mode = modeFocusRef.current;
+    if (!mode) return;
+    modeFocusRef.current = null;
+    window.setTimeout(() => {
+      const field = document.getElementById("announcement-body");
+      if (mode === "plain") {
+        field?.focus();
+        return;
+      }
+      const first = field?.querySelector<HTMLElement>('[data-section] input:not([type="file"]), [data-section] textarea, [data-section] select');
+      (first ?? field?.querySelector<HTMLElement>("[data-add-group]"))?.focus();
+    }, 0);
+  });
+  // The "fix the highlighted sections" banner goes away once every section is valid.
+  const draftError = error === SECTION_FIX_MESSAGE && sectionIssues.length === 0 ? "" : error;
+
   const draftDirty = draftOpen && (draftUploading || announcementDraftIsDirty(
     draftBaseline,
     draftValues,
@@ -632,6 +655,15 @@ export function CommunicationsWorkspace({
     setDraftValues((current) => ({ ...current, sections: next, body: compileSectionsToMarkdown(next) }));
   }
 
+  /** A change to the sections as they are now (an upload that finishes late must not undo what was typed since). */
+  function updateDraftSections(update: (current: AnnouncementSectionsPayload) => AnnouncementSectionsPayload) {
+    setDraftValues((current) => {
+      if (!current.sections) return current;
+      const next = update(current.sections);
+      return { ...current, sections: next, body: compileSectionsToMarkdown(next) };
+    });
+  }
+
   /** "Build from sections": the message typed so far becomes the first text section, so nothing is lost. */
   function startSections() {
     const typed = draftValues.body.trim();
@@ -640,10 +672,17 @@ export function CommunicationsWorkspace({
       sections: typed ? [{ ...blankSection("text"), text: typed } as AnnouncementSection] : [],
     });
     setSectionIssuesShown(false);
+    modeFocusRef.current = "sections";
   }
 
   /** Back to one plain message: the compiled text stays, the sections as a list are dropped. */
   async function stopSections() {
+    setError("");
+    const plain = draftValues.sections ? sectionsToPlainMessage(draftValues.sections) : null;
+    if (plain?.tooLong) {
+      setError(`The message is ${plain.length.toLocaleString("en-US")} characters, and a plain-text message can hold ${LEGACY_ANNOUNCEMENT_BODY_MAX.toLocaleString("en-US")}. Shorten the sections first, or keep building from sections.`);
+      return;
+    }
     if ((draftValues.sections?.sections.length ?? 0) > 0) {
       const ok = await askConfirm({
         title: "Switch to plain text?",
@@ -654,7 +693,8 @@ export function CommunicationsWorkspace({
       });
       if (!ok) return;
     }
-    setDraftValues((current) => ({ ...current, sections: null }));
+    setDraftValues((current) => ({ ...current, sections: null, body: plain ? plain.body : current.body }));
+    modeFocusRef.current = "plain";
   }
 
   function closeDraftEditor() {
@@ -821,7 +861,7 @@ export function CommunicationsWorkspace({
       // The same findings the server enforces; they show beside the fields, and nothing is sent.
       setSectionIssuesShown(true);
       setSaving(false);
-      setError("Fix the highlighted sections, then save again.");
+      setError(SECTION_FIX_MESSAGE);
       return;
     }
     const payload = {
@@ -1638,7 +1678,7 @@ export function CommunicationsWorkspace({
                   )}
                 </div>
                 <h3 className={styles.wrap}>{announcement.title}</h3>
-                <p className={styles.wrap}>{announcement.body}</p>
+                <p className={styles.wrap}>{announcementDisplaySource(announcement)}</p>
                 <footer>
                   <span>All attendees · {friendlyStatus(announcement.priority)}</span>
                   <span>{announcement.publishedAt ? new Date(announcement.publishedAt).toLocaleDateString() : "Not published"}</span>
@@ -2570,7 +2610,7 @@ export function CommunicationsWorkspace({
               <p className="quiet-copy">Saving creates a draft only. Nothing is published to the feed or sent.</p>
             )}
             {siteUpdating && <SubmitRetryNotice message={siteUpdating} busy={saving} onRetry={() => retryRef.current?.()} />}
-            {error && <div className="inline-notice error" role="alert"><AlertTriangle size={17} aria-hidden="true" /> {error} Your edits are still here.</div>}
+            {draftError && <div className="inline-notice error" role="alert"><AlertTriangle size={17} aria-hidden="true" /> {draftError} Your edits are still here.</div>}
             <form className="form-stack" onSubmit={createDraft} key={draftPrefill?.editId ? `edit-${draftPrefill.editId}` : draftPrefill ? "correction" : "new"}>
               <label>Title<input id="announcement-title" name="title" minLength={3} maxLength={120} required placeholder="Friday arrival information" value={draftValues.title} onChange={(event) => setDraftField("title", event.target.value)} /></label>
               {draftValues.sections ? (
@@ -2580,7 +2620,8 @@ export function CommunicationsWorkspace({
                   <AnnouncementSectionsEditor
                     eventId={eventId}
                     value={draftValues.sections}
-                    onChange={setDraftSections}
+                    onChange={updateDraftSections}
+                    onUploadingChange={setDraftUploading}
                     images={libraryImages}
                     onImageUploaded={(file) => setUploadedImages((current) => [file, ...current])}
                     issues={sectionIssues}
@@ -2612,7 +2653,7 @@ export function CommunicationsWorkspace({
                         })}
                       />
                       <details>
-                        <summary>Plain-text version</summary>
+                        <summary className={sectionStyles.previewSummary}>Plain-text version</summary>
                         <pre className={sectionStyles.plainText}>{announcementPreview.text}</pre>
                       </details>
                     </div>

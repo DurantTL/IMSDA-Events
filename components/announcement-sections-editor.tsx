@@ -36,7 +36,10 @@ import {
 type Props = {
   eventId: string;
   value: AnnouncementSectionsPayload;
-  onChange: (next: AnnouncementSectionsPayload) => void;
+  /** Applied to the composer's CURRENT list, so a slow upload that finishes later cannot overwrite edits typed meanwhile. */
+  onChange: (update: (current: AnnouncementSectionsPayload) => AnnouncementSectionsPayload) => void;
+  /** True while any picture is uploading: the composer counts it as unsaved work (#1104). */
+  onUploadingChange?: (uploading: boolean) => void;
   /** The event's uploaded pictures, for the photo choices. */
   images: readonly MessageFileRecord[];
   onImageUploaded: (file: MessageFileRecord) => void;
@@ -52,13 +55,24 @@ function sectionLabel(section: AnnouncementSection, index: number) {
   return `${SECTION_TYPE_LABELS[section.type]} ${index + 1}`;
 }
 
-export function AnnouncementSectionsEditor({ eventId, value, onChange, images, onImageUploaded, issues, showIssues, disabled }: Props) {
+/** A section's first field, for moving focus into it. */
+const FIRST_FIELD = 'input:not([type="file"]), textarea, select';
+
+export function AnnouncementSectionsEditor({ eventId, value, onChange, onUploadingChange, images, onImageUploaded, issues, showIssues, disabled }: Props) {
   const sections = value.sections;
   const listRef = useRef<HTMLOListElement>(null);
   const undoRef = useRef<HTMLButtonElement>(null);
   const focusRequest = useRef<{ id: string; dir: "up" | "down" } | null>(null);
   const [status, setStatus] = useState(IDLE_STATUS);
   const [removed, setRemoved] = useState<{ section: AnnouncementSection; index: number } | null>(null);
+  const restoreFocusId = useRef<string | null>(null);
+  const uploadingKeys = useRef(new Set<string>());
+
+  function reportUploading(key: string, uploading: boolean) {
+    if (uploading) uploadingKeys.current.add(key);
+    else uploadingKeys.current.delete(key);
+    onUploadingChange?.(uploadingKeys.current.size > 0);
+  }
 
   // After a move the focused button has been re-created in its new place; put focus back on it (or its twin when the
   // section is now first or last and that direction is disabled).
@@ -75,21 +89,33 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
     if (removed) undoRef.current?.focus();
   }, [removed]);
 
-  function setSections(next: AnnouncementSection[]) {
-    onChange({ ...value, sections: next });
+  // After "Put it back" the restored section is a new element: focus its first field.
+  useEffect(() => {
+    const id = restoreFocusId.current;
+    if (!id) return;
+    restoreFocusId.current = null;
+    const section = listRef.current?.querySelector<HTMLElement>(`[data-section="${id}"]`);
+    (section?.querySelector<HTMLElement>(FIRST_FIELD) ?? section?.querySelector<HTMLElement>("h3"))?.focus();
+  });
+
+  function setSections(update: (current: AnnouncementSection[]) => AnnouncementSection[]) {
+    onChange((current) => ({ ...current, sections: update(current.sections) }));
   }
 
-  function patch(id: string, changes: Record<string, unknown>) {
-    setSections(sections.map((section) => (section.id === id ? ({ ...section, ...changes } as AnnouncementSection) : section)));
+  /** Applied to the section as it is NOW, by id, so nothing typed since the call was made is lost. */
+  function patch(id: string, changes: SectionChanges) {
+    setSections((current) => current.map((section) => (
+      section.id === id ? ({ ...section, ...(typeof changes === "function" ? changes(section) : changes) } as AnnouncementSection) : section
+    )));
   }
 
   function add(type: AnnouncementSectionType) {
     const next = blankSection(type);
     setRemoved(null);
-    setSections([...sections, next]);
+    setSections((current) => [...current, next]);
     setStatus(`${SECTION_TYPE_LABELS[type]} added as section ${sections.length + 1}.`);
     window.setTimeout(() => {
-      const first = listRef.current?.querySelector<HTMLElement>(`[data-section="${next.id}"] input:not([type="file"]), [data-section="${next.id}"] textarea`);
+      const first = listRef.current?.querySelector<HTMLElement>(`[data-section="${next.id}"]`)?.querySelector<HTMLElement>(FIRST_FIELD);
       first?.focus();
     }, 0);
   }
@@ -99,23 +125,27 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
     if (to < 0 || to >= sections.length) return;
     const section = sections[index];
     focusRequest.current = { id: section.id, dir: delta < 0 ? "up" : "down" };
-    setSections(moveSection(sections, index, to));
+    setSections((current) => moveSection(current, index, to));
     setStatus(`${sectionLabel(section, index)} moved ${delta < 0 ? "up" : "down"} to position ${to + 1} of ${sections.length}.`);
   }
 
   function remove(index: number) {
     const section = sections[index];
     setRemoved({ section, index });
-    setSections(sections.filter((_, at) => at !== index));
+    setSections((current) => current.filter((candidate) => candidate.id !== section.id));
     setStatus(`${sectionLabel(section, index)} removed.`);
   }
 
   function undoRemove() {
     if (!removed) return;
-    const next = [...sections];
-    next.splice(Math.min(removed.index, next.length), 0, removed.section);
-    setSections(next);
-    setStatus(`${SECTION_TYPE_LABELS[removed.section.type]} put back as section ${Math.min(removed.index, sections.length) + 1}.`);
+    const { section, index } = removed;
+    setSections((current) => {
+      const next = [...current];
+      next.splice(Math.min(index, next.length), 0, section);
+      return next;
+    });
+    restoreFocusId.current = section.id;
+    setStatus(`${SECTION_TYPE_LABELS[section.type]} put back as section ${Math.min(index, sections.length) + 1}.`);
     setRemoved(null);
   }
 
@@ -128,7 +158,7 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
           {sections.map((section, index) => (
             <li className={styles.section} data-section={section.id} key={section.id}>
               <div className={styles.sectionHead}>
-                <h3 className={styles.sectionTitle}>{sectionLabel(section, index)}</h3>
+                <h3 className={styles.sectionTitle} tabIndex={-1}>{sectionLabel(section, index)}</h3>
                 <div className={styles.tools} role="group" aria-label={`${sectionLabel(section, index)} actions`}>
                   <button
                     type="button"
@@ -170,6 +200,7 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
                 issues={showIssues ? issues.filter((issue) => issue.sectionId === section.id) : []}
                 disabled={disabled}
                 onPatch={(changes) => patch(section.id, changes)}
+                onUploadingChange={(uploading) => reportUploading(section.id, uploading)}
               />
             </li>
           ))}
@@ -182,7 +213,7 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
         </ul>
       )}
 
-      <div className={styles.addRow} role="group" aria-label="Add a section">
+      <div className={styles.addRow} role="group" aria-label="Add a section" tabIndex={-1} data-add-group="">
         <span>Add a section</span>
         {SECTION_TYPES.map((type) => (
           <button key={type} type="button" className="secondary-button" disabled={disabled || sections.length >= SECTION_LIMITS.sections} onClick={() => add(type)}>
@@ -202,11 +233,22 @@ export function AnnouncementSectionsEditor({ eventId, value, onChange, images, o
   );
 }
 
+/**
+ * A field's findings, rendered next to the field (never inside its label, which would read them twice). One element
+ * holds them all, so the field's aria-describedby points at one unique id.
+ */
 function FieldError({ id, issues, field }: { id: string; issues: readonly AnnouncementSectionIssue[]; field: string }) {
   const found = issues.filter((issue) => issue.field === field);
   if (found.length === 0) return null;
-  return <>{found.map((issue, at) => <p key={at} className={styles.fieldError} id={`${id}-error`} role="alert">{issue.message}</p>)}</>;
+  return (
+    <div className={styles.fieldError} id={`${id}-error`} role="alert">
+      {found.map((issue, at) => <p key={at}>{issue.message}</p>)}
+    </div>
+  );
 }
+
+/** Changes for a section: the new field values, or a function of the section's current state. */
+type SectionChanges = Record<string, unknown> | ((current: AnnouncementSection) => Record<string, unknown>);
 
 type FieldsProps = {
   eventId: string;
@@ -216,10 +258,25 @@ type FieldsProps = {
   onImageUploaded: (file: MessageFileRecord) => void;
   issues: readonly AnnouncementSectionIssue[];
   disabled?: boolean;
-  onPatch: (changes: Record<string, unknown>) => void;
+  onPatch: (changes: SectionChanges) => void;
+  onUploadingChange: (uploading: boolean) => void;
 };
 
-function SectionFields({ eventId, section, index, images, onImageUploaded, issues, disabled, onPatch }: FieldsProps) {
+function SectionFields({ eventId, section, index, images, onImageUploaded, issues, disabled, onPatch, onUploadingChange }: FieldsProps) {
+  const [removedCard, setRemovedCard] = useState<{ card: AnnouncementScheduleCard; index: number } | null>(null);
+  const cardUndoRef = useRef<HTMLButtonElement>(null);
+  const cardFocusId = useRef<string | null>(null);
+  const cardsRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    if (removedCard) cardUndoRef.current?.focus();
+  }, [removedCard]);
+  useEffect(() => {
+    const id = cardFocusId.current;
+    if (!id) return;
+    cardFocusId.current = null;
+    cardsRef.current?.querySelector<HTMLElement>(`[data-card="${id}"] ${FIRST_FIELD}`)?.focus();
+  });
+  const cardsOf = (current: AnnouncementSection) => (current.type === "schedule" ? current.cards : []);
   const base = `announcement-section-${section.id}`;
   const text = (field: string, label: string, current: string, options: { multiline?: boolean; help?: string; rows?: number; placeholder?: string } = {}) => {
     const id = `${base}-${field}`;
@@ -234,14 +291,16 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
       placeholder: options.placeholder,
     };
     return (
-      <label htmlFor={id}>
-        {label}
-        {options.multiline
-          ? <textarea {...common} rows={options.rows ?? 4} onChange={(event) => onPatch({ [field]: event.target.value })} />
-          : <input {...common} type="text" onChange={(event) => onPatch({ [field]: event.target.value })} />}
+      <div className={styles.field}>
+        <label htmlFor={id}>
+          {label}
+          {options.multiline
+            ? <textarea {...common} rows={options.rows ?? 4} onChange={(event) => onPatch({ [field]: event.target.value })} />
+            : <input {...common} type="text" onChange={(event) => onPatch({ [field]: event.target.value })} />}
+        </label>
         {options.help && <span className={styles.help} id={`${id}-help`}>{options.help}</span>}
         <FieldError id={id} issues={issues} field={field} />
-      </label>
+      </div>
     );
   };
 
@@ -256,7 +315,7 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
       return (
         <div className={styles.fields}>
           {text("title", "Heading (optional)", section.title, { placeholder: "Friday arrival" })}
-          <ol className={styles.cards} aria-label={`Cards in ${sectionLabel(section, index)}`}>
+          <ol className={styles.cards} ref={cardsRef} aria-label={`Cards in ${sectionLabel(section, index)}`}>
             {section.cards.map((card, cardIndex) => (
               <ScheduleCard
                 key={card.id}
@@ -266,9 +325,15 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
                 cardCount={section.cards.length}
                 issues={issues}
                 disabled={disabled}
-                onChange={(next) => onPatch({ cards: section.cards.map((current) => (current.id === card.id ? next : current)) })}
-                onMove={(delta) => onPatch({ cards: moveSection(section.cards, cardIndex, cardIndex + delta) })}
-                onRemove={() => onPatch({ cards: section.cards.filter((current) => current.id !== card.id) })}
+                onChange={(next) => onPatch((current) => ({ cards: cardsOf(current).map((candidate) => (candidate.id === card.id ? next : candidate)) }))}
+                onMove={(delta) => onPatch((current) => {
+                  const at = cardsOf(current).findIndex((candidate) => candidate.id === card.id);
+                  return { cards: moveSection(cardsOf(current), at, at + delta) };
+                })}
+                onRemove={() => {
+                  setRemovedCard({ card, index: cardIndex });
+                  onPatch((current) => ({ cards: cardsOf(current).filter((candidate) => candidate.id !== card.id) }));
+                }}
               />
             ))}
           </ol>
@@ -278,11 +343,34 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
               type="button"
               className="secondary-button"
               disabled={disabled || section.cards.length >= SECTION_LIMITS.cards}
-              onClick={() => onPatch({ cards: [...section.cards, blankCard()] })}
+              onClick={() => { setRemovedCard(null); onPatch((current) => ({ cards: [...cardsOf(current), blankCard()] })); }}
             >
               <Plus aria-hidden="true" size={16} /> Add a card
             </button>
           </div>
+          {removedCard && (
+            <div className={styles.undo}>
+              <span className={styles.status}>Card {removedCard.index + 1} removed.</span>
+              <button
+                type="button"
+                className="secondary-button"
+                ref={cardUndoRef}
+                disabled={disabled}
+                onClick={() => {
+                  const { card, index: at } = removedCard;
+                  cardFocusId.current = card.id;
+                  setRemovedCard(null);
+                  onPatch((current) => {
+                    const next = [...cardsOf(current)];
+                    next.splice(Math.min(at, next.length), 0, card);
+                    return { cards: next };
+                  });
+                }}
+              >
+                Put the card back
+              </button>
+            </div>
+          )}
         </div>
       );
     case "photo":
@@ -299,6 +387,7 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
             field="src"
             onChange={(src) => onPatch({ src })}
             onUploaded={onImageUploaded}
+            onUploadingChange={onUploadingChange}
           />
           {text("alt", "Picture description (alt text)", section.alt, { help: "Describes the picture for people who cannot see it and when pictures are blocked. Required.", placeholder: "Campers gathered at the lodge" })}
           {text("caption", "Caption (optional)", section.caption)}
@@ -330,6 +419,7 @@ function SectionFields({ eventId, section, index, images, onImageUploaded, issue
             field="photoSrc"
             onChange={(photoSrc) => onPatch({ photoSrc })}
             onUploaded={onImageUploaded}
+            onUploadingChange={onUploadingChange}
             help={`Described as “${leaderPhotoAlt(section.name)}”.`}
           />
         </div>
@@ -371,17 +461,19 @@ function ScheduleCard({ base, card, cardIndex, cardCount, issues, disabled, onCh
       "aria-describedby": invalid ? `${id}-error` : undefined,
     };
     return (
-      <label htmlFor={id}>
-        {label}
-        {options.multiline
-          ? <textarea {...common} rows={3} onChange={(event) => onChange({ ...card, [name]: event.target.value })} />
-          : <input {...common} type={options.type ?? "text"} onChange={(event) => onChange({ ...card, [name]: event.target.value })} />}
+      <div className={styles.field}>
+        <label htmlFor={id}>
+          {label}
+          {options.multiline
+            ? <textarea {...common} rows={3} onChange={(event) => onChange({ ...card, [name]: event.target.value })} />
+            : <input {...common} type={options.type ?? "text"} onChange={(event) => onChange({ ...card, [name]: event.target.value })} />}
+        </label>
         <FieldError id={id} issues={issues} field={field(name)} />
-      </label>
+      </div>
     );
   };
   return (
-    <li className={styles.card}>
+    <li className={styles.card} data-card={card.id}>
       <div className={styles.cardTools}>
         <strong>Card {cardIndex + 1}</strong>
         <div className={styles.tools} role="group" aria-label={`Card ${cardIndex + 1} actions`}>
@@ -422,10 +514,11 @@ type PictureProps = {
   help?: string;
   onChange: (src: string) => void;
   onUploaded: (file: MessageFileRecord) => void;
+  onUploadingChange: (uploading: boolean) => void;
 };
 
 /** An uploaded picture (sent inside the email) or a public https:// address, never anything else. */
-function PictureField({ eventId, base, label, value, images, disabled, issues, field, help, onChange, onUploaded }: PictureProps) {
+function PictureField({ eventId, base, label, value, images, disabled, issues, field, help, onChange, onUploaded, onUploadingChange }: PictureProps) {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const isUpload = value.startsWith(MESSAGE_FILE_SCHEME);
@@ -440,6 +533,7 @@ function PictureField({ eventId, base, label, value, images, disabled, issues, f
       return;
     }
     setUploading(true);
+    onUploadingChange(true);
     setUploadError("");
     try {
       const form = new FormData();
@@ -454,6 +548,7 @@ function PictureField({ eventId, base, label, value, images, disabled, issues, f
       setUploadError(caught instanceof Error ? caught.message : "The picture could not be uploaded.");
     } finally {
       setUploading(false);
+      onUploadingChange(false);
     }
   }
 

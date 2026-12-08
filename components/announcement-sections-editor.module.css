@@ -70,6 +70,12 @@
   font-weight: 700;
 }
 
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .fields input:not([type="file"]),
 .fields textarea,
 .fields select {
@@ -238,4 +244,11 @@
   .tools {
     width: 100%;
   }
+}
+
+.previewSummary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  cursor: pointer;
 }

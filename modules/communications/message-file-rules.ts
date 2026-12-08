@@ -117,10 +117,22 @@ export function messageFileIdsInMarkdown(markdown: string) {
  * the fence lines carry nothing, so only the paired lines are dropped and the text between them is kept. A line that
  * is not part of such a pair is left exactly as written.
  */
-const CALLOUT_FENCE_PATTERN = /^:::callout[ \t]*\n([\s\S]*?)\n:::[ \t]*$/gm;
-
 export function unwrapCalloutFences(value: string) {
-  return value.replace(CALLOUT_FENCE_PATTERN, "$1");
+  // Line by line, each line trimmed before it is matched, exactly as the HTML renderer decides what a callout is.
+  const lines = value.split("\n");
+  const kept: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() === ":::callout") {
+      const close = lines.findIndex((candidate, at) => at > index && candidate.trim() === ":::");
+      if (close > index) {
+        kept.push(...lines.slice(index + 1, close));
+        index = close;
+        continue;
+      }
+    }
+    kept.push(lines[index]);
+  }
+  return kept.join("\n");
 }
 
 /**
