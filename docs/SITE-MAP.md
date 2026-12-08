@@ -119,7 +119,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/roster/next-year` | Director, deputy | Club home and Roster | Start next year's roster |
 | `/account/clubs/[organizationId]/roster/[memberId]/health` | Director, deputy, when health records are on | A member's Health tab on Roster | One member's Health Record |
 | `/account/clubs/[organizationId]/roster-health` | Director, deputy, when turned on | Club home card; button on Roster | Roster health list |
-| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club settings | Staff certifications and workshops |
+| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club tools | Staff certifications and workshops |
 | `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |
@@ -150,21 +150,21 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/orders/print` | Director, deputy, registrar | Print on Orders (print view) | Printable order list |
 | `/account/clubs/[organizationId]/club-info` | Director, deputy | Club tabs: Club settings | Club profile, club admins and optional features |
 | `/account/clubs/[organizationId]/tools` | Director, deputy, registrar, when a feature is on that the role can open | Club tabs: Club tools; club search | The optional features turned on, one tile each with a short status, and (director, deputy) the ones still off |
-| `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | "Open letters" in Club settings | Letters and certificates |
+| `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | Open button on its tile on Club tools | Letters and certificates |
 | `/account/clubs/[organizationId]/letters/[templateId]/print` | Director, deputy, when turned on | "Open print view" on Letters | Printable letters |
-| `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | "Open units" in Club settings | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
-| `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | "Open certificates" in Club settings | Class and honor certificates, and the printed certificates with a Void button |
+| `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | Open button on its tile on Club tools | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
+| `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | Open button on its tile on Club tools | Class and honor certificates, and the printed certificates with a Void button |
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Preview of the certificates (records nothing), then "Record and print" gives each a verification number and QR code |
-| `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club settings | Roster charts and birthdays |
-| `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | "Open messages" in Club settings | Email the club's parents or staff, one message a day, and the history of sent messages |
-| `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | "Open card payments" in Club settings | Connect the church's Square, Stripe or PayPal account, see whether the conference approved it, and disconnect; nothing is charged |
+| `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club tools | Roster charts and birthdays |
+| `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | Open button on its tile on Club tools | Email the club's parents or staff, one message a day, and the history of sent messages |
+| `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | Open button on its tile on Club tools | Connect the church's Square, Stripe or PayPal account, see whether the conference approved it, and disconnect; nothing is charged |
 | `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge, copy or email its private pay link, and cancel it; a charge is marked paid only when Square, Stripe or PayPal confirms it |
-| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
-| `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | "Open ledger" in Club settings | The club's money in and out with a running balance; lines are voided, never deleted |
+| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | Open button on its tile on Club tools | Club calendar and reminders |
+| `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's money in and out with a running balance; lines are voided, never deleted |
 | `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on Club money | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
 | `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
 | `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on Club money | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
-| `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | "Open Master Guide tracking" in Club settings | Master Guide candidates and approvals |
+| `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | Open button on its tile on Club tools | Master Guide candidates and approvals |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |
 | `/account/clubs/[organizationId]/exports` | - | Old address; goes to Honors | - |
 | `/account/clubs/[organizationId]/notes` | - | Old address; goes to Monthly Records | - |

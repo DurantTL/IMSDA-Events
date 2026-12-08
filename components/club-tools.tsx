@@ -1,6 +1,6 @@
 import Link from "next/link";
 import styles from "./club-tools.module.css";
-import { clubFeatureSwitchId } from "@/modules/club-features/domain";
+import { clubFeatureSwitchId, clubOptionalFeatureDefinitions } from "@/modules/club-features/domain";
 import { clubToolLabels, clubToolPaths, clubToolSummaries } from "@/modules/club-features/tools";
 import type { ClubToolsView } from "@/modules/club-features/tools-repository";
 
@@ -19,6 +19,10 @@ export function ClubTools({ base, view }: { base: string; view: ClubToolsView })
             <li className={styles.tile} data-tool={key} key={key}>
               <h4 className={styles.tileTitle}>{clubToolLabels[key]}</h4>
               <p className={styles.tileText}>{clubToolSummaries[key]}</p>
+              <details className={styles.more}>
+                <summary>What this does</summary>
+                <p className={styles.moreText}>{clubOptionalFeatureDefinitions[key].description}</p>
+              </details>
               {status && <p className={styles.status}>{status}</p>}
               <Link aria-label={`Open ${clubToolLabels[key]}`} className={styles.open} href={`${base}/${clubToolPaths[key]}`}>Open</Link>
             </li>
@@ -33,6 +37,10 @@ export function ClubTools({ base, view }: { base: string; view: ClubToolsView })
               <li className={`${styles.tile} ${styles.tileOff}`} data-tool-off={key} key={key}>
                 <h4 className={styles.tileTitle}>{clubToolLabels[key]}</h4>
                 <p className={styles.tileText}>{clubToolSummaries[key]}</p>
+                <details className={styles.more}>
+                  <summary>What this does</summary>
+                  <p className={styles.moreText}>{clubOptionalFeatureDefinitions[key].description}</p>
+                </details>
                 <Link aria-label={`Turn on ${clubToolLabels[key]} in Club settings`} className={styles.open} href={`${base}/club-info#${clubFeatureSwitchId(key)}`}>Turn on in Club settings</Link>
               </li>
             ))}

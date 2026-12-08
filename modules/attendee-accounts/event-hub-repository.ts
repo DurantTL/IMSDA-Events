@@ -1,5 +1,6 @@
 import "server-only";
 
+import { announcementDisplaySource } from "@/modules/communications/announcement-sections";
 import { getPrisma } from "@/lib/prisma";
 import {
   matchingRegistrationIdsForVerifiedEmail,
@@ -35,6 +36,7 @@ const eventHubEventSelect = {
       id: true,
       title: true,
       body: true,
+      sections: true,
       // Read only to filter: the hub shows attendee-wide notices, never one aimed at a narrower audience.
       audience: true,
       priority: true,
@@ -124,6 +126,7 @@ export function eventHubAnnouncementRecords(event: {
     id: string;
     title: string;
     body: string;
+    sections?: unknown;
     audience: unknown;
     priority: "NORMAL" | "IMPORTANT" | "URGENT";
     publishedAt: Date | null;
@@ -135,7 +138,7 @@ export function eventHubAnnouncementRecords(event: {
     .map((announcement) => ({
       id: announcement.id,
       title: announcement.title,
-      body: announcement.body,
+      body: announcementDisplaySource(announcement),
       priority: announcement.priority,
       publishedAt: announcement.publishedAt?.toISOString() ?? null,
       pinnedAt: announcement.pinnedAt?.toISOString() ?? null,

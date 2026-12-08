@@ -1,0 +1,254 @@
+/* The announcement composer's section list (#837). Layout only; buttons and fields keep their shared look. */
+.editor {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.editor > * {
+  min-width: 0;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--card);
+  padding: 12px;
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.9375rem);
+  font-weight: 800;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tools button,
+.addRow button,
+.cardTools button {
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+}
+
+.fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fields label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fields input:not([type="file"]),
+.fields textarea,
+.fields select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--touch-target);
+}
+
+.fields .help {
+  margin: 0;
+  color: var(--muted);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fieldError {
+  margin: 0;
+  color: var(--coral);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.cards {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--imsda-navy);
+  border-radius: var(--radius-sm);
+  background: var(--secondary-bg);
+  padding: 10px;
+}
+
+.cardTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.twoColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.picture {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.thumb {
+  max-width: 120px;
+  max-height: 90px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.addRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.addRow > span {
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 800;
+}
+
+.status {
+  margin: 0;
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 600;
+}
+
+.undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.issues {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  border: 1px solid var(--coral);
+  border-radius: var(--radius-sm);
+  background: var(--coral-soft);
+  padding: 10px 12px 10px 28px;
+  color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.issues button {
+  min-height: var(--touch-target);
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.previewFrame {
+  width: 100%;
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--card);
+}
+
+.plainText {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--secondary-bg);
+  padding: 10px;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.modeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modeRow button {
+  min-height: var(--touch-target);
+}
+
+@media (max-width: 560px) {
+  .twoColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tools {
+    width: 100%;
+  }
+}
+
+.previewSummary {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  cursor: pointer;
+}

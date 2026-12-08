@@ -5307,6 +5307,10 @@ model Announcement {
   /// The inbox preview line (preheader) of the announcement's email (#836). Plain text, tokens allowed like the subject.
   /// Null when none was written; the email then uses the template version's own line, if it has one.
   preheader       String?
+  /// The ready-made sections the message was built from (#837), a versioned payload (`{ version, sections }`).
+  /// Null for a message written as plain Markdown. `body` always holds the Markdown the sections compile to, so every
+  /// reader of `body` (email, plain text, send check, public feed) works the same with or without this column.
+  sections        Json?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
