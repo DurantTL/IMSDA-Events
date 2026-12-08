@@ -266,6 +266,19 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     purpose: () => "discord-alert-webhook",
     sourceFiles: ["modules/operations/discord-alert-settings.ts"],
   },
+  {
+    // The OpenAI key for the AI header image generator (#1913 part 2). Sealed with the sign-in key: it is a secret, not personal data.
+    label: "PlatformSettings.sealedOpenAiKey",
+    keyring: "sign-in",
+    model: "platformSettings",
+    schemaModel: "PlatformSettings",
+    preserve: ["updatedAt"],
+    column: "sealedOpenAiKey",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "openai-image-key",
+    sourceFiles: ["modules/image-generation/key-settings.ts"],
+  },
 ];
 
 /** Source files that seal or fingerprint through the registry's own machinery rather than owning a column. */

@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
+import { stylePresetLabel } from "@/modules/image-generation/house-style";
 import {
   ALLOWED_ASSET_TYPES,
   bytesMatchType,
@@ -63,6 +64,8 @@ export type ImageLibraryRecord = {
   /** Events whose content blocks show a copy of this image. Titles only for events the viewer can configure. */
   usage: { eventCount: number; eventTitles: string[] };
   url: string;
+  /** Set only on an image the AI header generator made: what was typed, the style, and who made it. */
+  generated: { prompt: string; styleLabel: string | null; authorName: string | null } | null;
 };
 
 export type ImageLibraryFilters = {
@@ -112,6 +115,9 @@ const recordSelect = {
   sourceEventStartsAt: true,
   createdAt: true,
   retiredAt: true,
+  generationPrompt: true,
+  generationStyle: true,
+  createdBy: { select: { displayName: true } },
   // Only copies a content block actually shows count as "used" (#1913).
   copies: { where: { blockRefs: { some: {} } }, select: { event: { select: { id: true, name: true } } } },
 } as const;
@@ -141,6 +147,9 @@ function toRecord(eventId: string, row: RecordRow, configurable: Set<string>): I
     retired: row.retiredAt !== null,
     usage: { eventCount: events.size, eventTitles },
     url: libraryFileUrl(eventId, row.id),
+    generated: row.generationPrompt
+      ? { prompt: row.generationPrompt, styleLabel: stylePresetLabel(row.generationStyle), authorName: row.createdBy?.displayName ?? null }
+      : null,
   };
 }
 
@@ -258,6 +267,8 @@ type StoreInput = {
   altText: string;
   source: SourceEvent | null;
   createdByUserId: string | null;
+  /** Only for an image the AI header generator made. */
+  generation?: { prompt: string; style: string };
 };
 
 /** Writes the library's own copy and its row; a lost race on the checksum keeps the winner. */
@@ -277,6 +288,9 @@ async function storeNewImage(input: StoreInput): Promise<{ id: string; created: 
         sourceEventTitle: input.source?.name ?? "",
         sourceEventStartsAt: input.source?.startsAt ?? null,
         createdByUserId: input.createdByUserId,
+        generationPrompt: input.generation?.prompt ?? null,
+        generationStyle: input.generation?.style ?? null,
+        ...(input.generation ? { tags: ["ai-generated"] } : {}),
       },
       select: { id: true },
     });
@@ -313,6 +327,36 @@ export async function addUploadToLibrary(
     altText: options.altText ?? "",
     source: await loadPublishedSourceEvent(eventId),
     createdByUserId: actorUserId,
+  });
+}
+
+/**
+ * Adds the one header image staff chose from the AI generator's options (#1913 part 2), with the typed description and
+ * who made it. The other options are never stored. It carries no source event (the event may still be a draft), so the
+ * shared library shows nothing about an unpublished event. The same bytes already there are not added twice.
+ */
+export async function addGeneratedImageToLibrary(
+  bytes: Uint8Array,
+  input: { actorUserId: string; prompt: string; style: string; altText: string; displayName: string },
+): Promise<{ id: string; created: boolean }> {
+  if (bytes.byteLength > MAX_ASSET_BYTES) {
+    throw new ImageLibraryError("IMAGE_TOO_LARGE", `Images must be ${Math.floor(MAX_ASSET_BYTES / (1024 * 1024))} MB or smaller.`);
+  }
+  if (!bytesMatchType(bytes, "image/jpeg")) {
+    throw new ImageLibraryError("IMAGE_CONTENT_MISMATCH", "That file is not a picture this page made.");
+  }
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const existing = await getPrisma().eventImageLibraryImage.findUnique({ where: { checksum }, select: { id: true } });
+  if (existing) return { id: existing.id, created: false };
+  return storeNewImage({
+    type: "image/jpeg",
+    bytes,
+    checksum,
+    displayName: safeDisplayName(input.displayName, "image/jpeg"),
+    altText: input.altText,
+    source: null,
+    createdByUserId: input.actorUserId,
+    generation: { prompt: input.prompt, style: input.style },
   });
 }
 

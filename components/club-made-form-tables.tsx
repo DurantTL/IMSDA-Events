@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Eye } from "lucide-react";
 import { CopyMadeFormButton } from "@/components/club-made-form-extras";
-import { PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
+import { DeleteMadeFormReplyButton, PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
@@ -101,6 +101,7 @@ export function MadeFormTrackingTable({ organizationId, formId, members, open }:
                 <div className={styles.actions}>
                   {open && row.state !== "ANSWERED" && <ResendMadeFormButton formId={formId} memberId={row.memberId} name={row.name} organizationId={organizationId} />}
                   {open && row.canRevoke && <RevokeMadeFormLinkButton formId={formId} linkId={row.linkId} name={row.name} organizationId={organizationId} />}
+                  {row.reply && !madeFormPaidByCard(row.reply.payment) && <DeleteMadeFormReplyButton formId={formId} markedPaid={row.reply.paidAt !== null} name={row.name} organizationId={organizationId} replyId={row.reply.id} />}
                 </div>
               </td>
             </tr>
@@ -147,6 +148,7 @@ export function MadeFormReplies({ organizationId, formId, members, hasFee = fals
             {!(hasFee && (madeFormPaidByCard(member.reply.payment) || member.reply.feeCents === 0)) && (
               <PaidTick closesCardCharge={member.reply.payment === "CARD_PENDING"} formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paidAt !== null} replyId={member.reply.id} />
             )}
+            {!madeFormPaidByCard(member.reply.payment) && <DeleteMadeFormReplyButton formId={formId} markedPaid={member.reply.paidAt !== null} name={member.name} organizationId={organizationId} replyId={member.reply.id} />}
           </div>
           <dl className={styles.answerRows}>
             {member.reply.rows.map((row, index) => (

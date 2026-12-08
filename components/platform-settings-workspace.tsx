@@ -20,6 +20,8 @@ import {
   type PlatformSettingsField,
 } from "@/components/platform-settings-impact";
 import { DiscordAlertsPanel } from "@/components/discord-alerts-panel";
+import { AiImageSettingsPanel } from "@/components/ai-image-settings-panel";
+import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { EnvironmentStatusPanel } from "@/components/environment-status-panel";
@@ -94,12 +96,14 @@ export function PlatformSettingsWorkspace({
   initialSettings,
   initialLeaderDirectory,
   initialDiscordAlerts,
+  initialAiImages,
   initialMinistries,
   environmentStatus = null,
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
+  initialAiImages?: AiImageSettingsView;
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
@@ -323,6 +327,8 @@ export function PlatformSettingsWorkspace({
       <LeaderDirectorySwitch initial={initialLeaderDirectory} />
 
       <DiscordAlertsPanel initial={initialDiscordAlerts} />
+
+      {initialAiImages && <AiImageSettingsPanel initial={initialAiImages} />}
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>
