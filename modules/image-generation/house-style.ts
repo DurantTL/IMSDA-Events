@@ -5,6 +5,8 @@
  * lower third with no text) are added here, never typed, so every header looks like it belongs to the same site.
  */
 
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+
 export const HEADER_WIDTH = 1920;
 export const HEADER_HEIGHT = 800;
 /** The site's dark navy (`--imsda-navy-deep`). The bottom third fades into it so the title stays readable. */
@@ -77,7 +79,7 @@ export function usageMonthKey(now: Date, timeZone: string): string {
   try {
     parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(now);
   } catch {
-    parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit" }).formatToParts(now);
+    parts = new Intl.DateTimeFormat("en-US", { timeZone: CONFERENCE_TIME_ZONE, year: "numeric", month: "2-digit" }).formatToParts(now);
   }
   const year = parts.find((part) => part.type === "year")?.value ?? "1970";
   const month = parts.find((part) => part.type === "month")?.value ?? "01";
