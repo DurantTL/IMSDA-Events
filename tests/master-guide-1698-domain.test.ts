@@ -105,17 +105,22 @@ describe("status steps", () => {
     expect(canTransition("AREA_APPROVED", "CLUB_APPROVED")).toBe(false);
     expect(canTransition("CLUB_APPROVED", "IN_PROGRESS")).toBe(false);
     expect(canTransition("AREA_APPROVED", "AREA_APPROVED")).toBe(false);
+    expect(canTransition("AREA_APPROVED", "CONFERENCE_APPROVED")).toBe(true);
+    expect(canTransition("CLUB_APPROVED", "CONFERENCE_APPROVED")).toBe(false);
+    expect(canTransition("CONFERENCE_APPROVED", "AREA_APPROVED")).toBe(false);
   });
 
   it("edits and removes only while in progress", () => {
     expect(isEditable("IN_PROGRESS")).toBe(true);
     expect(isEditable("CLUB_APPROVED")).toBe(false);
     expect(isEditable("AREA_APPROVED")).toBe(false);
+    expect(isEditable("CONFERENCE_APPROVED")).toBe(false);
   });
 
   it("knows only its own statuses", () => {
     expect(isMasterGuideStatus("CLUB_APPROVED")).toBe(true);
-    expect(isMasterGuideStatus("CONFERENCE_APPROVED")).toBe(false);
+    expect(isMasterGuideStatus("CONFERENCE_APPROVED")).toBe(true);
+    expect(isMasterGuideStatus("FINISHED")).toBe(false);
   });
 });
 
