@@ -113,6 +113,17 @@ export function messageFileIdsInMarkdown(markdown: string) {
 }
 
 /**
+ * A highlighted callout (#837) is written as a `:::callout` line, its Markdown, and a closing `:::` line. In plain text
+ * the fence lines carry nothing, so only the paired lines are dropped and the text between them is kept. A line that
+ * is not part of such a pair is left exactly as written.
+ */
+const CALLOUT_FENCE_PATTERN = /^:::callout[ \t]*\n([\s\S]*?)\n:::[ \t]*$/gm;
+
+export function unwrapCalloutFences(value: string) {
+  return value.replace(CALLOUT_FENCE_PATTERN, "$1");
+}
+
+/**
  * The plain-text form of a body source. An embedded image has no text equivalent but its description, and a button
  * link is an ordinary link; neither marker syntax should reach someone reading the fallback part.
  */
@@ -128,7 +139,7 @@ export function plainTextFromMessageSource(text: string) {
  * is dropped. Safe on any text, so it can be applied wherever a body is shown as plain text.
  */
 export function announcementBodyForDisplay(text: string) {
-  return plainTextFromMessageSource(text).replace(/\n{3,}/g, "\n\n").trim();
+  return unwrapCalloutFences(plainTextFromMessageSource(text)).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export type AttachmentTotalsIssue = { code: "TOO_MANY" | "TOTAL_TOO_LARGE"; message: string };
