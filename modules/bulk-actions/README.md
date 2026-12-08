@@ -14,17 +14,24 @@ A preview is not a grant. At confirm the route resolves the person's membership 
 
 - A permission or tag that is gone: the whole run is refused and nothing is applied.
 - A record that no longer matches the query: OBSOLETE.
-- A record whose `updatedAt` differs from the preview: CONFLICT, never overwritten.
+- A record whose `updatedAt` differs from the preview: CONFLICT, never overwritten. An export only reads, so it is the exception: it reads each record as it is at confirm, and a change after the preview is not a conflict. It still drops a record that no longer matches the query or the person's permission (OBSOLETE).
+- The tag is checked again before each write. If it is retired or deleted part-way, that record and every one after it are FAILED (`TAG_UNAVAILABLE`) and nothing more is written.
 - Tag already on (apply) or not on (remove): SKIPPED.
 - One record failing: FAILED, and the rest continue.
-- The handler itself stopping: the confirmation is already in the audit log, the run still ends APPLIED, and every record not reached is FAILED ("interrupted"; if the apply failed before anything was written the reason is "Nothing was changed for this one."). Outcomes are saved as the run goes (every 25 records), so a stall or crash keeps what was done.
-- A run left in APPLYING for more than 10 minutes is ended by one atomic recovery that stamps a fresh time, so only one caller takes it. It is run by a retry with the run's key and by the page load. Only the request whose status update changes the row audits the end; the original request, if it is still running, finds it no longer owns the run at its next check (every 25 records) and stops.
+- The handler itself stopping: the confirmation is already in the audit log, the run still ends APPLIED, and every record not reached is FAILED ("interrupted"; if the apply failed before anything was written the reason is "Nothing was changed for this one."). Outcomes are saved as the run goes (every 25 records; the run's ownership is checked before each tag write), so a stall or crash keeps what was done.
+- A run left in APPLYING for more than 10 minutes is ended by one atomic recovery that stamps a fresh time, so only one caller takes it. It is run by a retry with the run's key and by the page load. The `BULK_ACTION_APPLIED` audit row of a run ended this way carries `recovered: true`. Only the request whose status update changes the row audits the end; the original request, if it is still running, finds it no longer owns the run before its next write and stops.
 
 The version check reads all current versions once, just before the writes. A change landing in the few milliseconds between that read and one record's write is not detected; the tag writes themselves are idempotent, so the worst case is a tag applied to a record that changed a moment ago.
 
 ## Idempotency
 
 The same key on the same run returns the stored summary and applies nothing twice. For an export it returns the recorded summary and no second file: the file is built once, returned in the confirm response, and never stored. To export again, preview again. A different key on an already-confirmed run is refused. A key already used by another run in the event is refused.
+
+## Previews held and cleanup
+
+One person can hold at most 20 waiting previews per event (`PREVIEWS_PER_USER_MAX`). A new preview past that expires the person's oldest waiting one rather than refusing (a refused preview would block them for up to 30 minutes); the expired one then answers "This preview has expired. Preview again to continue." The count is read just before the run is created, so two previews started at the same instant can briefly leave 21.
+
+A run's list of reviewed records (`snapshot`, and `selectedIds`) is emptied once it is of no use: when a preview expires (on confirm, in the bulk expiry, or by the limit above), for any expired run that still has one, and for an applied run 24 hours after it finished (`FINISHED_SNAPSHOT_KEEP_HOURS`). The counts, per-record outcomes and fingerprint stay. This runs with the existing bulk expiry on the page load and on each new preview. No migration is needed.
 
 ## Restricted domains
 
