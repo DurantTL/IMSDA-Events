@@ -203,7 +203,8 @@ describe("the Membership Application (#1664, #1668)", () => {
   });
 
   it("bumps the version and maps the three fields, passing every mapping check", () => {
-    expect(seed.version).toBe(4);
+    // v5 (#1685) added the youth director contact box; the grade, school and church mapping from v4 is unchanged.
+    expect(seed.version).toBe(5);
     expect(seed.rosterMapping!.fields).toMatchObject({ schoolGrade: "grade", schoolType: "school_type", churchMember: "church_member" });
     expect(rosterMappingProblems({ ...seed.rosterMapping!, enabled: true }, spec)).toEqual([]);
   });

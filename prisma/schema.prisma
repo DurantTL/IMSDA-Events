@@ -850,6 +850,14 @@ enum ClubRosterChurchMember {
   NOT_SURE
 }
 
+/// Whether the family lets the conference youth director contact them directly (#1685). No row value means the family was never asked.
+/// DECLINED is an unchecked box on the form; WITHDRAWN is a family that removed it later. The Youth directory shows both as "Declined or removed".
+enum ClubRosterDirectContact {
+  AGREED
+  DECLINED
+  WITHDRAWN
+}
+
 /// Whether a roster member is baptized (#1852). Its own enum, not the church-member one.
 enum ClubRosterBaptized {
   YES
@@ -1888,6 +1896,10 @@ model EventImageLibraryImage {
   createdAt           DateTime  @default(now())
   retiredAt           DateTime?
   retiredByUserId     String?
+  /// Set only on an image the AI header generator made (#1913 part 2): the staff-typed description and the style preset
+  /// used. The author is `createdByUserId`. Never holds anything but the typed description.
+  generationPrompt    String?
+  generationStyle     String?
 
   sourceEvent Event?        @relation("EventImageLibrarySource", fields: [sourceEventId], references: [id], onDelete: SetNull)
   createdBy   User?         @relation("EventImageLibraryCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -1998,6 +2010,15 @@ model PlatformSettings {
   discordAlertPracticeRuns  Boolean            @default(true)
   discordLastDeliveredAt    DateTime?
   discordLastFailedAt       DateTime?
+  /// The OpenAI key for the AI header image generator (#1913 part 2). A secret: sealed with `lib/secret-box.ts` (purpose
+  /// `openai-image-key`), never read back to a browser, and never written to a log or an audit row. `openAiKeyLast4` is
+  /// the only part ever shown. No key means the "Generate header image" button is hidden.
+  sealedOpenAiKey           String?
+  openAiKeyLast4            String?
+  openAiKeySetAt            DateTime?
+  openAiKeySetByUserId      String?
+  /// Images the generator may make per calendar month (conference time), counted per image. System administrators raise it.
+  aiHeaderMonthlyCap        Int                @default(20)
   updatedAt                 DateTime           @updatedAt
   updatedByUserId           String?
 
@@ -7161,6 +7182,13 @@ model ClubRosterMember {
   churchMember         ClubRosterChurchMember?
   /// Baptized (#1852), any member type. Optional, never flagged as missing. Unlike school type and church member, shown to everyone who can see the roster, Area Coordinators included.
   baptized             ClubRosterBaptized?
+  /// Direct contact by the conference youth director (#1685), youth only. Null means never asked. It only says whether the
+  /// youth director may contact the family directly; the Youth directory lists every youth either way. Never in audit metadata with a name.
+  directContact        ClubRosterDirectContact?
+  /// When it last changed, and who: an attendee account id or a staff user id (no names, no foreign key, so a deleted account leaves the id as it was).
+  directContactChangedAt DateTime?
+  directContactChangedByAccountId String?
+  directContactChangedByUserId String?
   /// Age as a form reported it (#376), for people imported without a birth
   /// date. Shown with "birth date needed" until the director adds one.
   reportedAge          Int?
@@ -13725,4 +13753,12 @@ model ClubDuesMemberAmount {
   rosterMember ClubRosterMember @relation("ClubDuesMemberAmount", fields: [rosterMemberId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+}
+
+/// How many AI header images were generated in one calendar month (#1913 part 2), `YYYY-MM` in conference time. There is
+/// one conference, so one row per month. Reserved atomically before a request and refunded when it fails.
+model AiImageUsageMonth {
+  month           String   @id
+  imagesGenerated Int      @default(0)
+  updatedAt       DateTime @updatedAt
 }

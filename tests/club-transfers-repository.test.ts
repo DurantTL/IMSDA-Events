@@ -262,7 +262,7 @@ describe("completing a transfer", () => {
     await acceptTransfer("club-a", "transfer-1", directorA, now);
     expect(db.clubRosterMember.update).toHaveBeenCalledWith({
       where: { id: "row-ada" },
-      data: { status: "REMOVED", removedAt: now, sealedBirthDate: null, gender: null, role: "", classLevel: null, isTlt: false, schoolGrade: null, schoolType: null, churchMember: null, baptized: null, reportedAge: null, personId: null, willingToDrive: false, unitId: null },
+      data: { status: "REMOVED", removedAt: now, sealedBirthDate: null, gender: null, role: "", classLevel: null, isTlt: false, schoolGrade: null, schoolType: null, churchMember: null, baptized: null, directContact: null, directContactChangedAt: null, directContactChangedByAccountId: null, directContactChangedByUserId: null, reportedAge: null, personId: null, willingToDrive: false, unitId: null },
     });
     // Guardian contacts (#510) stay with the sending membership: they are deleted, never copied to the receiving row.
     expect(db.clubRosterGuardian.deleteMany).toHaveBeenCalledWith({ where: { rosterMemberId: "row-ada" } });

@@ -32,7 +32,9 @@ import {
   churchMemberLabel,
   classLevelLabel,
   clubChoices,
+  directContactLabel,
   countByClub,
+  countByDirectContact,
   countByGradeAndSchool,
   filterYouth,
   gradeLabel,
@@ -79,6 +81,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   const sorted = sortYouth(selected, query.sort);
   const gradeCounts = countByGradeAndSchool(selected);
   const clubCounts = countByClub(selected);
+  const contactCounts = countByDirectContact(selected);
   const maxGrade = Math.max(1, ...gradeCounts.rows.map((row) => row.total));
   const maxClub = Math.max(1, ...clubCounts.map((club) => club.count));
   const slice = paginate(sorted, Number(typeof params.page === "string" ? params.page : 1), PAGE_SIZE);
@@ -91,7 +94,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   return (
     <section className={`page-stack ${styles.workspace}`}>
       <StaffPageHeader
-        description={`Club year ${yearLabel(clubYear)}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership and class level only.`}
+        description={`Club year ${yearLabel(clubYear)}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership, class level and whether the family agreed to direct contact.`}
         primary={<ExportLink className="secondary-button" href={exportHref}>Download CSV</ExportLink>}
       />
 
@@ -157,6 +160,15 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
               <option value={NOT_GIVEN}>Not given</option>
             </select>
           </label>
+          <label>
+            Direct contact
+            <select name="directContact" defaultValue={query.filters.directContact ?? ""}>
+              <option value="">Any answer</option>
+              <option value="AGREED">Agreed</option>
+              <option value="DECLINED">Declined or removed</option>
+              <option value={NOT_GIVEN}>Not asked</option>
+            </select>
+          </label>
           <button className="secondary-button" type="submit">Apply</button>
           {filtered && <Link className="secondary-button" href="/admin/youth" prefetch={false}>Clear filters</Link>}
         </GetFilterForm>
@@ -203,6 +215,9 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                 </tbody>
               </table>
             </div>
+            <p className={styles.lead} data-testid="youth-contact-counts">
+              Direct contact by the youth director: {contactCounts.agreed} agreed, {contactCounts.declined} declined or removed, {contactCounts.notAsked} not asked. Every youth is listed whatever the family chose.
+            </p>
             <div className={styles.countGrid}>
               <div>
                 <h3 id="youth-by-grade-heading">Youth by grade</h3>
@@ -252,6 +267,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                     <th role="columnheader" scope="col">School type</th>
                     <th role="columnheader" scope="col">Church member</th>
                     <th role="columnheader" scope="col">Class level</th>
+                    <th role="columnheader" scope="col">Direct contact</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
@@ -266,6 +282,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                       <td {...cardCell("School type")}>{schoolTypeLabel(row.schoolType)}</td>
                       <td {...cardCell("Church member")}>{churchMemberLabel(row.churchMember)}</td>
                       <td {...cardCell("Class level")}>{classLevelLabel(row.classLevel)}</td>
+                      <td {...cardCell("Direct contact")}>{directContactLabel(row.directContact)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -274,7 +291,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
             <ListPager hrefFor={pageHref} label="Youth pages" noun="youth" nounOne="youth" slice={slice} />
           </>
         )}
-        <p className={styles.note}>Age comes from the birth date on the roster; one marked reported is the age a form gave, with no birth date on file. Messaging families comes later.</p>
+        <p className={styles.note}>Age comes from the birth date on the roster; one marked reported is the age a form gave, with no birth date on file. Direct contact is whether the family agreed that the youth director may contact them directly; it never hides a youth from this list. Messaging families comes later.</p>
       </section>
     </section>
   );

@@ -55,7 +55,8 @@ describe("the seeded mappings (#721)", () => {
   });
 
   it("bump the version so the sync brings stored templates up to date", () => {
-    expect(membership.version).toBe(4);
+    // The membership application is at v5 (#1685, the youth director contact box).
+    expect(membership.version).toBe(5);
     expect(staffForm.version).toBe(4);
   });
 

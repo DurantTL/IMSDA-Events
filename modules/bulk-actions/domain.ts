@@ -37,6 +37,12 @@ export const PREVIEW_TTL_MINUTES = 30;
 /** A run still APPLYING after this long is treated as stopped, and ended on the next retry. */
 export const APPLYING_STALE_MINUTES = 10;
 
+/** One person can hold at most this many unconfirmed previews per event; a new one past it expires the oldest. */
+export const PREVIEWS_PER_USER_MAX = 20;
+
+/** An applied run keeps its list of reviewed records this long; after that only the counts and outcomes stay. */
+export const FINISHED_SNAPSHOT_KEEP_HOURS = 24;
+
 /** At most this many non-completed records are listed by confirmation code in one summary. */
 export const NOT_COMPLETED_LIST_MAX = 200;
 
@@ -82,6 +88,7 @@ export const REASON_LABELS = {
   ORGANIZATION_BILLED: "The event bills the responsible organization, not the attendee.",
   OPTED_OUT: "The contact opted out of announcements.",
   NOT_QUEUED: "The message could not be queued for it.",
+  TAG_UNAVAILABLE: "The tag was no longer available, so nothing more was changed.",
 } as const;
 export type BulkReasonCode = keyof typeof REASON_LABELS;
 

@@ -1,1 +1,2 @@
 .exportLink { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-weight: 700; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.linkRow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin: 0; }

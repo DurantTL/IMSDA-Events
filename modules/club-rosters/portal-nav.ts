@@ -129,7 +129,8 @@ export function clubReporterNavItems({ base, capabilities }: { base: string; cap
 export function areaClubPortalNavItems({ organizationId }: { organizationId: string }): AccountNavItem[] {
   const base = `/account/area/${encodeURIComponent(organizationId)}`;
   return [
-    { href: base, label: "Home" },
+    // Home stays lit on the roster charts page, which its "Roster charts" link opens (#1704).
+    { href: base, label: "Home", alsoMatchPrefix: `${base}/charts` },
     { href: `${base}#open-club-roster`, label: "Roster", group: "People", hideGroupLabel: true },
     { href: `${base}/honors`, label: "Honors", group: "People", hideGroupLabel: true },
     { href: `${base}#open-club-events`, label: "Events", group: "Events", hideGroupLabel: true },

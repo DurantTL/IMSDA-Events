@@ -87,6 +87,12 @@ function LibraryCard({
         {image.sourceEventTitle ? `From ${image.sourceEventTitle}` : "Uploaded to the library"}
         {when ? `, ${when}` : ""}
       </p>
+      {image.generated && (
+        <p className={styles.meta}>
+          Made with AI{image.generated.authorName ? ` by ${image.generated.authorName}` : ""}
+          {image.generated.styleLabel ? `, ${image.generated.styleLabel}` : ""}. Described as: {image.generated.prompt}
+        </p>
+      )}
       <p className={styles.meta}>
         {formatSize(image.byteSize)}. Used by {image.usage.eventCount} event{image.usage.eventCount === 1 ? "" : "s"}
         {image.usage.eventTitles.length > 0 ? `: ${image.usage.eventTitles.join(", ")}` : ""}

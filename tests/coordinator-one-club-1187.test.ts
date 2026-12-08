@@ -74,9 +74,9 @@ describe("the coordinator's club navigation (#1187)", () => {
 });
 
 describe("a direct URL cannot reach the director's tools (#1187)", () => {
-  it("has no coordinator route for the roster editor, Class tracking, Club settings or Health, and Orders and Supplies answer 404", () => {
+  it("has no coordinator route for the roster editor, Class tracking, Club settings or Health, and Orders and Supplies answer 404 (the optional roster charts page is the one counts-only addition, #1704)", () => {
     const segments = readdirSync(areaRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-    expect(segments).toEqual(["awards", "forms", "honors", "orders", "reports", "supplies"]);
+    expect(segments).toEqual(["awards", "charts", "forms", "honors", "orders", "reports", "supplies"]);
     expect(() => AreaClubOrdersPage()).toThrow("NOT_FOUND");
     expect(() => AreaClubSuppliesPage()).toThrow("NOT_FOUND");
   });

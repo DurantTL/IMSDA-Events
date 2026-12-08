@@ -15,6 +15,9 @@ const view = (birthdayView: RosterChartsView["birthdayView"]): RosterChartsView 
   bySchoolGrade: [],
   byMemberType: [],
   attendance: [],
+  honorsCompleted: [],
+  classesCompleted: [],
+  areaAgeView: null,
   birthdayView,
 });
 

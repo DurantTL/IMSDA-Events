@@ -384,6 +384,11 @@ export const formFieldSchema = z.object({
    */
   autoDate: z.literal("TODAY").optional(),
   /**
+   * A checkbox that starts checked (#1685): the family can uncheck it. Club forms only use it for the youth director
+   * contact line. An answer already saved is never changed by it; it only sets the box on a new, untouched form.
+   */
+  defaultChecked: z.boolean().optional(),
+  /**
    * "Show as a filter" (#743): the field is offered in the People &
    * registrations answer filter. Absent means the read-time default in
    * `modules/forms/field-flags.ts`. Only a choice field with options is ever
@@ -473,6 +478,9 @@ export const formFieldSchema = z.object({
   }
   if (field.autoDate && field.type !== "DATE") {
     context.addIssue({ code: "custom", path: ["autoDate"], message: "Only a date question can fill in today's date." });
+  }
+  if (field.defaultChecked !== undefined && field.type !== "CHECKBOX") {
+    context.addIssue({ code: "custom", path: ["defaultChecked"], message: "Only a checkbox can start checked." });
   }
   if (field.ageBounds) {
     const { minimumAge, maximumAge } = field.ageBounds;
