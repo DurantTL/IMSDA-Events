@@ -17,7 +17,11 @@ export class ConstituencyError extends Error {
       | "EMAIL_IN_USE"
       | "NAME_IN_USE"
       | "INVALID_ALTERNATE"
-      | "REQUEST_TOO_LARGE",
+      | "REQUEST_TOO_LARGE"
+      | "CHECK_IN_REFUSED"
+      | "CLICKER_IN_USE"
+      | "INVALID_CLICKER"
+      | "RESET_NOT_CONFIRMED",
     public readonly status: 400 | 404 | 409 | 413,
   ) {
     super(message);

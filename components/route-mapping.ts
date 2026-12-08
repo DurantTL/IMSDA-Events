@@ -193,6 +193,8 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/more/clubs/reports", "/more/clubs", "modules/club-rosters/event-clubs-views-model.ts"],
   ["/more/emergency-plan/print", "/more/emergency-plan", "components/emergency-plan-workspace.tsx"],
   ["/more/ledger-health", "/finance", "components/finance-workspace.tsx"],
+  ["/more/constituency-session/check-in", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/quorum", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
   ["/more/honors/instructors", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/rosters", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/schedule", "/more/honors", "modules/honors/honors-views-model.ts"],

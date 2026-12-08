@@ -28,3 +28,19 @@ export type PreviewRow = {
   type: string;
   reasons: string[];
 };
+
+// Check-in and quorum (slice 2). Client-safe: the check-in form and the settings form read these.
+export const ATTENDANCE_MODES = ["IN_PERSON", "VIRTUAL"] as const;
+export type AttendanceMode = (typeof ATTENDANCE_MODES)[number];
+export const attendanceModeLabels: Record<AttendanceMode, string> = {
+  IN_PERSON: "Present in person",
+  VIRTUAL: "Present virtually",
+};
+
+export const CLICKER_MIN = 1;
+export const CLICKER_MAX = 9999;
+export const DEFAULT_QUORUM_PERCENT = 51;
+export const QUORUM_PERCENT_MIN = 1;
+export const QUORUM_PERCENT_MAX = 100;
+/** The word typed to confirm the dry-run reset. */
+export const RESET_CONFIRMATION = "RESET";

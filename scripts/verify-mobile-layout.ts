@@ -442,6 +442,10 @@ const pages: PageSpec[] = [
   { ...staff("constituency-session", "/more/constituency-session", "system-admin"), expectText: /Constituency session/ },
   { ...staff("constituency-session-edit", `/more/constituency-session?edit=${P}_delegate_1`, "system-admin"), expectText: /Edit delegate/ },
   { ...staff("constituency-session-add", "/more/constituency-session?add=1", "system-admin"), expectText: /Add a delegate/ },
+  // Check-in and quorum (#2047, slice 2): the station with a check-in form open, and the quorum dashboard with its settings and reset forms.
+  { ...staff("constituency-check-in", "/more/constituency-session/check-in", "system-admin"), expectText: /Delegate check-in/ },
+  { ...staff("constituency-check-in-form", `/more/constituency-session/check-in?checkin=${P}_delegate_3`, "system-admin"), expectText: /Confirm check-in/ },
+  { ...staff("constituency-quorum", "/more/constituency-session/quorum", "system-admin"), expectText: /Quorum dashboard/ },
   staff("issued-assets", "/more/issued-assets"),
   staff("issued-assets-desk", "/check-in/assets"),
   // Check-out for a person with keys out, a held cash deposit, a lost key and a charge (#214), and the closeout.
@@ -5397,6 +5401,7 @@ async function main() {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "attendee-community" } }).catch((error: Error) => console.error(`Could not remove the synthetic module row: ${error.message}`));
       await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "attendee-community" } }).catch(() => undefined);
     }
+    await prisma.constituencySessionSettings.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session settings: ${error.message}`));
     await prisma.constituencyDelegate.deleteMany({ where: { id: { startsWith: `${P}_delegate_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic delegates: ${error.message}`));
     if (constituencyModuleCreated) {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "constituency-session" } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session module row: ${error.message}`));
