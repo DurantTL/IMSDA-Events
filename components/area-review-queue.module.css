@@ -1,0 +1,17 @@
+.toReview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 10px 13px;
+  border-radius: var(--radius-container);
+  background: var(--imsda-purple-soft);
+  color: var(--imsda-purple);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 600;
+}
+
+.toReview svg {
+  flex: none;
+}

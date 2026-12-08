@@ -38,6 +38,7 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAtten
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSecondStep: mocks.accountNeedsSecondStep }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: mocks.currentStaffActingContext }));
 vi.mock("@/modules/club-reports/area-summary-repository", () => ({ getAreaClubsSummary: mocks.getAreaClubsSummary, listAreaClubEvents: mocks.listAreaClubEvents }));
+vi.mock("@/modules/club-reports/area-review-queue", () => ({ listRecordsToReview: vi.fn().mockResolvedValue({ rows: [] }) }));
 vi.mock("@/modules/club-teams/permission-repository", () => ({ listCoordinatorTeamPermissions: mocks.listCoordinatorTeamPermissions }));
 vi.mock("@/modules/club-teams/settings-repository", () => ({ getTeamSettings: mocks.getTeamSettings }));
 vi.mock("@/modules/club-applications/viewer", () => ({ currentApplicationViewer: mocks.currentApplicationViewer }));
