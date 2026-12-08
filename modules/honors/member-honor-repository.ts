@@ -119,6 +119,7 @@ export async function recordMemberHonorEntries(
   input: MemberHonorEntryInput | BulkMemberHonorEntryInput,
   actor: MemberHonorActor,
   now = new Date(),
+  options: { skipIfHeld?: boolean } = {},
 ) {
   const problem = memberHonorEntryProblem(input, today(now));
   if (problem) throw new MemberHonorError("ENTRY_INVALID", problem);
@@ -137,6 +138,12 @@ export async function recordMemberHonorEntries(
       // Same per-person-and-honor lock as the Honors Weekend write-back and the
       // manual voids, so two writers never both decide what is current.
       if (input.status === "COMPLETED") await lockPersonHonor(tx, personId, input.honorId);
+      // `skipIfHeld` (a recognition's honor, #1683): a person who already holds the honor as completed is left alone. Decided under the
+      // lock, so two devices cannot both record it.
+      if (options.skipIfHeld && input.status === "COMPLETED") {
+        const held = await tx.memberHonorEntry.findFirst({ where: { personId, honorId: input.honorId, status: "COMPLETED", void: null }, select: { id: true } });
+        if (held) continue;
+      }
       const entry = await tx.memberHonorEntry.create({
         data: {
           personId,
@@ -518,10 +525,24 @@ async function deleteEntry(
   tx: Prisma.TransactionClient,
   entry: RemovableEntry,
   audit: { actorUserId?: string; metadata: Prisma.InputJsonObject },
+  options: { restoreSuperseded?: boolean } = {},
 ) {
   const blocked = await entriesBlockedFromRemoval(tx, entry.personId, [{ id: entry.id, honorId: entry.honorId, status: entry.status, voided: Boolean(entry.void) }]);
   if (blocked.has(entry.id)) {
     throw new MemberHonorError("ENTRY_NOT_REMOVABLE", "A certificate, weekend completion or ordered patch exists for this honor, so it can't be removed. Use Void instead.");
+  }
+  // Entries this one replaced (#790) are found by the audit row written when it replaced them: the void row itself does not name it.
+  let restoredEntries = 0;
+  if (options.restoreSuperseded) {
+    const replaced = await tx.auditLog.findMany({
+      where: { action: "MEMBER_HONOR_VOIDED", entityType: "MemberHonorEntry", metadata: { path: ["supersededByEntryId"], equals: entry.id } },
+      select: { entityId: true },
+    });
+    const replacedIds = replaced.map((row) => row.entityId).filter((id): id is string => Boolean(id));
+    if (replacedIds.length > 0) {
+      const restored = await tx.memberHonorEntryVoid.deleteMany({ where: { entryId: { in: replacedIds }, reason: SUPERSEDED_VOID_REASON } });
+      restoredEntries = restored.count;
+    }
   }
   await tx.memberHonorEntry.delete({ where: { id: entry.id } });
   // The patch request follows the entry: with no non-voided Completed entry
@@ -558,6 +579,7 @@ async function deleteEntry(
       completionDate: entry.completionDate,
       wasVoided: Boolean(entry.void),
       withdrawnRequests,
+      restoredEntries,
       ...audit.metadata,
     },
   }, tx);
@@ -571,7 +593,7 @@ async function deleteEntry(
  * member, and that no certificate exists (`ENTRY_NOT_REMOVABLE`, 409).
  * Returns how many not-yet-ordered patch requests were withdrawn.
  */
-export async function removeMemberHonorEntry(organizationId: string, memberId: string, entryId: string, actor: MemberHonorActor) {
+export async function removeMemberHonorEntry(organizationId: string, memberId: string, entryId: string, actor: MemberHonorActor, options: { restoreSuperseded?: boolean } = {}) {
   return getPrisma().$transaction(async (tx) => {
     const member = await tx.clubRosterMember.findFirst({
       where: { id: memberId, organizationId, status: { not: "REMOVED" } },
@@ -587,7 +609,7 @@ export async function removeMemberHonorEntry(organizationId: string, memberId: s
       throw new MemberHonorError("VOID_NOT_ALLOWED", "Only the club that recorded this entry can remove it.");
     }
     const who = actorAuditFields(actor);
-    return deleteEntry(tx, entry, { actorUserId: "userId" in actor ? actor.userId : undefined, metadata: { organizationId, memberId, ...who.metadata } });
+    return deleteEntry(tx, entry, { actorUserId: "userId" in actor ? actor.userId : undefined, metadata: { organizationId, memberId, ...who.metadata } }, options);
   });
 }
 
@@ -612,7 +634,8 @@ export async function removeMemberHonorEntryAsStaff(entryId: string, staffUserId
  * is, and every reader already hides it behind the newer completion.
  *
  * Voiding the completion later does not bring a superseded entry back (there
- * is no un-void); the director records In progress again.
+ * is no un-void); the director records In progress again. Removing it can:
+ * `removeMemberHonorEntry` with `restoreSuperseded` (a recognition's undo, #1683).
  */
 async function supersedeInProgressEntries(
   tx: Prisma.TransactionClient,

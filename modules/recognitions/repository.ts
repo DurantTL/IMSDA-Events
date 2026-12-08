@@ -34,7 +34,7 @@ import {
 } from "@/modules/recognitions/domain";
 
 export class RecognitionError extends Error {
-  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE" | "NOT_YOUR_MARK" | "LINK_NOT_ALLOWED", message: string) {
+  constructor(public readonly code: "NOT_FOUND" | "NOT_CLUB_EVENT" | "MODULE_OFF" | "NAME_CONFLICT" | "PASS_UNAVAILABLE" | "NOT_YOUR_MARK" | "LINK_NOT_ALLOWED" | "HONOR_NOT_RECORDED", message: string) {
     super(message);
     this.name = "RecognitionError";
   }
@@ -198,11 +198,17 @@ export async function markRecognition(eventId: string, attendeeId: string, recog
   const actor = asActor(rawActor);
   const tag = await recognitionTag(eventId, recognitionId);
   await assertClubAttendee(eventId, attendeeId, actor);
-  const already = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { id: true } });
+  const already = await getPrisma().attendeeTagAssignment.findFirst({ where: { eventId, attendeeId, tagId: recognitionId, removedAt: null }, select: { id: true, honorEntryId: true } });
   const assignment = await applyAttendeeTag(eventId, attendeeId, recognitionId, tagActorOf(actor), { allowRecognition: true });
-  // Marking twice changes nothing, so a second tap never records the honor again.
-  if (already || !tag.honorId) return { honorRecorded: false };
-  return { honorRecorded: await recordLinkedHonor(eventId, attendeeId, assignment.id, tag.honorId, actor) };
+  // Marking twice changes nothing: a second tap never records the honor again. The exception is a mark whose honor write failed
+  // last time (no entry named on it), so the same tap again is the retry.
+  if (!tag.honorId || (already && already.honorEntryId)) return { honorRecorded: false };
+  try {
+    return { honorRecorded: await recordLinkedHonor(eventId, attendeeId, assignment.id, tag.honorId, actor) };
+  } catch (error) {
+    if (error instanceof MemberHonorError) throw new RecognitionError("HONOR_NOT_RECORDED", "Marked, but the honor was not recorded. Try again.");
+    throw error;
+  }
 }
 
 const honorActorOf = (actor: RecognitionActor): MemberHonorActor => (actor.kind === "staff" ? { userId: actor.userId } : { accountId: actor.accountId });
@@ -228,11 +234,10 @@ async function recordLinkedHonor(eventId: string, attendeeId: string, assignment
     select: { id: true },
   });
   if (!member) return false;
-  const entries = await prisma.memberHonorEntry.findMany({ where: { personId: attendee.personId, honorId }, orderBy: { seq: "desc" }, select: { status: true, void: { select: { id: true } } } });
-  if (entries.find((entry) => !entry.void)?.status === "COMPLETED") return false;
   const today = calendarDay(now);
   const earnedOn = calendarDay(attendee.event.startsAt);
-  const created = await recordMemberHonorEntries(organizationId, [member.id], { honorId, status: "COMPLETED", completionDate: earnedOn > today ? today : earnedOn, note: "" }, honorActorOf(actor), now);
+  const created = await recordMemberHonorEntries(organizationId, [member.id], { honorId, status: "COMPLETED", completionDate: earnedOn > today ? today : earnedOn, note: "" }, honorActorOf(actor), now, { skipIfHeld: true });
+  // Empty when the person already holds the honor as completed, decided under the per-person-and-honor lock.
   const entryId = created[0]?.entryId;
   if (!entryId) return false;
   await prisma.attendeeTagAssignment.update({ where: { id: assignmentId }, data: { honorEntryId: entryId } });
@@ -257,7 +262,8 @@ async function withdrawLinkedHonor(eventId: string, assignment: { id: string; ho
   const member = await prisma.clubRosterMember.findFirst({ where: { organizationId: entry.organizationId, personId: entry.personId, status: { not: "REMOVED" } }, select: { id: true } });
   if (!member) return "kept";
   try {
-    await removeMemberHonorEntry(entry.organizationId, member.id, assignment.honorEntryId, honorActorOf(actor));
+    // Undo also brings back the club's own in-progress entry the completion replaced (#790), so the record returns to how it was.
+    await removeMemberHonorEntry(entry.organizationId, member.id, assignment.honorEntryId, honorActorOf(actor), { restoreSuperseded: true });
   } catch (error) {
     if (error instanceof MemberHonorError && (error.code === "ENTRY_NOT_REMOVABLE" || error.code === "VOID_NOT_ALLOWED")) {
       await writeAuditLog({

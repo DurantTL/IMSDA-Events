@@ -149,6 +149,7 @@ describe("club order routes (#487, #654): permissioned like club supplies (#531)
     expect(mocks.setOrderListQuantity).not.toHaveBeenCalled();
     expect((await GET_CSV(new Request("https://events.imsda.test/x?view=list"), ctx())).status).toBe(200);
     expect(mocks.syncHonorOrderNeeds).not.toHaveBeenCalled();
+    expect(mocks.syncRecognitionOrderNeeds).not.toHaveBeenCalled();
     expect((await POST_ALREADY(postRequest({ needIds: ["need-1"] }), ctx())).status).toBe(403);
     expect(mocks.markNeedsAlreadyAwarded).not.toHaveBeenCalled();
   });

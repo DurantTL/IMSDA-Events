@@ -4,7 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
 import { reconcileNeededNeeds, syncOrderNeeds, type NeedCandidate } from "@/modules/club-orders/repository";
 import { clubYearFor } from "@/modules/club-rosters/domain";
-import { RECOGNITION_NEED_PREFIX, recognitionNeedSourceId } from "@/modules/recognitions/domain";
+import { RECOGNITION_MODULE_KEY, RECOGNITION_NEED_PREFIX, recognitionNeedSourceId } from "@/modules/recognitions/domain";
 
 /**
  * Event recognitions as an order source (#1683), the counterpart of `modules/honors/order-source.ts`. A pin, patch or star a club
@@ -16,7 +16,7 @@ import { RECOGNITION_NEED_PREFIX, recognitionNeedSourceId } from "@/modules/reco
  * Only an editor's visit to the orders page calls this (a view-only visit never writes). It is safe to call again and again:
  *   1. every active mark for a mapped recognition, for a member active on this club's roster, becomes a need if there is none yet;
  *   2. a NEEDED need takes the item the recognition is mapped to now;
- *   3. a NEEDED need whose mark was undone, whose recognition was switched off or unmapped, whose registration is no longer
+ *   3. a NEEDED need whose mark was undone, whose recognition was switched off or unmapped, whose event's Recognitions tool is off (B28), whose registration is no longer
  *      submitted or confirmed, or whose member left the roster is withdrawn.
  * An ORDERED, RECEIVED or AWARDED need belongs to an order already placed and is never touched.
  */
@@ -33,7 +33,7 @@ export async function recognitionNeedCandidates(organizationId: string, now: Dat
   const marks = await prisma.attendeeTagAssignment.findMany({
     where: {
       removedAt: null,
-      tag: { recognitionItem: { not: null }, isActive: true, orderItemId: { not: null }, orderItem: { is: { isActive: true, supplier: "ADVENTSOURCE" } } },
+      tag: { recognitionItem: { not: null }, isActive: true, orderItemId: { not: null }, event: { modules: { some: { moduleKey: RECOGNITION_MODULE_KEY } } }, orderItem: { is: { isActive: true, supplier: "ADVENTSOURCE" } } },
       attendee: { registration: { status: { in: [...registeredStatuses] }, clubRegistration: { is: { organizationId } } } },
     },
     select: {

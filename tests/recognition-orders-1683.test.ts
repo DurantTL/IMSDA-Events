@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** #1683: event recognitions feed a club's order list as needs. Synthetic data only. */
 
-type Mark = { eventId: string; tagId: string; tagName: string; orderItemId: string | null; tagActive: boolean; clubId: string; personId: string; registered: boolean; removed: boolean };
+type Mark = { eventId: string; tagId: string; tagName: string; orderItemId: string | null; tagActive: boolean; clubId: string; personId: string; registered: boolean; removed: boolean; toolOff?: boolean };
 
 const state = vi.hoisted(() => ({
   marks: [] as Mark[],
@@ -22,7 +22,7 @@ vi.mock("@/lib/prisma", () => ({
         state.markWhere.push(args.where);
         const organizationId = args.where.attendee.registration.clubRegistration.is.organizationId;
         return state.marks
-          .filter((mark) => mark.clubId === organizationId && !mark.removed && mark.registered && mark.tagActive && mark.orderItemId !== null)
+          .filter((mark) => mark.clubId === organizationId && !mark.removed && mark.registered && mark.tagActive && !mark.toolOff && mark.orderItemId !== null)
           .map((mark) => ({ eventId: mark.eventId, tagId: mark.tagId, tag: { name: mark.tagName, orderItemId: mark.orderItemId }, attendee: { personId: mark.personId, event: { startsAt: new Date("2027-03-06T15:00:00Z") } } }));
       },
     },
@@ -81,6 +81,17 @@ describe("recognition order source", () => {
     expect(await recognitionNeedCandidates("club-a", NOW)).toEqual([]);
     const result = await syncRecognitionOrderNeeds("club-a", NOW);
     expect(result.count).toBe(0);
+  });
+
+  it("makes no need, and withdraws the pending ones, when the event's Recognitions tool is switched off (B28)", async () => {
+    state.marks = [mark({ personId: "p1", toolOff: true })];
+    state.roster = [member("club-a", "p1")];
+    state.pending = [{ organizationId: "club-a", sourceId: recognitionNeedSourceId("event-1", "verses", "p1") }];
+    expect(await recognitionNeedCandidates("club-a", NOW)).toEqual([]);
+    await syncRecognitionOrderNeeds("club-a", NOW);
+    expect(state.reconcileCalls[0]?.[3]).toEqual([recognitionNeedSourceId("event-1", "verses", "p1")]);
+    const where = state.markWhere[0] as { tag: { event: unknown } };
+    expect(where.tag.event).toEqual({ modules: { some: { moduleKey: "recognitions" } } });
   });
 
   it("asks only for active marks of submitted or confirmed registrations, for a mapped active AdventSource item", async () => {

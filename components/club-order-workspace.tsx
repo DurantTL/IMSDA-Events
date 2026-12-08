@@ -69,14 +69,14 @@ export const ORDER_SECTION_IDS = {
 export function orderSectionLinks(hasWaiting: boolean, readOnly = false): { id: string; label: string; description: string }[] {
   const text = readOnly
     ? {
-      list: "The shopping list for AdventSource. Finished honors, uniform needs and earned awards appear here on their own. It can be exported or printed.",
+      list: "The shopping list for AdventSource. Finished honors, uniform needs, event recognitions and earned awards appear here on their own. It can be exported or printed.",
       supplies: "What the club has on hand. These counts come off what needs to be ordered.",
       waiting: "Older orders from before this list. Once one arrives it is marked received and its items join the supplies.",
       ready: "Members whose honor, award or uniform item is already in the supplies. Once it is given to them it is marked handed out; it leaves this list and comes off the supplies.",
       uniforms: "Who needs which uniform items. They join the order list with the honors, and supplies on hand are taken off.",
     }
     : {
-      list: "Your shopping list for AdventSource. Finished honors, uniform needs and earned awards show up here on their own. Change quantities, add or remove items, then export or print it.",
+      list: "Your shopping list for AdventSource. Finished honors, uniform needs, event recognitions and earned awards show up here on their own. Change quantities, add or remove items, then export or print it.",
       supplies: "What your club already has on hand. Keep these counts up to date and they come off what you need to order.",
       waiting: "Older orders from before this list. Mark one received when it arrives and its items join your supplies.",
       ready: "Members whose honor, award or uniform item is already in your supplies. When you give it to them, mark it handed out; it leaves this list and comes off your supplies.",
@@ -497,7 +497,7 @@ export function ClubOrderWorkspace({
       {readOnly ? (
         <p className="inline-notice" role="status"><Eye aria-hidden="true" size={14} /> View only. Shows what&apos;s on file. The club director or deputy builds the list.</p>
       ) : (
-        <p className={`field-help ${styles.helpText}`}>Completed honors, uniform needs, and earned awards that haven&apos;t been handed out appear here on their own. Change a quantity, add an item, or take one off. Stock on hand comes off what you need.</p>
+        <p className={`field-help ${styles.helpText}`}>Completed honors, uniform needs, event recognitions, and earned awards that haven&apos;t been handed out appear here on their own. Change a quantity, add an item, or take one off. Stock on hand comes off what you need.</p>
       )}
       {confirmDialog}
       <div id="club-order-message-slot" ref={messageSlot} tabIndex={-1}>
@@ -611,7 +611,7 @@ export function ClubOrderWorkspace({
                             {line.honorId ? NO_CATALOG_ITEM_LABEL : line.catalogNumber ? <>Item no. <code>{line.catalogNumber}</code></> : (
                               <span className={styles.flagInline}><AlertTriangle aria-hidden="true" size={12} /> No item number</span>
                             )}
-                            {line.itemId && line.edited && line.needed !== line.computedNeeded && <> · Suggested from honors and uniform needs: {line.computedNeeded}</>}
+                            {line.itemId && line.edited && line.needed !== line.computedNeeded && <> · Suggested from your members&apos; needs: {line.computedNeeded}</>}
                           </small>
                         </span>
                         <dl className={styles.numbers}>

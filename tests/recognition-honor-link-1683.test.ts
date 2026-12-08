@@ -79,7 +79,7 @@ describe("marking a recognition linked to an honor", () => {
   it("records the honor as completed through the honors path and names the entry on the mark", async () => {
     const result = await markRecognition("event-1", "att-1", "tag-1", staff);
     expect(result).toEqual({ honorRecorded: true });
-    expect(m.recordMemberHonorEntries).toHaveBeenCalledWith("club-a", ["member-1"], { honorId: "honor-1", status: "COMPLETED", completionDate: "2027-03-06", note: "" }, { userId: "staff-1" }, expect.any(Date));
+    expect(m.recordMemberHonorEntries).toHaveBeenCalledWith("club-a", ["member-1"], { honorId: "honor-1", status: "COMPLETED", completionDate: "2027-03-06", note: "" }, { userId: "staff-1" }, expect.any(Date), { skipIfHeld: true });
     expect(m.assignmentUpdate).toHaveBeenCalledWith({ where: { id: "assign-1" }, data: { honorEntryId: "entry-1" } });
     expect(m.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "RECOGNITION_HONOR_RECORDED", eventId: "event-1" }));
   });
@@ -96,18 +96,26 @@ describe("marking a recognition linked to an honor", () => {
     expect(m.recordMemberHonorEntries).not.toHaveBeenCalled();
   });
 
-  it("records nothing for a person who is not an active member, or who already holds the honor as completed", async () => {
+  it("records nothing for a person who is not an active member", async () => {
     m.rosterMember = null;
-    expect((await markRecognition("event-1", "att-1", "tag-1", staff)).honorRecorded).toBe(false);
-    m.rosterMember = { id: "member-1" };
-    m.entries = [{ status: "COMPLETED", void: null }];
     expect((await markRecognition("event-1", "att-1", "tag-1", staff)).honorRecorded).toBe(false);
     expect(m.recordMemberHonorEntries).not.toHaveBeenCalled();
   });
 
-  it("treats a voided completed entry as not held, so the honor is recorded again", async () => {
-    m.entries = [{ status: "COMPLETED", void: { id: "v1" } }];
-    expect((await markRecognition("event-1", "att-1", "tag-1", staff)).honorRecorded).toBe(true);
+  it("leaves the check for an honor already held to the honors path, under its per-person lock", async () => {
+    m.recordMemberHonorEntries.mockResolvedValue([]);
+    expect((await markRecognition("event-1", "att-1", "tag-1", staff)).honorRecorded).toBe(false);
+    expect(m.recordMemberHonorEntries.mock.calls[0]?.[5]).toEqual({ skipIfHeld: true });
+    expect(m.assignmentUpdate).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when the honor write fails after the mark is saved, and the same tap again records it", async () => {
+    m.recordMemberHonorEntries.mockRejectedValueOnce(new MemberHonorError("ENTRY_INVALID", "bad"));
+    m.active = { id: "assign-1", honorEntryId: null };
+    await expect(markRecognition("event-1", "att-1", "tag-1", staff)).rejects.toMatchObject({ code: "HONOR_NOT_RECORDED", message: "Marked, but the honor was not recorded. Try again." });
+    expect(m.applyAttendeeTag).toHaveBeenCalled();
+    expect(await markRecognition("event-1", "att-1", "tag-1", staff)).toEqual({ honorRecorded: true });
+    expect(m.assignmentUpdate).toHaveBeenCalledWith({ where: { id: "assign-1" }, data: { honorEntryId: "entry-1" } });
   });
 
   it("an Area Coordinator's mark records under their own account, not a staff user", async () => {
@@ -120,7 +128,8 @@ describe("undoing a recognition linked to an honor", () => {
   it("removes the entry the mark recorded", async () => {
     m.active = { id: "assign-1", honorEntryId: "entry-1" };
     expect(await undoRecognition("event-1", "att-1", "tag-1", staff)).toEqual({ honor: "removed" });
-    expect(m.removeMemberHonorEntry).toHaveBeenCalledWith("club-a", "member-1", "entry-1", { userId: "staff-1" });
+    // restoreSuperseded: the club's own in-progress entry the completion replaced comes back (tests/member-honor-repository.test.ts).
+    expect(m.removeMemberHonorEntry).toHaveBeenCalledWith("club-a", "member-1", "entry-1", { userId: "staff-1" }, { restoreSuperseded: true });
   });
 
   it("keeps an entry that is already in use (certificate, weekend completion or ordered patch) and says so in the audit", async () => {

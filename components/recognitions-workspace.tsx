@@ -269,14 +269,14 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                   {choices && (
                     <>
                       <label className={styles.field} htmlFor={`recognition-order-${definition.id}`}>Supply item to order
-                        <select disabled={busyKey !== null} id={`recognition-order-${definition.id}`} onChange={(event) => updateRecognition(definition, { orderItemId: event.target.value || null }, event.target.value ? "Saved. Clubs will see a suggested quantity on their order list." : "Saved. This recognition is counted but not added to order lists.")} value={definition.orderItemId ?? ""}>
+                        <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-order-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { orderItemId: event.target.value || null }, event.target.value ? "Saved. Clubs will see a suggested quantity on their order list." : "Saved. This recognition is counted but not added to order lists.") }} value={definition.orderItemId ?? ""}>
                           <option value="">None (count only)</option>
                           {definition.orderItemId && !choices.items.some((choice) => choice.id === definition.orderItemId) && <option value={definition.orderItemId}>Saved item (no longer in the list)</option>}
                           {choices.items.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.catalogNumber ? ` (${choice.catalogNumber})` : ""}</option>)}
                         </select>
                       </label>
                       <label className={styles.field} htmlFor={`recognition-honor-${definition.id}`}>Also record this honor
-                        <select disabled={busyKey !== null} id={`recognition-honor-${definition.id}`} onChange={(event) => updateRecognition(definition, { honorId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the honor." : "Saved. Marks no longer record an honor.")} value={definition.honorId ?? ""}>
+                        <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-honor-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { honorId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the honor." : "Saved. Marks no longer record an honor.") }} value={definition.honorId ?? ""}>
                           <option value="">None</option>
                           {definition.honorId && !choices.honors.some((choice) => choice.id === definition.honorId) && <option value={definition.honorId}>Saved honor (no longer in the list)</option>}
                           {choices.honors.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
