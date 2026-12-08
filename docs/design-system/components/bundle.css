@@ -874,7 +874,7 @@ body { padding-bottom: calc(73px + env(safe-area-inset-bottom)); }
   gap: 30px;
   margin: 28px auto 22px;
   border-radius: 26px;
-  background: linear-gradient(120deg, var(--imsda-navy-deep), #07577d 68%, var(--imsda-purple) 135%);
+  background: linear-gradient(120deg, var(--imsda-navy-deep), var(--imsda-navy));
   color: white;
   padding: 34px 36px;
   box-shadow: 0 22px 55px rgba(0, 44, 69, 0.18);
