@@ -119,6 +119,13 @@ describe("what the routes accept (#2047)", () => {
     expect(mocks.createDelegate).not.toHaveBeenCalled();
   });
 
+  it("names every field problem in one answer, church included", async () => {
+    const response = await postDelegate(new Request(base, json({ ...form, firstName: " ", churchName: "", email: "not-an-email" })), context);
+    const body = await response.json();
+    expect(body.problems.map((problem: { field: string }) => problem.field)).toEqual(["firstName", "churchName", "email"]);
+    expect(JSON.stringify(body)).not.toContain("not-an-email");
+  });
+
   it("rejects an unknown field, a bad digest and an oversize body", async () => {
     expect((await postDelegate(new Request(base, json({ ...form, extra: true })), context)).status).toBe(400);
     expect((await postImport(new Request(`${base}/import`, json({ mode: "confirm", csv: "x", digest: "nope" })), context)).status).toBe(400);

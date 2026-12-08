@@ -4,6 +4,7 @@ import { Download, Plus } from "lucide-react";
 import { AccessRestricted } from "@/components/access-restricted";
 import { ColumnHeader } from "@/components/column-header";
 import { ConstituencyDelegateForm, type RegularChoice } from "@/components/constituency-delegate-form";
+import { ConstituencySavedNotice } from "@/components/constituency-saved-notice";
 import { ConstituencyImport } from "@/components/constituency-import";
 import styles from "@/components/constituency-session.module.css";
 import { EmptyState, NoMatchesState } from "@/components/empty-state";
@@ -97,6 +98,14 @@ export default async function ConstituencySessionPage({ searchParams }: { search
   const editingId = firstParam(params.edit);
   const editing = editingId ? await findDelegate(event.id, editingId) : null;
   const adding = firstParam(params.add) === "1" && !editing;
+  const clearedCount = Math.max(0, Math.min(999, Number.parseInt(firstParam(params.cleared) ?? "", 10) || 0));
+  const savedWords: Record<string, string> = {
+    added: "Added the delegate to the list.",
+    updated: `Changed the delegate.${clearedCount > 0 ? ` ${clearedCount} ${clearedCount === 1 ? "alternate" : "alternates"} that stood in for this delegate ${clearedCount === 1 ? "was" : "were"} set to no one, because this delegate is no longer a regular delegate of that church.` : ""}`,
+    removed: "The delegate is off the list.",
+  };
+  const savedKind = firstParam(params.saved);
+  const savedNote = savedKind && Object.hasOwn(savedWords, savedKind) ? (savedKind === "removed" ? `Removed. ${savedWords.removed}` : `Saved. ${savedWords[savedKind]}`) : "";
   const regulars: RegularChoice[] = all.filter((row) => row.delegateType === "REGULAR").map((row) => ({ id: row.id, name: formatPersonName(row), church: row.churchName }));
 
   return (
@@ -106,6 +115,8 @@ export default async function ConstituencySessionPage({ searchParams }: { search
         secondary={all.length > 0 ? <ExportLink className="secondary-button" href={exportHref}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink> : undefined}
         title={title}
       />
+
+      {savedNote && <ConstituencySavedNotice key={`${savedKind}-${clearedCount}`} message={savedNote} />}
 
       <section aria-label="Delegate counts" className="panel">
         <ul className="choice-filter-counts">
@@ -179,7 +190,7 @@ export default async function ConstituencySessionPage({ searchParams }: { search
         <Link className="primary-button" href={`${BASE}${delegateQueryString(filters, sort, { ...withEvent, add: "1" })}`}><Plus aria-hidden="true" size={16} /> Add a delegate</Link>
       </div>
 
-      <div className="table-scroll">
+      <div className={`table-scroll ${styles.sortScope}`}>
         {sort.key && <SortOrderNote>{sortOrderText(sortNote[sort.key], sort.dir)}</SortOrderNote>}
         <table className="report-table table-cards" role="table">
           <caption className="sr-only">Constituency session delegates</caption>

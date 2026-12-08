@@ -11,6 +11,7 @@ const store = vi.hoisted(() => ({
   churches: [] as Array<{ id: string; normalizedName: string }>,
   nextId: 1,
   writes: 0,
+  statements: 0,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -18,6 +19,7 @@ vi.mock("@/lib/prisma", () => {
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, expected]) => {
       if (expected !== null && typeof expected === "object" && "not" in (expected as object)) return row[key] !== (expected as { not: unknown }).not;
+      if (expected !== null && typeof expected === "object" && "in" in (expected as object)) return (expected as { in: unknown[] }).in.includes(row[key]);
       return (row[key] ?? null) === expected;
     });
   const withRelations = (row: Record<string, unknown> & { id: string }) => {
@@ -41,7 +43,21 @@ vi.mock("@/lib/prisma", () => {
         store.delegates.push(row);
         return { id: row.id };
       },
+      createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        store.writes += 1;
+        store.statements += 1;
+        for (const item of data) store.delegates.push({ alternateForId: null, ...item } as never);
+        return { count: data.length };
+      },
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        store.writes += 1;
+        store.statements += 1;
+        const rows = store.delegates.filter((row) => matches(row, where));
+        for (const row of rows) Object.assign(row, data);
+        return { count: rows.length };
+      },
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        store.statements += 1;
         store.writes += 1;
         Object.assign(store.delegates.find((row) => row.id === where.id)!, data);
         return {};
@@ -87,6 +103,7 @@ beforeEach(() => {
   store.churches = [{ id: "org-maple", normalizedName: "maple grove" }];
   store.nextId = 1;
   store.writes = 0;
+  store.statements = 0;
 });
 
 describe("the import preview (#2047)", () => {
@@ -210,5 +227,49 @@ describe("one delegate by hand (#2047)", () => {
     store.churches = [{ id: "a", normalizedName: "maple grove" }, { id: "b", normalizedName: "maple grove" }];
     await createDelegate("event-1", "admin-1", form());
     expect((await listDelegates("event-1"))[0].churchLinked).toBe(false);
+  });
+});
+
+describe("alternates and a changed regular delegate (#2047)", () => {
+  it("clears the links to a regular delegate who stops being one, or moves church", async () => {
+    const regular = await createDelegate("event-1", "admin-1", form({ firstName: "Ann", lastName: "Alpha" }));
+    await createDelegate("event-1", "admin-1", form({ firstName: "Bo", lastName: "Beta", delegateType: "ALTERNATE", alternateForId: regular.id }));
+    const kept = await updateDelegate("event-1", regular.id, "admin-1", form({ firstName: "Ann", lastName: "Alpha", area: "West" }));
+    expect(kept.clearedAlternates).toBe(0);
+    expect((await listDelegates("event-1")).find((row) => row.firstName === "Bo")?.alternateForName).toBe("Ann Alpha");
+    const stood = await updateDelegate("event-1", regular.id, "admin-1", form({ firstName: "Ann", lastName: "Alpha", delegateType: "AT_LARGE" }));
+    expect(stood.clearedAlternates).toBe(1);
+    expect((await listDelegates("event-1")).find((row) => row.firstName === "Bo")?.alternateForId).toBeNull();
+
+    const other = await createDelegate("event-1", "admin-1", form({ firstName: "Cy", lastName: "Gamma" }));
+    await createDelegate("event-1", "admin-1", form({ firstName: "Di", lastName: "Delta", delegateType: "ALTERNATE", alternateForId: other.id }));
+    const moved = await updateDelegate("event-1", other.id, "admin-1", form({ firstName: "Cy", lastName: "Gamma", churchName: "Elm Street" }));
+    expect(moved.clearedAlternates).toBe(1);
+    expect((await listDelegates("event-1")).find((row) => row.firstName === "Di")?.alternateForId).toBeNull();
+  });
+
+  it("clears the link of an alternate whose regular delegate an import turns into something else", async () => {
+    const first = "name,church,area,type,email,alternate for\nAnn Alpha,Maple Grove,N,regular,,\nBo Beta,Maple Grove,N,alternate,,Ann Alpha";
+    await confirmDelegateImport("event-1", "admin-1", { csv: first, digest: (await previewDelegateImport("event-1", first)).digest });
+    const changed = first.replace("Ann Alpha,Maple Grove,N,regular", "Ann Alpha,Maple Grove,N,at large");
+    await confirmDelegateImport("event-1", "admin-1", { csv: changed, digest: (await previewDelegateImport("event-1", changed)).digest });
+    expect((await listDelegates("event-1")).find((row) => row.firstName === "Bo")?.alternateForId).toBeNull();
+  });
+});
+
+describe("a large import (#2047)", () => {
+  it("saves 1,500 rows in a handful of statements, with links to rows made in the same file", async () => {
+    const lines = ["name,church,area,type,email,alternate for"];
+    for (let index = 0; index < 750; index += 1) lines.push(`Person${index} Regular,Maple Grove,N,regular,,`);
+    for (let index = 0; index < 750; index += 1) lines.push(`Person${index} Spare,Maple Grove,N,alternate,,Person${index % 5} Regular`);
+    const csv = lines.join("\n");
+    const preview = await previewDelegateImport("event-1", csv);
+    expect(preview.counts.NEW).toBe(1_500);
+    store.statements = 0;
+    await confirmDelegateImport("event-1", "admin-1", { csv, digest: preview.digest });
+    expect(store.statements).toBeLessThan(20);
+    const listed = await listDelegates("event-1");
+    expect(listed).toHaveLength(1_500);
+    expect(listed.find((row) => row.firstName === "Person7" && row.lastName === "Spare")?.alternateForName).toBe("Person2 Regular");
   });
 });

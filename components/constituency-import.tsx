@@ -102,7 +102,7 @@ export function ConstituencyImport({ eventId }: { eventId: string }) {
         {fileName && <span className="field-help">{fileName}</span>}
       </label>
       <div className="intro-actions">
-        <button className="secondary-button" disabled={busy || csv.trim() === ""} onClick={() => void runPreview()} type="button">
+        <button className={`secondary-button ${styles.previewButton}`} disabled={busy || csv.trim() === ""} onClick={() => void runPreview()} type="button">
           {busy && !preview ? "Reading…" : "Preview"}
         </button>
       </div>

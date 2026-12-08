@@ -40,6 +40,18 @@ export async function readBoundedJson(request: Request, maxBytes: number): Promi
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+function firstIssuePerField(error: z.ZodError): Array<{ field: string; message: string }> {
+  const seen = new Set<string>();
+  const problems: Array<{ field: string; message: string }> = [];
+  for (const issue of error.issues) {
+    const field = issue.path.join(".");
+    if (!field || seen.has(field)) continue;
+    seen.add(field);
+    problems.push({ field, message: issue.message });
+  }
+  return problems;
+}
+
 /** The JSON every constituency route answers a failure with. It never echoes the request body: that holds names and emails. */
 export function constituencyApiError(error: unknown, action: string) {
   if (error instanceof AccessDeniedError) {
@@ -50,7 +62,13 @@ export function constituencyApiError(error: unknown, action: string) {
   }
   if (error instanceof z.ZodError) {
     return Response.json(
-      { error: "INVALID_REQUEST", message: error.issues[0]?.message ?? "Review the details and try again.", field: error.issues[0]?.path.join(".") ?? null },
+      {
+        error: "INVALID_REQUEST",
+        message: error.issues[0]?.message ?? "Review the details and try again.",
+        field: error.issues[0]?.path.join(".") ?? null,
+        // Every problem at once, one per field. The messages are fixed words and never repeat what was typed.
+        problems: firstIssuePerField(error),
+      },
       { status: 400, headers: noStore },
     );
   }

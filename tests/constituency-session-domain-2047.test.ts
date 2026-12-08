@@ -126,6 +126,34 @@ describe("planDelegateImport (#2047)", () => {
     expect(result.rows[0].fields?.email).toBe("avery@example.test");
   });
 
+  const ALT_HEADER = "name,church,area,type,email,alternate for";
+
+  it("does not link an alternate to a stored regular delegate the file makes something else", () => {
+    const result = plan([ALT_HEADER, "Ann Alpha,Maple Grove,North,at large,,", "Bo Beta,Maple Grove,North,alternate,,Ann Alpha"].join("\n"), [existing({ id: "d1", firstName: "Ann", lastName: "Alpha" })]);
+    expect(result.rows[1]).toMatchObject({ status: "NEW", alternateFor: null });
+    expect(result.rows[1].reasons.join(" ")).toContain("not a regular delegate of this church, so it was left blank");
+  });
+
+  it("links an alternate to the first line when the file names the same regular twice", () => {
+    const result = plan([ALT_HEADER, "Ann Alpha,Maple Grove,North,regular,,", "Ann Alpha,Maple Grove,North,regular,,", "Bo Beta,Maple Grove,North,alternate,,Ann Alpha"].join("\n"));
+    expect(result.rows[1].status).toBe("PROBLEM");
+    expect(result.rows[2].alternateFor).toEqual({ kind: "file", line: 2 });
+  });
+
+  it("says the current link was kept when a saved alternate's cell cannot be used", () => {
+    const stored = [existing({ id: "d1", firstName: "Ann", lastName: "Alpha" }), existing({ id: "d2", firstName: "Bo", lastName: "Beta", delegateType: "ALTERNATE", alternateForId: "d1" })];
+    const result = plan([ALT_HEADER, "Bo Beta,Maple Grove,North,alternate,,Nobody Here"].join("\n"), stored);
+    expect(result.rows[0].reasons.join(" ")).toContain("the current link was kept");
+    expect(result.rows[0].reasons.join(" ")).not.toContain("left blank");
+  });
+
+  it("notes a new row added beside two email-less delegates of the same name and church", () => {
+    const stored = [existing({ id: "d1" }), existing({ id: "d2" })];
+    const result = plan([HEADER, "Avery Sample,Maple Grove,North,regular,avery@example.test"].join("\n"), stored);
+    expect(result.rows[0].status).toBe("NEW");
+    expect(result.rows[0].reasons[0]).toContain("added as another person");
+  });
+
   it("keeps a stored area and email when the file leaves them blank", () => {
     const result = plan([HEADER, "Avery Sample,Maple Grove,,regular,"].join("\n"), [existing({ id: "d1", area: "North", email: "avery@example.test" })]);
     // No email in the file: matched by name and church, and the stored email is kept.
@@ -260,6 +288,15 @@ describe("the export (#2047)", () => {
     const [header, line] = csv.trim().split("\r\n");
     expect(header).toBe('"Last name","First name","Church","Area","Type","Email","Alternate for"');
     expect(line).toBe('"Sample","\'=Avery","Maple Grove","North","Alternate","a@example.test","Blake Sample"');
+  });
+
+  it("round-trips a name that starts with a dash without keeping the guard quote", () => {
+    const stored = [record({ id: "1", firstName: "-Avery", email: "a@example.test" })];
+    const csv = toCsv(delegateCsvRows(stored));
+    expect(csv).toContain("\"'-Avery\"");
+    const parsed = parseDelegateCsv(csv);
+    expect(parsed[0].fields?.firstName).toBe("-Avery");
+    expect(planDelegateImport(parsed, stored.map((row) => ({ ...row }))).counts).toEqual({ NEW: 0, UPDATED: 0, UNCHANGED: 1, PROBLEM: 0 });
   });
 
   it("round-trips: an exported list imports as unchanged", () => {

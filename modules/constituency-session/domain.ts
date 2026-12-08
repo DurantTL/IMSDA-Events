@@ -63,6 +63,9 @@ const text = (value: unknown, max: number) => (typeof value === "string" ? value
 /** A cell a spreadsheet would run as a formula. Names, churches and areas never need to start this way. */
 const startsLikeFormula = (value: string) => /^[=+@\t\r]/.test(value);
 
+/** The quote `toCsv` puts before a cell starting with = + - @ (or a tab or return), so an exported list imports back unchanged. */
+const EXPORT_GUARD = /^'(?=[=+\-@\t\r])/;
+
 export const normalizeKey = normalizeOrganizationName;
 
 export const nameKey = (firstName: string, lastName: string) => normalizeKey(formatPersonName({ firstName, lastName }));
@@ -221,7 +224,8 @@ export function parseDelegateCsv(csv: string): ParsedDelegateRow[] {
   return dataRows.map((values, index): ParsedDelegateRow => {
     const cell = (column: Column) => {
       const position = columns.get(column);
-      return position === undefined ? "" : (values[position] ?? "");
+      // The export puts a single quote in front of a cell a spreadsheet could run (a leading "-" included); a re-import takes it back off.
+      return position === undefined ? "" : (values[position] ?? "").replace(EXPORT_GUARD, "");
     };
     const problems: string[] = [];
     let firstName: string;
@@ -317,21 +321,19 @@ export function planDelegateImport(parsed: readonly ParsedDelegateRow[], existin
   const planned: PlannedRow[] = [];
   const matched = new Map<number, { storedAlternateForId: string | null; changed: string[]; notes: string[] }>();
 
-  // The regular delegates an alternate can stand in for: stored ones, then the file's own (a file row is the same person as the
-  // stored row it matches, so it replaces it here and the preview never counts one person twice).
-  const regularsByPerson = new Map<string, { church: string; names: string[]; ref: AlternateRef }>();
-  const regularEntry = (fields: DelegateFields, ref: AlternateRef) => ({ church: normalizeKey(fields.churchName), names: [nameKey(fields.firstName, fields.lastName), normalizeKey(formatPersonName(fields, "sorted"))], ref });
-  for (const row of existing) if (row.delegateType === "REGULAR") regularsByPerson.set(personKey(row), regularEntry(row, { kind: "existing", id: row.id }));
-  for (const row of parsed) if (row.fields?.delegateType === "REGULAR") regularsByPerson.set(personKey(row.fields), regularEntry(row.fields, { kind: "file", line: row.line }));
-  const regulars = [...regularsByPerson.values()];
-
+  // First pass: which rows are problems, and which stored row each other row is. The alternate-for links are settled afterwards,
+  // against the list as it will be once the file applies.
+  type Candidate = { row: ParsedDelegateRow; fields: DelegateFields; merged: DelegateFields; match: ExistingDelegate | undefined; notes: string[]; planned: PlannedRow | null };
+  const candidates: Candidate[] = [];
+  const problem = (line: number, reasons: string[]): PlannedRow => ({ line, status: "PROBLEM", fields: null, existingId: null, reasons, alternateFor: null, keepAlternateFor: false });
   for (const row of parsed) {
     if (!row.fields) {
-      planned.push({ line: row.line, status: "PROBLEM", fields: null, existingId: null, reasons: row.problems, alternateFor: null, keepAlternateFor: false });
+      candidates.push({ row, fields: null as never, merged: null as never, match: undefined, notes: [], planned: problem(row.line, row.problems) });
       continue;
     }
     const fields = row.fields;
     const key = personKey(fields);
+    const skip = (reason: string) => candidates.push({ row, fields, merged: fields, match: undefined, notes: [], planned: problem(row.line, [reason]) });
 
     // The same person twice in one file.
     const emailLine = fields.email ? seenEmails.get(fields.email) : undefined;
@@ -339,7 +341,7 @@ export function planDelegateImport(parsed: readonly ParsedDelegateRow[], existin
     const nameClash = sameName.find((earlier) => !fields.email || !earlier.email);
     const duplicateLine = emailLine ?? nameClash?.line;
     if (duplicateLine !== undefined) {
-      planned.push({ line: row.line, status: "PROBLEM", fields: null, existingId: null, reasons: [`The same person as line ${duplicateLine} of this file. Remove one of the two rows.`], alternateFor: null, keepAlternateFor: false });
+      skip(`The same person as line ${duplicateLine} of this file. Remove one of the two rows.`);
       continue;
     }
     if (fields.email) seenEmails.set(fields.email, row.line);
@@ -348,30 +350,52 @@ export function planDelegateImport(parsed: readonly ParsedDelegateRow[], existin
     // Find the stored row this one is.
     let match: ExistingDelegate | undefined;
     let ambiguous = false;
+    const notes: string[] = [];
     if (fields.email) {
       match = byEmail.get(fields.email);
       if (!match) {
-        const candidates = (byName.get(key) ?? []).filter((candidate) => !candidate.email);
-        if (candidates.length === 1) match = candidates[0];
+        const emailless = (byName.get(key) ?? []).filter((candidate) => !candidate.email);
+        if (emailless.length === 1) match = emailless[0];
+        else if (emailless.length > 1) notes.push("Two delegates with this name and church are already on the list without an email, so this row is added as another person.");
       }
     } else {
-      const candidates = byName.get(key) ?? [];
-      if (candidates.length === 1) match = candidates[0];
-      else if (candidates.length > 1) ambiguous = true;
+      const same = byName.get(key) ?? [];
+      if (same.length === 1) match = same[0];
+      else if (same.length > 1) ambiguous = true;
     }
     if (ambiguous) {
-      planned.push({ line: row.line, status: "PROBLEM", fields: null, existingId: null, reasons: ["Two delegates already share this name and church, and this row has no email to tell them apart."], alternateFor: null, keepAlternateFor: false });
+      skip("Two delegates already share this name and church, and this row has no email to tell them apart.");
       continue;
     }
     if (match && takenExisting.has(match.id)) {
-      planned.push({ line: row.line, status: "PROBLEM", fields: null, existingId: null, reasons: ["An earlier row of this file already updates this delegate."], alternateFor: null, keepAlternateFor: false });
+      skip("An earlier row of this file already updates this delegate.");
       continue;
     }
-
-    const reasons: string[] = [];
+    if (match) takenExisting.add(match.id);
     const merged: DelegateFields = match
       ? { ...fields, area: row.given.area ? fields.area : match.area, email: row.given.email ? fields.email : match.email }
       : fields;
+    candidates.push({ row, fields, merged, match, notes, planned: null });
+  }
+
+  // The regular delegates an alternate can stand in for, as they will be after the import: a stored delegate a file row matched
+  // is what that row makes them (so a regular the file turns into an at-large delegate drops out), and a stored one the file
+  // does not touch stays as stored. A person named twice in the file counts once, at the first line (the later one is a problem).
+  const regulars: Array<{ church: string; names: string[]; ref: AlternateRef }> = [];
+  const regularEntry = (fields: DelegateFields, ref: AlternateRef) => ({ church: normalizeKey(fields.churchName), names: [nameKey(fields.firstName, fields.lastName), normalizeKey(formatPersonName(fields, "sorted"))], ref });
+  for (const row of existing) if (row.delegateType === "REGULAR" && !takenExisting.has(row.id)) regulars.push(regularEntry(row, { kind: "existing", id: row.id }));
+  for (const candidate of candidates) {
+    if (candidate.planned || candidate.merged.delegateType !== "REGULAR") continue;
+    regulars.push(regularEntry(candidate.merged, candidate.match ? { kind: "existing", id: candidate.match.id } : { kind: "file", line: candidate.row.line }));
+  }
+
+  for (const candidate of candidates) {
+    if (candidate.planned) {
+      planned.push(candidate.planned);
+      continue;
+    }
+    const { row, merged, match } = candidate;
+    const reasons = [...candidate.notes];
 
     // "Alternate for": a regular delegate of the same church, stored or from this file.
     let alternateFor: AlternateRef = null;
@@ -382,10 +406,12 @@ export function planDelegateImport(parsed: readonly ParsedDelegateRow[], existin
       } else {
         const target = normalizeKey(row.alternateFor);
         const church = normalizeKey(merged.churchName);
-        const found = regulars.filter((candidate) => candidate.church === church && candidate.names.includes(target));
+        const found = regulars.filter((entry) => entry.church === church && entry.names.includes(target));
+        // A saved alternate keeps its current link when the cell cannot be used; a new one has none.
+        const outcome = match?.alternateForId ? "the current link was kept" : "it was left blank";
         if (found.length === 1) alternateFor = found[0].ref;
-        else if (found.length > 1) reasons.push("The alternate-for name matches more than one regular delegate of this church, so it was left blank.");
-        else reasons.push("The alternate-for name is not a regular delegate of this church, so it was left blank.");
+        else if (found.length > 1) reasons.push(`The alternate-for name matches more than one regular delegate of this church, so ${outcome}.`);
+        else reasons.push(`The alternate-for name is not a regular delegate of this church, so ${outcome}.`);
       }
     } else if (match) {
       keepAlternateFor = true;
@@ -395,8 +421,7 @@ export function planDelegateImport(parsed: readonly ParsedDelegateRow[], existin
       planned.push({ line: row.line, status: "NEW", fields: merged, existingId: null, reasons, alternateFor, keepAlternateFor: false });
       continue;
     }
-    takenExisting.add(match.id);
-    const changed = (Object.keys(FIELD_LABELS) as Array<keyof DelegateFields>).filter((field) => (match![field] ?? null) !== (merged[field] ?? null)).map((field) => FIELD_LABELS[field]);
+    const changed = (Object.keys(FIELD_LABELS) as Array<keyof DelegateFields>).filter((field) => (match[field] ?? null) !== (merged[field] ?? null)).map((field) => FIELD_LABELS[field]);
     matched.set(row.line, { storedAlternateForId: match.alternateForId, changed, notes: reasons });
     planned.push({ line: row.line, status: "UNCHANGED", fields: merged, existingId: match.id, reasons: [], alternateFor, keepAlternateFor });
   }

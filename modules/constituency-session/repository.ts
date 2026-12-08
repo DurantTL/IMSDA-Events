@@ -26,6 +26,8 @@ type Client = Prisma.TransactionClient | ReturnType<typeof getPrisma>;
 type Tx = Prisma.TransactionClient;
 
 const attempts = 4;
+const CREATE_CHUNK = 500;
+const UPDATE_CHUNK = 25;
 
 /** Runs `work` serializable, and again when it loses a race (a serialization failure, or two writers for one email). */
 async function serializable<T>(work: (tx: Tx) => Promise<T>, timeout = 30_000): Promise<T> {
@@ -156,7 +158,8 @@ export async function confirmDelegateImport(eventId: string, actorUserId: string
     return await serializable(async (tx) => {
       await requireEvent(tx, eventId);
       const { parsed } = readFile(input.csv);
-      const plan = planDelegateImport(parsed, await loadExisting(tx, eventId));
+      const storedRows = await loadExisting(tx, eventId);
+      const plan = planDelegateImport(parsed, storedRows);
       if (plan.digest !== input.digest) {
         throw new ConstituencyError("The list changed since you previewed it. Preview the file again before confirming.", "PREVIEW_CHANGED", 409);
       }
@@ -167,27 +170,43 @@ export async function confirmDelegateImport(eventId: string, actorUserId: string
       const churches = await churchIdsByName(tx);
       const idByLine = new Map<number, string>();
       for (const row of plan.rows) if (row.existingId) idByLine.set(row.line, row.existingId);
+      const stored = new Map(storedRows.map((row) => [row.id, row]));
 
-      for (const row of toWrite) {
-        const fields = row.fields!;
-        // Alternate-for links are set in a second pass, once every row of the file has an id.
-        const data = { ...dataFor(fields, churches), importBatchId };
-        if (row.status === "NEW") {
-          const created = await tx.constituencyDelegate.create({ data: { eventId, ...data }, select: { id: true } });
-          idByLine.set(row.line, created.id);
-        } else {
-          await tx.constituencyDelegate.update({
-            where: { id: row.existingId! },
-            data: { ...data, ...(fields.delegateType !== "ALTERNATE" ? { alternateForId: null } : {}) },
-          });
-        }
+      // New rows go in a few statements, with ids made here so the second pass can link to them; updates are one each.
+      const newRows = toWrite.filter((row) => row.status === "NEW");
+      for (const row of newRows) idByLine.set(row.line, randomUUID());
+      for (let from = 0; from < newRows.length; from += CREATE_CHUNK) {
+        await tx.constituencyDelegate.createMany({
+          data: newRows.slice(from, from + CREATE_CHUNK).map((row) => ({ id: idByLine.get(row.line)!, eventId, ...dataFor(row.fields!, churches), importBatchId })),
+        });
       }
+      const updates = toWrite.filter((row) => row.status === "UPDATED");
+      for (let from = 0; from < updates.length; from += UPDATE_CHUNK) {
+        await Promise.all(updates.slice(from, from + UPDATE_CHUNK).map((row) => tx.constituencyDelegate.update({
+          where: { id: row.existingId! },
+          data: { ...dataFor(row.fields!, churches), importBatchId, ...(row.fields!.delegateType !== "ALTERNATE" ? { alternateForId: null } : {}) },
+        })));
+      }
+      // An alternate whose regular delegate is no longer a regular delegate of its church loses the link, as one edit by hand does.
+      const stoodDown = updates
+        .filter((row) => {
+          const before = stored.get(row.existingId!);
+          return before?.delegateType === "REGULAR" && (row.fields!.delegateType !== "REGULAR" || normalizeKey(row.fields!.churchName) !== normalizeKey(before.churchName));
+        })
+        .map((row) => row.existingId!);
+      if (stoodDown.length > 0) await tx.constituencyDelegate.updateMany({ where: { eventId, alternateForId: { in: stoodDown } }, data: { alternateForId: null } });
+
+      // Alternate-for links are set in a second pass, once every row of the file has an id: one statement per regular delegate.
+      const linksByTarget = new Map<string, string[]>();
       for (const row of toWrite) {
         if (!row.alternateFor || row.fields?.delegateType !== "ALTERNATE") continue;
         const targetId = row.alternateFor.kind === "existing" ? row.alternateFor.id : idByLine.get(row.alternateFor.line);
         const ownId = idByLine.get(row.line);
         if (!targetId || !ownId || targetId === ownId) continue;
-        await tx.constituencyDelegate.update({ where: { id: ownId }, data: { alternateForId: targetId } });
+        linksByTarget.set(targetId, [...(linksByTarget.get(targetId) ?? []), ownId]);
+      }
+      for (const [targetId, ownIds] of linksByTarget) {
+        await tx.constituencyDelegate.updateMany({ where: { id: { in: ownIds } }, data: { alternateForId: targetId } });
       }
 
       const result = {
@@ -283,18 +302,23 @@ export async function createDelegate(eventId: string, actorUserId: string, form:
   });
 }
 
-export async function updateDelegate(eventId: string, delegateId: string, actorUserId: string, form: DelegateForm): Promise<{ id: string }> {
+export async function updateDelegate(eventId: string, delegateId: string, actorUserId: string, form: DelegateForm): Promise<{ id: string; clearedAlternates: number }> {
   return serializable(async (tx) => {
-    const current = await tx.constituencyDelegate.findFirst({ where: { id: delegateId, eventId }, select: { id: true } });
+    const current = await tx.constituencyDelegate.findFirst({ where: { id: delegateId, eventId }, select: { id: true, delegateType: true, normalizedChurch: true } });
     if (!current) throw new ConstituencyError("That delegate is not on this list.", "DELEGATE_NOT_FOUND", 404);
     const fields = fieldsOf(form);
     await assertNoSamePerson(tx, eventId, fields, delegateId);
     const alternateForId = await checkAlternateFor(tx, eventId, form, delegateId);
     await tx.constituencyDelegate.update({ where: { id: delegateId }, data: { ...dataFor(fields, await churchIdsByName(tx)), alternateForId } });
+    // An alternate stands in for a regular delegate of the same church: when this one stops being that, the links to it are cleared.
+    let clearedAlternates = 0;
+    if (current.delegateType === "REGULAR" && (fields.delegateType !== "REGULAR" || current.normalizedChurch !== normalizeKey(fields.churchName))) {
+      clearedAlternates = (await tx.constituencyDelegate.updateMany({ where: { eventId, alternateForId: delegateId }, data: { alternateForId: null } })).count;
+    }
     await tx.auditLog.create({
-      data: { eventId, actorUserId, action: "CONSTITUENCY_DELEGATE_UPDATED", entityType: "ConstituencyDelegate", entityId: delegateId, correlationId: randomUUID(), summary: "Changed a delegate on the constituency session list.", metadata: { delegateId } },
+      data: { eventId, actorUserId, action: "CONSTITUENCY_DELEGATE_UPDATED", entityType: "ConstituencyDelegate", entityId: delegateId, correlationId: randomUUID(), summary: "Changed a delegate on the constituency session list.", metadata: { delegateId, clearedAlternates } },
     });
-    return { id: delegateId };
+    return { id: delegateId, clearedAlternates };
   });
 }
 

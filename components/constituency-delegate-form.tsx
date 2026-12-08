@@ -88,20 +88,27 @@ export function ConstituencyDelegateForm({ eventId, initial, churches, areas, re
     setBusy(false);
     if (!result.ok) {
       const reason = String(result.body.message ?? "Try Save again.");
-      const field = typeof result.body.field === "string" ? FIELD_LABELS[result.body.field] : undefined;
-      const emailInUse = result.body.error === "EMAIL_IN_USE";
-      const target = field ?? (emailInUse ? FIELD_LABELS.email : undefined);
-      if (target) {
-        const key = Object.keys(FIELD_LABELS).find((name) => FIELD_LABELS[name] === target)!;
-        setFieldErrors({ [key]: reason });
-        showSummary([{ targetId: target.id, message: summaryMessage(target.label, reason) }]);
+      // Every field problem comes back in one answer; show them all, each next to its field and in the summary.
+      const problems: Array<{ field: string; message: string }> = Array.isArray(result.body.problems)
+        ? (result.body.problems as Array<{ field?: unknown; message?: unknown }>)
+          .filter((problem) => typeof problem.field === "string" && typeof problem.message === "string" && problem.field in FIELD_LABELS)
+          .map((problem) => ({ field: problem.field as string, message: problem.message as string }))
+        : [];
+      if (problems.length === 0) {
+        const single = typeof result.body.field === "string" && result.body.field in FIELD_LABELS ? result.body.field : result.body.error === "EMAIL_IN_USE" ? "email" : "";
+        if (single) problems.push({ field: single, message: reason });
+      }
+      if (problems.length > 0) {
+        setFieldErrors(Object.fromEntries(problems.map((problem) => [problem.field, problem.message])));
+        showSummary(problems.map((problem) => ({ targetId: FIELD_LABELS[problem.field].id, message: summaryMessage(FIELD_LABELS[problem.field].label, problem.message) })));
       } else {
         setMessage(notSavedMessage(reason));
       }
       return;
     }
     setFinished(true);
-    router.push(listHref);
+    const cleared = Number(result.body.clearedAlternates ?? 0);
+    router.push(savedHref(adding ? "added" : "updated", cleared));
     router.refresh();
   }
 
@@ -118,8 +125,13 @@ export function ConstituencyDelegateForm({ eventId, initial, churches, areas, re
       return;
     }
     setFinished(true);
-    router.push(listHref);
+    router.push(savedHref("removed", 0));
     router.refresh();
+  }
+
+  /** Back to the list with a note of what happened, shown there as a status message. */
+  function savedHref(what: "added" | "updated" | "removed", cleared: number) {
+    return `${listHref}${listHref.includes("?") ? "&" : "?"}saved=${what}${cleared > 0 ? `&cleared=${Math.min(cleared, 999)}` : ""}`;
   }
 
   const sameChurch = regulars.filter((choice) => choice.id !== initial.id && choice.church.trim().toLowerCase() === values.churchName.trim().toLowerCase());

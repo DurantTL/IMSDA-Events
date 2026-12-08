@@ -14,3 +14,6 @@
 .rowActions { white-space: nowrap; }
 .chipRow { display: flex; flex-wrap: wrap; gap: 6px; }
 .previewScroll { max-height: 420px; overflow: auto; }
+.savedNotice:focus { outline: 2px solid var(--imsda-navy); outline-offset: 2px; }
+.sortScope :global(.table-sort-button) { min-height: 44px; }
+.previewButton.previewButton { min-height: 44px; }
