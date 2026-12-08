@@ -9,7 +9,7 @@ import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { DataKeyUnavailableError } from "@/lib/secret-box";
 import { openBirthDate } from "@/modules/club-rosters/birth-dates";
 import { ageOn, calendarDateOf, clubYearFor } from "@/modules/club-rosters/domain";
-import type { MasterGuideAreaActor, MasterGuideClubActor } from "@/modules/master-guide/access";
+import type { MasterGuideAreaActor, MasterGuideClubActor, MasterGuideConferenceActor } from "@/modules/master-guide/access";
 import { areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { coordinatorMinistriesForAccount } from "@/modules/organizations/area-coordinators";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
@@ -31,6 +31,7 @@ import {
   BIRTH_DATE_UNREADABLE_MESSAGE,
   type RosterBirthDate,
 } from "@/modules/master-guide/domain";
+import { hasInvestitureFilters, type InvestitureFilters, type InvestitureRow } from "@/modules/master-guide/investiture-domain";
 
 /**
  * Master Guide candidates (#1698). Every function here re-checks that the club has the feature on, so a page or route that
@@ -452,5 +453,124 @@ export async function approveForArea(candidateId: string, actor: MasterGuideArea
       summary: "An Area Coordinator approved a Master Guide candidate.",
       metadata: { organizationId: candidate.organizationId, personId: candidate.personId, fromStatus: "CLUB_APPROVED", toStatus: "AREA_APPROVED", actorAttendeeAccountId: actor.accountId },
     }, tx);
+  });
+}
+
+export type ConferenceApprovalRow = {
+  id: string;
+  clubName: string;
+  clubKind: string | null;
+  name: string;
+  startedOn: string;
+  mentorName: string | null;
+  clubApprovedOn: string | null;
+  areaApprovedOn: string | null;
+  window: MasterGuideWindow | null;
+};
+
+/** Candidates the Area Coordinator approved and the conference has not yet, in clubs with the feature on, for the staff page. */
+export async function listConferenceApprovalQueue(now = new Date()): Promise<ConferenceApprovalRow[]> {
+  const today = calendarDateOf(now);
+  const candidates = await getPrisma().masterGuideCandidate.findMany({
+    where: {
+      status: "AREA_APPROVED",
+      organization: { type: "CLUB", guestEventId: null, clubOptionalFeatures: { some: { featureKey: MASTER_GUIDE_FEATURE_KEY } } },
+    },
+    select: {
+      id: true, startedOn: true, mentorName: true, clubApprovedAt: true, areaApprovedAt: true,
+      person: { select: { firstName: true, lastName: true } },
+      organization: { select: { name: true, clubKind: true } },
+    },
+  });
+  return candidates
+    .map((candidate): ConferenceApprovalRow => {
+      const startedOn = calendarDateOf(candidate.startedOn);
+      const clubApprovedOn = candidate.clubApprovedAt ? calendarDateOf(candidate.clubApprovedAt) : null;
+      return {
+        id: candidate.id,
+        clubName: candidate.organization.name,
+        clubKind: candidate.organization.clubKind,
+        name: formatPersonName(candidate.person),
+        startedOn,
+        mentorName: candidate.mentorName,
+        clubApprovedOn,
+        areaApprovedOn: candidate.areaApprovedAt ? calendarDateOf(candidate.areaApprovedAt) : null,
+        window: masterGuideWindow(startedOn, today, clubApprovedOn),
+      };
+    })
+    .sort((a, b) => a.clubName.localeCompare(b.clubName) || a.name.localeCompare(b.name));
+}
+
+/**
+ * The conference approves: AREA_APPROVED to CONFERENCE_APPROVED, the last step. The route has already checked the actor is a
+ * system administrator or an active Clubs Administrator. Only a candidate the Area Coordinator approved, in a conference club
+ * (never a visiting guest club) with the feature on; there is no going back, like the steps before it. Nothing else about the
+ * candidate changes. The audit entry holds ids and the status change only.
+ */
+export async function approveForConference(candidateId: string, actor: MasterGuideConferenceActor, now = new Date()) {
+  await getPrisma().$transaction(async (tx) => {
+    const candidate = await tx.masterGuideCandidate.findUnique({
+      where: { id: candidateId },
+      select: { id: true, organizationId: true, personId: true, status: true, organization: { select: { guestEventId: true } } },
+    });
+    if (!candidate || candidate.organization.guestEventId !== null) throw new MasterGuideError("NOT_FOUND", "That candidate could not be found.");
+    await assertClubAndFeature(tx, candidate.organizationId);
+    const status = isMasterGuideStatus(candidate.status) ? candidate.status : null;
+    if (!status || !canTransition(status, "CONFERENCE_APPROVED")) throw new MasterGuideError("WRONG_STATUS", "Only a candidate the Area Coordinator has approved can be approved here.");
+    const result = await tx.masterGuideCandidate.updateMany({
+      where: { id: candidateId, status: "AREA_APPROVED" },
+      data: { status: "CONFERENCE_APPROVED", conferenceApprovedAt: now, conferenceApprovedByUserId: actor.userId },
+    });
+    if (result.count === 0) throw new MasterGuideError("WRONG_STATUS", "Only a candidate the Area Coordinator has approved can be approved here.");
+    await writeAuditLog({
+      actorUserId: actor.userId,
+      action: "MASTER_GUIDE_CONFERENCE_APPROVED",
+      entityType: "MasterGuideCandidate",
+      entityId: candidateId,
+      summary: "The conference approved a Master Guide candidate.",
+      metadata: { organizationId: candidate.organizationId, personId: candidate.personId, fromStatus: "AREA_APPROVED", toStatus: "CONFERENCE_APPROVED", actorRole: actor.role },
+    }, tx);
+  });
+}
+
+/** Every conference-approved candidate in a conference club that has the feature on. Name, club, ministry, dates and mentor only. */
+export async function listInvestitureRows(): Promise<InvestitureRow[]> {
+  const candidates = await getPrisma().masterGuideCandidate.findMany({
+    where: {
+      status: "CONFERENCE_APPROVED",
+      conferenceApprovedAt: { not: null },
+      organization: { type: "CLUB", guestEventId: null, clubOptionalFeatures: { some: { featureKey: MASTER_GUIDE_FEATURE_KEY } } },
+    },
+    select: {
+      id: true, organizationId: true, startedOn: true, mentorName: true, conferenceApprovedAt: true,
+      person: { select: { firstName: true, lastName: true } },
+      organization: { select: { name: true, clubKind: true } },
+    },
+  });
+  return candidates.map((candidate): InvestitureRow => ({
+    id: candidate.id,
+    name: formatPersonName(candidate.person),
+    organizationId: candidate.organizationId,
+    clubName: candidate.organization.name,
+    clubKind: candidate.organization.clubKind,
+    clubYear: clubYearFor(candidate.conferenceApprovedAt!),
+    approvedOn: calendarDateOf(candidate.conferenceApprovedAt!),
+    startedOn: calendarDateOf(candidate.startedOn),
+    mentorName: candidate.mentorName,
+  }));
+}
+
+/**
+ * Records one investiture list export: who, which filters, how many rows. Never a row's contents. The filters are a club year
+ * and two calendar dates, each validated before they get here, so nothing a person typed reaches the entry.
+ */
+export async function auditInvestitureExport(input: { actor: MasterGuideConferenceActor; filters: InvestitureFilters; rowCount: number }) {
+  const filters = Object.fromEntries(Object.entries(input.filters).filter(([, value]) => Boolean(value)));
+  await writeAuditLog({
+    actorUserId: input.actor.userId,
+    action: "MASTER_GUIDE_INVESTITURE_EXPORTED",
+    entityType: "MasterGuideInvestitureList",
+    summary: "Exported the Master Guide investiture list as a CSV file.",
+    metadata: { actorRole: input.actor.role, rowCount: input.rowCount, filtered: hasInvestitureFilters(input.filters), filters },
   });
 }
