@@ -3,6 +3,7 @@ import {
   canEnableForEvent,
   dataDrivenReasons,
   eventModuleCatalog,
+  systemAdminOnlyModuleKeys,
   type EventModuleKey,
 } from "@/modules/event-modules/catalog";
 
@@ -210,7 +211,7 @@ export function buildFeatureRows(input: FeatureRowsInput): FeatureRow[] {
     const reason = forced
       ? (dataDrivenReasons[key] ?? "The event's data keeps this on.")
       : input.isSystemAdmin ? null : needsSystemAdmin;
-    const asks = !on && !input.isSystemAdmin && canConfigure && input.moduleRequestsEnabled;
+    const asks = !on && !input.isSystemAdmin && canConfigure && input.moduleRequestsEnabled && !systemAdminOnlyModuleKeys.includes(key);
     rows.push({
       id: `module:${key}`,
       title: definition.title,

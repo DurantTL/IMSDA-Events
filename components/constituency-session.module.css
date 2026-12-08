@@ -1,0 +1,16 @@
+.stack { display: grid; gap: 16px; }
+.formGrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.field { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.field input, .field select { min-height: 44px; font: inherit; font-weight: 400; }
+.help { margin: 4px 0 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.row button, .row a { min-height: 44px; }
+.counts { display: flex; flex-wrap: wrap; gap: 8px 12px; list-style: none; margin: 0; padding: 0; }
+.note { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.filters label { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.filters input, .filters select { min-height: 44px; font: inherit; font-weight: 400; }
+.searchField { flex: 1 1 240px; }
+.rowActions { white-space: nowrap; }
+.chipRow { display: flex; flex-wrap: wrap; gap: 6px; }
+.previewScroll { max-height: 420px; overflow: auto; }
