@@ -175,11 +175,10 @@ export default async function SystemAdminPage({
           <span>You can&rsquo;t open that event with this account. Ask a system administrator if you need access, or choose an event below to continue.</span>
         </div>
       )}
-      <section className={styles.hero} aria-labelledby="system-home-heading">
+      <section className={styles.hero} aria-label="System administration">
         <div>
           <span className={styles.adminBadge}><ShieldCheck aria-hidden="true" size={16} /> {systemRoleText.SYSTEM_ADMIN.name}</span>
           <p className="eyebrow">All events</p>
-          <h2 id="system-home-heading">System administration</h2>
           <p>Everything waiting across every event. Each link opens the page that can change the record; nothing on this page approves or changes anything.</p>
           {updatedAt && <p className={styles.updated} data-testid="updated-stamp">Updated {updatedAt}</p>}
         </div>
@@ -408,7 +407,7 @@ export default async function SystemAdminPage({
         {!health && <Unavailable what="System health" />}
         {healthNote && <p className={styles.healthNote} role="status" data-testid="health-note">{healthNote}</p>}
         <div className={styles.healthGrid} data-testid="health-signals">
-          {healthSignals.map(({ key, name, checked, state, label, detail, freshness, when, items }) => {
+          {healthSignals.map(({ key, name, checked, state, label, detail, freshness, when, items, technical }) => {
             const Icon = healthIcons[key];
             return (
               <article key={key} data-signal={key} data-freshness={freshness}>
@@ -422,6 +421,12 @@ export default async function SystemAdminPage({
                   <div><dt>Result</dt><dd>{detail}</dd></div>
                   <div><dt>When</dt><dd>{when}</dd></div>
                 </dl>
+                {technical && (
+                  <details className={styles.healthTechnical}>
+                    <summary>Technical details</summary>
+                    <p>{technical}</p>
+                  </details>
+                )}
                 {items && (
                   <ul className={styles.alertList}>
                     {items.map((summary, index) => <li key={`${index}-${summary}`}>{summary}</li>)}
@@ -481,7 +486,7 @@ export default async function SystemAdminPage({
             <strong>System version</strong>
             <p>
               App v{packageInfo.version}
-              {release.sha ? ` · release ${release.sha.slice(0, 7)}` : " · release commit unknown"}
+              {release.sha ? ` · release ${release.sha.slice(0, 7)}` : " · Release: not recorded"}
               {release.buildId ? ` · build ${release.buildId}` : ""}
             </p>
             <p>Changes when this deployment last changed. Compare after a deploy to confirm it took.</p>
