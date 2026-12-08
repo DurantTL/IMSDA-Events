@@ -104,7 +104,7 @@ export default async function ClubFormSubmissionPage({
         <p className="inline-notice" data-testid="deletion-requested" role="status">Deletion requested. The conference&apos;s Clubs Administrator will decide. Your reason: {deletionRequest.reason}</p>
       )}
       {deletionRequest?.status === "DECLINED" && (
-        <p className="inline-notice" data-testid="deletion-declined" role="status">Your request to delete this form was declined: {deletionRequest.decisionNote}</p>
+        <p className="inline-notice error" data-testid="deletion-declined" role="status">Your request to delete this form was declined: {deletionRequest.decisionNote}</p>
       )}
       <ClubFormSubmissionView submission={submission} />
     </div>

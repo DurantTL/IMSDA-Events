@@ -9317,10 +9317,6 @@ model ClubFormTemplateVersion {
   @@unique([templateId, version])
 }
 
-/// One filled-in club form (#610). `answers` holds only non-sensitive answers;
-/// sensitive ones are sealed into `sealedSensitiveAnswers` (AES-256-GCM, key
-/// bound to this row's id). Every read of a row with sensitive answers writes
-/// an audit row that carries no answer text.
 enum ClubFormDeletionRequestStatus {
   REQUESTED
   APPROVED
@@ -9329,8 +9325,9 @@ enum ClubFormDeletionRequestStatus {
 }
 
 /// A club director's request to delete a filled form that holds health or other private answers, with the reason. A Clubs
-/// Administrator or system administrator approves (the form is then deleted) or declines. The row keeps no answers and no
-/// names: the form, the club, the reason and who decided. `submissionId` is cleared when the form is deleted.
+/// Administrator or system administrator approves (the form is then deleted) or declines. The row keeps no answers: the
+/// form, the club, the director's own reason (free text, shown to the administrator) and who decided. `submissionId` is
+/// cleared when the form is deleted.
 model ClubFormDeletionRequest {
   id                   String                        @id @default(cuid())
   organizationId       String
@@ -9355,6 +9352,10 @@ model ClubFormDeletionRequest {
   @@index([submissionId])
 }
 
+/// One filled-in club form (#610). `answers` holds only non-sensitive answers;
+/// sensitive ones are sealed into `sealedSensitiveAnswers` (AES-256-GCM, key
+/// bound to this row's id). Every read of a row with sensitive answers writes
+/// an audit row that carries no answer text.
 model ClubFormSubmission {
   id                     String                   @id @default(cuid())
   templateId             String

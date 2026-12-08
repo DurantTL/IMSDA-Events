@@ -19,7 +19,7 @@ export function ClubFormDeletionRequestsAdmin({ requests }: { requests: OpenDele
     let note = "";
     if (kind === "approve") {
       if (!(await askConfirm({
-        title: `Delete the ${request.formName} for ${request.clubName}`,
+        title: `Delete the ${request.formName}${request.subjectName ? ` for ${request.subjectName}` : ""} (${request.clubName})`,
         body: <p>This permanently deletes the filled form, its answers and its private link. The audit log keeps who approved it, never the answers. This can&apos;t be undone.</p>,
         confirmLabel: "Approve and delete",
         destructive: true,
@@ -43,12 +43,12 @@ export function ClubFormDeletionRequestsAdmin({ requests }: { requests: OpenDele
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note }),
       });
-      const result = await response.json().catch(() => ({})) as { message?: string };
+      const result = await response.json().catch(() => ({})) as { message?: string; deleted?: boolean };
       if (!response.ok) {
         setError(result.message ?? "The request could not be decided.");
         return;
       }
-      setNotice(kind === "approve" ? "Form deleted." : "Request declined.");
+      setNotice(kind === "decline" ? "Request declined." : result.deleted === false ? "That form was already gone, so the request was closed." : "Form deleted.");
       router.refresh();
     } catch {
       setError("The request could not be decided. Check your connection and try again.");
@@ -77,7 +77,7 @@ export function ClubFormDeletionRequestsAdmin({ requests }: { requests: OpenDele
                 {requests.map((request) => (
                   <tr key={request.id} role="row">
                     <th role="rowheader" scope="row" translate="no">{request.clubName}</th>
-                    <td {...cardCell("Form")}>{request.formName}</td>
+                    <td {...cardCell("Form")}>{request.formName}{request.subjectName ? <> for <span translate="no">{request.subjectName}</span></> : ""}</td>
                     <td {...cardCell("Reason")}>{request.reason}</td>
                     <td {...cardCell("Asked")}>{formatInConferenceTime(request.requestedAt, { month: "short", day: "numeric", year: "numeric" })}</td>
                     <td {...cardCell(null)}>

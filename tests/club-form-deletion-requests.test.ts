@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   requestFindFirst: vi.fn(),
   requestCreate: vi.fn(),
   requestUpdate: vi.fn(),
+  requestUpdateMany: vi.fn(),
 }));
 
 const client = {
@@ -18,7 +19,7 @@ const client = {
   clubFormSubmission: { findFirst: mocks.submissionFindFirst, delete: mocks.submissionDelete },
   clubFormLink: { delete: mocks.linkDelete },
   messageOutbox: { updateMany: mocks.outboxUpdateMany },
-  clubFormDeletionRequest: { findFirst: mocks.requestFindFirst, create: mocks.requestCreate, update: mocks.requestUpdate },
+  clubFormDeletionRequest: { findFirst: mocks.requestFindFirst, create: mocks.requestCreate, update: mocks.requestUpdate, updateMany: mocks.requestUpdateMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
 
@@ -130,7 +131,7 @@ describe("the Clubs Administrator decides", () => {
   it("closes the request when the form is already gone", async () => {
     mocks.requestFindFirst.mockResolvedValue(waiting);
     mocks.submissionFindFirst.mockResolvedValue(null);
-    await expect(approveClubFormDeletion(admin, "req-1", {})).rejects.toMatchObject({ code: "SUBMISSION_NOT_FOUND" });
+    await expect(approveClubFormDeletion(admin, "req-1", {})).resolves.toEqual({ deleted: false });
     expect(mocks.requestUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED" }) }));
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
   });

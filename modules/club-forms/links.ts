@@ -327,6 +327,8 @@ export async function lockSubmissionForDelete(tx: Prisma.TransactionClient, subm
 
 /** Deletes the submission, then the private link it came from (cancelling an email still waiting to go out). The caller audits first. */
 export async function removeSubmissionAndLink(tx: Prisma.TransactionClient, submission: { id: string; linkId: string | null; link: { messageId: string | null } | null }) {
+  // A deletion request still waiting for this form has nothing left to decide: close it, so none is left without a form.
+  await tx.clubFormDeletionRequest.updateMany({ where: { submissionId: submission.id, status: "REQUESTED" }, data: { status: "CANCELLED", decidedAt: new Date(), decisionNote: "The form was deleted." } });
   await tx.clubFormSubmission.delete({ where: { id: submission.id } });
   if (submission.linkId) {
     if (submission.link?.messageId) {
@@ -366,7 +368,7 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
     if (!submission) throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form could not be found.");
     if (!clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers })) {
       throw new ClubFormError("FORBIDDEN", submission.hasSensitiveAnswers
-        ? "This form holds health or other private answers, so it can't be deleted here. Ask the conference office to delete it, with the reason."
+        ? "This form holds health or other private answers, so it can't be deleted here. Use Request deletion on the form and give the reason; the Clubs Administrator decides."
         : "The conference keeps this form, so it can't be deleted from the club.");
     }
     await lockSubmissionForDelete(tx, submission);

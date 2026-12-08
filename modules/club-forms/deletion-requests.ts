@@ -10,7 +10,7 @@ import { deletionDecisionSchema, deletionRequestSchema } from "@/modules/club-fo
 /**
  * Deleting a filled form that holds health or other private answers (Caleb, Dec 8, 2026): the club's director or deputy
  * can't delete it directly. They ask, with a reason; a Clubs Administrator or system administrator approves (the form and its
- * link are then deleted) or declines with a note. The request row and the audit rows keep no answers and no names.
+ * link are then deleted) or declines with a note. The audit rows keep no answers and no names; the request row keeps the director's own reason.
  */
 
 type Admin = { id: string };
@@ -103,12 +103,13 @@ export async function listOpenDeletionRequests() {
     where: { status: "REQUESTED" },
     orderBy: { requestedAt: "asc" },
     take: 200,
-    select: { id: true, reason: true, requestedAt: true, templateKey: true, organization: { select: { name: true } }, submission: { select: { template: { select: { name: true } } } } },
+    select: { id: true, reason: true, requestedAt: true, templateKey: true, organization: { select: { name: true } }, submission: { select: { subjectName: true, template: { select: { name: true } } } } },
   });
   return rows.map((row) => ({
     id: row.id,
     clubName: row.organization.name,
     formName: row.submission?.template.name ?? row.templateKey,
+    subjectName: row.submission?.subjectName ?? "",
     reason: row.reason,
     requestedAt: row.requestedAt.toISOString(),
   }));
@@ -131,8 +132,9 @@ export async function approveClubFormDeletion(admin: Admin, requestId: string, r
       })
       : null;
     if (!submission) {
+      // Returns instead of throwing, so closing the request is saved (a throw would undo it).
       await tx.clubFormDeletionRequest.update({ where: { id: request.id }, data: { status: "CANCELLED", decidedAt: new Date(), decisionNote: "The form no longer exists." }, select: { id: true } });
-      throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form no longer exists, so the request was closed.");
+      return { deleted: false as const };
     }
     if (!clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: request.templateKey, hasSensitiveAnswers: false })) {
       throw new ClubFormError("FORBIDDEN", "The conference keeps this form, so it can't be deleted.");
@@ -158,6 +160,7 @@ export async function approveClubFormDeletion(admin: Admin, requestId: string, r
     }, tx);
     await tx.clubFormDeletionRequest.update({ where: { id: request.id }, data: { status: "APPROVED", decidedByUserId: admin.id, decidedAt: new Date(), decisionNote: note }, select: { id: true } });
     await removeSubmissionAndLink(tx, submission);
+    return { deleted: true as const };
   });
 }
 

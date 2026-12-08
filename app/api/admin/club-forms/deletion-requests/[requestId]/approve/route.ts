@@ -13,8 +13,8 @@ async function postHandler(request: Request, context: RouteContext) {
   try {
     const admin = await requireClubsAdministration();
     const { requestId } = await context.params;
-    await approveClubFormDeletion(admin, requestId, await readClubFormJson(request));
-    return Response.json({ ok: true }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
+    const { deleted } = await approveClubFormDeletion(admin, requestId, await readClubFormJson(request));
+    return Response.json({ ok: true, deleted }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
   } catch (error) {
     return clubFormApiError(error, "Deciding a club form deletion request");
   }

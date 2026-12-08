@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   chargeUpdate: vi.fn(),
   attemptFindFirst: vi.fn(),
   reconcile: vi.fn(),
+  requestUpdateMany: vi.fn(),
 }));
 
 const client = {
@@ -21,6 +22,7 @@ const client = {
   clubFormSubmission: { findFirst: mocks.submissionFindFirst, delete: mocks.submissionDelete },
   clubFormLink: { delete: mocks.linkDelete },
   clubMadeFormLink: { delete: mocks.madeLinkDelete },
+  clubFormDeletionRequest: { updateMany: mocks.requestUpdateMany },
   clubMadeFormReply: { findFirst: mocks.replyFindFirst },
   clubCharge: { findFirst: mocks.chargeFindFirst, update: mocks.chargeUpdate },
   clubCardPaymentAttempt: { findFirst: mocks.attemptFindFirst },
@@ -91,9 +93,9 @@ describe("deleting a filled club form", () => {
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
   });
 
-  it("refuses a form with sensitive (health) answers and points to the conference office", async () => {
+  it("refuses a form with sensitive (health) answers and points to Request deletion", async () => {
     mocks.submissionFindFirst.mockResolvedValue({ id: "sub-5", templateId: "t-1", linkId: "link-5", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null, template: { key: "annual_health_form" }, link: null });
-    await expect(deleteClubFormSubmission(director, "club-a", "sub-5")).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("conference office") });
+    await expect(deleteClubFormSubmission(director, "club-a", "sub-5")).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("Request deletion") });
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
