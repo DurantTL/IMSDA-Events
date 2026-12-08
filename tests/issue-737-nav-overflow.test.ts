@@ -108,24 +108,31 @@ describe("club portal child routes keep their tab (#737)", () => {
   it("maps export, print and year-end pages to their parent", () => {
     expect(active(`${base}/roster/export`)).toEqual(["Roster"]);
     expect(active(`${base}/roster/m1/health`)).toEqual(["Roster"]);
-    expect(active(`${base}/exports/honors`)).toEqual(["Honors"]);
-    expect(active(`${base}/exports/class-tracking`)).toEqual(["Class tracking"]);
+    expect(active(`${base}/exports/honors`)).toEqual(["Roster"]);
+    expect(active(`${base}/exports/class-tracking`)).toEqual(["Roster"]);
     expect(active(`${base}/orders/print`)).toEqual(["Orders"]);
-    expect(active(`${base}/reports/year-end/2026`)).toEqual(["Monthly Records"]);
-    expect(active(`${base}/reports/2026-09`)).toEqual(["Monthly Records"]);
+    expect(active(`${base}/reports/year-end/2026`)).toEqual(["Records"]);
+    expect(active(`${base}/reports/2026-09`)).toEqual(["Records"]);
+    // A tab is lit on every page of its pills, and each pill on its own pages.
+    for (const path of ["/honors", "/class-tracking"]) expect(active(`${base}${path}`)).toEqual(["Roster"]);
+    for (const path of ["/forms", "/forms/f1", "/health"]) expect(active(`${base}${path}`)).toEqual(["Records"]);
+    const pills = (pathname: string, tab: string) => director.find((item) => item.label === tab)!.pills!.filter((pill) => isAccountNavItemActive(pathname, pill)).map((pill) => pill.label);
+    expect(pills(`${base}/exports/honors`, "Roster")).toEqual(["Honors"]);
+    expect(pills(`${base}/exports/class-tracking`, "Roster")).toEqual(["Class tracking"]);
+    expect(pills(`${base}/reports/year-end/2026`, "Records")).toEqual(["Monthly Records"]);
+    expect(pills(`${base}/health`, "Records")).toEqual(["Health"]);
   });
 
   it("keeps existing active states", () => {
     expect(active(base)).toEqual(["Home"]);
-    expect(active(`${base}/events/e1/packet`)).toEqual(["Club events"]);
-    expect(active(`${base}/exports/class-tracking`)).not.toContain("Honors");
+    expect(active(`${base}/events/e1/packet`)).toEqual(["Events"]);
   });
 
   it("applies to the reporter menu too, and keeps the labels and order", () => {
     const reporter = clubReporterNavItems({ base, capabilities: clubCapabilities("DIRECTOR") });
     expect(active(`${base}/reports/year-end/2026`, reporter)).toEqual(["Monthly Records"]);
     expect(director.map((item) => item.label)).toEqual(
-      ["Home", "Roster", "Honors", "Class tracking", "Club events", "Forms", "Health", "Monthly Records", "Orders", "Club settings"],
+      ["Home", "Roster", "Events", "Records", "Orders", "Club settings"],
     );
   });
 

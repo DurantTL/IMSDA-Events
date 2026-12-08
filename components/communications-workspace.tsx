@@ -3,7 +3,7 @@
 import { useBranding } from "@/components/branding-provider";
 import { Money } from "@/components/exact-value";
 import { EventSetupHelp } from "@/components/event-setup-help";
-import { TabList, TabPanel } from "@/components/tab-list";
+import { CommunicationsTabs, communicationsPanelId, communicationsTabId } from "@/components/communications-tabs";
 import { ActionsMenu } from "@/components/actions-menu";
 import { savedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
@@ -27,7 +27,6 @@ import {
   RefreshCw,
   Save,
   Send,
-  Settings,
   Shirt,
   Users,
   WalletCards,
@@ -159,13 +158,12 @@ type MessagingSettingsDraft = {
   internalNotificationEmails: string;
 };
 
-export const communicationsTabId = (view: CommunicationsView) => `communications-tab-${view}`;
-export const communicationsPanelId = (view: CommunicationsView) => `communications-panel-${view}`;
+export { communicationsPanelId, communicationsTabId };
 
-/** A view's tab panel when the tab row is shown; just the view when it is not (nothing then labels a panel). */
+/** A view's panel when the tool row is shown (the row's button names it); just the view when it is not. */
 function ViewPanel({ managed, view, children }: { managed: boolean; view: CommunicationsView; children: ReactNode }) {
   if (!managed) return <>{children}</>;
-  return <TabPanel id={communicationsPanelId(view)} tabId={communicationsTabId(view)}>{children}</TabPanel>;
+  return <div className={styles.panel} id={communicationsPanelId(view)}>{children}</div>;
 }
 
 /** The sender name field's starting value: the saved one, else the product name from Platform settings. */
@@ -1516,15 +1514,6 @@ export function CommunicationsWorkspace({
     }
   }
 
-  const tabs: Array<{ id: CommunicationsView; label: string; icon: typeof Mail }> = [
-    { id: "announcements", label: "Announcements", icon: Megaphone },
-    { id: "reminders", label: "Balance reminders", icon: Bell },
-    { id: "shirt-sizes", label: "Shirt sizes", icon: Shirt },
-    { id: "templates", label: "Message templates", icon: FileText },
-    { id: "deliveries", label: "Delivery log", icon: Inbox },
-    { id: "settings", label: "Settings", icon: Settings },
-  ];
-
   const broadcastConfirm = announcementBroadcastConfirmState(broadcastReview
     ? { loading: broadcastReviewLoading, error: broadcastReviewError, preview: broadcastReview.preview, warningsAcknowledged: broadcastWarningsAcknowledged }
     : null);
@@ -1542,25 +1531,13 @@ export function CommunicationsWorkspace({
           </button>
         ) : undefined}
         below={canManage ? (
-          <TabList
-            label="Communication tools"
-            className="communications-tabs"
-            selectedClassName="active"
-            activation="manual"
-            selectedKey={view}
-            onSelect={(key) => void changeView(key as CommunicationsView)}
-            tabs={tabs.map(({ id, label, icon: Icon }) => ({
-              key: id,
-              id: communicationsTabId(id),
-              // Only the open view is in the page (and only once its data is), so only its tab names a panel.
-              panelId: view === id && (id === "announcements" || messaging) ? communicationsPanelId(id) : undefined,
-              label: (
-                <>
-                  <Icon aria-hidden="true" size={17} /> {label}
-                  {id === "deliveries" && messaging && <span className="count-badge">{Object.values(messaging.counts).reduce((sum, count) => sum + count, 0)}</span>}
-                </>
-              ),
-            }))}
+          <CommunicationsTabs
+            current={view}
+            deliveryCount={messaging ? Object.values(messaging.counts).reduce((sum, count) => sum + count, 0) : undefined}
+            eventId={eventId}
+            onSelectView={(next) => void changeView(next)}
+            // Only the open view is in the page (and only once its data is), so only its button names a panel.
+            panelFor={view === "announcements" || messaging ? view : null}
           />
         ) : undefined}
       />

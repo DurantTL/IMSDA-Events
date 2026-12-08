@@ -4,7 +4,7 @@ import { areaTabSpecs, railItems, staffAreaOrder, type StaffAreaViewer } from "@
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
 import { adminHubs } from "@/components/system-navigation";
 import { ADMIN_ROLES } from "@/modules/access/admin-roles-domain";
-import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems } from "@/modules/club-rosters/portal-nav";
+import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems, flattenNavItems } from "@/modules/club-rosters/portal-nav";
 import { buildHubView, type HubKey, type HubViewer } from "@/modules/system-admin/admin-hubs-model";
 
 /**
@@ -71,7 +71,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
   const clubBase = "/account/clubs/[organizationId]";
   const leader = { roster: true, registerForEvents: true, seeBirthDates: true, manageTeam: true, editProfile: true, submitReports: true, guardians: true };
   const items = [
-    ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true }),
+    ...flattenNavItems(clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true })),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
     ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true }),

@@ -14,7 +14,7 @@ import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { listEnabledClubFeatures } from "@/modules/club-features/repository";
 import { clubToolSearchPages, clubToolsTabVisible } from "@/modules/club-features/tools";
 import { clubYearFor } from "@/modules/club-rosters/domain";
-import { clubPortalNavItems, clubReporterNavItems, clubShellNavigation } from "@/modules/club-rosters/portal-nav";
+import { clubPortalNavItems, clubReporterNavItems, clubShellNavigation, flattenNavItems } from "@/modules/club-rosters/portal-nav";
 import { clubCapabilities, clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
 
 // Every page under a club's portal is an authenticated leader/director
@@ -75,9 +75,10 @@ export default async function ClubLayout({
           <ClubBannerTools>
             <ClubBannerYear currentYear={clubYearFor(new Date())} />
             {shellNav.length > 0 && <ClubPortalSearch pages={[
-              ...shellNav.map(({ href, label }) => ({ href, label })),
+              // Pills (Honors, Class tracking, Forms, Health) are findable too, not only the seven tabs.
+              ...flattenNavItems(shellNav).map(({ href, label }) => ({ href, label })),
               // Feature pages are findable without being tabs; the Club tools page is already a tab when shown.
-              ...toolSearchPages.filter((page) => !shellNav.some((item) => item.href === page.href)),
+              ...toolSearchPages.filter((page) => !flattenNavItems(shellNav).some((item) => item.href === page.href)),
             ]} />}
           </ClubBannerTools>
         </div>
