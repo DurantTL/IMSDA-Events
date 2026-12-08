@@ -2086,6 +2086,7 @@ model AdminAlertFeedReceipt {
 
 model Event {
   constituencyDelegates ConstituencyDelegate[]
+  constituencySessionSettings ConstituencySessionSettings?
   registrationSavedViews RegistrationSavedView[]
   baptismFollowUpSetting BaptismFollowUpSetting?
   id                   String             @id @default(cuid())
@@ -13774,7 +13775,8 @@ enum ConstituencyDelegateType {
 
 /// A delegate on one event's constituency session list (#2047, slice 1). Staff-only personal data: no public page, never in audit
 /// metadata with names. `organizationId` links a church when the name matches one; `churchName` is always kept as the list gave it.
-/// Check-in, clicker numbers and quorum are later slices and add their own columns.
+/// Slice 2 (#2047) adds check-in: when, by whom (an id only), in person or virtual, a clicker number and the absent regular delegate
+/// whose seat an alternate takes. Badges and church submission are later slices.
 model ConstituencyDelegate {
   id               String                   @id @default(cuid())
   eventId          String
@@ -13793,6 +13795,15 @@ model ConstituencyDelegate {
   /// The delegate this alternate would sit in place of (same church).
   alternateForId   String?
   importBatchId    String?
+  /// Set when staff check the delegate in; cleared by undo and by the admin dry-run reset.
+  checkedInAt      DateTime?
+  /// The staff user who checked the delegate in. An id only, no relation: a deleted user must not block the list.
+  checkedInByUserId String?
+  attendanceMode   ConstituencyAttendanceMode?
+  /// The voting keypad number handed out at check-in. Unique within an event while set, so no two delegates share one.
+  clickerNumber    Int?
+  /// For a checked-in alternate: the absent regular delegate of the same church whose seat this alternate takes. One alternate per seat.
+  standsInForId    String?
   createdAt        DateTime                 @default(now())
   updatedAt        DateTime                 @updatedAt
 
@@ -13800,10 +13811,34 @@ model ConstituencyDelegate {
   organization Organization?          @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   alternateFor ConstituencyDelegate?  @relation("ConstituencyAlternate", fields: [alternateForId], references: [id], onDelete: SetNull)
   alternates   ConstituencyDelegate[] @relation("ConstituencyAlternate")
+  standsInFor  ConstituencyDelegate?  @relation("ConstituencyStandsIn", fields: [standsInForId], references: [id], onDelete: SetNull)
+  stoodInBy    ConstituencyDelegate?  @relation("ConstituencyStandsIn")
 
   @@unique([eventId, email])
+  @@unique([eventId, clickerNumber])
+  @@unique([standsInForId])
+  @@index([eventId, checkedInAt])
   @@index([eventId, normalizedChurch])
   @@index([eventId, normalizedName])
   @@index([eventId, delegateType])
   @@index([organizationId])
+}
+
+enum ConstituencyAttendanceMode {
+  IN_PERSON
+  VIRTUAL
+}
+
+/// One event's constituency session settings and live-meeting state (#2047, slice 2): the quorum percent, whether virtual attendance
+/// counts, and the audited moment the meeting was declared open. A missing row means the defaults (51 percent, in person only, not open).
+model ConstituencySessionSettings {
+  eventId           String    @id
+  quorumPercent     Int       @default(51)
+  virtualAllowed    Boolean   @default(false)
+  meetingOpenedAt   DateTime?
+  /// The staff user who declared the meeting open. An id only.
+  meetingOpenedByUserId String?
+  updatedAt         DateTime  @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 }

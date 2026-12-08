@@ -30,7 +30,7 @@ const CREATE_CHUNK = 500;
 const UPDATE_CHUNK = 25;
 
 /** Runs `work` serializable, and again when it loses a race (a serialization failure, or two writers for one email). */
-async function serializable<T>(work: (tx: Tx) => Promise<T>, timeout = 30_000): Promise<T> {
+export async function serializable<T>(work: (tx: Tx) => Promise<T>, timeout = 30_000): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await getPrisma().$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout });
@@ -42,7 +42,7 @@ async function serializable<T>(work: (tx: Tx) => Promise<T>, timeout = 30_000): 
   }
 }
 
-async function requireEvent(client: Client, eventId: string) {
+export async function requireEvent(client: Client, eventId: string) {
   const event = await client.event.findUnique({ where: { id: eventId }, select: { id: true } });
   if (!event) throw new ConstituencyError("That event could not be found.", "EVENT_NOT_FOUND", 404);
 }

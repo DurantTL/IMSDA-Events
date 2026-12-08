@@ -17,3 +17,13 @@
 .savedNotice:focus { outline: 2px solid var(--imsda-navy); outline-offset: 2px; }
 .sortScope :global(.table-sort-button) { min-height: 44px; }
 .previewButton.previewButton { min-height: 44px; }
+.fieldset { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.fieldset legend { padding: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.choice { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.choice input { width: 24px; height: 24px; flex: none; }
+.undo { display: inline-grid; gap: 4px; }
+.statGrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 0; padding: 0; list-style: none; }
+.stat { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.statValue { font-size: max(var(--type-staff-floor, 0px), 1.5rem); font-weight: 700; }
+.statLabel { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.quorumLine { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); font-weight: 600; }
