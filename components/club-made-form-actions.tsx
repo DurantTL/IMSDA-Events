@@ -193,7 +193,7 @@ export function RevokeMadeFormLinkButton({ organizationId, formId, linkId, name 
 }
 
 /** Deletes one family's answer and their link, so the form can be sent to them again. The server refuses an answer paid by card. */
-export function DeleteMadeFormReplyButton({ organizationId, formId, replyId, name }: { organizationId: string; formId: string; replyId: string; name: string }) {
+export function DeleteMadeFormReplyButton({ organizationId, formId, replyId, name, markedPaid = false }: { organizationId: string; formId: string; replyId: string; name: string; markedPaid?: boolean }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -202,7 +202,7 @@ export function DeleteMadeFormReplyButton({ organizationId, formId, replyId, nam
   async function remove() {
     if (!(await askConfirm({
       title: `Delete the answer from ${name}`,
-      body: <p>This deletes their answers and their link. You can send the form to them again afterwards. This can&apos;t be undone.</p>,
+      body: <p>This deletes their answers and their link. You can send the form to them again afterwards.{markedPaid && " It is ticked Paid: that mark is deleted with the answer, so keep your own record of the payment."} This can&apos;t be undone.</p>,
       confirmLabel: "Delete answer",
       destructive: true,
     }))) return;

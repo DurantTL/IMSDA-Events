@@ -494,3 +494,8 @@ export function viewerAuditFields(viewer: ClubFormsViewer): {
 function unionKeys(stored: readonly string[], seed: readonly string[] = []) {
   return [...new Set([...stored, ...seed])];
 }
+
+/** Whether a club may delete a filled form: not an open application and not a TLT form, which the conference keeps. */
+export function clubMayDeleteSubmission(row: { enteredVia: string; templateKey: string }) {
+  return row.enteredVia !== "OPEN_APPLICATION" && !isTltFormTemplateKey(row.templateKey);
+}

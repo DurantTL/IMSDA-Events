@@ -33,7 +33,7 @@ import ClubFormsPage from "@/app/(public)/account/(portal)/clubs/[organizationId
 const template = (key: string, name: string, fillMode: "FAMILY" | "CLUB") => ({ key, name, description: `${name} description`, fillMode });
 const link = (overrides: Record<string, unknown>) => ({
   id: "link-1", delivery: "SENT", templateKey: "permission", templateName: "Permission Slip", recipientEmail: "parent@example.test", subjectName: "",
-  state: "OPEN", expiresAt: "2026-11-15T00:00:00.000Z", usedAt: null, createdAt: "2026-10-20T00:00:00.000Z", clubYear: "2026-27", submissionId: null, ...overrides,
+  state: "OPEN", expiresAt: "2026-11-15T00:00:00.000Z", usedAt: null, createdAt: "2026-10-20T00:00:00.000Z", clubYear: "2026-27", submissionId: null, canDelete: true, ...overrides,
 });
 const filled = (overrides: Record<string, unknown>) => ({
   id: "sub-1", templateName: "Permission Slip", subjectName: "Jordan Sample", status: "SUBMITTED", enteredVia: "LINK",
@@ -87,7 +87,8 @@ describe("Delete on the links table", () => {
     const answered = rows.find((row) => row.includes("Answered Slip"))!;
     expect(unused).toContain("Delete");
     expect(unused).toContain(" the Unused Slip link");
-    expect(answered).not.toContain("Delete");
+    expect(answered).not.toContain(" the Answered Slip link");
+    expect(answered).toContain(" the Answered Slip");
     expect(answered).toContain("Open form");
   });
 });

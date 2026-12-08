@@ -246,7 +246,7 @@ export function DeleteClubFormSubmissionButton({ organizationId, submissionId, f
   return (
     <>
       {confirmDialog}
-      <button className="text-button" disabled={saving} onClick={remove} type="button">
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">
         {saving ? "Deleting…" : "Delete"}<span className="sr-only">{` the ${label}`}</span>
       </button>
       {error && <small className="club-report-problem" role="alert">{error}</small>}

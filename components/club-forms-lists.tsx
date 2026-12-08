@@ -5,6 +5,7 @@ import { Printer, UserPlus } from "lucide-react";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
 import { DeleteClubFormLinkButton, DeleteClubFormSubmissionButton, RevokeClubFormLinkButton } from "@/components/club-forms-actions";
+import { clubMayDeleteSubmission } from "@/modules/club-forms/domain";
 import type { PastYearGroup } from "@/modules/club-forms/past-years-domain";
 import type { ClubFormLinkRow } from "@/modules/club-forms/links";
 import type { ClubFormSubmissionListRow } from "@/modules/club-forms/submissions";
@@ -87,7 +88,7 @@ export function ClubFormLinksTable({ links, organizationId, base, caption = "Pri
                 {link.state === "OPEN" && <RevokeClubFormLinkButton linkId={link.id} organizationId={organizationId} />}
                 {!link.submissionId && <DeleteClubFormLinkButton formName={link.templateName} linkId={link.id} organizationId={organizationId} />}
                 {link.submissionId && <Link className="text-button" href={`${base}/submissions/${link.submissionId}`}>Open form</Link>}
-                {link.submissionId && <DeleteClubFormSubmissionButton formName={link.templateName} organizationId={organizationId} submissionId={link.submissionId} />}
+                {link.submissionId && link.canDelete && <DeleteClubFormSubmissionButton formName={link.templateName} organizationId={organizationId} submissionId={link.submissionId} />}
               </td>
             </tr>
           ))}
@@ -124,7 +125,7 @@ export function FilledFormsTable({ submissions, base, organizationId, caption = 
                     {row.status === "DRAFT" ? "Open" : <><Printer aria-hidden="true" size={13} /> View and print</>}
                   </Link>
                   {row.canAddToRoster && <Link className={`secondary-button ${styles.rowAction}`} href={`${base}/submissions/${row.id}/roster`}><UserPlus aria-hidden="true" size={13} /> Add to roster<span className="sr-only">{` from the ${row.templateName}${row.subjectName ? ` for ${row.subjectName}` : ""}`}</span></Link>}
-                  {organizationId && <DeleteClubFormSubmissionButton formName={row.templateName} organizationId={organizationId} subjectName={row.subjectName || undefined} submissionId={row.id} />}
+                  {organizationId && clubMayDeleteSubmission(row) && <DeleteClubFormSubmissionButton formName={row.templateName} organizationId={organizationId} subjectName={row.subjectName || undefined} submissionId={row.id} />}
                 </div>
               </td>
             </tr>

@@ -48,7 +48,7 @@ beforeEach(() => {
   mocks.writeAuditLog.mockResolvedValue({});
   mocks.queryRaw.mockResolvedValue([]);
   mocks.submissionFindFirst.mockResolvedValue({
-    id: "sub-1", linkId: "link-1", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null,
+    id: "sub-1", templateId: "t-1", linkId: "link-1", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null,
     template: { key: "annual_health_form" }, link: { messageId: "message-1" },
   });
   mocks.replyFindFirst.mockResolvedValue({ id: "reply-1", linkId: "mlink-1", paidAt: null, feeCents: null });
@@ -70,7 +70,7 @@ describe("deleting a filled club form", () => {
   });
 
   it("deletes a form with no link without touching links", async () => {
-    mocks.submissionFindFirst.mockResolvedValue({ id: "sub-2", linkId: null, status: "DRAFT", enteredVia: "CLUB_DIRECTOR", hasSensitiveAnswers: false, rosterAction: null, template: { key: "x" }, link: null });
+    mocks.submissionFindFirst.mockResolvedValue({ id: "sub-2", templateId: "t-1", linkId: null, status: "DRAFT", enteredVia: "ATTENDEE", hasSensitiveAnswers: false, rosterAction: null, template: { key: "x" }, link: null });
     await deleteClubFormSubmission(director, "club-a", "sub-2");
     expect(mocks.submissionDelete).toHaveBeenCalled();
     expect(mocks.linkDelete).not.toHaveBeenCalled();
@@ -81,6 +81,20 @@ describe("deleting a filled club form", () => {
     await expect(deleteClubFormSubmission(director, "club-a", "sub-of-b")).rejects.toMatchObject({ code: "SUBMISSION_NOT_FOUND" });
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("refuses open applications and TLT forms, which the conference keeps", async () => {
+    mocks.submissionFindFirst.mockResolvedValue({ id: "sub-3", templateId: "t-1", linkId: null, status: "SUBMITTED", enteredVia: "OPEN_APPLICATION", hasSensitiveAnswers: false, rosterAction: null, template: { key: "club_tlt_application" }, link: null });
+    await expect(deleteClubFormSubmission(director, "club-a", "sub-3")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    mocks.submissionFindFirst.mockResolvedValue({ id: "sub-4", templateId: "t-1", linkId: "link-4", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: false, rosterAction: null, template: { key: "tlt_program_recommendation" }, link: null });
+    await expect(deleteClubFormSubmission(director, "club-a", "sub-4")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.submissionDelete).not.toHaveBeenCalled();
+  });
+
+  it("refuses staff acting as the director", async () => {
+    const acting = { kind: "CLUB_LEADER", organizationId: "club-a", actor: { kind: "STAFF_ACTING", userId: "staff-1", actAsId: "act-1" } } as unknown as ClubFormsViewer;
+    await expect(deleteClubFormSubmission(acting, "club-a", "sub-1")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.submissionFindFirst).not.toHaveBeenCalled();
   });
 
   it("refuses anyone who is not a leader of this club", async () => {

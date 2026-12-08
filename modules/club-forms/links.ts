@@ -17,6 +17,7 @@ import {
   viewerCanSendLinkForClub,
   viewerCanWriteForClub,
   type ClubFormsViewer,
+  clubMayDeleteSubmission,
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -248,6 +249,7 @@ export async function listClubFormLinks(viewer: ClubFormsViewer, organizationId:
     createdAt: link.createdAt.toISOString(),
     clubYear: link.clubYear,
     submissionId: link.submission?.id ?? null,
+    canDelete: clubMayDeleteSubmission({ enteredVia: "LINK", templateKey: link.template.key }),
   }));
 }
 
@@ -319,17 +321,22 @@ export async function deleteUnusedClubFormLink(viewer: ClubFormsViewer, organiza
 
 /**
  * A director or deputy deletes a filled (or draft) form of their own club, and the private link it came from, so the
- * family's answers are gone and the link no longer shows. Only that club's director or deputy may do it; staff and other
- * clubs' leaders are refused. The audit row says who, which form and whether it held sensitive answers, never the answers
+ * family's answers are gone and the link no longer shows. Only that club's own director or deputy, signed in as themselves,
+ * may do it: staff, staff acting as the director and other clubs' leaders are refused. Open applications and the TLT forms
+ * are the conference's to keep (the TLT director and staff read them), so a club can't delete those. The audit row says who, which form and whether it held sensitive answers, never the answers
  * or the name. A roster member that "Add to roster" created from it stays on the roster.
  */
 export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organizationId: string, submissionId: string) {
   const leader = leaderOnly(viewer, organizationId);
+  if (leader.actor.kind !== "ATTENDEE") {
+    throw new ClubFormError("FORBIDDEN", "Only the club's director or deputy can delete a filled form.");
+  }
   return getPrisma().$transaction(async (tx) => {
     const submission = await tx.clubFormSubmission.findFirst({
       where: { id: submissionId, organizationId },
       select: {
         id: true,
+        templateId: true,
         linkId: true,
         status: true,
         enteredVia: true,
@@ -340,6 +347,11 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
       },
     });
     if (!submission) throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form could not be found.");
+    if (!clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key })) {
+      throw new ClubFormError("FORBIDDEN", "The conference keeps this form, so it can't be deleted from the club.");
+    }
+    // Held (shared) like a save, so a template change that re-seals answers waits for this delete instead of tripping on it.
+    await tx.$queryRaw`SELECT "id" FROM "ClubFormTemplate" WHERE "id" = ${submission.templateId} FOR SHARE`;
     if (submission.linkId) await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "id" = ${submission.linkId} FOR UPDATE`;
     const who = viewerAuditFields(leader);
     await writeAuditLog({
