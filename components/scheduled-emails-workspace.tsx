@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Plus, RefreshCw } from "lucide-react";
 import { ActionsMenu } from "@/components/actions-menu";
+import { CommunicationsTabs } from "@/components/communications-tabs";
 import { PageHeader } from "@/components/page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { scheduleDiscardPrompt, scheduleEditorIsDirty, scheduleEditorSnapshot } from "@/components/announcement-draft-dirty";
@@ -323,6 +324,7 @@ export function ScheduledEmailsWorkspace({
             </button>
           </li>
         )}
+        below={<CommunicationsTabs current="scheduled" eventId={eventId} />}
       />
 
       {error && <div className="inline-notice error" role="alert"><AlertTriangle size={17} aria-hidden="true" /> {error}</div>}

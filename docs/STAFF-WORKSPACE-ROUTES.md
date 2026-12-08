@@ -92,8 +92,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/check-in/badges` | Page link | Events (inside an event) | Check-in | Name badges | bar: Check-in | Event menu | - | `app/(workspace)/check-in/badges/page.tsx` |
 | `/check-in/passes` | Page link | Events (inside an event) | Check-in | Attendee passes | bar: Check-in | Event menu | - | `app/(workspace)/check-in/passes/page.tsx` |
 | `/communications` | Event sidebar | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/page.tsx` |
-| `/communications/scheduled` | Page link | Events (inside an event) | Communications | Scheduled emails | More, This event | Event menu | - | `app/(workspace)/communications/scheduled/page.tsx` |
-| `/community` | More directory | Events (inside an event) | Communications | Attendee community | More, This event | Event menu | - | `app/(workspace)/community/page.tsx` |
+| `/communications/scheduled` | Page link | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/scheduled/page.tsx` |
+| `/community` | More directory | Events (inside an event) | Communications | - | More, This event | Event menu | - | `app/(workspace)/community/page.tsx` |
 | `/event-setup` | System management | Events | Create an event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/page.tsx` |
 | `/event-setup/copy` | System management | Events | Copy from a past event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/copy/page.tsx` |
 | `/event-setup/from-template` | Page link | Events | Create an event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/from-template/page.tsx` |

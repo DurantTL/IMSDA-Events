@@ -11,6 +11,8 @@ vi.mock("next/navigation", () => ({ usePathname: () => mocks.pathname, useSearch
 
 import { ClubPortalNav } from "@/components/club-portal-nav";
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
+import { isAccountNavItemActive } from "@/components/account-nav-model";
+import { clubSheetItems } from "@/modules/club-rosters/portal-phone-bar";
 import { areaViewedClubNavItems, clubPhoneBarSplit, clubPortalNavItems, clubReporterNavItems, clubShellNavigation } from "@/modules/club-rosters/portal-nav";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
 
@@ -32,8 +34,8 @@ describe("clubPhoneBarSplit (#1641)", () => {
   it("gives a director the four named slots and the other tabs in More", () => {
     const { bar, more } = clubPhoneBarSplit(shell("DIRECTOR"), base);
     expect(bar.map((entry) => [entry.label, entry.key])).toEqual([["Home", "home"], ["Roster", "roster"], ["Events", "events"], ["Records", "records"]]);
-    expect(bar.map((entry) => entry.item.label)).toEqual(["Home", "Roster", "Club events", "Monthly Records"]);
-    expect(labels(more)).toEqual(["Forms", "Honors", "Class tracking", "Orders", "Health", "Club settings"]);
+    expect(bar.map((entry) => entry.item.label)).toEqual(["Home", "Roster", "Events", "Records"]);
+    expect(labels(more)).toEqual(["Orders", "Club settings"]);
   });
 
   it.each(["DIRECTOR", "DEPUTY", "REGISTRAR", "REPORTER"] as const)("reaches exactly the tabs a %s has: the bar and More together, none twice", (role) => {
@@ -50,10 +52,34 @@ describe("clubPhoneBarSplit (#1641)", () => {
     expect(more).toEqual([]);
   });
 
-  it("drops a named slot the role does not have (a registrar has no Records) and keeps More", () => {
+  it("drops a named slot the role does not have (a registrar has no Records) and has no More with four tabs", () => {
     const { bar, more } = clubPhoneBarSplit(shell("REGISTRAR"), base);
-    expect(bar.map((entry) => entry.label)).toEqual(["Home", "Roster", "Events"]);
-    expect(labels(more)).toEqual(["Honors", "Class tracking", "Orders"]);
+    expect(bar.map((entry) => entry.label)).toEqual(["Home", "Roster", "Events", "Orders"]);
+    expect(more).toEqual([]);
+  });
+
+  it("names the Records slot by the tab, even when the tab links to Forms (no Monthly Records for the role)", () => {
+    const items = [
+      { href: base, label: "Home" }, { href: `${base}/roster`, label: "Roster" }, { href: `${base}/events`, label: "Events" },
+      { href: `${base}/forms`, label: "Records" }, { href: `${base}/orders`, label: "Orders" }, { href: `${base}/club-info`, label: "Club settings" },
+    ];
+    expect(clubPhoneBarSplit(items, base).bar.map((entry) => [entry.label, entry.key])).toEqual([["Home", "home"], ["Roster", "roster"], ["Events", "events"], ["Records", "records"]]);
+  });
+
+  it("lists every pill page in the menu and More sheet: each tab, then its other pills", () => {
+    const items = shell("DIRECTOR");
+    expect(labels(clubSheetItems(items))).toEqual(["Home", "Roster", "Honors", "Class tracking", "Events", "Records", "Forms", "Health", "Orders", "Club settings"]);
+    const { bar } = clubPhoneBarSplit(items, base);
+    expect(labels(clubSheetItems(items, new Set(bar.map((entry) => entry.item))))).toEqual(["Honors", "Class tracking", "Forms", "Health", "Orders", "Club settings"]);
+  });
+
+  it("marks the year-end report page in the menu: the Records entry carries Monthly Records' extra match prefix", () => {
+    const items = shell("DIRECTOR");
+    const records = clubSheetItems(items).find((item) => item.label === "Records")!;
+    expect(isAccountNavItemActive(`${base}/reports/2026`, { ...records, pills: undefined })).toBe(true);
+    expect(isAccountNavItemActive(`${base}/forms`, { ...records, pills: undefined })).toBe(false);
+    // The tab itself is unchanged, and a tab whose first pill has no extra prefix is returned as it was.
+    expect(clubSheetItems(items).find((item) => item.label === "Roster")).toBe(items.find((item) => item.label === "Roster"));
   });
 
   it("puts five tabs or fewer all in the bar, whatever they are, with no More", () => {
@@ -80,7 +106,7 @@ describe("ClubPortalNav markup (#1641)", () => {
     const html = render({ items: shell("DIRECTOR"), base, menuLabel: "Club menu" }, `${base}/records`);
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-label="Club menu, now on Monthly Records"');
+    expect(html).toContain('aria-label="Club menu, now on Records"');
     expect(html).toContain("data-club-portal-menu-line");
   });
 
@@ -108,14 +134,22 @@ describe("ClubPortalNav markup (#1641)", () => {
 
   it("carries one 'page' in each layout's accessibility tree: the strip, the menu line or the bar (the others are hidden by CSS)", () => {
     const html = render({ items: shell("DIRECTOR"), base, phoneBar: true }, `${base}/roster`);
-    // strip + menu line label + bar item: three in the markup, exactly one of them visible at any width.
-    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(3);
-    expect(html).toMatch(/<span class="[^"]*current[^"]*" aria-current="page">Roster<\/span>/);
+    // Roster has a pill row, so the strip tab, the menu line label and the bar item say "true" (the current section) and only
+    // the Roster pill says "page": exactly one "page" in the markup, so exactly one is visible at any width.
+    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+    expect(html).toMatch(/aria-current="page"[^>]*>Roster</);
+    expect(html).toMatch(/<span class="[^"]*current[^"]*" aria-current="true">Roster<\/span>/);
     const css = read("components/club-portal-nav.module.css");
     expect(css).toMatch(/\.nav\[data-phone-bar="on"\] \.line \{\s*display: none;/);
     expect(css).toMatch(/\.tabs \{\s*position: absolute;[^}]*visibility: hidden;/);
     const plain = render({ items: shell("DIRECTOR"), base }, `${base}/roster`);
-    expect([...plain.matchAll(/aria-current="page"/g)]).toHaveLength(2);
+    expect([...plain.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+  });
+
+  it("keeps 'page' on a tab with no pill row (Events) and uses it for the strip, menu line and bar item", () => {
+    const html = render({ items: shell("DIRECTOR"), base, phoneBar: true }, `${base}/events`);
+    // strip tab + menu line label + bar item: three in the markup, one visible at any width; no pill row, so no pill.
+    expect([...html.matchAll(/aria-current="page"/g)]).toHaveLength(3);
   });
 
   it("marks More as current on a phone when the page is one of the tabs under More", () => {
@@ -127,7 +161,8 @@ describe("ClubPortalNav markup (#1641)", () => {
   });
 
   it("starts a row that clearly will not fit as the menu line, before it is measured", () => {
-    expect(render({ items: shell("DIRECTOR"), base })).toContain('data-fit="tight"');
+    const many = ["Home", "Roster", "Honors", "Class tracking", "Club events", "Forms", "Health", "Monthly Records", "Orders", "Club settings"].map((label) => ({ href: `${base}/${label}`, label }));
+    expect(render({ items: many, base })).toContain('data-fit="tight"');
     expect(render({ items: shell("REPORTER"), base })).toContain('data-fit="ok"');
   });
 
@@ -139,6 +174,38 @@ describe("ClubPortalNav markup (#1641)", () => {
     expect(viewed).toContain("Club menu, now on Home");
     expect(viewed).not.toContain(">Orders<");
     expect(viewed).not.toContain(">Club settings<");
+  });
+});
+
+describe("ClubPortalNav pill row", () => {
+  const render = (pathname: string, items = shell("DIRECTOR")) => {
+    mocks.pathname = pathname;
+    return renderToStaticMarkup(createElement(ClubPortalNav, { items, base, menuLabel: "Club menu" }));
+  };
+  const pillLabels = (html: string) => {
+    const row = html.match(/<nav[^>]*data-club-portal-pills[^>]*>[\s\S]*?<\/nav>/)?.[0] ?? "";
+    return [...row.matchAll(/<a [^>]*>([^<]*)<span/g)].map((match) => match[1]);
+  };
+
+  it("shows the Roster tab's pills on each of its pages, with the page's pill current", () => {
+    for (const path of ["/roster", "/honors", "/class-tracking", "/exports/honors/print"]) expect(pillLabels(render(`${base}${path}`))).toEqual(["Roster", "Honors", "Class tracking"]);
+    expect(render(`${base}/honors`)).toMatch(/aria-current="page"[^>]*>Honors</);
+  });
+
+  it("shows the Records tab's pills on Monthly Records, Forms and Health pages", () => {
+    for (const path of ["/records", "/reports/2026-10", "/forms", "/forms/f1", "/health"]) expect(pillLabels(render(`${base}${path}`))).toEqual(["Monthly Records", "Forms", "Health"]);
+  });
+
+  it("shows no pill row on tabs without pills, and none for a tab with one visible pill", () => {
+    for (const path of ["", "/events", "/orders", "/club-info"]) expect(pillLabels(render(`${base}${path}`))).toEqual([]);
+    expect(render(`${base}/records`, shell("REPORTER"))).not.toContain("data-club-portal-pills");
+  });
+
+  it("styles the row apart from the tab row: sideways scroll, 44px pills, 14px text", () => {
+    const css = read("components/club-portal-pills.module.css");
+    expect(css).toMatch(/overflow-x:\s*auto/);
+    expect(css).toMatch(/\.pill \{[^}]*min-height: 44px/);
+    expect(css).toMatch(/\.pill \{[^}]*0\.875rem/);
   });
 });
 
@@ -161,7 +228,7 @@ describe("ClubPortalNav in the browser (#1641)", () => {
     const dialog = document.querySelector<HTMLElement>("[data-club-portal-menu]")!;
     expect(dialog.getAttribute("role")).toBe("dialog");
     expect(dialog.querySelector("h2")?.textContent).toBe("Test Club");
-    expect(Array.from(dialog.querySelectorAll("li a")).map((a) => a.textContent)).toEqual(labels(shell("DIRECTOR")));
+    expect(Array.from(dialog.querySelectorAll("li a")).map((a) => a.textContent)).toEqual(labels(clubSheetItems(shell("DIRECTOR"))));
     expect(Array.from(dialog.querySelectorAll("[aria-current]")).map((a) => a.textContent)).toEqual(["Honors"]);
     expect(button.getAttribute("aria-expanded")).toBe("true");
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
@@ -176,7 +243,7 @@ describe("ClubPortalNav in the browser (#1641)", () => {
     expect(more.getAttribute("aria-current")).toBe("true");
     await act(async () => { more.click(); });
     const dialog = document.querySelector<HTMLElement>("[data-club-portal-menu]")!;
-    expect(Array.from(dialog.querySelectorAll("li a")).map((a) => a.textContent)).toEqual(["Forms", "Honors", "Class tracking", "Orders", "Health", "Club settings"]);
+    expect(Array.from(dialog.querySelectorAll("li a")).map((a) => a.textContent)).toEqual(["Honors", "Class tracking", "Forms", "Health", "Orders", "Club settings"]);
     expect(dialog.querySelector("h2")?.textContent).toBe("Menu");
   });
 });

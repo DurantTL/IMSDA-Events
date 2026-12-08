@@ -50,6 +50,7 @@ vi.mock("@/modules/checkin-stations/repository", () => ({
 }));
 vi.mock("@/modules/checkin-stations/gate-service", () => ({
   isGateModeEnabled: vi.fn(async () => false),
+  listGateArrivals: vi.fn(async () => ({ arrivals: [], total: 0, timeZone: "America/Chicago" })),
 }));
 
 import CheckInPage from "@/app/(workspace)/check-in/page";

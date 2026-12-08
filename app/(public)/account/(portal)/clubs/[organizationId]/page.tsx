@@ -5,6 +5,7 @@ import { BackLink } from "@/components/back-link";
 import {
   ClubHomeDeadlinesUnavailable,
   ClubHomeEvents,
+  ClubHomeJumpTo,
   ClubHomeReadOnlyNotice,
   ClubHomeRoster,
   ClubHomeSummary,
@@ -33,6 +34,7 @@ import {
   type ClubHomeFormDrafts,
   type Loaded,
 } from "@/modules/club-rosters/home-view";
+import { clubJumpLinks, clubPortalNavItems } from "@/modules/club-rosters/portal-nav";
 import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import { listRoster } from "@/modules/club-rosters/repository";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
@@ -178,7 +180,7 @@ export default async function ClubHomePage({
 
   const summary = clubHomeSummary({ clubYear, members, formDrafts, events });
   const roster = clubHomeRosterPreview(members === "ERROR" ? [] : members);
-  const links = clubHomeUsefulLinks({ base, capabilities: access.capabilities, formsRole: isClubFormsRole(access.club.role) });
+  const links = clubHomeUsefulLinks({ base, capabilities: access.capabilities });
   // Only what this role can actually have waiting: a registrar has no club forms or Monthly Records to wait for.
   const waitingFor = [
     ...(isClubFormsRole(access.club.role) ? ["a saved form draft"] : []),
@@ -257,6 +259,7 @@ export default async function ClubHomePage({
         />
       )}
       {tasksFirst && tasksCard}
+      <ClubHomeJumpTo links={clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities }), base, query.year === undefined ? [] : [query.year].flat())} />
       <ClubHomeSummary clubYear={clubYear} summary={summary} />
       {checklist && (
         <SetupChecklistPanel

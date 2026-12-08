@@ -16,7 +16,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { assertLocalDatabase } from "./support/local-only-guard";
-import { gateLookup, recordGateArrival, setGateMode } from "../modules/checkin-stations/gate-service";
+import { gateArrivalsCsv, gateLookup, listGateArrivals, recordGateArrival, setGateMode } from "../modules/checkin-stations/gate-service";
 import type { ResolvedStation } from "../modules/checkin-stations/repository";
 
 loadEnvConfig(process.cwd());
@@ -197,6 +197,15 @@ async function main() {
   await assert.rejects(gateLookup(station, { kind: "name", value: "Cora" }), (error: { code?: string }) => error.code === "GATE_MODE_OFF");
   await assert.rejects(recordGateArrival(station, { attendeeId: current.attendeeId, idempotencyKey: randomUUID() }), (error: { code?: string }) => error.code === "GATE_MODE_OFF");
   assert.equal(await prisma.checkInGateArrival.count({ where: { eventId: eventA } }), 2, "arrivals are kept");
+
+  // 10. The arrival list and its CSV still work with gate mode off: name, club and time only, one audited download.
+  const list = await listGateArrivals(eventA);
+  assert.equal(list.total, 2);
+  assert.equal(list.arrivals.length, 2);
+  assert.ok(list.arrivals.every((row) => row.displayName.includes(surname) && Object.keys(row).sort().join() === "arrivedAt,arrivedAtLabel,clubName,displayName,id"));
+  const csv = await gateArrivalsCsv({ eventId: eventA, actorUserId: userId });
+  assert.equal(csv.trim().split("\r\n").length, 3);
+  assert.equal(await prisma.auditLog.count({ where: { eventId: eventA, action: "CHECK_IN_GATE_ARRIVALS_EXPORTED" } }), 1);
 
   console.log("Check-in gate mode checks passed.");
 }

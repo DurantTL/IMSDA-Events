@@ -4,7 +4,7 @@ import { areaTabSpecs, railItems, staffAreaOrder, type StaffAreaViewer } from "@
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
 import { adminHubs } from "@/components/system-navigation";
 import { ADMIN_ROLES } from "@/modules/access/admin-roles-domain";
-import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems } from "@/modules/club-rosters/portal-nav";
+import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems, flattenNavItems } from "@/modules/club-rosters/portal-nav";
 import { buildHubView, type HubKey, type HubViewer } from "@/modules/system-admin/admin-hubs-model";
 
 /**
@@ -71,7 +71,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
   const clubBase = "/account/clubs/[organizationId]";
   const leader = { roster: true, registerForEvents: true, seeBirthDates: true, manageTeam: true, editProfile: true, submitReports: true, guardians: true };
   const items = [
-    ...clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true }),
+    ...flattenNavItems(clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true })),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
     ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true }),
@@ -120,6 +120,7 @@ export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
   [`${area}/orders`]: { kind: "redirect", why: "A coordinator never sees club Orders (#918); the page answers not found." },
   [`${area}/supplies`]: { kind: "redirect", why: "A coordinator never sees club supplies (#918); the page answers not found." },
   "/account/area/health": { kind: "linked", parent: "/account/area-clubs/overview", linkedIn: "modules/club-reports/area-card-domain.ts", link: "/account/area/health", why: "The Event health information card on the coordinator's Overview; the page does its own switch, step and window checks." },
+  "/account/area-clubs/reports/to-review": { kind: "linked", parent: "/account/area-clubs/reports", linkedIn: "components/area-review-queue.tsx", link: "/account/area-clubs/reports/to-review", why: "The to-review link with its count on the coordinator's Overview and Monthly Records, drawn only while Area Coordinator item review is on and a record waits (#1701); the page does its own coordinator check." },
   "/account/area-clubs/reports/export": { kind: "linked", parent: "/account/area-clubs/reports", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/reports/export?year=", why: "The More export options link beside the full-year CSV on Monthly Records and Points (#1761)." },
   "/account/area-clubs/tlt/forms": { kind: "linked", parent: "/account/area-clubs/tlt", linkedIn: "components/tlt-directory.tsx", link: "/account/area-clubs/tlt/forms", why: "The TLT forms button on the TLT directory (#1686); the page does its own TLT director check and answers not found to anyone else." },
   "/account/area-clubs/tlt/forms/[submissionId]": { kind: "linked", parent: "/account/area-clubs/tlt/forms", linkedIn: "components/tlt-forms-inbox.tsx", link: "/account/area-clubs/tlt/forms", why: "The Open button on each card of the TLT forms inbox (#1686); the page does its own TLT director check, reads only the three TLT forms, and records every opening." },
@@ -137,6 +138,7 @@ export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
   "/account/area-clubs/events/[eventId]/budget": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/events/${encodeURIComponent(event.id)}/budget", why: "The Budget sheet button on each Club events row (#1682)." },
   "/account/area-clubs/events/[eventId]/staffing": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/events/${encodeURIComponent(event.id)}/staffing", why: "The Event staffing button on each Club events row (#1678)." },
   "/account/area-clubs/events/[eventId]/baptism-follow-up": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/events/${encodeURIComponent(event.id)}/baptism-follow-up", why: "The Baptism follow-up button on each Club events row (#1680)." },
+  "/account/area-clubs/events/[eventId]/gate": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/events/${encodeURIComponent(event.id)}/gate", why: "The Gate mode button on each Club events row (#1684)." },
   "/account/area-clubs/events/[eventId]/recognitions": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/events/${encodeURIComponent(event.id)}/recognitions", why: "The Recognitions button on each Club events row (#1683)." },
   "/account/area-clubs/kitchen/[eventId]": { kind: "linked", parent: "/account/area-clubs/events", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/kitchen/${encodeURIComponent(event.id)}", why: "The Kitchen report button on each Club events row." },
   "/account/area-clubs/health/[eventId]/[organizationId]/[memberId]": { kind: "linked", parent: "/account/area/health", linkedIn: "modules/coordinator-health/domain.ts", link: "/account/area-clubs/health/", why: "One attendee's Health Record, opened from the event health sheet; the page does its own checks." },

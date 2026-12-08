@@ -64,7 +64,7 @@ describe("the Club tools tab in the menu", () => {
   });
 
   it("leaves the menu unchanged when it is off", () => {
-    expect(navLabels("DIRECTOR", false)).toEqual(["Home", "Roster", "Forms", "Club events", "Honors", "Class tracking", "Monthly Records", "Orders", "Health", "Club settings"]);
+    expect(navLabels("DIRECTOR", false)).toEqual(["Home", "Roster", "Events", "Records", "Orders", "Club settings"]);
   });
 });
 

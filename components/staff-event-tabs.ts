@@ -119,10 +119,10 @@ export const eventTabSpecs: readonly TabSpec[] = [
     key: "communications",
     label: "Communications",
     owns: ["/communications", "/community"],
+    // One view, so this tab has no strip: the pages draw their own single row (Announcements, Balance reminders, Shirt
+    // sizes, Message templates, Scheduled emails, Delivery log | Attendee community, Settings) from communications-tabs.tsx.
     views: [
       { key: "messages", label: "Announcements and reminders", href: "/communications", visible: byNav("/communications"), alsoOwns: [] },
-      { key: "scheduled", label: staffPageTitles.scheduledEmails, href: "/communications/scheduled", visible: holds("MANAGE_COMMUNICATIONS") },
-      { key: "community", label: "Attendee community", href: "/community", visible: holds("MANAGE_COMMUNICATIONS") },
     ],
   },
   {

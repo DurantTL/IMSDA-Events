@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatPersonName } from "@/lib/person-name";
-import { CheckInStationGate, StationModeSwitch, type StationMode } from "@/components/check-in-station-gate";
+import { CheckInStationGate, StationModeSwitch, stationModePanel, type StationMode } from "@/components/check-in-station-gate";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -148,7 +148,12 @@ export function CheckInStationScreen({
   gateModeEnabled?: boolean;
 }) {
   const [mode, setMode] = useState<StationMode>("check-in");
-  const inGate = gateModeEnabled && mode === "gate";
+  // The code box takes focus on first load only; coming back to the Check-in tab by keyboard keeps focus on the tab.
+  const [switchedTabs, setSwitchedTabs] = useState(false);
+  // Gate mode can be switched on while this station is open: it is read again when the screen comes back into view and every
+  // minute, so the Gate tab appears (or goes) without a reload.
+  const [gateOn, setGateOn] = useState(gateModeEnabled);
+  const inGate = gateOn && mode === "gate";
   const [entry, setEntry] = useState("");
   const [family, setFamily] = useState<StationFamily | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -198,6 +203,7 @@ export function CheckInStationScreen({
   const stoppedRef = useRef(false);
   const familyRef = useRef<StationFamily | null>(null);
   const syncRef = useRef<() => Promise<void>>(async () => {});
+  const markStoppedRef = useRef<() => void>(() => {});
   const offline = !online || unreachable;
   const waiting = stationQueuedPeopleCount(queue);
   const queuedIds = stationQueuedAttendeeIds(queue);
@@ -227,6 +233,33 @@ export function CheckInStationScreen({
     const kept = writeStationQueue(deviceStorage(), stationId, next);
     setStorageFailed(next.length > 0 && !kept);
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refreshGateMode() {
+      if (stoppedRef.current || document.visibilityState === "hidden" || !navigator.onLine) return;
+      const result = await post<{ enabled: boolean }>("/api/check-in-station/gate-status", {});
+      if (cancelled) return;
+      if (!result.ok) {
+        if (result.status === 401) markStoppedRef.current();
+        return;
+      }
+      if (typeof result.data.enabled !== "boolean") return;
+      setGateOn(result.data.enabled);
+      // Off: back to Check-in, so switching gate mode on again later does not open on Gate.
+      if (!result.data.enabled) setMode("check-in");
+    }
+    const timer = window.setInterval(() => { void refreshGateMode(); }, 60_000);
+    const onVisible = () => { void refreshGateMode(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
 
   // Read after mount so the server and the first client render agree.
   useEffect(() => {
@@ -407,6 +440,10 @@ export function CheckInStationScreen({
     writeJustIn(stationId, []);
     setStopped(true);
   }
+
+  useEffect(() => {
+    markStoppedRef.current = markStopped;
+  });
 
   function reset() {
     setHandOut(noHandOut);
@@ -694,9 +731,13 @@ export function CheckInStationScreen({
         )}
       </div>
 
-      {gateModeEnabled && <StationModeSwitch mode={mode} onChange={setMode} />}
-      {inGate && <CheckInStationGate offline={offline} send={send} onStopped={markStopped} />}
-      {!inGate && <div className={styles.cisLayout}>
+      {gateOn && <StationModeSwitch mode={mode} onChange={(next) => { setSwitchedTabs(true); setMode(next); }} />}
+      {inGate && (
+        <div role="tabpanel" id={stationModePanel("gate").id} aria-labelledby={stationModePanel("gate").tabId} tabIndex={0}>
+          <CheckInStationGate offline={offline} send={send} onStopped={markStopped} />
+        </div>
+      )}
+      {!inGate && <div className={styles.cisLayout} {...(gateOn ? { role: "tabpanel", id: stationModePanel("check-in").id, "aria-labelledby": stationModePanel("check-in").tabId, tabIndex: 0 } : {})}>
       <div className={styles.cisMain}>
       <form className={`${styles.cisCard} ${styles.cisLookup}`} onSubmit={lookup}>
         <label htmlFor="cis-code"><strong>Scan a pass or type the confirmation code</strong></label>
@@ -706,7 +747,7 @@ export function CheckInStationScreen({
             ref={inputRef}
             value={entry}
             onChange={(event) => setEntry(event.target.value)}
-            autoFocus
+            autoFocus={!switchedTabs}
             autoComplete="off"
             autoCapitalize="characters"
             autoCorrect="off"
