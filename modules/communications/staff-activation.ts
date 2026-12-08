@@ -15,7 +15,7 @@ export type StaffActivationDelivery = {
 /**
  * Gets a staff login's activation link to the person: an email when this deployment can send account email, otherwise
  * a one-time link (`/reset-password?token=`) for the administrator to pass on. Used when a colleague is added to an
- * event, when People & access invites someone, and when a pending invite is resent (#1276). Issuing a new token spends
+ * event, when Staff and access invites someone, and when a pending invite is resent (#1276). Issuing a new token spends
  * the older ones, so a resend retires the previous link.
  */
 export async function deliverStaffActivation(input: {

@@ -66,7 +66,7 @@ import {
  *   account: the event overview, or Kitchen counts for kitchen staff, who lack the event view.
  * - Churches: every church page and the Clubs and churches directory are for system administrators only, so only they
  *   get churches, and the link is that directory filtered to the church.
- * - People (#1854): the rule of People & access (`resolvePeopleViewer`). A system administrator searches every staff login
+ * - People (#1854): the rule of Staff and access (`resolvePeopleViewer`). A system administrator searches every staff login
  *   and website account; an active Clubs Administrator only club people (`clubPeopleWhere`, put inside the query for both
  *   tables, as `findPeople` does). Anyone else gets an empty group and no people query is run. A staff login and its linked
  *   website account are one row. Only the name (the email when there is none), the kind and the link are returned.
@@ -540,7 +540,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
         select: { id: true, name: true, city: true },
       })
       : Promise.resolve([]),
-    // No people query at all for anyone who has no People & access.
+    // No people query at all for anyone who has no Staff and access.
     wants("people") && peopleScope ? findPeopleForSearch(terms, peopleScope, now, seeAll("people"), paging) : Promise.resolve(empty<StaffSearchPerson>()),
     memberScope ? findClubMembersForSearch(terms, memberScope, now, Boolean(options.includePast), seeAll("members"), paging) : Promise.resolve(empty<StaffSearchClubMember>()),
     wants("attendees") && staffSearchTermsAllowed(terms) ? hasAttendeeSearchAccess(attendeeAccess).then((allowed) => (allowed ? findAttendeesForSearch(terms, attendeeAccess, Boolean(options.includeCancelled), seeAll("attendees"), paging) : empty<StaffSearchAttendee>())) : Promise.resolve(empty<StaffSearchAttendee>()),

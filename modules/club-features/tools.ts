@@ -46,7 +46,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-units": "Units",
   "club-messages": "Club messages",
   "card-payments": "Card payments",
-  "club-ledger": "Club ledger",
+  "club-ledger": "Club money",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */

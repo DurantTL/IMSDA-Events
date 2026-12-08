@@ -147,7 +147,7 @@ export const clubsAdminGuides: readonly HelpGuide[] = [
       "A person who already has an account is sent to a page where Save this access gives the role at once.",
     ],
     steps: [
-      "Choose People in the left bar. People & access opens.",
+      "Choose People in the left bar. Staff and access opens.",
       "Choose Invite a person.",
       "Type the person's name in the Name box.",
       "Type their address in the Email box.",

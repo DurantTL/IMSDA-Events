@@ -16,7 +16,7 @@ import { PersonCommunicationsSection } from "@/components/person-communications"
 import { loadPersonCommunications } from "@/modules/system-admin/person-communications";
 import { getPersonDetail, listClubOptions, listEventOptions } from "@/modules/system-admin/people-directory";
 
-export const metadata: Metadata = { title: "People & access" };
+export const metadata: Metadata = { title: "Staff and access" };
 export const dynamic = "force-dynamic";
 
 export default async function PersonAccessPage({
@@ -68,7 +68,7 @@ export default async function PersonAccessPage({
         header={{
           title: person.name || person.email,
           exactName: true,
-          back: { href: from ? `/admin/people?q=${encodeURIComponent(from)}` : "/admin/people", label: "Back to People & access" },
+          back: { href: from ? `/admin/people?q=${encodeURIComponent(from)}` : "/admin/people", label: "Back to Staff and access" },
           below: <PersonIdentity person={person} />,
         }}
       >

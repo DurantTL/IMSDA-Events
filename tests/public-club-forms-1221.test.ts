@@ -76,7 +76,7 @@ describe("the Club forms list's content (#1221)", () => {
     expect(publicClubFormGroups.map((group) => [group.title, group.items.map((entry) => entry.name)])).toEqual([
       ["Beginning of year", ["New Club Application", "Yearly Club Registration", "Club Member Application", "Health Record", "TLT Application", "TLT Recommendation", "Staff Registration"]],
       ["End of year", ["Pathfinder of the Year", "TLT of the Year", "Year End Report"]],
-      ["Ongoing", ["Permission Slip", "Transportation List", "Can Collecting Report", "Monthly Report", "Conference Patch & Pin Order", "Photo and Video Release"]],
+      ["Ongoing", ["Permission Slip", "Transportation List", "Can Collecting Report", "Monthly Records", "Conference Patch & Pin Order", "Photo and Video Release"]],
     ]);
     for (const entry of items) expect(entry.who.length, entry.name).toBeGreaterThan(10);
   });
