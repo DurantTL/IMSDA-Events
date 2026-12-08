@@ -166,7 +166,7 @@ beforeEach(() => {
 const ids = (group: { items: { id: string }[] }) => group.items.map((item) => item.id).sort();
 
 describe("the per-group limit", () => {
-  it("is pinned at five for people too: reads one more, offers See all People & access only then", async () => {
+  it("is pinned at five for people too: reads one more, offers See all Staff and access only then", async () => {
     database.users = Array.from({ length: 8 }, (_, index) => user(`u_p${index}`, `Pine Person ${index}`, `pine${index}@example.test`));
     database.accounts = [];
     const many = await searchStaffRecords(sysadmin, "pine", now);
@@ -353,7 +353,7 @@ describe("people (#1854)", () => {
     expect(result.people.seeAllHref).toBeNull();
   });
 
-  it("Clubs Administrator: See all goes to People & access with the same words when more match", async () => {
+  it("Clubs Administrator: See all goes to Staff and access with the same words when more match", async () => {
     database.accounts = Array.from({ length: 7 }, (_, index) => account(`a_d${index}`, `Dir Person ${index}`, `dir${index}@example.test`, { clubDirectorGrants: [clubGrant("CLUB")] }));
     database.users = [];
     const result = await searchStaffRecords(clubsAdmin, "dir person", now);

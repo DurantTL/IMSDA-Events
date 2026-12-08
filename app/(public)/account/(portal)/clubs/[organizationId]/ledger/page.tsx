@@ -9,7 +9,7 @@ import { CLUB_LEDGER_FEATURE_KEY } from "@/modules/club-ledger/domain";
 import { loadClubLedger } from "@/modules/club-ledger/repository";
 import { getClubRoleAccessForPage } from "@/modules/club-rosters/access";
 
-export const metadata: Metadata = { title: "Club ledger" };
+export const metadata: Metadata = { title: "Club money" };
 export const dynamic = "force-dynamic";
 
 /**
@@ -39,7 +39,7 @@ export default async function ClubLedgerPage({
       <section aria-labelledby="club-ledger-heading" className="public-manage-card">
         <div className="public-manage-card-heading">
           <p className="public-registration-eyebrow">{access.club.name}</p>
-          <h2 id="club-ledger-heading">Club ledger</h2>
+          <h2 id="club-ledger-heading">Club money</h2>
         </div>
         <ClubLedgerNav current="ledger" organizationId={organizationId} />
         <p className="quiet-copy">

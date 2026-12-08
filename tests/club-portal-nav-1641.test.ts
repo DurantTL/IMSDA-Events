@@ -248,13 +248,11 @@ describe("ClubPortalNav in the browser (#1641)", () => {
   });
 });
 
-describe("the club portal's styles never scroll the row sideways, and keep the purple (#1641, L9)", () => {
+describe("the club portal's styles never scroll the row sideways, and mark where you are in the gold accent (#1641, L9)", () => {
   const css = read("components/club-portal-nav.module.css");
-  it("has no overflow-x scrolling, no scrollTo, and no staff gold", () => {
+  it("has no overflow-x scrolling and no scrollTo", () => {
     expect(css).not.toMatch(/overflow-x:\s*(auto|scroll)/);
-    expect(css).not.toContain("--imsda-gold");
     expect(read("components/club-portal-nav.tsx")).not.toContain("scrollTo");
-    expect(read("components/club-portal-menu-dialog.tsx")).not.toContain("gold");
   });
 
   it("shows the menu line below 1024px and when the strip is tight, and the phone bar at 800px and below", () => {
@@ -264,8 +262,8 @@ describe("the club portal's styles never scroll the row sideways, and keep the p
     expect(css).toMatch(/\.nav\[data-phone-bar="on"\] \.line \{\s*display: none;/);
   });
 
-  it("uses purple for the current tab, menu line, list item and bar item, with 44px targets", () => {
-    for (const rule of [/\.link\[aria-current\] \{[^}]*--imsda-purple/, /\.current \{[^}]*--imsda-purple/, /\.item\[aria-current\] \{[^}]*--imsda-purple/, /\.phoneItem\[aria-current\]::before \{[^}]*--imsda-purple/]) {
+  it("uses the gold accent for the current tab, menu line, list item and bar item, with 44px targets", () => {
+    for (const rule of [/\.link\[aria-current\] \{[^}]*--imsda-gold/, /\.current \{[^}]*--imsda-gold/, /\.item\[aria-current\] \{[^}]*--imsda-gold/, /\.phoneItem\[aria-current\]::before \{[^}]*--imsda-gold/]) {
       expect(css).toMatch(rule);
     }
     expect(css).toMatch(/\.menuButton \{[^}]*min-height: 44px/);

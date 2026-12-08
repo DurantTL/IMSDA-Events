@@ -84,6 +84,11 @@ describe("who may open the page", () => {
     expect(await render({})).toContain("<h1");
   });
 
+  it("shows the result count only on the All view, never on a chosen chip", async () => {
+    const source = (await import("node:fs")).readFileSync("app/(workspace)/search/page.tsx", "utf8");
+    expect(source).toContain("state.query && !state.type && !limited && !pastTheEnd && resultTotal > 0");
+  });
+
   it("an account that can search no records still gets the page, with only the Pages chip", async () => {
     mocks.visible.mockResolvedValue([]);
     const html = await render({ q: "synth" });

@@ -3,6 +3,7 @@ import { renderWithSeededBranding } from "./support/seeded-branding";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 
 const mocks = vi.hoisted(() => ({ resolveUnsubscribeToken: vi.fn(), getAnnouncementOptOutState: vi.fn() }));

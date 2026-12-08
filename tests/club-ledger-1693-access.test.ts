@@ -105,14 +105,14 @@ beforeEach(() => {
 });
 
 describe("the ledger page", () => {
-  it("is named Club ledger", () => {
-    expect(metadata.title).toBe("Club ledger");
+  it("is named Club money", () => {
+    expect(metadata.title).toBe("Club money");
   });
 
   it.each(["DIRECTOR", "DEPUTY"] as const)("shows a club %s the summary, the lines with a running balance, and the add form", async (role) => {
     signedInAs(role);
     const page = await html();
-    expect(page).toContain("Club ledger");
+    expect(page).toContain("Club money");
     expect(page).toContain("$100.00"); // money in
     expect(page).toContain("$25.00"); // money out; the voided $9.00 is not counted
     expect(page).toContain("$75.00"); // balance

@@ -33,7 +33,7 @@ export type WalkthroughDefinition = {
 const REVIEWED = "2026-11-11";
 const OWNER = "Communication office";
 const CLUB = "app/(public)/account/(portal)/clubs/[organizationId]";
-const SHELL = ["components/club-portal-masthead-view.tsx", "components/club-portal-nav.tsx", "modules/club-rosters/portal-nav.ts", "modules/club-rosters/portal-phone-bar.ts"] as const;
+const SHELL = ["components/account-shell-bar.tsx", "components/club-portal-nav.tsx", "modules/club-rosters/portal-nav.ts", "modules/club-rosters/portal-phone-bar.ts"] as const;
 
 export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
   {
@@ -103,7 +103,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Add the people in your club to the roster.",
     destinationIds: ["club-settings"],
     keywords: ["leader", "leaders", "invite", "send an invite", "registrar", "reporter", "club admin", "club admins", "add someone", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/club-info/page.tsx`, "components/club-team-workspace.tsx", ...SHELL, "components/club-profile-form.tsx", "components/confirm-dialog.tsx", "components/role-details.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/club-info/page.tsx`, "components/club-team-workspace.tsx", ...SHELL, "components/club-profile-form.tsx", "components/confirm-dialog.tsx", "components/role-details.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-settings", text: "Open Club settings in your club menu. On a phone, tap More at the bottom, then Club settings.", alt: "A club page with Club settings in the club menu marked. On a phone, the More button at the bottom is marked." },
       { id: "open-dialog", text: "Under Club admins, choose Add club admin.", alt: "The Club settings page, with the Add club admin button under Club admins marked." },
@@ -124,7 +124,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Fill in the club forms for the new year.",
     destinationIds: ["club-roster"],
     keywords: ["roster", "add member", "edit member", "remove member", "add person", "add to roster", "pathfinder", "staff", "actions", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/roster/page.tsx`, "components/club-roster-workspace.tsx", "components/club-roster-sections.module.css", ...SHELL, "components/actions-menu.tsx", "components/birth-date-field.tsx", "components/roster-guardian-fields.tsx", "components/roster-type-definitions.tsx", "components/confirm-dialog.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/roster/page.tsx`, "components/club-roster-workspace.tsx", "components/club-roster-sections.module.css", ...SHELL, "components/actions-menu.tsx", "components/birth-date-field.tsx", "components/roster-guardian-fields.tsx", "components/roster-type-definitions.tsx", "components/confirm-dialog.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-roster", text: "Open Roster in your club menu.", alt: "A club page with Roster in the club menu marked. On a phone, it is in the bar at the bottom." },
       { id: "add-open", text: "Choose Add to roster.", alt: "The Roster page, with the Add to roster button marked." },
@@ -151,7 +151,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Register your club for an event.",
     destinationIds: ["club-forms"],
     keywords: ["forms", "club forms", "yearly forms", "required forms", "fill in", "send link", "private link", "missing", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/forms/page.tsx`, `${CLUB}/forms/[templateKey]/new/page.tsx`, "components/club-forms-lists.tsx", "components/club-form-fill-in.tsx", ...SHELL, "components/club-forms-actions.tsx", "components/club-forms-lists.module.css", "components/club-form-date-input.tsx", "components/club-form-section-title.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/forms/page.tsx`, `${CLUB}/forms/[templateKey]/new/page.tsx`, "components/club-forms-lists.tsx", "components/club-form-fill-in.tsx", ...SHELL, "components/club-forms-actions.tsx", "components/club-forms-lists.module.css", "components/club-form-date-input.tsx", "components/club-form-section-title.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-forms", text: "Open Records in your club menu, then choose Forms. On a phone, tap Records at the bottom, then Forms.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "required", text: "Required forms are at the top. Missing means the form is not filled in yet.", alt: "The Forms page, with the Required forms list and a Missing label marked." },
@@ -175,7 +175,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Build your order list.",
     destinationIds: ["club-events"],
     keywords: ["event", "events", "register", "registration", "club event", "who's going", "roster", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/events/page.tsx`, `${CLUB}/events/[eventId]/page.tsx`, "components/club-event-list.tsx", "components/club-registration-workspace.tsx", ...SHELL, "components/club-roster-age-field.tsx", "components/missing-age-summary.tsx", "components/public-registration-form.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/events/page.tsx`, `${CLUB}/events/[eventId]/page.tsx`, "components/club-event-list.tsx", "components/club-registration-workspace.tsx", ...SHELL, "components/club-roster-age-field.tsx", "components/missing-age-summary.tsx", "components/public-registration-form.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-events", text: "Open Events in your club menu. On a phone, tap Events at the bottom.", alt: "A club page with Events in the club menu marked. On a phone, Events in the bar at the bottom is marked." },
       { id: "register", text: "Choose Register beside an open event.", alt: "The Events page, with the Register button beside an open event marked." },
@@ -200,7 +200,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Keep your Monthly Records up to date.",
     destinationIds: ["club-orders"],
     keywords: ["orders", "order list", "supplies", "stock", "on hand", "add an item", "catalog", "adventsource", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/orders/page.tsx`, "components/club-order-workspace.tsx", "components/club-orders.module.css", ...SHELL, "components/club-supply-stock-workspace.tsx", "components/club-uniform-section.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/orders/page.tsx`, "components/club-order-workspace.tsx", "components/club-orders.module.css", ...SHELL, "components/club-supply-stock-workspace.tsx", "components/club-uniform-section.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-orders", text: "Open Orders in your club menu. On a phone, tap More at the bottom, then Orders.", alt: "A club page with Orders in the club menu marked. On a phone, the More button at the bottom is marked." },
       { id: "find-item", text: "Under Add an item, start typing the item's name in the Search honors and items box. Then pick the item from the list.", alt: "The Orders page with a name typed in the Search honors and items box, and the matching item in the list marked." },
@@ -221,7 +221,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "File the Year-End Report in spring.",
     destinationIds: ["club-records"],
     keywords: ["monthly records", "monthly record", "report", "reports", "due the 10th", "submit report", "points", "attendance", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/records/page.tsx`, "components/club-report-form.tsx", ...SHELL, "components/club-meeting-notes.tsx", "components/club-year-tiles.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/records/page.tsx`, "components/club-report-form.tsx", ...SHELL, "components/club-meeting-notes.tsx", "components/club-year-tiles.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-records", text: "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "open-month", text: "Choose Open beside the month that has no record.", alt: "The Monthly Records page, with the Open button beside a month marked." },
@@ -241,7 +241,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Nothing else is needed until next year.",
     destinationIds: ["club-records"],
     keywords: ["year-end", "year end", "year-end report", "yearly report", "april 1", "report", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: [`${CLUB}/records/page.tsx`, `${CLUB}/reports/year-end/[year]/page.tsx`, "components/club-year-end-report-form.tsx", ...SHELL, "components/club-year-end-conference.tsx", "components/email-input.tsx", "components/phone-input.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: [`${CLUB}/records/page.tsx`, `${CLUB}/reports/year-end/[year]/page.tsx`, "components/club-year-end-report-form.tsx", ...SHELL, "components/club-year-end-conference.tsx", "components/email-input.tsx", "components/phone-input.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-records", text: "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.", alt: "A club page with Records in the club menu marked. On a phone, Records in the bar at the bottom is marked." },
       { id: "open-report", text: "Under Year-End Report, choose Open report.", alt: "The Year-End Report list on Monthly Records, with an Open report button marked." },
@@ -261,7 +261,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     next: "Search the Help guides in your account for the task you are doing.",
     destinationIds: ["club-home"],
     keywords: ["help", "support", "contact", "forms help", "email support", "phone", "need help", "translation", "step by step", "walkthrough", "screenshots"],
-    sourceFiles: ["components/forms-help.tsx", "components/club-portal-masthead-view.tsx", "components/forms-help.module.css", "modules/system-admin/forms-help-contact.ts", "app/(public)/account/(portal)/clubs/[organizationId]/page.tsx", "components/club-overview.tsx", "components/club-portal-masthead-view.module.css", "components/club-portal-masthead.tsx"],
+    sourceFiles: ["components/forms-help.tsx", "components/account-shell-bar.tsx", "components/forms-help.module.css", "modules/system-admin/forms-help-contact.ts", "app/(public)/account/(portal)/clubs/[organizationId]/page.tsx", "components/club-overview.tsx", "components/club-portal-masthead-view.module.css"],
     steps: [
       { id: "open-help", text: "On any club page, choose Help at the top.", alt: "A club page with the Help button at the top marked." },
       { id: "help-choices", text: "Pick the choice that fits, such as Having form issues? or Need translation?.", alt: "The Help window listing Having form issues, Need translation and Need more help, with those three choices marked together." },
@@ -271,7 +271,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
 ];
 
 const AREA = "app/(public)/account/(portal)/area-clubs";
-const COORDINATOR_SHELL = ["components/coordinator-masthead-view.tsx", "components/coordinator-shell-header.tsx", "components/area-clubs-subnav.tsx"] as const;
+const COORDINATOR_SHELL = ["components/account-shell-bar.tsx", "components/coordinator-shell-header.tsx", "components/area-clubs-subnav.tsx"] as const;
 const COORDINATOR_NEEDS = ["An Area Coordinator account, signed in with two-step sign-in."] as const;
 
 export const coordinatorWalkthroughs: readonly WalkthroughDefinition[] = [

@@ -27,7 +27,7 @@ describe("Club administration uses the hub pattern (#1568)", () => {
       ["Clubs", ["Club summary", "Clubs and churches", "New club applications", "Club member transfers", "Sterling Volunteers"]],
       ["Records and points", ["Monthly Records", "Club Year-End Reports", "Points"]],
       ["Club events and forms", ["Club events", "Club forms", "Public club forms page"]],
-      ["People", ["Club leaders", "People & access"]],
+      ["People", ["Club leaders", "Staff and access"]],
       ["Catalogs and imports", ["Honor catalog", "Club supply catalog", "Conference club orders", "Import clubs", "Import health records"]],
     ]);
     // Titles the Clubs registry names come from it, not from a second copy.

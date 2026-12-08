@@ -1,3 +1,4 @@
+import { clubFormsNothingYet } from "@/modules/club-forms/forms-page-empty";
 import type { Metadata } from "next";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
@@ -8,6 +9,7 @@ import { GetFilterForm } from "@/components/get-filter-form";
 import { EmptyState } from "@/components/empty-state";
 import { ClubFormsStatus } from "@/components/club-forms-status";
 import { SendClubFormLink, StartClubFormsYearButton } from "@/components/club-forms-actions";
+import { ClubFormsGettingStarted } from "@/components/club-forms-getting-started";
 import { ClubOutingsSection } from "@/components/club-outings-section";
 import { ClubMadeFormsSection } from "@/components/club-made-forms-section";
 import { ClubFormLinksTable, CollapsibleList, FilledFormsList, PastYearsSection } from "@/components/club-forms-lists";
@@ -85,6 +87,16 @@ export default async function ClubFormsPage({
   const fillModeByKey = new Map(templates.map((template) => [template.key, template.fillMode]));
   const base = `/account/clubs/${organizationId}/forms`;
   const { families, club: clubForms } = groupClubFormsByFillMode(templates);
+  // A brand-new club has none of the four lists: show one "Getting started" box instead of separate empty boxes.
+  const nothingYet = clubFormsNothingYet({
+    templateCount: templates.length,
+    slipEnabled: slip.enabled,
+    outingCount: outings.length,
+    madeFormCount: madeForms.length,
+    madeFormsRefused: "refused" in made && Boolean(made.refused),
+    submissionCount: allSubmissions.length,
+    linkCount: allLinks.length,
+  });
 
   return (
     <>
@@ -170,16 +182,18 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {templates.length === 0 ? (
+      {nothingYet ? <ClubFormsGettingStarted base={base} /> : null}
+
+      {!nothingYet && templates.length === 0 ? (
         <EmptyState className="empty-state panel" icon={<FileText aria-hidden="true" size={26} />} title="No forms are available yet">The conference turns each form on when it is needed.</EmptyState>
       ) : null}
       {templates.length === 0 ? (
         <ClubSetupHelp base={`/account/clubs/${organizationId}`} context="club forms" id="forms-none" />
       ) : null}
 
-      <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />
+      {!nothingYet && <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />}
 
-      <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />
+      {!nothingYet && <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />}
 
       {(families.length > 0 || links.length > 0) && (
         <section aria-labelledby="club-forms-families" className="club-form-group">

@@ -28,7 +28,7 @@ describe("the feature switch", () => {
   it("is an optional club feature with a plain description, so it is off until a club turns it on", () => {
     expect(CLUB_OPTIONAL_FEATURE_KEYS).toContain("club-ledger");
     const { title, description } = clubOptionalFeatureDefinitions["club-ledger"];
-    expect(title).toBe("Club ledger");
+    expect(title).toBe("Club money");
     expect(description).toMatch(/record-keeping only/i);
     expect(description).toMatch(/no payments/i);
     expect(description).toMatch(/only your director and deputy/i);

@@ -207,7 +207,7 @@
     <li><a href="#">Overview</a></li><li><a href="#" aria-current="page">Monthly Records</a></li><li><a href="#">Points</a></li><li><a href="#">Club events</a></li><li><a href="#">Team approvals</a></li><li><a href="#">New clubs</a></li><li><a href="#">Waitlists</a></li>
   </ul></nav>
 </div>
-</div></section><section class="g-card" id="ClubPortalNav"><header class="g-meta"><h3>ClubPortalNav</h3><p>The club portal header: white masthead, navy club banner and a single flat tab row with every club tool.</p><a href="components/ClubPortalNav/README.md">Usage rules</a></header><div class="g-frame" style="min-height:270px"><header class="club-masthead"><div class="club-masthead-inner">
+</div></section><section class="g-card" id="ClubPortalNav"><header class="g-meta"><h3>ClubPortalNav</h3><p>The club portal header: the account top bar, navy club banner and a single flat tab row with every club tool.</p><a href="components/ClubPortalNav/README.md">Usage rules</a></header><div class="g-frame" style="min-height:270px"><header class="club-masthead"><div class="club-masthead-inner">
   <a class="brand-link__link club-masthead-brand" href="#" aria-label="IMAdventist Club portal, calendar"><img class="brand-link__symbol" src="assets/Brand/imadventist-symbol.png" alt="" aria-hidden="true" width="42" height="42"><span><small>IMAdventist</small><strong>Club portal</strong></span></a>
   <div class="club-portal-masthead-view__account"><span class="club-masthead-identity"><span>Morgan Reed</span><span> · Director</span></span><button class="club-portal-masthead-view__action"><span class="club-portal-masthead-view__label">Your account</span></button><a class="club-portal-masthead-view__action" href="#"><span class="club-portal-masthead-view__label">Help</span></a><a class="club-portal-masthead-view__action" href="#"><span class="club-portal-masthead-view__label">Sign out</span></a></div>
 </div></header>
@@ -333,6 +333,20 @@
     </div>
     <p class="ds-caption">Below 1024px every tab row is a menu line; the phone adds the bottom bar.</p>
   </div>
+</div>
+</div></section><section class="g-card" id="TopBar"><header class="g-meta"><h3>TopBar</h3><p>The one top bar. It is the same on the public site, sign-in and registration pages, and the account shell (family account, club portal, Area Coordinator) reuses it. Staff keep their own shell. Three headers instead of seven (approved by Caleb, Dec 7, 2026).</p><a href="components/TopBar/README.md">Usage rules</a></header><div class="g-frame" style="min-height:300px"><div class="ds-stage">
+  <header class="shared-top-bar__bar"><div class="shared-top-bar__inner">
+    <div class="shared-top-bar__brand">
+      <a class="brand-link__link public-registration-brand public-event-brand-link" href="#" aria-label="IMAdventist home"><img class="brand-link__symbol" src="assets/Brand/imadventist-symbol.png" alt="" aria-hidden="true" width="54" height="54"><span><strong>IMAdventist</strong><small>Events &amp; Club Ministry</small></span></a>
+      <span class="public-registration-secure">Secure event registration</span>
+    </div>
+    <div class="shared-top-bar__panel">
+      <nav class="shared-top-bar__nav" aria-label="Explore"><a href="#" aria-current="page">Events</a><a href="#">Calendar</a><a href="#">Club ministry</a></nav>
+      <div class="shared-top-bar__account"><a href="/sign-in">Sign in</a></div>
+    </div>
+    <div class="shared-top-bar__help"><button class="shared-top-bar__helpButton" type="button">Help</button></div>
+  </div></header>
+  <p class="ds-caption">Logo, pill, tabs (gold underline on the current one), Help, and the navy Sign in button. On a phone the tabs and Sign in move into the Menu panel.</p>
 </div>
 </div></section><section class="g-card" id="ViewsStrip"><header class="g-meta"><h3>ViewsStrip</h3><p>The views inside one staff tab: a bordered strip of links with the current view filled navy. It is never a second row of tabs.</p><a href="components/ViewsStrip/README.md">Usage rules</a></header><div class="g-frame" style="min-height:230px"><div class="ds-stage">
   <div class="staff-shell__views" role="group" aria-label="Money views" data-staff-views style="margin:0">
@@ -642,11 +656,14 @@
       <div class="ds-row"><span class="status-chip gold">Draft saved</span><button class="primary-button">Open report</button></div></section>
   </div>
 </div>
-</div></section><section class="g-card" id="PublicHome"><header class="g-meta"><h3>PublicHome</h3><p>Mockup of the public home page header and hero: the 54px symbol with the AdventSans Logo wordmark, the main links, and the navy hero with a gold call to action.</p><a href="components/PublicHome/README.md">Usage rules</a></header><div class="g-frame" style="min-height:520px"><div class="public-registration-page public-home-page public-home-page__page">
-  <header class="public-registration-header"><div class="public-registration-header-inner">
-    <a class="brand-link__link public-registration-brand public-event-brand-link" href="#" aria-label="IMAdventist home"><img class="brand-link__symbol" src="assets/Brand/imadventist-symbol.png" alt="" aria-hidden="true" width="54" height="54"><span><strong>IMAdventist</strong><small>Events &amp; Club Ministry</small></span></a>
-    <nav class="public-home-page__primaryNav" aria-label="Main"><a href="#">Events</a><a href="#">Calendar</a><a href="#">Clubs</a></nav>
-    <div class="public-header-links"><a class="secondary-button" href="#">Sign in</a></div>
+</div></section><section class="g-card" id="PublicHome"><header class="g-meta"><h3>PublicHome</h3><p>Mockup of the public home page: the shared top bar (see TopBar) over the navy hero with a gold call to action.</p><a href="components/PublicHome/README.md">Usage rules</a></header><div class="g-frame" style="min-height:520px"><div class="public-registration-page public-home-page public-home-page__page">
+  <header class="shared-top-bar__bar"><div class="shared-top-bar__inner">
+    <div class="shared-top-bar__brand"><a class="brand-link__link public-registration-brand public-event-brand-link" href="#" aria-label="IMAdventist home"><img class="brand-link__symbol" src="assets/Brand/imadventist-symbol.png" alt="" aria-hidden="true" width="54" height="54"><span><strong>IMAdventist</strong><small>Events &amp; Club Ministry</small></span></a></div>
+    <div class="shared-top-bar__panel">
+      <nav class="shared-top-bar__nav" aria-label="Explore"><a href="#">Events</a><a href="#">Calendar</a><a href="#">Club ministry</a></nav>
+      <div class="shared-top-bar__account"><a href="/sign-in">Sign in</a></div>
+    </div>
+    <div class="shared-top-bar__help"><button class="shared-top-bar__helpButton" type="button">Help</button></div>
   </div></header>
   <section class="public-registration-hero public-home-banner season-band public-home-page__hero">
     <div class="season-band-text">

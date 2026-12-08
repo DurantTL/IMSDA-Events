@@ -1115,7 +1115,7 @@ function ClubRosterWorkspaceInner({
             </div>
           </div>
           <p className="field-help" id="roster-details-help">
-            Details needed lists people missing a gender, current class, grade, role or type. Each row says what to add.
+            Details needed lists people missing a gender, current class, grade, role or type. Missing birth dates are counted in the birth date notice instead, so the two numbers can differ. Each row says what to add.
           </p>
           <div className={styles.rosterGradeFilter}>
             <label htmlFor="roster-grade-filter">Grade</label>

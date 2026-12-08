@@ -103,7 +103,7 @@ describe("B12 summary labels and record-status words (#2025 follow-up)", () => {
   it("accepts the summary and info chips in exactly their shapes", () => {
     for (const chip of ["For information"]) expect(infoLabelKind(chip), chip).toBe("reading");
     for (const chip of ["Ticked", "Not ticked"]) expect(infoLabelKind(chip), chip).toBe("progress");
-    for (const chip of ["Configured", "Not configured", "3 forms on", "1 form on", "All published", "Nothing paused", "2 of 5 paused", "Nearly full", "Full", "Clash", "Needs grade", "Needs gender, current class"]) expect(infoLabelKind(chip), chip).toBe("summary");
+    for (const chip of ["Configured", "Not configured", "3 forms on", "1 form on", "0 club forms turned on", "1 club form turned on", "1 form open", "2 forms open", "All published", "Nothing paused", "2 of 5 paused", "Nearly full", "Full", "Clash", "Needs grade", "Needs gender, current class"]) expect(infoLabelKind(chip), chip).toBe("summary");
     for (const chip of ["Version 2", "Published (version 3)"]) expect(infoLabelKind(chip), chip).toBe("publishing");
     expect(requiredHealthColor("For information")).toBe("neutral");
   });

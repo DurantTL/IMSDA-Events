@@ -207,7 +207,7 @@ describe("the pages", () => {
     expect(lookup).toContain("email && canLookUp ? await findInviteLookupPerson");
   });
 
-  it("the lookup page uses the shared email input and filter form, and links the next steps to People & access", () => {
+  it("the lookup page uses the shared email input and filter form, and links the next steps to Staff and access", () => {
     expect(lookup).toContain("<EmailInput");
     expect(lookup).toContain("<GetFilterForm");
     expect(lookup).toContain('<Link className="text-link" href="/admin/people">Invite a person</Link>');

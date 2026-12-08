@@ -67,7 +67,7 @@ describe("giving a role on a visiting club past its window", () => {
     expect(mocks.prisma.attendeeAccount.findUnique).not.toHaveBeenCalled();
   });
 
-  it("refuses a People and access invite that names such a club", async () => {
+  it("refuses a Staff and access invite that names such a club", async () => {
     mocks.resolveClubsActor.mockResolvedValue({ systemAdmin: true });
     mocks.prisma.organization.findMany.mockResolvedValue([{ id: "g1", ...guest(45) }]);
     const { invitePerson } = await import("@/modules/system-admin/people-invite");
