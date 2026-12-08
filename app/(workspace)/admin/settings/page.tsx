@@ -7,6 +7,8 @@ import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-m
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
+import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
+import { getMonthUsed } from "@/modules/image-generation/header-images";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { FormPage } from "@/components/page-templates/form-page";
@@ -27,6 +29,7 @@ export default async function PlatformSettingsPage() {
         initialMinistries={await getHomepageMinistriesForAdmin()}
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
+        initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         environmentStatus={getEnvironmentStatusForViewer(user)}
       />
       </FormPage>
