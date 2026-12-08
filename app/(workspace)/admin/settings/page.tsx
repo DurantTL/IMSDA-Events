@@ -2,6 +2,7 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PlatformSettingsWorkspace } from "@/components/platform-settings-workspace";
+import { platformTabFromParam } from "@/components/platform-settings-tabs";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-ministries";
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
@@ -15,10 +16,12 @@ import { FormPage } from "@/components/page-templates/form-page";
 
 export const metadata: Metadata = { title: "Platform settings" };
 
-export default async function PlatformSettingsPage() {
+export default async function PlatformSettingsPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
   if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
+
+  const initialTab = platformTabFromParam((await searchParams)?.tab);
 
   return (
     <>
@@ -31,6 +34,7 @@ export default async function PlatformSettingsPage() {
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         environmentStatus={getEnvironmentStatusForViewer(user)}
+        initialTab={initialTab}
       />
       </FormPage>
     </>
