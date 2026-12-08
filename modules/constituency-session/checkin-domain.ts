@@ -58,6 +58,7 @@ export type CheckInErrorCode =
   | "INVALID_CLICKER"
   | "CLICKER_IN_USE"
   | "NOT_AN_ALTERNATE"
+  | "DELEGATE_NOT_FOUND"
   | "SEAT_NOT_FOUND"
   | "SEAT_NOT_REGULAR"
   | "SEAT_OTHER_CHURCH"
@@ -98,7 +99,8 @@ export function seatsNeeded(total: number, percent: number): number {
   return Math.floor((total * percent + 99) / 100);
 }
 
-const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+/** Rounds down to one decimal in whole-number arithmetic, so 26 of 51 reads 50.9 and never reaches 51 before the quorum does. */
+const percentDown = (part: number, whole: number) => (whole === 0 ? 0 : Math.floor((part * 1000) / whole) / 10);
 
 export type QuorumSummary = {
   regularTotal: number;
@@ -118,6 +120,8 @@ export type QuorumSummary = {
   alternates: { total: number; present: number; standingIn: number };
   observers: { total: number; present: number };
   virtualPresent: number;
+  /** Every checked-in delegate of any type who attended virtually (what turning virtual attendance off would strand). */
+  virtualCheckedIn: number;
   inPersonPresent: number;
 };
 
@@ -144,7 +148,7 @@ export function computeQuorum(rows: readonly SeatRow[], settings: SessionSetting
     regularCheckedIn,
     regularRepresented,
     regularPending: regularTotal - regularPresent,
-    percentPresent: regularTotal === 0 ? 0 : oneDecimal((regularPresent / regularTotal) * 100),
+    percentPresent: percentDown(regularPresent, regularTotal),
     quorumPercent: settings.quorumPercent,
     seatsNeeded: needed,
     seatsShort: Math.max(0, needed - regularPresent),
@@ -154,6 +158,7 @@ export function computeQuorum(rows: readonly SeatRow[], settings: SessionSetting
     alternates: { total: total("ALTERNATE"), present: present("ALTERNATE"), standingIn: pairs.size },
     observers: { total: total("OBSERVER"), present: present("OBSERVER") },
     virtualPresent: seatHolders.filter((row) => row.attendanceMode === "VIRTUAL").length,
+    virtualCheckedIn: rows.filter((row) => isCheckedIn(row) && row.attendanceMode === "VIRTUAL").length,
     inPersonPresent: seatHolders.filter((row) => row.attendanceMode !== "VIRTUAL").length,
   };
 }
@@ -240,7 +245,7 @@ export function filterSeats(rows: readonly SeatRow[], filters: SeatFilters): Sea
 
 /** The absent regular delegates of the same church an alternate could take the seat of: not checked in and not already taken. */
 export function freeSeatsFor(rows: readonly SeatRow[], alternate: Pick<SeatRow, "id" | "churchName">): SeatRow[] {
-  const taken = new Set(rows.filter((row) => row.id !== alternate.id && row.standsInForId).map((row) => row.standsInForId));
+  const taken = new Set([...validSeatPairs(rows)].filter(([, holder]) => holder.id !== alternate.id).map(([seatId]) => seatId));
   return rows.filter((row) => row.delegateType === "REGULAR" && !isCheckedIn(row) && !taken.has(row.id) && sameChurch(row.churchName, alternate.churchName));
 }
 
@@ -284,7 +289,7 @@ export type CheckInDecision =
  */
 export function planCheckIn(rows: readonly SeatRow[], delegateId: string, input: CheckInInput, settings: Pick<SessionSettings, "virtualAllowed">): CheckInDecision {
   const delegate = rows.find((row) => row.id === delegateId);
-  if (!delegate) throw new CheckInRuleError("That delegate is not on this list.", "SEAT_NOT_FOUND");
+  if (!delegate) throw new CheckInRuleError("That delegate is not on this list.", "DELEGATE_NOT_FOUND");
   if (isCheckedIn(delegate)) return { kind: "ALREADY_CHECKED_IN" };
 
   if (!(ATTENDANCE_MODES as readonly string[]).includes(input.mode)) {
@@ -315,7 +320,7 @@ export function planCheckIn(rows: readonly SeatRow[], delegateId: string, input:
     if (seat.delegateType !== "REGULAR") throw new CheckInRuleError("An alternate can only take the seat of a regular delegate.", "SEAT_NOT_REGULAR");
     if (!sameChurch(seat.churchName, delegate.churchName)) throw new CheckInRuleError("An alternate can only take the seat of a delegate from the same church.", "SEAT_OTHER_CHURCH");
     if (isCheckedIn(seat)) throw new CheckInRuleError("That delegate is already checked in, so the seat is not free.", "SEAT_ALREADY_PRESENT");
-    if (rows.some((row) => row.id !== delegateId && row.standsInForId === seat.id)) {
+    if (pairs.has(seat.id) && pairs.get(seat.id)!.id !== delegateId) {
       throw new CheckInRuleError("Another alternate is already in that seat.", "SEAT_ALREADY_TAKEN");
     }
     standsInForId = seat.id;

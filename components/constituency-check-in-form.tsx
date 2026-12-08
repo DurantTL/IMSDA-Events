@@ -51,7 +51,7 @@ export function ConstituencyCheckInForm({ eventId, delegateId, name, church, typ
       else setMessage(notSavedMessage(reason));
       return;
     }
-    router.push(`${listHref}${listHref.includes("?") ? "&" : "?"}saved=${result.body.alreadyCheckedIn ? "already" : "checked-in"}`);
+    router.push(`${listHref}${listHref.includes("?") ? "&" : "?"}saved=${result.body.alreadyCheckedIn ? (result.body.clickerIgnored ? "already-clicker" : "already") : "checked-in"}`);
     router.refresh();
   }
 
@@ -82,7 +82,7 @@ export function ConstituencyCheckInForm({ eventId, delegateId, name, church, typ
           onChange={(event) => { setClicker(event.target.value); setClickerError(""); }}
           value={clicker}
         />
-        <span className={styles.help} id={clickerHelpId}>The number on the voting keypad handed out, from {CLICKER_MIN} to {CLICKER_MAX}. Each number goes to one delegate.</span>
+        <span className={styles.help} id={clickerHelpId}>The number on the voting keypad handed out, from {CLICKER_MIN} to {CLICKER_MAX}. Each number goes to one delegate. A clicker number can only be changed by undoing the check-in and checking in again.</span>
         {clickerError && <small className="field-error-message" id="checkin-clicker-error">{clickerError}</small>}
       </label>
       {type === "ALTERNATE" && (

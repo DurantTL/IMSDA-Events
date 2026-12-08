@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
 import { submitJson } from "@/lib/submit-json";
@@ -68,14 +69,14 @@ export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowe
 }
 
 /** Declares the meeting open, once. It asks first, because only the dry-run reset takes it back. */
-export function ConstituencyDeclareOpen({ eventId, listHref }: { eventId: string; listHref: string }) {
+export function ConstituencyDeclareOpen({ eventId, listHref, present, seatsNeeded, quorumMet }: { eventId: string; listHref: string; present: number; seatsNeeded: number; quorumMet: boolean }) {
   const done = useAfterSave(listHref);
   const { confirm, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   async function declare() {
-    if (!(await confirm({ title: "Declare the meeting open", body: "The time and who declared it are recorded, and the quorum line then reads \"declared by the meeting\". Only the dry-run reset takes this back.", confirmLabel: "Declare the meeting open" }))) return;
+    if (!(await confirm({ title: "Declare the meeting open", body: `${quorumMet ? `The quorum is met: ${present} regular delegates are present and ${seatsNeeded} are needed.` : `The quorum is NOT met: ${present} regular delegates are present and ${seatsNeeded} are needed.`} The time and who declared it are recorded, and the quorum line then reads "declared by the meeting". Only the dry-run reset takes this back.`, confirmLabel: "Declare the meeting open" }))) return;
     setBusy(true);
     setMessage("");
     const result = await submitJson(`/api/events/${encodeURIComponent(eventId)}/constituency/open`, {}, { method: "POST", fallbackMessage: "The meeting could not be declared open." });
@@ -97,7 +98,7 @@ export function ConstituencyDeclareOpen({ eventId, listHref }: { eventId: string
 }
 
 /** The dry-run reset: clears every check-in and the declared-open moment after the word is typed. */
-export function ConstituencyResetForm({ eventId, listHref }: { eventId: string; listHref: string }) {
+export function ConstituencyResetForm({ eventId, listHref, meetingOpen, exportHref }: { eventId: string; listHref: string; meetingOpen: boolean; exportHref: string }) {
   const done = useAfterSave(listHref);
   const [word, setWord] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,6 +120,11 @@ export function ConstituencyResetForm({ eventId, listHref }: { eventId: string; 
   return (
     <form className={`panel ${styles.stack}`} noValidate onSubmit={reset}>
       <h2>Reset for a dry run</h2>
+      {meetingOpen && (
+        <p className="inline-notice error" role="alert">
+          The meeting has already been declared open. Download the checked-in list first: <ExportLink href={exportHref}>Download checked-in CSV</ExportLink>. A reset cannot be undone.
+        </p>
+      )}
       <p className={styles.note}>Clears every check-in, clicker number, seat swap and the declared-open moment, so the list is ready to practise on again. The delegate list is not changed. The reset is recorded, with counts only.</p>
       <label className={styles.field} htmlFor="session-reset-word">Type {RESET_CONFIRMATION} to confirm
         <input autoComplete="off" disabled={busy} id="session-reset-word" maxLength={20} onChange={(event) => setWord(event.target.value)} value={word} />

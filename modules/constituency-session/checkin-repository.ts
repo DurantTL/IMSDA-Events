@@ -9,6 +9,7 @@ import {
   DEFAULT_SESSION_SETTINGS,
   computeQuorum,
   isResetConfirmed,
+  parseClickerNumber,
   planCheckIn,
   type CheckInInput,
   type SeatRow,
@@ -61,14 +62,24 @@ export async function getSessionSettings(eventId: string, client: Client = getPr
 function refused(error: unknown): never {
   if (error instanceof CheckInRuleError) {
     const code = error.code === "CLICKER_IN_USE" ? "CLICKER_IN_USE" : error.code === "INVALID_CLICKER" ? "INVALID_CLICKER" : "CHECK_IN_REFUSED";
-    throw new ConstituencyError(error.message, code, error.code === "SEAT_NOT_FOUND" ? 404 : code === "INVALID_CLICKER" ? 400 : 409);
+    throw new ConstituencyError(error.message, code, error.code === "DELEGATE_NOT_FOUND" ? 404 : code === "INVALID_CLICKER" || error.code === "SEAT_NOT_FOUND" ? 400 : 409);
   }
   throw error;
 }
 
 const busyError = () => new ConstituencyError("Another check-in landed at the same time. Nothing was changed. Look at the list and try again.", "CHECK_IN_REFUSED", 409);
 
-export type CheckInResult = { checkedIn: true; alreadyCheckedIn: boolean };
+/** `clickerIgnored` is set when a delegate who was already checked in was sent with a different clicker number: it was not saved. */
+export type CheckInResult = { checkedIn: true; alreadyCheckedIn: boolean; clickerIgnored?: true };
+
+function clickerDiffers(existing: number | null | undefined, sent: unknown): boolean {
+  try {
+    const parsed = parseClickerNumber(sent);
+    return parsed !== null && parsed !== (existing ?? null);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Checks one delegate in, atomically. A delegate who is already checked in is left as they are and answered `alreadyCheckedIn`
@@ -85,7 +96,10 @@ export async function checkInDelegate(eventId: string, actorUserId: string, dele
       } catch (error) {
         refused(error);
       }
-      if (decision.kind === "ALREADY_CHECKED_IN") return { checkedIn: true as const, alreadyCheckedIn: true };
+      if (decision.kind === "ALREADY_CHECKED_IN") {
+        const ignored = clickerDiffers(rows.find((row) => row.id === delegateId)?.clickerNumber, input.clickerNumber);
+        return { checkedIn: true as const, alreadyCheckedIn: true, ...(ignored ? { clickerIgnored: true as const } : {}) };
+      }
       const changed = await tx.constituencyDelegate.updateMany({
         where: { id: delegateId, eventId, checkedInAt: null },
         data: { checkedInAt: new Date(), checkedInByUserId: actorUserId, attendanceMode: decision.mode, clickerNumber: decision.clickerNumber, standsInForId: decision.standsInForId },
@@ -152,6 +166,16 @@ export async function saveSessionSettings(eventId: string, actorUserId: string, 
   return serializable(async (tx) => {
     await requireEvent(tx, eventId);
     const before = await getSessionSettings(eventId, tx);
+    if (!form.virtualAllowed) {
+      const virtual = (await listSeats(eventId, tx)).filter((row) => row.checkedInAt !== null && row.attendanceMode === "VIRTUAL").length;
+      if (virtual > 0) {
+        throw new ConstituencyError(
+          `${virtual} ${virtual === 1 ? "delegate is" : "delegates are"} checked in virtually; undo ${virtual === 1 ? "that check-in" : "those check-ins"} first.`,
+          "CHECK_IN_REFUSED",
+          409,
+        );
+      }
+    }
     await tx.constituencySessionSettings.upsert({
       where: { eventId },
       create: { eventId, quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed },

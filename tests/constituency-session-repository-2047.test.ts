@@ -248,6 +248,38 @@ describe("alternates and a changed regular delegate (#2047)", () => {
     expect((await listDelegates("event-1")).find((row) => row.firstName === "Di")?.alternateForId).toBeNull();
   });
 
+  it("clears check-in seat pairings when a regular delegate or an alternate stops fitting, and counts them", async () => {
+    const regular = await createDelegate("event-1", "admin-1", form({ firstName: "Ann", lastName: "Alpha" }));
+    const alt = await createDelegate("event-1", "admin-1", form({ firstName: "Bo", lastName: "Beta", delegateType: "ALTERNATE" }));
+    const pair = () => { Object.assign(store.delegates.find((row) => row.id === alt.id)!, { standsInForId: regular.id }); };
+    const pairing = () => store.delegates.find((row) => row.id === alt.id)!.standsInForId;
+    pair();
+    await updateDelegate("event-1", regular.id, "admin-1", form({ firstName: "Ann", lastName: "Alpha", area: "West" }));
+    expect(pairing()).toBe(regular.id);
+    await updateDelegate("event-1", regular.id, "admin-1", form({ firstName: "Ann", lastName: "Alpha", delegateType: "AT_LARGE" }));
+    expect(pairing()).toBeNull();
+    expect(store.audits.at(-1)).toMatchObject({ metadata: { clearedSeatPairings: 1 } });
+    await updateDelegate("event-1", regular.id, "admin-1", form({ firstName: "Ann", lastName: "Alpha" }));
+    pair();
+    await updateDelegate("event-1", alt.id, "admin-1", form({ firstName: "Bo", lastName: "Beta", delegateType: "ALTERNATE", churchName: "Elm Street" }));
+    expect(pairing()).toBeNull();
+    expect(store.audits.at(-1)).toMatchObject({ metadata: { clearedSeatPairings: 1 } });
+    expect(auditText()).not.toMatch(/Ann|Bo|Beta|Alpha/);
+  });
+
+  it("clears seat pairings on the import update path too", async () => {
+    const first = "name,church,area,type,email,alternate for\nAnn Alpha,Maple Grove,N,regular,,\nBo Beta,Maple Grove,N,alternate,,Ann Alpha";
+    await confirmDelegateImport("event-1", "admin-1", { csv: first, digest: (await previewDelegateImport("event-1", first)).digest });
+    const ann = store.delegates.find((row) => row.firstName === "Ann")!;
+    const bo = store.delegates.find((row) => row.firstName === "Bo")!;
+    bo.standsInForId = ann.id;
+    const changed = first.replace("Ann Alpha,Maple Grove,N,regular", "Ann Alpha,Maple Grove,N,at large");
+    const result = await confirmDelegateImport("event-1", "admin-1", { csv: changed, digest: (await previewDelegateImport("event-1", changed)).digest });
+    expect(result).toMatchObject({ clearedSeatPairings: 1 });
+    expect(bo.standsInForId).toBeNull();
+    expect(store.audits.at(-1)).toMatchObject({ metadata: { clearedSeatPairings: 1 } });
+  });
+
   it("clears the link of an alternate whose regular delegate an import turns into something else", async () => {
     const first = "name,church,area,type,email,alternate for\nAnn Alpha,Maple Grove,N,regular,,\nBo Beta,Maple Grove,N,alternate,,Ann Alpha";
     await confirmDelegateImport("event-1", "admin-1", { csv: first, digest: (await previewDelegateImport("event-1", first)).digest });

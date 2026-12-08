@@ -34,6 +34,7 @@ const LIST = "/more/constituency-session";
 const savedWords: Record<string, string> = {
   "checked-in": "Saved. The delegate is checked in.",
   already: "Saved. That delegate was already checked in, so nothing changed.",
+  "already-clicker": "That delegate was already checked in, so nothing changed. The clicker number you entered was not saved. To change it, undo the check-in and check in again.",
   undone: "Saved. The check-in is undone.",
 };
 
@@ -72,6 +73,8 @@ export default async function ConstituencyCheckInPage({ searchParams }: { search
   const [rows, settings] = await Promise.all([listSeats(event.id), getSessionSettings(event.id)]);
   const pairs = validSeatPairs(rows);
   const byId = new Map(rows.map((row) => [row.id, row]));
+  // Only a pairing that still holds counts: the alternate is checked in and the seat is a free regular delegate of the same church.
+  const seatOfAlternate = new Map([...pairs].map(([seatId, alternate]) => [alternate.id, byId.get(seatId)!]));
   const churches = filterChoices(rows).churches;
   const filtered = filterSeats(rows, filters);
   const slice = paginate(filtered, parsePageParam(firstParam(params.page)), PAGE_SIZE);
@@ -184,7 +187,7 @@ export default async function ConstituencyCheckInPage({ searchParams }: { search
               const status = seatStatus(row, pairs);
               const name = formatPersonName(row);
               const stoodInBy = status === "REPRESENTED" ? pairs.get(row.id) ?? null : null;
-              const stoodInFor = row.standsInForId ? byId.get(row.standsInForId) : null;
+              const stoodInFor = seatOfAlternate.get(row.id) ?? null;
               return (
                 <tr key={row.id} role="row">
                   <th role="rowheader" scope="row"><span translate="no">{formatPersonName(row, "sorted")}</span></th>

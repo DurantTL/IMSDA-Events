@@ -195,6 +195,17 @@ export async function confirmDelegateImport(eventId: string, actorUserId: string
         })
         .map((row) => row.existingId!);
       if (stoodDown.length > 0) await tx.constituencyDelegate.updateMany({ where: { eventId, alternateForId: { in: stoodDown } }, data: { alternateForId: null } });
+      // A check-in seat pairing (standsInForId) must go the same way: the seat holder's regular delegate stopped being one, or the
+      // alternate themselves stopped being an alternate or moved church.
+      let clearedSeatPairings = 0;
+      if (stoodDown.length > 0) clearedSeatPairings += (await tx.constituencyDelegate.updateMany({ where: { eventId, standsInForId: { in: stoodDown } }, data: { standsInForId: null } })).count;
+      const alternatesChanged = updates
+        .filter((row) => {
+          const before = stored.get(row.existingId!);
+          return before?.delegateType === "ALTERNATE" && (row.fields!.delegateType !== "ALTERNATE" || normalizeKey(row.fields!.churchName) !== normalizeKey(before.churchName));
+        })
+        .map((row) => row.existingId!);
+      if (alternatesChanged.length > 0) clearedSeatPairings += (await tx.constituencyDelegate.updateMany({ where: { eventId, id: { in: alternatesChanged }, standsInForId: { not: null } }, data: { standsInForId: null } })).count;
 
       // Alternate-for links are set in a second pass, once every row of the file has an id: one statement per regular delegate.
       const linksByTarget = new Map<string, string[]>();
@@ -215,6 +226,7 @@ export async function confirmDelegateImport(eventId: string, actorUserId: string
         updated: plan.counts.UPDATED,
         unchanged: plan.counts.UNCHANGED,
         skipped: plan.counts.PROBLEM,
+        clearedSeatPairings,
       };
       await tx.auditLog.create({
         data: {
@@ -304,7 +316,7 @@ export async function createDelegate(eventId: string, actorUserId: string, form:
 
 export async function updateDelegate(eventId: string, delegateId: string, actorUserId: string, form: DelegateForm): Promise<{ id: string; clearedAlternates: number }> {
   return serializable(async (tx) => {
-    const current = await tx.constituencyDelegate.findFirst({ where: { id: delegateId, eventId }, select: { id: true, delegateType: true, normalizedChurch: true } });
+    const current = await tx.constituencyDelegate.findFirst({ where: { id: delegateId, eventId }, select: { id: true, delegateType: true, normalizedChurch: true, standsInForId: true } });
     if (!current) throw new ConstituencyError("That delegate is not on this list.", "DELEGATE_NOT_FOUND", 404);
     const fields = fieldsOf(form);
     await assertNoSamePerson(tx, eventId, fields, delegateId);
@@ -315,8 +327,16 @@ export async function updateDelegate(eventId: string, delegateId: string, actorU
     if (current.delegateType === "REGULAR" && (fields.delegateType !== "REGULAR" || current.normalizedChurch !== normalizeKey(fields.churchName))) {
       clearedAlternates = (await tx.constituencyDelegate.updateMany({ where: { eventId, alternateForId: delegateId }, data: { alternateForId: null } })).count;
     }
+    // The same goes for a check-in seat pairing: seat holders of a delegate who stops being a same-church regular lose it, and so does
+    // this row when it stops being an alternate or changes church.
+    let clearedSeatPairings = 0;
+    const stoppedBeingSeat = current.delegateType === "REGULAR" && (fields.delegateType !== "REGULAR" || current.normalizedChurch !== normalizeKey(fields.churchName));
+    if (stoppedBeingSeat) clearedSeatPairings += (await tx.constituencyDelegate.updateMany({ where: { eventId, standsInForId: delegateId }, data: { standsInForId: null } })).count;
+    if (current.standsInForId && (fields.delegateType !== "ALTERNATE" || current.normalizedChurch !== normalizeKey(fields.churchName))) {
+      clearedSeatPairings += (await tx.constituencyDelegate.updateMany({ where: { eventId, id: delegateId, standsInForId: { not: null } }, data: { standsInForId: null } })).count;
+    }
     await tx.auditLog.create({
-      data: { eventId, actorUserId, action: "CONSTITUENCY_DELEGATE_UPDATED", entityType: "ConstituencyDelegate", entityId: delegateId, correlationId: randomUUID(), summary: "Changed a delegate on the constituency session list.", metadata: { delegateId, clearedAlternates } },
+      data: { eventId, actorUserId, action: "CONSTITUENCY_DELEGATE_UPDATED", entityType: "ConstituencyDelegate", entityId: delegateId, correlationId: randomUUID(), summary: "Changed a delegate on the constituency session list.", metadata: { delegateId, clearedAlternates, clearedSeatPairings } },
     });
     return { id: delegateId, clearedAlternates };
   });

@@ -154,6 +154,31 @@ describe("checking a delegate in", () => {
     expect(parseClickerNumber(7)).toBe(7);
   });
 
+  it("rounds the percent present down, so 26 of 51 never reads 51", () => {
+    const rows = [...Array.from({ length: 26 }, () => checkedIn()), ...roster(25)];
+    expect(computeQuorum(rows, settings)).toMatchObject({ regularTotal: 51, regularPresent: 26, percentPresent: 50.9, quorumMet: false });
+    const hundred = [...Array.from({ length: 29 }, () => checkedIn()), ...roster(71)];
+    expect(computeQuorum(hundred, settings).percentPresent).toBe(29);
+  });
+
+  it("counts every virtual check-in, of any type, apart from the seats", () => {
+    const rows = [checkedIn({ attendanceMode: "VIRTUAL" }), checkedIn({ delegateType: "AT_LARGE", attendanceMode: "VIRTUAL" }), checkedIn(), seat()];
+    expect(computeQuorum(rows, settings)).toMatchObject({ virtualCheckedIn: 2, virtualPresent: 1 });
+  });
+
+  it("ignores a stale pairing when listing free seats and refusing a taken one", () => {
+    const absent = seat();
+    const alternate = seat({ delegateType: "ALTERNATE" });
+    const stale = checkedIn({ delegateType: "ALTERNATE", churchName: "Elm Street", standsInForId: absent.id });
+    expect(freeSeatsFor([absent, stale, alternate], alternate).map((row) => row.id)).toEqual([absent.id]);
+    expect(planCheckIn([absent, stale, alternate], alternate.id, { mode: "IN_PERSON", standsInForId: absent.id }, settings)).toMatchObject({ standsInForId: absent.id });
+  });
+
+  it("tells a missing delegate from a missing seat", () => {
+    const alternate = seat({ delegateType: "ALTERNATE" });
+    expect(refusedWith(() => planCheckIn([alternate], "nobody", { mode: "IN_PERSON" }, settings)).code).toBe("DELEGATE_NOT_FOUND");
+  });
+
   it("lets an alternate take the free seat of an absent regular delegate of the same church", () => {
     const absent = seat();
     const alternate = seat({ delegateType: "ALTERNATE" });

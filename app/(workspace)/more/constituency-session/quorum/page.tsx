@@ -115,12 +115,15 @@ export default async function ConstituencyQuorumPage({ searchParams }: { searchP
         </ul>
         <p className={styles.note}>
           Present counts regular delegates checked in ({quorum.regularCheckedIn}) and seats an alternate fills ({quorum.regularRepresented}), each seat once.
-          {settings.virtualAllowed ? ` Of those seats, ${quorum.inPersonPresent} are in person and ${quorum.virtualPresent} are virtual.` : ""}
+          {settings.virtualAllowed || quorum.virtualCheckedIn > 0 ? ` Of those seats, ${quorum.inPersonPresent} are in person and ${quorum.virtualPresent} are virtual.` : ""}
         </p>
+        {quorum.virtualCheckedIn > 0 && (
+          <p className={styles.note}>{quorum.virtualCheckedIn} {quorum.virtualCheckedIn === 1 ? "delegate is" : "delegates are"} checked in virtually. Virtual attendance cannot be turned off until {quorum.virtualCheckedIn === 1 ? "that check-in is" : "those check-ins are"} undone.</p>
+        )}
         {quorum.meetingDeclaredOpen ? (
           <p className={styles.note}>The meeting was declared open on {time(settings.meetingOpenedAt)}{openedBy ? <> by <span translate="no">{openedBy}</span></> : ""}. Once it is open, the delegates present constitute a quorum.</p>
         ) : (
-          <ConstituencyDeclareOpen eventId={event.id} listHref={pageHref} />
+          <ConstituencyDeclareOpen eventId={event.id} listHref={pageHref} present={quorum.regularPresent} quorumMet={quorum.quorumMet} seatsNeeded={quorum.seatsNeeded} />
         )}
       </section>
 
@@ -191,7 +194,7 @@ export default async function ConstituencyQuorumPage({ searchParams }: { searchP
       </section>
 
       <ConstituencySettingsForm eventId={event.id} listHref={pageHref} quorumPercent={settings.quorumPercent} virtualAllowed={settings.virtualAllowed} />
-      <ConstituencyResetForm eventId={event.id} listHref={pageHref} />
+      <ConstituencyResetForm eventId={event.id} exportHref={`/api/events/${encodeURIComponent(event.id)}/constituency/check-in/export`} listHref={pageHref} meetingOpen={quorum.meetingDeclaredOpen} />
     </section>
   );
 }

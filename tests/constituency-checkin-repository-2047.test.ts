@@ -118,7 +118,8 @@ describe("checking in", () => {
   it("counts a double tap once: the second changes nothing and writes no second audit entry", async () => {
     await checkInDelegate("event-1", "admin-1", "r1", { mode: "IN_PERSON" });
     const first = (row("r1").checkedInAt as Date).getTime();
-    expect(await checkInDelegate("event-1", "admin-2", "r1", { mode: "IN_PERSON", clickerNumber: "9" })).toEqual({ checkedIn: true, alreadyCheckedIn: true });
+    expect(await checkInDelegate("event-1", "admin-2", "r1", { mode: "IN_PERSON", clickerNumber: "9" })).toEqual({ checkedIn: true, alreadyCheckedIn: true, clickerIgnored: true });
+    expect(await checkInDelegate("event-1", "admin-2", "r1", { mode: "IN_PERSON" })).toEqual({ checkedIn: true, alreadyCheckedIn: true });
     expect(row("r1")).toMatchObject({ checkedInByUserId: "admin-1", clickerNumber: null });
     expect((row("r1").checkedInAt as Date).getTime()).toBe(first);
     expect(store.audits).toHaveLength(1);
@@ -133,6 +134,25 @@ describe("checking in", () => {
     await saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: true });
     await checkInDelegate("event-1", "admin-1", "r1", { mode: "VIRTUAL" });
     expect(row("r1").attendanceMode).toBe("VIRTUAL");
+  });
+
+  it("refuses to turn virtual attendance off while a delegate is checked in virtually", async () => {
+    await saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: true });
+    await checkInDelegate("event-1", "admin-1", "r1", { mode: "VIRTUAL" });
+    const refused = await refusal(saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: false }));
+    expect(refused).toMatchObject({ code: "CHECK_IN_REFUSED", status: 409, message: "1 delegate is checked in virtually; undo that check-in first." });
+    expect(store.settings).toMatchObject({ virtualAllowed: true });
+    await checkInDelegate("event-1", "admin-1", "r2", { mode: "VIRTUAL" });
+    expect((await refusal(saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: false }))).message).toBe("2 delegates are checked in virtually; undo those check-ins first.");
+    await undoCheckIn("event-1", "admin-1", "r1");
+    await undoCheckIn("event-1", "admin-1", "r2");
+    await saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: false });
+    expect(store.settings).toMatchObject({ virtualAllowed: false });
+  });
+
+  it("answers 400 for a bad seat on a real delegate and 404 for a missing delegate", async () => {
+    expect(await refusal(checkInDelegate("event-1", "admin-1", "a1", { mode: "IN_PERSON", standsInForId: "nope" }))).toMatchObject({ status: 400, code: "CHECK_IN_REFUSED" });
+    expect(await refusal(checkInDelegate("event-1", "admin-1", "nobody", { mode: "IN_PERSON" }))).toMatchObject({ status: 404 });
   });
 
   it("refuses a clicker number someone has, and a bad one, naming them in plain words", async () => {
