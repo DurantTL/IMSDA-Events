@@ -5,6 +5,7 @@ import {
   eventModuleCatalog,
   eventModuleKeys,
   type EventModuleKey,
+  systemAdminOnlyModuleKeys,
 } from "@/modules/event-modules/catalog";
 
 /**
@@ -101,6 +102,7 @@ export function creationFeatureItems(audience: CreationAudience, features: Creat
   const on = new Set(features.modules);
   const items: CreationFeatureItem[] = [];
   for (const definition of eventModuleCatalog) {
+    if (systemAdminOnlyModuleKeys.includes(definition.key)) continue;
     if (!definition.alwaysOn && !canEnableForEvent(definition.key, audience)) continue;
     items.push({
       kind: "module",

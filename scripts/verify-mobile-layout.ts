@@ -438,6 +438,10 @@ const pages: PageSpec[] = [
   // The emergency plan (#114): the editor with a saved draft and one published version, and the printed reference sheet.
   staff("emergency-plan", "/more/emergency-plan"),
   staff("emergency-plan-print", "/more/emergency-plan/print"),
+  // The constituency session delegate list (#2047): the list with filters, the edit form for one delegate and the add form, as a system administrator.
+  { ...staff("constituency-session", "/more/constituency-session", "system-admin"), expectText: /Constituency session/ },
+  { ...staff("constituency-session-edit", `/more/constituency-session?edit=${P}_delegate_1`, "system-admin"), expectText: /Edit delegate/ },
+  { ...staff("constituency-session-add", "/more/constituency-session?add=1", "system-admin"), expectText: /Add a delegate/ },
   staff("issued-assets", "/more/issued-assets"),
   staff("issued-assets-desk", "/check-in/assets"),
   // Check-out for a person with keys out, a held cash deposit, a lost key and a charge (#214), and the closeout.
@@ -1748,6 +1752,30 @@ async function seedEmergencyPlan(prisma: PrismaClient) {
 }
 
 /**
+ * The constituency session (#2047): turns the module on for the audit's event and adds a few synthetic delegates (one with a
+ * long name and church, one alternate standing in for another) so the list, filters and edit form render real content. The delegate rows and the module row
+ * are the audit's own; the end of the run removes them whether or not MOBILE_LAYOUT_CLEANUP is set.
+ */
+let constituencyModuleCreated = false;
+async function seedConstituencyDelegates(prisma: PrismaClient) {
+  if (!(await prisma.eventModule.findUnique({ where: { eventId_moduleKey: { eventId, moduleKey: "constituency-session" } }, select: { id: true } }))) {
+    await prisma.eventModule.create({ data: { eventId, moduleKey: "constituency-session" } });
+    constituencyModuleCreated = true;
+  }
+  const rows = [
+    { id: `${P}_delegate_1`, firstName: "Avery", lastName: "Sample", churchName: "Maple Grove", area: "North", delegateType: "REGULAR" as const, email: "avery.sample@example.test" },
+    { id: `${P}_delegate_2`, firstName: "Blake Alexander Montgomery", lastName: "Synthetic-Longname", churchName: "Fairview Community Seventh-day Adventist Church of Synthetic Springs", area: "South Central", delegateType: "AT_LARGE" as const, email: null },
+    { id: `${P}_delegate_3`, firstName: "Casey", lastName: "Placeholder", churchName: "Maple Grove", area: "North", delegateType: "ALTERNATE" as const, email: null, alternateForId: `${P}_delegate_1` },
+    { id: `${P}_delegate_4`, firstName: "Drew", lastName: "Example", churchName: "Elm Street", area: "East", delegateType: "OBSERVER" as const, email: null },
+  ];
+  for (const row of rows) {
+    const { id, ...fields } = row;
+    const data = { ...fields, eventId, normalizedName: `${row.firstName} ${row.lastName}`.toLowerCase(), normalizedChurch: row.churchName.toLowerCase() };
+    await prisma.constituencyDelegate.upsert({ where: { id }, create: { id, ...data }, update: {} });
+  }
+}
+
+/**
  * Hub content at its longest (#111): three notices (one of each level), six announcements, six header links and a full
  * footer. Published only when nothing is published yet, so every public page in the run shows the notices and links;
  * the same content is the draft the preview page renders. Both rows are the audit's own and cleanup removes them.
@@ -2254,6 +2282,7 @@ async function seedSynthetic(prisma: PrismaClient) {
   await seedMultiHonorClass(prisma);
   await seedLauncherModule(prisma);
   await seedEmergencyPlan(prisma);
+  await seedConstituencyDelegates(prisma);
   await seedHubContent(prisma);
   await seedIssuedAssets(prisma);
   await seedKitchenCounts(prisma);
@@ -5367,6 +5396,11 @@ async function main() {
     if (launcherModuleCreated) {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "attendee-community" } }).catch((error: Error) => console.error(`Could not remove the synthetic module row: ${error.message}`));
       await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "attendee-community" } }).catch(() => undefined);
+    }
+    await prisma.constituencyDelegate.deleteMany({ where: { id: { startsWith: `${P}_delegate_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic delegates: ${error.message}`));
+    if (constituencyModuleCreated) {
+      await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "constituency-session" } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session module row: ${error.message}`));
+      await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "constituency-session" } }).catch(() => undefined);
     }
     if (emergencyPlanCreated) {
       await prisma.emergencyPlan.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic emergency plan: ${error.message}`));

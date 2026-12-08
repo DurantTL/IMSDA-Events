@@ -2085,6 +2085,7 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  constituencyDelegates ConstituencyDelegate[]
   registrationSavedViews RegistrationSavedView[]
   baptismFollowUpSetting BaptismFollowUpSetting?
   id                   String             @id @default(cuid())
@@ -3430,6 +3431,7 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  constituencyDelegates ConstituencyDelegate[]
   requirementProgress RequirementProgress[]
   announcementOptOuts EmailAnnouncementOptOut[]
   unsubscribeTokens EmailUnsubscribeToken[]
@@ -13761,4 +13763,47 @@ model AiImageUsageMonth {
   month           String   @id
   imagesGenerated Int      @default(0)
   updatedAt       DateTime @updatedAt
+}
+
+enum ConstituencyDelegateType {
+  REGULAR
+  AT_LARGE
+  ALTERNATE
+  OBSERVER
+}
+
+/// A delegate on one event's constituency session list (#2047, slice 1). Staff-only personal data: no public page, never in audit
+/// metadata with names. `organizationId` links a church when the name matches one; `churchName` is always kept as the list gave it.
+/// Check-in, clicker numbers and quorum are later slices and add their own columns.
+model ConstituencyDelegate {
+  id               String                   @id @default(cuid())
+  eventId          String
+  firstName        String
+  lastName         String
+  /// Lower-cased "first last" with single spaces: what a re-import matches on when there is no email.
+  normalizedName   String
+  churchName       String
+  /// Lower-cased church name with single spaces.
+  normalizedChurch String
+  organizationId   String?
+  area             String                   @default("")
+  delegateType     ConstituencyDelegateType @default(REGULAR)
+  /// Lower-cased; null when the list gave none. Unique within an event, so a re-import matches on it.
+  email            String?
+  /// The delegate this alternate would sit in place of (same church).
+  alternateForId   String?
+  importBatchId    String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  event        Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization?          @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  alternateFor ConstituencyDelegate?  @relation("ConstituencyAlternate", fields: [alternateForId], references: [id], onDelete: SetNull)
+  alternates   ConstituencyDelegate[] @relation("ConstituencyAlternate")
+
+  @@unique([eventId, email])
+  @@index([eventId, normalizedChurch])
+  @@index([eventId, normalizedName])
+  @@index([eventId, delegateType])
+  @@index([organizationId])
 }

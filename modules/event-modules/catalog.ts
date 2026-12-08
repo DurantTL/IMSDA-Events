@@ -25,6 +25,7 @@ export const eventModuleKeys = [
   "event-staffing",
   "baptism-follow-up",
   "recognitions",
+  "constituency-session",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -257,6 +258,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     routes: ["/more/recognitions", "/account/area-clubs/events"],
     features: ["recognition-marking"],
   },
+  {
+    key: "constituency-session",
+    cardKey: "constituency-session",
+    title: "Constituency session",
+    description: "The delegate list for the conference constituency session: import it from the secretary's spreadsheet, search and filter by church, area and type, and add, edit or remove a delegate. Staff only, and only a system administrator can open it. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/constituency-session"],
+    features: ["constituency-delegate-list"],
+  },
 ];
 
 /**
@@ -266,6 +279,12 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
  * is a deliberate decision, never a side effect of adding it to the catalog.
  */
 export const scopedToggleModuleKeys: readonly EventModuleKey[] = ["club-teachers", "event-scoring", "inspection-scoring", "attendance-points", "debrief", "event-budget", "event-staffing", "recognitions", "baptism-follow-up"];
+
+/**
+ * Modules only a system administrator may turn on, and never asked for through the office (#2047): the constituency session holds
+ * delegate names and emails, so no event role, request or scoped switch reaches it. It is a decision, not a side effect of the catalog.
+ */
+export const systemAdminOnlyModuleKeys: readonly EventModuleKey[] = ["constituency-session"];
 
 const definitionsByKey = new Map<string, EventModuleDefinition>(
   eventModuleCatalog.map((definition) => [definition.key, definition]),

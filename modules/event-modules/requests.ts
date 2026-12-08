@@ -15,6 +15,7 @@ import {
   eventModuleDefinition,
   isEventModuleKey,
   scopedToggleModuleKeys,
+  systemAdminOnlyModuleKeys,
   type EventModuleKey,
 } from "@/modules/event-modules/catalog";
 import {
@@ -77,6 +78,7 @@ export async function createModuleRequest(
   const { user } = await requirePermission({ user: actor ?? null }, eventId, "CONFIGURE_EVENT", findActiveMembership);
   if (!isEventModuleKey(moduleKey)) throw new EventModuleError("That module does not exist.", "UNKNOWN_MODULE");
   if (scopedToggleModuleKeys.includes(moduleKey)) throw new EventModuleError("That tool is switched on by Area Coordinators, the Clubs Administrator or event administrators, not requested.", "NOT_APPLICABLE");
+  if (systemAdminOnlyModuleKeys.includes(moduleKey)) throw new EventModuleError("Only a system administrator can turn that on, and it is not requested.", "NOT_APPLICABLE");
   const key: EventModuleKey = moduleKey;
   const reason = cleanReason(reasonInput, MODULE_REQUEST_REASON_MAX, "A reason");
   const officeEmail = await conferenceOfficeAddress();
