@@ -273,7 +273,7 @@ export default async function ClubFormsPage({
       )}
 
       <section className="public-manage-card">
-        <FilledFormsList base={base} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
+        <FilledFormsList base={base} organizationId={organizationId} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
           <GetFilterForm action={base} className="club-form-filter">
             <label>
               Show forms for

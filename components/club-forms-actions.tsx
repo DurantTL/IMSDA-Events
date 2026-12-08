@@ -209,6 +209,51 @@ export function DeleteClubFormLinkButton({ organizationId, linkId, formName }: {
   );
 }
 
+/** Deletes a filled (or draft) form of the club and its private link (director and deputy only; the server checks). */
+export function DeleteClubFormSubmissionButton({ organizationId, submissionId, formName, subjectName, redirectTo }: { organizationId: string; submissionId: string; formName: string; subjectName?: string; redirectTo?: string }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
+  const label = subjectName ? `${formName} for ${subjectName}` : formName;
+
+  async function remove() {
+    if (!(await askConfirm({
+      title: `Delete the ${label}`,
+      body: <p>This deletes the filled form and its answers, and the private link it came from. Anyone on the roster who was added from it stays on the roster. This can&apos;t be undone.</p>,
+      confirmLabel: "Delete form",
+      destructive: true,
+    }))) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/submissions/${encodeURIComponent(submissionId)}/delete`, { method: "POST" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({})) as { message?: string };
+        setError(result.message ?? "The form could not be deleted.");
+        return;
+      }
+      announceClubForms("Form deleted.");
+      if (redirectTo) router.push(redirectTo);
+      else router.refresh();
+    } catch {
+      setError("The form could not be deleted. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {confirmDialog}
+      <button className="text-button" disabled={saving} onClick={remove} type="button">
+        {saving ? "Deleting…" : "Delete"}<span className="sr-only">{` the ${label}`}</span>
+      </button>
+      {error && <small className="club-report-problem" role="alert">{error}</small>}
+    </>
+  );
+}
+
 /** Moves earlier club years' forms and links under Past years (#1323). Nothing is deleted. */
 export function StartClubFormsYearButton({ organizationId }: { organizationId: string }) {
   const router = useRouter();

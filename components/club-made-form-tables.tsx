@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Eye } from "lucide-react";
 import { CopyMadeFormButton } from "@/components/club-made-form-extras";
-import { PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
+import { DeleteMadeFormReplyButton, PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
@@ -101,6 +101,7 @@ export function MadeFormTrackingTable({ organizationId, formId, members, open }:
                 <div className={styles.actions}>
                   {open && row.state !== "ANSWERED" && <ResendMadeFormButton formId={formId} memberId={row.memberId} name={row.name} organizationId={organizationId} />}
                   {open && row.canRevoke && <RevokeMadeFormLinkButton formId={formId} linkId={row.linkId} name={row.name} organizationId={organizationId} />}
+                  {row.reply && <DeleteMadeFormReplyButton formId={formId} name={row.name} organizationId={organizationId} replyId={row.reply.id} />}
                 </div>
               </td>
             </tr>
@@ -139,6 +140,7 @@ export function MadeFormReplies({ organizationId, formId, members, hasFee = fals
         <article className={styles.reply} key={member.memberId}>
           <div className={styles.replyHead}>
             <h3 translate="no">{member.name}</h3>
+            <DeleteMadeFormReplyButton formId={formId} name={member.name} organizationId={organizationId} replyId={member.reply.id} />
             {hasFee && (
               <small className="field-help" data-testid="made-form-payment">
                 {member.reply.feeCents === 0 ? "Nothing owed" : <>{member.reply.feeCents !== null && `${formatCents(member.reply.feeCents)} owed. `}{madeFormPaymentLabel[member.reply.payment]}</>}

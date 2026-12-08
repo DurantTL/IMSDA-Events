@@ -393,6 +393,48 @@ export async function revokeMadeFormLink(viewer: ClubFormsViewer, organizationId
   });
 }
 
+/**
+ * A director or deputy deletes one family's answer to a club-made form, and the family's link with it, so the family can be
+ * sent the form again. Refused when the family paid by card (the money is in the club's account and a refund is made there),
+ * or while a card payment is being confirmed. An unpaid card charge for the answer is cancelled. The audit row says who,
+ * which form and whether it was marked paid, never the answers or the name.
+ */
+export async function deleteMadeFormReply(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  const owner = await getPrisma().clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true } });
+  if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { now });
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "formReplyId" = ${replyId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+    const reply = await tx.clubMadeFormReply.findFirst({
+      where: { id: replyId, formId, organizationId },
+      select: { id: true, linkId: true, paidAt: true, feeCents: true },
+    });
+    if (!reply) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That reply could not be found.");
+    const charge = await tx.clubCharge.findFirst({ where: { formReplyId: reply.id, organizationId }, select: { id: true, status: true } });
+    if (charge?.status === "PAID") {
+      throw new ClubFormError("MADE_FORM_LOCKED", "This was paid by card, so it can't be deleted here. A refund is made in your club's payment account.");
+    }
+    if (charge) {
+      const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, OR: [{ activeChargeKey: { not: null } }, { status: "SUCCEEDED" }] }, select: { id: true } });
+      if (active) throw new ClubFormError("MADE_FORM_LOCKED", "A card payment for this is being confirmed. Try again in a few minutes.");
+      if (charge.status === "OPEN") {
+        await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "CANCELLED", cancelledAt: now, payTokenHash: null, updatedByAccountId: leader.actor.accountId }, select: { id: true } });
+      }
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_REPLY_DELETED",
+      entityType: "ClubMadeFormReply",
+      entityId: reply.id,
+      summary: "Deleted a family's answer to a club-made form.",
+      metadata: { ...who.metadata, organizationId, formId, markedPaid: reply.paidAt !== null, hadFee: reply.feeCents !== null },
+    }, tx);
+    // The link goes with it (the reply is deleted with its link), so the family can be sent the form again.
+    await tx.clubMadeFormLink.delete({ where: { id: reply.linkId } });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Sending
 

@@ -317,6 +317,58 @@ export async function deleteUnusedClubFormLink(viewer: ClubFormsViewer, organiza
   });
 }
 
+/**
+ * A director or deputy deletes a filled (or draft) form of their own club, and the private link it came from, so the
+ * family's answers are gone and the link no longer shows. Only that club's director or deputy may do it; staff and other
+ * clubs' leaders are refused. The audit row says who, which form and whether it held sensitive answers, never the answers
+ * or the name. A roster member that "Add to roster" created from it stays on the roster.
+ */
+export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organizationId: string, submissionId: string) {
+  const leader = leaderOnly(viewer, organizationId);
+  return getPrisma().$transaction(async (tx) => {
+    const submission = await tx.clubFormSubmission.findFirst({
+      where: { id: submissionId, organizationId },
+      select: {
+        id: true,
+        linkId: true,
+        status: true,
+        enteredVia: true,
+        hasSensitiveAnswers: true,
+        rosterAction: true,
+        template: { select: { key: true } },
+        link: { select: { messageId: true } },
+      },
+    });
+    if (!submission) throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form could not be found.");
+    if (submission.linkId) await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "id" = ${submission.linkId} FOR UPDATE`;
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_FORM_SUBMISSION_DELETED",
+      entityType: "ClubFormSubmission",
+      entityId: submission.id,
+      summary: "Deleted a filled club form.",
+      metadata: {
+        ...who.metadata,
+        organizationId,
+        templateKey: submission.template.key,
+        status: submission.status,
+        enteredVia: submission.enteredVia,
+        hadSensitiveAnswers: submission.hasSensitiveAnswers,
+        hadLink: submission.linkId !== null,
+        addedToRoster: submission.rosterAction !== null,
+      },
+    }, tx);
+    await tx.clubFormSubmission.delete({ where: { id: submission.id } });
+    if (submission.linkId) {
+      if (submission.link?.messageId) {
+        await tx.messageOutbox.updateMany({ where: { id: submission.link.messageId, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
+      }
+      await tx.clubFormLink.delete({ where: { id: submission.linkId } });
+    }
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The public side: no account, only the token.
 

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Printer } from "lucide-react";
+import { Printer, UserPlus } from "lucide-react";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
-import { DeleteClubFormLinkButton, RevokeClubFormLinkButton } from "@/components/club-forms-actions";
+import { DeleteClubFormLinkButton, DeleteClubFormSubmissionButton, RevokeClubFormLinkButton } from "@/components/club-forms-actions";
 import type { PastYearGroup } from "@/modules/club-forms/past-years-domain";
 import type { ClubFormLinkRow } from "@/modules/club-forms/links";
 import type { ClubFormSubmissionListRow } from "@/modules/club-forms/submissions";
@@ -87,6 +87,7 @@ export function ClubFormLinksTable({ links, organizationId, base, caption = "Pri
                 {link.state === "OPEN" && <RevokeClubFormLinkButton linkId={link.id} organizationId={organizationId} />}
                 {!link.submissionId && <DeleteClubFormLinkButton formName={link.templateName} linkId={link.id} organizationId={organizationId} />}
                 {link.submissionId && <Link className="text-button" href={`${base}/submissions/${link.submissionId}`}>Open form</Link>}
+                {link.submissionId && <DeleteClubFormSubmissionButton formName={link.templateName} organizationId={organizationId} submissionId={link.submissionId} />}
               </td>
             </tr>
           ))}
@@ -96,7 +97,8 @@ export function ClubFormLinksTable({ links, organizationId, base, caption = "Pri
   );
 }
 
-export function FilledFormsTable({ submissions, base, caption = "Filled forms", sortPrefix }: { submissions: ClubFormSubmissionListRow[]; base: string; caption?: string; sortPrefix?: string }) {
+/** `organizationId` turns on the director's Delete button; leave it out for a read-only list. */
+export function FilledFormsTable({ submissions, base, organizationId, caption = "Filled forms", sortPrefix }: { submissions: ClubFormSubmissionListRow[]; base: string; organizationId?: string; caption?: string; sortPrefix?: string }) {
   const sort = useAddressSort(FILLED_SORT_COLUMNS, NO_SORT_FILLED, undefined, prefixFor(sortPrefix, "filled"));
   const rows = sort.key ? sortRows(submissions, sort.key, sort.dir, filledAccessors) : submissions;
   // Called as `columns.header("key", "Label")`, the form tests/table-data-labels.test.ts reads to match each card label to its column.
@@ -117,9 +119,13 @@ export function FilledFormsTable({ submissions, base, caption = "Filled forms", 
               <td {...cardCell("Status")}>{row.status === "DRAFT" ? "Draft" : "Submitted"}{row.enteredVia === "LINK" ? " · private link" : row.enteredVia === "OPEN_APPLICATION" ? " · open application" : ""}</td>
               <td {...cardCell("Date")}>{formatDate(row.submittedAt ?? row.updatedAt)}</td>
               <td {...cardCell(null)}>
-                <Link className={`secondary-button ${styles.rowAction}`} href={`${base}/submissions/${row.id}`}>
-                  {row.status === "DRAFT" ? "Open" : <><Printer aria-hidden="true" size={13} /> View and print</>}
-                </Link>
+                <div className={styles.rowActions}>
+                  <Link className={`secondary-button ${styles.rowAction}`} href={`${base}/submissions/${row.id}`}>
+                    {row.status === "DRAFT" ? "Open" : <><Printer aria-hidden="true" size={13} /> View and print</>}
+                  </Link>
+                  {row.canAddToRoster && <Link className={`secondary-button ${styles.rowAction}`} href={`${base}/submissions/${row.id}/roster`}><UserPlus aria-hidden="true" size={13} /> Add to roster<span className="sr-only">{` from the ${row.templateName}${row.subjectName ? ` for ${row.subjectName}` : ""}`}</span></Link>}
+                  {organizationId && <DeleteClubFormSubmissionButton formName={row.templateName} organizationId={organizationId} subjectName={row.subjectName || undefined} submissionId={row.id} />}
+                </div>
               </td>
             </tr>
           ))}
@@ -139,12 +145,12 @@ export function CollapsibleList({ label, count, children, open = true }: { label
   );
 }
 
-export function FilledFormsList({ submissions, base, filter, empty }: { submissions: ClubFormSubmissionListRow[]; base: string; filter: React.ReactNode; empty: React.ReactNode }) {
+export function FilledFormsList({ submissions, base, organizationId, filter, empty }: { submissions: ClubFormSubmissionListRow[]; base: string; organizationId?: string; filter: React.ReactNode; empty: React.ReactNode }) {
   return (
     <details className={styles.details} open>
       <summary className={styles.summary}><h3>Filled forms</h3> <span className={styles.count}>{plural(submissions.length, "form", "forms")}</span></summary>
       {filter}
-      {submissions.length === 0 ? empty : <FilledFormsTable base={base} submissions={submissions} />}
+      {submissions.length === 0 ? empty : <FilledFormsTable base={base} organizationId={organizationId} submissions={submissions} />}
     </details>
   );
 }
@@ -164,7 +170,7 @@ export function PastYearsSection({ years, organizationId, base }: { years: PastY
                 {year.submissions.length > 0 && (
                   <div>
                     <h4>Filled forms</h4>
-                    <FilledFormsTable base={base} caption={`Filled forms, ${year.clubYear}`} sortPrefix={year.clubYear} submissions={year.submissions} />
+                    <FilledFormsTable base={base} caption={`Filled forms, ${year.clubYear}`} organizationId={organizationId} sortPrefix={year.clubYear} submissions={year.submissions} />
                   </div>
                 )}
                 {year.links.length > 0 && (
