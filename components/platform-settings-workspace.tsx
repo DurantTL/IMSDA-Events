@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { TabList } from "@/components/tab-list";
+import { TabList, TabPanel } from "@/components/tab-list";
 import { platformTabs, type PlatformTab } from "@/components/platform-settings-tabs";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useConfirm } from "@/components/use-confirm";
@@ -136,7 +136,7 @@ export function PlatformSettingsWorkspace({
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
-  /** From `?tab=` in the address, so a link or the back button lands on the right tab. */
+  /** From `?tab=` in the address, so a link lands on the right tab. */
   initialTab?: PlatformTab;
 }) {
   const { confirm: askConfirm, confirmDialog } = useConfirm();
@@ -317,7 +317,9 @@ export function PlatformSettingsWorkspace({
             platformSettingsFields.map((key) => [key, edited.has(key) ? current[key] : latest[key]]),
           ) as Draft);
         }
-        if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) { setAdvancedOpen(true); setTab("alerts"); }
+        if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) setAdvancedOpen(true);
+        const conflicting = platformSettingsFields.find((key) => Array.isArray(result.fields) && result.fields.includes(key));
+        if (conflicting) setTab(tabOfField(conflicting));
         setOutcome({
           kind: "conflict",
           message: result.message ?? "Someone else saved platform settings since you opened this page.",
@@ -386,17 +388,19 @@ export function PlatformSettingsWorkspace({
         tabs={platformTabs.map(({ key, label }) => ({
           key,
           id: `platform-tab-${key}`,
-          label: <>{label}{changedTabs.includes(key) && key !== tab && <span className="unsaved-dot" title="Unsaved changes"><span className="sr-only"> (unsaved changes)</span></span>}</>,
+          panelId: `platform-panel-${key}`,
+          label: <>{label}{changedTabs.includes(key) && key !== tab && <span className="unsaved-dot"><span className="sr-only"> (unsaved changes)</span></span>}</>,
         }))}
       />
 
-      <div hidden={tab !== "organization"}><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
 
-      <div hidden={tab !== "alerts"}><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
+      <div><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>
-        <section className="panel" aria-labelledby="platform-identity-heading" hidden={tab !== "organization"}>
+        <TabPanel id={`platform-panel-organization`} tabId="platform-tab-organization" hidden={tab !== "organization"}>
+        <section className="panel" aria-labelledby="platform-identity-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Building2 aria-hidden="true" size={14} /> Organization</p>
@@ -466,7 +470,33 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-defaults-heading" hidden={tab !== "events"}>
+        <section className="panel" aria-labelledby="platform-homepage-heading">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow"><Megaphone aria-hidden="true" size={14} /> Public homepage</p>
+              <h2 id="platform-homepage-heading">Homepage help contact</h2><OwnerChip id="platform-homepage-heading" />
+            </div>
+          </div>
+          <p className="settings-ownership"><strong>Central value.</strong> Shown on the public front page right away.</p>
+          <p className="field-help platform-note">
+            Shown at the bottom of the front page as &ldquo;Need help? Call &hellip; or email &hellip;&rdquo;. Leave a field blank to leave that part out; with both
+            blank no help line shows. This is separate from the alert addresses, which are internal.
+          </p>
+          <label>Help phone
+            <PhoneInput {...invalidProps("publicHelpPhone")} autoComplete="off" id={fieldId("publicHelpPhone")} label="Help phone" onBlur={() => setHelpPhoneTouched(true)} onValueChange={(value) => edit("publicHelpPhone", value)} showNow={helpPhoneTouched} stored={settings.publicHelpPhone} value={draft.publicHelpPhone} />
+            <small>A phone number the public can call, like (515) 555-0100.</small>
+            {fieldError("publicHelpPhone")}
+          </label>
+          <label>Help email
+            <input autoComplete="off" maxLength={200} type="email" {...field("publicHelpEmail")} {...invalidProps("publicHelpEmail")} />
+            <small>An address the public can write to. Shown as typed, saved in lower case.</small>
+            {fieldError("publicHelpEmail")}
+          </label>
+        </section>
+
+        </TabPanel>
+        <TabPanel id={`platform-panel-events`} tabId="platform-tab-events" hidden={tab !== "events"}>
+        <section className="panel" aria-labelledby="platform-defaults-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><CalendarPlus aria-hidden="true" size={14} /> New event defaults</p>
@@ -506,31 +536,9 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel" aria-labelledby="platform-homepage-heading" hidden={tab !== "organization"}>
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow"><Megaphone aria-hidden="true" size={14} /> Public homepage</p>
-              <h2 id="platform-homepage-heading">Homepage help contact</h2><OwnerChip id="platform-homepage-heading" />
-            </div>
-          </div>
-          <p className="settings-ownership"><strong>Central value.</strong> Shown on the public front page right away.</p>
-          <p className="field-help platform-note">
-            Shown at the bottom of the front page as &ldquo;Need help? Call &hellip; or email &hellip;&rdquo;. Leave a field blank to leave that part out; with both
-            blank no help line shows. This is separate from the alert addresses, which are internal.
-          </p>
-          <label>Help phone
-            <PhoneInput {...invalidProps("publicHelpPhone")} autoComplete="off" id={fieldId("publicHelpPhone")} label="Help phone" onBlur={() => setHelpPhoneTouched(true)} onValueChange={(value) => edit("publicHelpPhone", value)} showNow={helpPhoneTouched} stored={settings.publicHelpPhone} value={draft.publicHelpPhone} />
-            <small>A phone number the public can call, like (515) 555-0100.</small>
-            {fieldError("publicHelpPhone")}
-          </label>
-          <label>Help email
-            <input autoComplete="off" maxLength={200} type="email" {...field("publicHelpEmail")} {...invalidProps("publicHelpEmail")} />
-            <small>An address the public can write to. Shown as typed, saved in lower case.</small>
-            {fieldError("publicHelpEmail")}
-          </label>
-        </section>
-
-        <section className="panel" aria-labelledby="platform-email-layout-heading" hidden={tab !== "emails"}>
+        </TabPanel>
+        <TabPanel id={`platform-panel-emails`} tabId="platform-tab-emails" hidden={tab !== "emails"}>
+        <section className="panel" aria-labelledby="platform-email-layout-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Mail aria-hidden="true" size={14} /> Email</p>
@@ -569,7 +577,7 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel" aria-labelledby="platform-invoices-heading" hidden={tab !== "emails"}>
+        <section className="panel" aria-labelledby="platform-invoices-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><FileText aria-hidden="true" size={14} /> Invoices</p>
@@ -615,7 +623,9 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-alerts-heading" hidden={tab !== "alerts"}>
+        </TabPanel>
+        <TabPanel id={`platform-panel-alerts`} tabId="platform-tab-alerts" hidden={tab !== "alerts"}>
+        <section className="panel" aria-labelledby="platform-alerts-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Mail aria-hidden="true" size={14} /> Alerts</p>
@@ -629,7 +639,7 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel platform-advanced" aria-labelledby="platform-advanced-heading" hidden={tab !== "alerts"}>
+        <section className="panel platform-advanced" aria-labelledby="platform-advanced-heading">
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Wrench aria-hidden="true" size={14} /> Advanced</p>
@@ -659,6 +669,8 @@ export function PlatformSettingsWorkspace({
             </div>
           </details>
         </section>
+
+        </TabPanel>
         </fieldset>
 
         {shownOutcome?.kind === "conflict" && (
@@ -720,7 +732,7 @@ export function PlatformSettingsWorkspace({
         Notices, announcements, featured events, header links and the footer are edited, previewed and published on <Link className="text-button" href="/admin/site-content">Homepage &amp; site content</Link>.
       </p>
 
-      <div hidden={tab !== "organization"}><HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} /></div>
+      <div><HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} /></div>
     </div>
   );
 }

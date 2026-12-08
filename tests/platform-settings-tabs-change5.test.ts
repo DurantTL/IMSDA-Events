@@ -18,11 +18,15 @@ describe("Platform settings tabs (design change 5, rule L17)", () => {
     expect(platformTabFromParam(undefined)).toBe("organization");
   });
 
-  it("keeps one form, one save button and every section on the page, hidden rather than removed", () => {
+  it("keeps one form, one save button and every section on the page, inside a hidden-not-removed tab panel", () => {
     expect((source.match(/<form /g) ?? []).length).toBe(1);
     expect((source.match(/className="primary-button"/g) ?? []).length).toBe(1);
+    for (const key of ["organization", "events", "emails", "alerts"]) {
+      expect(source).toContain(`tabId="platform-tab-${key}"`);
+      expect(source).toContain(`hidden={tab !== "${key}"}`);
+    }
     for (const heading of ["platform-identity-heading", "platform-defaults-heading", "platform-homepage-heading", "platform-email-layout-heading", "platform-invoices-heading", "platform-alerts-heading", "platform-advanced-heading"]) {
-      expect(source).toMatch(new RegExp(`aria-labelledby="${heading}" hidden=\\{tab !== "`));
+      expect(source).toContain(`aria-labelledby="${heading}"`);
     }
   });
 
