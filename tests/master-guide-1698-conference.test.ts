@@ -239,6 +239,12 @@ describe("the conference approval", () => {
     expect((await approveRoute(post({ candidateId: "cand-1" }))).status).toBe(429);
   });
 
+  it("leaves out an inactive club's candidates, since Approve would be refused for them", async () => {
+    mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([]);
+    await listConferenceApprovalQueue(now);
+    expect(mocks.prisma.masterGuideCandidate.findMany.mock.calls[0]![0].where.organization.isActive).toBe(true);
+  });
+
   it("lists only candidates the Area Coordinator approved, in conference clubs that use the feature", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([
       { id: "c2", startedOn: new Date("2025-01-05T00:00:00.000Z"), mentorName: null, clubApprovedAt: new Date("2026-10-01T00:00:00.000Z"), areaApprovedAt: new Date("2026-10-20T00:00:00.000Z"), person: { firstName: "Blake", lastName: "Sample" }, organization: { name: "Beta", clubKind: "ADVENTURER" } },
@@ -246,7 +252,7 @@ describe("the conference approval", () => {
     const rows = await listConferenceApprovalQueue(now);
     expect(mocks.prisma.masterGuideCandidate.findMany.mock.calls[0]![0].where).toMatchObject({
       status: "AREA_APPROVED",
-      organization: { type: "CLUB", guestEventId: null, clubOptionalFeatures: { some: { featureKey: "master-guide-tracking" } } },
+      organization: { type: "CLUB", isActive: true, guestEventId: null, clubOptionalFeatures: { some: { featureKey: "master-guide-tracking" } } },
     });
     expect(rows).toEqual([expect.objectContaining({ id: "c2", name: "Blake Sample", areaApprovedOn: "2026-10-20" })]);
   });

@@ -10,7 +10,7 @@ import { DataKeyUnavailableError } from "@/lib/secret-box";
 import { openBirthDate } from "@/modules/club-rosters/birth-dates";
 import { ageOn, calendarDateOf, clubYearFor } from "@/modules/club-rosters/domain";
 import type { MasterGuideAreaActor, MasterGuideClubActor, MasterGuideConferenceActor } from "@/modules/master-guide/access";
-import { areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
+import { areaClubWhere, conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { coordinatorMinistriesForAccount } from "@/modules/organizations/area-coordinators";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import {
@@ -51,6 +51,7 @@ export type MasterGuideRow = {
   window: MasterGuideWindow | null;
   clubApprovedOn: string | null;
   areaApprovedOn: string | null;
+  conferenceApprovedOn: string | null;
   /** Why the club cannot approve right now (age, missing birth date), or null when it can. Only while in progress. */
   approvalProblem: string | null;
 };
@@ -158,7 +159,7 @@ export async function loadMasterGuide(organizationId: string, now = new Date()):
     prisma.masterGuideCandidate.findMany({
       where: { organizationId },
       select: {
-        id: true, personId: true, startedOn: true, mentorName: true, status: true, clubApprovedAt: true, areaApprovedAt: true,
+        id: true, personId: true, startedOn: true, mentorName: true, status: true, clubApprovedAt: true, areaApprovedAt: true, conferenceApprovedAt: true,
         person: { select: { firstName: true, lastName: true } },
       },
     }),
@@ -192,6 +193,7 @@ export async function loadMasterGuide(organizationId: string, now = new Date()):
         window: masterGuideWindow(startedOn, today, clubApprovedOn),
         clubApprovedOn,
         areaApprovedOn: candidate.areaApprovedAt ? calendarDateOf(candidate.areaApprovedAt) : null,
+        conferenceApprovedOn: candidate.conferenceApprovedAt ? calendarDateOf(candidate.conferenceApprovedAt) : null,
         approvalProblem: status === "IN_PROGRESS" ? clubApprovalProblem(birthByPerson.get(candidate.personId) ?? (unreadable.has(candidate.personId) ? BIRTH_DATE_UNREADABLE : null), today) : null,
       };
     })
@@ -474,7 +476,7 @@ export async function listConferenceApprovalQueue(now = new Date()): Promise<Con
   const candidates = await getPrisma().masterGuideCandidate.findMany({
     where: {
       status: "AREA_APPROVED",
-      organization: { type: "CLUB", guestEventId: null, clubOptionalFeatures: { some: { featureKey: MASTER_GUIDE_FEATURE_KEY } } },
+      organization: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: MASTER_GUIDE_FEATURE_KEY } } },
     },
     select: {
       id: true, startedOn: true, mentorName: true, clubApprovedAt: true, areaApprovedAt: true,

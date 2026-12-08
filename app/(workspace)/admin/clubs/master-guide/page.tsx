@@ -80,7 +80,8 @@ export default async function MasterGuideInvestiturePage({ searchParams }: { sea
           <PortalSectionHeading eyebrow="Investiture" title="Investiture list" />
           <p className="field-help">
             Candidates the conference approved, in clubs that use Master Guide tracking. Name, club, ministry, approval date and
-            mentor only.
+            mentor only. Approved candidates stay on this list even if the club is later made inactive; a club that turns the
+            feature off drops off it.
           </p>
           <GetFilterForm key={investitureQueryString(filters, sort)} className={styles.toolbar} action={BASE}>
             {sort.key !== DEFAULT_INVESTITURE_SORT.key || sort.dir !== DEFAULT_INVESTITURE_SORT.dir ? (
