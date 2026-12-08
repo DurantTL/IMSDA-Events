@@ -10,7 +10,7 @@ import { PublicHeaderSessionLinks } from "@/components/public-header-session-lin
 import { NoResultSearchBeacon, PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
-import { addDays, calendarCountLabel, calendarItemStatusLine, formatDateRange, type CalendarItem } from "@/modules/calendar/domain";
+import { addDays, calendarCountLabel, calendarItemActionLabel, calendarItemStatusLine, formatDateRange, type CalendarItem } from "@/modules/calendar/domain";
 import {
   applyEventDirectoryFilters,
   eventDirectoryHref,
@@ -83,6 +83,11 @@ function EventCard({ item, directsClub, featured }: { item: CalendarItem; direct
       {item.clubPortal && (directsClub
         ? open && <Link className="secondary-button open-events-register" href={clubRegistrationEntryPath(decodeURIComponent(item.href!.replace(/^\/events\//, "")))}>Register your club <ChevronRight size={14} aria-hidden="true" /></Link>
         : <p className="open-events-note">Clubs register through their director</p>)}
+      {!item.clubPortal && open && (
+        <Link className="primary-button open-events-register" href={item.href!}>
+          {calendarItemActionLabel(item)}<span className="sr-only">{` for ${item.eventTitle ?? item.title}`}</span> <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      )}
     </li>
   );
 }
