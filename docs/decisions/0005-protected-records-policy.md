@@ -1355,3 +1355,14 @@ the sealed copy rule of 2026-10-14 (#924, Addendum B) and changes nothing else.
 - **Unchanged.** Keep-until periods, legal holds, break-glass and the access
   rules. No real data is used to test the kit; the practice lookup at shutdown
   uses the kit itself.
+
+## Addendum: club forms with private answers (Caleb, December 8, 2026)
+
+A club's director or deputy can't delete a filled club form that holds health or
+other private answers. They ask, with a reason, from the form's page. A Clubs
+Administrator or system administrator approves (the form and its private link are
+deleted) or declines with a note the director sees. The request keeps the director's
+own reason; the audit rows keep who, which form and which club, never the answers or
+a name. Open applications and the TLT forms are the conference's and are never
+deleted from the club. This is not a retention schedule: no keep-until period applies
+to club forms yet (the retention work is on hold).

@@ -502,3 +502,7 @@ function unionKeys(stored: readonly string[], seed: readonly string[] = []) {
 export function clubMayDeleteSubmission(row: { enteredVia: string; templateKey: string; hasSensitiveAnswers?: boolean }) {
   return row.enteredVia !== "OPEN_APPLICATION" && !isTltFormTemplateKey(row.templateKey) && !row.hasSensitiveAnswers;
 }
+
+/** Length limits for the reason a director gives when asking to delete a form with private answers. */
+export const DELETION_REASON_MIN = 10;
+export const DELETION_REASON_MAX = 500;

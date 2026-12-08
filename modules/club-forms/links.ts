@@ -319,6 +319,25 @@ export async function deleteUnusedClubFormLink(viewer: ClubFormsViewer, organiza
   });
 }
 
+/** Held (shared) like a save, so a template change that re-seals answers waits for a delete instead of tripping on it. */
+export async function lockSubmissionForDelete(tx: Prisma.TransactionClient, submission: { templateId: string; linkId: string | null }) {
+  await tx.$queryRaw`SELECT "id" FROM "ClubFormTemplate" WHERE "id" = ${submission.templateId} FOR SHARE`;
+  if (submission.linkId) await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "id" = ${submission.linkId} FOR UPDATE`;
+}
+
+/** Deletes the submission, then the private link it came from (cancelling an email still waiting to go out). The caller audits first. */
+export async function removeSubmissionAndLink(tx: Prisma.TransactionClient, submission: { id: string; linkId: string | null; link: { messageId: string | null } | null }) {
+  // A deletion request still waiting for this form has nothing left to decide: close it, so none is left without a form.
+  await tx.clubFormDeletionRequest.updateMany({ where: { submissionId: submission.id, status: "REQUESTED" }, data: { status: "CANCELLED", decidedAt: new Date(), decisionNote: "The form was deleted." } });
+  await tx.clubFormSubmission.delete({ where: { id: submission.id } });
+  if (submission.linkId) {
+    if (submission.link?.messageId) {
+      await tx.messageOutbox.updateMany({ where: { id: submission.link.messageId, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
+    }
+    await tx.clubFormLink.delete({ where: { id: submission.linkId } });
+  }
+}
+
 /**
  * A director or deputy deletes a filled (or draft) form of their own club, and the private link it came from, so the
  * family's answers are gone and the link no longer shows. Only that club's own director or deputy, signed in as themselves,
@@ -349,12 +368,10 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
     if (!submission) throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form could not be found.");
     if (!clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers })) {
       throw new ClubFormError("FORBIDDEN", submission.hasSensitiveAnswers
-        ? "This form holds health or other private answers, so it can't be deleted here. Ask the conference office to delete it, with the reason."
+        ? "This form holds health or other private answers, so it can't be deleted here. Use Request deletion on the form and give the reason; the Clubs Administrator decides."
         : "The conference keeps this form, so it can't be deleted from the club.");
     }
-    // Held (shared) like a save, so a template change that re-seals answers waits for this delete instead of tripping on it.
-    await tx.$queryRaw`SELECT "id" FROM "ClubFormTemplate" WHERE "id" = ${submission.templateId} FOR SHARE`;
-    if (submission.linkId) await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "id" = ${submission.linkId} FOR UPDATE`;
+    await lockSubmissionForDelete(tx, submission);
     const who = viewerAuditFields(leader);
     await writeAuditLog({
       actorUserId: who.actorUserId,
@@ -373,13 +390,7 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
         addedToRoster: submission.rosterAction !== null,
       },
     }, tx);
-    await tx.clubFormSubmission.delete({ where: { id: submission.id } });
-    if (submission.linkId) {
-      if (submission.link?.messageId) {
-        await tx.messageOutbox.updateMany({ where: { id: submission.link.messageId, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
-      }
-      await tx.clubFormLink.delete({ where: { id: submission.linkId } });
-    }
+    await removeSubmissionAndLink(tx, submission);
   });
 }
 

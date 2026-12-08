@@ -3542,6 +3542,7 @@ model Organization {
   clubMessages ClubMessage[]
   sponsoredPromoCodes PromoCode[] @relation("PromoCodeSponsor")
   clubFormSubmissions ClubFormSubmission[]
+  clubFormDeletionRequests ClubFormDeletionRequest[]
   billingContacts         OrganizationBillingContact[]
   contacts                OrganizationContact[]
   billingResponsibilities RegistrationBillingResponsibility[]
@@ -9318,6 +9319,41 @@ model ClubFormTemplateVersion {
   @@unique([templateId, version])
 }
 
+enum ClubFormDeletionRequestStatus {
+  REQUESTED
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+/// A club director's request to delete a filled form that holds health or other private answers, with the reason. A Clubs
+/// Administrator or system administrator approves (the form is then deleted) or declines. The row keeps no answers: the
+/// form, the club, the director's own reason (free text, shown to the administrator) and who decided. `submissionId` is
+/// cleared when the form is deleted.
+model ClubFormDeletionRequest {
+  id                   String                        @id @default(cuid())
+  organizationId       String
+  submissionId         String?
+  templateKey          String
+  status               ClubFormDeletionRequestStatus @default(REQUESTED)
+  reason               String
+  requestedByAccountId String?
+  requestedByUserId    String?
+  requestedAt          DateTime                      @default(now())
+  decidedByUserId      String?
+  decidedAt            DateTime?
+  decisionNote         String                        @default("")
+  createdAt            DateTime                      @default(now())
+  updatedAt            DateTime                      @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  submission   ClubFormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([status, requestedAt])
+  @@index([organizationId, status])
+  @@index([submissionId])
+}
+
 /// One filled-in club form (#610). `answers` holds only non-sensitive answers;
 /// sensitive ones are sealed into `sealedSensitiveAnswers` (AES-256-GCM, key
 /// bound to this row's id). Every read of a row with sensitive answers writes
@@ -9363,6 +9399,7 @@ model ClubFormSubmission {
   enteredByAccount AttendeeAccount?  @relation("ClubFormSubmissionEnteredByAccount", fields: [enteredByAccountId], references: [id], onDelete: SetNull)
   enteredByUser    User?             @relation("ClubFormSubmissionEnteredByUser", fields: [enteredByUserId], references: [id], onDelete: SetNull)
   link             ClubFormLink?     @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  deletionRequests ClubFormDeletionRequest[]
 
   @@index([organizationId, templateId, status])
   @@index([organizationId, clubYear])
