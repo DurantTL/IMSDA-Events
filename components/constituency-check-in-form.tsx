@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { ATTENDANCE_MODES, CLICKER_MAX, CLICKER_MIN, attendanceModeLabels, delegateTypeLabels, type AttendanceMode, type DelegateType } from "@/modules/constituency-session/shared";
 import styles from "@/components/constituency-session.module.css";
@@ -32,6 +33,10 @@ export function ConstituencyCheckInForm({ eventId, delegateId, name, church, typ
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [clickerError, setClickerError] = useState("");
+  const [done, setDone] = useState(false);
+  const startSeatId = seats.some((seat) => seat.id === defaultSeatId) ? defaultSeatId : "";
+  const dirty = !done && (mode !== "IN_PERSON" || clicker.trim() !== "" || seatId !== startSeatId);
+  useUnsavedChangesGuard(dirty && !busy, "This check-in has not been confirmed. Leave and discard it?");
 
   async function confirmCheckIn(event: FormEvent) {
     event.preventDefault();
@@ -51,6 +56,7 @@ export function ConstituencyCheckInForm({ eventId, delegateId, name, church, typ
       else setMessage(notSavedMessage(reason));
       return;
     }
+    setDone(true);
     router.push(`${listHref}${listHref.includes("?") ? "&" : "?"}saved=${result.body.alreadyCheckedIn ? (result.body.clickerIgnored ? "already-clicker" : "already") : "checked-in"}`);
     router.refresh();
   }

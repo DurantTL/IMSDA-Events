@@ -116,8 +116,8 @@ export default async function ConstituencySessionPage({ searchParams }: { search
       />
 
       <nav aria-label="Constituency session pages" className={styles.row}>
-        <Link className="secondary-button" href={`${BASE}/check-in?${eventQuery}`}>Check-in station</Link>
-        <Link className="secondary-button" href={`${BASE}/quorum?${eventQuery}`}>Quorum dashboard</Link>
+        <Link className="secondary-button" href={`/more/constituency-session/check-in?${eventQuery}`}>Check-in station</Link>
+        <Link className="secondary-button" href={`/more/constituency-session/quorum?${eventQuery}`}>Quorum dashboard</Link>
       </nav>
 
       {savedNote && <ConstituencySavedNotice key={`${savedKind}-${clearedCount}`} message={savedNote} />}

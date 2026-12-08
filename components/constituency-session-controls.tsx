@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { QUORUM_PERCENT_MAX, QUORUM_PERCENT_MIN, RESET_CONFIRMATION } from "@/modules/constituency-session/shared";
 import styles from "@/components/constituency-session.module.css";
@@ -25,6 +26,8 @@ export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowe
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [percentError, setPercentError] = useState("");
+  const [saved, setSaved] = useState(false);
+  useUnsavedChangesGuard(!saved && !busy && (percent !== String(quorumPercent) || virtual !== virtualAllowed), "The session settings have not been saved. Leave and discard the changes?");
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -43,6 +46,7 @@ export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowe
       else setMessage(notSavedMessage(reason));
       return;
     }
+    setSaved(true);
     done("settings");
   }
 
@@ -103,6 +107,8 @@ export function ConstituencyResetForm({ eventId, listHref, meetingOpen, exportHr
   const [word, setWord] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [finished, setFinished] = useState(false);
+  useUnsavedChangesGuard(!finished && !busy && word.trim() !== "", "The reset word has been typed but nothing has been reset. Leave and discard it?");
 
   async function reset(event: FormEvent) {
     event.preventDefault();
@@ -114,6 +120,7 @@ export function ConstituencyResetForm({ eventId, listHref, meetingOpen, exportHr
       setMessage(notSavedMessage(String(result.body.message ?? "Try again.")));
       return;
     }
+    setFinished(true);
     done("reset");
   }
 
