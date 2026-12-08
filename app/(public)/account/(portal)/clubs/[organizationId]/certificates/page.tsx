@@ -77,12 +77,16 @@ export default async function ClubCertificatesPage({
         <div className="public-manage-card-heading">
           <h2 id="printed-certificates-heading">Printed certificates</h2>
         </div>
-        <p className="quiet-copy">
-          Opening the print page only shows a preview. When you choose Record and print, each certificate gets a verification number and a QR code. Anyone who scans the code or types the number at
-          the check page sees only that it is genuine, what was completed, the date and your club. If one was printed by mistake,
-          void it: the check page then says it is no longer valid. Printing the same completion again after that gives a new number.
-          If you correct a completion date or remove an honor, void the old certificate too, because it still checks as genuine until you do.
-        </p>
+        <p className="quiet-copy">Each certificate you record and print gets a verification number that anyone can check.</p>
+        <details>
+          <summary className={styles.summary}>How printed certificates are checked</summary>
+          <p className="quiet-copy">
+            Opening the print page only shows a preview. When you choose Record and print, each certificate gets a verification number and a QR code. Anyone who scans the code or types the number at
+            the check page sees only that it is genuine, what was completed, the date and your club. If one was printed by mistake,
+            void it: the check page then says it is no longer valid. Printing the same completion again after that gives a new number.
+            If you correct a completion date or remove an honor, void the old certificate too, because it still checks as genuine until you do.
+          </p>
+        </details>
         <PrintedCertificates organizationId={organizationId} rows={list.issued.rows} total={list.issued.total} />
       </section>
     </>
