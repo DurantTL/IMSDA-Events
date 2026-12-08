@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { EmailInput } from "@/components/email-input";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { formatPersonName } from "@/lib/person-name";
-import { AREA_MAX, CHURCH_MAX, DELEGATE_TYPES, EMAIL_MAX, NAME_MAX, delegateTypeLabels, type DelegateType } from "@/modules/constituency-session/domain";
+import { AREA_MAX, CHURCH_MAX, DELEGATE_TYPES, EMAIL_MAX, NAME_MAX, delegateTypeLabels, type DelegateType } from "@/modules/constituency-session/shared";
 import styles from "@/components/constituency-session.module.css";
 
 export type DelegateFormValues = {
@@ -168,8 +169,7 @@ export function ConstituencyDelegateForm({ eventId, initial, churches, areas, re
           {error("delegateType") && <small className="field-error-message" id="delegate-type-error">{error("delegateType")}</small>}
         </label>
         <label className={styles.field} htmlFor="delegate-email">Email (optional)
-          <input aria-describedby={describe("email", "delegate-email")} aria-invalid={error("email") ? true : undefined} autoComplete="off" disabled={busy} id="delegate-email" inputMode="email" maxLength={EMAIL_MAX} onChange={(event) => change("email", event.target.value)} type="email" value={values.email} />
-          {error("email") && <small className="field-error-message" id="delegate-email-error">{error("email")}</small>}
+          <EmailInput autoComplete="off" disabled={busy} error={error("email")} errorId="delegate-email-error" id="delegate-email" label="Email" maxLength={EMAIL_MAX} onValueChange={(value) => change("email", value)} value={values.email} />
         </label>
         {values.delegateType === "ALTERNATE" && (
           <label className={styles.field} htmlFor="delegate-alternate-for">Alternate for (optional)

@@ -55,11 +55,10 @@ const sortNote = { name: "last name", church: "church", area: "area", type: "typ
 export default async function ConstituencySessionPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const { event, user } = await resolveEventContext(firstParam(params.event));
-  const title = staffPageTitles.constituencySession;
   if (user.globalRole !== "SYSTEM_ADMIN") {
     return (
       <>
-        <PageHeader title={title} />
+        <PageHeader title={staffPageTitles.constituencySession} />
         <AccessRestricted title="The constituency session list is restricted" detail="Delegate names and email addresses are limited to conference system administrators." whoToAsk="a system administrator" />
       </>
     );
@@ -68,7 +67,7 @@ export default async function ConstituencySessionPage({ searchParams }: { search
   if (!(await isModuleEnabled(event.id, CONSTITUENCY_MODULE_KEY))) {
     return (
       <>
-        <PageHeader description="The delegate list for the conference constituency session." title={title} />
+        <PageHeader description="The delegate list for the conference constituency session." title={staffPageTitles.constituencySession} />
         <section className="page-stack">
           <div className="panel page-stack">
             <p role="status">The constituency session is off for this event, so there is no delegate list here.</p>
@@ -113,7 +112,7 @@ export default async function ConstituencySessionPage({ searchParams }: { search
       <PageHeader
         description="Import the delegate list from the secretary's office, then search, filter and correct it. Check-in, quorum and badges come later."
         secondary={all.length > 0 ? <ExportLink className="secondary-button" href={exportHref}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink> : undefined}
-        title={title}
+        title={staffPageTitles.constituencySession}
       />
 
       {savedNote && <ConstituencySavedNotice key={`${savedKind}-${clearedCount}`} message={savedNote} />}
@@ -214,15 +213,15 @@ export default async function ConstituencySessionPage({ searchParams }: { search
             )}
             {slice.items.map((row) => (
               <tr key={row.id} role="row">
-                <th role="rowheader" scope="row" translate="no">
-                  {formatPersonName(row, "sorted")}
-                  {row.alternateForName && <span className={styles.help}> Stands in for {row.alternateForName}</span>}
+                <th role="rowheader" scope="row">
+                  <span translate="no">{formatPersonName(row, "sorted")}</span>
+                  {row.alternateForName && <span className={styles.help}> Stands in for <span translate="no">{row.alternateForName}</span></span>}
                 </th>
                 <td {...cardCell("Church")} translate="no">{row.churchName}</td>
                 <td {...cardCell("Area")} translate="no">{row.area || "Not set"}</td>
                 <td {...cardCell("Type")}>{delegateTypeLabels[row.delegateType]}</td>
                 <td {...cardCell("Email")} translate="no">{row.email ?? "Not set"}</td>
-                <td {...cardCell("Edit")} className={styles.rowActions}>
+                <td {...cardCell("Actions")} className={styles.rowActions}>
                   <Link className="secondary-button" href={`${BASE}${delegateQueryString(filters, sort, { ...withEvent, edit: row.id })}`}>Edit<span className="sr-only"> {formatPersonName(row)}</span></Link>
                 </td>
               </tr>

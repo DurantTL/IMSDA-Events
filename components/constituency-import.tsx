@@ -6,7 +6,7 @@ import { FileUp } from "lucide-react";
 import { cardCell } from "@/components/table-card-labels";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { postJson } from "@/lib/post-json";
-import { MAX_IMPORT_ROWS, type ImportStatus, type PreviewRow } from "@/modules/constituency-session/domain";
+import { MAX_IMPORT_ROWS, type ImportStatus, type PreviewRow } from "@/modules/constituency-session/shared";
 import styles from "@/components/constituency-session.module.css";
 
 type Preview = { counts: Record<ImportStatus, number>; digest: string; rows: PreviewRow[] };

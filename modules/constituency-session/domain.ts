@@ -1,5 +1,34 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {
+  DELEGATE_TYPES,
+  delegateTypeLabels,
+  MAX_IMPORT_ROWS,
+  MAX_IMPORT_CHARACTERS,
+  NAME_MAX,
+  CHURCH_MAX,
+  AREA_MAX,
+  EMAIL_MAX,
+  IMPORT_STATUSES,
+  type DelegateType,
+  type ImportStatus,
+  type PreviewRow,
+} from "@/modules/constituency-session/shared";
+export {
+  DELEGATE_TYPES,
+  delegateTypeLabels,
+  MAX_IMPORT_ROWS,
+  MAX_IMPORT_CHARACTERS,
+  NAME_MAX,
+  CHURCH_MAX,
+  AREA_MAX,
+  EMAIL_MAX,
+  IMPORT_STATUSES,
+  type DelegateType,
+  type ImportStatus,
+  type PreviewRow,
+};
+
 import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
 import { makeSearchMatcher } from "@/lib/search-match";
@@ -16,15 +45,6 @@ import { normalizeOrganizationName } from "@/modules/organizations/domain";
 
 export const CONSTITUENCY_MODULE_KEY = "constituency-session" as const;
 
-export const DELEGATE_TYPES = ["REGULAR", "AT_LARGE", "ALTERNATE", "OBSERVER"] as const;
-export type DelegateType = (typeof DELEGATE_TYPES)[number];
-
-export const delegateTypeLabels: Record<DelegateType, string> = {
-  REGULAR: "Regular delegate",
-  AT_LARGE: "Delegate at large",
-  ALTERNATE: "Alternate",
-  OBSERVER: "Observer",
-};
 
 const TYPE_ALIASES: Record<string, DelegateType> = {
   regular: "REGULAR",
@@ -51,12 +71,6 @@ export function parseDelegateType(value: string): DelegateType | null {
 // ---------------------------------------------------------------------------------------------
 
 /** A conference sends under a thousand delegates; the cap leaves room and keeps one request small. */
-export const MAX_IMPORT_ROWS = 1_500;
-export const MAX_IMPORT_CHARACTERS = 600_000;
-export const NAME_MAX = 80;
-export const CHURCH_MAX = 160;
-export const AREA_MAX = 80;
-export const EMAIL_MAX = 254;
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -264,8 +278,6 @@ export function parseDelegateCsv(csv: string): ParsedDelegateRow[] {
 
 export type ExistingDelegate = DelegateFields & { id: string; alternateForId: string | null };
 
-export type ImportStatus = "NEW" | "UPDATED" | "UNCHANGED" | "PROBLEM";
-export const IMPORT_STATUSES: readonly ImportStatus[] = ["NEW", "UPDATED", "UNCHANGED", "PROBLEM"];
 
 /** Who an alternate stands in for: a delegate already stored, or one created from an earlier line of the same file. */
 export type AlternateRef = { kind: "existing"; id: string } | { kind: "file"; line: number } | null;
@@ -456,14 +468,6 @@ export function importDigest(rows: readonly PlannedRow[]): string {
 }
 
 /** The preview as the screen needs it: counts and per-row words. Rows that change nothing are left out of the list. */
-export type PreviewRow = {
-  line: number;
-  status: ImportStatus;
-  name: string;
-  church: string;
-  type: string;
-  reasons: string[];
-};
 
 export function previewRows(plan: ImportPlan, parsed: readonly ParsedDelegateRow[]): PreviewRow[] {
   const byLine = new Map(parsed.map((row) => [row.line, row]));
