@@ -106,7 +106,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
     setMarkMessage(null);
     try {
       const response = await fetch(`${base}/marks`, { method: mark ? "POST" : "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attendeeId, recognitionId: recognition.id }) });
-      const body = await response.json().catch(() => ({})) as { message?: string; honorRecorded?: boolean; honor?: "none" | "removed" | "kept" };
+      const body = await response.json().catch(() => ({})) as { message?: string; honorRecorded?: boolean; honor?: "none" | "removed" | "kept"; awardRecorded?: boolean; award?: "none" | "removed" | "kept" };
       if (!response.ok) { setMarkMessage({ tone: "error", text: notSavedMessage(body.message ?? "Try again.") }); return; }
       setResults((current) => current && {
         ...current,
@@ -122,7 +122,10 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
       const honorNote = mark
         ? (body.honorRecorded ? " The honor was recorded on their club record." : "")
         : body.honor === "removed" ? " The honor it recorded was taken back." : body.honor === "kept" ? " Its honor entry is already in use, so it was kept." : "";
-      setMarkMessage({ tone: "success", text: `${mark ? `Marked ${who}: ${recognition.name}.` : `Undid ${recognition.name} for ${who}.`}${honorNote}` });
+      const awardNote = mark
+        ? (body.awardRecorded ? " The earned award was recorded for their club." : "")
+        : body.award === "removed" ? " The earned award it recorded was taken back." : body.award === "kept" ? " Its earned award is already ordered or handed out, so it was kept." : "";
+      setMarkMessage({ tone: "success", text: `${mark ? `Marked ${who}: ${recognition.name}.` : `Undid ${recognition.name} for ${who}.`}${honorNote}${awardNote}` });
       await reload();
     } catch {
       setMarkMessage({ tone: "error", text: notSavedMessage("Check your connection and try again.") });
@@ -148,7 +151,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
     }
   }
 
-  async function updateRecognition(recognition: RecognitionDefinition, patch: { name?: string; isActive?: boolean; orderItemId?: string | null; honorId?: string | null }, done: string) {
+  async function updateRecognition(recognition: RecognitionDefinition, patch: { name?: string; isActive?: boolean; orderItemId?: string | null; honorId?: string | null; earnedAwardId?: string | null }, done: string) {
     setBusyKey(`update:${recognition.id}`);
     setDefineMessage(null);
     setRowErrors((current) => { const next = { ...current }; delete next[recognition.id]; return next; });
@@ -281,6 +284,14 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                           {definition.honorId && !choices.honors.some((choice) => choice.id === definition.honorId) && <option value={definition.honorId}>Saved honor (no longer in the list)</option>}
                           {choices.honors.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
                         </select>
+                      </label>
+                      <label className={styles.field} htmlFor={`recognition-award-${definition.id}`}>Also record this earned award
+                        <select aria-busy={working || undefined} aria-describedby={[`recognition-award-help-${definition.id}`, rowError ? errorId : null].filter(Boolean).join(" ")} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-award-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { earnedAwardId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the earned award." : "Saved. Marks no longer record an earned award.") }} value={definition.earnedAwardId ?? ""}>
+                          <option value="">None</option>
+                          {definition.earnedAwardId && !(choices.awards ?? []).some((choice) => choice.id === definition.earnedAwardId) && <option value={definition.earnedAwardId}>Saved award (no longer in the list)</option>}
+                          {(choices.awards ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.catalogNumber ? ` (${choice.catalogNumber})` : ""}</option>)}
+                        </select>
+                        <span aria-hidden="true" className={styles.muted} id={`recognition-award-help-${definition.id}`}>Must be a different item from the supply item to order above, or each member would be ordered it twice.</span>
                       </label>
                     </>
                   )}

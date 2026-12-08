@@ -67,13 +67,14 @@ export const eventPatchSourceId = (eventId: string, personId: string, itemId: st
 
 export const masterAwardSourceId = (personId: string, ruleId: string) => `master:${personId}:${ruleId}`;
 
-export type AwardOrigin = "Class insignia" | "Event patch" | "Master Award" | "Added by hand";
+export type AwardOrigin = "Class insignia" | "Event patch" | "Master Award" | "Recognition" | "Added by hand";
 
 /** Where an earned item came from, worked out from its need key. */
 export function originOf(sourceId: string): AwardOrigin {
   if (sourceId.startsWith("class:")) return "Class insignia";
   if (sourceId.startsWith("event:")) return "Event patch";
   if (sourceId.startsWith("master:")) return "Master Award";
+  if (sourceId.startsWith("award:recognition:")) return "Recognition";
   return "Added by hand";
 }
 

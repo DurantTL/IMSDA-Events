@@ -74,6 +74,7 @@ describe("need keys and sections", () => {
     expect(originOf("class:p1:FRIEND:i1")).toBe("Class insignia");
     expect(originOf("event:e1:p1:i1")).toBe("Event patch");
     expect(originOf("master:p1:r1")).toBe("Master Award");
+    expect(originOf("award:recognition:a1")).toBe("Recognition");
     expect(originOf("award:abc")).toBe("Added by hand");
   });
 

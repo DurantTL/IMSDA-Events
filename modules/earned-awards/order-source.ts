@@ -227,6 +227,98 @@ async function deletePendingAwardNeeds(tx: Db, organizationId: string, needIds: 
   return removed.count;
 }
 
+// ---------------------------------------------------------------- awards recorded by an event recognition
+
+/** Who marked a recognition (#2170): event staff, or an Area Coordinator's own account. Neither is a director acting for a club. */
+export type RecognitionAwardActor = { userId: string; actAsId?: string } | { accountId: string };
+
+const recognitionAwardAudit = (actor: RecognitionAwardActor) => ({
+  actorFields: "userId" in actor ? { actorUserId: actor.userId } : {},
+  metadata: "accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : {},
+});
+
+/** A need an event recognition recorded (#2170) is keyed on the mark that made it, so a retried mark never makes a second one. */
+export const recognitionAwardSourceId = (assignmentId: string) => `award:recognition:${assignmentId}`;
+
+/**
+ * Records one earned award for one member because an event recognition was marked (#2170): the same AWARD need `recordAwardNeeds`
+ * makes (needed, to be ordered and handed out like any earned item), under the club's lock. Nothing is recorded, and null is
+ * returned, when the person is not an active member of the club this year, the item is no longer an active earned-award item, or
+ * they already have an open need for it (that one is theirs, not ours to take back). `link` runs in the same transaction with the
+ * new need's id, so the need and the mark pointing at it are saved together or not at all. Calling again for the same mark returns
+ * the need it already made.
+ */
+export async function recordRecognitionAward(
+  organizationId: string,
+  input: { personId: string; itemId: string; assignmentId: string; sourceDate: string },
+  actor: RecognitionAwardActor,
+  link: (tx: Prisma.TransactionClient, needId: string) => Promise<void>,
+  now = new Date(),
+): Promise<string | null> {
+  return getPrisma().$transaction(async (tx) => {
+    await lockClubOrders(tx, organizationId);
+    const sourceId = recognitionAwardSourceId(input.assignmentId);
+    const existing = await tx.clubOrderNeed.findUnique({ where: { sourceType_sourceId: { sourceType: "AWARD", sourceId } }, select: { id: true } });
+    if (existing) {
+      await link(tx, existing.id);
+      return existing.id;
+    }
+    const item = await tx.clubSupplyItem.findFirst({ where: { id: input.itemId, isActive: true, section: { in: [...AWARD_SECTIONS] } }, select: { id: true, name: true } });
+    if (!item) return null;
+    const member = await tx.clubRosterMember.findFirst({ where: { organizationId, personId: input.personId, clubYear: clubYearFor(now), status: "ACTIVE" }, select: { id: true } });
+    if (!member) return null;
+    const open = await tx.clubOrderNeed.findFirst({ where: { organizationId, sourceType: "AWARD", personId: input.personId, itemId: item.id, status: { in: [...OPEN_STATUSES] } }, select: { id: true } });
+    if (open) return null;
+    const need = await tx.clubOrderNeed.create({
+      data: { organizationId, sourceType: "AWARD", sourceId, personId: input.personId, itemId: item.id, sourceLabel: item.name, sourceDate: input.sourceDate, status: "NEEDED" },
+      select: { id: true },
+    });
+    await link(tx, need.id);
+    const who = recognitionAwardAudit(actor);
+    await writeAuditLog({
+      ...who.actorFields,
+      action: "CLUB_AWARD_NEEDS_RECORDED",
+      entityType: "ClubOrderNeed",
+      entityId: need.id,
+      summary: "Recorded an earned item from an event recognition.",
+      metadata: { organizationId, needCount: 1, itemIds: [item.id], viaRecognition: true, ...who.metadata },
+    }, tx);
+    return need.id;
+  });
+}
+
+/**
+ * Takes back the need a recognition mark recorded (#2170): only while it is still NEEDED, so an item already on an order or
+ * handed out is kept ("kept"). Only needs a recognition made can be reached from here. A need that is gone answers "none".
+ * Nothing was superseded when it was recorded (an existing open need is never replaced), so there is nothing to restore.
+ */
+export async function withdrawRecognitionAward(ref: { needId: string | null; assignmentId: string }, actor: RecognitionAwardActor): Promise<"none" | "removed" | "kept"> {
+  const prisma = getPrisma();
+  // Found by the id the mark names, or else by the key the mark made it under, so a cleared link does not strand the need.
+  const need = ref.needId
+    ? await prisma.clubOrderNeed.findUnique({ where: { id: ref.needId }, select: { id: true, organizationId: true, sourceType: true, sourceId: true } })
+    : await prisma.clubOrderNeed.findUnique({ where: { sourceType_sourceId: { sourceType: "AWARD", sourceId: recognitionAwardSourceId(ref.assignmentId) } }, select: { id: true, organizationId: true, sourceType: true, sourceId: true } });
+  if (!need || need.sourceType !== "AWARD" || !need.sourceId.startsWith("award:recognition:")) return "none";
+  const needId = ref.needId ?? need.id;
+  return prisma.$transaction(async (tx) => {
+    await lockClubOrders(tx, need.organizationId);
+    const removed = await tx.clubOrderNeed.deleteMany({ where: { id: needId, organizationId: need.organizationId, sourceType: "AWARD", status: "NEEDED" } });
+    if (removed.count === 0) {
+      return (await tx.clubOrderNeed.findUnique({ where: { id: needId }, select: { id: true } })) ? ("kept" as const) : ("none" as const);
+    }
+    const who = recognitionAwardAudit(actor);
+    await writeAuditLog({
+      ...who.actorFields,
+      action: "CLUB_AWARD_NEEDS_REMOVED",
+      entityType: "ClubOrderNeed",
+      entityId: needId,
+      summary: "Took back an earned item an event recognition recorded.",
+      metadata: { organizationId: need.organizationId, needCount: 1, viaRecognition: true, ...who.metadata },
+    }, tx);
+    return "removed" as const;
+  });
+}
+
 // ---------------------------------------------------------------- class insignia
 
 /**
