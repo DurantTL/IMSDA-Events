@@ -26,9 +26,10 @@ export const recognitionInputSchema = z.object({
 });
 
 /**
- * Renaming, switching off, and the two optional links (#1683). The item cannot change: pins, patches and stars are counted
+ * Renaming, switching off, and the three optional links (#1683, #2170). The item cannot change: pins, patches and stars are counted
  * separately for ordering. `orderItemId` is the supply catalog item a mark orders (null: counted only) and `honorId` is the one
- * honor a mark also records on the member's club record (null: none). Event staff only; a coordinator has no route to this.
+ * honor a mark also records on the member's club record (null: none). `earnedAwardId` is the one earned award (an award-section supply
+ * catalog item) a mark also records for the member on their club's earned awards (null: none). Event staff only; a coordinator has no route to this.
  */
 export const recognitionUpdateSchema = z
   .object({
@@ -36,9 +37,10 @@ export const recognitionUpdateSchema = z
     isActive: z.boolean().optional(),
     orderItemId: z.string().trim().min(1).max(64).nullable().optional(),
     honorId: z.string().trim().min(1).max(64).nullable().optional(),
+    earnedAwardId: z.string().trim().min(1).max(64).nullable().optional(),
   })
   .strict()
-  .refine((value) => value.name !== undefined || value.isActive !== undefined || value.orderItemId !== undefined || value.honorId !== undefined, { message: "Change the name, switch it on or off, or change what it orders or records." });
+  .refine((value) => value.name !== undefined || value.isActive !== undefined || value.orderItemId !== undefined || value.honorId !== undefined || value.earnedAwardId !== undefined, { message: "Change the name, switch it on or off, or change what it orders or records." });
 
 /** A scanned pass: the bare signed attendee pass token (not a link). The server verifies it. */
 export const passInputSchema = z.object({ pass: z.string().trim().min(1, "Scan a pass first.").max(1024, "That is not a pass.") }).strict();
@@ -53,11 +55,11 @@ export const markInputSchema = z.object({
 export const searchQuerySchema = z.string().trim().max(60);
 export const RECOGNITION_PAGE_SIZE = 20;
 
-/** `orderItemId` and `honorId` are the optional links (#1683); left out or null means not linked. */
-export type RecognitionDefinition = { id: string; name: string; item: RecognitionItemValue; isActive: boolean; orderItemId?: string | null; honorId?: string | null };
+/** `orderItemId`, `honorId` and `earnedAwardId` are the optional links (#1683, #2170); left out or null means not linked. */
+export type RecognitionDefinition = { id: string; name: string; item: RecognitionItemValue; isActive: boolean; orderItemId?: string | null; honorId?: string | null; earnedAwardId?: string | null };
 
-/** What staff may pick for the two links: catalog items a recognition can be ordered as, and the honors it can record. */
-export type RecognitionLinkChoices = { items: Array<{ id: string; name: string; catalogNumber: string | null }>; honors: Array<{ id: string; name: string }> };
+/** What staff may pick for the links: catalog items a recognition can be ordered as, the honors it can record, and the earned awards it can record. */
+export type RecognitionLinkChoices = { items: Array<{ id: string; name: string; catalogNumber: string | null }>; honors: Array<{ id: string; name: string }>; awards?: Array<{ id: string; name: string; catalogNumber: string | null }> };
 
 /**
  * The need key for one member's pin, patch or star (#1683). Keyed on the event, the recognition and the person, so it is stable

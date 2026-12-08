@@ -2718,6 +2718,8 @@ model EventTag {
   orderItemId    String?
   /// The one honor marking a recognition also records on the member's club record (#1683). Null by default. Event staff set it.
   honorId        String?
+  /// The one earned award (an award-section supply catalog item) marking a recognition also records for the member (#2170). Null by default. Event staff set it.
+  earnedAwardId  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -2726,11 +2728,13 @@ model EventTag {
   attendeeAssignments     AttendeeTagAssignment[]
   orderItem               ClubSupplyItem?             @relation("RecognitionOrderItem", fields: [orderItemId], references: [id], onDelete: SetNull)
   honor                   Honor?                      @relation("RecognitionHonor", fields: [honorId], references: [id], onDelete: SetNull)
+  earnedAward             ClubSupplyItem?             @relation("RecognitionEarnedAward", fields: [earnedAwardId], references: [id], onDelete: SetNull)
 
   @@unique([eventId, normalizedName])
   @@index([eventId, isActive, name])
   @@index([orderItemId])
   @@index([honorId])
+  @@index([earnedAwardId])
 }
 
 /// Applying and removing a tag are both recorded rows. Removal sets
@@ -2773,9 +2777,12 @@ model AttendeeTagAssignment {
   removedAt       DateTime?
   /// The honor entry this mark recorded on the member's club record (#1683), so undoing the mark can take it back. Null when nothing was recorded.
   honorEntryId    String?
+  /// The earned-award need this mark recorded for the member (#2170), so undoing the mark can take it back. Null when nothing was recorded.
+  awardNeedId     String?
 
   event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
   honorEntry MemberHonorEntry?   @relation("RecognitionHonorEntry", fields: [honorEntryId], references: [id], onDelete: SetNull)
+  awardNeed  ClubOrderNeed?      @relation("RecognitionAwardNeed", fields: [awardNeedId], references: [id], onDelete: SetNull)
   attendee  RegistrationAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
   tag       EventTag             @relation(fields: [tagId], references: [id], onDelete: Restrict)
   appliedBy User?                @relation("AttendeeTagAppliedBy", fields: [appliedByUserId], references: [id], onDelete: Restrict)
@@ -2788,6 +2795,7 @@ model AttendeeTagAssignment {
   @@index([appliedByAttendeeAccountId])
   @@index([removedByAttendeeAccountId])
   @@index([honorEntryId])
+  @@index([awardNeedId])
 }
 
 /// Attached to exactly one of a registration, an attendee, or a person (a
@@ -6719,6 +6727,7 @@ model ClubSupplyItem {
   eventAwardItems EventAwardItem[]
   masterAwardRules MasterAwardRule[]
   recognitionTags EventTag[] @relation("RecognitionOrderItem")
+  recognitionEarnedAwardTags EventTag[] @relation("RecognitionEarnedAward")
 
   @@unique([section, normalizedName])
   @@index([catalogNumber])
@@ -6806,6 +6815,7 @@ model ClubOrderNeed {
   person       Person                @relation(fields: [personId], references: [id], onDelete: Restrict)
   item         ClubSupplyItem?       @relation(fields: [itemId], references: [id], onDelete: Restrict)
   batch        ClubSupplyOrderBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  recognitionMarks AttendeeTagAssignment[] @relation("RecognitionAwardNeed")
 
   @@unique([sourceType, sourceId])
   @@index([organizationId, status])
