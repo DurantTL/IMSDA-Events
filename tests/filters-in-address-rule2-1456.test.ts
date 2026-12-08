@@ -62,6 +62,7 @@ describe("filters change the address with push, not replace (rule B2)", () => {
   const replaceAllowed: Record<string, string> = {
     "components/people-workspace.tsx": "replace closes the registration detail by dropping `?registration=`; its selects are modal forms, not list filters",
     "components/communications-workspace.tsx": "replace switches between the Messages, Templates and Drafts views (`?view=`); that is tab navigation, not a list filter",
+    "components/platform-settings-workspace.tsx": "replace keeps the open tab in `?tab=` (Platform settings tabs, rule L17); that is tab navigation, not a list filter",
   };
 
   /** Any way a file can write a replace-mode history entry itself: the router, the native API, or the shared helper's replace mode. */
