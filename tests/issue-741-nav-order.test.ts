@@ -114,7 +114,7 @@ describe("event tab order (#1565, from the sidebar order of #964)", () => {
     // Kitchen counts (#1029) is the one item for staff without the event view, so no admin sees it: it follows the dashboard.
     expect(navigation.filter((item) => item.sidebar).slice(0, 2).map((item) => item.label)).toEqual(["Event home", "Kitchen counts"]);
     expect(listed).toEqual(registryOrder.filter((entry) => entry !== "Event features"));
-    expect(navigation.filter((item) => !item.sidebar && item.href !== "/more").map((item) => item.label)).toEqual(["Attendee list", "Imports", "Review queues", "Team", "Promo codes", "More money tools", "Printouts"]);
+    expect(navigation.filter((item) => !item.sidebar && item.href !== "/more").map((item) => item.label)).toEqual(["Attendees", "Imports", "Review queues", "Team", "Promo codes", "More money tools", "Printouts"]);
     expect(navigation.at(-1)?.href).toBe("/more");
     expect(orderedSidebarItems(new Set(eventPermissions), true).map((item) => item.label)).toEqual(registryOrder.filter((entry) => entry !== "Event features").concat("More"));
     expect([...sidebarSectionOrder]).toEqual(["daily", "setup", "reports"]);
@@ -163,7 +163,7 @@ describe("event tab order (#1565, from the sidebar order of #964)", () => {
 
   it("never lists the moved items, Clubs and churches or a System group in the event tabs", () => {
     const entries = tabs({ ...systemAdmin, permissions: eventPermissions });
-    for (const moved of ["Attendee list", "Imports", "Team", "Promo codes", "Clubs and churches", "System management", "Payments", "Refunds"]) expect(entries).not.toContain(moved);
+    for (const moved of ["Attendees", "Imports", "Team", "Promo codes", "Clubs and churches", "System management", "Payments", "Refunds"]) expect(entries).not.toContain(moved);
   });
 });
 
@@ -288,7 +288,7 @@ describe("Operational health and the current view (#1565, from #741 slice 4)", (
   });
 
   it("keeps a page that left the sidebar under its parent tab (#964)", () => {
-    expect(current("/people/attendees")).toEqual({ tab: ["Registrations"], view: ["Attendee list"] });
+    expect(current("/people/attendees")).toEqual({ tab: ["Registrations"], view: ["Attendees"] });
     expect(current("/imports")).toEqual({ tab: ["Registrations"], view: ["Imports"] });
     expect(current("/more/promo-codes")).toEqual({ tab: ["Money"], view: ["Promo codes"] });
     expect(current("/staff")).toEqual({ tab: ["Event setup"], view: [] });

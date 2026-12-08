@@ -21,6 +21,7 @@ const items = [
   ...Array.from({ length: 10 }, (_, index) => make(`many-${index}`, `2027-08-${String(index + 1).padStart(2, "0")}`, `2027-08-${String(index + 1).padStart(2, "0")}`, { title: `Synthetic Many ${index}` })),
 ];
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({
   listHomepageMinistries: async () => [

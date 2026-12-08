@@ -1,10 +1,10 @@
 /*
  * The club portal's tab row and its two smaller forms (#1319, #1641). Nothing here scrolls sideways:
- *  - desktop with room: the flat strip, a purple 3px underline on the current tab;
+ *  - desktop with room: the flat strip, a gold 3px underline on the current tab;
  *  - below 1024px, or when the strip would not fit (the script sets data-fit="tight"): the menu line, the current tab
- *    with the same purple underline and a "<Area> menu" button that opens the full list;
+ *    with the same gold underline and a "<Area> menu" button that opens the full list;
  *  - phone (800px and below, like the staff phone bar), club pages only: a bottom bar of plain links, with More.
- * "Where you are" stays the club portal's purple (rule L9), never the staff gold.
+ * "Where you are" is the gold accent (`--imsda-gold`) in every tab row: staff, account, club and coordinator (rules L9, L10).
  */
 .nav {
   border-bottom: 1px solid var(--line);
@@ -61,7 +61,7 @@
 }
 
 .link[aria-current] {
-  border-bottom-color: var(--imsda-purple);
+  border-bottom-color: var(--imsda-gold);
   color: var(--imsda-navy);
 }
 
@@ -85,7 +85,7 @@
   min-width: 0;
   flex: 0 1 auto;
   align-items: center;
-  border-bottom: 3px solid var(--imsda-purple);
+  border-bottom: 3px solid var(--imsda-gold);
   color: var(--imsda-navy);
   padding: 8px 4px 5px;
   font-size: max(var(--type-staff-floor, 0px), 0.95rem);
@@ -272,10 +272,10 @@
   background: var(--imsda-navy-soft);
 }
 
-/* The club portal's own "where you are": a purple left edge, not the staff gold. */
+/* "Where you are" is the gold accent, as in the staff tabs: a left edge on the current item. */
 .item[aria-current] {
   background: var(--imsda-navy-soft);
-  box-shadow: inset 4px 0 var(--imsda-purple);
+  box-shadow: inset 4px 0 var(--imsda-gold);
   color: var(--imsda-navy);
   font-weight: 800;
 }
@@ -353,7 +353,7 @@
   color: var(--imsda-navy);
 }
 
-/* "Where you are" is the club portal's purple: a 4px bar on the current item. */
+/* "Where you are" is the gold accent: a 4px bar on the current item. */
 .phoneItem[aria-current]::before {
   content: "";
   position: absolute;
@@ -362,7 +362,7 @@
   right: 28%;
   height: 4px;
   border-radius: 0 0 4px 4px;
-  background: var(--imsda-purple);
+  background: var(--imsda-gold);
 }
 
 .phoneItem:focus-visible {

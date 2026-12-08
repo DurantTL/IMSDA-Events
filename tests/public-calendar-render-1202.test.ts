@@ -17,6 +17,7 @@ const items = [
   make("imsda", "2026-03-20", "2026-03-20", { title: "Synthetic Retreat", kind: "EVENT", registrationOpen: true, category: "" }),
 ];
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({
@@ -50,10 +51,11 @@ describe("public calendar month render (#1202)", () => {
     const markup = await render({ month: "2026-03" });
     expect(markup).toContain('aria-label="Explore"');
     expect(markup).not.toContain("Unexpected category");
-    expect(markup).toContain('href="/">Home</a>');
+    // Home is the logo (the shared top bar has no Home tab, #1561); on the calendar it is not the current page.
+    expect(markup).toContain('aria-label="IMAdventist home" href="/"');
     expect(markup).not.toContain('aria-current="page" href="/">Home</a>');
     expect(markup).toContain('href="/events">Events</a>');
-    expect(markup).toContain('aria-current="page" href="/calendar">Calendar</a>');
+    expect(markup).toContain('<a href="/calendar" aria-current="page">Calendar</a>');
     expect(markup).toContain('href="/clubs">Club ministry</a>');
     expect(markup).toContain('aria-label="IMAdventist home"');
     expect(markup).toMatch(/<a [^>]*href="\/"[^>]*aria-label="IMAdventist home"|<a [^>]*aria-label="IMAdventist home"[^>]*href="\/"/);

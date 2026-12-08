@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * #1788 (Caleb, 2026-11-09): a Clubs Administrator's People & access list holds club people only, with or without a
+ * #1788 (Caleb, 2026-11-09): a Clubs Administrator's Staff and access list holds club people only, with or without a
  * search. A system administrator's list is unchanged: everyone. Synthetic data only.
  */
 

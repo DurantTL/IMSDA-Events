@@ -5,9 +5,10 @@ import { describe, expect, it } from "vitest";
 import { ACCOUNT_COMING_SOON_TEXT, AccountComingSoonNotice } from "@/components/account-coming-soon-notice";
 
 describe("account coming-soon notice", () => {
-  it("says accounts work now, more is coming, and none is needed to register", () => {
+  it("says what an account does today, with no promise of more, and that none is needed to register", () => {
     const html = renderToStaticMarkup(createElement(AccountComingSoonNotice));
-    expect(html).toContain("more account features are coming soon");
+    expect(html).toContain("see your registrations in one place");
+    expect(html).not.toContain("coming soon");
     expect(html).toContain("You don&#x27;t need an account to register for an event");
     expect(ACCOUNT_COMING_SOON_TEXT).toMatch(/ask for a new private link/);
   });

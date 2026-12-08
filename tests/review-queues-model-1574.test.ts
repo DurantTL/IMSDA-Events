@@ -29,7 +29,7 @@ describe("Registrations tab views (#1574)", () => {
 
   it("lists the four views in order and keeps within the limit", () => {
     const tab = registrations(["VIEW_SENSITIVE_DATA", "MANAGE_REGISTRATION", "MANAGE_IMPORTS"]);
-    expect(tab.views.map((view) => view.label)).toEqual(["All registrations", "Attendee list", "Imports", "Review queues"]);
+    expect(tab.views.map((view) => view.label)).toEqual(["All registrations", "Attendees", "Imports", "Review queues"]);
     expect(tab.views.length).toBeLessThanOrEqual(maxViewsPerTab);
     expect(eventTabSpecs.find((spec) => spec.key === "registrations")!.views.length).toBeLessThanOrEqual(maxViewsPerTab);
     expect(tab.views.map((view) => view.href)).toEqual([

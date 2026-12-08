@@ -296,6 +296,47 @@
    ]
   },
   {
+   "name": "TopBar",
+   "group": "Navigation",
+   "readme": "components/shared-top-bar.design.md",
+   "css": [
+    {
+     "file": "components/shared-top-bar.module.css",
+     "classes": [
+      "bar",
+      "inner",
+      "brand",
+      "panel",
+      "nav",
+      "help",
+      "account",
+      "helpButton",
+      "helpLabel",
+      "menuButton",
+      "public-registration-brand",
+      "public-registration-secure"
+     ],
+     "scopes": [
+      "brand",
+      "public-registration-brand"
+     ]
+    },
+    {
+     "file": "app/globals.css",
+     "classes": [
+      "public-registration-secure"
+     ]
+    },
+    {
+     "file": "components/brand-link.module.css",
+     "classes": [
+      "link",
+      "symbol"
+     ]
+    }
+   ]
+  },
+  {
    "name": "PhoneHeader",
    "group": "Navigation",
    "readme": "components/design-system/PhoneHeader.md",
@@ -656,11 +697,8 @@
      "file": "app/globals.css",
      "classes": [
       "public-registration-page",
-      "public-registration-header",
-      "public-registration-header-inner",
       "public-registration-brand",
       "public-event-brand-link",
-      "public-header-links",
       "public-registration-hero",
       "season-band",
       "season-band-text",
@@ -687,11 +725,8 @@
       "page",
       "hero",
       "heroActions",
-      "primaryNav",
       "kicker",
       "sectionHeading",
-      "public-registration-header",
-      "public-registration-header-inner",
       "public-registration-brand",
       "public-registration-hero",
       "season-band-text",
@@ -703,7 +738,6 @@
       "public-registration-brand",
       "public-registration-hero",
       "heroActions",
-      "primaryNav",
       "sectionHeading",
       "hero"
      ]

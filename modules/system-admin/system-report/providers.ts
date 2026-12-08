@@ -295,7 +295,7 @@ function fromHealthSignal(signal: HealthSignal, readAt: Date): Pick<Signal, "key
   return {
     key: signal.key,
     state,
-    resultText: signal.detail,
+    resultText: signal.technical ? `${signal.detail} ${signal.technical}` : signal.detail,
     checkedAt: state === "unavailable" || signal.freshness === "unavailable" ? iso(readAt) : signal.observedAt ?? iso(readAt),
     whenLabel,
     ...(signal.items ? { items: signal.items } : {}),

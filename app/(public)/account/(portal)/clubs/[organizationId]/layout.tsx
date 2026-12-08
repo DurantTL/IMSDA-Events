@@ -5,7 +5,6 @@ import { BackToTopButton } from "@/components/back-to-top-button";
 import { ClubAccessGate } from "@/components/club-access-gate";
 import { ClubGateSlot, ClubRecordsHint } from "@/components/club-gate-slot";
 import { ClubBannerYear } from "@/components/club-banner-year";
-import { ClubPortalMasthead } from "@/components/club-portal-masthead";
 import { ClubPortalNav } from "@/components/club-portal-nav";
 import { ClubBannerTools, ClubPortalSearch } from "@/components/club-portal-search";
 import searchStyles from "@/components/club-portal-search.module.css";
@@ -24,8 +23,7 @@ import { clubCapabilities, clubDirectorRoleLabels } from "@/modules/organization
 export const metadata: Metadata = { robots: { index: false, follow: false, nocache: true } };
 
 /**
- * Every club screen shares the club shell (#1165): the Club portal masthead,
- * the club banner (club, sponsoring church, actual role, club year), the
+ * Every club screen shares the club shell (#1165): the club banner (club, sponsoring church, actual role, club year), the
  * tab row of every section the role can open, and the
  * authenticator gate. Pages check access again before they load anything: a
  * layout is not a security boundary, and the navigation only hides links.
@@ -64,8 +62,6 @@ export default async function ClubLayout({
 
   return (
     <div className="club-shell">
-      {/* This masthead stands in for the account header on club pages (globals.css hides that one here). */}
-      <ClubPortalMasthead actingAs={access.state === "OPEN" && access.actor.kind === "STAFF_ACTING"} role={access.club.role} />
       <section aria-label="Club" className="club-banner">
         <div className={`club-banner-inner ${searchStyles.bannerInner}`}>
           <div className="club-banner-identity">

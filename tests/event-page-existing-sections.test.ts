@@ -4,6 +4,7 @@ const landingMocks = vi.hoisted(() => ({
   getPublicEventLanding: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/modules/system-admin/branding", () => import("./support/seeded-branding").then((m) => m.seededBrandingModule()));
 vi.mock("@/modules/events/public-repository", () => ({
   getPublicEventLanding: landingMocks.getPublicEventLanding,

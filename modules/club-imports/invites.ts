@@ -156,7 +156,7 @@ export function queueClubInviteMessage(
   });
 }
 
-/** Where an invite came from: the club import, a club's own director, an approved application, or People & access (#1276). */
+/** Where an invite came from: the club import, a club's own director, an approved application, or Staff and access (#1276). */
 export type ClubInviteSource = "IMPORT" | "CLUB" | "APPLICATION" | "PEOPLE";
 
 /** `ClubInvite.source` is free text in the database; anything unknown behaves as an import invite. */
@@ -175,7 +175,7 @@ export function clubInviteEmailContent(rawInput: {
 }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
   const product = branding.productName;
-  // An application's club and director names are typed by a stranger (a People & access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
+  // An application's club and director names are typed by a stranger (a Staff and access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
   // delivery (the account link one would throw): break any braces up (#817).
   const input = rawInput.source === "APPLICATION" || rawInput.source === "PEOPLE"
     ? { ...rawInput, name: neutralizePlaceholders(rawInput.name), clubName: neutralizePlaceholders(rawInput.clubName) }
@@ -277,7 +277,7 @@ export async function sendClubInvites(
     const messageId = await prisma.$transaction(async (tx) => {
       const queuedId = await queueClubInviteMessage(tx, invite, content, correlationId);
       // Staff import invites (#376) reuse this flow's model and email but keep their prior, unexpiring behavior;
-      // club-created (#425), application (#817) and People & access (#1276) invites get the 14-day expiry.
+      // club-created (#425), application (#817) and Staff and access (#1276) invites get the 14-day expiry.
       const expiresAt = inviteSource(invite.source) === "IMPORT" ? null : clubInviteExpiry(now);
       await tx.clubInvite.update({
         where: { id: invite.id },
@@ -485,7 +485,7 @@ export function findOpenClubInvite(
 }
 
 /**
- * A club role invite from People & access (#1276), made inside the caller's transaction. Acceptance is by verified
+ * A club role invite from Staff and access (#1276), made inside the caller's transaction. Acceptance is by verified
  * email and carries no secret, so with account email set up the invite is SENT and emailed (14-day expiry), and
  * without it the invite is still SENT but nothing is queued: staff pass `clubInviteSignUpUrl(email)` on themselves.
  * One open invite per email, club and role.
@@ -498,7 +498,7 @@ export async function createPeopleClubInvite(
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
   if (await findOpenClubInvite(tx, { organizationId: input.organizationId, email, role: input.role })) {
-    throw new ClubInviteError("INVITE_ALREADY_OPEN", `There's already a pending invite for ${email} as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} of ${input.clubName}. Resend or cancel it from People & access.`);
+    throw new ClubInviteError("INVITE_ALREADY_OPEN", `There's already a pending invite for ${email} as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} of ${input.clubName}. Resend or cancel it from Staff and access.`);
   }
   const canSend = isAccountEmailConfigured();
   const invite = await tx.clubInvite.create({
@@ -527,7 +527,7 @@ export async function createPeopleClubInvite(
     action: "CLUB_INVITE_CREATED",
     entityType: "ClubInvite",
     entityId: invite.id,
-    summary: `Invited someone as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} from People & access.`,
+    summary: `Invited someone as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} from Staff and access.`,
     metadata: { organizationId: input.organizationId, role: input.role, source: "PEOPLE", emailQueued: canSend },
   }, tx);
   return { inviteId: invite.id, messageId };
@@ -718,7 +718,7 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "That invite's role can no longer be accepted this way.");
     }
 
-    // A People & access invite is only as good as the person who sent it (#1276): if they have since lost the role,
+    // A Staff and access invite is only as good as the person who sent it (#1276): if they have since lost the role,
     // it is no longer open.
     if (invite.source === "PEOPLE" && !(invite.createdByUserId && await staffSenderIsActive(tx, invite.createdByUserId) && await resolveClubsActor(invite.createdByUserId, tx))) {
       throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
