@@ -8,7 +8,7 @@ import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } fro
 import styles from "./club-optional-features.module.css";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { CLUB_OPTIONAL_FEATURE_KEYS, clubFeatureSwitchId, clubOptionalFeatureDefinitions, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
+import { CLUB_OPTIONAL_FEATURE_KEYS, clubFeatureSwitchId, clubOptionalFeatureDefinitions, clubSwitchLines, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
 
 type FeaturesResponse = { enabled?: ClubOptionalFeatureKey[]; message?: string };
 
@@ -61,7 +61,7 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
           <h2 id="club-optional-features-heading">Optional features</h2>
         </div>
       </div>
-      <p className={`field-help ${styles.helpText}`}>These are off until you turn them on. Nothing here is required, and turning one off hides it without losing anything. Every change is recorded.</p>
+      <p className={`field-help ${styles.helpText}`}>These are off until you turn them on. Nothing here is required, and turning one off hides it without losing anything. Every change is recorded. {saved.length > 0 ? <>See what each one does on <Link href={`/account/clubs/${organizationId}/tools`}>Club tools</Link>.</> : "Once one is on, Club tools shows what it does."}</p>
       {CLUB_OPTIONAL_FEATURE_KEYS.map((key) => {
         const definition = clubOptionalFeatureDefinitions[key];
         const on = enabled.includes(key);
@@ -81,43 +81,7 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
               />
               {definition.title}
             </label>
-            <p className={`field-help ${styles.helpText}`} id={`club-feature-${key}-help`}>{definition.description}</p>
-            {key === "roster-health-flags" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/roster-health`}>Open roster health</Link></p>
-            )}
-            {key === "master-guide-tracking" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/master-guide`}>Open Master Guide tracking</Link></p>
-            )}
-            {key === "fill-in-letters" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/letters`}>Open letters</Link></p>
-            )}
-            {key === "completion-certificates" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/certificates`}>Open certificates</Link></p>
-            )}
-            {key === "roster-charts" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/charts`}>Open charts</Link></p>
-            )}
-            {key === "club-calendar" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/calendar`}>Open calendar</Link></p>
-            )}
-            {key === "club-units" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/units`}>Open units</Link></p>
-            )}
-            {key === "club-messages" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/messages`}>Open messages</Link></p>
-            )}
-            {key === "card-payments" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/card-payments`}>Open card payments</Link></p>
-            )}
-            {key === "club-ledger" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/ledger`}>Open ledger</Link></p>
-            )}
-            {key === "requirement-tracking" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/honors`}>Open honors</Link></p>
-            )}
-            {key === "staff-training-records" && saved.includes(key) && (
-              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/staff-training`}>Open staff training</Link></p>
-            )}
+            <p className={`field-help ${styles.helpText}`} id={`club-feature-${key}-help`}>{clubSwitchLines[key]}</p>
           </div>
         );
       })}
