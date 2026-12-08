@@ -41,53 +41,6 @@ export function lastTickDate(dates: readonly string[]): string | null {
   return dates.length === 0 ? null : [...dates].sort().at(-1)!;
 }
 
-export const SIGN_OFF_OWN_MESSAGE = "You can't sign off your own requirements. Ask another leader in the club.";
-export const SIGN_OFF_CHILD_MESSAGE = "You can't sign off requirements for your own child or for a member you are the responsible adult for. Ask another leader in the club.";
-export const SIGN_OFF_HOUSEHOLD_MESSAGE = "You can't sign off a requirement for someone in your household. Ask another leader in the club.";
-
-export type SignOffFacts = {
-  /** The people the signer is: the person their account (or staff login) is linked to. */
-  signerPersonIds: readonly string[];
-  /** The signer's sign-in email, normalised, or null for a staff login with no account. */
-  signerEmail: string | null;
-  member: {
-    personId: string;
-    attendeeType: string;
-    /** The member's own emails, normalised: their person email and their own roster contact email. */
-    ownEmails: readonly string[];
-    /** Parent and guardian contact emails on the member's roster record, normalised. */
-    contactEmails: readonly string[];
-    /** People who share a household with the member (not the member). */
-    householdPersonIds: readonly string[];
-    /** Adults who declared guardian authority for this member (as a minor) on a registration, still in force. */
-    guardianPersonIds: readonly string[];
-  };
-};
-
-/** Youth and under-age members are the ones who can be someone's child. */
-const CHILD_TYPES: readonly string[] = ["YOUTH", "UNDERAGE"];
-
-/**
- * Whether the signer may sign off this member: nobody signs off their own work or their own child's. Own: the signer is
- * the member's person, or one of the member's own emails is the signer's email. Child: the signer's person has declared
- * guardian authority for the member, or the signer's email is a parent or guardian email on the member's roster record.
- * Household: the member is a youth or under-age member who shares a household with the signer's person (the household
- * record doesn't say whose child, so the wording stays general). Returns the plain message to show, or null when it is fine.
- * It checks person links and emails as recorded; merged-person resolution is not applied here.
- */
-export function signOffConflict(facts: SignOffFacts): string | null {
-  const { member } = facts;
-  if (facts.signerPersonIds.includes(member.personId)) return SIGN_OFF_OWN_MESSAGE;
-  if (facts.signerEmail && member.ownEmails.includes(facts.signerEmail)) return SIGN_OFF_OWN_MESSAGE;
-  if (member.guardianPersonIds.some((id) => facts.signerPersonIds.includes(id))) return SIGN_OFF_CHILD_MESSAGE;
-  if (facts.signerEmail && member.contactEmails.includes(facts.signerEmail)) return SIGN_OFF_CHILD_MESSAGE;
-  const sharesHousehold = member.householdPersonIds.some((id) => facts.signerPersonIds.includes(id));
-  if (CHILD_TYPES.includes(member.attendeeType) && sharesHousehold) return SIGN_OFF_HOUSEHOLD_MESSAGE;
-  return null;
-}
-
-export const normalizeEmail = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
-
 export type RequirementProgressItem = {
   key: string;
   number: number;

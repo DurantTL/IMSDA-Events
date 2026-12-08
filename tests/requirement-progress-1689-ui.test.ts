@@ -33,12 +33,25 @@ describe("a club that never switches it on sees nothing new", () => {
 });
 
 describe("the dialog", () => {
+  const workspace = read("components/club-honors-workspace.tsx");
   const dialog = read("components/honor-requirement-progress.tsx");
 
   it("asks before unticking and before marking complete, and shows Saving while it works", () => {
     expect(dialog).toContain('confirmLabel="Untick"');
     expect(dialog).toContain('confirmLabel="Mark honor complete"');
     expect(dialog).toContain('submittingLabel="Saving…"');
+  });
+
+  it("offers Mark honor complete only to a director or deputy; a registrar sees a plain note", () => {
+    expect(dialog).toContain("view.canComplete && canSignOff && (");
+    expect(dialog).toContain("view.canComplete && !canSignOff &&");
+    expect(dialog).toContain("A director or deputy marks the honor complete.");
+  });
+
+  it("gets canSignOff from the page the way canVoid is passed", () => {
+    const page = read("app/(public)/account/(portal)/clubs/[organizationId]/honors/page.tsx");
+    expect(page).toContain("canSignOff={access.capabilities.manageTeam}");
+    expect(workspace).toContain("canSignOff={canSignOff}");
   });
 
   it("never sends a signer: the server signs with the signed-in leader", () => {

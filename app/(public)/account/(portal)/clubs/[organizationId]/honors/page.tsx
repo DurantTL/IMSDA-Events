@@ -28,6 +28,7 @@ export default async function ClubHonorsPage({ params }: { params: Promise<{ org
   return (
     <>
       <ClubHonorsWorkspace
+        canSignOff={access.capabilities.manageTeam}
         canVoid={access.capabilities.manageTeam}
         clubYear={clubYear}
         honorOptions={honors}

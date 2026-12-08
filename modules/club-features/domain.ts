@@ -55,7 +55,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "requirement-tracking": {
     title: "Requirement tracking",
-    description: "Lets your director, deputy and registrar tick off an honor's requirements one by one for a member, with the date, who signed off and an optional note, and see the percent complete. When the last requirement is ticked you can mark the honor complete, which records it in the member's honor record. Nobody can sign off their own requirements or their own child's. It is a record only: nothing is uploaded. It adds a Requirements button to a member's in-progress honors on your Honors page.",
+    description: "Lets your director, deputy and registrar tick off an honor's requirements one by one for a member, with the date, who signed off and an optional note, and see the percent complete. When the last requirement is ticked, your director or deputy can mark the honor complete, which records it in the member's honor record. It is a record only: nothing is uploaded. It adds a Requirements button to a member's in-progress honors on your Honors page.",
   },
   "staff-training-records": {
     title: "Staff training records",

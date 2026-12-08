@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Who can use requirement tracking (#1689): director, deputy and registrar through the real honors edit gate; a reporter,
+ * Who can use requirement tracking (#1689): director, deputy and registrar tick and untick through the real honors edit gate, and only a director or deputy marks an honor complete (the Void gate); a reporter,
  * another club's director, an Area Coordinator and staff without an act-as are turned away before anything is read or
  * written; and a club that has not switched the tool on gets a 404. Only sign-in, directory and repository calls are mocked.
  * Synthetic data only.
@@ -94,13 +94,22 @@ const calls = [
 ] as const;
 
 describe.each(calls)("the %s route", (_name, call, repo) => {
-  it.each(["DIRECTOR", "DEPUTY", "REGISTRAR"] as const)("lets a club %s through, attributed to their own account", async (role) => {
+  // A registrar ticks and unticks but does not mark an honor complete: that is the Void gate (director or deputy).
+  it.each((_name === "complete" ? ["DIRECTOR", "DEPUTY"] : ["DIRECTOR", "DEPUTY", "REGISTRAR"]) as Role[])("lets a club %s through, attributed to their own account", async (role) => {
     signedInAs(role);
     expect((await call()).status).toBeLessThan(300);
     expect(repo()).toHaveBeenCalledTimes(1);
     expect(repo().mock.calls[0]!.slice(0, 3)).toEqual(["club-1", "member-1", "honor-1"]);
     if (_name !== "read") expect(repo().mock.calls[0]).toContainEqual({ accountId: "account-1" });
   });
+
+  if (_name === "complete") {
+    it("refuses a registrar with 403 before anything is read or written", async () => {
+      signedInAs("REGISTRAR");
+      expect((await call()).status).toBe(403);
+      expect(repo()).not.toHaveBeenCalled();
+    });
+  }
 
   it("refuses a reporter with 403", async () => {
     signedInAs("REPORTER");
@@ -174,14 +183,6 @@ describe("what the routes accept and say", () => {
     signedInAs("DIRECTOR");
     expect((await POST(send("POST", body), params)).status).toBe(400);
     expect(mocks.tickRequirement).not.toHaveBeenCalled();
-  });
-
-  it("says plainly, with 403, when the leader is signing off their own or their child's requirement", async () => {
-    signedInAs("DIRECTOR");
-    mocks.tickRequirement.mockRejectedValue(new RequirementProgressError("SIGN_OFF_REFUSED", "You can't sign off your own requirements. Ask another leader in the club."));
-    const response = await POST(send("POST", { requirementKey: "1", completedOn: "2026-12-01", note: "" }), params);
-    expect(response.status).toBe(403);
-    expect((await response.json()).message).toMatch(/Ask another leader/);
   });
 
   it("returns the refreshed requirements after a tick, an untick and a completion", async () => {

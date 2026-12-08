@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Requirement tracking for honors (#1689) against a mocked database: ticks, unticks, % complete, the sign-off rule, the switch and Mark honor complete. Synthetic data only. */
+/** Requirement tracking for honors (#1689) against a mocked database: ticks, unticks, % complete, the switch and Mark honor complete. Synthetic data only. */
 
 const mocks = vi.hoisted(() => {
   const prisma = {
@@ -13,12 +13,6 @@ const mocks = vi.hoisted(() => {
     requirementSet: { findFirst: vi.fn() },
     memberHonorEntry: { findFirst: vi.fn() },
     requirementProgress: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
-    guardianAuthority: { findMany: vi.fn() },
-    attendeeAccount: { findUnique: vi.fn() },
-    user: { findUnique: vi.fn() },
-    userPersonLink: { findMany: vi.fn() },
-    attendeeAccountPersonLink: { findMany: vi.fn() },
-    householdMember: { findMany: vi.fn() },
   };
   return { prisma, writeAuditLog: vi.fn(), recordMemberHonorEntries: vi.fn(), lockPersonHonor: vi.fn() };
 });
@@ -31,7 +25,6 @@ vi.mock("@/modules/honors/person-honor-lock", () => ({ lockPersonHonor: mocks.lo
 
 import { setClubFeature } from "@/modules/club-features/repository";
 import {
-  RequirementProgressError,
   completeHonorFromRequirements,
   loadRequirementProgress,
   tickRequirement,
@@ -50,11 +43,7 @@ function member(overrides: Record<string, unknown> = {}) {
   return {
     id: "member-1",
     personId: "person-kid",
-    attendeeType: "YOUTH",
     person: { firstName: "Ada", lastName: "Sample", normalizedEmail: null },
-    contact: null,
-    guardians: [],
-    parents: [],
     ...overrides,
   };
 }
@@ -76,13 +65,7 @@ beforeEach(() => {
   mocks.prisma.requirementProgress.findUnique.mockResolvedValue(null);
   mocks.prisma.requirementProgress.update.mockResolvedValue({ id: "progress-1" });
   mocks.prisma.requirementProgress.updateMany.mockResolvedValue({ count: 1 });
-  mocks.prisma.guardianAuthority.findMany.mockResolvedValue([]);
   mocks.prisma.requirementProgress.delete.mockResolvedValue({});
-  mocks.prisma.attendeeAccount.findUnique.mockResolvedValue({ email: "Dana@Example.test" });
-  mocks.prisma.attendeeAccountPersonLink.findMany.mockResolvedValue([{ personId: "person-leader" }]);
-  mocks.prisma.user.findUnique.mockResolvedValue({ email: "staff@example.test", attendeeAccountId: null });
-  mocks.prisma.userPersonLink.findMany.mockResolvedValue([]);
-  mocks.prisma.householdMember.findMany.mockResolvedValue([]);
 });
 
 describe("off by default", () => {
@@ -91,7 +74,7 @@ describe("off by default", () => {
     const off = { code: "FEATURE_OFF" };
     await expect(loadRequirementProgress("club-1", "member-1", "honor-1", now)).rejects.toMatchObject(off);
     await expect(tickRequirement("club-1", "member-1", "honor-1", { requirementKey: "1", completedOn: "2026-12-01", note: "" }, actor, now)).rejects.toMatchObject(off);
-    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor, now)).rejects.toMatchObject(off);
+    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor)).rejects.toMatchObject(off);
     await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject(off);
     expect(mocks.prisma.requirementProgress.create).not.toHaveBeenCalled();
     expect(mocks.prisma.requirementProgress.delete).not.toHaveBeenCalled();
@@ -215,58 +198,11 @@ describe("ticking", () => {
   });
 });
 
-describe("not your own, not your own child's", () => {
-  const input = { requirementKey: "1", completedOn: "2026-12-01", note: "" };
-
-  it("refuses a leader signing off their own requirement", async () => {
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ personId: "person-leader", attendeeType: "ADULT" }));
-    const error = await tickRequirement("club-1", "member-1", "honor-1", input, actor, now).catch((caught) => caught);
-    expect(error).toBeInstanceOf(RequirementProgressError);
-    expect(error).toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/your own requirements/) });
-    expect(mocks.prisma.requirementProgress.create).not.toHaveBeenCalled();
-  });
-
-  it("refuses by email when the roster person was never linked to the leader's account", async () => {
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ person: { firstName: "Dana", lastName: "Leader", normalizedEmail: "dana@example.test" } }));
-    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
-  });
-
-  it("refuses a child in the leader's household", async () => {
-    mocks.prisma.householdMember.findMany
-      .mockResolvedValueOnce([{ householdId: "household-1" }])
-      .mockResolvedValueOnce([{ personId: "person-leader" }]);
-    const error = await tickRequirement("club-1", "member-1", "honor-1", input, actor, now).catch((caught) => caught);
-    expect(error).toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/someone in your household/) });
-  });
-
-  it("refuses a youth whose parent contact is the leader's email, saying it is their own child", async () => {
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ parents: [{ email: "DANA@example.test" }] }));
-    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/own child/) });
-  });
-
-  it("refuses a leader who declared guardian authority for the member", async () => {
-    mocks.prisma.guardianAuthority.findMany.mockResolvedValue([{ adultPersonId: "person-leader" }]);
-    await expect(tickRequirement("club-1", "member-1", "honor-1", input, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED", message: expect.stringMatching(/own child/) });
-    expect(mocks.prisma.guardianAuthority.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ minorPersonId: "person-kid", state: "ACTIVE" }) }));
-  });
-
-  it("applies the same rule to unticking", async () => {
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ personId: "person-leader", attendeeType: "ADULT" }));
-    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
-    expect(mocks.prisma.requirementProgress.delete).not.toHaveBeenCalled();
-  });
-
-  it("checks a staff act-as login by its own linked person", async () => {
-    mocks.prisma.userPersonLink.findMany.mockResolvedValue([{ personId: "person-kid" }]);
-    await expect(tickRequirement("club-1", "member-1", "honor-1", input, { userId: "user-1", actAsId: "act-1" }, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
-  });
-});
-
 describe("unticking", () => {
   beforeEach(() => { mocks.prisma.requirementProgress.findUnique.mockResolvedValue({ id: "progress-1" }); });
 
   it("deletes the row and writes an audit entry with ids only", async () => {
-    await untickRequirement("club-1", "member-1", "honor-1", "1", actor, now);
+    await untickRequirement("club-1", "member-1", "honor-1", "1", actor);
     expect(mocks.prisma.requirementProgress.delete).toHaveBeenCalledWith({ where: { id: "progress-1" } });
     const audit = mocks.writeAuditLog.mock.calls[0][0];
     expect(audit).toMatchObject({ action: "REQUIREMENT_UNTICKED", entityId: "progress-1" });
@@ -276,9 +212,9 @@ describe("unticking", () => {
 
   it("refuses a requirement that isn't ticked, and one on a completed honor", async () => {
     mocks.prisma.requirementProgress.findUnique.mockResolvedValueOnce(null);
-    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor, now)).rejects.toMatchObject({ code: "NOT_TICKED" });
+    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor)).rejects.toMatchObject({ code: "NOT_TICKED" });
     mocks.prisma.memberHonorEntry.findFirst.mockResolvedValueOnce({ status: "COMPLETED" });
-    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor, now)).rejects.toMatchObject({ code: "NOT_IN_PROGRESS" });
+    await expect(untickRequirement("club-1", "member-1", "honor-1", "1", actor)).rejects.toMatchObject({ code: "NOT_IN_PROGRESS" });
     expect(mocks.prisma.requirementProgress.delete).not.toHaveBeenCalled();
   });
 });
@@ -307,13 +243,6 @@ describe("Mark honor complete", () => {
     mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
     mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ status: "COMPLETED" });
     await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "NOT_IN_PROGRESS" });
-    expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
-  });
-
-  it("refuses a leader completing their own honor, before anything is written", async () => {
-    mocks.prisma.requirementProgress.findMany.mockResolvedValue(allTicked);
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValue(member({ personId: "person-leader", attendeeType: "ADULT" }));
-    await expect(completeHonorFromRequirements("club-1", "member-1", "honor-1", { completionDate: "" }, actor, now)).rejects.toMatchObject({ code: "SIGN_OFF_REFUSED" });
     expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
   });
 

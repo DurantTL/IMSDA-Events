@@ -11,29 +11,28 @@ hides it and keeps every tick.
 - A leader ticks a requirement with a date (today or earlier) and an optional note (300 characters, no health details).
   The signer is always the signed-in leader; it is never sent from the browser. The dialog shows the date and signer next
   to each tick and the percent complete. Unticking asks first and deletes the tick.
-- When the last requirement is ticked the dialog offers **Mark honor complete**. It records the honor as Completed through
+- When the last requirement is ticked the dialog offers **Mark honor complete** to a director or deputy; a registrar sees
+  the note "A director or deputy marks the honor complete." instead. It records the honor as Completed through
   the existing `recordMemberHonorEntries` (the in-progress entry is replaced and kept in the audit record), dated the last
   tick unless the leader picks another day (a date earlier than the last tick is refused).
-  It is signed off in the leader's name, so the own-and-child rule below applies to it. It checks again inside the write's own
+  It checks again inside the write's own
   transaction, under the per-person-and-honor lock, that the honor is still in progress and every requirement is still
   ticked, so a double submit or a simultaneous untick writes no second or wrong entry. A wrong entry is voided the usual way.
 - No evidence uploads.
 
 ## Who
 
-The same roles as the Honors page's edit routes (`requireHonorsEditAccess`): the club's director, deputy and registrar, and
-staff acting as the club's director. Another club, an Area Coordinator, a reporter and anyone signed out are refused.
+**Who ticks.** The same roles as the Honors page's edit routes (`requireHonorsEditAccess`): the club's director, deputy
+and registrar, and staff acting as the club's director. Another club, an Area Coordinator, a reporter and anyone signed out
+are refused.
 
-**Not your own, not your child's.** A signer is refused for a member who is themselves (the member's person is the
-signer's linked person, or one of the member's own emails is the signer's), or their child (a youth or under-age member
-who shares a household with the signer's person, or whose parent or guardian contact email on the roster is the signer's).
-A guardian-authority declaration for the member counts as "child" too. A household link gives the general wording
-("someone in your household"), because the household record doesn't say whose child it is. This checks links and emails the
-system holds (merged duplicate people are not followed); it can't know about a relationship nobody recorded.
+**Who completes.** **Mark honor complete** is for a director or deputy only (and staff acting as the director): its route
+uses the same gate as Void and Remove (`requireHonorsVoidAccess`, the `manageTeam` capability). A registrar gets the usual
+403 there, and the dialog does not offer the button (the page passes `canSignOff`, as it passes `canVoid`).
 
-**The direct path is unchanged.** Recording an honor from the Honors page (the record-honor form and bulk entry) has no
-own-child rule, so a leader can still record their own child's honor there. Requirement tracking only guards its own
-ticks and its own "Mark honor complete". Whether the direct path should get the same rule is a decision for Caleb.
+**No own-requirement rule.** There is no rule against a leader signing off their own or their own child's requirement
+(decided by Caleb, December 2026). The signer of each tick is still recorded: always the signed-in leader, never sent
+from the browser. The direct path (the record-honor form and bulk entry) is likewise unchanged.
 
 **Earlier wording.** Ticks remember which version of the requirements they were made against. If staff replace an honor's
 requirement text (for example a CSV import that replaces the set), older ticks are shown as "ticked under earlier

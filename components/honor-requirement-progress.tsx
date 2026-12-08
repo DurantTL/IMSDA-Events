@@ -14,9 +14,9 @@ const problemText = (body: Problem, fallback: string) => body.message ?? body.is
 
 /**
  * Requirement tracking for one member's in-progress honor (#1689): each requirement with a tick (date, who signed off,
- * optional note), the percent complete, and, once every requirement is ticked, "Mark honor complete", which records the
- * honor through the honor record's own path. The signer is always the signed-in leader; the server refuses a leader's own
- * and their own child's requirements and says so here in plain words.
+ * optional note), the percent complete, and, once every requirement is ticked, "Mark honor complete" for a director or
+ * deputy (`canSignOff`), which records the honor through the honor record's own path; a registrar sees a plain note
+ * instead. The signer of each tick is always the signed-in leader.
  */
 export function HonorRequirementProgress({
   base,
@@ -24,6 +24,7 @@ export function HonorRequirementProgress({
   honorId,
   honorName,
   memberName,
+  canSignOff,
   onChanged,
   onClose,
 }: {
@@ -33,6 +34,8 @@ export function HonorRequirementProgress({
   honorId: string;
   honorName: string;
   memberName: string;
+  /** A director or deputy: the "Mark honor complete" offer is shown only to them (the server checks again). */
+  canSignOff: boolean;
   /** Called after the honor was marked complete, so the page can refresh the honor list. */
   onChanged: () => void;
   onClose: () => void;
@@ -163,7 +166,8 @@ export function HonorRequirementProgress({
             </div>
 
             {view.status === "COMPLETED" && <p className="field-help">This honor is already marked completed, so its requirements can&apos;t be changed.</p>}
-            {view.canComplete && (
+            {view.canComplete && !canSignOff && <p className="field-help">A director or deputy marks the honor complete.</p>}
+            {view.canComplete && canSignOff && (
               <div className={styles.complete}>
                 <p className={styles.completeTitle}>Every requirement is ticked.</p>
                 <label className={styles.field}>

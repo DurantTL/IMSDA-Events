@@ -71,6 +71,7 @@ export function ClubHonorsWorkspace({
   honorOptions,
   readOnly = false,
   canVoid = false,
+  canSignOff = false,
   staff = false,
   initialHonorFilter = "",
   initialStatusFilter = "",
@@ -83,6 +84,8 @@ export function ClubHonorsWorkspace({
   honorOptions: HonorOption[];
   readOnly?: boolean;
   canVoid?: boolean;
+  /** A director or deputy may mark an honor complete from its requirements (the server checks again); a registrar sees a note instead. */
+  canSignOff?: boolean;
   staff?: boolean;
   /** Start with the honor or status filter already chosen (the page's own filters, preset). */
   initialHonorFilter?: string;
@@ -697,6 +700,7 @@ export function ClubHonorsWorkspace({
         <HonorRequirementProgress
           base={base}
           honorId={requirementsFor.honorId}
+          canSignOff={canSignOff}
           honorName={requirementsFor.honorName}
           memberId={historyFor.memberId}
           memberName={formatPersonName(historyFor)}

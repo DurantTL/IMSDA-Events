@@ -14,11 +14,9 @@ import {
   REQUIREMENT_TRACKING_FEATURE_KEY,
   completionBeforeTicks,
   lastTickDate,
-  normalizeEmail,
   percentComplete,
   requirementKeyFor,
   requirementTickProblem,
-  signOffConflict,
   type RequirementProgressItem,
   type RequirementProgressView,
 } from "@/modules/requirement-progress/domain";
@@ -26,8 +24,8 @@ import {
 /**
  * Requirement tracking for honors (#1689). The caller has already passed the club's honors edit gate
  * (`requireHonorsEditAccess`: director, deputy or registrar, or staff acting as the director); everything here checks the
- * rest on the server: the club's switch is on, the member is on this club's roster, the honor is still in progress, and
- * nobody signs off their own or their own child's requirement. Unticking deletes the row and writes an audit entry; audit
+ * rest on the server: the club's switch is on, the member is on this club's roster, and the honor is still in progress.
+ * "Mark honor complete" has its own, stricter gate on its route (director or deputy). Unticking deletes the row and writes an audit entry; audit
  * metadata holds ids only, never a name or a note.
  */
 
@@ -39,7 +37,6 @@ export type RequirementProgressErrorCode =
   | "REQUIREMENT_NOT_FOUND"
   | "INVALID"
   | "NOT_IN_PROGRESS"
-  | "SIGN_OFF_REFUSED"
   | "ALREADY_TICKED"
   | "NOT_TICKED"
   | "NOT_FINISHED";
@@ -69,18 +66,14 @@ async function requireFeatureOn(organizationId: string) {
   }
 }
 
-/** The active roster member of this club, with what the sign-off rule needs. */
+/** The active roster member of this club. */
 async function loadMember(db: Db, organizationId: string, memberId: string) {
   const member = await db.clubRosterMember.findFirst({
     where: { id: memberId, organizationId, status: { not: "REMOVED" }, personId: { not: null } },
     select: {
       id: true,
       personId: true,
-      attendeeType: true,
       person: { select: { firstName: true, lastName: true, normalizedEmail: true } },
-      contact: { select: { email: true } },
-      guardians: { select: { email: true } },
-      parents: { select: { email: true } },
     },
   });
   if (!member || !member.personId || !member.person) {
@@ -111,60 +104,6 @@ async function currentStatus(db: Db, personId: string, honorId: string) {
     select: { status: true },
   });
   return entry?.status ?? null;
-}
-
-/**
- * Who the signer is, for the own-and-child rule: their linked person, their email, and the member's household, declared
- * guardians and contacts. Merged-person resolution is not applied (a merged duplicate person isn't followed).
- */
-async function assertMaySignOff(db: Db, actor: MemberHonorActor, member: LoadedMember, now: Date) {
-  let signerEmail: string | null = null;
-  let accountId: string | null = null;
-  const signerPersonIds = new Set<string>();
-  if ("accountId" in actor) {
-    accountId = actor.accountId;
-    const account = await db.attendeeAccount.findUnique({ where: { id: actor.accountId }, select: { email: true } });
-    signerEmail = normalizeEmail(account?.email) || null;
-  } else {
-    const user = await db.user.findUnique({ where: { id: actor.userId }, select: { email: true, attendeeAccountId: true } });
-    signerEmail = normalizeEmail(user?.email) || null;
-    accountId = user?.attendeeAccountId ?? null;
-    const userLinks = await db.userPersonLink.findMany({ where: { userId: actor.userId }, select: { personId: true } });
-    for (const link of userLinks) signerPersonIds.add(link.personId);
-  }
-  if (accountId) {
-    const links = await db.attendeeAccountPersonLink.findMany({ where: { accountId }, select: { personId: true } });
-    for (const link of links) signerPersonIds.add(link.personId);
-  }
-  const households = await db.householdMember.findMany({
-    where: { personId: member.personId, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-    select: { householdId: true },
-  });
-  const housemates = households.length === 0 ? [] : await db.householdMember.findMany({
-    where: {
-      householdId: { in: households.map((row) => row.householdId) },
-      personId: { not: member.personId },
-      OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
-    },
-    select: { personId: true },
-  });
-  const guardians = await db.guardianAuthority.findMany({
-    where: { minorPersonId: member.personId, state: "ACTIVE", revokedAt: null, supersededAt: null, adultPersonId: { not: null } },
-    select: { adultPersonId: true },
-  });
-  const message = signOffConflict({
-    signerPersonIds: [...signerPersonIds],
-    signerEmail,
-    member: {
-      personId: member.personId,
-      attendeeType: member.attendeeType,
-      ownEmails: [member.person.normalizedEmail, member.contact?.email].map(normalizeEmail).filter(Boolean),
-      contactEmails: [...member.guardians, ...member.parents].map((row) => normalizeEmail(row.email)).filter(Boolean),
-      householdPersonIds: housemates.map((row) => row.personId),
-      guardianPersonIds: guardians.flatMap((row) => (row.adultPersonId ? [row.adultPersonId] : [])),
-    },
-  });
-  if (message) throw new RequirementProgressError("SIGN_OFF_REFUSED", message);
 }
 
 async function buildView(db: Db, organizationId: string, member: LoadedMember, honorId: string, now: Date): Promise<RequirementProgressView> {
@@ -247,7 +186,6 @@ export async function tickRequirement(
     if ((await currentStatus(tx, member.personId, honorId)) !== "IN_PROGRESS") {
       throw new RequirementProgressError("NOT_IN_PROGRESS", "Requirements can be ticked only while this honor is in progress.");
     }
-    await assertMaySignOff(tx, actor, member, now);
     const who = actorFields(actor);
     const key = { organizationId, personId: member.personId, kind: HONOR, subjectId: honorId, requirementKey: input.requirementKey };
     const existing = await tx.requirementProgress.findUnique({
@@ -304,7 +242,6 @@ export async function untickRequirement(
   honorId: string,
   requirementKey: string,
   actor: MemberHonorActor,
-  now = new Date(),
 ) {
   await requireFeatureOn(organizationId);
   return getPrisma().$transaction(async (tx) => {
@@ -315,7 +252,6 @@ export async function untickRequirement(
     if ((await currentStatus(tx, member.personId, honorId)) !== "IN_PROGRESS") {
       throw new RequirementProgressError("NOT_IN_PROGRESS", "Requirements can be changed only while this honor is in progress.");
     }
-    await assertMaySignOff(tx, actor, member, now);
     const row = await tx.requirementProgress.findUnique({
       where: { organizationId_personId_kind_subjectId_requirementKey: { organizationId, personId: member.personId, kind: HONOR, subjectId: honorId, requirementKey } },
       select: { id: true },
@@ -335,8 +271,8 @@ export async function untickRequirement(
 }
 
 /**
- * "Mark honor complete": only when every requirement is ticked and the honor is in progress, by someone who may sign off
- * for this member. It writes the honor record through the existing `recordMemberHonorEntries` (status Completed, the
+ * "Mark honor complete": only when every requirement is ticked and the honor is in progress, by a director or deputy (the route's
+ * gate). It writes the honor record through the existing `recordMemberHonorEntries` (status Completed, the
  * in-progress entry superseded, its own audit entry), dated the last tick unless the leader picks another day (never
  * earlier than the last tick). The status and the ticks are checked again inside the write's own transaction, under the
  * per-person-and-honor lock, so a double submit or a simultaneous untick writes nothing.
@@ -352,7 +288,6 @@ export async function completeHonorFromRequirements(
   await requireFeatureOn(organizationId);
   const db = getPrisma();
   const member = await loadMember(db, organizationId, memberId);
-  await assertMaySignOff(db, actor, member, now);
   const view = await buildView(db, organizationId, member, honorId, now);
   if (view.status !== "IN_PROGRESS") {
     throw new RequirementProgressError("NOT_IN_PROGRESS", "Only an honor that is in progress can be marked complete.");
