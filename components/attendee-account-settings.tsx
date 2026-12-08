@@ -11,6 +11,8 @@ import { getAttendeeProfile } from "@/modules/attendee-accounts/profile-service"
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { LeaderDirectoryChoices } from "@/components/leader-directory-choices";
 import { getLeaderChoices, isLeaderDirectoryEnabled } from "@/modules/leader-directory/repository";
+import { YouthContactChoices } from "@/components/youth-contact-choices";
+import { listFamilyChildren } from "@/modules/youth-directory/family-contact";
 
 /**
  * The registration (attendee) account's profile and sign-in security, as the
@@ -25,13 +27,15 @@ export async function AttendeeAccountSettings({
   account: { id: string; verifiedEmail?: string | null };
   sessionId: string | null;
 }) {
-  const [profile, mfaStatus, clubs, passkeySettings, sessions] = await Promise.all([
+  const [profile, mfaStatus, clubs, passkeySettings, sessions, familyChildren] = await Promise.all([
     getAttendeeProfile(account.id),
     getAttendeeMfaStatus(account.id),
     listDirectedClubs(account.id),
     getPasskeySettings(account.id, sessionId),
     // Only this browser's own attendee session can list or sign out the others.
     sessionId ? listActiveAttendeeSessions(account.id, sessionId) : [],
+    // Youth director contact (#1685): children whose membership application link went to this verified email. Usually none.
+    listFamilyChildren(account.verifiedEmail),
   ]);
   // Any active club leader role (not only a director) can opt out, even while the directory is off (#1707).
   const [leaderChoices, directoryOn] = clubs.length > 0
@@ -47,6 +51,11 @@ export async function AttendeeAccountSettings({
       {leaderChoices && (
         <div className="account-page-body">
           <LeaderDirectoryChoices directoryOn={directoryOn} email={account.verifiedEmail ?? null} hasPhone={Boolean(profile.phone)} initialChoices={leaderChoices} />
+        </div>
+      )}
+      {familyChildren.length > 0 && (
+        <div className="account-page-body">
+          <YouthContactChoices initialChildren={familyChildren} />
         </div>
       )}
       <div className={`account-page-body${clubs.length > 0 ? " account-security-grid" : ""}`} id="profile-security">

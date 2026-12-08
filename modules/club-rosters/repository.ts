@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { lockClubOrders } from "@/modules/club-orders/repository";
 import { BIRTH_DATE_LOCKED_ACTION_MESSAGE, openBirthDateOrLocked, openBirthDateOrNull, sealBirthDate } from "@/modules/club-rosters/birth-dates";
+import type { ClubDirectContact } from "@/modules/club-rosters/domain";
 import { ageOn, birthDateProblem, calendarDateOf, clubYearFor, defaultRosterRole, guardianEditableYears, isDefaultYouthRole, rosterIsTltFor } from "@/modules/club-rosters/domain";
 import { contactProblem, guardianSetEmailProblem, guardianSetPhoneProblem } from "@/modules/club-rosters/guardians-domain";
 import { deleteGuardiansForMember, deleteMemberContact, deleteParentsForMember, replaceGuardians, replaceMemberContact, replaceParents } from "@/modules/club-rosters/guardians-repository";
@@ -259,7 +260,13 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export type RosterAddOptions = { source?: "DIRECTOR" | "REGISTRATION"; sourceRegistrationId?: string | null; now?: Date };
+export type RosterAddOptions = {
+  source?: "DIRECTOR" | "REGISTRATION";
+  sourceRegistrationId?: string | null;
+  now?: Date;
+  /** The family's answer to the youth director contact box on the form (#1685), youth only. Recorded with who added them and when. */
+  directContact?: ClubDirectContact | null;
+};
 
 /**
  * `addRosterMember` inside a transaction the caller already holds (#721), so
@@ -300,6 +307,14 @@ export async function addRosterMemberInTransaction(
         : {}),
       // Baptized (#1852) is asked of every member type.
       baptized: input.baptized ?? null,
+      // The family's youth director contact answer (#1685) comes from the form, never from the review screen's fields.
+      ...(input.attendeeType === "YOUTH" && options.directContact
+        ? {
+          directContact: options.directContact,
+          directContactChangedAt: options.now ?? new Date(),
+          ...("accountId" in actor ? { directContactChangedByAccountId: actor.accountId } : { directContactChangedByUserId: actor.userId }),
+        }
+        : {}),
       gender: input.gender,
       sealedBirthDate: sealBirthDate(input.birthDate),
       source: options.source ?? "DIRECTOR",
@@ -318,6 +333,8 @@ export async function addRosterMemberInTransaction(
     clubYear,
     attendeeType: input.attendeeType,
     source: options.source ?? "DIRECTOR",
+    // The state only, never a name.
+    ...(input.attendeeType === "YOUTH" && options.directContact ? { directContact: options.directContact } : {}),
     // Counts only, never a guardian's name, email or phone.
     ...(guardianCounts ? { guardiansStored: guardianCounts.stored } : {}),
     ...(parentCounts ? { parentsStored: parentCounts.stored } : {}),
@@ -525,6 +542,11 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
       schoolType: null,
       churchMember: null,
       baptized: null,
+      // The youth director contact answer (#1685) is erased with the rest.
+      directContact: null,
+      directContactChangedAt: null,
+      directContactChangedByAccountId: null,
+      directContactChangedByUserId: null,
       reportedAge: null,
       personId: null,
       // The column is unused since #544; an erased row never keeps a leftover value.

@@ -1,6 +1,7 @@
 import { parseSortParams, sortRows, type SortState, type SortValue } from "@/lib/list-sort";
 import {
   clubChurchMemberLabels,
+  clubDirectContactLabels,
   clubClassLevelLabels,
   clubSchoolGradeLabels,
   clubSchoolGrades,
@@ -10,6 +11,7 @@ import {
   clubClassLevels,
   type ClubChurchMember,
   type ClubClassLevel,
+  type ClubDirectContact,
   type ClubSchoolGrade,
   type ClubSchoolType,
 } from "@/modules/club-rosters/domain";
@@ -17,8 +19,8 @@ import {
 /**
  * The Youth directory (#1685): every active youth on a Pathfinder club roster, for the conference youth director.
  * Pure: filters, sort, counts and the CSV rows, with no database. A row carries only what the directory shows: name,
- * club, age, grade, school type, church membership and class level. Never a birth date, guardian, contact, health
- * answer or gender; `YOUTH_DIRECTORY_FIELDS` is the whole list, and the guard test checks rows hold nothing else.
+ * club, age, grade, school type, church membership, class level and whether the family agreed to direct contact (#1685).
+ * Every youth is listed whatever the family chose. Never a birth date, guardian, contact, health answer or gender; `YOUTH_DIRECTORY_FIELDS` is the whole list, and the guard test checks rows hold nothing else.
  */
 
 /** The value of a filter that matches rows where the answer was never given. */
@@ -36,10 +38,12 @@ export type YouthDirectoryRow = {
   schoolType: ClubSchoolType | null;
   churchMember: ClubChurchMember | null;
   classLevel: ClubClassLevel | null;
+  /** Whether the family agreed that the youth director may contact them directly. Null: never asked. */
+  directContact: ClubDirectContact | null;
 };
 
 /** Every field a directory row may hold. Anything else (birth date, guardians, contacts, health, gender) never belongs here. */
-export const YOUTH_DIRECTORY_FIELDS = ["id", "name", "clubId", "club", "age", "grade", "schoolType", "churchMember", "classLevel"] as const;
+export const YOUTH_DIRECTORY_FIELDS = ["id", "name", "clubId", "club", "age", "grade", "schoolType", "churchMember", "classLevel", "directContact"] as const;
 
 export const YOUTH_SORTS = ["name", "club", "grade", "age"] as const;
 export type YouthSort = (typeof YOUTH_SORTS)[number];
@@ -49,9 +53,20 @@ export type YouthFilters = {
   schoolType: ClubSchoolType | typeof NOT_GIVEN | null;
   churchMember: ClubChurchMember | typeof NOT_GIVEN | null;
   classLevel: ClubClassLevel | typeof NOT_GIVEN | null;
+  /** AGREED, DECLINED (declined or removed), or "none" (never asked). */
+  directContact: DirectContactFilter | typeof NOT_GIVEN | null;
   /** A club's organization id. */
   club: string | null;
 };
+
+export const directContactFilters = ["AGREED", "DECLINED"] as const;
+export type DirectContactFilter = (typeof directContactFilters)[number];
+
+/** The filter group a stored answer falls in: a declined box and a removal are both "DECLINED". */
+export function directContactGroup(value: ClubDirectContact | null): DirectContactFilter | null {
+  if (!value) return null;
+  return value === "AGREED" ? "AGREED" : "DECLINED";
+}
 
 export type YouthQuery = { filters: YouthFilters; sort: SortState<YouthSort> };
 
@@ -77,6 +92,7 @@ export function parseYouthQuery(params: Params): YouthQuery {
       schoolType: oneOf(first(params.schoolType), clubSchoolTypes),
       churchMember: oneOf(first(params.churchMember), clubChurchMembers),
       classLevel: oneOf(first(params.classLevel), clubClassLevels),
+      directContact: oneOf(first(params.directContact), directContactFilters),
       // A club id is a short opaque token; anything else is ignored, so no free text reaches a filter, a link or an audit entry.
       club: /^[A-Za-z0-9_-]{1,64}$/.test(club) ? club : null,
     },
@@ -112,6 +128,7 @@ export function filterYouth(rows: readonly YouthDirectoryRow[], filters: YouthFi
     && matches(row.schoolType, filters.schoolType)
     && matches(row.churchMember, filters.churchMember)
     && matches(row.classLevel, filters.classLevel)
+    && matches(directContactGroup(row.directContact), filters.directContact)
     && (!filters.club || row.clubId === filters.club));
 }
 
@@ -188,9 +205,23 @@ export function clubChoices(rows: readonly YouthDirectoryRow[]): Array<{ id: str
   return [...clubs].map(([id, name]) => ({ id, name })).sort((a, b) => compareText(a.name, b.name));
 }
 
+export type DirectContactCounts = { agreed: number; declined: number; notAsked: number; total: number };
+
+/** How many youth agreed, declined or removed it, or were never asked. Every youth counts, whatever the family chose. */
+export function countByDirectContact(rows: readonly YouthDirectoryRow[]): DirectContactCounts {
+  const counts: DirectContactCounts = { agreed: 0, declined: 0, notAsked: 0, total: rows.length };
+  for (const row of rows) {
+    const group = directContactGroup(row.directContact);
+    if (group === "AGREED") counts.agreed += 1;
+    else if (group === "DECLINED") counts.declined += 1;
+    else counts.notAsked += 1;
+  }
+  return counts;
+}
+
 export const ageText = (age: YouthDirectoryRow["age"]) => (age ? String(age.years) : "");
 
-export const YOUTH_CSV_HEADER = ["Name", "Club", "Age", "Age source", "Grade", "School type", "Church member", "Class level"] as const;
+export const YOUTH_CSV_HEADER = ["Name", "Club", "Age", "Age source", "Grade", "School type", "Church member", "Class level", "Direct contact"] as const;
 
 /** The export: the header, then one line per youth with exactly the directory's columns. Text cells are guarded against spreadsheet formulas by `toCsv`. */
 export function youthCsvRows(rows: readonly YouthDirectoryRow[]): Array<Array<string | number>> {
@@ -205,6 +236,7 @@ export function youthCsvRows(rows: readonly YouthDirectoryRow[]): Array<Array<st
       row.schoolType ? clubSchoolTypeLabels[row.schoolType] : "",
       row.churchMember ? clubChurchMemberLabels[row.churchMember] : "",
       row.classLevel ? clubClassLevelLabels[row.classLevel] : "",
+      directContactLabel(row.directContact),
     ]),
   ];
 }
@@ -213,3 +245,5 @@ export const gradeLabel = (grade: ClubSchoolGrade | null) => (grade ? clubSchool
 export const schoolTypeLabel = (type: ClubSchoolType | null) => (type ? clubSchoolTypeLabels[type] : "Not given");
 export const churchMemberLabel = (value: ClubChurchMember | null) => (value ? clubChurchMemberLabels[value] : "Not given");
 export const classLevelLabel = (level: ClubClassLevel | null) => (level ? clubClassLevelLabels[level] : "Not given");
+/** "Agreed", "Declined or removed" or "Not asked" (a youth whose family was never asked, such as one added before the box existed). */
+export const directContactLabel = (value: ClubDirectContact | null) => (value ? clubDirectContactLabels[value] : "Not asked");

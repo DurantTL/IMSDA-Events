@@ -95,7 +95,7 @@ async function main() {
   });
   const submission = async (id: string, organizationId = clubs.a) => prisma.clubFormSubmission.create({
     data: {
-      id, templateId: template.id, organizationId, clubYear, subjectName: "Verify Applicant", status: "SUBMITTED", answers: { full_name: "Verify Applicant" },
+      id, templateId: template.id, organizationId, clubYear, subjectName: "Verify Applicant", status: "SUBMITTED", answers: { full_name: "Verify Applicant", youth_director_contact: true },
       templateVersion: template.version, enteredVia: "LINK", submittedAt: now,
     },
   });
@@ -108,12 +108,13 @@ async function main() {
   assert(added.action === "ADDED" && added.clubYear === clubYear, "an add reports the current club year");
   const afterAdd = await state(`${P}_s1`);
   assert(afterAdd.rosterAction === "ADDED" && afterAdd.rosterActionMemberId === added.rosterMemberId && afterAdd.rosterMemberId === added.rosterMemberId, "the submission records the member");
-  assert(JSON.stringify(afterAdd.answers) === JSON.stringify({ full_name: "Verify Applicant" }), "the answers are unchanged");
+  assert(JSON.stringify(afterAdd.answers) === JSON.stringify({ full_name: "Verify Applicant", youth_director_contact: true }), "the answers are unchanged");
   const row = await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: added.rosterMemberId } });
   assert(row.sealedBirthDate && !row.sealedBirthDate.includes("2014"), "the birth date is sealed on the roster row");
   assert((await prisma.clubRosterGuardian.count({ where: { rosterMemberId: added.rosterMemberId } })) === 1, "the guardian contact is stored");
   assert(row.schoolGrade === "GRADE_7" && row.schoolType === "PUBLIC_SCHOOL" && row.churchMember === "YES", "grade, school type and church membership are stored on the roster row (#1664, #1668)");
   assert(row.baptized === "NOT_SURE", "baptized is stored on the roster row (#1852)");
+  assert(row.directContact === "AGREED" && row.directContactChangedByAccountId === accountId && row.directContactChangedAt !== null, "the checked youth director contact box is stored with who and when (#1685)");
 
   // 2. Already added: nothing more can be added or linked.
   assert((await code(confirmAddToRoster(director, { action: "ADD", organizationId: clubs.a, submissionId: `${P}_s1`, member: input("Verifyb") }, now))) === "ALREADY_ON_ROSTER", "a second add is refused");

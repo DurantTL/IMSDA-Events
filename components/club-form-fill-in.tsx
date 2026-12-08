@@ -9,7 +9,7 @@ import { DraftRestoredNotice } from "@/components/draft-restored-notice";
 import { useAnswerDraft } from "@/components/use-answer-draft";
 import { shortHash } from "@/modules/forms/answer-draft";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
-import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers } from "@/components/club-form-state";
+import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers, withDefaultCheckedAnswers } from "@/components/club-form-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { LockKeyhole } from "lucide-react";
 import type { ReactNode } from "react";
@@ -97,8 +97,9 @@ export function ClubFormFillIn(props: Props) {
   const today = props.todayDate ?? todayDateValue();
   const [initialAnswers] = useState<Answers>(() => {
     const cleaned = dropStaleRankedChoices(props.definition, props.initialAnswers ?? {});
-    if (props.mode !== "club") return withAutoDateAnswers(props.definition, cleaned, today, true);
-    return props.submissionId ? cleaned : withAutoDateAnswers(props.definition, cleaned, today);
+    // A box that starts checked (#1685) is set on a form nobody has saved yet; a saved form keeps its own answers.
+    if (props.mode !== "club") return withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today, true));
+    return props.submissionId ? cleaned : withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today));
   });
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [rosterMemberId, setRosterMemberId] = useState(props.mode === "club" ? props.initialRosterMemberId ?? "" : "");

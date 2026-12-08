@@ -5,7 +5,9 @@ import {
   YOUTH_DIRECTORY_FIELDS,
   clubChoices,
   countByClub,
+  countByDirectContact,
   countByGradeAndSchool,
+  directContactLabel,
   filterYouth,
   hasYouthFilters,
   parseYouthQuery,
@@ -28,6 +30,7 @@ const row = (id: string, overrides: Partial<YouthDirectoryRow> = {}): YouthDirec
   schoolType: "PUBLIC_SCHOOL",
   churchMember: "YES",
   classLevel: "EXPLORER",
+  directContact: null,
   ...overrides,
 });
 
@@ -42,10 +45,10 @@ const rows: YouthDirectoryRow[] = [
 describe("parseYouthQuery", () => {
   it("reads known choices and ignores anything else", () => {
     const query = parseYouthQuery({ grade: "GRADE_7", schoolType: "HOMESCHOOL", churchMember: "YES", classLevel: "RANGER", club: "club-a", sort: "age", dir: "desc" });
-    expect(query.filters).toEqual({ grade: "GRADE_7", schoolType: "HOMESCHOOL", churchMember: "YES", classLevel: "RANGER", club: "club-a" });
+    expect(query.filters).toEqual({ grade: "GRADE_7", schoolType: "HOMESCHOOL", churchMember: "YES", classLevel: "RANGER", directContact: null, club: "club-a" });
     expect(query.sort).toEqual({ key: "age", dir: "desc" });
     const bad = parseYouthQuery({ grade: "GRADE_99", schoolType: "x;drop", churchMember: ["YES", "NO"], classLevel: "", club: "a b<script>", sort: "birthDate" });
-    expect(bad.filters).toEqual({ grade: null, schoolType: null, churchMember: "YES", classLevel: null, club: null });
+    expect(bad.filters).toEqual({ grade: null, schoolType: null, churchMember: "YES", classLevel: null, directContact: null, club: null });
     expect(bad.sort).toEqual({ key: "name", dir: "asc" });
   });
 
@@ -138,20 +141,21 @@ describe("counts", () => {
 describe("what a row may hold", () => {
   it("is exactly the directory's fields, never a birth date, guardian, contact, health or gender", () => {
     for (const r of rows) expect(Object.keys(r).sort()).toEqual([...YOUTH_DIRECTORY_FIELDS].sort());
+    // "Direct contact" (#1685) is the family's yes or no, never a contact detail, so it is the one name allowed to say "contact".
     const forbidden = /birth|guardian|phone|email|address|health|medical|gender|insurance|allerg|contact/i;
-    for (const field of YOUTH_DIRECTORY_FIELDS) expect(field).not.toMatch(forbidden);
-    for (const column of YOUTH_CSV_HEADER) expect(column).not.toMatch(forbidden);
+    for (const field of YOUTH_DIRECTORY_FIELDS.filter((name) => name !== "directContact")) expect(field).not.toMatch(forbidden);
+    for (const column of YOUTH_CSV_HEADER.filter((name) => name !== "Direct contact")) expect(column).not.toMatch(forbidden);
   });
 });
 
 describe("the CSV", () => {
   it("has the directory's columns and one line per youth, with ages marked reported", () => {
     const csv = youthCsvRows(rows);
-    expect(csv[0]).toEqual(["Name", "Club", "Age", "Age source", "Grade", "School type", "Church member", "Class level"]);
+    expect(csv[0]).toEqual(["Name", "Club", "Age", "Age source", "Grade", "School type", "Church member", "Class level", "Direct contact"]);
     expect(csv).toHaveLength(6);
-    expect(csv[1]).toEqual(["Adams, Avery", "Alpha Pathfinders", "13", "Birth date", "8th grade", "Public school", "Yes", "Ranger"]);
-    expect(csv[2]).toEqual(["Baker, Blake", "Beta Pathfinders", "11", "Reported", "6th grade", "Adventist school", "No", "Companion"]);
-    expect(csv[3]).toEqual(["Chen, Casey", "Beta Pathfinders", "", "", "", "", "", ""]);
+    expect(csv[1]).toEqual(["Adams, Avery", "Alpha Pathfinders", "13", "Birth date", "8th grade", "Public school", "Yes", "Ranger", "Not asked"]);
+    expect(csv[2]).toEqual(["Baker, Blake", "Beta Pathfinders", "11", "Reported", "6th grade", "Adventist school", "No", "Companion", "Not asked"]);
+    expect(csv[3]).toEqual(["Chen, Casey", "Beta Pathfinders", "", "", "", "", "", "", "Not asked"]);
     for (const line of csv) expect(line).toHaveLength(YOUTH_CSV_HEADER.length);
   });
 
@@ -159,5 +163,45 @@ describe("the CSV", () => {
     const text = toCsv(youthCsvRows([row("9", { name: "=HYPERLINK(\"x\")", club: "+Club" })]));
     expect(text).toContain("\"'=HYPERLINK(\"\"x\"\")\"");
     expect(text).toContain("\"'+Club\"");
+  });
+});
+
+describe("direct contact (#1685)", () => {
+  const withContact: YouthDirectoryRow[] = [
+    row("1", { directContact: "AGREED" }),
+    row("2", { directContact: "DECLINED" }),
+    row("3", { directContact: "WITHDRAWN" }),
+    row("4", { directContact: null }),
+    row("5", { directContact: "AGREED" }),
+  ];
+  const ids = (params: Record<string, string>) => filterYouth(withContact, parseYouthQuery(params).filters).map((r) => r.id);
+
+  it("labels the three answers, a removal reading the same as a declined box", () => {
+    expect(directContactLabel("AGREED")).toBe("Agreed");
+    expect(directContactLabel("DECLINED")).toBe("Declined or removed");
+    expect(directContactLabel("WITHDRAWN")).toBe("Declined or removed");
+    expect(directContactLabel(null)).toBe("Not asked");
+  });
+
+  it("filters by agreed, declined or removed, and not asked, and ignores anything else", () => {
+    expect(ids({ directContact: "AGREED" })).toEqual(["1", "5"]);
+    expect(ids({ directContact: "DECLINED" })).toEqual(["2", "3"]);
+    expect(ids({ directContact: NOT_GIVEN })).toEqual(["4"]);
+    expect(ids({ directContact: "WITHDRAWN" })).toHaveLength(5);
+    expect(ids({})).toHaveLength(5);
+  });
+
+  it("counts every youth, whatever the family chose", () => {
+    expect(countByDirectContact(withContact)).toEqual({ agreed: 2, declined: 2, notAsked: 1, total: 5 });
+    expect(filterYouth(withContact, parseYouthQuery({}).filters)).toHaveLength(withContact.length);
+  });
+
+  it("puts the answer in the CSV for every youth", () => {
+    const csv = youthCsvRows(withContact);
+    expect(csv.slice(1).map((line) => line[line.length - 1])).toEqual(["Agreed", "Declined or removed", "Declined or removed", "Not asked", "Agreed"]);
+  });
+
+  it("keeps the filter in the address", () => {
+    expect(youthQueryString(parseYouthQuery({ directContact: "AGREED" }))).toBe("?directContact=AGREED");
   });
 });

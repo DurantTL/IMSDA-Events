@@ -137,6 +137,17 @@ steps.
   applicant's address and own phone or email are not copied. The Membership
   Application's phone pre-fills the first guardian's phone.
 
+## Youth director contact box (#1685)
+
+The membership application (v5) has an optional checkbox, `youth_director_contact`, that starts checked (the field's
+`defaultChecked`; only a checkbox can carry it, and it only sets a new, untouched form). When the director adds the form
+to the roster, the roster copies that one key by name (`DIRECT_CONTACT_FIELD_KEY`), whatever the form's stored mapping
+says, and reads it from the saved answers on the server, never from the review screen: checked is `AGREED`, unchecked is
+`DECLINED`, no answer (older forms, a copy edited in the app) is "Not asked". It is stored on the roster member with who
+and when, carries to next year and a transfer, and the family can remove or allow it later from their Profile. It only
+controls direct contact by the conference youth director; the Youth directory lists every youth either way. The wording
+is a draft until Caleb approves it.
+
 ## Sensitive answers
 
 - Marked per field in the template (`sensitiveFieldKeys`).

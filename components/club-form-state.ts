@@ -114,3 +114,22 @@ export function withAutoDateAnswers(
   }
   return next;
 }
+
+type DefaultCheckedField = { key: string; type: string; defaultChecked?: boolean };
+
+/**
+ * Sets a box that starts checked (#1685) to checked on a new, untouched form: only a checkbox with no answer yet, so a
+ * saved answer (checked or unchecked) is never changed.
+ */
+export function withDefaultCheckedAnswers(
+  definition: { sections: Array<{ fields: DefaultCheckedField[] }> },
+  answers: Answers,
+): Answers {
+  const next = { ...answers };
+  for (const section of definition.sections) {
+    for (const field of section.fields) {
+      if (field.type === "CHECKBOX" && field.defaultChecked === true && next[field.key] === undefined) next[field.key] = true;
+    }
+  }
+  return next;
+}
