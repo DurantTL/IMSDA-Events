@@ -35,7 +35,7 @@ export async function AttendeeAccountSettings({
     // Only this browser's own attendee session can list or sign out the others.
     sessionId ? listActiveAttendeeSessions(account.id, sessionId) : [],
     // Youth director contact (#1685): children whose membership application link went to this verified email. Usually none.
-    listFamilyChildren(account.verifiedEmail),
+    listFamilyChildren(account),
   ]);
   // Any active club leader role (not only a director) can opt out, even while the directory is off (#1707).
   const [leaderChoices, directoryOn] = clubs.length > 0
