@@ -7707,6 +7707,8 @@ model MasterGuideCandidate {
   clubApprovedByUserId    String?
   areaApprovedAt          DateTime?
   areaApprovedByAccountId String?
+  conferenceApprovedAt         DateTime?
+  conferenceApprovedByUserId   String?
   createdByAccountId      String?
   createdByUserId         String?
   createdAt               DateTime  @default(now())
@@ -7717,6 +7719,7 @@ model MasterGuideCandidate {
 
   @@unique([organizationId, personId])
   @@index([status])
+  @@index([conferenceApprovedAt])
 }
 
 /// What a ClubLetterTemplate is: a letter, or a certificate (a centered, larger layout).
