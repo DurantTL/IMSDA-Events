@@ -42,7 +42,10 @@ export type ClubFormErrorCode =
   | "MADE_FORM_SAMPLE_NOT_FOUND"
   | "MADE_FORM_HELPER_NOT_ELIGIBLE"
   | "MADE_FORM_HELP_EXISTS"
-  | "MADE_FORM_HELP_NOT_FOUND";
+  | "MADE_FORM_HELP_NOT_FOUND"
+  | "DELETION_REQUEST_NOT_FOUND"
+  | "DELETION_REQUEST_EXISTS"
+  | "DELETION_REQUEST_CLOSED";
 
 /** A club forms rule that stopped a request. Messages never carry an answer. */
 export class ClubFormError extends Error {

@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { ClubFormFillIn } from "@/components/club-form-fill-in";
 import { ClubFormSubmissionView } from "@/components/club-form-submission-view";
+import { CancelClubFormDeletionRequestButton, RequestClubFormDeletionButton } from "@/components/club-form-deletion-request";
 import { DeleteClubFormSubmissionButton, PrintFormButton } from "@/components/club-forms-actions";
+import { getDeletionRequestForSubmission } from "@/modules/club-forms/deletion-requests";
 import { clubMayDeleteSubmission } from "@/modules/club-forms/domain";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
@@ -41,6 +43,10 @@ export default async function ClubFormSubmissionPage({
   });
   if (!submission) notFound();
   const base = `/account/clubs/${organizationId}/forms`;
+  // A form with private answers is deleted by request (Caleb, Dec 8): the director asks and a Clubs Administrator decides.
+  const askable = viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "ATTENDEE" && submission.hasSensitiveAnswers
+    && clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key });
+  const deletionRequest = askable ? await getDeletionRequestForSubmission(viewer, organizationId, submissionId) : null;
 
   // A form that has been switched off is read-only: only new fills and links are blocked, so the past stays visible.
   const editable = submission.status === "DRAFT" && submission.template.enabled;
@@ -89,7 +95,17 @@ export default async function ClubFormSubmissionPage({
         {viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "ATTENDEE" && clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers }) && (
           <DeleteClubFormSubmissionButton formName={submission.template.name} organizationId={organizationId} redirectTo={base} subjectName={submission.subjectName || undefined} submissionId={submissionId} />
         )}
+        {askable && deletionRequest?.status !== "REQUESTED" && (
+          <RequestClubFormDeletionButton formName={submission.template.name} organizationId={organizationId} subjectName={submission.subjectName || undefined} submissionId={submissionId} />
+        )}
+        {askable && deletionRequest?.status === "REQUESTED" && <CancelClubFormDeletionRequestButton organizationId={organizationId} requestId={deletionRequest.id} />}
       </div>
+      {deletionRequest?.status === "REQUESTED" && (
+        <p className="inline-notice" data-testid="deletion-requested" role="status">Deletion requested. The conference&apos;s Clubs Administrator will decide. Your reason: {deletionRequest.reason}</p>
+      )}
+      {deletionRequest?.status === "DECLINED" && (
+        <p className="inline-notice" data-testid="deletion-declined" role="status">Your request to delete this form was declined: {deletionRequest.decisionNote}</p>
+      )}
       <ClubFormSubmissionView submission={submission} />
     </div>
   );

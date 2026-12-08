@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CLUB_FORM_FILL_MODES } from "@/modules/club-forms/definitions";
 import { CLUB_FORM_REQUIREMENTS, REQUIRED_ROLE_TYPES } from "@/modules/club-forms/required-domain";
-import { CLUB_FORM_LINK_MAX_DAYS, CLUB_FORM_LINK_MIN_DAYS } from "@/modules/club-forms/domain";
+import { CLUB_FORM_LINK_MAX_DAYS, CLUB_FORM_LINK_MIN_DAYS, DELETION_REASON_MAX, DELETION_REASON_MIN } from "@/modules/club-forms/domain";
 import { rosterMemberInputSchema } from "@/modules/club-rosters/schemas";
 
 /** Answers are validated against the template's own definition; here they only need to be an object. */
@@ -62,3 +62,11 @@ export const templateRequirementSchema = z.object({
 
 /** System administrators close or reopen an open application for the current club year (#1229). */
 export const openLinkClosedSchema = z.object({ closed: z.boolean() }).strict();
+
+/** A director's reason for asking to delete a form with health answers. No answer belongs in it; it is shown to the Clubs Administrator. */
+export const deletionRequestSchema = z.object({
+  reason: z.string().trim().min(DELETION_REASON_MIN, `Give a reason of at least ${DELETION_REASON_MIN} characters.`).max(DELETION_REASON_MAX, `Keep the reason under ${DELETION_REASON_MAX} characters.`),
+}).strict();
+
+/** The Clubs Administrator's note when approving (optional) or declining (needed, so the director is told why). */
+export const deletionDecisionSchema = z.object({ note: z.string().trim().max(DELETION_REASON_MAX, `Keep the note under ${DELETION_REASON_MAX} characters.`).default("") }).strict();

@@ -24,6 +24,8 @@ import { listClosedOpenApplicationKeys } from "@/modules/club-forms/open-applica
 import { openApplicationUrl } from "@/modules/club-forms/open-applications-domain";
 import { listClubFormTemplatesForAdmin } from "@/modules/club-forms/templates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
+import { ClubFormDeletionRequestsAdmin } from "@/components/club-form-deletion-requests-admin";
+import { listOpenDeletionRequests } from "@/modules/club-forms/deletion-requests";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import styles from "./club-forms-page.module.css";
 
@@ -73,7 +75,7 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
       </>
     );
   }
-  const templates = await listClubFormTemplatesForAdmin();
+  const [templates, deletionRequests] = await Promise.all([listClubFormTemplatesForAdmin(), listOpenDeletionRequests()]);
   // A short list in the code's order until someone clicks a header (#1458); the keys are on a fixed list.
   const sorting = serverSort<FormSortColumn>("/admin/club-forms", params, FORM_SORT_COLUMNS, { key: null, dir: "asc" });
   const sortedTemplates = sorting.order.key ? sortRows(templates, sorting.order.key, sorting.order.dir, formAccessors) : templates;
@@ -107,6 +109,7 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
       <AdminPageHeader path="/admin/club-forms" />
       <ListPage header={{ title: "Club forms", description, secondary: publicPageLink, below: <ClubFormsViewsStrip administration current="definitions" /> }} notices={notices}>
       {user.globalRole === "SYSTEM_ADMIN" && <p className="field-help"><Link href="/admin/club-forms/made-form-samples">Sample forms for clubs</Link>: the ready-made forms a club&apos;s director can start a club-made form from.</p>}
+      <ClubFormDeletionRequestsAdmin requests={deletionRequests} />
       <section className="panel">
         <div className="report-table-wrap card-box">
           {sorting.order.key && <SortOrderNote>{sortOrderText(formSortLabels[sorting.order.key].label, sorting.order.dir, formSortLabels[sorting.order.key].kind)}</SortOrderNote>}
