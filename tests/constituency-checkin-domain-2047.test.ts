@@ -267,13 +267,21 @@ describe("the checked-in export", () => {
     ];
     const csv = toCsv(checkedInCsvRows(rows, delegateTypeLabels));
     const lines = csv.trim().split("\r\n");
-    expect(lines[0]).toBe('"Last name","First name","Church","Area","Type","Attendance","Clicker number","Checked in at (UTC)"');
+    expect(lines[0]).toBe('"Last name","First name","Church","Area","Type","Attendance","Clicker number","Checked in at (Central)"');
     expect(lines).toHaveLength(3);
     expect(lines[1]).toContain('"First","Eli"');
     expect(lines[1]).toContain('"Observer","Present virtually",""');
     expect(lines[2]).toContain("\"'=cmd\"");
     expect(lines[2]).toContain('"Present in person","4",');
     expect(csv).not.toContain("Pending");
+  });
+
+  it("writes the check-in time in Central time, not UTC", () => {
+    const winter = checkedIn({ firstName: "Wen", lastName: "Winter", checkedInAt: new Date("2027-01-15T18:30:00Z") });
+    const summer = checkedIn({ firstName: "Sue", lastName: "Summer", checkedInAt: new Date("2027-07-15T18:30:00Z") });
+    const lines = toCsv(checkedInCsvRows([winter, summer], delegateTypeLabels)).trim().split("\r\n");
+    expect(lines[1]).toContain("2027-01-15, 12:30");
+    expect(lines[2]).toContain("2027-07-15, 13:30");
   });
 });
 

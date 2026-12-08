@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { normalizeKey } from "@/modules/constituency-session/domain";
 import {
   ATTENDANCE_MODES,
@@ -334,14 +335,14 @@ export const modeLabel = (mode: AttendanceMode | null) => (mode ? attendanceMode
 // The checked-in export
 // ---------------------------------------------------------------------------------------------
 
-export const CHECKIN_CSV_HEADER = ["Last name", "First name", "Church", "Area", "Type", "Attendance", "Clicker number", "Checked in at (UTC)"] as const;
+export const CHECKIN_CSV_HEADER = ["Last name", "First name", "Church", "Area", "Type", "Attendance", "Clicker number", "Checked in at (Central)"] as const;
 
 /** One row per checked-in delegate, oldest check-in first, for `toCsv` (which guards every text cell against formulas). */
 export function checkedInCsvRows(rows: readonly SeatRow[], typeLabels: Record<DelegateType, string>): Array<Array<string | number>> {
   const checkedIn = rows.filter(isCheckedIn).sort((a, b) => a.checkedInAt!.getTime() - b.checkedInAt!.getTime() || a.lastName.localeCompare(b.lastName));
   return [
     [...CHECKIN_CSV_HEADER],
-    ...checkedIn.map((row) => [row.lastName, row.firstName, row.churchName, row.area, typeLabels[row.delegateType], modeLabel(row.attendanceMode), row.clickerNumber ?? "", row.checkedInAt!.toISOString()]),
+    ...checkedIn.map((row) => [row.lastName, row.firstName, row.churchName, row.area, typeLabels[row.delegateType], modeLabel(row.attendanceMode), row.clickerNumber ?? "", formatInConferenceTime(row.checkedInAt!, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, zoneLabel: false }, "en-CA")]),
   ];
 }
 
