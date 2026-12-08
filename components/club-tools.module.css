@@ -9,3 +9,6 @@
 .status { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .open { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--imsda-purple); text-decoration: none; }
 .open:hover { text-decoration: underline; }
+.more { font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--muted); }
+.more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--imsda-purple); font-weight: 600; }
+.moreText { margin: 0 0 8px; }

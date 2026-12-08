@@ -64,6 +64,19 @@ import type { EmailLook } from "@/modules/registration-themes/email-look";
 import { emailPreviewLayout, plainTextToEmailBodyHtml, previewEmailLookChoice } from "@/modules/communications/email-layout";
 import { DEFAULT_EMAIL_LAYOUT_SETTINGS, type EmailLayoutSettings } from "@/modules/communications/email-layout-domain";
 import { SendCheckPanel, jumpToSendCheckField } from "@/components/send-check-panel";
+import { AnnouncementSectionsEditor } from "@/components/announcement-sections-editor";
+import sectionStyles from "@/components/announcement-sections-editor.module.css";
+import {
+  blankSection,
+  LEGACY_ANNOUNCEMENT_BODY_MAX,
+  announcementDisplaySource,
+  compileSectionsToMarkdown,
+  sectionsToPlainMessage,
+  validateAnnouncementSections,
+  type AnnouncementSection,
+  type AnnouncementSectionsPayload,
+} from "@/modules/communications/announcement-sections";
+import { markdownToPlainText } from "@/modules/communications/email-html";
 import {
   ANNOUNCEMENT_CHECK_ANCHORS,
   TEMPLATE_CHECK_ANCHORS,
@@ -197,6 +210,7 @@ const templateTokenLabels: Readonly<Record<string, string>> = Object.fromEntries
  * template writes its portal link as `[text]({{portal_url}})`, and a bracketed
  * note in that position renders as broken markup rather than a button.
  */
+const SECTION_FIX_MESSAGE = "Fix the highlighted sections, then save again.";
 const PREVIEW_MANAGE_URL = "https://example.org/manage/preview-link-not-live";
 /** The origin the preview treats as the site's own, so text-only previews show the same buttons delivery sends. */
 const PREVIEW_ORIGINS = [new URL(PREVIEW_MANAGE_URL).origin];
@@ -344,6 +358,10 @@ export function CommunicationsWorkspace({
   // The composer's text is held here (not left in the DOM) so a failed save, or a dismissal the person backs out of, keeps it (#1104).
   const [draftValues, setDraftValues] = useState<AnnouncementDraftValues>(blankAnnouncementValues);
   const [draftBaseline, setDraftBaseline] = useState<AnnouncementDraftBaseline | null>(null);
+  // The section list's findings show after the first save attempt, so a new empty section is not scolded (#837).
+  const [sectionIssuesShown, setSectionIssuesShown] = useState(false);
+  // Where focus goes after the composer switches between sections and plain text: the old control is gone (#837).
+  const modeFocusRef = useRef<"sections" | "plain" | null>(null);
   const draftReviewingRef = useRef(false);
   // An attachment upload still running counts as unsaved work: it will add a file to this editor when it lands (#1104).
   const [draftUploading, setDraftUploading] = useState(false);
@@ -463,15 +481,40 @@ export function CommunicationsWorkspace({
       return true;
     });
   }, [uploadedImages, messaging?.inlineImages]);
+  // The section list's findings (#837): the rules the server runs on save, plus uploaded pictures that are gone.
+  const sectionIssues = useMemo(
+    () => (draftValues.sections ? validateAnnouncementSections(draftValues.sections, { knownImageIds: new Set(libraryImages.map((image) => image.id)) }) : []),
+    [draftValues.sections, libraryImages],
+  );
+  // The composer's preview: the published announcement template around this message, rendered as delivery renders it.
+  const announcementPreview = useMemo(() => {
+    if (!draftOpen || !draftValues.sections) return null;
+    const fallback = DEFAULT_MESSAGE_TEMPLATES.EVENT_ANNOUNCEMENT;
+    const rendered = renderMessageTemplate(
+      {
+        subject: announcementTemplateVersion?.subjectTemplate ?? fallback.subject,
+        preheader: draftValues.preheader?.trim() ? draftValues.preheader : announcementTemplateVersion?.preheaderTemplate ?? null,
+        body: withChurchBilledLinkWording(announcementTemplateVersion?.bodyTemplate ?? fallback.body, isChurchBilled),
+      },
+      { ...SAMPLE_MESSAGE_TEMPLATE_CONTEXT, event_name: eventName, announcement_title: draftValues.title.trim() || "Event update", announcement_body: draftValues.body },
+    );
+    return {
+      subject: withPreviewLinks(rendered.subject),
+      preheader: rendered.preheader ? withPreviewLinks(rendered.preheader) : null,
+      // The text part as delivery sends it: the same flattening of the same message (#837).
+      text: markdownToPlainText(withPreviewLinks(rendered.body)),
+      bodyHtml: withPreviewLinks(rendered.bodyHtml),
+    };
+  }, [draftOpen, draftValues.sections, draftValues.title, draftValues.body, draftValues.preheader, announcementTemplateVersion, eventName, isChurchBilled]);
   // Pictures in a preview or a captured message load through the staff-only file route, as data, because the
   // preview frame is sandboxed and carries no session.
   const previewImageIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const html of [preview.bodyHtml, messaging?.messages.find((message) => message.id === selectedMessageId)?.bodyHtml ?? ""]) {
+    for (const html of [preview.bodyHtml, announcementPreview?.bodyHtml ?? "", messaging?.messages.find((message) => message.id === selectedMessageId)?.bodyHtml ?? ""]) {
       for (const match of html.matchAll(/<img src="msgfile:([A-Za-z0-9_-]{8,64})"/g)) ids.add(match[1]);
     }
     return [...ids];
-  }, [preview.bodyHtml, messaging?.messages, selectedMessageId]);
+  }, [preview.bodyHtml, announcementPreview?.bodyHtml, messaging?.messages, selectedMessageId]);
   useEffect(() => {
     const missing = previewImageIds.filter((id) => !(id in imageData));
     if (missing.length === 0) return;
@@ -541,6 +584,23 @@ export function CommunicationsWorkspace({
   const reminderDirty = reminderConfirmed;
   const shirtSizeDirty = shirtSizeConfirmed;
   const resendDirty = resendConfirmed || resendRecipientEmail.trim().length > 0;
+  useEffect(() => {
+    const mode = modeFocusRef.current;
+    if (!mode) return;
+    modeFocusRef.current = null;
+    window.setTimeout(() => {
+      const field = document.getElementById("announcement-body");
+      if (mode === "plain") {
+        field?.focus();
+        return;
+      }
+      const first = field?.querySelector<HTMLElement>('[data-section] input:not([type="file"]), [data-section] textarea, [data-section] select');
+      (first ?? field?.querySelector<HTMLElement>("[data-add-group]"))?.focus();
+    }, 0);
+  });
+  // The "fix the highlighted sections" banner goes away once every section is valid.
+  const draftError = error === SECTION_FIX_MESSAGE && sectionIssues.length === 0 ? "" : error;
+
   const draftDirty = draftOpen && (draftUploading || announcementDraftIsDirty(
     draftBaseline,
     draftValues,
@@ -586,8 +646,55 @@ export function CommunicationsWorkspace({
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }
 
-  function setDraftField(field: keyof AnnouncementDraftValues, value: string) {
+  function setDraftField(field: "title" | "body" | "priority" | "preheader", value: string) {
     setDraftValues((current) => ({ ...current, [field]: value }));
+  }
+
+  /** The composer's sections changed: the stored message is always what they compile to (#837). */
+  function setDraftSections(next: AnnouncementSectionsPayload) {
+    setDraftValues((current) => ({ ...current, sections: next, body: compileSectionsToMarkdown(next) }));
+  }
+
+  /** A change to the sections as they are now (an upload that finishes late must not undo what was typed since). */
+  function updateDraftSections(update: (current: AnnouncementSectionsPayload) => AnnouncementSectionsPayload) {
+    setDraftValues((current) => {
+      if (!current.sections) return current;
+      const next = update(current.sections);
+      return { ...current, sections: next, body: compileSectionsToMarkdown(next) };
+    });
+  }
+
+  /** "Build from sections": the message typed so far becomes the first text section, so nothing is lost. */
+  function startSections() {
+    const typed = draftValues.body.trim();
+    setDraftSections({
+      version: 1,
+      sections: typed ? [{ ...blankSection("text"), text: typed } as AnnouncementSection] : [],
+    });
+    setSectionIssuesShown(false);
+    modeFocusRef.current = "sections";
+  }
+
+  /** Back to one plain message: the compiled text stays, the sections as a list are dropped. */
+  async function stopSections() {
+    setError("");
+    const plain = draftValues.sections ? sectionsToPlainMessage(draftValues.sections) : null;
+    if (plain?.tooLong) {
+      setError(`The message is ${plain.length.toLocaleString("en-US")} characters, and a plain-text message can hold ${LEGACY_ANNOUNCEMENT_BODY_MAX.toLocaleString("en-US")}. Shorten the sections first, or keep building from sections.`);
+      return;
+    }
+    if ((draftValues.sections?.sections.length ?? 0) > 0) {
+      const ok = await askConfirm({
+        title: "Switch to plain text?",
+        body: <p>The message keeps its text, but you will no longer be able to move or edit it as sections. You can build from sections again, which starts a new list. Nothing is published or sent.</p>,
+        confirmLabel: "Switch to plain text",
+        cancelLabel: "Keep sections",
+        destructive: false,
+      });
+      if (!ok) return;
+    }
+    setDraftValues((current) => ({ ...current, sections: null, body: plain ? plain.body : current.body }));
+    modeFocusRef.current = "plain";
   }
 
   function closeDraftEditor() {
@@ -596,6 +703,7 @@ export function CommunicationsWorkspace({
     setDraftOpen(false);
     setDraftPrefill(null);
     setDraftBaseline(null);
+    setSectionIssuesShown(false);
     setDraftValues(blankAnnouncementValues);
     setDraftAttachments([]);
   }
@@ -748,9 +856,18 @@ export function CommunicationsWorkspace({
     setNotice("");
     const form = new FormData(submitEvent.currentTarget);
     const editId = draftPrefill?.editId;
+    const sections = draftValues.sections ?? null;
+    if (sections && sectionIssues.length > 0) {
+      // The same findings the server enforces; they show beside the fields, and nothing is sent.
+      setSectionIssuesShown(true);
+      setSaving(false);
+      setError(SECTION_FIX_MESSAGE);
+      return;
+    }
     const payload = {
       title: form.get("title"),
-      body: form.get("body"),
+      body: sections ? compileSectionsToMarkdown(sections) : form.get("body"),
+      sections,
       preheader: (draftValues.preheader ?? "").trim() || null,
       priority: form.get("priority"),
       attachmentFileIds: draftAttachments.map((file) => file.id),
@@ -798,7 +915,7 @@ export function CommunicationsWorkspace({
    */
   function startDraftEdit(announcement: AnnouncementRecord) {
     openDraftEditor(
-      { title: announcement.title, body: announcement.body, priority: announcement.priority, preheader: announcement.preheader ?? "" },
+      { title: announcement.title, body: announcement.body, priority: announcement.priority, preheader: announcement.preheader ?? "", sections: announcement.sections ?? null },
       announcement.attachments ?? [],
       { title: announcement.title, body: announcement.body, priority: announcement.priority, preheader: announcement.preheader ?? "", editId: announcement.id },
     );
@@ -1019,7 +1136,7 @@ export function CommunicationsWorkspace({
       priority: announcement.priority,
       preheader: announcement.preheader ?? "",
     };
-    openDraftEditor({ title: prefill.title, body: prefill.body, priority: prefill.priority, preheader: prefill.preheader }, [], prefill);
+    openDraftEditor({ title: prefill.title, body: prefill.body, priority: prefill.priority, preheader: prefill.preheader, sections: announcement.sections ?? null }, [], prefill);
   }
 
   async function publishTemplate(submitEvent: React.FormEvent<HTMLFormElement>) {
@@ -1561,7 +1678,7 @@ export function CommunicationsWorkspace({
                   )}
                 </div>
                 <h3 className={styles.wrap}>{announcement.title}</h3>
-                <p className={styles.wrap}>{announcement.body}</p>
+                <p className={styles.wrap}>{announcementDisplaySource(announcement)}</p>
                 <footer>
                   <span>All attendees · {friendlyStatus(announcement.priority)}</span>
                   <span>{announcement.publishedAt ? new Date(announcement.publishedAt).toLocaleDateString() : "Not published"}</span>
@@ -2493,10 +2610,63 @@ export function CommunicationsWorkspace({
               <p className="quiet-copy">Saving creates a draft only. Nothing is published to the feed or sent.</p>
             )}
             {siteUpdating && <SubmitRetryNotice message={siteUpdating} busy={saving} onRetry={() => retryRef.current?.()} />}
-            {error && <div className="inline-notice error" role="alert"><AlertTriangle size={17} aria-hidden="true" /> {error} Your edits are still here.</div>}
+            {draftError && <div className="inline-notice error" role="alert"><AlertTriangle size={17} aria-hidden="true" /> {draftError} Your edits are still here.</div>}
             <form className="form-stack" onSubmit={createDraft} key={draftPrefill?.editId ? `edit-${draftPrefill.editId}` : draftPrefill ? "correction" : "new"}>
               <label>Title<input id="announcement-title" name="title" minLength={3} maxLength={120} required placeholder="Friday arrival information" value={draftValues.title} onChange={(event) => setDraftField("title", event.target.value)} /></label>
-              <label>Message<textarea id="announcement-body" name="body" minLength={5} maxLength={2000} required rows={6} placeholder="Share the details attendees need…" value={draftValues.body} onChange={(event) => setDraftField("body", event.target.value)} /></label>
+              {draftValues.sections ? (
+                <div className="message-body-field" id="announcement-body" tabIndex={-1}>
+                  <strong>Message, built from sections</strong>
+                  <p className="field-help">Add, edit and reorder sections. The email, its plain-text version and the attendee feed are all made from them.</p>
+                  <AnnouncementSectionsEditor
+                    eventId={eventId}
+                    value={draftValues.sections}
+                    onChange={updateDraftSections}
+                    onUploadingChange={setDraftUploading}
+                    images={libraryImages}
+                    onImageUploaded={(file) => setUploadedImages((current) => [file, ...current])}
+                    issues={sectionIssues}
+                    showIssues={sectionIssuesShown}
+                    disabled={saving}
+                  />
+                  <div className={sectionStyles.modeRow}>
+                    <button className="secondary-button" type="button" disabled={saving} onClick={() => void stopSections()}>Switch to plain text</button>
+                  </div>
+                  {announcementPreview && (
+                    <div className={sectionStyles.preview}>
+                      <strong>Preview of the email</strong>
+                      <p className="field-help">Formatted as delivery renders it, with sample values for any registration details. Never sends email.</p>
+                      <iframe
+                        className={sectionStyles.previewFrame}
+                        title="Announcement email preview"
+                        sandbox=""
+                        srcDoc={renderEmailHtmlDocument({
+                          title: announcementPreview.subject || "Announcement preview",
+                          preheader: announcementPreview.preheader,
+                          bodyHtml: withPreviewImages(announcementPreview.bodyHtml),
+                          ...emailPreviewLayout(emailLayoutSettings, "EVENT_ANNOUNCEMENT", messaging?.settings.replyToEmail ?? null, "recipient@example.org"),
+                          eventLook: previewEmailLook(previewEmailLookChoice({
+                            templateKey: "EVENT_ANNOUNCEMENT",
+                            currentLook: messaging?.currentEmailLook,
+                            useCurrentWhenUnstamped: true,
+                            clubEmailsUseRegistrationLook: messaging?.clubEmailsUseRegistrationLook,
+                          })),
+                        })}
+                      />
+                      <details>
+                        <summary className={sectionStyles.previewSummary}>Plain-text version</summary>
+                        <pre className={sectionStyles.plainText}>{announcementPreview.text}</pre>
+                      </details>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <label>Message<textarea id="announcement-body" name="body" minLength={5} maxLength={2000} required rows={6} placeholder="Share the details attendees need…" value={draftValues.body} onChange={(event) => setDraftField("body", event.target.value)} /></label>
+                  <div className={sectionStyles.modeRow}>
+                    <button className="secondary-button" type="button" disabled={saving} onClick={startSections}>Build from sections instead</button>
+                  </div>
+                </>
+              )}
               <label>
                 Inbox preview line for the email (optional)
                 <input id="announcement-preheader" name="preheader" maxLength={PREHEADER_MAX_LENGTH} value={draftValues.preheader ?? ""} onChange={(event) => setDraftField("preheader", event.target.value)} aria-describedby="announcement-preheader-help" />

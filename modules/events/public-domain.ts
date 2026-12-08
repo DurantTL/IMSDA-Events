@@ -4,6 +4,7 @@ import {
   remainingEventCapacity,
   type EventRegistrationPhase,
 } from "@/modules/events/lifecycle";
+import { announcementDisplaySource } from "@/modules/communications/announcement-sections";
 import { websiteHost } from "@/modules/system-admin/branding-domain";
 import { closesRegistration, effectiveLifecycleState, type EventLifecycleStateName } from "@/modules/events/lifecycle-state";
 import { publicStatusLine, resolvePublicCapacityStatus, resolvePublicRegistrationStatus } from "@/modules/events/public-registration-status";
@@ -49,6 +50,8 @@ export type PublicAnnouncementPriority = "NORMAL" | "IMPORTANT" | "URGENT";
 export type PublicAnnouncementCandidate = {
   title: string;
   body: string;
+  /** The sections the body was compiled from (#837); shown as plain text. Absent for a plain message. */
+  sections?: unknown;
   audience: unknown;
   placement: string;
   status: string;
@@ -143,7 +146,7 @@ export function buildPublicEventAnnouncementFeed(
       const publishedAt = candidate.publishedAt!;
       return {
         title: candidate.title.trim(),
-        body: candidate.body.trim(),
+        body: announcementDisplaySource(candidate).trim(),
         placement: candidate.placement,
         placementLabel: publicAnnouncementPlacementLabel(candidate.placement),
         priority: candidate.priority,
