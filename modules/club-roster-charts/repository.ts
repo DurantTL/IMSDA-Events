@@ -13,10 +13,13 @@ import {
   countByClassLevel,
   countByMemberType,
   countBySchoolGrade,
+  completionsByMonth,
+  currentHonorCompletionDates,
   conferenceMonthOf,
   conferenceToday,
   type AttendanceMonth,
   type Birthday,
+  type CompletionMonth,
   type CountRow,
 } from "@/modules/club-roster-charts/domain";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -61,6 +64,11 @@ export type RosterChartsView = {
   bySchoolGrade: CountRow[];
   byMemberType: CountRow[];
   attendance: AttendanceMonth[];
+  /** Honors and classes completed by the current roster this club year, by month. Counts only, no names. */
+  honorsCompleted: CompletionMonth[];
+  classesCompleted: CompletionMonth[];
+  /** Age groups for an Area Coordinator (ages only, no birthdays): null for every club role, who get them in `birthdayView`. */
+  areaAgeView: { ageBands: CountRow[]; locked: boolean } | null;
   /** Null for a viewer who does not see birth dates (registrar): the page then has no age or birthday section at all. */
   birthdayView: { month: number; ageBands: CountRow[]; birthdays: Birthday[]; locked: boolean } | null;
 };
@@ -71,20 +79,16 @@ export async function rosterChartsAvailable(organizationId: string, capabilities
   return isClubFeatureEnabled(organizationId, CLUB_ROSTER_CHARTS_FEATURE_KEY);
 }
 
-export async function loadRosterCharts(
-  organizationId: string,
-  capabilities: Pick<ClubCapabilities, "roster" | "seeBirthDates">,
-  options: { month?: number; actor: RosterChartsActor },
-  now = new Date(),
-): Promise<RosterChartsView | null> {
-  if (!(await rosterChartsAvailable(organizationId, capabilities))) return null;
+type Counts = Omit<RosterChartsView, "birthdayView" | "areaAgeView">;
+
+async function loadCounts(organizationId: string, now: Date): Promise<Counts> {
   const prisma = getPrisma();
   const clubYear = clubYearFor(now);
   const range = clubYearDateBounds(clubYear);
   const [members, attendanceRows] = await Promise.all([
     prisma.clubRosterMember.findMany({
       where: { organizationId, clubYear, status: "ACTIVE" },
-      select: { attendeeType: true, classLevel: true, schoolGrade: true },
+      select: { personId: true, attendeeType: true, classLevel: true, schoolGrade: true },
     }),
     prisma.clubMeetingAttendance.findMany({
       where: {
@@ -101,6 +105,46 @@ export async function loadRosterCharts(
     if (row.present) entry.present += 1;
     perMeeting.set(row.meetingNote.id, entry);
   }
+
+  // Honors and classes completed by the people on the roster now: dates only, nobody is named. An honor record follows
+  // the person (not the club), so every non-voided entry counts; a class completion is the club's own record.
+  const personIds = [...new Set(members.flatMap((member) => (member.personId ? [member.personId] : [])))];
+  const [honorEntries, classRows] = personIds.length === 0
+    ? [[], []]
+    : await Promise.all([
+        prisma.memberHonorEntry.findMany({
+          where: { personId: { in: personIds }, void: null },
+          orderBy: { seq: "desc" },
+          select: { personId: true, honorId: true, status: true, completionDate: true },
+        }),
+        prisma.memberClassCompletion.findMany({
+          where: { organizationId, personId: { in: personIds }, completedOn: { gte: range.from, lte: range.to } },
+          select: { completedOn: true },
+        }),
+      ]);
+
+  return {
+    clubYear,
+    peopleCount: members.length,
+    byClassLevel: countByClassLevel(members),
+    bySchoolGrade: countBySchoolGrade(members),
+    byMemberType: countByMemberType(members),
+    attendance: attendanceByMonth([...perMeeting.values()]),
+    honorsCompleted: completionsByMonth(currentHonorCompletionDates(honorEntries), range),
+    classesCompleted: completionsByMonth(classRows.map((row) => row.completedOn), range),
+  };
+}
+
+export async function loadRosterCharts(
+  organizationId: string,
+  capabilities: Pick<ClubCapabilities, "roster" | "seeBirthDates">,
+  options: { month?: number; actor: RosterChartsActor },
+  now = new Date(),
+): Promise<RosterChartsView | null> {
+  if (!(await rosterChartsAvailable(organizationId, capabilities))) return null;
+  const prisma = getPrisma();
+  const counts = await loadCounts(organizationId, now);
+  const { clubYear } = counts;
 
   let birthdayView: RosterChartsView["birthdayView"] = null;
   if (canSeeRosterBirthdays(capabilities)) {
@@ -134,13 +178,29 @@ export async function loadRosterCharts(
     if (!birthdayView.locked) await auditBirthdaysViewed(organizationId, clubYear, month, birthdayView.birthdays.length, options.actor);
   }
 
-  return {
-    clubYear,
-    peopleCount: members.length,
-    byClassLevel: countByClassLevel(members),
-    bySchoolGrade: countBySchoolGrade(members),
-    byMemberType: countByMemberType(members),
-    attendance: attendanceByMonth([...perMeeting.values()]),
-    birthdayView,
-  };
+  return { ...counts, areaAgeView: null, birthdayView };
+}
+
+/**
+ * The read-only view for an Area Coordinator (#1704): the same counts and charts, plus age groups, and never a birth
+ * date, a name or the birthdays list. The caller has already checked that the viewer may see this club (an Area
+ * Coordinator whose ministries include it, or staff acting as one); the feature must be on, so a club that never
+ * switched it on shows nothing. Birth dates are opened only to count age groups, as the coordinator's roster view
+ * already shows ages (#387). Nothing is written.
+ */
+export async function loadAreaRosterCharts(organizationId: string, now = new Date()): Promise<RosterChartsView | null> {
+  if (!(await isClubFeatureEnabled(organizationId, CLUB_ROSTER_CHARTS_FEATURE_KEY))) return null;
+  const counts = await loadCounts(organizationId, now);
+  const dated = await getPrisma().clubRosterMember.findMany({
+    where: { organizationId, clubYear: counts.clubYear, status: "ACTIVE" },
+    select: { sealedBirthDate: true },
+  });
+  let locked = false;
+  const birthDates = dated.map((member) => {
+    if (!member.sealedBirthDate) return null;
+    const result = openBirthDateOrLocked(member.sealedBirthDate);
+    if (result.locked) { locked = true; return null; }
+    return result.birthDate;
+  });
+  return { ...counts, birthdayView: null, areaAgeView: { locked, ageBands: locked ? [] : countByAgeBand(birthDates, conferenceToday(now)) } };
 }

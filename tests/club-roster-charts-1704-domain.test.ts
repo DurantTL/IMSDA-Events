@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   attendanceByMonth,
+  completionsByMonth,
+  currentHonorCompletionDates,
+  summarizeCompletions,
   birthdaysInMonth,
   canSeeRosterBirthdays,
   canSeeRosterCharts,
@@ -187,5 +190,35 @@ describe("attendance by month", () => {
 
   it("covers a club year from September to August", () => {
     expect(clubYearDateBounds("2026-27")).toEqual({ from: "2026-09-01", to: "2027-08-31" });
+  });
+});
+
+describe("completions by month", () => {
+  const range = { from: "2026-08-01", to: "2027-07-31" };
+
+  it("counts the dates inside the club year by month and fills the gap months with zero", () => {
+    const months = completionsByMonth(["2026-10-05", "2026-10-20", "2026-12-01", "2026-07-31", "2027-08-01", "not a date"], range);
+    expect(months).toEqual([
+      { month: "2026-10", label: "Oct 2026", count: 2 },
+      { month: "2026-11", label: "Nov 2026", count: 0 },
+      { month: "2026-12", label: "Dec 2026", count: 1 },
+    ]);
+  });
+
+  it("runs across the new year and is empty with nothing to count", () => {
+    expect(completionsByMonth(["2026-12-31", "2027-01-02"], range).map((row) => row.label)).toEqual(["Dec 2026", "Jan 2027"]);
+    expect(completionsByMonth([], range)).toEqual([]);
+    expect(summarizeCompletions("Honors completed", [])).toBe("Honors completed this club year: none recorded.");
+  });
+
+  it("counts an honor once per person, by its current status only (newest entry first)", () => {
+    const dates = currentHonorCompletionDates([
+      { personId: "p1", honorId: "h1", status: "IN_PROGRESS", completionDate: "" },
+      { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-01" },
+      { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-02" },
+      { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-09-01" },
+      { personId: "p2", honorId: "h2", status: "COMPLETED", completionDate: "2026-11-02" },
+    ]);
+    expect(dates).toEqual(["2026-10-02", "2026-11-02"]);
   });
 });

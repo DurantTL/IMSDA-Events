@@ -1,16 +1,41 @@
 import { HorizontalBars, StatTiles, TrendChart } from "@/components/analytics-charts";
 import { GetFilterForm } from "@/components/get-filter-form";
 import { BIRTH_DATE_LOCKED_TEXT } from "@/modules/club-rosters/birth-dates-text";
-import { MONTH_NAMES, summarizeAttendance, summarizeCounts } from "@/modules/club-roster-charts/domain";
+import { MONTH_NAMES, summarizeAttendance, summarizeCompletions, summarizeCounts, type CompletionMonth } from "@/modules/club-roster-charts/domain";
 import type { RosterChartsView } from "@/modules/club-roster-charts/repository";
 import styles from "./club-roster-charts.module.css";
 
+function CompletionsChart({ id, title, what, empty, months }: { id: string; title: string; what: string; empty: string; months: readonly CompletionMonth[] }) {
+  return (
+    <section aria-labelledby={id} className={styles.section}>
+      <h3 id={id}>{title}</h3>
+      {months.length === 0 ? (
+        <p className={styles.empty}>{empty}</p>
+      ) : (
+        <TrendChart
+          endLabel={months[months.length - 1]!.label}
+          pointLabel="Month"
+          points={months.map((entry) => ({ label: entry.label, values: [entry.count] }))}
+          series={[{ key: "count", label: what }]}
+          startLabel={months[0]!.label}
+          summary={summarizeCompletions(what, months)}
+          tableNote="counts for each month"
+          title={`${title}, by month`}
+        />
+      )}
+    </section>
+  );
+}
+
 /**
  * The roster charts and, for a viewer who sees birth dates, age groups and the month's birthdays (#1704). Counts only.
- * `view.birthdayView` is null for a registrar, so nothing about ages or birthdays is rendered for them at all.
+ * `view.birthdayView` is null for a registrar, so nothing about ages or birthdays is rendered for them at all. An Area
+ * Coordinator's view has `areaAgeView` (age groups) and no `birthdayView`, so it never shows a name or a birthday.
  */
 export function ClubRosterCharts({ view, action }: { view: RosterChartsView; action: string }) {
-  const { birthdayView } = view;
+  const { birthdayView, areaAgeView } = view;
+  const ageBands = birthdayView ? (birthdayView.locked ? null : birthdayView.ageBands) : areaAgeView && !areaAgeView.locked ? areaAgeView.ageBands : null;
+  const ageLocked = Boolean(birthdayView?.locked || areaAgeView?.locked);
   return (
     <>
       <StatTiles label="Roster totals" tiles={[{ label: "Active people on the roster", value: String(view.peopleCount) }]} />
@@ -18,8 +43,8 @@ export function ClubRosterCharts({ view, action }: { view: RosterChartsView; act
         <HorizontalBars empty="No classes are set on the roster yet." nameLabel="Class" order=", in class order" rows={view.byClassLevel} summary={summarizeCounts("by class", view.byClassLevel)} title="Members by class" valueLabel="People" />
         <HorizontalBars empty="No youth members yet." nameLabel="School grade" order=", in grade order" rows={view.bySchoolGrade} summary={summarizeCounts("by school grade", view.bySchoolGrade)} title="Members by school grade" valueLabel="People" />
         <HorizontalBars empty="Nobody is on the roster yet." nameLabel="Member type" order=", by member type" rows={view.byMemberType} summary={summarizeCounts("by member type", view.byMemberType)} title="Members by type" valueLabel="People" />
-        {birthdayView && !birthdayView.locked && (
-          <HorizontalBars empty="Nobody is on the roster yet." nameLabel="Age group" order=", in age order" rows={birthdayView.ageBands} summary={summarizeCounts("by age group", birthdayView.ageBands)} title="Members by age group" valueLabel="People" />
+        {ageBands && (
+          <HorizontalBars empty="Nobody is on the roster yet." nameLabel="Age group" order=", in age order" rows={ageBands} summary={summarizeCounts("by age group", ageBands)} title="Members by age group" valueLabel="People" />
         )}
       </div>
       <section aria-labelledby="roster-charts-attendance" className={styles.section}>
@@ -39,9 +64,11 @@ export function ClubRosterCharts({ view, action }: { view: RosterChartsView; act
           />
         )}
       </section>
-      {birthdayView?.locked && (
+      <CompletionsChart empty="No honors completed yet this club year by the people on the roster." id="roster-charts-honors" months={view.honorsCompleted} title="Honors completed" what="Honors completed" />
+      <CompletionsChart empty="No classes recorded as completed yet this club year." id="roster-charts-classes" months={view.classesCompleted} title="Classes completed" what="Classes completed" />
+      {ageLocked && (
         <section aria-labelledby="roster-charts-birthdays" className={styles.section}>
-          <h3 id="roster-charts-birthdays">Age groups and birthdays</h3>
+          <h3 id="roster-charts-birthdays">{birthdayView ? "Age groups and birthdays" : "Age groups"}</h3>
           <p className={styles.empty}>{BIRTH_DATE_LOCKED_TEXT}. They show again when it loads.</p>
         </section>
       )}

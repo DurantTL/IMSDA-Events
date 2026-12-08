@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
     clubOptionalFeature: { findUnique: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findMany: vi.fn() },
     clubMeetingAttendance: { findMany: vi.fn() },
+    memberHonorEntry: { findMany: vi.fn() },
+    memberClassCompletion: { findMany: vi.fn() },
   },
   writeAuditLog: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
@@ -75,9 +77,9 @@ function actingAsDirector(organizationId = "club-1") {
 }
 
 const roster = [
-  { attendeeType: "YOUTH", classLevel: "FRIEND", schoolGrade: "GRADE_5", sealedBirthDate: "sealed:2015-11-20", person: { firstName: "Ann", lastName: "Example" } },
-  { attendeeType: "YOUTH", classLevel: "RANGER", schoolGrade: "GRADE_8", sealedBirthDate: "sealed:2012-03-04", person: { firstName: "Bo", lastName: "Test" } },
-  { attendeeType: "STAFF", classLevel: null, schoolGrade: null, sealedBirthDate: "sealed:1985-11-02", person: { firstName: "Cy", lastName: "Sample" } },
+  { personId: "p1", attendeeType: "YOUTH", classLevel: "FRIEND", schoolGrade: "GRADE_5", sealedBirthDate: "sealed:2015-11-20", person: { firstName: "Ann", lastName: "Example" } },
+  { personId: "p2", attendeeType: "YOUTH", classLevel: "RANGER", schoolGrade: "GRADE_8", sealedBirthDate: "sealed:2012-03-04", person: { firstName: "Bo", lastName: "Test" } },
+  { personId: "p3", attendeeType: "STAFF", classLevel: null, schoolGrade: null, sealedBirthDate: "sealed:1985-11-02", person: { firstName: "Cy", lastName: "Sample" } },
 ];
 
 beforeEach(() => {
@@ -86,11 +88,17 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-11-12T12:00:00.000Z"));
   mocks.passkeysConfigured.mockResolvedValue(false);
   mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
-  mocks.prisma.clubRosterMember.findMany.mockImplementation(async (args: { select: Record<string, unknown> }) => (args.select.sealedBirthDate ? roster : roster.map(({ attendeeType, classLevel, schoolGrade }) => ({ attendeeType, classLevel, schoolGrade }))));
+  mocks.prisma.clubRosterMember.findMany.mockImplementation(async (args: { select: Record<string, unknown> }) => (args.select.sealedBirthDate ? roster : roster.map(({ personId, attendeeType, classLevel, schoolGrade }) => ({ personId, attendeeType, classLevel, schoolGrade }))));
   mocks.prisma.clubMeetingAttendance.findMany.mockResolvedValue([
     { present: true, meetingNote: { id: "n1", meetingDate: "2026-10-10" } },
     { present: false, meetingNote: { id: "n1", meetingDate: "2026-10-10" } },
   ]);
+  mocks.prisma.memberHonorEntry.findMany.mockResolvedValue([
+    { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-05" },
+    { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-20" },
+    { personId: "p2", honorId: "h2", status: "COMPLETED", completionDate: "2026-12-01" },
+  ]);
+  mocks.prisma.memberClassCompletion.findMany.mockResolvedValue([{ completedOn: "2026-11-03" }]);
   mocks.prisma.$transaction.mockImplementation(async (work: (tx: typeof mocks.prisma) => unknown) => work(mocks.prisma));
   mocks.prisma.organization.findUnique.mockResolvedValue({ type: "CLUB", isActive: true });
   mocks.prisma.clubOptionalFeature.createMany.mockResolvedValue({ count: 1 });
@@ -182,6 +190,24 @@ describe("the charts page", () => {
     expect(page).toContain("November 20");
     expect(page).toContain("Cy Sample");
     expect(page).not.toContain("Bo Test");
+  });
+
+  it.each(["DIRECTOR", "DEPUTY", "REGISTRAR"] as const)("shows a club %s the honors and classes completed charts, counts only", async (role) => {
+    signedInAs(role);
+    const page = await html();
+    expect(page).toContain("Honors completed, by month");
+    expect(page).toContain("Classes completed, by month");
+    expect(page).toContain("Honors completed this club year, 3 in all, by month: Oct 2026 2, Nov 2026 0, Dec 2026 1.");
+    expect(page).toContain("Classes completed this club year, 1 in all, by month: Nov 2026 1.");
+    const completed = page.slice(page.indexOf("Honors completed, by month"), page.indexOf("Classes completed, by month") + 400);
+    expect(completed).not.toMatch(/Ann|Bo Test|Cy Sample|Example/);
+  });
+
+  it("asks only for this roster's people, this club's class records and the club year", async () => {
+    signedInAs("REGISTRAR");
+    await html();
+    expect(mocks.prisma.memberHonorEntry.findMany.mock.calls[0]![0]).toMatchObject({ where: { personId: { in: ["p1", "p2", "p3"] }, void: null }, orderBy: { seq: "desc" } });
+    expect(mocks.prisma.memberClassCompletion.findMany.mock.calls[0]![0].where).toMatchObject({ organizationId: "club-1", personId: { in: ["p1", "p2", "p3"] } });
   });
 
   it("lets the director pick another month", async () => {

@@ -169,7 +169,64 @@ export function attendanceByMonth(meetings: readonly MeetingAttendance[]): Atten
     }));
 }
 
+/* ------------------------------------------------------------------ Completions */
+
+/** One honor entry as read: only what is needed to tell whether the person's current status is "completed", and when. */
+export type HonorEntryInput = { personId: string; honorId: string; status: string; completionDate: string };
+
+/**
+ * The completion dates (YYYY-MM-DD) of the honors that are currently completed. `entries` are one person's or many
+ * people's non-voided entries, newest first (highest `seq` first): the first entry seen per person and honor is that
+ * person's current status for the honor, as everywhere else on the site, so an honor later reopened is not counted.
+ */
+export function currentHonorCompletionDates(entries: readonly HonorEntryInput[]): string[] {
+  const seen = new Set<string>();
+  const dates: string[] = [];
+  for (const entry of entries) {
+    const key = `${entry.personId}:${entry.honorId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (entry.status === "COMPLETED" && entry.completionDate) dates.push(entry.completionDate);
+  }
+  return dates;
+}
+
+export type CompletionMonth = { month: string; label: string; count: number };
+
+/**
+ * Completions by month, oldest first, from dates inside `range` (inclusive, YYYY-MM-DD). Months with nothing between the
+ * first and last month that has a completion are listed as zero, so the line does not skip a month. Counts only.
+ */
+export function completionsByMonth(dates: readonly string[], range: { from: string; to: string }): CompletionMonth[] {
+  const counts = new Map<string, number>();
+  for (const date of dates) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < range.from || date > range.to) continue;
+    const key = date.slice(0, 7);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size === 0) return [];
+  const keys = [...counts.keys()].sort();
+  let year = Number(keys[0]!.slice(0, 4));
+  let month = Number(keys[0]!.slice(5));
+  const last = keys[keys.length - 1]!;
+  const rows: CompletionMonth[] = [];
+  for (;;) {
+    const key = `${year}-${String(month).padStart(2, "0")}`;
+    rows.push({ month: key, label: `${SHORT_MONTHS[month - 1]} ${year}`, count: counts.get(key) ?? 0 });
+    if (key >= last) break;
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+  }
+  return rows;
+}
+
 /* ------------------------------------------------------------------ Text summaries */
+
+export function summarizeCompletions(what: string, months: readonly CompletionMonth[]): string {
+  if (months.length === 0) return `${what} this club year: none recorded.`;
+  const total = months.reduce((sum, entry) => sum + entry.count, 0);
+  return `${what} this club year, ${total} in all, by month: ${months.map((entry) => `${entry.label} ${entry.count}`).join(", ")}.`;
+}
 
 export function summarizeCounts(what: string, rows: readonly CountRow[]): string {
   if (rows.length === 0) return `No ${what} to show.`;

@@ -8,6 +8,8 @@ import styles from "./area-club-page.module.css";
 import { ClubOverview } from "@/components/club-overview";
 import { getPrisma } from "@/lib/prisma";
 import { canSeeIssuesTextForAreaClub } from "@/modules/background-checks/notes-access";
+import { isClubFeatureEnabled } from "@/modules/club-features/repository";
+import { CLUB_ROSTER_CHARTS_FEATURE_KEY } from "@/modules/club-roster-charts/domain";
 import { resolveAreaGuardianViewer } from "@/modules/club-rosters/guardians-access";
 import { currentAreaCoordinatorMaySeeClub } from "@/modules/organizations/area-coordinators";
 
@@ -36,13 +38,20 @@ export default async function AreaClubPage({ params }: { params: Promise<{ organ
   const includeNotes = canSeeIssuesTextForAreaClub({ areaCoordinatorActive }, club);
 
   const guardianViewer = await resolveAreaGuardianViewer(organizationId);
+  // The optional roster charts (#1704): offered only when the club has switched them on, so a club that never did shows nothing.
+  const showRosterCharts = await isClubFeatureEnabled(organizationId, CLUB_ROSTER_CHARTS_FEATURE_KEY);
 
   return (
     <>
-      <p>
+      <p className={styles.linkRow}>
         <Link className={styles.exportLink} href={`/account/area-clubs/roster-export?club=${encodeURIComponent(organizationId)}`}>
           <Download aria-hidden="true" size={15} /> Export this club&apos;s roster
         </Link>
+        {showRosterCharts && (
+          <Link className={styles.exportLink} href={`/account/area/${encodeURIComponent(organizationId)}/charts`}>
+            View roster charts
+          </Link>
+        )}
       </p>
       <ClubOverview
         portalView

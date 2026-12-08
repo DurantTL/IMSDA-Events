@@ -219,6 +219,7 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/health/[eventId]/[organizationId]/[memberId]` | Area Coordinators | An attendee on an event health sheet | One attendee's Health Record, view only |
 | `/account/area/[organizationId]` | Area Coordinators | A club name on Clubs, Monthly Records, Points or Overview; viewed club tabs: Home | A club's home, view only |
 | `/account/area/[organizationId]/honors` | Area Coordinators | Viewed club tabs: Honors | The club's honors |
+| `/account/area/[organizationId]/charts` | Area Coordinators, when the club has turned on Roster charts | "View roster charts" on the club's view-only home | The club's roster charts, view only: counts and age groups, no names or birthdays |
 | `/account/area/[organizationId]/forms` | Area Coordinators | Viewed club tabs: Club forms | The club's forms |
 | `/account/area/[organizationId]/forms/[submissionId]` | Area Coordinators | "View" on Club forms | One club form |
 | `/account/area/[organizationId]/reports/[month]` | Area Coordinators | A cell on Monthly Records | One club's Monthly Record |
