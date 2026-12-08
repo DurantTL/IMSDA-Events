@@ -8,7 +8,7 @@ export function ClubLedgerNav({ organizationId, current }: { organizationId: str
   const base = `/account/clubs/${organizationId}/ledger`;
   const links: Array<[Section, string, string]> = [["ledger", base, "Ledger"], ["dues", `/account/clubs/${organizationId}/ledger/dues`, "Dues"], ["summary", `/account/clubs/${organizationId}/ledger/summary`, "Year-end summary"]];
   return (
-    <nav aria-label="Club ledger pages" className={styles.nav}>
+    <nav aria-label="Club money pages" className={styles.nav}>
       {links.map(([section, href, label]) => (
         <Link aria-current={section === current ? "page" : undefined} className={styles.navLink} href={href} key={section}>{label}</Link>
       ))}

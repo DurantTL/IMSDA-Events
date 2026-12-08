@@ -160,9 +160,9 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge, copy or email its private pay link, and cancel it; a charge is marked paid only when Square or Stripe confirms it |
 | `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
 | `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | "Open ledger" in Club settings | The club's money in and out with a running balance; lines are voided, never deleted |
-| `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on the Club ledger | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
+| `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on Club money | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
 | `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
-| `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on the Club ledger | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
+| `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on Club money | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
 | `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | "Open Master Guide tracking" in Club settings | Master Guide candidates and approvals |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |
 | `/account/clubs/[organizationId]/exports` | - | Old address; goes to Honors | - |

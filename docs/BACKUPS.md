@@ -10,7 +10,7 @@ in its own container). The Compose `backup` service described in
 > so the nightly assets archive includes them. See "Message files" in `DEPLOY-DOCKER.md`
 > for the per-event quota and the cleanup sweep.
 
-> **Club ledger receipts (#1693).** Photos and PDFs of paper receipts that a club's director or deputy
+> **Club money receipts (#1693).** Photos and PDFs of paper receipts that a club's director or deputy
 > attaches to ledger lines are stored in `ASSET_STORAGE_DIR/club-ledger-receipts/<clubId>/`, in the same
 > volume, so the nightly assets archive includes them. See `docs/CLUB-LEDGER-RECEIPTS.md`.
 

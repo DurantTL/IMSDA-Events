@@ -153,9 +153,9 @@ describe("account sorting (#738)", () => {
     expect(unsorted).toHaveLength(120);
   });
 
-  it("keeps the account list API sorting, and the search in the URL on People & access", () => {
+  it("keeps the account list API sorting, and the search in the URL on Staff and access", () => {
     expect(read("app/api/admin/accounts/route.ts")).toContain('parseAccountSort(params.get("sort"), params.get("dir"))');
-    // The Accounts page now redirects to People & access (#1275), which keeps its search and page in the URL.
+    // The Accounts page now redirects to Staff and access (#1275), which keeps its search and page in the URL.
     expect(read("app/(workspace)/admin/accounts/page.tsx")).toContain("encodeURIComponent(query)");
     expect(read("app/(workspace)/admin/people/page.tsx")).toContain("parsePeopleQuery(params.q)");
   });
