@@ -4,6 +4,7 @@ import { describePublicEventLifecycle } from "@/modules/events/public-domain";
 
 const mocks = vi.hoisted(() => ({ getPublicEventLanding: vi.fn(), getAutoEventInfoCards: vi.fn() }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/modules/events/public-repository", () => ({ getPublicEventLanding: mocks.getPublicEventLanding }));
 vi.mock("@/modules/event-info-cards/repository", () => ({ getAutoEventInfoCards: mocks.getAutoEventInfoCards }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }));

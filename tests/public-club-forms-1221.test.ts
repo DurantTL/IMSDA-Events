@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/site-content/hub-content", async () => ({ getPublishedHubContent: async () => ({ ...(await import("@/modules/site-content/hub-content-domain")).defaultHubContent(), navLinks: [{ label: "Unexpected category", href: "/unexpected-category" }] }) }));
 vi.mock("next/navigation", () => ({

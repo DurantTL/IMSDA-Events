@@ -1,0 +1,69 @@
+/* The shared top bar (components/shared-top-bar.tsx). Public site, sign-in and registration pages today; the account shell next. */
+@font-face { font-family: AdventSansLogo; src: url('/brand/AdventSans-Logo.otf') format('opentype'); font-display: swap; }
+
+.bar { position: relative; z-index: 10; border-bottom: 1px solid var(--line); background: var(--card); }
+.inner { display: flex; align-items: center; gap: 8px 20px; max-width: 1240px; min-height: 76px; margin: 0 auto; padding: 12px 24px; }
+.brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+
+/* The logo link keeps the wrapper classes the pages pass to BrandLink; the bar sets one size and one wordmark look for all of them. */
+.brand :global(.public-registration-brand) { gap: 10px; min-width: 0; max-width: 100%; color: var(--imsda-navy); }
+.brand :global(.public-registration-brand) img { width: 54px; height: 54px; object-fit: contain; }
+.brand :global(.public-registration-brand) > span { min-width: 0; }
+.brand :global(.public-registration-brand) strong { font-family: AdventSansLogo, 'Noto Sans', sans-serif; font-size: max(var(--type-staff-floor, 0px), 1.65rem); letter-spacing: 0; line-height: 1.1; white-space: normal; overflow-wrap: anywhere; }
+.brand :global(.public-registration-brand) small { color: var(--home-green, var(--green)); font-size: max(var(--type-staff-floor, 0px), 0.875rem); letter-spacing: 0.04em; white-space: normal; overflow-wrap: anywhere; }
+.brand :global(.public-registration-secure) { flex-shrink: 0; }
+
+/* Wide screens: the panel disappears and its children become items of the bar, in DOM order: brand, tabs, Help, (Menu, hidden), account. */
+.panel { display: contents; }
+.panelNav { display: none; }
+.nav { display: flex; align-items: center; gap: 4px 18px; margin-left: auto; }
+.help { display: flex; align-items: center; }
+.account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-shrink: 0; }
+/* The skip link is the first thing Tab reaches; it shows only while focused (the `skip-link` class is the same one the staff shell uses). */
+.skip { text-align: center; }
+.nav a, .panelNav a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; padding: 3px 4px 0; color: var(--imsda-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.nav a:hover, .panelNav a:hover { border-bottom-color: var(--imsda-gold); }
+.nav a[aria-current], .panelNav a[aria-current] { border-bottom-color: var(--imsda-gold); }
+.nav a:focus-visible, .panelNav a:focus-visible, .account a:focus-visible, .menuButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The session links: "Sign in", "My account", "Staff workspace" and "Staff sign-in" are navy main buttons; any other link is quiet text. */
+.account a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 10px; color: var(--imsda-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
+.account a:hover { text-decoration: underline; }
+.account a[href="/sign-in"], .account a[href="/account"], .account a[href="/home"], .account a[href^="/sign-in?"] { min-height: 44px; border-radius: var(--radius-element); background: var(--imsda-navy); padding: 0 18px; color: var(--card); font-weight: 800; }
+.account a[href="/sign-in"]:hover, .account a[href="/account"]:hover, .account a[href="/home"]:hover, .account a[href^="/sign-in?"]:hover { text-decoration: none; opacity: 0.92; }
+
+/* The Help button (FormsHelp, label "Help"). */
+.bar .helpButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-element); background: none; padding: 0 10px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.bar .helpButton:hover { text-decoration: underline; }
+.bar .helpButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+.bar .menuButton { display: none; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--card); padding: 0 14px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 800; }
+
+@media (max-width: 760px) {
+  .inner { flex-wrap: wrap; gap: 4px 8px; min-height: 68px; padding: 10px 16px; }
+  .brand { flex: 1 1 0; }
+  .brand :global(.public-registration-brand) img { width: 46px; height: 46px; }
+  .brand :global(.public-registration-brand) strong { font-size: max(var(--type-staff-floor, 0px), 1.4rem); }
+  .nav { display: none; }
+  .help { margin-left: auto; }
+  .helpLabel { display: none; }
+  .bar .menuButton { display: inline-flex; flex: 0 0 auto; width: auto; }
+  /* The panel is its own row under the bar, closed until the Menu button opens it. */
+  .panel { display: none; flex: 0 0 100%; flex-direction: column; align-items: stretch; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .panel[data-open="true"] { display: flex; }
+  .panelNav { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .panelNav a { border-bottom: 0; border-left: 3px solid transparent; padding: 0 12px; }
+  .panelNav a:hover, .panelNav a[aria-current] { border-left-color: var(--imsda-gold); }
+  .account { justify-content: flex-start; padding: 4px 0 6px; }
+}
+
+/* Small phones: the wordmark may shrink so the pill, Help and Menu fit on one row; on the smallest the pill drops under the logo. */
+@media (max-width: 420px) {
+  .brand { gap: 8px; }
+  .brand :global(.public-registration-brand) { flex-shrink: 1; gap: 8px; }
+  .brand :global(.public-registration-brand) strong { font-size: max(var(--type-staff-floor, 0px), 1.2rem); }
+}
+@media (max-width: 380px) {
+  .brand { flex-wrap: wrap; row-gap: 0; }
+  .brand :global(.public-registration-secure) { margin-left: 54px; }
+}

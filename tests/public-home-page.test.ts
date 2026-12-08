@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   headerState: { staffSignedIn: false, attendeeSignedIn: false },
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/calendar/repository", () => ({
   conferenceToday: () => "2026-09-23",

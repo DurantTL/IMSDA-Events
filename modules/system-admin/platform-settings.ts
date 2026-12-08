@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { z } from "zod";
 import { MAX_PHONE_LENGTH, resolvePhoneChange } from "@/lib/field-validation";
 import { logError } from "@/lib/logger";
@@ -244,7 +245,7 @@ export async function getPublicHelpContact(): Promise<{ phone: string | null; em
  * phone (#1443), the same contact every email's footer shows. A field left blank falls back to the homepage help
  * contact (#2026), and a line with neither is left out of the popup. Never throws: any failure shows what is available.
  */
-export async function getFormsHelpContact(): Promise<FormsHelpContact> {
+export const getFormsHelpContact = cache(async (): Promise<FormsHelpContact> => {
   try {
     const branding = await loadBranding();
     const settings = await loadEmailLayoutSettings(getPrisma(), branding);
@@ -257,7 +258,7 @@ export async function getFormsHelpContact(): Promise<FormsHelpContact> {
     logError("Reading the Forms help contact failed", error);
     return resolveFormsHelpContact({});
   }
-}
+});
 
 export class PlatformSettingsError extends Error {
   constructor(

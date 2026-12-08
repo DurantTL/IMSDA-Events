@@ -1956,6 +1956,22 @@ body:has(.auth-page) { padding-bottom: 0; }
 .public-registration-embed .public-registration-header {
   display: none;
 }
+.public-registration-embed [data-shared-top-bar] {
+  display: none;
+}
+/* The sign-in style pages sit under the shared top bar: the body is a column, the bar takes the height it needs and the page grows into the rest of the screen (no fixed bar height to guess). */
+body:has(> [data-shared-top-bar] + .auth-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(> [data-shared-top-bar] + .auth-page) > [data-shared-top-bar] {
+  flex: 0 0 auto;
+}
+[data-shared-top-bar] + .auth-page {
+  flex: 1 0 auto;
+  min-height: 0;
+}
 .public-registration-embed .public-registration-page {
   min-height: 0;
 }

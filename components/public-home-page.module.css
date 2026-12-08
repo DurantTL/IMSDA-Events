@@ -12,20 +12,7 @@
 .homeFooterLinks a { display: inline-flex; align-items: center; min-height: 44px; color: var(--imsda-navy); font-weight: 700; text-decoration: underline; }
 .homeAnnouncementLink:focus-visible, .homeFooterLinks a:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
-@font-face { font-family: AdventSansLogo; src: url('/brand/AdventSans-Logo.otf') format('opentype'); font-display: swap; }
 .page { --home-navy: var(--imsda-navy); --home-green: rgb(85 115 52); --home-gold: var(--imsda-gold); background: var(--paper); }
-.page :global(.public-registration-header) { background: var(--card); border-bottom: 1px solid var(--line); }
-.page :global(.public-registration-header-inner) { max-width: 1240px; gap: 20px; flex-wrap: wrap; }
-.page :global(.public-registration-brand) { gap: 10px; color: var(--home-navy); min-width: 0; max-width: 100%; }
-.page :global(.public-registration-brand) img { width: 54px; height: 54px; object-fit: contain; }
-.page :global(.public-registration-brand) strong { font-family: AdventSansLogo, 'Noto Sans', sans-serif; font-size: 1.65rem; letter-spacing: 0; line-height: 1.1; }
-.page :global(.public-registration-brand) small { color: var(--home-green); font-size: max(var(--type-staff-floor, 0px), .875rem); letter-spacing: .04em; }
-.page :global(.public-registration-brand) > span { min-width: 0; }
-.page :global(.public-registration-brand) strong, .page :global(.public-registration-brand) small { white-space: normal; overflow-wrap: anywhere; }
-.primaryNav { display: flex; align-items: center; gap: 14px; margin-left: auto; }
-.primaryNav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--home-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
-.primaryNav a:hover, .primaryNav a:focus-visible { text-decoration: underline; }
-.page :global(.public-header-links) { flex-shrink: 0; }
 .page :global(.calendar-layout) { width: min(1180px, calc(100% - 48px)); margin-top: 28px; gap: 36px; }
 .page .hero { max-width: 1180px; min-height: 300px; margin: 24px auto 0; padding: 38px 44px; background: var(--home-navy); border-radius: var(--radius-modal); }
 .page .hero :global(.season-band-text) { gap: 12px; max-width: 640px; }
@@ -59,11 +46,8 @@
 .page :global(.home-links) a { min-width: 0; overflow-wrap: anywhere; height: 100%; min-height: 76px; padding: 16px; }
 .page :global(.home-footer) { gap: 10px; border-top-color: var(--home-navy); padding: 24px 0 36px; }
 .page :global(.home-footer) a { color: var(--home-navy); }
-@media (max-width: 1000px) { .primaryNav { gap: 0; } .page :global(.public-registration-header-inner) { flex-wrap: wrap; } }
-@media (max-width: 760px) { .page .hero { min-height: 0; margin: 12px; padding: 26px 22px; } .page .hero h1 { font-size: 2.35rem; } .page :global(.calendar-layout) { width: auto; margin: 24px 12px 40px; gap: 28px; } .page :global(.home-links) ul { grid-template-columns: minmax(0, 1fr); } .primaryNav { order: 3; width: 100%; overflow-x: auto; } .page :global(.public-registration-brand) img { width: 46px; height: 46px; } .page :global(.public-registration-brand) strong { font-size: 1.4rem; } }
+@media (max-width: 760px) { .page .hero { min-height: 0; margin: 12px; padding: 26px 22px; } .page .hero h1 { font-size: 2.35rem; } .page :global(.calendar-layout) { width: auto; margin: 24px 12px 40px; gap: 28px; } .page :global(.home-links) ul { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 390px) { .heroActions a { width: 100%; } }
-/* Four nav links (#1561) fit a 360px phone with tighter link padding. */
-@media (max-width: 380px) { .primaryNav a { padding: 0 5px; } }
 /* Public introduction text must shrink and wrap when zoom reduces the available space. */
 .page :global(.public-registration-hero) > div { min-width: 0; max-width: 100%; }
 .page :global(.public-registration-hero) h1,

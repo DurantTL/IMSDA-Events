@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { BrandLink } from "@/components/brand-link";
+import { publicExploreLinks } from "@/components/public-explore-nav";
+import { SharedTopBar } from "@/components/shared-top-bar";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { ChurchInvoiceNotice, ChurchInvoiceReviewFacts } from "@/components/church-invoice-notice";
@@ -353,6 +355,8 @@ export type PublicRegistrationFormProps = {
   securityCheck?: SecurityCheckConfig;
   /** The help contact for the small "Forms help" link under Submit (#1445); absent (the embed) leaves the link off. */
   formsHelpContact?: FormsHelpContact;
+  /** The server-rendered Help button and Sign in / My account links for the shared top bar (`PublicBarHelp`, `PublicHeaderSessionLinks`). Without them the bar shows the logo, the pill and the tabs only. */
+  topBarSlots?: { help?: ReactNode; account?: ReactNode };
   /**
    * Club registration (#358): the people come from the club roster, so the
    * party is fixed (no add, remove, or CSV) and their roster-owned fields are
@@ -578,6 +582,7 @@ export function PublicRegistrationForm({
   group,
   securityCheck = null,
   formsHelpContact,
+  topBarSlots,
 }: PublicRegistrationFormProps) {
   const securityCheckRef = useRef<SecurityCheckHandle>(null);
   // Staff sending for the registrant (#1510): the paper location, the override reason, and a rule the server named at submit.
@@ -3564,12 +3569,13 @@ export function PublicRegistrationForm({
     return (
       <ConfirmationShell className="public-registration-page">
         {!staffSubmit && (
-        <header className="public-registration-header">
-          <div className="public-registration-header-inner">
-            <BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />
-            <span className="public-registration-secure">{waitlisted ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {waitlisted ? "Waitlist request received" : "Registration received"}</span>
-          </div>
-        </header>
+        <SharedTopBar
+          account={topBarSlots?.account}
+          brand={<BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />}
+          brandAddon={<span className="public-registration-secure">{waitlisted ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {waitlisted ? "Waitlist request received" : "Registration received"}</span>}
+          help={topBarSlots?.help}
+          links={publicExploreLinks()}
+        />
         )}
         <section className="public-registration-confirmation-wrap">
           <article className="public-registration-confirmation">
@@ -3717,12 +3723,13 @@ export function PublicRegistrationForm({
     <Shell className={club ? "public-registration-page club-registration-form" : "public-registration-page"}>
       {confirmDialog}
       {!club && !staffSubmit && (<>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />
-          <span className="public-registration-secure">{joiningWaitlist ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {joiningWaitlist ? "Event waitlist" : "Secure event registration"}</span>
-        </div>
-      </header>
+      <SharedTopBar
+        account={topBarSlots?.account}
+        brand={<BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />}
+        brandAddon={<span className="public-registration-secure">{joiningWaitlist ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {joiningWaitlist ? "Event waitlist" : "Secure event registration"}</span>}
+        help={topBarSlots?.help}
+        links={publicExploreLinks()}
+      />
       <TranslateHint />
 
       <RegistrationBannerStrip />
