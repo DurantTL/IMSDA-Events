@@ -50,7 +50,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
     description: "Lets your director and deputy connect your local church's own Square, Stripe or PayPal account, so your club can take card payments. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing; a family is charged only when you send them a pay link for a charge and they pay it. It adds a Card payments page to your club.",
   },
   "club-ledger": {
-    title: "Club ledger",
+    title: "Club money",
     description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It also keeps the club's dues (who has paid and who still owes), prints receipts, and prints a year-end summary for your church treasurer. It adds a Ledger page to your club.",
   },
   "staff-training-records": {

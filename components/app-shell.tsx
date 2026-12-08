@@ -119,6 +119,8 @@ export function AppShell({
   // The staff-only profile page (#623) lives inside the shell but is no nav item.
   const isProfileRoute = pathname === "/profile" || pathname.startsWith("/profile/");
   // Help & learning (#1077) is open to every staff member and is no nav item: it lights its own link only.
+  // Search belongs to no Home tab, so the Home tabs are not drawn above it.
+  const isSearchRoute = pathname === "/search" || pathname.startsWith("/search/");
   const isHelpRoute = pathname === "/help" || pathname.startsWith("/help/");
   const isSystemRoute = isSystemWorkspacePath(pathname);
   // The header names the page the staff member is on (#685): a `/more/*` page that isn't a nav item names itself instead of reading "More".
@@ -357,7 +359,7 @@ export function AppShell({
             label={place.inEvent ? (selectedEvent?.name ?? "Event") : staffAreaMeta[place.area].label}
             menuLabel={place.inEvent ? "Event menu" : staffAreaMeta[place.area].menuLabel}
             title={place.inEvent ? "Event menu" : staffAreaMeta[place.area].menuLabel}
-            tabs={rowTabs}
+            tabs={isSearchRoute ? [] : rowTabs}
             trailing={showsClubYearSelector(place) ? <ClubsYearSelector /> : place.area === "clubs" && !place.inEvent ? null : openPicker}
           />
           {currentTab?.views && currentTab.views.length > 1 && <StaffViewStrip shell label={`${currentTab.label} views`} views={currentTab.views} />}

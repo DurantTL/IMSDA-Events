@@ -73,7 +73,7 @@ export const staffSearchPersonKinds = ["Staff login", "Website account", "Staff 
 export type StaffSearchPerson = {
   /** The staff login id when there is one, else the website account id. */
   id: string;
-  /** The display name, or the email when the account has no name (what People & access lists). */
+  /** The display name, or the email when the account has no name (what Staff and access lists). */
   name: string;
   kind: (typeof staffSearchPersonKinds)[number];
   href: string;
@@ -375,7 +375,7 @@ export const staffClubHref = (organizationId: string) => `/admin/organizations/$
 
 const withQuery = (path: string, params: Record<string, string>) => `${path}?${new URLSearchParams(params).toString()}`;
 
-/** The person page People & access opens: the staff login's when there is one, else the website account's. */
+/** The person page Staff and access opens: the staff login's when there is one, else the website account's. */
 export function staffPersonHref(person: { staffId: string | null; accountId: string | null }): string {
   return person.staffId
     ? `/admin/people/staff/${encodeURIComponent(person.staffId)}`

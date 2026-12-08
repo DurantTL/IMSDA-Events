@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { EmptyState } from "@/components/empty-state";
 import { HubLink } from "@/components/site-notices-view";
 import { listEnabledPublicClubFormKeys, listPublicClubFormClosedKeys, listPublicClubFormFillModes } from "@/modules/club-forms/public-index";
@@ -33,13 +31,7 @@ export async function renderPublicClubForms(settings: PublicClubFormsSettings | 
 
   return (
     <Outer className={`public-registration-page public-calendar-page public-home-page ${homeStyles.page} ${styles.page}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="clubs" currentKind="location" />
-          <div className="public-header-links"><PublicHeaderSessionLinks navLinks={[]} /></div>
-        </div>
-      </header>
+      <PublicSiteBar current="clubs" currentKind="location" />
       <section className={`public-registration-hero calendar-hero public-home-banner ${styles.hero}`}>
         <div>
           <p className="public-registration-eyebrow">{branding.shortName}</p>

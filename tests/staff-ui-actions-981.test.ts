@@ -137,23 +137,29 @@ describe("empty states and the check-in desk (#981 batch 3)", () => {
     for (const key of ["meals", "housing", "seminars", "childcare", "attendance"]) expect(source).toContain(`report.${key}.length > 0 &&`);
   });
 
-  it("shows the balance as a badge on a roster row with the full wording visible, and in full elsewhere", () => {
+  it("shows only a short balance tag on a roster row, with the Square steps once above the roster and in full elsewhere", () => {
     const compact = renderToStaticMarkup(createElement(CheckInPaymentDue, { balanceCents: 52_500, confirmationCode: "TEST-1002", partySize: 3, compact: true }));
     expect(compact).toContain("checkin-due-badge");
+    expect(compact).toContain("Balance due");
     expect(compact).toContain("$525.00");
-    expect(compact).toContain("for all 3 people on");
-    expect(compact).toContain("Card in Square app:");
-    const quote = inPersonCardQuote(52_500)!;
-    expect(compact).toContain(`${formatCents(quote.cardTotalCents)}</b>`);
-    expect(compact).toContain(`${formatCents(quote.cardFeeCents)}</span> card fee`);
-    expect(compact).toContain("Square note:");
+    expect(compact).not.toContain("Card in Square app");
+    expect(compact).not.toContain("Square note");
+    expect(compact).not.toContain("card fee");
     expect(compact).not.toContain("title=");
     expect(compact).not.toContain("Cash or check");
     const single = renderToStaticMarkup(createElement(CheckInPaymentDue, { balanceCents: 52_500, confirmationCode: "TEST-1003", partySize: 1, compact: true }));
     expect(single).not.toContain("people on");
-    expect(single).toContain("Square note:");
+    expect(single).not.toContain("whole registration");
+    expect(compact).toContain("whole registration (3)");
+    const quote = inPersonCardQuote(52_500)!;
+    const help = read("components/check-in-workspace.tsx");
+    expect(help).toContain("How to take a card payment in the Square app");
+    expect(help).toContain("Square note");
     const full = renderToStaticMarkup(createElement(CheckInPaymentDue, { balanceCents: 52_500, confirmationCode: "TEST-1002", partySize: 3 }));
     expect(full).toContain("Cash or check");
+    expect(full).toContain("Card in Square app:");
+    expect(full).toContain(`${formatCents(quote.cardTotalCents)}</b>`);
+    expect(full).toContain("Square note:");
     const workspace = read("components/check-in-workspace.tsx");
     expect(workspace).toMatch(/<CheckInPaymentDue\s+compact/);
   });

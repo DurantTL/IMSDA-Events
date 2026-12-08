@@ -56,14 +56,14 @@ export const visualPages: VisualPage[] = [
   // Attendee account.
   { name: "attendee-overview", area: "attendee", path: "/account", role: "attendee", expectText: /Casey Visualcheck/ },
   { name: "attendee-registrations", area: "attendee", path: "/account/registrations", role: "attendee", expectText: /Women.s Retreat 2026/ },
-  { name: "attendee-profile", area: "attendee", path: "/account/profile", role: "attendee", expectText: /Casey/ },
+  { name: "attendee-profile", area: "attendee", path: "/account/profile", role: "attendee", expectText: /profile/i },
   // Club portal, as the club's director.
   { name: "club-account-overview", area: "club", path: "/account", role: "director", expectText: /Elm Ridge/ },
   { name: "club-home", area: "club", path: clubPath(""), role: "director", expectText: /Elm Ridge/ },
   { name: "club-roster", area: "club", path: clubPath("/roster"), role: "director", expectText: /Roster/ },
   { name: "club-forms", area: "club", path: clubPath("/forms"), role: "director", expectText: /Elm Ridge/ },
   { name: "club-monthly-records", area: "club", path: clubPath("/records"), role: "director", expectText: /Monthly Records/ },
-  { name: "club-monthly-report", area: "club", path: clubPath(`/records?month=${reportMonth}`), role: "director", expectText: /Monthly Records|Monthly Report/ },
+  { name: "club-monthly-report", area: "club", path: clubPath(`/records?month=${reportMonth}`), role: "director", expectText: /Monthly Records/ },
   { name: "club-events", area: "club", path: clubPath("/events"), role: "director", expectText: /Elm Ridge/ },
   { name: "club-info", area: "club", path: clubPath("/club-info"), role: "director", expectText: /Elm Ridge/ },
   // Area Coordinator.

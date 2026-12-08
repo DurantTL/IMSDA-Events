@@ -38,8 +38,8 @@ function hrefOf(tag: string): string | undefined {
   return expression ? `{${expression[1]}}` : undefined;
 }
 
-// The homepage and the event page headers live in components (#111, #1514) so the real page and the staff preview draw the same markup.
-const filesWithBrandLink = [...listTsxFiles(appDir), join(process.cwd(), "components/public-home-page.tsx"), join(process.cwd(), "components/public-event-landing-view.tsx")]
+// The logo for the public pages now lives in the shared top bar (components/public-site-bar.tsx, Dec 7, 2026); the registration screens pass their own logo to the same bar.
+const filesWithBrandLink = [...listTsxFiles(appDir), join(process.cwd(), "components/public-site-bar.tsx"), join(process.cwd(), "components/public-registration-form.tsx"), join(process.cwd(), "components/group-registration-flow.tsx"), join(process.cwd(), "components/general-link-registration-flow.tsx")]
   .filter((file) => readFileSync(file, "utf8").includes(BRAND_CLASS))
   .map((file) => relative(process.cwd(), file))
   .sort();
@@ -47,11 +47,9 @@ const filesWithBrandLink = [...listTsxFiles(appDir), join(process.cwd(), "compon
 describe("public header logo links (#470)", () => {
   it("finds the header logo on the known public pages (discovery sanity check)", () => {
     for (const known of [
-      "components/public-home-page.tsx",
+      "components/public-site-bar.tsx",
+      "components/public-registration-form.tsx",
       "app/not-found.tsx",
-      "app/(public)/clubs/page.tsx",
-      "app/(public)/calendar/page.tsx",
-      "components/public-event-landing-view.tsx",
       "app/(public)/manage/[token]/page.tsx",
     ]) {
       expect(filesWithBrandLink).toContain(known);

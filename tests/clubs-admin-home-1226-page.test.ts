@@ -97,7 +97,7 @@ describe("the gate", () => {
 describe("what it shows", () => {
   it("renders the header, cards and sections for a Clubs Administrator", async () => {
     const html = await render();
-    expect(html).toContain("Club administration");
+    expect(html).toContain(">Overview<");
     expect(html).toContain("All clubs and applications");
     expect(html).toContain("Signed in as <strong>Synthetic Admin</strong> (admin@example.test)");
     // The section's tab row (Overview, New clubs (2) ...) is the shell's since #1565; the page header no longer draws it.
