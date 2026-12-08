@@ -495,7 +495,10 @@ function unionKeys(stored: readonly string[], seed: readonly string[] = []) {
   return [...new Set([...stored, ...seed])];
 }
 
-/** Whether a club may delete a filled form: not an open application and not a TLT form, which the conference keeps. */
-export function clubMayDeleteSubmission(row: { enteredVia: string; templateKey: string }) {
-  return row.enteredVia !== "OPEN_APPLICATION" && !isTltFormTemplateKey(row.templateKey);
+/**
+ * Whether a club may delete a filled form directly: not an open application, not a TLT form (the conference keeps those),
+ * and not one holding sensitive (health) answers, which can only be deleted by a request with a reason (Caleb, Dec 8).
+ */
+export function clubMayDeleteSubmission(row: { enteredVia: string; templateKey: string; hasSensitiveAnswers?: boolean }) {
+  return row.enteredVia !== "OPEN_APPLICATION" && !isTltFormTemplateKey(row.templateKey) && !row.hasSensitiveAnswers;
 }

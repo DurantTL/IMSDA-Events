@@ -86,7 +86,7 @@ export default async function ClubFormSubmissionPage({
         {!submission.rosterAdd?.done && submission.rosterAdd?.available && (
           <Link className="primary-button" href={`${base}/submissions/${submissionId}/roster`}>Add to roster</Link>
         )}
-        {viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "ATTENDEE" && clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key }) && (
+        {viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "ATTENDEE" && clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers }) && (
           <DeleteClubFormSubmissionButton formName={submission.template.name} organizationId={organizationId} redirectTo={base} subjectName={submission.subjectName || undefined} submissionId={submissionId} />
         )}
       </div>

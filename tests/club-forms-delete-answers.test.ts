@@ -48,8 +48,8 @@ beforeEach(() => {
   mocks.writeAuditLog.mockResolvedValue({});
   mocks.queryRaw.mockResolvedValue([]);
   mocks.submissionFindFirst.mockResolvedValue({
-    id: "sub-1", templateId: "t-1", linkId: "link-1", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null,
-    template: { key: "annual_health_form" }, link: { messageId: "message-1" },
+    id: "sub-1", templateId: "t-1", linkId: "link-1", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: false, rosterAction: null,
+    template: { key: "club_camp_form" }, link: { messageId: "message-1" },
   });
   mocks.replyFindFirst.mockResolvedValue({ id: "reply-1", linkId: "mlink-1", paidAt: null, feeCents: null });
   mocks.chargeFindFirst.mockResolvedValue(null);
@@ -64,7 +64,7 @@ describe("deleting a filled club form", () => {
     expect(mocks.linkDelete).toHaveBeenCalledWith({ where: { id: "link-1" } });
     const audit = mocks.writeAuditLog.mock.calls[0]![0];
     expect(audit).toMatchObject({ action: "CLUB_FORM_SUBMISSION_DELETED", entityType: "ClubFormSubmission", entityId: "sub-1" });
-    expect(audit.metadata).toMatchObject({ organizationId: "club-a", templateKey: "annual_health_form", hadSensitiveAnswers: true, hadLink: true });
+    expect(audit.metadata).toMatchObject({ organizationId: "club-a", templateKey: "club_camp_form", hadSensitiveAnswers: false, hadLink: true });
     expect(JSON.stringify(audit)).not.toMatch(/answers"|subjectName|@/);
     expect(mocks.writeAuditLog.mock.calls[0]![1]).toBe(client);
   });
@@ -89,6 +89,13 @@ describe("deleting a filled club form", () => {
     mocks.submissionFindFirst.mockResolvedValue({ id: "sub-4", templateId: "t-1", linkId: "link-4", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: false, rosterAction: null, template: { key: "tlt_program_recommendation" }, link: null });
     await expect(deleteClubFormSubmission(director, "club-a", "sub-4")).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
+  });
+
+  it("refuses a form with sensitive (health) answers and points to the conference office", async () => {
+    mocks.submissionFindFirst.mockResolvedValue({ id: "sub-5", templateId: "t-1", linkId: "link-5", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null, template: { key: "annual_health_form" }, link: null });
+    await expect(deleteClubFormSubmission(director, "club-a", "sub-5")).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("conference office") });
+    expect(mocks.submissionDelete).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
   it("refuses staff acting as the director", async () => {

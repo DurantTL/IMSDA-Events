@@ -125,7 +125,7 @@ export function FilledFormsTable({ submissions, base, organizationId, caption = 
                     {row.status === "DRAFT" ? "Open" : <><Printer aria-hidden="true" size={13} /> View and print</>}
                   </Link>
                   {row.canAddToRoster && <Link className={`secondary-button ${styles.rowAction}`} href={`${base}/submissions/${row.id}/roster`}><UserPlus aria-hidden="true" size={13} /> Add to roster<span className="sr-only">{` from the ${row.templateName}${row.subjectName ? ` for ${row.subjectName}` : ""}`}</span></Link>}
-                  {organizationId && clubMayDeleteSubmission(row) && <DeleteClubFormSubmissionButton formName={row.templateName} organizationId={organizationId} subjectName={row.subjectName || undefined} submissionId={row.id} />}
+                  {organizationId && clubMayDeleteSubmission({ enteredVia: row.enteredVia, templateKey: row.templateKey, hasSensitiveAnswers: row.hasSensitiveAnswers }) && <DeleteClubFormSubmissionButton formName={row.templateName} organizationId={organizationId} subjectName={row.subjectName || undefined} submissionId={row.id} />}
                 </div>
               </td>
             </tr>
