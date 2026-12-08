@@ -36,6 +36,7 @@ export function SharedTopBar({
   help,
   account,
   menuLabel = "Menu",
+  shell = false,
 }: {
   brand: ReactNode;
   brandAddon?: ReactNode;
@@ -45,6 +46,8 @@ export function SharedTopBar({
   help?: ReactNode;
   account?: ReactNode;
   menuLabel?: string;
+  /** The account shell (family account, club portal, Area Coordinator): its `account` slot draws its own buttons, so the public session-link look is not applied to it. */
+  shell?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -103,7 +106,7 @@ export function SharedTopBar({
         )}
         <div className={styles.panel} data-open={open ? "true" : "false"} id={panelId}>
           {tabs(styles.panelNav)}
-          {account && <div className={styles.account}>{account}</div>}
+          {account && <div className={styles.account} data-shell={shell ? "" : undefined}>{account}</div>}
         </div>
       </div>
       <span id={MAIN_CONTENT_ID} tabIndex={-1} />

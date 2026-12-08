@@ -2419,8 +2419,7 @@ table.table-cards-corner td:not([data-label]) > :is(button, a).secondary-button 
 .attention-popover .alert-feed-action:disabled { opacity: 0.6; cursor: default; }
 .sterling-check-in-override .status-chip { white-space: normal; }
 @media (max-width: 420px) {
-.account-portal .public-registration-brand > span small,
-  .public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
+.public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
 }
 .attendee-ov-card .status-chip { font-size: 0.875rem; }
 .attendee-ov-all .text-button { display: inline-flex; min-height: 44px; align-items: center; gap: 4px; }
@@ -2836,7 +2835,7 @@ html[data-keyboard="open"] .mobile-nav { transform: translateY(calc(100% + 12px)
   color: var(--imsda-navy);
 }
 .club-portal-nav__link[aria-current] {
-  border-bottom-color: var(--imsda-purple);
+  border-bottom-color: var(--imsda-gold);
   color: var(--imsda-navy);
 }
 .club-portal-nav__link:focus-visible {
@@ -2964,6 +2963,7 @@ html[data-keyboard="open"] .mobile-nav { transform: translateY(calc(100% + 12px)
 .shared-top-bar__panel { display: contents; }
 .shared-top-bar__nav { display: flex; align-items: center; gap: 4px 18px; margin-left: auto; }
 .shared-top-bar__help { display: flex; align-items: center; }
+.shared-top-bar__brand + .shared-top-bar__help { margin-left: auto; }
 .shared-top-bar__account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-shrink: 0; }
 .shared-top-bar__nav a:focus-visible, .shared-top-bar__panelNav a:focus-visible, .shared-top-bar__account a:focus-visible, .shared-top-bar__menuButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .shared-top-bar__bar .shared-top-bar__helpButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-element); background: none; padding: 0 10px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }

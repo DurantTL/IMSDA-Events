@@ -6,7 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 
-import { ClubPortalMastheadView, clubMastheadModel } from "@/components/club-portal-masthead-view";
 import { FormsHelp, FormsHelpSections } from "@/components/forms-help";
 import { click, flush, mount, type Mounted } from "./helpers/dom-render";
 
@@ -91,10 +90,11 @@ describe("Forms help dialog", () => {
 });
 
 describe("Forms help placements", () => {
-  it("renders in the club masthead only when given a contact", () => {
-    const model = clubMastheadModel({ account: { displayName: "Test Director" }, secondStepPending: false, actingAs: false, clubCount: 1, signOut: "attendee" as never });
-    expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR", formsHelpContact: contact }))).toContain("data-forms-help-trigger");
-    expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR" }))).not.toContain("data-forms-help-trigger");
+  it("is the shared Help button in the account shell's top bar, under the name Help", () => {
+    const bar = readFileSync("components/account-shell-bar.tsx", "utf8");
+    expect(bar).toContain("help: ReactNode");
+    expect(readFileSync("app/(public)/account/(portal)/layout.tsx", "utf8")).toContain("help={<PublicBarHelp />}");
+    expect(readFileSync("components/public-bar-help.tsx", "utf8")).toContain('label="Help"');
   });
   it("is wired into the registration page, form, sign-in", () => {
     expect(readFileSync("app/(public)/register/[eventSlug]/[formSlug]/page.tsx", "utf8")).toContain("formsHelpContact={formsHelpContact}");

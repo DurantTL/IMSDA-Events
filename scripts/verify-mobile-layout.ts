@@ -4427,7 +4427,10 @@ async function auditPortalNavigationFlow(page: Page, spec: PageSpec, width: numb
       };
     });
     await auditPortalMenus(page);
-    // The "Your account" drop-down sits in the club and coordinator masthead row (#1555); the details element itself carries the class.
+    // The "Your account" drop-down sits in the account shell's top bar on club and coordinator pages (#1555); the details element itself carries the class.
+    // On a phone the bar keeps only the logo, Help and Menu, so the Menu panel is opened first.
+    const barMenu = page.locator("[data-shared-top-bar] button[aria-controls][aria-expanded]").first();
+    if (await barMenu.isVisible() && (await barMenu.getAttribute("aria-expanded")) === "false") await barMenu.click();
     const menu = page.locator(".account-workspace-menu:visible");
     if (await menu.count()) {
       await menu.locator("summary").click();
