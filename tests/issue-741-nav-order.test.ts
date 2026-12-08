@@ -302,26 +302,19 @@ describe("Operational health and the current view (#1565, from #741 slice 4)", (
   });
 });
 
-describe("club portal and coordinator menus are unchanged (#741 slice 4)", () => {
+describe("club portal and coordinator menus (#741 slice 4; the club menu is seven tabs)", () => {
   const base = "/account/clubs/club-1";
   const labels = (items: readonly { group?: string; label: string }[]) => items.map((item) => `${item.group ?? "-"}:${item.label}`);
 
   it("director and deputy", () => {
-    const expected = [
-      "-:Home",
-      "People:Roster", "People:Honors", "People:Class tracking",
-      "Events:Club events", "Events:Forms", "Events:Health",
-      "Records:Monthly Records",
-      "Orders:Orders",
-      "Club:Club settings",
-    ];
+    const expected = ["-:Home", "People:Roster", "Events:Events", "Records:Records", "Orders:Orders", "Club:Club settings"];
     expect(labels(clubPortalNavItems({ base, role: "DIRECTOR", capabilities: clubCapabilities("DIRECTOR") }))).toEqual(expected);
     expect(labels(clubPortalNavItems({ base, role: "DEPUTY", capabilities: clubCapabilities("DEPUTY") }))).toEqual(expected);
   });
 
   it("registrar and reporter", () => {
     expect(labels(clubPortalNavItems({ base, role: "REGISTRAR", capabilities: clubCapabilities("REGISTRAR") }))).toEqual([
-      "-:Home", "People:Roster", "People:Honors", "People:Class tracking", "Events:Club events", "Orders:Orders",
+      "-:Home", "People:Roster", "Events:Events", "Orders:Orders",
     ]);
     expect(labels(clubReporterNavItems({ base, capabilities: clubCapabilities("DIRECTOR") }))).toEqual(["-:Home", "Records:Monthly Records"]);
   });

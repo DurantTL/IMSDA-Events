@@ -3,6 +3,8 @@ import { serverSort } from "@/lib/list-sort";
 import { COORDINATOR_GLANCE_SORT_COLUMNS } from "@/modules/club-reports/area-table-sort";
 import { notFound } from "next/navigation";
 import { CoordinatorOverviewBody, CoordinatorOverviewHeading, type CoordinatorOverviewData } from "@/components/coordinator-overview";
+import { ReviewQueueCountLink } from "@/components/area-review-queue";
+import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import { CoordinatorFindClub } from "@/components/coordinator-find-club";
 import { ClubNewYearStatus } from "@/components/club-new-year-status";
 import { UpcomingDeadlines } from "@/components/upcoming-deadlines";
@@ -34,7 +36,7 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
   const clubYear = resolveAreaClubYear(params.year);
   const query = parseClubQuery(params.q);
   const now = new Date();
-  const [clubs, deadlines, newYearStatus, ownClubIds] = await Promise.all([
+  const [clubs, deadlines, newYearStatus, ownClubIds, toReviewCount] = await Promise.all([
     getAreaClubsSummary(clubYear, now, { kinds }).catch((error: unknown) => {
       // Logged without club or person data; the page shows "unavailable" instead of any count.
       logError("Coordinator overview summary read failed", error, { clubYear });
@@ -45,6 +47,12 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
     carryForwardOversightOpen(now) ? listClubsNewYearStatus(now, { kinds }) : Promise.resolve(null),
     // The clubs this coordinator also directs open normally from Clubs at a glance; every other club opens view only (#1551).
     currentOwnDirectedClubIds(),
+    // Records waiting for item review (#1701): a count only while review is on; a failed read just hides the link.
+    listRecordsToReview(kinds).then((queue) => queue.rows.length).catch((error: unknown) => {
+      // Logged without club or person data.
+      logError("Coordinator records to review count failed", error);
+      return 0;
+    }),
   ]);
   const data: CoordinatorOverviewData = clubs
     ? { status: "ready", clubs, overview: buildCoordinatorOverview(clubs, clubYear, now) }
@@ -54,6 +62,7 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
       <UpcomingDeadlines deadlines={deadlines} />
       <section className="public-manage-card page-stack area-overview-page coordinator-overview">
         <CoordinatorOverviewHeading clubYear={clubYear} />
+        <ReviewQueueCountLink count={toReviewCount} />
         {clubs && <CoordinatorFindClub clubYear={clubYear} />}
         <CoordinatorOverviewBody data={data} now={now} ownClubIds={ownClubIds} query={query} sorting={serverSort("/account/area-clubs/overview", params, COORDINATOR_GLANCE_SORT_COLUMNS, { key: null, dir: "asc" })} />
         {clubs && <ClubNewYearStatus clubHref={(id) => `/account/area/${id}`} status={newYearStatus} />}

@@ -4,7 +4,7 @@ import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { listClubEvents } from "@/modules/club-registrations/repository";
 import { clubAccessClosed } from "@/components/club-access-closed";
 
-export const metadata: Metadata = { title: "Club events" };
+export const metadata: Metadata = { title: "Events" };
 export const dynamic = "force-dynamic";
 
 export default async function ClubEventsPage({ params }: { params: Promise<{ organizationId: string }> }) {

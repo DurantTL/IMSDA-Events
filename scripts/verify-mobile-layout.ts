@@ -379,6 +379,8 @@ const pages: PageSpec[] = [
   { ...area("event-staffing", `/account/area-clubs/events/${clubEventId}/staffing`), expectText: /Event staffing/ },
   // The optional Baptism follow-up (#1680) for an Area Coordinator: the switch, the lead addresses and the names with their followed-up forms.
   { ...area("baptism-follow-up", `/account/area-clubs/events/${clubEventId}/baptism-follow-up`), expectText: /Baptism follow-up/ },
+  // The optional Gate mode (#1684) for an Area Coordinator: the switch, the gate lookup (when on) and the arrival list.
+  { ...area("gate", `/account/area-clubs/events/${clubEventId}/gate`), expectText: /Gate mode/ },
   { ...area("recognitions", `/account/area-clubs/events/${clubEventId}/recognitions`), expectText: /Recognitions/ },
   // The optional Inspections tool (#1896): the switch, the phone score entry and the CSV import (switched on in seedInspections).
   { ...area("inspections", `/account/area-clubs/events/${clubEventId}/inspections`), expectText: /Inspections/ },
@@ -520,7 +522,7 @@ const pages: PageSpec[] = [
     role: "station",
     expectText: /Check-in station/i,
     prepare: async (page) => {
-      await page.getByRole("button", { name: /^Gate$/ }).click();
+      await page.getByRole("tab", { name: "Gate" }).click();
       await page.getByLabel(/Search a name or scan a pass/i).fill("Quillfeather");
       await page.getByRole("button", { name: /Look up/i }).click();
       await page.getByText(/Registered/).first().waitFor({ timeout: 5000 }).catch(() => undefined);
@@ -4372,7 +4374,7 @@ type PortalMenuEntry = { href: string; ok: boolean; current: boolean };
 
 /**
  * The club portal's and coordinator's menus (#1641), opened for real: the menu line's button, or on a phone the bottom bar and
- * its More, must reach exactly the tabs the row has (the strip's links stay in the page, hidden, so they are the reference);
+ * its More, must reach every tab the row has (and the pill pages under them) (the strip's links stay in the page, hidden, so they are the reference);
  * every entry is a 44px target inside the window, one entry is marked `aria-current`, Escape closes the menu and gives focus
  * back to what opened it, and the page itself never scrolls sideways.
  */
@@ -4380,6 +4382,7 @@ async function auditPortalMenus(page: Page) {
   const root = page.locator("[data-club-portal-nav]").first();
   if (!(await root.count())) return;
   const pathOf = (href: string) => new URL(href, "http://x.test").pathname + new URL(href, "http://x.test").hash;
+  await auditPillReach(page, root, pathOf);
   const tabHrefs = (await root.locator(":scope > div > nav a").evaluateAll((links: Element[]) => links.map((link: Element) => link.getAttribute("href") ?? ""))).map(pathOf).sort();
   const bar = root.locator("[data-club-phone-bar]");
   const barShown = (await bar.count()) > 0 && (await bar.isVisible());
@@ -4401,7 +4404,10 @@ async function auditPortalMenus(page: Page) {
       return { href: link.getAttribute("href") ?? "", ok: box.height >= 43.5 && box.left >= 0 && box.right <= window.innerWidth + 1, current: link.hasAttribute("aria-current") };
     }));
     const reached = [...barHrefs, ...entries.map((entry: PortalMenuEntry) => pathOf(entry.href))].sort();
-    if (reached.join("|") !== tabHrefs.join("|")) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations, the row has ${tabHrefs.length}`);
+    // The menu and More also list each tab's pill pages (Honors, Class tracking, Forms, Health), so they reach every tab, each once, and may reach more.
+    // A pill page itself is reached from its tab's pill row (checked below) or the Home "Jump to" card, not only from this menu.
+    const missing = tabHrefs.filter((href: string) => !reached.includes(href));
+    if (missing.length > 0 || new Set(reached).size !== reached.length) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations; the row's ${tabHrefs.length} tabs need each reached once (missing: ${missing.join(", ") || "none"})`);
     if (entries.some((entry: PortalMenuEntry) => !entry.ok)) throw new Error("A menu entry is under 44px tall or outside the window");
     const currentCount = entries.filter((entry: PortalMenuEntry) => entry.current).length;
     if (currentCount > 1) throw new Error(`${currentCount} menu entries are marked aria-current`);
@@ -4410,6 +4416,30 @@ async function auditPortalMenus(page: Page) {
     if (!(await opener.evaluate((element: Element) => element === document.activeElement))) throw new Error("Escape did not give focus back to the menu button");
   }
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) throw new Error("The page scrolls sideways");
+}
+
+/**
+ * A pill page is reached from its tab's pill row (every page of the tab shows it) or the Home "Jump to" card (rule L12, L15).
+ * On a page with a pill row: the row lists the current tab's pills, each once, and exactly one of them is the page ("page"),
+ * while the tab itself says "true" so one "page" is visible. On the club Home: each Jump to link is a real link in the card.
+ */
+async function auditPillReach(page: Page, root: Locator, pathOf: (href: string) => string) {
+  const row = page.locator("[data-club-portal-pills]");
+  if (await row.count()) {
+    const hrefs = (await row.locator("a").evaluateAll((links: Element[]) => links.map((link: Element) => link.getAttribute("href") ?? ""))).map(pathOf);
+    if (hrefs.length < 2 || new Set(hrefs).size !== hrefs.length) throw new Error("The pill row has fewer than two pills or lists one twice");
+    const marked = await row.locator('a[aria-current="page"]').count();
+    if (marked > 1) throw new Error(`${marked} pills are marked aria-current="page"`);
+    const visiblePage = await root.locator('[aria-current="page"]:visible').count();
+    if (visiblePage > 1) throw new Error(`${visiblePage} visible items are marked aria-current="page" (the tab with a pill row must say "true")`);
+  }
+  const jump = page.locator("#club-home-jump-heading");
+  if (await jump.count()) {
+    const links = page.locator('[aria-labelledby="club-home-jump-heading"] a');
+    if ((await links.count()) === 0) throw new Error("The Home Jump to card has no links");
+    const boxes: number[] = await links.evaluateAll((els: Element[]) => els.map((el: Element) => el.getBoundingClientRect().height));
+    if (boxes.some((height: number) => height < 43.5)) throw new Error("A Jump to link is under 44px tall");
+  }
 }
 
 /** Attendee links stay reachable from club/coordinator pages, and real transitions retain the account surface (#1302). */

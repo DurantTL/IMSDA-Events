@@ -23,7 +23,7 @@ describe("portal labels (#742)", () => {
   });
 
   it("names the club events tab, heading and Back link alike", () => {
-    expect(read("components/club-event-list.tsx")).toContain(">Club events</h2>");
+    expect(read("components/club-event-list.tsx")).toContain(">Events</h2>");
     expect(read(`${portal}/clubs/[organizationId]/events/[eventId]/page.tsx`)).toContain("Back to club events");
   });
 

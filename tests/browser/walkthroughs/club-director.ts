@@ -242,7 +242,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-forms": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Forms", "More");
+        return menuLink(ctx, "Records", "Records");
       },
       required: async (ctx) => {
         await open(ctx, `${ctx.clubPath}/forms`);
@@ -280,7 +280,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-events": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Club events", "Events");
+        return menuLink(ctx, "Events", "Events");
       },
       register: async (ctx) => {
         await open(ctx, `${ctx.clubPath}/events`);
@@ -360,7 +360,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-records": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Monthly Records", "Records");
+        return menuLink(ctx, "Records", "Records");
       },
       "open-month": async (ctx) => {
         await open(ctx, `${ctx.clubPath}/records`);
@@ -387,7 +387,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-records": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Monthly Records", "Records");
+        return menuLink(ctx, "Records", "Records");
       },
       "open-report": async (ctx) => {
         await open(ctx, `${ctx.clubPath}/records`);

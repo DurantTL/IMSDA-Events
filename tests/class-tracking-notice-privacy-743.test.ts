@@ -13,7 +13,7 @@ import { ClubEarnedAwardsWorkspace, emptyEarnedAwardsData, memberMatchesSearch }
 import { selectAccountBannerAnnouncements, type AccountBannerCandidate } from "@/modules/communications/account-banner-domain";
 import { eventHubAnnouncementRecords } from "@/modules/attendee-accounts/event-hub-repository";
 import { buildPublicEventAnnouncementFeed } from "@/modules/events/public-domain";
-import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems } from "@/modules/club-rosters/portal-nav";
+import { areaClubPortalNavItems, clubPortalNavItems, clubReporterNavItems, flattenNavItems } from "@/modules/club-rosters/portal-nav";
 
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
 
@@ -126,7 +126,7 @@ describe("club notice privacy across signed-out, attendee, director and coordina
 
   it("menus: a coordinator never gets director-only screens, and a reporter gets neither roster nor events", () => {
     const capabilities = { roster: true, registerForEvents: true, seeBirthDates: true, manageTeam: true, editProfile: true, submitReports: true, guardians: true };
-    const director = clubPortalNavItems({ base: "/account/clubs/c", role: "DIRECTOR", capabilities }).map((item) => item.label);
+    const director = flattenNavItems(clubPortalNavItems({ base: "/account/clubs/c", role: "DIRECTOR", capabilities })).map((item) => item.label);
     const coordinator = areaClubPortalNavItems({ organizationId: "c" }).map((item) => item.label);
     for (const label of ["Class tracking", "Club settings", "Health"]) {
       expect(director).toContain(label);

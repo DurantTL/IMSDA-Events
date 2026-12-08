@@ -1,15 +1,27 @@
 import type { AccountNavItem } from "@/components/account-section-nav";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
+import { clubNavLinks } from "@/modules/club-rosters/nav-year-links";
 import { CLUB_TOOLS_LABEL, CLUB_TOOLS_PATH, clubToolPaths } from "@/modules/club-features/tools";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export { CLUB_PHONE_BAR_SLOTS, clubPhoneBarSplit, type ClubPhoneBarItem, type ClubPhoneBarKey } from "@/modules/club-rosters/portal-phone-bar";
 
 /**
- * The club portal's menu (#644), grouped People / Events / Records / Orders /
- * Club. Every destination keeps the capability check it always had; groups
- * with no visible item simply never appear because the heading is drawn from
- * the items themselves.
+ * A tab and its pill row (the club menu's two levels). The tab links to its first visible pill, is lit on every pill's
+ * page (`isAccountNavItemActive` reads the pills), and keeps `pills` only when two or more are visible: one visible pill
+ * is just the tab, with no row. No tab is drawn when no pill is visible.
+ */
+function tabWithPills(tab: Omit<AccountNavItem, "href" | "pills">, pills: AccountNavItem[]): AccountNavItem[] {
+  const first = pills[0];
+  if (!first) return [];
+  return [{ ...tab, href: first.href, matchChildren: true, ...(pills.length > 1 ? { pills } : { alsoMatchPrefix: first.alsoMatchPrefix }) }];
+}
+
+/**
+ * The club portal's menu (#644, redesigned to seven tabs): Home, Roster, Events, Records, Orders, Club tools, Club
+ * settings. Roster holds the pills Roster, Honors and Class tracking; Records holds Monthly Records, Forms and Health.
+ * Every destination keeps the capability check it always had; a tab with no visible page never appears. Home also lists
+ * the same pages as a "Jump to" card.
  */
 export function clubPortalNavItems({
   base,
@@ -25,18 +37,23 @@ export function clubPortalNavItems({
 }): AccountNavItem[] {
   // Honors, Orders (with supplies on hand) and Class tracking all open on the roster's own gate (#486, #531, #487, #497, #532).
   const roster = capabilities.roster;
+  // The honors and class exports live on these two pages (#701); the old reports page redirects to Honors. Their print/export child pages, the roster export and the year-end and month reports keep their parent tab lit (#737).
+  const rosterPills: AccountNavItem[] = [
+    { href: `${base}/roster`, label: "Roster", matchChildren: true },
+    ...(roster ? [{ href: `${base}/honors`, label: "Honors", alsoMatchPrefix: `${base}/exports/honors` }] : []),
+    ...(roster ? [{ href: `${base}/class-tracking`, label: "Class tracking", alsoMatchPrefix: `${base}/exports/class-tracking` }] : []),
+  ];
+  const recordsPills: AccountNavItem[] = [
+    ...(capabilities.submitReports ? [{ href: `${base}/records`, label: "Monthly Records", matchChildren: true, alsoMatchPrefix: `${base}/reports` }] : []),
+    // Club forms (#610) hold health and conduct answers, and event health information (#658) is health data: the club's director and deputy only.
+    ...(isClubFormsRole(role) ? [{ href: `${base}/forms`, label: "Forms", matchChildren: true }] : []),
+    ...(isClubFormsRole(role) ? [{ href: `${base}/health`, label: "Health", matchChildren: true }] : []),
+  ];
   return [
     { href: base, label: "Home" },
-    { href: `${base}/roster`, label: "Roster", matchChildren: true, group: "People", hideGroupLabel: true },
-    // The honors and class exports live on these two pages (#701); the old reports page redirects to Honors. Their print/export child pages, the roster export and the year-end and month reports keep their parent tab lit (#737).
-    ...(roster ? [{ href: `${base}/honors`, label: "Honors", alsoMatchPrefix: `${base}/exports/honors`, group: "People", hideGroupLabel: true }] : []),
-    ...(roster ? [{ href: `${base}/class-tracking`, label: "Class tracking", alsoMatchPrefix: `${base}/exports/class-tracking`, group: "People", hideGroupLabel: true }] : []),
-    { href: `${base}/events`, label: "Club events", matchChildren: true, group: "Events", hideGroupLabel: true },
-    // Club forms (#610) hold health and conduct answers: the club's director and deputy only.
-    ...(isClubFormsRole(role) ? [{ href: `${base}/forms`, label: "Forms", matchChildren: true, group: "Events", hideGroupLabel: true }] : []),
-    // Event health information (#658): the club's director and deputy, for their own club.
-    ...(isClubFormsRole(role) ? [{ href: `${base}/health`, label: "Health", matchChildren: true, group: "Events", hideGroupLabel: true }] : []),
-    ...(capabilities.submitReports ? [{ href: `${base}/records`, label: "Monthly Records", matchChildren: true, alsoMatchPrefix: `${base}/reports`, group: "Records", hideGroupLabel: true }] : []),
+    ...tabWithPills({ label: "Roster", group: "People", hideGroupLabel: true }, rosterPills),
+    { href: `${base}/events`, label: "Events", matchChildren: true, group: "Events", hideGroupLabel: true },
+    ...tabWithPills({ label: "Records", group: "Records", hideGroupLabel: true }, recordsPills),
     // Supplies on hand live inside Orders (#654), so there is no separate Supplies entry.
     ...(roster ? [{ href: `${base}/orders`, label: "Orders", matchChildren: true, group: "Orders", hideGroupLabel: true }] : []),
     // One tab for every turned-on optional feature (#2104), so a feature never needs a tab of its own.
@@ -48,10 +65,28 @@ export function clubPortalNavItems({
   ];
 }
 
-const SHELL_ORDER = ["Home", "Roster", "Forms", "Club events", "Honors", "Class tracking", "Monthly Records", "Orders", "Club tools", "Health", "Club settings"];
+/** Every page a menu lists, each href once: a tab with pills is replaced by its pills (its link is the first pill's), so each page keeps its own name. The search and the reachability test read this. */
+export function flattenNavItems(items: readonly AccountNavItem[]): AccountNavItem[] {
+  const seen = new Set<string>();
+  return items.flatMap((item) => item.pills ?? [item]).filter((item) => !seen.has(item.href) && seen.add(item.href));
+}
+
+/** The pages of the club's Home "Jump to" card: Roster, Honors, Class tracking, Monthly Records, Forms and Health, each only when the menu has it. */
+export const CLUB_JUMP_LABELS = ["Roster", "Honors", "Class tracking", "Monthly Records", "Forms", "Health"] as const;
+export function clubJumpLinks(items: readonly AccountNavItem[], base = "", years: string[] = []): { href: string; label: string }[] {
+  const pages = flattenNavItems(items);
+  // A read-only `?year=` rides on the Roster link like the tab strip's (clubNavLinks); every other link stays as given.
+  const hrefOf = new Map(clubNavLinks(pages, base, years).map(({ item, href }) => [item, href]));
+  return CLUB_JUMP_LABELS.flatMap((label) => {
+    const page = pages.find((item) => item.label === label);
+    return page ? [{ href: hrefOf.get(page) ?? page.href, label }] : [];
+  });
+}
+
+const SHELL_ORDER = ["Home", "Roster", "Events", "Records", "Monthly Records", "Orders", "Club tools", "Club settings"];
 
 /**
- * The club shell's navigation (#1319): every destination the role already has,
+ * The club shell's navigation (#1319): every tab the role already has,
  * as one list: a flat tab row on a wide screen, a menu line and menu when it does not fit, and a phone bar with a More sheet (#1641). This only reorders the
  * items `clubPortalNavItems` or `clubReporterNavItems` already produced, so a
  * role never gains a destination here (no second permission list), and nothing

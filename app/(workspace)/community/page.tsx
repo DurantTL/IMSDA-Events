@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { MessagesSquare } from "lucide-react";
 import { AccessRestricted } from "@/components/access-restricted";
+import { CommunicationsTabs } from "@/components/communications-tabs";
 import { PageHeader } from "@/components/page-header";
 import { CommunityModerationWorkspace } from "@/components/community-moderation-workspace";
 import { getStaffCommunity } from "@/modules/community/repository";
@@ -49,6 +50,7 @@ export default async function CommunityPage({
             <MessagesSquare size={16} aria-hidden="true" /> Attendee preview
           </Link>
         )}
+        below={<CommunicationsTabs current="community" eventId={event.id} />}
       />
       <CommunityModerationWorkspace community={community} />
     </section>

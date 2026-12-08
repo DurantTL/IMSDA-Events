@@ -298,20 +298,12 @@ export type ClubHomeUsefulLink = { key: string; label: string; description: stri
 export function clubHomeUsefulLinks({
   base,
   capabilities,
-  formsRole,
 }: {
   base: string;
   capabilities: ClubCapabilities;
-  /** `isClubFormsRole(role)`, passed in so this file stays free of the forms module. */
-  formsRole: boolean;
 }): ClubHomeUsefulLink[] {
+  // Monthly Records and Forms are on the Home "Jump to" card, so they are not repeated here (the same capability checks gate both).
   return [
-    ...(capabilities.submitReports
-      ? [{ key: "records", label: "Monthly Records", description: "File each month's club report.", href: `${base}/records` }]
-      : []),
-    ...(formsRole
-      ? [{ key: "forms", label: "Club forms", description: "Fill in or send forms for your club's files.", href: `${base}/forms` }]
-      : []),
     ...(capabilities.manageTeam
       ? [{ key: "team", label: "Club admins", description: "Who can work in this club's portal.", href: `${base}/club-info#club-team` }]
       : []),
