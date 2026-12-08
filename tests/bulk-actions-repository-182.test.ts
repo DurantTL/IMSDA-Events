@@ -170,8 +170,15 @@ function installPrisma() {
     findMany: vi.fn(async ({ where }: { where: { tagId: string; registrationId: { in: string[] } } }) =>
       where.registrationId.in.filter((id) => assigned.has(`${id}|${where.tagId}`)).map((registrationId) => ({ registrationId }))),
   };
-  mocks.getPrisma.mockReturnValue({ bulkActionRun, bulkActionRecordOutcome, registration, registrationTagAssignment });
-  return { bulkActionRun };
+  // The per-write tag check: one tag by id, active only when applying, read from the same lists the tests change.
+  const eventTag = {
+    findFirst: vi.fn(async ({ where }: { where: { id: string; isActive?: boolean } }) => {
+      const list = (where.isActive ? await mocks.listActiveTags() : await mocks.listTags()) as Array<{ id: string }>;
+      return list.some((tag) => tag.id === where.id) ? { id: where.id } : null;
+    }),
+  };
+  mocks.getPrisma.mockReturnValue({ bulkActionRun, bulkActionRecordOutcome, registration, registrationTagAssignment, eventTag });
+  return { bulkActionRun, eventTag };
 }
 
 beforeEach(() => {
@@ -903,7 +910,7 @@ describe("recovered runs and tag checks (#182)", () => {
   it("checks the tag before every write and fails the rest once it is gone", async () => {
     seed(5);
     const runId = await previewed();
-    mocks.listActiveTags.mockClear();
+    const { eventTag } = installPrisma();
     let writes = 0;
     mocks.applyTag.mockImplementation(async (_event: string, registrationId: string, tagId: string) => {
       assigned.add(`${registrationId}|${tagId}`);
@@ -911,11 +918,29 @@ describe("recovered runs and tag checks (#182)", () => {
       // The tag is deleted right after the second write.
       if (writes === 2) mocks.listActiveTags.mockResolvedValue([]);
     });
+    mocks.listActiveTags.mockClear();
     const { summary } = await confirmBulkAction(viewer(), runId, KEY);
     expect(mocks.applyTag).toHaveBeenCalledTimes(2);
     expect(summary.counts).toMatchObject({ completed: 2, failed: 3 });
     expect(outcomes.filter((row) => row.reason === "TAG_UNAVAILABLE")).toHaveLength(3);
-    // One check at confirm, then one before each of the three attempted writes.
-    expect(mocks.listActiveTags.mock.calls.length).toBeGreaterThanOrEqual(4);
+    // One single-tag check before each of the three attempted writes (two done, one refused), and no whole-list load per record.
+    expect(eventTag.findFirst).toHaveBeenCalledTimes(3);
+    expect(eventTag.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: TAG.id, eventId: "event-1", recognitionItem: null, isActive: true }) }));
+    // The whole-list lookup is only the confirm-time check.
+    expect(mocks.listActiveTags).toHaveBeenCalledTimes(3 + 1);
+  });
+
+  it("stops writing at once when a recovery lands between two writes inside one batch", async () => {
+    seed(5);
+    const runId = await previewed();
+    let writes = 0;
+    mocks.applyTag.mockImplementation(async (_event: string, registrationId: string, tagId: string) => {
+      assigned.add(`${registrationId}|${tagId}`);
+      writes += 1;
+      // A recovery ends the run right after the second write, well before the 25-record save point.
+      if (writes === 2) Object.assign(runs.find((row) => row.id === runId)!, { status: "APPLIED", confirmedAt: new Date(NOW.getTime() + 60_000) });
+    });
+    await confirmBulkAction(viewer(), runId, KEY);
+    expect(mocks.applyTag).toHaveBeenCalledTimes(2);
   });
 });

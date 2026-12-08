@@ -74,9 +74,9 @@ type Db = ReturnType<typeof getPrisma>;
 
 type RecordOutcome = { registrationId: string; outcome: BulkActionOutcomeKey; reason?: BulkReasonCode };
 type ExportFile = { body: string };
-/** Where a handler reports each record as it is reached. `checkpoint` saves what is pending and says whether this run is still the one applying. */
-type OutcomeSink = { push(row: RecordOutcome): void; checkpoint(): Promise<boolean> };
-/** How often the tag loop saves its progress and checks that the run has not been ended under it. */
+/** Where a handler reports each record as it is reached. `owns` is one cheap read saying whether this run is still the one applying; `save` writes what is pending. */
+type OutcomeSink = { push(row: RecordOutcome): void; owns(): Promise<boolean>; save(): Promise<void> };
+/** How often the tag loop saves its progress. Ownership of the run is checked before every write. */
 const CHECKPOINT_EVERY = 25;
 type PreviewSkip = { id: string; reason: BulkReasonCode };
 
@@ -101,6 +101,15 @@ async function requireTag(eventId: string, tagId: string, applying: boolean) {
   return tag;
 }
 
+/** One-tag check made before each write: same rules as `requireTag`, without loading the whole tag list. */
+async function tagUsable(eventId: string, tagId: string, applying: boolean) {
+  const tag = await getPrisma().eventTag.findFirst({
+    where: { id: tagId, eventId, recognitionItem: null, ...(applying ? { isActive: true } : {}) },
+    select: { id: true },
+  });
+  return tag !== null;
+}
+
 const tagHandler: ActionHandler = {
   async assertReady(viewer, params) {
     if (params.action !== "APPLY_TAG" && params.action !== "REMOVE_TAG") throw new BulkActionError("INVALID_REQUEST", "Choose a tag.");
@@ -118,21 +127,22 @@ const tagHandler: ActionHandler = {
     const have = await activeAssignments(getPrisma(), eventId, params.tagId, ids);
     const outcomes = sink;
     for (const [index, registrationId] of ids.entries()) {
-      // Save progress now and then, and stop if the run was ended by someone else (a recovery after a long stall).
-      if (index > 0 && index % CHECKPOINT_EVERY === 0 && !(await sink.checkpoint())) return {};
+      // Save progress now and then.
+      if (index > 0 && index % CHECKPOINT_EVERY === 0) await sink.save();
       const applying = params.action === "APPLY_TAG";
       if (applying === have.has(registrationId)) {
         outcomes.push({ registrationId, outcome: "SKIPPED", reason: applying ? "ALREADY_APPLIED" : "NOT_APPLIED" });
         continue;
       }
+      // Before each write, stop at once if the run was ended by someone else (a recovery after a long stall).
+      if (!(await sink.owns())) return {};
       // The tag is checked again before each write, so one retired or deleted part-way stops the rest at once.
       try {
-        await requireTag(eventId, params.tagId, applying);
-      } catch (error) {
-        if (error instanceof BulkActionError && error.code === "TAG_UNAVAILABLE") {
+        if (!(await tagUsable(eventId, params.tagId, applying))) {
           for (const rest of ids.slice(index)) outcomes.push({ registrationId: rest, outcome: "FAILED", reason: "TAG_UNAVAILABLE" });
           return {};
         }
+      } catch (error) {
         logError("A bulk tag check failed for one registration", error, { runId });
         outcomes.push({ registrationId, outcome: "FAILED", reason: "WRITE_FAILED" });
         continue;
@@ -723,13 +733,12 @@ export async function confirmBulkAction(
   };
   const sink: OutcomeSink = {
     push: (row) => { pending.push(row); },
-    checkpoint: async () => {
+    owns: async () => {
       // Still this confirmation's run: applying, and not taken over by a recovery (which stamps a new time).
-      const current = await loadRun(prisma, viewer.eventId, run.id);
-      if (!current || current.status !== "APPLYING" || current.confirmedAt?.getTime() !== now.getTime()) return false;
-      await flush();
-      return true;
+      const current = await prisma.bulkActionRun.findFirst({ where: { id: run.id, eventId: viewer.eventId }, select: { status: true, confirmedAt: true } });
+      return !!current && current.status === "APPLYING" && current.confirmedAt?.getTime() === now.getTime();
     },
+    save: flush,
   };
   let extras: { file?: ExportFile; exportRowCount?: number } = {};
   // Nothing is written until the handler starts, so a failure before that leaves every record untouched.
