@@ -106,7 +106,7 @@ describe("the Clubs destination groups", () => {
       ["clubs-people", "People"],
     ]);
     expect(clubsAdminGroups.map((group) => group.items.map((item) => item.href))).toEqual([
-      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/organizations/background-checks", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
+      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/clubs/master-guide", "/admin/organizations/background-checks", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
       ["/admin/clubs/summary?view=records#monthly-records", "/admin/clubs/reports/year-end", "/admin/clubs/summary?view=points#points"],
       ["/admin/clubs/summary?view=events#club-events"],
       ["/admin/club-forms", "/admin/club-forms/public-page"],

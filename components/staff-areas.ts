@@ -150,6 +150,8 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
         { href: "/admin/organizations/background-checks", visible: clubs },
         // Club card payments (#2093): the churches' payment accounts clubs connected, for the conference to approve.
         { href: "/admin/clubs/card-payments", visible: clubs },
+        // Master Guide conference approval and the investiture list (#1698), for the clubs that switched the optional feature on.
+        { href: "/admin/clubs/master-guide", visible: clubs },
       ],
     },
     {
@@ -358,6 +360,7 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/clubs/transfers")) return place("clubs", "transfers");
   if (under(pathname, "/admin/clubs/awards")) return place("clubs", "club-awards");
   if (under(pathname, "/admin/clubs/card-payments")) return place("clubs", "club-administration", "/admin/clubs/card-payments");
+  if (under(pathname, "/admin/clubs/master-guide")) return place("clubs", "club-administration", "/admin/clubs/master-guide");
   if (under(pathname, "/admin/youth")) return place("clubs", "youth-directory");
   if (under(pathname, "/admin/clubs/import")) return place("clubs", "club-summary", "/admin/clubs/import");
   if (under(pathname, "/admin/clubs/health-import")) return place("clubs", "club-summary", clubsAdminHealthImportHref);
