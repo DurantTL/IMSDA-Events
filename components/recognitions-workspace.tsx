@@ -286,12 +286,12 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                         </select>
                       </label>
                       <label className={styles.field} htmlFor={`recognition-award-${definition.id}`}>Also record this earned award
-                        <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-award-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { earnedAwardId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the earned award." : "Saved. Marks no longer record an earned award.") }} value={definition.earnedAwardId ?? ""}>
+                        <select aria-busy={working || undefined} aria-describedby={[`recognition-award-help-${definition.id}`, rowError ? errorId : null].filter(Boolean).join(" ")} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-award-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { earnedAwardId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the earned award." : "Saved. Marks no longer record an earned award.") }} value={definition.earnedAwardId ?? ""}>
                           <option value="">None</option>
                           {definition.earnedAwardId && !(choices.awards ?? []).some((choice) => choice.id === definition.earnedAwardId) && <option value={definition.earnedAwardId}>Saved award (no longer in the list)</option>}
                           {(choices.awards ?? []).map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.catalogNumber ? ` (${choice.catalogNumber})` : ""}</option>)}
                         </select>
-                        <span className={styles.muted}>Must be a different item from the supply item to order above, or each member would be ordered it twice.</span>
+                        <span aria-hidden="true" className={styles.muted} id={`recognition-award-help-${definition.id}`}>Must be a different item from the supply item to order above, or each member would be ordered it twice.</span>
                       </label>
                     </>
                   )}
