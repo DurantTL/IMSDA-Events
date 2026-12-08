@@ -39,6 +39,7 @@
 .page .season { border: 1px solid var(--line); border-radius: var(--radius-info); background: var(--card); padding: 18px 22px; }
 .seasonDetails summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--home-navy); cursor: pointer; font-weight: 800; }
 .seasonDetails :global(.season-ribbon) { margin-top: 8px; }
+.upcomingList { margin-bottom: 4px; }
 .page :global(.home-links) { border-top: 0; }
 .page :global(.home-links) ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .page :global(.home-links) li { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }

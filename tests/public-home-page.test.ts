@@ -74,7 +74,17 @@ describe("public front page (#373)", () => {
     expect(html).not.toContain('href="/login"');
     expect(html).not.toContain('href="/home"');
     expect(html).toContain("Find your next gathering.");
-    expect(html).toContain("Nothing scheduled yet.");
+    expect(html).toContain("Nothing scheduled in the next three months.");
+    expect(html).not.toContain("Nothing scheduled yet.");
+  });
+
+  it("lists the next dates in the open in the six-month box, and only months that have something on phones", async () => {
+    mocks.listPublicCalendarItems.mockResolvedValue([{ ...item(5), startsOn: "2026-10-05", endsOn: "2026-10-07" }]);
+    const html = await render();
+    expect(html).toContain('aria-label="Dates in the next six months"');
+    expect(html).toContain("Oct 5");
+    expect(html).not.toContain("Nothing scheduled yet.");
+    expect(html).not.toContain("Nothing scheduled in the next three months.");
   });
 
   it("shows a Sign in link to a signed-out visitor, to /sign-in (#1009)", async () => {

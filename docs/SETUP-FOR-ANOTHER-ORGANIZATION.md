@@ -220,7 +220,7 @@ variable. System administrators must also enrol a second factor (an
 authenticator app) the first time they sign in. Save the recovery codes it
 shows; each one signs you in once if you lose the authenticator.
 
-Invite colleagues from **People & access** (`/admin/people`). If an administrator
+Invite colleagues from **Staff and access** (`/admin/people`). If an administrator
 loses their authenticator and recovery codes, use
 `docker compose exec app npm run admin:reset-mfa -- --email them@example.org`.
 
@@ -275,7 +275,7 @@ underneath. Today, to use only club ministry:
   leave **Show on the public calendar** off. See
   [`EVENT-FEATURES.md`](EVENT-FEATURES.md).
 - Add clubs and churches under **Clubs and churches** (`/admin/organizations`)
-  and give the Clubs Administrator role from **People & access**.
+  and give the Clubs Administrator role from **Staff and access**.
 - Each club can switch on optional tools in its own Club settings. All are off
   by default. The list is in `modules/club-features/domain.ts`.
 - What cannot be hidden: the public header still shows Events and Calendar

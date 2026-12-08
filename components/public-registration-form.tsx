@@ -3843,6 +3843,15 @@ export function PublicRegistrationForm({
                 );
               })}
             </ol>
+            {/* Phones show only the current pill's label, so the whole path is spelled out in words here (screen readers use the list above). */}
+            <p aria-hidden="true" className="public-registration-step-path">
+              {stepItems.map((item, position) => (
+                <span className={item.isCurrent ? "is-current" : undefined} key={item.step.id}>
+                  {position > 0 && <span className="public-registration-step-path-sep"> › </span>}
+                  {item.index + 1}. {item.step.shortLabel}
+                </span>
+              ))}
+            </p>
             {stepItems.some((item) => item.clickable) && (
               <p className="public-registration-step-hint">Tap a step to go back</p>
             )}

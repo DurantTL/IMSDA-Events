@@ -10,7 +10,7 @@ import { EventPhotoCard, eventCardImage } from "@/components/event-photo-card";
 import { StartAClubCallout } from "@/components/start-a-club-callout";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { addDays } from "@/modules/calendar/domain";
-import { helpContactLinks, ministryTiles, nextClosingSoon, nextMonthsList, seasonRibbon, seasonWindow } from "@/modules/calendar/home-season";
+import { helpContactLinks, ministryTiles, nextClosingSoon, nextMonthsList, seasonItems, seasonRibbon, seasonWindow, shortDateRange } from "@/modules/calendar/home-season";
 import { conferenceToday, listPublicCalendarItems } from "@/modules/calendar/repository";
 import { homeFeaturedLimit, featuredItemsFor } from "@/modules/events/featured-domain";
 import { listCuratedFeaturedRows, listEventCardImages, listFeaturedEventRows } from "@/modules/events/featured";
@@ -23,6 +23,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
 // Plain anchors lead to /calendar: its map needs the page's own Content-Security-Policy (#1212).
 const fullCalendarHref = "/calendar?view=list";
 const fullYearHref = "/calendar?view=year";
+const homeUpcomingLimit = 5;
 
 /**
  * The public front door (#373, #1251, #111). Members, club leaders, and visitors start here. The header offers Sign in
@@ -57,7 +58,10 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
   const signedInName = attendee.account?.displayName || attendee.account?.verifiedEmail;
   const closing = nextClosingSoon(items, now);
   const ribbon = seasonRibbon(items, seasonWindow(today));
-  const months = nextMonthsList(items, today);
+  // The first few dated things in the next six months, listed in the open so the box never reads as two bare links.
+  const upcoming = seasonItems(items, today, seasonWindow(today).end).slice(0, homeUpcomingLimit);
+  // Phones list only the months that have something, so there is no box per empty month.
+  const months = nextMonthsList(items, today).filter((month) => month.entries.length > 0);
   const tiles = ministryTiles(ministries, items, today, now);
   const helpLinks = helpContactLinks(help);
   const sections = orderedSections(content);
@@ -97,6 +101,19 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
           <h2 id="home-season-heading">{heading}</h2>
           <a className="event-photo-see-all" href={fullYearHref}>See the full year <ChevronRight size={16} aria-hidden="true" /></a>
         </div>
+        {upcoming.length > 0 && (
+          <div className={`season-month-list ${styles.upcomingList}`}><ul aria-label="Dates in the next six months">
+            {upcoming.map((item) => (
+              <li key={item.key}>
+                <span className="season-month-date">{shortDateRange(item.startsOn, item.endsOn)}</span>
+                {item.href
+                  ? <Link className="season-month-link" href={item.href}>{item.eventTitle ?? item.title}</Link>
+                  : <span className="season-month-name">{item.eventTitle ?? item.title}</span>}
+                {item.isClosure && <span className="season-month-tag">Office closed</span>}
+              </li>
+            ))}
+          </ul></div>
+        )}
         <details className={styles.seasonDetails}><summary>Explore the six-month schedule</summary><div className="season-ribbon">
           <div aria-hidden="true" className="season-months-row">
             <span className="season-lane-spacer" />
@@ -193,28 +210,27 @@ export async function PublicHomePage({ content, preview = false }: { content: Hu
         {seasonVisible && (
           <section aria-labelledby="home-months-heading" className="home-season home-season-months">
             <h2 id="home-months-heading">Next three months</h2>
+            {months.length === 0 && <p className="calendar-empty">Nothing scheduled in the next three months.</p>}
+            {months.length > 0 && (
             <ol className="season-month-list">
               {months.map((month) => (
                 <li key={month.key}>
                   <h3>{month.label}</h3>
-                  {month.entries.length === 0 ? (
-                    <p className="calendar-empty">Nothing scheduled yet.</p>
-                  ) : (
-                    <ul>
-                      {month.entries.map(({ item, dateLabel, isClosure }) => (
-                        <li key={item.key}>
-                          <span className="season-month-date">{dateLabel}</span>
-                          {item.href
-                            ? <Link className="season-month-link" href={item.href}>{item.eventTitle ?? item.title}</Link>
-                            : <span className="season-month-name">{item.eventTitle ?? item.title}</span>}
-                          {isClosure && <span className="season-month-tag">Office closed</span>}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  <ul>
+                    {month.entries.map(({ item, dateLabel, isClosure }) => (
+                      <li key={item.key}>
+                        <span className="season-month-date">{dateLabel}</span>
+                        {item.href
+                          ? <Link className="season-month-link" href={item.href}>{item.eventTitle ?? item.title}</Link>
+                          : <span className="season-month-name">{item.eventTitle ?? item.title}</span>}
+                        {isClosure && <span className="season-month-tag">Office closed</span>}
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ol>
+            )}
             <p className="home-more">
               <a className="primary-button home-calendar-button" href={fullCalendarHref}>
                 <CalendarDays size={18} aria-hidden="true" /> See the full calendar

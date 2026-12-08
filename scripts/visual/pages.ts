@@ -63,7 +63,7 @@ export const visualPages: VisualPage[] = [
   { name: "club-roster", area: "club", path: clubPath("/roster"), role: "director", expectText: /Roster/ },
   { name: "club-forms", area: "club", path: clubPath("/forms"), role: "director", expectText: /Elm Ridge/ },
   { name: "club-monthly-records", area: "club", path: clubPath("/records"), role: "director", expectText: /Monthly Records/ },
-  { name: "club-monthly-report", area: "club", path: clubPath(`/records?month=${reportMonth}`), role: "director", expectText: /Monthly Records|Monthly Report/ },
+  { name: "club-monthly-report", area: "club", path: clubPath(`/records?month=${reportMonth}`), role: "director", expectText: /Monthly Records/ },
   { name: "club-events", area: "club", path: clubPath("/events"), role: "director", expectText: /Elm Ridge/ },
   { name: "club-info", area: "club", path: clubPath("/club-info"), role: "director", expectText: /Elm Ridge/ },
   // Area Coordinator.

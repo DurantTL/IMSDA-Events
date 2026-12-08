@@ -150,7 +150,7 @@ const clubCards = {
     description: "Patches and pins clubs have ordered, to fill and bill to their churches.",
     gate: hubGates.clubs,
   },
-  clubForms: { href: "/admin/club-forms", gate: hubGates.clubs, metrics: ["clubFormsOn"], status: (read) => count(read("clubFormsOn")!, "ok", "form on", "forms on") },
+  clubForms: { href: "/admin/club-forms", gate: hubGates.clubs, metrics: ["clubFormsOn"], status: (read) => count(read("clubFormsOn")!, "ok", "club form turned on", "club forms turned on") },
   publicClubForms: { href: "/admin/club-forms/public-page", gate: hubGates.clubs },
 } satisfies Record<string, CardDef>;
 
@@ -281,8 +281,8 @@ const hubDefs: Record<HubKey, HubDef> = {
   forms: {
     stats: [
       { metric: "formsTotal", singular: "Form", plural: "Forms", gate: hubGates.system },
-      { metric: "clubFormsOn", singular: "Club form on", plural: "Club forms on", gate: (v) => !v.isSystemAdmin && v.clubsAdmin },
-      { metric: "draftForms", singular: "Event form draft", plural: "Event form drafts", gate: hubGates.system },
+      { metric: "clubFormsOn", singular: "Club form turned on", plural: "Club forms turned on", gate: (v) => !v.isSystemAdmin && v.clubsAdmin },
+      { metric: "draftForms", singular: "Event registration form draft", plural: "Event registration form drafts", gate: hubGates.system },
       { metric: "formTemplates", singular: "Form template", plural: "Form templates", gate: hubGates.system },
       { metric: "savedQuestions", singular: "Saved question", plural: "Saved questions", gate: hubGates.system },
     ],
@@ -295,7 +295,7 @@ const hubDefs: Record<HubKey, HubDef> = {
         title: "All forms",
         cards: [
           { href: "/admin/forms", gate: hubGates.system, metrics: ["formsTotal"], status: (read) => count(read("formsTotal")!, "draft", "form", "forms") },
-          { href: "/admin/information-forms", gate: hubGates.system, metrics: ["informationFormsOpen"], status: (read) => count(read("informationFormsOpen")!, "ok", "open", "open") },
+          { href: "/admin/information-forms", gate: hubGates.system, metrics: ["informationFormsOpen"], status: (read) => count(read("informationFormsOpen")!, "ok", "form open", "forms open") },
         ],
       },
       {
@@ -306,10 +306,10 @@ const hubDefs: Record<HubKey, HubDef> = {
         ],
       },
       {
-        title: "Building blocks",
+        title: "Templates and saved questions",
         cards: [
           { href: "/admin/form-templates", gate: hubGates.system, metrics: ["formTemplates"], status: (read) => count(read("formTemplates")!, "draft", "template", "templates") },
-          { href: "/admin/question-library", gate: hubGates.system, metrics: ["savedQuestions"], status: (read) => count(read("savedQuestions")!, "draft", "saved question", "saved questions") },
+          { href: "/admin/question-library", title: "Saved questions", gate: hubGates.system, metrics: ["savedQuestions"], status: (read) => count(read("savedQuestions")!, "draft", "saved question", "saved questions") },
         ],
       },
     ],

@@ -460,7 +460,7 @@ describe("listing invites for an account (#425)", () => {
   });
 });
 
-describe("People & access club invites (#1276)", () => {
+describe("Staff and access club invites (#1276)", () => {
   it("renews the 14-day expiry when a PEOPLE invite is sent again, with the PEOPLE wording", async () => {
     mocks.inviteFindMany.mockResolvedValue([
       { id: "invite-1", email: "leader@example.test", name: "Pat Example", role: "REGISTRAR", source: "PEOPLE", organizationId: "club-1", organization: { name: "Example Pathfinders" } },
