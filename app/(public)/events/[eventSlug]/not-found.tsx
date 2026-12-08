@@ -1,17 +1,13 @@
 import { ArrowLeft, CircleAlert } from "lucide-react";
 import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import homeStyles from "@/components/public-home-page.module.css";
 import styles from "./event-page.module.css";
 
 export default function PublicEventNotFound() {
   return (
     <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
-        </div>
-      </header>
+      <PublicSiteBar />
       <section className="public-registration-not-found">
         <span><CircleAlert size={32} aria-hidden="true" /></span>
         <p className="public-registration-eyebrow">Event unavailable</p>

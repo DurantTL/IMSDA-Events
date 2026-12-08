@@ -1032,7 +1032,7 @@ async function sortAttendees(page: J.Page, column: string, label: string, direct
 async function attendeeListJourney(ctx: Ctx, page: J.Page) {
   const { rec, world } = ctx;
   const list = world.list;
-  const name = "Attendee list";
+  const name = "Attendees";
   const base = `/people/attendees?event=${encodeURIComponent(list.eventId)}`;
   await staffVisit(ctx, page, name, base);
   // B1: the shared count line and pager (50 to a page, so 55 attendees make two pages).

@@ -6,7 +6,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 
-import { ClubPortalMastheadView, clubMastheadModel } from "@/components/club-portal-masthead-view";
 import { FormsHelp, FormsHelpSections } from "@/components/forms-help";
 import { click, flush, mount, type Mounted } from "./helpers/dom-render";
 
@@ -91,10 +90,11 @@ describe("Forms help dialog", () => {
 });
 
 describe("Forms help placements", () => {
-  it("renders in the club masthead only when given a contact", () => {
-    const model = clubMastheadModel({ account: { displayName: "Test Director" }, secondStepPending: false, actingAs: false, clubCount: 1, signOut: "attendee" as never });
-    expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR", formsHelpContact: contact }))).toContain("data-forms-help-trigger");
-    expect(renderToStaticMarkup(createElement(ClubPortalMastheadView, { model, role: "DIRECTOR" }))).not.toContain("data-forms-help-trigger");
+  it("is the shared Help button in the account shell's top bar, under the name Help", () => {
+    const bar = readFileSync("components/account-shell-bar.tsx", "utf8");
+    expect(bar).toContain("help: ReactNode");
+    expect(readFileSync("app/(public)/account/(portal)/layout.tsx", "utf8")).toContain("help={<PublicBarHelp />}");
+    expect(readFileSync("components/public-bar-help.tsx", "utf8")).toContain('label="Help"');
   });
   it("is wired into the registration page, form, sign-in", () => {
     expect(readFileSync("app/(public)/register/[eventSlug]/[formSlug]/page.tsx", "utf8")).toContain("formsHelpContact={formsHelpContact}");
@@ -102,6 +102,8 @@ describe("Forms help placements", () => {
     // The link under Submit sits after the navy submit card, not inside it: navy text on navy is unreadable, and the card
     // hides its own direct-child buttons on phones (#1445 review).
     expect(readFileSync("components/public-registration-form.tsx", "utf8")).toMatch(/<\/section>\s*\{formsHelpContact && <FormsHelpRow contact=\{formsHelpContact\} \/>\}/);
-    expect(readFileSync("app/sign-in/page.tsx", "utf8")).toContain("<FormsHelp");
+    // The sign-in page gets its Help button from the shared top bar (Dec 7, 2026), not a second "Forms help" link in the card.
+    expect(readFileSync("app/sign-in/page.tsx", "utf8")).not.toContain("<FormsHelp");
+    expect(readFileSync("components/public-site-bar.tsx", "utf8")).toContain("<PublicBarHelp");
   });
 });

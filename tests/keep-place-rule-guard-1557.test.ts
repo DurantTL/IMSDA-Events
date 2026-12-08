@@ -114,13 +114,12 @@ describe("keep the reader's place (B17, #1557)", () => {
     const css = read("app/globals.css");
     // The year box is wide enough for "CURRENT CLUB YEAR" in either font, so its width does not change at the swap.
     expect(css).toMatch(/\.club-banner-year \{[^}]*min-width: 11\.5rem/);
-    // On a phone the name and role share one line that never wraps (it ends in an ellipsis, #1894), so where the name
-    // ends cannot re-wrap the role (the 0.05 load shift on the coordinator Monthly Records page came from the role
+    // On a phone the name and role leave the bar for the Menu panel (the bar is the logo, Help and Menu), so where the name
+    // ends cannot re-wrap anything in the bar's row (the 0.05 load shift on the coordinator Monthly Records page came from the role
     // re-wrapping after the name, depending on the name's letters).
-    expect(css).toMatch(/@media \(max-width: 640px\) \{\s*\.club-masthead-inner \{[\s\S]*?\.club-masthead-identity \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
-    for (const file of ["components/coordinator-masthead-view.tsx", "components/club-portal-masthead-view.tsx"]) {
-      expect(read(file), file).toMatch(/className="club-masthead-role"><span className="club-masthead-sep"> · <\/span>/);
-    }
+    const bar = read("components/account-shell-bar.module.css");
+    expect(bar).toMatch(/@media \(max-width: 760px\) \{[\s\S]*?\.whoBar \{ display: none; \}\s*\.whoPanel \{ display: block;/);
+    expect(read("components/account-shell-bar.tsx")).toContain('<span className={styles.role}><span aria-hidden="true"> · </span>{model.role}</span>');
   });
 });
 
@@ -128,13 +127,5 @@ describe("staff role pills never re-wrap on a phone (#1557, B17)", () => {
   it("gives each admin role pill its own row at phone width", () => {
     const css = readFileSync("app/globals.css", "utf8");
     expect(css).toMatch(/@media \(max-width: 520px\) \{[^}]*\.admin-role-pills \{[^}]*flex-direction: column/);
-  });
-});
-
-describe("portal masthead buttons never re-wrap on a phone (#1557, B17)", () => {
-  it("gives the name its own line so the buttons always start on the next one", () => {
-    const css = readFileSync("components/club-portal-masthead-view.module.css", "utf8");
-    expect(css).toMatch(/@media \(max-width: 640px\) \{[\s\S]*?\.account > :global\(\.club-masthead-identity\) \{[^}]*flex-basis: 100%/);
-    expect(readFileSync("components/portal-masthead-actions.tsx", "utf8")).toMatch(/<div className=\{styles\.account\}>\s*\{identity\}/);
   });
 });

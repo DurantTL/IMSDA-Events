@@ -14,8 +14,10 @@ import { telHref, type FormsHelpContact } from "@/modules/system-admin/forms-hel
  * short bottom sheet on a phone. Every section starts collapsed (native details), so only headings show until tapped.
  * Dialog behavior (focus trap, Escape, focus back to the button) comes from the shared useAccessibleDialog hook.
  */
-export function FormsHelp({ contact, className, labelClassName }: {
+export function FormsHelp({ contact, className, labelClassName, label = "Help" }: {
   contact: FormsHelpContact;
+  /** The button's words. The dialog keeps its "Forms help" title. The shared top bar says "Help". */
+  label?: string;
   className?: string;
   /** Wraps the words in a span with this class (and names the button with aria-label), so a phone header can show the icon alone (#1894). */
   labelClassName?: string;
@@ -28,14 +30,14 @@ export function FormsHelp({ contact, className, labelClassName }: {
     <>
       <button
         aria-haspopup="dialog"
-        aria-label={labelClassName ? "Help" : undefined}
+        aria-label={labelClassName ? label : undefined}
         className={className ?? `text-button ${styles.trigger}`}
         data-forms-help-trigger=""
         onClick={() => setOpen(true)}
         type="button"
       >
         <CircleHelp aria-hidden="true" size={16} />
-        {labelClassName ? <span className={labelClassName}>Help</span> : "Help"}
+        {labelClassName ? <span className={labelClassName}>{label}</span> : label}
       </button>
       {open && createPortal(
         <div

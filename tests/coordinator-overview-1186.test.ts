@@ -46,7 +46,8 @@ import OverviewPage from "@/app/(public)/account/(portal)/area-clubs/overview/pa
 import { GET as AREA_EXPORT } from "@/app/api/attendee/area-clubs/export/route";
 import { coordinatorNavItems } from "@/components/area-clubs-subnav";
 import { CoordinatorOverviewBody, CoordinatorOverviewHeading, type CoordinatorOverviewData } from "@/components/coordinator-overview";
-import { CoordinatorMastheadView, coordinatorMastheadModel } from "@/components/coordinator-masthead-view";
+import { coordinatorShowsWaitlists } from "@/components/coordinator-waitlists-rule";
+import { AccountShellBar } from "@/components/account-shell-bar";
 import { isAccountNavItemActive } from "@/components/account-section-nav";
 import { summarizeClub, type AreaClubSummary, type AreaSummaryInput } from "@/modules/club-reports/area-summary-domain";
 import {
@@ -365,13 +366,15 @@ describe("export scope (#1186)", () => {
   });
 });
 
-describe("coordinator masthead and navigation (#1186, #442)", () => {
-  const base = { account: { displayName: "Sample Coordinator" }, secondStepPending: false, actingAs: false, isCoordinator: true, signOut: "attendee" as const };
-  const html = (over: Partial<Parameters<typeof coordinatorMastheadModel>[0]> = {}) =>
-    renderWithSeededBranding(createElement(CoordinatorMastheadView, { model: coordinatorMastheadModel({ ...base, ...over }) }));
+describe("coordinator bar and navigation (#1186, #442)", () => {
+  const base = { account: { displayName: "Sample Coordinator" }, secondStepPending: false, actingAs: false, isCoordinator: true };
+  const bar = (over: Partial<Parameters<typeof AccountShellBar>[0]> = {}) =>
+    renderWithSeededBranding(createElement(AccountShellBar, {
+      identity: "Sample Coordinator", acting: null, clubRoles: {}, areaRoleLabel: "Area Coordinator", clubCount: 0, areaCoordinator: true, contexts: [], signOut: "attendee", help: createElement("button", { type: "button" }, "Help"), ...over,
+    }));
 
   it("shows the IMSDA identity, Club coordination, the person and the coordinator role", () => {
-    const out = html();
+    const out = bar();
     expect(out).toContain("IMAdventist");
     expect(out).toContain("Club coordination");
     expect(out).toContain("Sample Coordinator");
@@ -381,23 +384,23 @@ describe("coordinator masthead and navigation (#1186, #442)", () => {
   });
 
   it("shows no identity during a staff act-as, and says so", () => {
-    const out = html({ actingAs: true, signOut: "none" });
+    const out = bar({ identity: undefined, acting: { role: "AREA_COORDINATOR" }, signOut: "none" });
     expect(out).toContain("Acting as Area Coordinator");
     expect(out).not.toContain("Sample Coordinator");
     expect(out).not.toContain("My account");
     expect(out).not.toContain("Sign out");
-    expect(coordinatorMastheadModel({ ...base, actingAs: true }).showWaitlists).toBe(false);
+    expect(coordinatorShowsWaitlists({ ...base, actingAs: true })).toBe(false);
   });
 
   it("shows no identity while the second step is pending", () => {
-    const out = html({ secondStepPending: true });
+    const out = bar({ identity: undefined });
     expect(out).not.toContain("Sample Coordinator");
     expect(out).not.toContain("My account");
   });
 
   it("has no staff or system links and no role picker", () => {
-    for (const over of [{}, { actingAs: true }, { secondStepPending: true }]) {
-      expect(html(over)).not.toMatch(/href="\/(admin|overview|system|staff)|<select|role picker/i);
+    for (const over of [{}, { acting: { role: "AREA_COORDINATOR" } }, { identity: undefined }]) {
+      expect(bar(over)).not.toMatch(/href="\/(admin|overview|system|staff)|<select|role picker/i);
     }
   });
 
@@ -413,9 +416,9 @@ describe("coordinator masthead and navigation (#1186, #442)", () => {
   it("adds Waitlists only when the owner rule allows it", () => {
     expect(coordinatorNavItems().some((item) => item.label === "Waitlists")).toBe(false);
     expect(coordinatorNavItems({ showWaitlists: true }).at(-1)).toEqual({ href: "/account/waitlists", label: "Waitlists" });
-    expect(coordinatorMastheadModel({ ...base }).showWaitlists).toBe(true);
-    expect(coordinatorMastheadModel({ ...base, isCoordinator: false }).showWaitlists).toBe(false);
-    expect(coordinatorMastheadModel({ ...base, secondStepPending: true }).showWaitlists).toBe(false);
+    expect(coordinatorShowsWaitlists({ ...base })).toBe(true);
+    expect(coordinatorShowsWaitlists({ ...base, isCoordinator: false })).toBe(false);
+    expect(coordinatorShowsWaitlists({ ...base, secondStepPending: true })).toBe(false);
   });
 
   it("shows the active destination, including a coordinator's club pages under Clubs (#1759)", () => {
@@ -439,7 +442,7 @@ describe("coordinator CSS (#1186)", () => {
     const block = css.slice(start, css.indexOf("/* Registration form builder editor shell (#1132)"));
     expect(block).not.toContain(":hover");
     expect(block).not.toMatch(/background check/i);
-    expect(css).toContain(".account-portal:has(.coordinator-shell)");
+    expect(css).toContain(".coordinator-shell {");
   });
 });
 
@@ -482,34 +485,27 @@ describe("coordinator shell header wiring (#1186, #442)", () => {
     mocks.getCurrentSession.mockResolvedValue({ user: null });
   });
 
-  it("shows the real coordinator's name, role and Waitlists", async () => {
+  it("shows the real coordinator's Waitlists tab", async () => {
     const out = await html();
-    expect(out).toContain("Sample Coordinator");
-    expect(out).toContain("Area Coordinator");
     expect(out).toContain("Waitlists");
     expect(out).toContain("Overview");
   });
 
   it.each([
-    ["Area Coordinator", { role: "AREA_COORDINATOR" }, "Acting as Area Coordinator"],
-    ["club director", { role: "CLUB_DIRECTOR", organizationId: "club-1" }, "Acting as club director"],
-  ])("shows no identity or Waitlists during a staff act-as as %s, and names that role", async (_label, acting, expectedLabel) => {
+    ["Area Coordinator", { role: "AREA_COORDINATOR" }],
+    ["club director", { role: "CLUB_DIRECTOR", organizationId: "club-1" }],
+  ])("shows no Waitlists during a staff act-as as %s (the bar names the role)", async (_label, acting) => {
     mocks.currentStaffActingContext.mockResolvedValue(acting);
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "staff-1", globalRole: "SYSTEM_ADMIN" } });
     const out = await html();
-    expect(out).toContain(expectedLabel);
     expect(out).not.toContain("Sample Coordinator");
-    expect(out).not.toContain("My account");
     expect(out).not.toContain("Waitlists");
-    expect(out).not.toContain("Sign out");
     expect(mocks.areaGrantFindUnique).not.toHaveBeenCalled();
   });
 
-  it("shows no identity or Waitlists while this session's second step is pending", async () => {
+  it("shows no Waitlists while this session's second step is pending", async () => {
     mocks.accountNeedsSecondStep.mockResolvedValue("VERIFY");
     const out = await html();
-    expect(out).not.toContain("Sample Coordinator");
-    expect(out).not.toContain("My account");
     expect(out).not.toContain("Waitlists");
   });
 

@@ -1,5 +1,6 @@
 import type { AccountNavItem } from "@/components/account-section-nav";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
+import { CLUB_TOOLS_LABEL, CLUB_TOOLS_PATH, clubToolPaths } from "@/modules/club-features/tools";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export { CLUB_PHONE_BAR_SLOTS, clubPhoneBarSplit, type ClubPhoneBarItem, type ClubPhoneBarKey } from "@/modules/club-rosters/portal-phone-bar";
@@ -39,7 +40,8 @@ export function clubPortalNavItems({
     // Supplies on hand live inside Orders (#654), so there is no separate Supplies entry.
     ...(roster ? [{ href: `${base}/orders`, label: "Orders", matchChildren: true, group: "Orders", hideGroupLabel: true }] : []),
     // One tab for every turned-on optional feature (#2104), so a feature never needs a tab of its own.
-    ...(clubTools ? [{ href: `${base}/tools`, label: "Club tools", group: "Club", hideGroupLabel: true }] : []),
+    // Each feature's own page (certificates, letters, ledger and so on) keeps this tab lit, since that is where its tile leads.
+    ...(clubTools ? [{ href: `${base}/${CLUB_TOOLS_PATH}`, label: CLUB_TOOLS_LABEL, matchChildren: true, alsoMatchPrefix: Object.values(clubToolPaths).map((path) => `${base}/${path}`), group: "Club", hideGroupLabel: true }] : []),
     ...(capabilities.manageTeam || capabilities.editProfile
       ? [{ href: `${base}/club-info`, label: "Club settings", group: "Club", hideGroupLabel: true }]
       : []),

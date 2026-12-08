@@ -48,7 +48,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-units": "Units",
   "club-messages": "Club messages",
   "card-payments": "Card payments",
-  "club-ledger": "Club ledger",
+  "club-ledger": "Club money",
   "requirement-tracking": "Requirement tracking",
 };
 

@@ -132,6 +132,11 @@
   --block-accent: #9cc7de;
   --block-soft: #1d3340;
 }
+@media (min-width: 861px) {
+  :root {
+    --calendar-bar-height: 172px;
+  }
+}
 @media (max-width: 760px) {
   :root {
     --calendar-bar-height: 172px;

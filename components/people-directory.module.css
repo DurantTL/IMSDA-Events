@@ -1,4 +1,4 @@
-/* People & access (#1275). Built to hold at 360px: rows stack, 44px targets, no sideways scroll. */
+/* Staff and access (#1275). Built to hold at 360px: rows stack, 44px targets, no sideways scroll. */
 .wrap { display: grid; gap: 14px; min-width: 0; }
 .search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .searchField { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
@@ -32,7 +32,7 @@
 .who { display: grid; gap: 2px; min-width: 0; }
 .who strong { color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.1rem); overflow-wrap: anywhere; }
 .who span { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
-/* The Area Coordinator import row under the People & access title (#1591). */
+/* The Area Coordinator import row under the Staff and access title (#1591). */
 .headerTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .headerTools > p, .headerTools > :global(.inline-notice) { flex-basis: 100%; margin: 0; }
 /* Controls (#1275 round b). */

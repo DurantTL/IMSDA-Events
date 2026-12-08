@@ -335,7 +335,7 @@ export function LoginForm({
       <label>Email address<EmailInput autoComplete="username" error={fieldErrors.email} errorId="sign-in-email_error" id="sign-in-email" label="Email address" maxLength={254} name="email" onValueChange={setEmail} required value={email} /></label>
       <label>Password<span className="password-field"><input id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required {...fieldErrorProps("sign-in-password_error", fieldErrors.password)} /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><FieldError id="sign-in-password_error">{fieldErrors.password}</FieldError></label>
       <div className="auth-form-row"><label className="checkbox-label"><input type="checkbox" name="remember" /> Keep email on this device</label><Link href="/account/forgot-password">Forgot password?</Link></div>
-      <p className="field-help">Team member who cannot sign in? <Link href="/forgot-password">Reset a team password</Link>.</p>
+      <p className="field-help">Team member who cannot sign in? <Link className="inline-text-link" href="/forgot-password">Reset a team password</Link>.</p>
       <SecurityCheck config={securityCheck} action="staff-sign-in" handleRef={check} emailCode={{ getEmail: () => email }} />
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="primary-button full-button" type="submit" disabled={busy}><LogIn aria-hidden="true" size={17} /> {busy ? "Signing in…" : "Sign in"}</button>
@@ -344,7 +344,7 @@ export function LoginForm({
         <span>Want one place to manage future registrations? Create an optional account. Registration itself never requires one.</span>
         <AccountComingSoonNotice />
         <Link className="secondary-button full-button" href="/account/sign-up">Create an account</Link>
-        <p className="field-help"><Link href="/recover-registration">Manage my registration without an account</Link>.</p>
+        <p className="field-help"><Link href="/recover-registration">Manage my registration without an account.</Link></p>
       </div>
     </form>
   );

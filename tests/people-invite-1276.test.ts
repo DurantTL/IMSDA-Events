@@ -774,7 +774,7 @@ describe("the pending invites list", () => {
       const { invites } = await listPendingInvites({ scope }, now);
       const clubs = invites.filter((entry) => entry.kind === "club");
       expect(Object.fromEntries(clubs.map((entry) => [entry.id, entry.from]))).toEqual({
-        imp: "From the club import", app: "From a club application", clb: "Added by the club", ppl: "Added in People & access", odd: "From the club import",
+        imp: "From the club import", app: "From a club application", clb: "Added by the club", ppl: "Added in Staff and access", odd: "From the club import",
       });
     }
     // No source narrows the read; accepted and cancelled stay out through the status filter, drafts stay in.
