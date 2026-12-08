@@ -6,6 +6,7 @@ import { listOrderableUnlinkedHonors, loadOrderWorkspace } from "@/modules/club-
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { listClubStock } from "@/modules/club-supplies/repository";
 import { syncHonorOrderNeeds } from "@/modules/honors/order-source";
+import { syncRecognitionOrderNeeds } from "@/modules/recognitions/order-source";
 import { loadUniformWorkspace } from "@/modules/uniforms/order-source";
 import { clubAccessClosed } from "@/components/club-access-closed";
 
@@ -25,7 +26,7 @@ export default async function ClubOrdersPage({ params }: { params: Promise<{ org
   if (access.state !== "OPEN") return clubAccessClosed(access);
   // An editor's visit records new completions as needs (ones on file are
   // skipped); a registrar's view-only visit reads what's on file and never writes.
-  if (access.capabilities.manageTeam) await syncHonorOrderNeeds(organizationId);
+  if (access.capabilities.manageTeam) { await syncHonorOrderNeeds(organizationId); await syncRecognitionOrderNeeds(organizationId); }
   // Uniforms load first: an editor's load drops departed members' NEEDED uniform needs (#497).
   const uniforms = await loadUniformWorkspace(organizationId, { forEditing: access.capabilities.manageTeam });
   return (

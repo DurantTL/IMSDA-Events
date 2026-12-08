@@ -17,8 +17,8 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
     const { eventId } = await context.params;
     await requireRecognitionsOn(eventId, actor);
     const { attendeeId, recognitionId } = markInputSchema.parse(await request.json());
-    await markRecognition(eventId, attendeeId, recognitionId, actor);
-    return jsonNoStore({ ok: true }, 201);
+    const result = await markRecognition(eventId, attendeeId, recognitionId, actor);
+    return jsonNoStore({ ok: true, ...result }, 201);
   } catch (error) { return recognitionApiError(error); }
 }
 
@@ -30,8 +30,8 @@ async function deleteHandler(request: Request, context: { params: Promise<{ even
     const { eventId } = await context.params;
     await requireRecognitionsOn(eventId, actor);
     const { attendeeId, recognitionId } = markInputSchema.parse(await request.json());
-    await undoRecognition(eventId, attendeeId, recognitionId, actor);
-    return jsonNoStore({ ok: true });
+    const result = await undoRecognition(eventId, attendeeId, recognitionId, actor);
+    return jsonNoStore({ ok: true, ...result });
   } catch (error) { return recognitionApiError(error); }
 }
 

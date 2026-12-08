@@ -44,7 +44,8 @@ import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
  * §6), that person's entries are deleted with it, in the same transaction.
  */
 
-export type MemberHonorActor = { accountId: string } | { userId: string; actAsId: string };
+/** `actAsId` is only for a staff "act as" director (#442); staff recording an honor for an event recognition (#1683) have none. */
+export type MemberHonorActor = { accountId: string } | { userId: string; actAsId?: string };
 
 export type MemberHonorErrorCode =
   | "MEMBER_NOT_FOUND"
@@ -73,7 +74,7 @@ const BULK_HONOR_TRANSACTION = { timeout: 60_000, maxWait: 10_000 };
 function actorAuditFields(actor: MemberHonorActor) {
   return {
     actorFields: "userId" in actor ? { actorUserId: actor.userId } : {},
-    metadata: "accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : { actAsId: actor.actAsId },
+    metadata: "accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : actor.actAsId ? { actAsId: actor.actAsId } : {},
   };
 }
 
@@ -108,6 +109,9 @@ async function activeRosterPersons(tx: Prisma.TransactionClient, organizationId:
  * records COMPLETED entries but deliberately does not apply the supersede
  * rule: it is outside #790 and unchanged. Its completion is newer, so every
  * reader already hides the older in-progress entry.
+ *
+ * Returns the entry created for each member (`memberId` to `entryId`), so a caller that
+ * must be able to take its own entry back (an event recognition, #1683) can name it.
  */
 export async function recordMemberHonorEntries(
   organizationId: string,
@@ -118,7 +122,8 @@ export async function recordMemberHonorEntries(
 ) {
   const problem = memberHonorEntryProblem(input, today(now));
   if (problem) throw new MemberHonorError("ENTRY_INVALID", problem);
-  await getPrisma().$transaction(async (tx) => {
+  return getPrisma().$transaction(async (tx) => {
+    const created: Array<{ memberId: string; entryId: string }> = [];
     const honor = await tx.honor.findUnique({ where: { id: input.honorId }, select: { id: true, name: true } });
     if (!honor) throw new MemberHonorError("HONOR_NOT_FOUND", "That honor could not be found.");
     const byMemberId = await activeRosterPersons(tx, organizationId, memberIds);
@@ -144,6 +149,7 @@ export async function recordMemberHonorEntries(
         },
         select: { id: true, seq: true },
       });
+      created.push({ memberId, entryId: entry.id });
       const who = actorAuditFields(actor);
       if (input.status === "COMPLETED") {
         await supersedeInProgressEntries(tx, { personId, honorId: input.honorId, organizationId, memberId }, entry, actor);
@@ -164,6 +170,7 @@ export async function recordMemberHonorEntries(
         },
       }, tx);
     }
+    return created;
   }, BULK_HONOR_TRANSACTION);
 }
 

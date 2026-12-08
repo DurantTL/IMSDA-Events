@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   markNeedsAlreadyAwarded: vi.fn(),
   listPickList: vi.fn(),
   syncHonorOrderNeeds: vi.fn(),
+  syncRecognitionOrderNeeds: vi.fn(),
   staffActing: vi.fn(),
   crossOrigin: vi.fn(),
 }));
@@ -45,6 +46,7 @@ vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: m
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: () => mocks.staffActing() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: (request: Request) => mocks.crossOrigin(request) }));
 vi.mock("@/modules/honors/order-source", () => ({ syncHonorOrderNeeds: mocks.syncHonorOrderNeeds }));
+vi.mock("@/modules/recognitions/order-source", () => ({ syncRecognitionOrderNeeds: mocks.syncRecognitionOrderNeeds }));
 vi.mock("@/modules/club-orders/repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/club-orders/repository")>("@/modules/club-orders/repository");
   return {
@@ -99,6 +101,7 @@ beforeEach(() => {
   mocks.findOrganization.mockResolvedValue({ type: "CLUB", isActive: true });
   mocks.staffActing.mockResolvedValue(null);
   mocks.syncHonorOrderNeeds.mockResolvedValue({ count: 0 });
+  mocks.syncRecognitionOrderNeeds.mockResolvedValue({ count: 0 });
   mocks.loadOrderWorkspace.mockResolvedValue({ helper: [], unmatched: [], awardable: [], waiting: [], firstOrderAt: null });
   mocks.setOrderListQuantity.mockResolvedValue({ itemId: "item-1", quantity: 2 });
   mocks.setOrderHonorLineQuantity.mockResolvedValue({ honorId: "honor-1", quantity: 3 });
@@ -116,6 +119,7 @@ describe("club order routes (#487, #654): permissioned like club supplies (#531)
     expect(read.status).toBe(200);
     expect(await read.json()).toMatchObject({ canEdit: true });
     expect(mocks.syncHonorOrderNeeds).toHaveBeenCalledWith("club-1");
+    expect(mocks.syncRecognitionOrderNeeds).toHaveBeenCalledWith("club-1");
     const write = await PUT_LINE(putRequest({ quantity: 2 }), lineCtx());
     expect(write.status).toBe(200);
     expect(mocks.setOrderListQuantity).toHaveBeenCalledWith("club-1", "item-1", 2, { accountId: "director-1" });
@@ -140,6 +144,7 @@ describe("club order routes (#487, #654): permissioned like club supplies (#531)
     expect(await read.json()).toMatchObject({ canEdit: false });
     // A view-only visit reads what's on file and never writes.
     expect(mocks.syncHonorOrderNeeds).not.toHaveBeenCalled();
+    expect(mocks.syncRecognitionOrderNeeds).not.toHaveBeenCalled();
     expect((await PUT_LINE(putRequest({ quantity: 1 }), lineCtx())).status).toBe(403);
     expect(mocks.setOrderListQuantity).not.toHaveBeenCalled();
     expect((await GET_CSV(new Request("https://events.imsda.test/x?view=list"), ctx())).status).toBe(200);
