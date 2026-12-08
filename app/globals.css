@@ -1334,11 +1334,11 @@ textarea:focus-visible {
   opacity: 0.55;
 }
 .checkin-tools { display: grid; grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr); gap: 12px; }
-.scan-card { display: flex; align-items: center; gap: 13px; border: 0; border-radius: 17px; background: var(--imsda-purple); color: white; cursor: pointer; padding: 17px; text-align: left; box-shadow: var(--shadow); }
+.scan-card { display: flex; align-items: center; gap: 13px; border: 0; border-radius: 17px; background: var(--imsda-navy); color: white; cursor: pointer; padding: 17px; text-align: left; box-shadow: var(--shadow); }
 .scan-card strong,
 .scan-card small { display: block; }
 .scan-card strong { font-size: max(var(--type-staff-floor, 0px), 0.78rem); }
-.scan-card small { margin-top: 3px; color: #dfd2eb; font-size: max(var(--type-floor, 0px), 0.63rem); }
+.scan-card small { margin-top: 3px; color: var(--imsda-navy-soft); font-size: max(var(--type-floor, 0px), 0.63rem); }
 .checkin-tools .search-field { padding: 0 4px 0 12px; }
 .arrival-row { grid-template-columns: auto 1fr auto auto; }
 .arrival-time { color: var(--muted); font-size: max(var(--type-floor, 0px), 0.67rem); }
@@ -1955,6 +1955,22 @@ body:has(.auth-page) { padding-bottom: 0; }
 }
 .public-registration-embed .public-registration-header {
   display: none;
+}
+.public-registration-embed [data-shared-top-bar] {
+  display: none;
+}
+/* The sign-in style pages sit under the shared top bar: the body is a column, the bar takes the height it needs and the page grows into the rest of the screen (no fixed bar height to guess). */
+body:has(> [data-shared-top-bar] + .auth-page) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(> [data-shared-top-bar] + .auth-page) > [data-shared-top-bar] {
+  flex: 0 0 auto;
+}
+[data-shared-top-bar] + .auth-page {
+  flex: 1 0 auto;
+  min-height: 0;
 }
 .public-registration-embed .public-registration-page {
   min-height: 0;
@@ -2997,7 +3013,7 @@ body:has(.auth-page) { padding-bottom: 0; }
   gap: 30px;
   margin: 28px auto 22px;
   border-radius: 26px;
-  background: linear-gradient(120deg, var(--imsda-navy-deep), #07577d 68%, var(--imsda-purple) 135%);
+  background: linear-gradient(120deg, var(--imsda-navy-deep), var(--imsda-navy));
   color: white;
   padding: 34px 36px;
   box-shadow: 0 22px 55px rgba(0, 44, 69, 0.18);
@@ -3201,6 +3217,9 @@ body:has(.auth-page) { padding-bottom: 0; }
 }
 .public-registration-step-hint { display: none; margin: 8px 0 0; color: var(--muted); font-size: var(--text-helper-min); text-align: center; }
 @media (max-width: 768px) { .public-registration-step-hint { display: block; } }
+.public-registration-step-path { display: none; margin: 8px 0 0; color: var(--muted); font-size: var(--text-helper-min); line-height: 1.5; text-align: center; overflow-wrap: anywhere; }
+.public-registration-step-path .is-current { color: var(--imsda-purple); font-weight: 800; }
+@media (max-width: 768px) { .public-registration-step-path { display: block; } }
 /* #1042: steps already reached are buttons; they look like the plain items. */
 .public-registration-progress li > button {
   display: flex;
@@ -3663,7 +3682,7 @@ body:has(.auth-page) { padding-bottom: 0; }
 /* #1060: one focus ring. The wrapper draws it (outline from the shared rule); the trigger and the wrapper's own shadow add none. */
 .searchable-select.is-phone-trigger .searchable-select-control:focus-within { box-shadow: none; }
 :root:root:root .searchable-select.is-phone-trigger .searchable-select-control > button.searchable-select-trigger:focus-visible { outline: 0; box-shadow: none; }
-.searchable-select.is-phone-trigger .searchable-select-control > button.searchable-select-trigger { width: 100%; height: auto; place-items: unset; }
+.searchable-select.is-phone-trigger .searchable-select-control > button.searchable-select-trigger { display: flex; width: 100%; height: auto; place-items: unset; }
 .searchable-select.is-phone-trigger .searchable-select-control > button.searchable-select-clear { width: 44px; height: 44px; }
 .searchable-select-picker {
   position: fixed;
@@ -3837,13 +3856,13 @@ body:has(.auth-page) { padding-bottom: 0; }
 }
 .public-registration-step-actions .is-continue {
   min-width: 160px;
-  border: 1px solid var(--imsda-purple);
-  background: var(--imsda-purple);
+  border: 1px solid var(--imsda-navy);
+  background: var(--imsda-navy);
   color: white;
-  box-shadow: 0 9px 22px rgba(88, 44, 131, 0.16);
 }
 .public-registration-step-actions .is-continue:hover {
-  background: #4a2470;
+  border-color: var(--imsda-navy-deep);
+  background: var(--imsda-navy-deep);
 }
 
 .public-registration-review {
@@ -10766,7 +10785,7 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
 .module-request-form { display: grid; gap: 6px; margin-top: 12px; }
 .module-request-form textarea { width: 100%; border: 1px solid var(--field-border); border-radius: 10px; background: #fbfcfd; color: var(--ink); padding: 10px 11px; font: inherit; resize: vertical; line-height: 1.5; }
 .module-request-form small { color: var(--muted, #5b6b73); }
-.module-request-form .primary-button { justify-self: start; }
+.module-request-form .secondary-button { justify-self: start; }
 .module-request-state { margin: 10px 0 0; font-size: max(var(--type-staff-floor, 0px), 0.85rem); }
 .module-request-state[data-status="DECLINED"] { color: var(--coral); }
 .module-request-status { margin: 10px 0; padding-left: 18px; }
@@ -12626,6 +12645,9 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
 .attendee-reg-group { margin: 0 0 10px; color: var(--imsda-navy); font-size: 1.05rem; }
 .attendee-verified { display: grid; gap: 10px; }
 .attendee-verified h2 { margin: 0; font-size: 1.15rem; }
+.attendee-verified > p { margin: 0; overflow-wrap: anywhere; }
+.attendee-verified-more summary { display: flex; min-height: 44px; align-items: center; cursor: pointer; font-weight: 700; }
+.attendee-verified-more ul { margin-top: 4px; }
 .attendee-verified ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
 .attendee-verified li { overflow-wrap: anywhere; }
 .attendee-verified-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; }
@@ -13009,6 +13031,8 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
 .event-featured-list > li { min-width: 0; }
 .event-photo-card-featured { border-top: 4px solid var(--imsda-gold); }
 .event-photo-card-featured .event-photo-card-body :is(h3, h4) { font-size: 1.375rem; }
+/* A card with no photo is a short branded band, not a 16:9 box (a single featured card spans the page and would be ~660px tall). */
+.event-photo-card.is-plain .event-photo-card-media { aspect-ratio: auto; height: 120px; }
 @media (min-width: 761px) {
   .event-photo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); overflow: visible; scroll-snap-type: none; padding-bottom: 4px; }
   .event-photo-list > li { flex: none; }
@@ -13160,6 +13184,8 @@ html:has(.calendar-sticky-bar) { scroll-padding-top: calc(var(--calendar-bar-hei
 .calendar-sticky-bar .calendar-month-nav h2 { min-width: 150px; font-size: 1.1rem; }
 .calendar-sticky-bar .calendar-categories { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; padding-bottom: 2px; }
 .calendar-sticky-bar .calendar-categories a { font-size: 0.875rem; }
+/* Wide screens have room: the chips wrap onto a second line instead of being clipped at the edge (phones keep the sideways scroll). */
+@media (min-width: 861px) { .calendar-sticky-bar .calendar-categories { flex-wrap: wrap; overflow-x: visible; } :root { --calendar-bar-height: 172px; } }
 :root .calendar-sticky-bar .calendar-month-nav .secondary-button { width: 44px; min-width: 44px; min-height: 44px; }
 .calendar-sticky-bar .calendar-categories a[aria-current="page"] { border-color: var(--imsda-navy); background: var(--imsda-navy); color: #fff; }
 .calendar-sticky-bar a:focus-visible, .calendar-month-more > summary:focus-visible, .calendar-subscribe-toggle:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }

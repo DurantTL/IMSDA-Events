@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 // The header's session links read cookies and the database (#1009); they have their own tests.
 vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));

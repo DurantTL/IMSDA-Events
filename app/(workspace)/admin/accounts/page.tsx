@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { firstParam } from "@/lib/search-params";
 
-export const metadata: Metadata = { title: "People & access" };
+export const metadata: Metadata = { title: "Staff and access" };
 
-/** Accounts moved into People & access (#1275); the search carries over. */
+/** Accounts moved into Staff and access (#1275); the search carries over. */
 export default async function AttendeeAccountsPage({
   searchParams,
 }: {

@@ -11,8 +11,8 @@ import { containsAnyOf } from "@/lib/server-search";
 import { clampPage } from "@/lib/pagination";
 
 /**
- * Invites still waiting on the person (#1276), for the People & access list and the person page: every open club role invite (from the club import, a club application,
- * a club's own director or People & access), Area Coordinator invites, and (full scope only) staff logins that were invited and have not
+ * Invites still waiting on the person (#1276), for the Staff and access list and the person page: every open club role invite (from the club import, a club application,
+ * a club's own director or Staff and access), Area Coordinator invites, and (full scope only) staff logins that were invited and have not
  * activated. A Clubs Administrator never sees staff logins. Expired invites are listed as expired: they can still be
  * resent or cancelled.
  */
@@ -34,7 +34,7 @@ export type PendingInvite = {
   signUpUrl?: string;
 };
 
-/** Invites per page on People & access. The list is paged in the database from its three sources, so every invite is reachable (#1492). */
+/** Invites per page on Staff and access. The list is paged in the database from its three sources, so every invite is reachable (#1492). */
 export const PENDING_INVITES_PAGE_SIZE = 25;
 
 const clubSelect = { id: true, source: true, status: true, email: true, name: true, role: true, sentAt: true, createdAt: true, expiresAt: true, organization: { select: { name: true } } } as const;
@@ -53,7 +53,7 @@ export function clubInviteFromLabel(source: string): string {
   switch (source) {
     case "APPLICATION": return "From a club application";
     case "CLUB": return "Added by the club";
-    case "PEOPLE": return "Added in People & access";
+    case "PEOPLE": return "Added in Staff and access";
     default: return "From the club import";
   }
 }
@@ -158,7 +158,7 @@ export async function listPendingInvites(
 }
 
 /**
- * One page of the merged list for People & access, with the true total (#1492). The three sources are counted in the
+ * One page of the merged list for Staff and access, with the true total (#1492). The three sources are counted in the
  * database. A page needs the newest `skip + pageSize` of each source: club and Area Coordinator invites are read in the
  * database in sent-date order (sent ones by `sentAt`, unsent ones by `createdAt`, which is what a row's date falls back to), and
  * the three are merged with `comparePendingInvites` and cut to the page. Staff logins not yet activated have a date that comes from their

@@ -134,12 +134,12 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <section className="page-stack">
     <PageHeader
       title={staffPageTitles.registrations}
-      description={<>A registration is one sign-up with everyone it covers. For one row per person, open the <a className={listStyles.descLink} href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendee list</a>.</>}
+      description={<>A registration is one sign-up with everyone it covers. For one row per person, open the <a className={listStyles.descLink} href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendees</a>.</>}
       primary={canEdit ? <a className="primary-button" href={`/events/${event.slug}`} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" size={17} /> Start registration</a> : undefined}
       extra={<div className={listStyles.helpSlot}><StaffContextualHelp guideId="find-a-registration" event={requested} /></div>}
       actions={<>
         {/* Attendee list and Imports left the sidebar (#964); this page reaches them. The list needs the same permission as this page. */}
-        <li><a href={`/people/attendees?event=${encodeURIComponent(event.id)}`}><ListChecks aria-hidden="true" size={16} /> Attendee list</a></li>
+        <li><a href={`/people/attendees?event=${encodeURIComponent(event.id)}`}><ListChecks aria-hidden="true" size={16} /> Attendees</a></li>
         {permissions.includes("MANAGE_IMPORTS") && <li><a href={`/imports?event=${encodeURIComponent(event.id)}`}><FileUp aria-hidden="true" size={16} /> Imports</a></li>}
         {/* Registrations staff start for someone by phone, on paper or at the door (#1510): a draft the registrant finishes. */}
         {canEdit && event.audience !== "CLUB" && <li><a href={`/people/staff-drafts?event=${encodeURIComponent(event.id)}`}><Phone aria-hidden="true" size={16} /> Phone and paper registrations</a></li>}

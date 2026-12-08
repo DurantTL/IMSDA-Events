@@ -12,7 +12,7 @@ import styles from "./people-directory.module.css";
 const BASE = "/api/admin/area-coordinator-invites";
 
 /**
- * People & access, system administrators only (#1608): upload the Area Coordinator list (saved as pending invites, nothing
+ * Staff and access, system administrators only (#1608): upload the Area Coordinator list (saved as pending invites, nothing
  * emailed), then one button sends them all after a confirmation that states how many emails go out.
  */
 export function AreaCoordinatorImport({ pendingCount }: { pendingCount: number }) {

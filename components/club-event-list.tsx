@@ -31,7 +31,7 @@ export function ClubEventList({ events, organizationId }: { events: ClubEventSum
   return (
     <section className="public-manage-card" aria-labelledby="club-events-heading">
       <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">Register your club</p>
+        <p className="public-registration-eyebrow">{events.length === 0 ? "Events" : "Register your club"}</p>
         <h2 id="club-events-heading">Club events</h2>
       </div>
       {events.length === 0 ? (
@@ -39,6 +39,7 @@ export function ClubEventList({ events, organizationId }: { events: ClubEventSum
           <p className="public-manage-empty">
             <CalendarDays size={17} aria-hidden="true" /> No club events yet. Club events billed to your church appear here once the conference publishes registration. If you expected one, contact the conference office.
           </p>
+          <p className="field-help">When registration opens, each event shows its dates, where your club stands and a Register button.</p>
           <ClubSetupHelp base={`/account/clubs/${organizationId}`} context="club events" id="events-none-published" />
         </>
       ) : (

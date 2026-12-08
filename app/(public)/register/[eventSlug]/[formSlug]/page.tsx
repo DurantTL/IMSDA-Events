@@ -22,6 +22,7 @@ import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import { isArchivedPublicEventSlug } from "@/modules/events/public-repository";
 import { getPublicRegistrationExperience } from "@/modules/forms/public-repository";
 import { clubEventEntryRedirect } from "@/modules/general-link-registrations/repository";
+import { publicTopBarSlots } from "@/components/public-site-bar";
 import { RegistrationThemeScope } from "@/components/registration-theme-scope";
 import { publicRegistrationBrandingImages } from "@/components/registration-branding-urls";
 import { getPublishedThemeRowBySlug } from "@/modules/registration-themes/repository";
@@ -129,6 +130,7 @@ export default async function PublicRegistrationPage({
     <PublicMetricsBeacon hits={[{ metric: "REGISTRATION_START", dimension: eventSlug }]} />
     <PublicRegistrationForm
       formsHelpContact={formsHelpContact}
+      topBarSlots={publicTopBarSlots()}
       event={{
         ...experience.event,
         startsAt: serializeDate(experience.event.startsAt),

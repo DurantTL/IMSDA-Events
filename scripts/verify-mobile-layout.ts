@@ -354,7 +354,7 @@ const pages: PageSpec[] = [
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
   { ...club("calendar", "/calendar"), expectText: /Club calendar/ },
   // Optional club ledger (#1693): switched on for the club by this script's seed.
-  { ...club("ledger", "/ledger"), expectText: /Club ledger/ },
+  { ...club("ledger", "/ledger"), expectText: /Club money/ },
   // Dues, a receipt and the year-end summary (#1693, piece 2): the dues page lists the roster, and the receipt is for one synthetic payment seeded below.
   { ...club("ledger-dues", "/ledger/dues"), expectText: /Club dues/ },
   { ...club("ledger-receipt", `/ledger/receipts/${ledgerReceiptId}`), expectText: /Receipt number/ },
@@ -565,7 +565,7 @@ const pages: PageSpec[] = [
   { ...staff("admin-hub-events", "/admin/hubs/events", "system-admin"), expectText: /Start something/ },
   { ...staff("admin-hub-clubs", "/admin/hubs/clubs", "system-admin"), expectText: /Directory/ },
   { ...staff("admin-hub-people", "/admin/hubs/people", "system-admin"), expectText: /Health records/ },
-  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Building blocks/ },
+  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Templates and saved questions/ },
   { ...staff("admin-hub-catalogs", "/admin/hubs/catalogs", "system-admin"), expectText: /Website and email/ },
   // Break-glass and legal holds (#1617). The audit server runs with HEALTH_RECORDS_ENABLED off, so the page skips the
   // acknowledgment gate and shows the real grants and holds.
@@ -618,7 +618,7 @@ const pages: PageSpec[] = [
   staff("background-checks-events", "/admin/organizations/background-checks?view=events", "system-admin"),
   staff("club-as-director", `/admin/organizations/${clubA}/club`, "system-admin"),
   staff("club-as-director-honors", `/admin/organizations/${clubA}/club/honors`, "system-admin"),
-  // People & access (#1275): the list, and one person (the seeded Registration manager, a non-admin staff login with an event membership) with its boxes.
+  // Staff and access (#1275): the list, and one person (the seeded Registration manager, a non-admin staff login with an event membership) with its boxes.
   staff("people", "/admin/people?q=imsda-events.test", "system-admin"),
   // Filters active (#1321): chips, a role mix with a seeded event and club.
   staff("people-filtered", `/admin/people?role=club-director&role=club-deputy&role=event-event-admin&event=${eventId}&club=${clubA}`, "system-admin"),

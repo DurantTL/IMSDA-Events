@@ -1,8 +1,8 @@
 /**
- * Proves the Pending invites list on People & access is paged in the database across its three sources (#1492), against a
+ * Proves the Pending invites list on Staff and access is paged in the database across its three sources (#1492), against a
  * real PostgreSQL database, with fictitious invites it creates and removes itself:
  *
- * - club role invites (from the import, an application, a club and People & access), Area Coordinator invites and not-yet-activated staff logins are merged into one list, newest first;
+ * - club role invites (from the import, an application, a club and Staff and access), Area Coordinator invites and not-yet-activated staff logins are merged into one list, newest first;
  * - the total is the true count of all three, not a cap;
  * - every invite is on exactly one page, and the pages joined are the whole list in the same order as the unpaged read;
  * - a page past the end is clamped to the last page;

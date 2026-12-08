@@ -182,7 +182,7 @@ describe("the System destinations on the phone", () => {
     expect(groups.map((group) => [group.label, group.items.map((item) => item.label)])).toEqual(
       systemNavGroups.map((group) => [group.label, group.items.map((item) => item.label)]),
     );
-    expect(groups.flatMap((group) => group.items).filter((item) => item.active).map((item) => item.label)).toEqual(["People & access"]);
+    expect(groups.flatMap((group) => group.items).filter((item) => item.active).map((item) => item.label)).toEqual(["Staff and access"]);
     expect(systemMenuGroups({ isSystemAdmin: false, pathname: "/admin", selectedEventId: "evt_one" })).toEqual([]);
     expect(systemMenuStillAllowed({ isSystemAdmin: false })).toBe(false);
     expect(systemMenuReturnsFocus("navigate")).toBe(false);
@@ -234,7 +234,7 @@ describe("distinct tool collections", () => {
     const destinations = buildSearchDestinations({ isSystemAdmin: true, selectedEventId: "evt_one", permissions: eventPermissions, clubOversight: true, clubEvent: true, clubFormsAccess: true });
     const teams = destinations.filter((entry) => entry.label === "Team");
     expect(teams.map((entry) => `${entry.scope}:${entry.href.split("?")[0]}`).sort()).toEqual(["Event:/staff"]);
-    const people = destinations.filter((entry) => entry.label === "People & access");
+    const people = destinations.filter((entry) => entry.label === "Staff and access");
     expect(people.map((entry) => `${entry.scope}:${entry.href.split("?")[0]}`)).toEqual(["System:/admin/people"]);
   });
 });
@@ -263,7 +263,7 @@ describe("old to new route mapping", () => {
       "/finance/square-payments", "/check-in/badges", "/check-in/passes", "/check-in/assets",
     ];
     for (const route of frozen) expect(routeOf(route), route).toBeDefined();
-    expect(routeOf("/admin/people", "System")).toMatchObject({ group: "People", label: "People & access" });
+    expect(routeOf("/admin/people", "System")).toMatchObject({ group: "People", label: "Staff and access" });
     expect(routeOf("/admin/team")?.destinationPath).toBe("/admin/people");
     expect(routeOf("/admin/accounts")?.destinationPath).toBe("/admin/people");
     expect(routeOf("/staff", "Event")).toMatchObject({ label: "Team" });
@@ -476,7 +476,7 @@ describe("phone search on System pages", () => {
     expect(bar).toContain("destinations={launcher.destinations}");
     expect(read("components/app-shell.tsx")).toContain("destinations: searchDestinations");
     const admin = buildSearchDestinations({ isSystemAdmin: true, selectedEventId: "", permissions: [], clubOversight: false, clubEvent: false, clubFormsAccess: false });
-    expect(searchDestinations(admin, "invite staff").map((entry) => entry.label)).toContain("People & access");
+    expect(searchDestinations(admin, "invite staff").map((entry) => entry.label)).toContain("Staff and access");
     const other = buildSearchDestinations({ isSystemAdmin: false, selectedEventId: "", permissions: [], clubOversight: false, clubEvent: false, clubFormsAccess: false });
     expect(other.some((entry) => entry.scope === "System")).toBe(false);
   });
