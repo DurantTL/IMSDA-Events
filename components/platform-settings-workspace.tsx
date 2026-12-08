@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { TabList, TabPanel } from "@/components/tab-list";
+import { platformTabs, type PlatformTab } from "@/components/platform-settings-tabs";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useConfirm } from "@/components/use-confirm";
 import { Building2, CalendarPlus, FileText, Mail, Megaphone, Save, Wrench } from "lucide-react";
@@ -47,6 +49,36 @@ function OwnerChip({ id }: { id: (typeof settingOwnership)[number]["id"] }) {
   const owner = settingOwnership.find((group) => group.id === id)!.owner;
   return <span className="status-chip neutral" data-owner-chip="">{owner}</span>;
 }
+
+/**
+ * The four tabs (design change 5). Every section stays mounted and is only hidden, so nothing typed is lost when you move
+ * between tabs, and the one form and its one save cover all of them.
+ */
+const headingTab: Record<string, PlatformTab> = {
+  "leader-directory-switch-heading": "organization",
+  "platform-identity-heading": "organization",
+  "platform-homepage-heading": "organization",
+  "homepage-ministries-heading": "organization",
+  "platform-defaults-heading": "events",
+  "platform-email-layout-heading": "emails",
+  "platform-invoices-heading": "emails",
+  "platform-alerts-heading": "alerts",
+  "platform-advanced-heading": "alerts",
+};
+const fieldTab: Partial<Record<PlatformSettingsField, PlatformTab>> = {
+  defaultTimezone: "events",
+  defaultAttendeeEditPolicy: "events",
+  emailHeaderName: "emails",
+  emailClubHeaderName: "emails",
+  emailHelpEmail: "emails",
+  emailHelpPhone: "emails",
+  invoiceHeaderDepartment: "emails",
+  invoiceHeaderOrganization: "emails",
+  invoiceHeaderAddress: "emails",
+  invoiceHeaderPhone: "emails",
+  passkeyRpId: "alerts",
+};
+const tabOfField = (key: PlatformSettingsField): PlatformTab => fieldTab[key] ?? "organization";
 
 type Draft = PlatformSettingsDraft;
 
@@ -99,6 +131,7 @@ export function PlatformSettingsWorkspace({
   initialAiImages,
   initialMinistries,
   environmentStatus = null,
+  initialTab = "organization",
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
@@ -107,6 +140,8 @@ export function PlatformSettingsWorkspace({
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
+  /** From `?tab=` in the address, so a link lands on the right tab. */
+  initialTab?: PlatformTab;
 }) {
   const { confirm: askConfirm, confirmDialog } = useConfirm();
   const [settings, setSettings] = useState(initialSettings);
@@ -117,6 +152,23 @@ export function PlatformSettingsWorkspace({
   // The Advanced group is closed on load. It opens by itself when the passkey domain inside it is edited, collides or fails,
   // so a problem is never hidden in a closed disclosure.
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [tab, setTab] = useState<PlatformTab>(initialTab);
+  function selectTab(next: PlatformTab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "organization") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+  // An old link to one section (#platform-alerts-heading and so on) opens the tab that holds it.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    const target = headingTab[id];
+    if (!target) return;
+    // The address bar is only known in the browser, so the tab follows it after the first paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab(target);
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }, []);
 
   // The invoice phone gets the shared check inline (#1193); the saved phone is the one already stored, which is flagged but never blocks.
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -136,6 +188,8 @@ export function PlatformSettingsWorkspace({
   const emailLayoutBlocking = !nameCheck.ok || !clubNameCheck.ok || !emailCheck.ok;
   const changes = platformSettingsChanges(draftFrom(settings), draft);
   const dirty = changes.length > 0;
+  const changedTabs = platformTabs.map((item) => item.key).filter((key) => changes.some((change) => tabOfField(change.field) === key));
+  const otherTabLabels = platformTabs.filter((item) => item.key !== tab && changedTabs.includes(item.key)).map((item) => item.label);
   const shownOutcome = outcome?.kind === "conflict" && !dirty ? null : outcome;
   useUnsavedChangesGuard(dirty, "These platform settings have not been saved. Leave and discard the changes?");
 
@@ -181,6 +235,9 @@ export function PlatformSettingsWorkspace({
   }, [saving, focusRequest]);
   const focusFirstInvalid = (keys: PlatformSettingsField[]) => {
     if (keys.includes("passkeyRpId")) setAdvancedOpen(true);
+    // The first problem may sit on a tab that is not showing, so show it first.
+    const first = platformSettingsFields.find((key) => keys.includes(key));
+    if (first) setTab(tabOfField(first));
     setFocusRequest({ keys });
   };
 
@@ -265,6 +322,8 @@ export function PlatformSettingsWorkspace({
           ) as Draft);
         }
         if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) setAdvancedOpen(true);
+        const conflicting = platformSettingsFields.find((key) => Array.isArray(result.fields) && result.fields.includes(key));
+        if (conflicting) setTab(tabOfField(conflicting));
         setOutcome({
           kind: "conflict",
           message: result.message ?? "Someone else saved platform settings since you opened this page.",
@@ -324,14 +383,29 @@ export function PlatformSettingsWorkspace({
 
       {confirmDialog}
 
-      <LeaderDirectorySwitch initial={initialLeaderDirectory} />
+      <TabList
+        label="Platform settings"
+        className="communications-tabs"
+        selectedClassName="active"
+        selectedKey={tab}
+        onSelect={(key) => selectTab(key as PlatformTab)}
+        tabs={platformTabs.map(({ key, label }) => ({
+          key,
+          id: `platform-tab-${key}`,
+          panelId: `platform-panel-${key}`,
+          label: <>{label}{changedTabs.includes(key) && key !== tab && <span className="unsaved-dot"><span className="sr-only"> (unsaved changes)</span></span>}</>,
+        }))}
+      />
 
-      <DiscordAlertsPanel initial={initialDiscordAlerts} />
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+
+      <div><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
 
       {initialAiImages && <AiImageSettingsPanel initial={initialAiImages} />}
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>
+        <TabPanel id={`platform-panel-organization`} tabId="platform-tab-organization" hidden={tab !== "organization"}>
         <section className="panel" aria-labelledby="platform-identity-heading">
           <div className="section-heading">
             <div>
@@ -402,6 +476,32 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
+        <section className="panel" aria-labelledby="platform-homepage-heading">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow"><Megaphone aria-hidden="true" size={14} /> Public homepage</p>
+              <h2 id="platform-homepage-heading">Homepage help contact</h2><OwnerChip id="platform-homepage-heading" />
+            </div>
+          </div>
+          <p className="settings-ownership"><strong>Central value.</strong> Shown on the public front page right away.</p>
+          <p className="field-help platform-note">
+            Shown at the bottom of the front page as &ldquo;Need help? Call &hellip; or email &hellip;&rdquo;. Leave a field blank to leave that part out; with both
+            blank no help line shows. This is separate from the alert addresses, which are internal.
+          </p>
+          <label>Help phone
+            <PhoneInput {...invalidProps("publicHelpPhone")} autoComplete="off" id={fieldId("publicHelpPhone")} label="Help phone" onBlur={() => setHelpPhoneTouched(true)} onValueChange={(value) => edit("publicHelpPhone", value)} showNow={helpPhoneTouched} stored={settings.publicHelpPhone} value={draft.publicHelpPhone} />
+            <small>A phone number the public can call, like (515) 555-0100.</small>
+            {fieldError("publicHelpPhone")}
+          </label>
+          <label>Help email
+            <input autoComplete="off" maxLength={200} type="email" {...field("publicHelpEmail")} {...invalidProps("publicHelpEmail")} />
+            <small>An address the public can write to. Shown as typed, saved in lower case.</small>
+            {fieldError("publicHelpEmail")}
+          </label>
+        </section>
+
+        </TabPanel>
+        <TabPanel id={`platform-panel-events`} tabId="platform-tab-events" hidden={tab !== "events"}>
         <section className="panel" aria-labelledby="platform-defaults-heading">
           <div className="section-heading">
             <div>
@@ -442,30 +542,8 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel" aria-labelledby="platform-homepage-heading">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow"><Megaphone aria-hidden="true" size={14} /> Public homepage</p>
-              <h2 id="platform-homepage-heading">Homepage help contact</h2><OwnerChip id="platform-homepage-heading" />
-            </div>
-          </div>
-          <p className="settings-ownership"><strong>Central value.</strong> Shown on the public front page right away.</p>
-          <p className="field-help platform-note">
-            Shown at the bottom of the front page as &ldquo;Need help? Call &hellip; or email &hellip;&rdquo;. Leave a field blank to leave that part out; with both
-            blank no help line shows. This is separate from the alert addresses, which are internal.
-          </p>
-          <label>Help phone
-            <PhoneInput {...invalidProps("publicHelpPhone")} autoComplete="off" id={fieldId("publicHelpPhone")} label="Help phone" onBlur={() => setHelpPhoneTouched(true)} onValueChange={(value) => edit("publicHelpPhone", value)} showNow={helpPhoneTouched} stored={settings.publicHelpPhone} value={draft.publicHelpPhone} />
-            <small>A phone number the public can call, like (515) 555-0100.</small>
-            {fieldError("publicHelpPhone")}
-          </label>
-          <label>Help email
-            <input autoComplete="off" maxLength={200} type="email" {...field("publicHelpEmail")} {...invalidProps("publicHelpEmail")} />
-            <small>An address the public can write to. Shown as typed, saved in lower case.</small>
-            {fieldError("publicHelpEmail")}
-          </label>
-        </section>
-
+        </TabPanel>
+        <TabPanel id={`platform-panel-emails`} tabId="platform-tab-emails" hidden={tab !== "emails"}>
         <section className="panel" aria-labelledby="platform-email-layout-heading">
           <div className="section-heading">
             <div>
@@ -551,6 +629,8 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
+        </TabPanel>
+        <TabPanel id={`platform-panel-alerts`} tabId="platform-tab-alerts" hidden={tab !== "alerts"}>
         <section className="panel" aria-labelledby="platform-alerts-heading">
           <div className="section-heading">
             <div>
@@ -595,6 +675,8 @@ export function PlatformSettingsWorkspace({
             </div>
           </details>
         </section>
+
+        </TabPanel>
         </fieldset>
 
         {shownOutcome?.kind === "conflict" && (
@@ -617,6 +699,7 @@ export function PlatformSettingsWorkspace({
         {dirty && (
           <div className="settings-changes">
             <h3>Changes to save</h3>
+            {otherTabLabels.length > 0 && <p className="field-help">Also changed on: {otherTabLabels.join(", ")}.</p>}
             <ul>
               {changes.map((change) => (
                 <li key={change.field}>
@@ -655,7 +738,7 @@ export function PlatformSettingsWorkspace({
         Notices, announcements, featured events, header links and the footer are edited, previewed and published on <Link className="text-button" href="/admin/site-content">Homepage &amp; site content</Link>.
       </p>
 
-      <HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} />
+      <div><HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} /></div>
     </div>
   );
 }
