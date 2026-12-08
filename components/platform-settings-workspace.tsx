@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { TabList } from "@/components/tab-list";
+import { platformTabs, type PlatformTab } from "@/components/platform-settings-tabs";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useConfirm } from "@/components/use-confirm";
 import { Building2, CalendarPlus, FileText, Mail, Megaphone, Save, Wrench } from "lucide-react";
@@ -45,6 +47,36 @@ function OwnerChip({ id }: { id: (typeof settingOwnership)[number]["id"] }) {
   const owner = settingOwnership.find((group) => group.id === id)!.owner;
   return <span className="status-chip neutral" data-owner-chip="">{owner}</span>;
 }
+
+/**
+ * The four tabs (design change 5). Every section stays mounted and is only hidden, so nothing typed is lost when you move
+ * between tabs, and the one form and its one save cover all of them.
+ */
+const headingTab: Record<string, PlatformTab> = {
+  "leader-directory-switch-heading": "organization",
+  "platform-identity-heading": "organization",
+  "platform-homepage-heading": "organization",
+  "homepage-ministries-heading": "organization",
+  "platform-defaults-heading": "events",
+  "platform-email-layout-heading": "emails",
+  "platform-invoices-heading": "emails",
+  "platform-alerts-heading": "alerts",
+  "platform-advanced-heading": "alerts",
+};
+const fieldTab: Partial<Record<PlatformSettingsField, PlatformTab>> = {
+  defaultTimezone: "events",
+  defaultAttendeeEditPolicy: "events",
+  emailHeaderName: "emails",
+  emailClubHeaderName: "emails",
+  emailHelpEmail: "emails",
+  emailHelpPhone: "emails",
+  invoiceHeaderDepartment: "emails",
+  invoiceHeaderOrganization: "emails",
+  invoiceHeaderAddress: "emails",
+  invoiceHeaderPhone: "emails",
+  passkeyRpId: "alerts",
+};
+const tabOfField = (key: PlatformSettingsField): PlatformTab => fieldTab[key] ?? "organization";
 
 type Draft = PlatformSettingsDraft;
 
@@ -96,6 +128,7 @@ export function PlatformSettingsWorkspace({
   initialDiscordAlerts,
   initialMinistries,
   environmentStatus = null,
+  initialTab = "organization",
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
@@ -103,6 +136,8 @@ export function PlatformSettingsWorkspace({
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
+  /** From `?tab=` in the address, so a link or the back button lands on the right tab. */
+  initialTab?: PlatformTab;
 }) {
   const { confirm: askConfirm, confirmDialog } = useConfirm();
   const [settings, setSettings] = useState(initialSettings);
@@ -113,6 +148,23 @@ export function PlatformSettingsWorkspace({
   // The Advanced group is closed on load. It opens by itself when the passkey domain inside it is edited, collides or fails,
   // so a problem is never hidden in a closed disclosure.
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [tab, setTab] = useState<PlatformTab>(initialTab);
+  function selectTab(next: PlatformTab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "organization") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+  // An old link to one section (#platform-alerts-heading and so on) opens the tab that holds it.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    const target = headingTab[id];
+    if (!target) return;
+    // The address bar is only known in the browser, so the tab follows it after the first paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab(target);
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }, []);
 
   // The invoice phone gets the shared check inline (#1193); the saved phone is the one already stored, which is flagged but never blocks.
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -132,6 +184,8 @@ export function PlatformSettingsWorkspace({
   const emailLayoutBlocking = !nameCheck.ok || !clubNameCheck.ok || !emailCheck.ok;
   const changes = platformSettingsChanges(draftFrom(settings), draft);
   const dirty = changes.length > 0;
+  const changedTabs = platformTabs.map((item) => item.key).filter((key) => changes.some((change) => tabOfField(change.field) === key));
+  const otherTabLabels = platformTabs.filter((item) => item.key !== tab && changedTabs.includes(item.key)).map((item) => item.label);
   const shownOutcome = outcome?.kind === "conflict" && !dirty ? null : outcome;
   useUnsavedChangesGuard(dirty, "These platform settings have not been saved. Leave and discard the changes?");
 
@@ -177,6 +231,9 @@ export function PlatformSettingsWorkspace({
   }, [saving, focusRequest]);
   const focusFirstInvalid = (keys: PlatformSettingsField[]) => {
     if (keys.includes("passkeyRpId")) setAdvancedOpen(true);
+    // The first problem may sit on a tab that is not showing, so show it first.
+    const first = platformSettingsFields.find((key) => keys.includes(key));
+    if (first) setTab(tabOfField(first));
     setFocusRequest({ keys });
   };
 
@@ -260,7 +317,7 @@ export function PlatformSettingsWorkspace({
             platformSettingsFields.map((key) => [key, edited.has(key) ? current[key] : latest[key]]),
           ) as Draft);
         }
-        if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) setAdvancedOpen(true);
+        if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) { setAdvancedOpen(true); setTab("alerts"); }
         setOutcome({
           kind: "conflict",
           message: result.message ?? "Someone else saved platform settings since you opened this page.",
@@ -320,13 +377,26 @@ export function PlatformSettingsWorkspace({
 
       {confirmDialog}
 
-      <LeaderDirectorySwitch initial={initialLeaderDirectory} />
+      <TabList
+        label="Platform settings"
+        className="communications-tabs"
+        selectedClassName="active"
+        selectedKey={tab}
+        onSelect={(key) => selectTab(key as PlatformTab)}
+        tabs={platformTabs.map(({ key, label }) => ({
+          key,
+          id: `platform-tab-${key}`,
+          label: <>{label}{changedTabs.includes(key) && key !== tab && <span className="unsaved-dot" title="Unsaved changes"><span className="sr-only"> (unsaved changes)</span></span>}</>,
+        }))}
+      />
 
-      <DiscordAlertsPanel initial={initialDiscordAlerts} />
+      <div hidden={tab !== "organization"}><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+
+      <div hidden={tab !== "alerts"}><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>
-        <section className="panel" aria-labelledby="platform-identity-heading">
+        <section className="panel" aria-labelledby="platform-identity-heading" hidden={tab !== "organization"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Building2 aria-hidden="true" size={14} /> Organization</p>
@@ -396,7 +466,7 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-defaults-heading">
+        <section className="panel" aria-labelledby="platform-defaults-heading" hidden={tab !== "events"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><CalendarPlus aria-hidden="true" size={14} /> New event defaults</p>
@@ -436,7 +506,7 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel" aria-labelledby="platform-homepage-heading">
+        <section className="panel" aria-labelledby="platform-homepage-heading" hidden={tab !== "organization"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Megaphone aria-hidden="true" size={14} /> Public homepage</p>
@@ -460,7 +530,7 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-email-layout-heading">
+        <section className="panel" aria-labelledby="platform-email-layout-heading" hidden={tab !== "emails"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Mail aria-hidden="true" size={14} /> Email</p>
@@ -499,7 +569,7 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel" aria-labelledby="platform-invoices-heading">
+        <section className="panel" aria-labelledby="platform-invoices-heading" hidden={tab !== "emails"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><FileText aria-hidden="true" size={14} /> Invoices</p>
@@ -545,7 +615,7 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-alerts-heading">
+        <section className="panel" aria-labelledby="platform-alerts-heading" hidden={tab !== "alerts"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Mail aria-hidden="true" size={14} /> Alerts</p>
@@ -559,7 +629,7 @@ export function PlatformSettingsWorkspace({
           </p>
         </section>
 
-        <section className="panel platform-advanced" aria-labelledby="platform-advanced-heading">
+        <section className="panel platform-advanced" aria-labelledby="platform-advanced-heading" hidden={tab !== "alerts"}>
           <div className="section-heading">
             <div>
               <p className="eyebrow"><Wrench aria-hidden="true" size={14} /> Advanced</p>
@@ -611,6 +681,7 @@ export function PlatformSettingsWorkspace({
         {dirty && (
           <div className="settings-changes">
             <h3>Changes to save</h3>
+            {otherTabLabels.length > 0 && <p className="field-help">Also changed on: {otherTabLabels.join(", ")}.</p>}
             <ul>
               {changes.map((change) => (
                 <li key={change.field}>
@@ -649,7 +720,7 @@ export function PlatformSettingsWorkspace({
         Notices, announcements, featured events, header links and the footer are edited, previewed and published on <Link className="text-button" href="/admin/site-content">Homepage &amp; site content</Link>.
       </p>
 
-      <HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} />
+      <div hidden={tab !== "organization"}><HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} /></div>
     </div>
   );
 }
