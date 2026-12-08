@@ -18,6 +18,7 @@ import {
   recognitionItems,
   type RecognitionDefinition,
   type RecognitionItemValue,
+  type RecognitionLinkChoices,
   type RecognitionSearchPage,
   type RecognitionSearchResult,
   type RecognitionSummary,
@@ -55,7 +56,7 @@ const HANDOUT_PAGE_SIZE = 20;
  * Event recognitions (#1683): find an attendee by name (or page through everyone), mark or undo a recognition, and read the
  * totals and the per-club hand-out list. The server decides who may do each step and checks it again on every call.
  */
-export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefinitions = canDefine, endpointBase }: { eventId: string; initial: State; canDefine: boolean; canEditDefinitions?: boolean; endpointBase?: string }) {
+export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefinitions = canDefine, endpointBase, choices }: { eventId: string; initial: State; canDefine: boolean; canEditDefinitions?: boolean; endpointBase?: string; choices?: RecognitionLinkChoices }) {
   // Staff use the event routes; an Area Coordinator passes their own coordinator routes, which answer to their own limits.
   const base = endpointBase ?? `/api/events/${encodeURIComponent(eventId)}/recognitions`;
   const [state, setState] = useState(initial);
@@ -105,7 +106,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
     setMarkMessage(null);
     try {
       const response = await fetch(`${base}/marks`, { method: mark ? "POST" : "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attendeeId, recognitionId: recognition.id }) });
-      const body = await response.json().catch(() => ({})) as { message?: string };
+      const body = await response.json().catch(() => ({})) as { message?: string; honorRecorded?: boolean; honor?: "none" | "removed" | "kept" };
       if (!response.ok) { setMarkMessage({ tone: "error", text: notSavedMessage(body.message ?? "Try again.") }); return; }
       setResults((current) => current && {
         ...current,
@@ -118,7 +119,10 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
         ...current,
         earnedRecognitionIds: mark ? [...current.earnedRecognitionIds, recognition.id] : current.earnedRecognitionIds.filter((id) => id !== recognition.id),
       } : current);
-      setMarkMessage({ tone: "success", text: mark ? `Marked ${who}: ${recognition.name}.` : `Undid ${recognition.name} for ${who}.` });
+      const honorNote = mark
+        ? (body.honorRecorded ? " The honor was recorded on their club record." : "")
+        : body.honor === "removed" ? " The honor it recorded was taken back." : body.honor === "kept" ? " Its honor entry is already in use, so it was kept." : "";
+      setMarkMessage({ tone: "success", text: `${mark ? `Marked ${who}: ${recognition.name}.` : `Undid ${recognition.name} for ${who}.`}${honorNote}` });
       await reload();
     } catch {
       setMarkMessage({ tone: "error", text: notSavedMessage("Check your connection and try again.") });
@@ -144,7 +148,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
     }
   }
 
-  async function updateRecognition(recognition: RecognitionDefinition, patch: { name?: string; isActive?: boolean }, done: string) {
+  async function updateRecognition(recognition: RecognitionDefinition, patch: { name?: string; isActive?: boolean; orderItemId?: string | null; honorId?: string | null }, done: string) {
     setBusyKey(`update:${recognition.id}`);
     setDefineMessage(null);
     setRowErrors((current) => { const next = { ...current }; delete next[recognition.id]; return next; });
@@ -241,7 +245,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
       {canDefine && (
         <section className="panel page-stack" aria-labelledby="recognitions-define-heading">
           <h2 id="recognitions-define-heading">Recognitions for this event</h2>
-          {!canEditDefinitions && <p className={styles.muted}>The event director changes these names and switches a recognition on or off. You can add one, and mark and undo your own marks.</p>}
+          {!canEditDefinitions && <p className={styles.muted}>The event director changes these names, switches a recognition on or off, and chooses what each one orders or records. You can add one, and mark and undo your own marks.</p>}
           <ul className={styles.list}>
             {!canEditDefinitions && state.definitions.map((definition) => (
               <li key={definition.id}>
@@ -262,6 +266,24 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                   </label>
                   <button className="secondary-button" disabled={!changed || busyKey !== null} onClick={() => updateRecognition(definition, { name: draft.trim() }, "Renamed. Marks already made are kept.")} type="button">{working ? "Saving…" : `Rename ${definition.name}`}</button>
                   <button className="secondary-button" disabled={busyKey !== null} onClick={() => updateRecognition(definition, { isActive: !definition.isActive }, definition.isActive ? "Switched off. Marks already made are kept, and it no longer counts toward what to order." : "Switched on.")} type="button">{definition.isActive ? `Switch off ${definition.name}` : `Switch on ${definition.name}`}</button>
+                  {choices && (
+                    <>
+                      <label className={styles.field} htmlFor={`recognition-order-${definition.id}`}>Supply item to order
+                        <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-order-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { orderItemId: event.target.value || null }, event.target.value ? "Saved. Clubs will see a suggested quantity on their order list." : "Saved. This recognition is counted but not added to order lists.") }} value={definition.orderItemId ?? ""}>
+                          <option value="">None (count only)</option>
+                          {definition.orderItemId && !choices.items.some((choice) => choice.id === definition.orderItemId) && <option value={definition.orderItemId}>Saved item (no longer in the list)</option>}
+                          {choices.items.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}{choice.catalogNumber ? ` (${choice.catalogNumber})` : ""}</option>)}
+                        </select>
+                      </label>
+                      <label className={styles.field} htmlFor={`recognition-honor-${definition.id}`}>Also record this honor
+                        <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-honor-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { honorId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the honor." : "Saved. Marks no longer record an honor.") }} value={definition.honorId ?? ""}>
+                          <option value="">None</option>
+                          {definition.honorId && !choices.honors.some((choice) => choice.id === definition.honorId) && <option value={definition.honorId}>Saved honor (no longer in the list)</option>}
+                          {choices.honors.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+                        </select>
+                      </label>
+                    </>
+                  )}
                   {rowError && <div className={styles.rowMessage} id={errorId}><FormMessage message={rowError} tone="error" /></div>}
                 </li>
               );
@@ -286,7 +308,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
       <section className="panel page-stack" aria-labelledby="recognitions-totals-heading">
         <h2 id="recognitions-totals-heading">Totals</h2>
         <p data-testid="recognition-item-totals"><strong>To order or hand out:</strong> {describeItemCounts(summary.perItem)}</p>
-        <p className={styles.muted}>Each person counts once for each recognition. A recognition that is switched off is left out. These are counts only: nothing is ordered from here.</p>
+        <p className={styles.muted}>Each person counts once for each recognition. A recognition that is switched off is left out. Nothing is ordered from here: a recognition that has a supply item chosen shows up as a suggested quantity on each club&apos;s order list, which the club director can change.</p>
         {summary.perRecognition.length > 0 && (
           <div className="report-table-wrap">
             <table className="report-table table-cards" role="table">

@@ -9,7 +9,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
 import { RECOGNITION_MODULE_KEY } from "@/modules/recognitions/domain";
-import { loadRecognitionSummary } from "@/modules/recognitions/repository";
+import { listRecognitionLinkChoices, loadRecognitionSummary } from "@/modules/recognitions/repository";
 
 export const metadata: Metadata = { title: staffPageTitles.recognitions };
 export const dynamic = "force-dynamic";
@@ -56,10 +56,11 @@ export default async function RecognitionsPage({ searchParams }: { searchParams:
     );
   }
   const initial = await loadRecognitionSummary(event.id);
+  const canDefine = permissions.includes("CONFIGURE_EVENT");
   return (
     <>
       <PageHeader description="Mark who earned a pin, patch or star, undo a mark, and see what to hand out for each club." title={staffPageTitles.recognitions} />
-      <RecognitionsWorkspace canDefine={permissions.includes("CONFIGURE_EVENT")} eventId={event.id} initial={initial} />
+      <RecognitionsWorkspace canDefine={canDefine} choices={canDefine ? await listRecognitionLinkChoices() : undefined} eventId={event.id} initial={initial} />
       {canSwitch && <RecognitionsSwitch enabled eventId={event.id} />}
     </>
   );
