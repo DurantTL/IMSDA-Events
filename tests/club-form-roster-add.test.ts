@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   submissionFindFirst: vi.fn(),
   submissionUpdateMany: vi.fn(),
   memberFindFirst: vi.fn(),
+  memberUpdate: vi.fn(),
   getSubmissionForViewer: vi.fn(),
   listRosterDuplicates: vi.fn(),
   addRosterMemberInTransaction: vi.fn(),
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 
 const client = {
   clubFormSubmission: { findFirst: mocks.submissionFindFirst, updateMany: mocks.submissionUpdateMany },
-  clubRosterMember: { findFirst: mocks.memberFindFirst },
+  clubRosterMember: { findFirst: mocks.memberFindFirst, update: mocks.memberUpdate },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
 
@@ -108,7 +109,8 @@ beforeEach(() => {
   mocks.writeAuditLog.mockResolvedValue({});
   mocks.submissionFindFirst.mockResolvedValue(submissionRow());
   mocks.submissionUpdateMany.mockResolvedValue({ count: 1 });
-  mocks.memberFindFirst.mockResolvedValue({ id: "member-9", clubYear: "2026-27" });
+  mocks.memberFindFirst.mockResolvedValue({ id: "member-9", clubYear: "2026-27", attendeeType: "YOUTH" });
+  mocks.memberUpdate.mockResolvedValue({});
   mocks.getSubmissionForViewer.mockResolvedValue({ answers });
   mocks.listRosterDuplicates.mockResolvedValue([]);
   mocks.addRosterMemberInTransaction.mockResolvedValue({ memberId: "member-new", personId: "person-new" });
@@ -310,6 +312,34 @@ describe("linking to an existing member (#721)", () => {
       metadata: { organizationId: "club-a", templateKey: membership.key, rosterMemberId: "member-9" },
     });
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls[0][0])).not.toMatch(/Jordan|Sample|2013|555/);
+  });
+
+  it("writes the form's youth director contact box to the linked youth member, with who and when (#1685)", async () => {
+    mocks.submissionFindFirst.mockResolvedValue(submissionRow({ answers: { ...answers, youth_director_contact: true } }));
+    await link("member-9");
+    expect(mocks.memberUpdate).toHaveBeenCalledWith({
+      where: { id: "member-9" },
+      data: { directContact: "AGREED", directContactChangedAt: now, directContactChangedByAccountId: "acct-1", directContactChangedByUserId: null },
+    });
+    expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ directContact: "AGREED" });
+  });
+
+  it("makes an unchecked box on a renewal DECLINED, recording the acting staff user", async () => {
+    mocks.submissionFindFirst.mockResolvedValue(submissionRow({ answers: { ...answers, youth_director_contact: false } }));
+    await link("member-9", actingDirector);
+    expect(mocks.memberUpdate).toHaveBeenCalledWith({
+      where: { id: "member-9" },
+      data: { directContact: "DECLINED", directContactChangedAt: now, directContactChangedByUserId: "admin-1", directContactChangedByAccountId: null },
+    });
+    expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ directContact: "DECLINED" });
+  });
+
+  it("leaves the member alone for a form without the box or a staff member", async () => {
+    await link("member-9");
+    mocks.submissionFindFirst.mockResolvedValue(submissionRow({ answers: { ...answers, youth_director_contact: true } }));
+    mocks.memberFindFirst.mockResolvedValue({ id: "member-9", clubYear: "2026-27", attendeeType: "STAFF" });
+    await link("member-9");
+    expect(mocks.memberUpdate).not.toHaveBeenCalled();
   });
 
   it("only links a member of this club who is still on the roster", async () => {

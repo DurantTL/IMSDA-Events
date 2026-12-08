@@ -435,6 +435,10 @@ export async function updateRosterMember(
     const tltChanges: Prisma.ClubRosterMemberUncheckedUpdateInput = finalType === "YOUTH"
       ? (input.isTlt === undefined ? {} : { isTlt: input.isTlt })
       : typeChanged || input.isTlt !== undefined ? { isTlt: false } : {};
+    // The youth director contact answer (#1685) is a youth's own too: moving someone off Youth clears it and who and when.
+    const contactChanges: Prisma.ClubRosterMemberUncheckedUpdateInput = finalType !== "YOUTH" && typeChanged
+      ? { directContact: null, directContactChangedAt: null, directContactChangedByAccountId: null, directContactChangedByUserId: null }
+      : {};
     await tx.clubRosterMember.update({
       where: { id: memberId },
       data: {
@@ -442,6 +446,7 @@ export async function updateRosterMember(
         ...(role === undefined ? {} : { role }),
         ...(input.classLevel === undefined ? {} : { classLevel: input.classLevel }),
         ...tltChanges,
+        ...contactChanges,
         ...schoolChanges,
         ...(input.baptized === undefined ? {} : { baptized: input.baptized }),
         ...(input.gender === undefined ? {} : { gender: input.gender }),

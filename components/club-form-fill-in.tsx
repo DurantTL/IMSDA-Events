@@ -97,9 +97,9 @@ export function ClubFormFillIn(props: Props) {
   const today = props.todayDate ?? todayDateValue();
   const [initialAnswers] = useState<Answers>(() => {
     const cleaned = dropStaleRankedChoices(props.definition, props.initialAnswers ?? {});
-    // A box that starts checked (#1685) is set on a form nobody has saved yet; a saved form keeps its own answers.
+    // A box that starts checked (#1685) is set only on a parent-facing form nobody has saved yet (private link or public). A director typing a paper form starts it unchecked, so nothing is consented on a family's behalf.
     if (props.mode !== "club") return withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today, true));
-    return props.submissionId ? cleaned : withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today));
+    return props.submissionId ? cleaned : withAutoDateAnswers(props.definition, cleaned, today);
   });
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [rosterMemberId, setRosterMemberId] = useState(props.mode === "club" ? props.initialRosterMemberId ?? "" : "");
@@ -598,8 +598,10 @@ export function FieldInput({
       return (
         <label className={`checkbox-label ${className ?? "club-form-field-wide"}`}>
           <input {...controlProps} checked={value === true} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
-          {label}
-          {help}
+          <span className="checkbox-label-text" style={{ display: "block", minWidth: 0 }}>
+            {label}
+            {help}
+          </span>
         </label>
       );
     case "ADDRESS": {

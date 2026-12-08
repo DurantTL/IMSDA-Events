@@ -198,11 +198,28 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
         // Only a member of this club who is still on its roster: another club's member is "not found".
         const member = await tx.clubRosterMember.findFirst({
           where: { id: input.memberId, organizationId: input.organizationId, status: { not: "REMOVED" } },
-          select: { id: true, clubYear: true },
+          select: { id: true, clubYear: true, attendeeType: true },
         });
         if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
         if ((await claim(tx, "LINKED", member.id)).count === 0) {
           throw new ClubFormError("ALREADY_ON_ROSTER", "This form has already been added to the roster.");
+        }
+        // The family's answer to the youth director contact box (#1685) counts when a renewal is linked too: written to a youth
+        // member with who and when (an unchecked box is DECLINED); a form without the box, or a staff member, leaves it alone.
+        const linkedContact = member.attendeeType === "YOUTH"
+          ? rosterPrefillFromAnswers(mapping, (row.answers ?? {}) as Record<string, unknown>, template).directContact
+          : null;
+        if (linkedContact) {
+          await tx.clubRosterMember.update({
+            where: { id: member.id },
+            data: {
+              directContact: linkedContact,
+              directContactChangedAt: now,
+              ...("accountId" in actor
+                ? { directContactChangedByAccountId: actor.accountId, directContactChangedByUserId: null }
+                : { directContactChangedByUserId: actor.userId, directContactChangedByAccountId: null }),
+            },
+          });
         }
         await writeAuditLog({
           actorUserId: who.actorUserId,
@@ -210,7 +227,7 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
           entityType: "ClubFormSubmission",
           entityId: row.id,
           summary: "Linked a club form to an existing roster member.",
-          metadata: { ...who.metadata, organizationId: row.organizationId, templateKey: template.key, rosterMemberId: member.id, clubYear: member.clubYear },
+          metadata: { ...who.metadata, organizationId: row.organizationId, templateKey: template.key, rosterMemberId: member.id, clubYear: member.clubYear, ...(linkedContact ? { directContact: linkedContact } : {}) },
         }, tx);
         return { action: "LINKED" as const, rosterMemberId: member.id, clubYear: member.clubYear };
       });
@@ -238,6 +255,7 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
           rosterMemberId: added.memberId,
           clubYear,
           attendeeType: member.attendeeType,
+          ...(directContact ? { directContact } : {}),
         },
       }, tx);
       return added;

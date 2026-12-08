@@ -9,12 +9,14 @@ import { directContactForFamilyChoice, MEMBERSHIP_APPLICATION_TEMPLATE_KEY } fro
 
 /**
  * The family side of the youth director contact choice (#1685). Parents have no account link to a roster member, so a
- * family is recognised by the email its membership application private link was sent to: a signed-in attendee whose
+ * family is recognised by the email a submitted membership application private link was sent to (any year; a carried-forward or transferred row is found through the person): a signed-in attendee whose
  * verified email is that address sees that child (first name and club only) and can allow or remove direct contact.
  * Nothing else about the child is shown: no birth date, grade, school, guardian or health detail.
  */
 
 export type FamilyChild = { memberId: string; firstName: string; club: string; directContact: ClubDirectContact | null };
+
+type Db = Pick<Prisma.TransactionClient, "clubRosterMember">;
 
 function ownApplicationWhere(email: string): Prisma.ClubRosterMemberWhereInput {
   const submission = {
@@ -26,22 +28,36 @@ function ownApplicationWhere(email: string): Prisma.ClubRosterMemberWhereInput {
   return { OR: [{ clubFormSubmissions: { some: submission } }, { clubFormRosterActions: { some: submission } }] };
 }
 
-function familyChildrenWhere(email: string, now: Date): Prisma.ClubRosterMemberWhereInput {
+/**
+ * The people this email's application links were sent for, from a submitted application in ANY year. A carried-forward or
+ * transferred roster row has no submission of its own, so the family is recognised through the person, not the row.
+ */
+async function familyPersonIds(db: Db, email: string): Promise<string[]> {
+  const rows = await db.clubRosterMember.findMany({
+    where: { personId: { not: null }, ...ownApplicationWhere(email) },
+    select: { personId: true },
+  });
+  return [...new Set(rows.flatMap((row) => (row.personId ? [row.personId] : [])))];
+}
+
+function currentYouthWhere(personIds: string[], now: Date): Prisma.ClubRosterMemberWhereInput {
   return {
     clubYear: clubYearFor(now),
     status: "ACTIVE",
     attendeeType: "YOUTH",
-    personId: { not: null },
+    personId: { in: personIds },
     organization: conferenceClubWhere(),
-    ...ownApplicationWhere(email),
   };
 }
 
 /** The current club year's youth whose application link went to this verified email. Empty for an account with no such link. */
 export async function listFamilyChildren(verifiedEmail: string | null | undefined, now = new Date()): Promise<FamilyChild[]> {
   if (!verifiedEmail?.trim()) return [];
-  const members = await getPrisma().clubRosterMember.findMany({
-    where: familyChildrenWhere(verifiedEmail, now),
+  const db = getPrisma();
+  const personIds = await familyPersonIds(db, verifiedEmail);
+  if (personIds.length === 0) return [];
+  const members = await db.clubRosterMember.findMany({
+    where: currentYouthWhere(personIds, now),
     select: { id: true, directContact: true, organization: { select: { name: true } }, person: { select: { firstName: true } } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
@@ -71,13 +87,14 @@ export async function setFamilyDirectContact(
   if (!input.verifiedEmail?.trim()) throw new FamilyContactError("NOT_FOUND", "That child could not be found.");
   const to = directContactForFamilyChoice(input.allow);
   return getPrisma().$transaction(async (tx) => {
-    const member = await tx.clubRosterMember.findFirst({
-      where: { id: input.memberId, ...familyChildrenWhere(input.verifiedEmail!, now) },
+    const personIds = await familyPersonIds(tx, input.verifiedEmail!);
+    const member = personIds.length === 0 ? null : await tx.clubRosterMember.findFirst({
+      where: { id: input.memberId, ...currentYouthWhere(personIds, now) },
       select: { id: true, personId: true, organizationId: true, clubYear: true, directContact: true, organization: { select: { name: true } }, person: { select: { firstName: true } } },
     });
     if (!member?.personId) throw new FamilyContactError("NOT_FOUND", "That child could not be found.");
     const changed = await tx.clubRosterMember.updateMany({
-      where: { personId: member.personId, status: { not: "REMOVED" }, clubYear: { gte: clubYearFor(now) } },
+      where: { personId: member.personId, attendeeType: "YOUTH", status: { not: "REMOVED" }, clubYear: { gte: clubYearFor(now) } },
       data: { directContact: to, directContactChangedAt: now, directContactChangedByAccountId: input.accountId, directContactChangedByUserId: null },
     });
     await writeAuditLog({

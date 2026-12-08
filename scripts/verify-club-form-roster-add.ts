@@ -93,9 +93,9 @@ async function main() {
       rosterMapping: { ...seed.rosterMapping!, enabled: true }, enabled: true, customizedAt: now,
     },
   });
-  const submission = async (id: string, organizationId = clubs.a) => prisma.clubFormSubmission.create({
+  const submission = async (id: string, organizationId = clubs.a, contact = true) => prisma.clubFormSubmission.create({
     data: {
-      id, templateId: template.id, organizationId, clubYear, subjectName: "Verify Applicant", status: "SUBMITTED", answers: { full_name: "Verify Applicant", youth_director_contact: true },
+      id, templateId: template.id, organizationId, clubYear, subjectName: "Verify Applicant", status: "SUBMITTED", answers: { full_name: "Verify Applicant", youth_director_contact: contact },
       templateVersion: template.version, enteredVia: "LINK", submittedAt: now,
     },
   });
@@ -137,13 +137,16 @@ async function main() {
 
   // 4. Link: another club's member is refused, the form's own club's member is recorded, and the member is untouched.
   const foreign = await prisma.clubRosterMember.create({ data: { organizationId: clubs.b, clubYear, attendeeType: "YOUTH", source: "DIRECTOR" } });
-  await submission(`${P}_s3`);
+  await submission(`${P}_s3`, clubs.a, false);
   assert((await code(confirmAddToRoster(director, { action: "LINK", organizationId: clubs.a, submissionId: `${P}_s3`, memberId: foreign.id }, now))) === "MEMBER_NOT_FOUND", "another club's member is refused");
   const before = await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: added.rosterMemberId } });
   const linked = await confirmAddToRoster(director, { action: "LINK", organizationId: clubs.a, submissionId: `${P}_s3`, memberId: added.rosterMemberId }, now);
   assert(linked.action === "LINKED", "a link reports LINKED");
   const after = await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: added.rosterMemberId } });
-  assert(JSON.stringify({ ...before, updatedAt: 0 }) === JSON.stringify({ ...after, updatedAt: 0 }), "linking changes nothing on the member (no merge)");
+  // The only change is the family's youth director contact answer on the linked form (#1685): an unchecked renewal is Declined.
+  const contactColumns = { directContact: 0, directContactChangedAt: 0, directContactChangedByAccountId: 0, directContactChangedByUserId: 0 };
+  assert(JSON.stringify({ ...before, updatedAt: 0, ...contactColumns }) === JSON.stringify({ ...after, updatedAt: 0, ...contactColumns }), "linking changes nothing else on the member (no merge)");
+  assert(before.directContact === "AGREED" && after.directContact === "DECLINED" && after.directContactChangedByAccountId === accountId && after.directContactChangedAt !== null, "an unchecked renewal linked to a youth member makes the contact answer Declined with who and when (#1685)");
   assert((await prisma.clubFormSubmission.count({ where: { rosterMemberId: added.rosterMemberId } })) === 2, "the member's own list of forms now has both forms");
 
   // 5. Removing the member frees the form: the link clears or the form reads as not added, and it can be added again.

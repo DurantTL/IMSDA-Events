@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   memberUpdateMany: vi.fn(),
   writeAuditLog: vi.fn(),
 }));
-const tx = { clubRosterMember: { findFirst: mocks.memberFindFirst, updateMany: mocks.memberUpdateMany } };
+const tx = { clubRosterMember: { findMany: mocks.memberFindMany, findFirst: mocks.memberFindFirst, updateMany: mocks.memberUpdateMany } };
 const client = { clubRosterMember: { findMany: mocks.memberFindMany }, $transaction: async (run: (t: typeof tx) => unknown) => run(tx) };
 
 vi.mock("server-only", () => ({}));
@@ -119,15 +119,35 @@ describe("the family's control", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("finds only this club year's active youth whose application link went to the verified email", async () => {
-    mocks.memberFindMany.mockResolvedValue([{ id: "m1", directContact: null, organization: { name: "Example Pathfinders" }, person: { firstName: "Riley" } }]);
+    mocks.memberFindMany
+      .mockResolvedValueOnce([{ personId: "p1" }, { personId: "p1" }])
+      .mockResolvedValueOnce([{ id: "m1", directContact: null, organization: { name: "Example Pathfinders" }, person: { firstName: "Riley" } }]);
     const children = await listFamilyChildren("Parent@Example.org", NOW);
     expect(children).toEqual([{ memberId: "m1", firstName: "Riley", club: "Example Pathfinders", directContact: null }]);
-    const args = mocks.memberFindMany.mock.calls[0]![0];
-    expect(args.where).toMatchObject({ clubYear: "2026-27", status: "ACTIVE", attendeeType: "YOUTH" });
-    expect(JSON.stringify(args.where)).toContain("parent@example.org");
-    expect(JSON.stringify(args.where)).toContain("pathfinder_membership_application");
+    // The family is found through any year's submitted application; the child through the person's current row.
+    const lookup = mocks.memberFindMany.mock.calls[0]![0];
+    expect(JSON.stringify(lookup.where)).toContain("parent@example.org");
+    expect(JSON.stringify(lookup.where)).toContain("pathfinder_membership_application");
+    expect(JSON.stringify(lookup.where)).not.toContain("clubYear");
+    const args = mocks.memberFindMany.mock.calls[1]![0];
+    expect(args.where).toMatchObject({ clubYear: "2026-27", status: "ACTIVE", attendeeType: "YOUTH", personId: { in: ["p1"] } });
     // First name and club only: no birth date, grade, school, guardian or health column.
     expect(Object.keys(args.select).sort()).toEqual(["directContact", "id", "organization", "person"]);
+  });
+
+  it("shows a carried-forward or transferred row, which has no submission of its own, through the person", async () => {
+    // The only submission is on last year's (or the old club's) row; this year's row just shares the person.
+    mocks.memberFindMany
+      .mockResolvedValueOnce([{ personId: "p1" }])
+      .mockResolvedValueOnce([{ id: "m-new", directContact: "AGREED", organization: { name: "New Club" }, person: { firstName: "Riley" } }]);
+    expect(await listFamilyChildren("parent@example.org", NOW)).toEqual([{ memberId: "m-new", firstName: "Riley", club: "New Club", directContact: "AGREED" }]);
+    expect(JSON.stringify(mocks.memberFindMany.mock.calls[1]![0].where)).not.toContain("clubFormSubmissions");
+  });
+
+  it("shows nothing when no application went to the email", async () => {
+    mocks.memberFindMany.mockResolvedValueOnce([]);
+    expect(await listFamilyChildren("nobody@example.org", NOW)).toEqual([]);
+    expect(mocks.memberFindMany).toHaveBeenCalledTimes(1);
   });
 
   it("shows nothing to an account with no verified email", async () => {
@@ -137,12 +157,13 @@ describe("the family's control", () => {
   });
 
   it("removes consent for the person's current and later years, recording the account and time", async () => {
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p1" }]);
     mocks.memberFindFirst.mockResolvedValue({ id: "m1", personId: "p1", organizationId: "club-a", clubYear: "2026-27", directContact: "AGREED", organization: { name: "Example Pathfinders" }, person: { firstName: "Riley" } });
     mocks.memberUpdateMany.mockResolvedValue({ count: 2 });
     const result = await setFamilyDirectContact({ accountId: "acct-1", verifiedEmail: "parent@example.org", memberId: "m1", allow: false }, NOW);
     expect(result.directContact).toBe("WITHDRAWN");
     expect(mocks.memberUpdateMany).toHaveBeenCalledWith({
-      where: { personId: "p1", status: { not: "REMOVED" }, clubYear: { gte: "2026-27" } },
+      where: { personId: "p1", attendeeType: "YOUTH", status: { not: "REMOVED" }, clubYear: { gte: "2026-27" } },
       data: { directContact: "WITHDRAWN", directContactChangedAt: NOW, directContactChangedByAccountId: "acct-1", directContactChangedByUserId: null },
     });
     const audit = mocks.writeAuditLog.mock.calls[0]![0];
@@ -151,18 +172,43 @@ describe("the family's control", () => {
   });
 
   it("restores it with allow", async () => {
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p1" }]);
     mocks.memberFindFirst.mockResolvedValue({ id: "m1", personId: "p1", organizationId: "club-a", clubYear: "2026-27", directContact: "WITHDRAWN", organization: { name: "X" }, person: { firstName: "Riley" } });
     mocks.memberUpdateMany.mockResolvedValue({ count: 1 });
     expect((await setFamilyDirectContact({ accountId: "acct-1", verifiedEmail: "parent@example.org", memberId: "m1", allow: true }, NOW)).directContact).toBe("AGREED");
   });
 
+  it("removes consent after a carry-forward or a transfer, when this year's row has no submission", async () => {
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p1" }]);
+    mocks.memberFindFirst.mockResolvedValue({ id: "m-new", personId: "p1", organizationId: "club-b", clubYear: "2026-27", directContact: "AGREED", organization: { name: "New Club" }, person: { firstName: "Riley" } });
+    mocks.memberUpdateMany.mockResolvedValue({ count: 1 });
+    const result = await setFamilyDirectContact({ accountId: "acct-1", verifiedEmail: "parent@example.org", memberId: "m-new", allow: false }, NOW);
+    expect(result).toMatchObject({ memberId: "m-new", directContact: "WITHDRAWN" });
+    // The row itself is looked up by person and year, never by a submission on it.
+    expect(JSON.stringify(mocks.memberFindFirst.mock.calls[0]![0].where)).not.toContain("clubFormSubmissions");
+    expect(mocks.memberFindFirst.mock.calls[0]![0].where).toMatchObject({ id: "m-new", personId: { in: ["p1"] }, clubYear: "2026-27", status: "ACTIVE", attendeeType: "YOUTH" });
+  });
+
+  it("still treats another family's child as not found when this email has no application for that person", async () => {
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p-other" }]);
+    mocks.memberFindFirst.mockResolvedValue(null);
+    await expect(setFamilyDirectContact({ accountId: "acct-2", verifiedEmail: "other@example.org", memberId: "m-new", allow: false }, NOW)).rejects.toBeInstanceOf(FamilyContactError);
+    expect(mocks.memberFindFirst.mock.calls[0]![0].where.personId).toEqual({ in: ["p-other"] });
+    mocks.memberFindMany.mockResolvedValue([]);
+    await expect(setFamilyDirectContact({ accountId: "acct-3", verifiedEmail: "none@example.org", memberId: "m-new", allow: false }, NOW)).rejects.toBeInstanceOf(FamilyContactError);
+    expect(mocks.memberUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
   it("treats another family's child, or an account with no email, as not found and writes nothing", async () => {
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p-other" }]);
     mocks.memberFindFirst.mockResolvedValue(null);
     await expect(setFamilyDirectContact({ accountId: "acct-2", verifiedEmail: "other@example.org", memberId: "m1", allow: false }, NOW)).rejects.toBeInstanceOf(FamilyContactError);
     await expect(setFamilyDirectContact({ accountId: "acct-2", verifiedEmail: null, memberId: "m1", allow: false }, NOW)).rejects.toBeInstanceOf(FamilyContactError);
     expect(mocks.memberUpdateMany).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
     // The lookup is scoped to the account's own email, never to an id alone.
-    expect(JSON.stringify(mocks.memberFindFirst.mock.calls[0]![0].where)).toContain("other@example.org");
+    expect(JSON.stringify(mocks.memberFindMany.mock.calls[0]![0].where)).toContain("other@example.org");
+    expect(mocks.memberFindFirst.mock.calls[0]![0].where.personId).toEqual({ in: ["p-other"] });
   });
 });

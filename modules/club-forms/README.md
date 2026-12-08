@@ -140,8 +140,9 @@ steps.
 ## Youth director contact box (#1685)
 
 The membership application (v5) has an optional checkbox, `youth_director_contact`, that starts checked (the field's
-`defaultChecked`; only a checkbox can carry it, and it only sets a new, untouched form). When the director adds the form
-to the roster, the roster copies that one key by name (`DIRECT_CONTACT_FIELD_KEY`), whatever the form's stored mapping
+`defaultChecked`; only a checkbox can carry it, and it only sets a new, untouched form a family opens: a private link or
+the public form. A director typing a paper form in the club screen starts it unchecked, so nothing is agreed for a
+family). When the director adds the form to the roster, or links it to an existing youth member, the roster copies that one key by name (`DIRECT_CONTACT_FIELD_KEY`), whatever the form's stored mapping
 says, and reads it from the saved answers on the server, never from the review screen: checked is `AGREED`, unchecked is
 `DECLINED`, no answer (older forms, a copy edited in the app) is "Not asked". It is stored on the roster member with who
 and when, carries to next year and a transfer, and the family can remove or allow it later from their Profile. It only

@@ -931,6 +931,13 @@ describe("club roster storage", () => {
 
     expect((await removeRosterMember("club-1", id, actor, now)).nameKept).toBe(false);
   });
+  it("clears the youth director contact answer when a member is moved off Youth (#1685)", async () => {
+    const { memberId } = await addRosterMember("club-1", "2026-27", youth, actor, { now, directContact: "AGREED" });
+    expect(db.members[0]).toMatchObject({ directContact: "AGREED" });
+    await updateRosterMember("club-1", memberId, { attendeeType: "STAFF", role: "Counselor" }, actor, now);
+    expect(db.members[0]).toMatchObject({ attendeeType: "STAFF", directContact: null, directContactChangedAt: null, directContactChangedByAccountId: null, directContactChangedByUserId: null });
+  });
+
   describe("TLT flag (#1851)", () => {
     it("stores the flag on a youth and lists it", async () => {
       await addRosterMember("club-1", "2026-27", { ...youth, isTlt: true }, actor, { now });
