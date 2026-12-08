@@ -394,6 +394,7 @@ const pages: PageSpec[] = [
   area("club-report", `/account/area/${clubA}/reports/${reportMonth}`),
   // No area club Orders page (#918): club Orders are not an Area Coordinator's to see; the route answers 404.
   area("club-honors", `/account/area/${clubA}/honors`),
+  area("club-charts", `/account/area/${clubA}/charts`),
   area("club-forms", `/account/area/${clubA}/forms`),
   // A new form's fill-in page (#1221): the Can Collecting Report, as the director. Turned on by this script's seed.
   { name: "club-form-can-collecting-new", path: `/account/clubs/${clubA}/forms/can_collecting_report/new`, role: "director" },
