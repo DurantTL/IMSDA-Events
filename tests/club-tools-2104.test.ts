@@ -73,9 +73,9 @@ describe("each tile follows the feature page's own role rule", () => {
     for (const key of CLUB_OPTIONAL_FEATURE_KEYS) expect(clubToolRoleAllows(key, director), key).toBe(true);
   });
 
-  it("lets a registrar open only the charts and the calendar", () => {
+  it("lets a registrar open only the charts, the calendar and requirement tracking (the Honors page's roles)", () => {
     const allowed = CLUB_OPTIONAL_FEATURE_KEYS.filter((key) => clubToolRoleAllows(key, registrar));
-    expect(allowed.sort()).toEqual(["club-calendar", "roster-charts"]);
+    expect(allowed.sort()).toEqual(["club-calendar", "requirement-tracking", "roster-charts"]);
   });
 
   // A reporter can pass the calendar rule, but has no roster, so the layout never shows them the tab; this is only the rule.
@@ -146,7 +146,7 @@ describe("the page's data", () => {
     expect(status["completion-certificates"]).toBe("4 printed so far");
     expect(status["master-guide-tracking"]).toBe("2 candidates, 1 waiting for the Area Coordinator");
     expect(status["roster-health-flags"]).toBe("2 of 9 people flagged");
-    expect(view.available.sort()).toEqual((["card-payments", "club-ledger", "fill-in-letters", "roster-charts", "staff-training-records"] as ClubOptionalFeatureKey[]).sort());
+    expect(view.available.sort()).toEqual((["card-payments", "club-ledger", "fill-in-letters", "requirement-tracking", "roster-charts", "staff-training-records"] as ClubOptionalFeatureKey[]).sort());
   });
 
   it("reads nothing for a tile the role cannot open, and shows a registrar no available section", async () => {

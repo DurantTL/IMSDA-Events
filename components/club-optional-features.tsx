@@ -112,6 +112,9 @@ export function ClubOptionalFeatures({ organizationId, initialEnabled }: { organ
             {key === "club-ledger" && saved.includes(key) && (
               <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/ledger`}>Open ledger</Link></p>
             )}
+            {key === "requirement-tracking" && saved.includes(key) && (
+              <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/honors`}>Open honors</Link></p>
+            )}
             {key === "staff-training-records" && saved.includes(key) && (
               <p><Link className="secondary-button" href={`/account/clubs/${organizationId}/staff-training`}>Open staff training</Link></p>
             )}
