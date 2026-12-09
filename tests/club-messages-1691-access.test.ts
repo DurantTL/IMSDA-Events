@@ -181,7 +181,8 @@ beforeEach(() => {
     },
     clubMessageDelivery: {
       createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => { db.deliveries.push(...data); return { count: data.length }; }),
-      findMany: vi.fn(async () => db.deliveries.map((row) => ({ messageId: row.messageId, outboxMessage: { status: "SENT" } }))),
+      findMany: vi.fn(async () => db.deliveries.map((row) => ({ messageId: row.messageId, outboxMessage: { status: "SENT", providerDeliveryStatus: null, recipientName: null } }))),
+      count: vi.fn(async () => 0),
     },
   });
 });

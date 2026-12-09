@@ -5,7 +5,7 @@ import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubMessages } from "@/components/club-messages";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
-import { clubMessageSentToday, clubMessagesAvailable, listClubMessages } from "@/modules/club-messages/repository";
+import { clubMessageSentToday, countUndeliveredClubMessages, clubMessagesAvailable, listClubMessages } from "@/modules/club-messages/repository";
 
 export const metadata: Metadata = { title: "Club messages" };
 export const dynamic = "force-dynamic";
@@ -23,7 +23,11 @@ export default async function ClubMessagesPage({ params }: { params: Promise<{ o
   if (access.state === "NO_ROSTER") notFound();
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!access.capabilities.guardians || !canSendClubMessages(access.capabilities) || !(await clubMessagesAvailable(organizationId))) notFound();
-  const [history, sentToday] = await Promise.all([listClubMessages(organizationId, access.capabilities), clubMessageSentToday(organizationId)]);
+  const [history, sentToday, undeliveredCount] = await Promise.all([
+    listClubMessages(organizationId, access.capabilities),
+    clubMessageSentToday(organizationId),
+    countUndeliveredClubMessages(organizationId, access.capabilities),
+  ]);
   const base = `/account/clubs/${organizationId}`;
   return (
     <>
@@ -38,6 +42,12 @@ export default async function ClubMessagesPage({ params }: { params: Promise<{ o
           People who opted out of announcements, or whose address can&apos;t receive email, are left out. Replies come to you.
           {" "}You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; the history is kept.
         </p>
+        {undeliveredCount > 0 ? (
+          <p className="inline-notice error" role="status">
+            {undeliveredCount === 1 ? "1 email from your recent messages did not arrive." : `${undeliveredCount} emails from your recent messages did not arrive.`}
+            {" "}Their email addresses may be wrong or full. Check the names under &ldquo;Not delivered&rdquo; in Sent messages, then fix their contact details on the <a href={`${base}/roster`}>roster</a>.
+          </p>
+        ) : null}
         <ClubMessages history={history} organizationId={organizationId} sentToday={sentToday} />
       </section>
     </>

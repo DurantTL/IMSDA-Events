@@ -208,8 +208,11 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
                 {row.leftOutCount > 0 ? `, ${row.leftOutCount} addresses left out.` : "."}
               </p>
               <p className={styles.meta}>
-                Delivery: {row.delivery.sent} sent{row.delivery.queued ? `, ${row.delivery.queued} queued` : ""}{row.delivery.failed ? `, ${row.delivery.failed} failed` : ""}{row.delivery.suppressed ? `, ${row.delivery.suppressed} not sent (opted out or address can't receive email)` : ""}{row.delivery.cancelled ? `, ${row.delivery.cancelled} cancelled` : ""}.
+                Delivery: {row.delivery.sent} sent{row.delivery.queued ? `, ${row.delivery.queued} queued` : ""}{row.delivery.failed ? `, ${row.delivery.failed} failed` : ""}{row.delivery.bounced ? `, ${row.delivery.bounced} bounced` : ""}{row.delivery.suppressed ? `, ${row.delivery.suppressed} not sent (opted out or address can't receive email)` : ""}{row.delivery.cancelled ? `, ${row.delivery.cancelled} cancelled` : ""}.
               </p>
+              {row.undelivered.length > 0 ? (
+                <p className={styles.meta}><strong>Not delivered:</strong> {row.undelivered.join(", ")}. Check their email address on the roster.</p>
+              ) : null}
               <details>
                 <summary>Show the message<span className="sr-only">{` ${row.subject}`}</span></summary>
                 <pre className={styles.previewText}>{row.bodyText}</pre>

@@ -123,16 +123,30 @@ export function clubMessageEmail(input: { subject: string; body: string; clubNam
 }
 
 /** What the delivery summary on the history says: counts by what happened to each queued email. */
-export type ClubMessageDeliverySummary = { queued: number; sent: number; failed: number; suppressed: number; cancelled: number };
+export type ClubMessageDeliverySummary = { queued: number; sent: number; failed: number; suppressed: number; cancelled: number; bounced: number };
 
-export const EMPTY_DELIVERY_SUMMARY: ClubMessageDeliverySummary = { queued: 0, sent: 0, failed: 0, suppressed: 0, cancelled: 0 };
+export const EMPTY_DELIVERY_SUMMARY: ClubMessageDeliverySummary = { queued: 0, sent: 0, failed: 0, suppressed: 0, cancelled: 0, bounced: 0 };
 
-/** Groups outbox statuses into the five words the history shows. CAPTURED (local development delivery) counts as sent. */
-export function summarizeDeliveryStatuses(statuses: readonly string[]): ClubMessageDeliverySummary {
+/** One queued email as the summary reads it: the outbox status and what the email provider reported afterwards. */
+export type ClubMessageDeliveryState = string | { status: string; providerDeliveryStatus?: string | null };
+
+/** True when an email was handed over but the provider later said it did not arrive (bounced or failed). */
+export function didNotArrive(state: ClubMessageDeliveryState): boolean {
+  if (typeof state === "string") return state === "FAILED";
+  return state.status === "FAILED" || ((state.status === "SENT" || state.status === "CAPTURED") && (state.providerDeliveryStatus === "BOUNCED" || state.providerDeliveryStatus === "FAILED"));
+}
+
+/**
+ * Groups outbox statuses into the words the history shows. CAPTURED (local development delivery) counts as sent. An
+ * email the provider later reported as bounced counts as bounced, not sent, so the director is not told it arrived.
+ */
+export function summarizeDeliveryStatuses(states: readonly ClubMessageDeliveryState[]): ClubMessageDeliverySummary {
   const summary = { ...EMPTY_DELIVERY_SUMMARY };
-  for (const status of statuses) {
-    if (status === "SENT" || status === "CAPTURED") summary.sent += 1;
-    else if (status === "FAILED") summary.failed += 1;
+  for (const state of states) {
+    const status = typeof state === "string" ? state : state.status;
+    if (status === "FAILED") summary.failed += 1;
+    else if (didNotArrive(state)) summary.bounced += 1;
+    else if (status === "SENT" || status === "CAPTURED") summary.sent += 1;
     else if (status === "SUPPRESSED") summary.suppressed += 1;
     else if (status === "CANCELLED") summary.cancelled += 1;
     else summary.queued += 1;
