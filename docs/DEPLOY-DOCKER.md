@@ -552,8 +552,8 @@ it in again (as `root`, `install -m 644 -o u_events -g u_events
 deploy/xcloud/docker-compose.yml /home/u_events/239298/docker-compose.yml`).
 
 **The site never runs an image built on the server.** `.github/workflows/docker-image.yml` publishes
-`ghcr.io/duranttl/imsda-events:<sha>` for the latest `main` once a day at
-midnight Central, or when started by hand from the Actions tab (see "Prebuilt
+`ghcr.io/duranttl/imsda-events:<sha>` for every merge to `main` (and a midnight Central
+backstop run), or when started by hand from the Actions tab (see "Prebuilt
 images from GitHub"). Its public build values
 (`APP_BASE_URL`, `EMBED_ALLOWED_ORIGINS`, `SQUARE_ENVIRONMENT`,
 `SQUARE_ENABLE_PRODUCTION`) come from repository variables and must match the
@@ -599,12 +599,11 @@ turned off (see "Deploys without downtime" below); the timer then fetches
 
 So after a merge nothing changes on the server until the night window: the
 timer only fetches. (Until xCloud's deploy is turned off, xCloud still pulls
-the commit and restarts the old version briefly.) At midnight Central GitHub
-publishes the image for the latest `main` (about 10 minutes, "Prebuilt images
-from GitHub"), and the timer switches to it in that night's window, so the
+the commit and restarts the old version briefly.) GitHub publishes the image for each merge to `main` (about 10 minutes, "Prebuilt images
+from GitHub"; the midnight run is a backstop, and GitHub has run it hours late), and the timer switches to it in that night's window, so the
 day's merges go live together. The timer deploys only the newest commit on
-`main`: if something merges after the day's image was built, that night waits
-for the next image.
+`main`: if something merges just before the window and its image is not ready yet, that
+night waits for it.
 For a change that can't wait, open Actions → "Docker image" → "Run workflow"
 on `main`, wait about 10 minutes, then pull and run `imsda-deploy` by hand
 (step 3 under "Deploys without downtime"); otherwise the timer deploys it in
