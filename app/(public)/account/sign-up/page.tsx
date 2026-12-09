@@ -55,7 +55,7 @@ export default async function AttendeeSignUpPage({
                   ? "You've been invited to be an Area Coordinator."
                   : "You've been invited to help run a club."}{" "}
                 Use the email address your invite was sent to. Next, we&apos;ll email you a six-digit code,
-                then you&apos;ll accept the invite on your account page.
+                then {invite === "area" ? "you\u2019ll accept the invite on your account page." : "you\u2019ll be added to the club automatically."}
               </p>
             </div>
           ) : (

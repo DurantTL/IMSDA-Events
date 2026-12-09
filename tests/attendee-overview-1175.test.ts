@@ -65,7 +65,7 @@ vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
     return mocks.registrations;
   },
 }));
-vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: async () => mocks.invites }));
+vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: async () => mocks.invites, acceptOpenInvitesForAccount: async () => [] }));
 vi.mock("@/modules/organizations/area-coordinator-invites", () => ({ listAreaCoordinatorInvitesForAccount: async () => [] }));
 vi.mock("@/modules/honors/instructor-repository", () => ({
   accountIsInstructor: async () => false,
