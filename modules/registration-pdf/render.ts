@@ -46,16 +46,18 @@ function formatDate(date: Date, timezone: string) {
  * longest single word, so "Female" is never broken. When the wanted widths do not fit, the columns that want more than
  * their minimum give up room in proportion to how much extra they want.
  */
-function columnWidths(roster: RegistrationPdfRoster, font: PDFFont, bold: PDFFont, width: number) {
+function columnWidths(roster: RegistrationPdfRoster, font: PDFFont, bold: PDFFont, width: number, clean: (text: string) => string) {
   const padding = 10;
+  // Measure only text the standard font can encode: a raw emoji or non-Latin letter would make pdf-lib throw.
+  const roster_ = { columns: roster.columns.map(clean), rows: roster.rows.map((row) => row.map(clean)) };
   const longestWord = (text: string, face: PDFFont, size: number) => Math.max(0, ...text.split(/\s+/).map((word) => face.widthOfTextAtSize(word, size)));
-  const minimum = roster.columns.map((column, index) => Math.max(
+  const minimum = roster_.columns.map((column, index) => Math.max(
     longestWord(column, bold, 8),
-    ...roster.rows.map((row) => longestWord((row[index] ?? "").slice(0, 60), index === 0 ? bold : font, 9)),
+    ...roster_.rows.map((row) => longestWord((row[index] ?? "").slice(0, 60), index === 0 ? bold : font, 9)),
   ) + padding);
-  const wanted = roster.columns.map((column, index) => Math.max(
+  const wanted = roster_.columns.map((column, index) => Math.max(
     minimum[index]!,
-    Math.min(Math.max(...roster.rows.map((row) => (index === 0 ? bold : font).widthOfTextAtSize((row[index] ?? "").slice(0, 60), 9))) + padding, index === 0 ? 150 : 130),
+    Math.min(Math.max(...roster_.rows.map((row) => (index === 0 ? bold : font).widthOfTextAtSize((row[index] ?? "").slice(0, 60), 9))) + padding, index === 0 ? 150 : 130),
   ));
   const total = wanted.reduce((sum, value) => sum + value, 0);
   if (total <= width) {
@@ -181,7 +183,7 @@ export async function renderRegistrationPdf(input: RegistrationPdfRenderInput): 
       w.text(roster.countLabel, { size: 9, color: MUTED });
       return;
     }
-    const widths = columnWidths(roster, regular, bold, CONTENT_WIDTH - 24);
+    const widths = columnWidths(roster, regular, bold, CONTENT_WIDTH - 24, (text) => w.clean(text));
     const numberWidth = 24;
     const xs: number[] = [];
     let cursor = MARGIN + numberWidth;
