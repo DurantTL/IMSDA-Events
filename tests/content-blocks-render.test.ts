@@ -57,6 +57,43 @@ describe("renderBlockEmail", () => {
     expect(text).toContain("Register <now>: https://example.org/register?a=1&b=2");
     expect(text).toContain("[A \"quoted\" <alt>]");
     expect(text).not.toMatch(/\*\*|<strong>/);
-    expect(text.endsWith("--\n\nFrom <us>")).toBe(true);
+    expect(text).toContain("--\n\nFrom <us>");
+  });
+
+  it("writes the footer inputs into both the html and the text", () => {
+    const out = renderBlockEmail(parse([{ id: "m", type: "message", markdown: "Hi" }]), {
+      ...ctx,
+      headerName: "Camp Team",
+      organizationName: "Example Conference",
+      whyLine: "You got this because you joined the camp list.",
+      helpLine: "Questions? Email help@example.org.",
+      unsubscribeUrl: "https://example.org/unsubscribe?t=1&u=2",
+    });
+    for (const part of [out.html, out.text]) expect(part).toContain("You got this because you joined the camp list.");
+    expect(out.html).toContain('href="https://example.org/unsubscribe?t=1&amp;u=2"');
+    expect(out.text).toContain("https://example.org/unsubscribe?t=1&u=2");
+    expect(out.text).toContain("Sent by Camp Team");
+    expect(out.text).toContain("Questions? Email help@example.org.");
+  });
+
+  it("drops an image whose address is not absolute https", () => {
+    const relative = { ...ctx, resolveImageUrl: () => "/uploads/a1.png" };
+    const out = renderBlockEmail(parse([{ id: "b", type: "banner", assetId: "a1", alt: "x", linkUrl: "https://example.org" }]), relative);
+    expect(out.html).not.toContain("<img");
+    expect(out.text).not.toContain("[x]");
+  });
+
+  it("writes a linked banner's address in the text", () => {
+    const out = renderBlockEmail(parse([{ id: "b", type: "banner", assetId: "a1", alt: "Camp", linkUrl: "https://example.org/camp" }]), ctx);
+    expect(out.text).toContain("[Camp] (https://example.org/camp)");
+  });
+
+  it("writes no empty heading, and only the first header is an h1", () => {
+    const blank = renderBlockEmail(parse([{ id: "h0", type: "header", title: "  " }]), ctx);
+    expect(blank.html).not.toMatch(/<h1[^>]*>\s*<\/h1>/);
+    const two = renderBlockEmail(parse([{ id: "h0", type: "header", title: " " }, { id: "h1", type: "header", title: "One" }, { id: "h2", type: "header", title: "Two" }]), ctx);
+    expect(two.html.match(/<h1\b/g)).toHaveLength(1);
+    expect(two.html).toMatch(/<h1[^>]*>One<\/h1>/);
+    expect(two.html).toMatch(/<h2[^>]*>Two<\/h2>/);
   });
 });

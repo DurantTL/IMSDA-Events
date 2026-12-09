@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockDocumentSchema, MAX_BLOCKS } from "@/modules/content-blocks";
+import { blockDocumentSchema, isAllowedBlockLink, MAX_BLOCKS } from "@/modules/content-blocks";
 
 const doc = (blocks: unknown[]) => ({ schemaVersion: 1, blocks });
 const message = (id = "m1", markdown = "Hello **friends**") => ({ id, type: "message", markdown });
@@ -48,5 +48,12 @@ describe("block document schema", () => {
     expect(blockDocumentSchema.safeParse(doc(Array.from({ length: MAX_BLOCKS }, (_, i) => message(`m${i}`)))).success).toBe(true);
     expect(blockDocumentSchema.safeParse(doc([message("m1", "x".repeat(5001))])).success).toBe(false);
     expect(blockDocumentSchema.safeParse(doc([message("same"), message("same")])).success).toBe(false);
+  });
+
+  it("rejects links with control characters", () => {
+    expect(isAllowedBlockLink("https://example.org/a")).toBe(true);
+    expect(isAllowedBlockLink("https://example.org/a\nb")).toBe(false);
+    expect(isAllowedBlockLink("https://example.org/a\u0000b")).toBe(false);
+    expect(isAllowedBlockLink("https://example.org/a\u007fb")).toBe(false);
   });
 });

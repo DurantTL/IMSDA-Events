@@ -5,7 +5,8 @@
  */
 
 import { isAllowedBlockLink, type BlockDocument } from "@/modules/content-blocks/schema";
-import { renderBlockEmail, type BlockEmailContext } from "@/modules/content-blocks/email-render";
+import { safeMarkdownHref } from "@/modules/events/content-markdown";
+import { renderBlockEmail, resolveEmailImageUrl, type BlockEmailContext } from "@/modules/content-blocks/email-render";
 
 export type BlockCheckLevel = "error" | "warning" | "suggestion";
 export type BlockCheckIssue = { level: BlockCheckLevel; blockId?: string; message: string };
@@ -14,6 +15,9 @@ export type BlockCheckIssue = { level: BlockCheckLevel; blockId?: string; messag
 export const BLOCK_SUBJECT_WARNING_LENGTH = 60;
 /** Gmail clips a message whose HTML is larger than about 102 KB. */
 export const BLOCK_HTML_WARNING_BYTES = 100 * 1024;
+
+/** A label that is itself a web address (the email Send Check's LINK_TEXT_IS_URL rule). */
+const URL_TEXT_PATTERN = /^(?:https?:\/\/|www\.)\S+$/i;
 
 export type BlockCheckOptions = BlockEmailContext;
 
@@ -40,20 +44,20 @@ export function checkBlockDocument(doc: BlockDocument, opts: BlockCheckOptions):
     switch (block.type) {
       case "banner":
         if (missingAlt(block.alt)) add("error", "The banner image needs alt text, a short description for people who cannot see it.", block.id);
-        if (!opts.resolveImageUrl(block.assetId)) add("error", "The banner image could not be found.", block.id);
+        if (!resolveEmailImageUrl(opts, block.assetId)) add("error", "The banner image could not be found, or its address is not a public https:// address, so it would not show.", block.id);
         checkLink(block.linkUrl, block.id, "banner link");
         break;
       case "story":
         if (!block.heading.trim() && !block.markdown.trim()) add("warning", "A story block has no heading and no text.", block.id);
         if (block.image) {
           if (missingAlt(block.image.alt)) add("error", "The story image needs alt text, a short description for people who cannot see it.", block.id);
-          if (!opts.resolveImageUrl(block.image.assetId)) add("error", "The story image could not be found.", block.id);
+          if (!resolveEmailImageUrl(opts, block.image.assetId)) add("error", "The story image could not be found, or its address is not a public https:// address, so it would not show.", block.id);
         }
         break;
       case "gallery":
         block.images.forEach((image, index) => {
           if (missingAlt(image.alt)) add("error", `Gallery image ${index + 1} needs alt text, a short description for people who cannot see it.`, block.id);
-          if (!opts.resolveImageUrl(image.assetId)) add("error", `Gallery image ${index + 1} could not be found.`, block.id);
+          if (!resolveEmailImageUrl(opts, image.assetId)) add("error", `Gallery image ${index + 1} could not be found, or its address is not a public https:// address, so it would not show.`, block.id);
         });
         break;
       case "message":
@@ -70,11 +74,13 @@ export function checkBlockDocument(doc: BlockDocument, opts: BlockCheckOptions):
         if (block.items.length === 0) add("warning", "The event list has no events.", block.id);
         block.items.forEach((item, index) => {
           if (!item.title.trim()) add("warning", `Event ${index + 1} in the list has no title.`, block.id);
+          if (URL_TEXT_PATTERN.test(item.title.trim())) add("warning", `The link text “${item.title.trim()}” for event ${index + 1} is a web address. Say what the event is.`, block.id);
           checkLink(item.url, block.id, `link for event ${index + 1}`);
         });
         break;
       case "button":
         if (!block.label.trim()) add("error", "A button has no text. People need to know what it does.", block.id);
+        else if (URL_TEXT_PATTERN.test(block.label.trim())) add("warning", `The button text “${block.label.trim()}” is a web address. Say what the button is for, such as “Register now”.`, block.id);
         checkLink(block.url, block.id, "button link");
         break;
       case "footer":
@@ -88,9 +94,11 @@ export function checkBlockDocument(doc: BlockDocument, opts: BlockCheckOptions):
   // A message block with only whitespace is already reported above; this covers links written inside Markdown text.
   for (const block of doc.blocks) {
     const source = block.type === "message" || block.type === "story" ? block.markdown : "";
-    for (const match of source.matchAll(/\[[^\]\n]*\]\(([^)\s]*)\)/g)) {
-      if (!isAllowedBlockLink(match[1])) add("warning", "A link in the text does not start with http://, https://, mailto: or tel:, so it will show as plain text.", block.id);
-      else if (/^http:/i.test(match[1])) add("warning", "A link in the text uses http://, not https://.", block.id);
+    for (const match of source.matchAll(/\[([^\]\n]*)\]\(([^)\s]*)\)/g)) {
+      const [, label, target] = match;
+      if (!safeMarkdownHref(target)) add("warning", "A link in the text will be dropped and show as plain text. Links in message and story text must be http://, https:// or a plain mailto: address (no subject or other options); use a button for anything else.", block.id);
+      else if (/^http:/i.test(target)) add("warning", "A link in the text uses http://, not https://.", block.id);
+      if (URL_TEXT_PATTERN.test(label.trim())) add("warning", `The link text “${label.trim()}” is a web address. Say what the link is for.`, block.id);
     }
   }
 

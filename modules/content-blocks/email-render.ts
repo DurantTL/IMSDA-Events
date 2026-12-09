@@ -10,7 +10,8 @@
  */
 
 import { escapeHtml } from "@/modules/communications/email-html";
-import { EMAIL_PALETTE, renderEmailLayoutDocument } from "@/modules/communications/email-layout";
+import { DEFAULT_EMAIL_LAYOUT_SETTINGS, emailHelpLine } from "@/modules/communications/email-layout-domain";
+import { EMAIL_PALETTE, emailPlainTextFooter, renderEmailLayoutDocument } from "@/modules/communications/email-layout";
 import {
   parseMarkdown,
   type MarkdownBlock,
@@ -27,6 +28,16 @@ export type BlockEmailContext = {
   preheader?: string | null;
   /** Plain text: the header bar name. Defaults to the platform name. */
   headerName?: string;
+  /** Footer inputs, passed to the shared email layout. Absent, the layout's defaults are used. */
+  organizationName?: string;
+  /** "Why you got this". */
+  whyLine?: string | null;
+  /** The help sentence. Undefined takes the platform default; null leaves it out. */
+  helpLine?: string | null;
+  /** The unsubscribe page; only an http(s) address is used. */
+  unsubscribeUrl?: string | null;
+  /** The site's public calendar, as an absolute address. */
+  calendarUrl?: string | null;
 };
 
 export type BlockEmailOutput = { html: string; text: string };
@@ -36,9 +47,10 @@ const FONT = "'Segoe UI', Arial, Helvetica, sans-serif";
 const CONTENT_WIDTH = 544;
 const SPACER_HEIGHT = { small: 12, medium: 24, large: 40 } as const;
 
-function absoluteImageUrl(ctx: BlockEmailContext, assetId: string) {
+/** The address an image is written with, or null when the renderer would leave it out (not an absolute https address). */
+export function resolveEmailImageUrl(ctx: Pick<BlockEmailContext, "resolveImageUrl">, assetId: string) {
   const url = ctx.resolveImageUrl(assetId)?.trim() ?? "";
-  return /^https?:\/\/[^\s<>"'\\]+$/i.test(url) ? url : null;
+  return /^https:\/\/[^\s<>"'`\\]+$/i.test(url) ? url : null;
 }
 
 function safeHref(value: string) {
@@ -102,7 +114,7 @@ const row = (inner: string, padding = "0 0 16px") =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:${padding};">${inner}</td></tr></table>`;
 
 function imageHtml(ctx: BlockEmailContext, image: BlockImage, width: number, href?: string | null) {
-  const src = absoluteImageUrl(ctx, image.assetId);
+  const src = resolveEmailImageUrl(ctx, image.assetId);
   if (!src) return "";
   const tag = `<img src="${escapeHtml(src)}" alt="${escapeHtml(oneLine(image.alt))}" width="${width}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:8px;" />`;
   return href ? `<a href="${href}">${tag}</a>` : tag;
@@ -112,18 +124,22 @@ function buttonHtml(label: string, href: string) {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" bgcolor="${P.btnBg}" class="em-btn" style="background:${P.btnBg};border-radius:8px;"><a href="${href}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:bold;color:${P.btnInk};text-decoration:none;">${escapeHtml(oneLine(label))}</a></td></tr></table>`;
 }
 
-function renderBlock(block: Block, ctx: BlockEmailContext): { html: string; text: string } {
+function renderBlock(block: Block, ctx: BlockEmailContext, headerTag: "h1" | "h2" = "h1"): { html: string; text: string } {
   switch (block.type) {
     case "header": {
+      if (!block.title.trim()) return { html: "", text: "" };
       const subtitle = block.subtitle?.trim();
       return {
-        html: row(`<h1 class="em-head" style="margin:0;font-family:${FONT};font-size:26px;line-height:1.25;color:${P.head};">${escapeHtml(oneLine(block.title))}</h1>${subtitle ? `<p class="em-muted" style="margin:6px 0 0;font-family:${FONT};font-size:16px;line-height:1.5;color:${P.muted};">${escapeHtml(oneLine(subtitle))}</p>` : ""}`),
+        html: row(`<${headerTag} class="em-head" style="margin:0;font-family:${FONT};font-size:${headerTag === "h1" ? 26 : 22}px;line-height:1.25;color:${P.head};">${escapeHtml(oneLine(block.title))}</${headerTag}>${subtitle ? `<p class="em-muted" style="margin:6px 0 0;font-family:${FONT};font-size:16px;line-height:1.5;color:${P.muted};">${escapeHtml(oneLine(subtitle))}</p>` : ""}`),
         text: [block.title.trim(), subtitle].filter(Boolean).join("\n"),
       };
     }
     case "banner": {
       const html = imageHtml(ctx, block, CONTENT_WIDTH, block.linkUrl ? safeHref(block.linkUrl) : null);
-      return { html: html ? row(html) : "", text: block.alt.trim() ? `[${oneLine(block.alt)}]` : "" };
+      if (!html) return { html: "", text: "" };
+      const label = block.alt.trim() ? `[${oneLine(block.alt)}]` : "";
+      const link = block.linkUrl && isAllowedBlockLink(block.linkUrl) ? block.linkUrl.trim() : "";
+      return { html: row(html), text: label && link ? `${label} (${link})` : label };
     }
     case "message":
       return { html: row(markdownHtml(block.markdown), "0 0 2px"), text: markdownText(block.markdown) };
@@ -187,19 +203,38 @@ function renderBlock(block: Block, ctx: BlockEmailContext): { html: string; text
 
 /** The email for a block document: a full HTML document and its plain-text part, both from the same blocks. */
 export function renderBlockEmail(doc: BlockDocument, ctx: BlockEmailContext): BlockEmailOutput {
-  const rendered = doc.blocks.map((block) => ({ block, ...renderBlock(block, ctx) }));
+  let sawHeader = false;
+  const rendered = doc.blocks.map((block) => {
+    const headerTag = block.type === "header" && block.title.trim() && !sawHeader ? "h1" : "h2";
+    if (block.type === "header" && block.title.trim()) sawHeader = true;
+    return { block, ...renderBlock(block, ctx, headerTag) };
+  });
   const footerLines = rendered.filter((entry) => entry.block.type === "footer").map((entry) => entry.text).filter(Boolean);
   const bodyHtml = rendered.map((entry) => entry.html).filter(Boolean).join("\n");
+  const headerName = oneLine(ctx.headerName ?? "") || DEFAULT_EMAIL_LAYOUT_SETTINGS.headerName;
+  // Resolved here so the HTML footer and the plain-text footer say the same thing.
+  const whyLine = ctx.whyLine?.trim() ? oneLine(ctx.whyLine) : `You got this because of something you did on ${headerName}.`;
+  const helpLine = ctx.helpLine === undefined
+    ? emailHelpLine({ email: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpEmail, phone: DEFAULT_EMAIL_LAYOUT_SETTINGS.helpPhone })
+    : ctx.helpLine;
+  const unsubscribeUrl = ctx.unsubscribeUrl && /^https?:\/\/[^\s<>"']+$/i.test(ctx.unsubscribeUrl.trim()) ? ctx.unsubscribeUrl.trim() : null;
   const html = renderEmailLayoutDocument({
     title: oneLine(ctx.subject),
     bodyHtml,
     preheader: ctx.preheader ? oneLine(ctx.preheader) : null,
     headerName: ctx.headerName,
+    organizationName: ctx.organizationName,
+    whyLine,
+    helpLine,
+    unsubscribeUrl,
+    calendarUrl: ctx.calendarUrl,
     footer: footerLines.join(" ") || null,
   });
   const text = [
     ...rendered.filter((entry) => entry.block.type !== "footer").map((entry) => entry.text).filter(Boolean),
     ...(footerLines.length ? ["--", ...footerLines] : []),
+    emailPlainTextFooter({ headerName, whyLine, helpLine, organizationName: ctx.organizationName?.trim() || undefined }, { separator: footerLines.length === 0 }),
+    ...(unsubscribeUrl ? [`Unsubscribe or change your email preferences: ${unsubscribeUrl}`] : []),
   ].join("\n\n");
   return { html, text };
 }

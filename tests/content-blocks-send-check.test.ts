@@ -56,4 +56,30 @@ describe("checkBlockDocument", () => {
   it("suggests a scripture reference", () => {
     expect(check([msg, { id: "s", type: "scripture", text: "Be still", reference: "" }])).toContainEqual(expect.objectContaining({ level: "suggestion", blockId: "s" }));
   });
+
+  it("errors on an image the renderer would drop (not an absolute https address)", () => {
+    const relative = { ...opts, resolveImageUrl: () => "/uploads/a1.png" };
+    const issues = check([
+      { id: "b", type: "banner", assetId: "a1", alt: "x" },
+      { id: "s", type: "story", heading: "H", markdown: "T", image: { assetId: "a2", alt: "x" } },
+      { id: "g", type: "gallery", images: [{ assetId: "a3", alt: "x" }, { assetId: "a4", alt: "x" }] },
+    ], relative).filter((issue) => issue.level === "error");
+    expect(issues.map((issue) => issue.blockId)).toEqual(["b", "s", "g", "g"]);
+  });
+
+  it("warns on links in text that the page reader would drop", () => {
+    const warn = (markdown: string) => check([{ id: "m", type: "message", markdown }]).filter((issue) => issue.level === "warning");
+    expect(warn("[call](tel:+15155550100)")).toHaveLength(1);
+    expect(warn("[mail](mailto:a@example.org?subject=Hi)")).toHaveLength(1);
+    expect(warn("[mail](mailto:a@example.org) [site](https://example.org)")).toEqual([]);
+  });
+
+  it("warns when a button label or link text is a web address", () => {
+    const issues = check([
+      { id: "b", type: "button", label: "https://example.org", url: "https://example.org" },
+      { id: "m", type: "message", markdown: "[www.example.org](https://example.org)" },
+      { id: "e", type: "eventList", items: [{ title: "https://example.org/r", dateText: "June 5", url: "https://example.org/r" }] },
+    ]);
+    expect(issues.filter((issue) => /web address/.test(issue.message)).map((issue) => issue.blockId)).toEqual(["b", "e", "m"]);
+  });
 });

@@ -15,12 +15,13 @@ export const GALLERY_MIN_IMAGES = 2;
 export const GALLERY_MAX_IMAGES = 6;
 export const MAX_EVENT_LIST_ITEMS = 12;
 
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const LINK_START = /^(https?:|mailto:|tel:)/i;
 
 /** A link that survives into an email: http, https, mailto or tel, with nothing that could leave an attribute. */
 export function isAllowedBlockLink(value: string) {
   const target = value.trim();
-  return target.length <= 500 && LINK_START.test(target) && isApprovedLinkTarget(target);
+  return target.length <= 500 && !CONTROL_CHARACTERS.test(target) && LINK_START.test(target) && isApprovedLinkTarget(target);
 }
 
 const linkSchema = z.string().trim().min(1).max(500).refine(isAllowedBlockLink, {
