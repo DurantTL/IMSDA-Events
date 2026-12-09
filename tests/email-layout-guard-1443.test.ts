@@ -114,13 +114,13 @@ describe("only the shared layout builds an email document (#1443)", () => {
     expect(writers.map(rel)).toEqual(["modules/communications/email-layout.ts"]);
   });
 
-  it("calls the document renderers only from the delivery worker and the two staff previews", () => {
+  it("calls the document renderers only from the delivery worker, the two staff previews and the block email renderer", () => {
     const callers = files
       .filter((file) => rel(file) !== "modules/communications/email-layout.ts" && rel(file) !== "modules/communications/email-html.ts")
       .filter((file) => /\brender(EmailHtmlDocument|EmailLayoutDocument)\(/.test(readFileSync(file, "utf8")))
       .map(rel)
       .sort();
-    expect(callers).toEqual(["components/communications-workspace.tsx", "modules/communications/email-delivery.ts"]);
+    expect(callers).toEqual(["components/communications-workspace.tsx", "modules/communications/email-delivery.ts", "modules/content-blocks/email-render.ts"]);
   });
 
   it("calls the mail provider send function only from the delivery worker", () => {
