@@ -94,7 +94,15 @@ export class Writer {
 
   /** Replaces anything the standard font cannot draw, and collapses line breaks and tabs. */
   clean(text: string) {
-    return [...text.replace(/[\r\n\t]+/g, " ")].map((character) => (this.allowed.has(character.codePointAt(0)!) ? character : "?")).join("");
+    const fits = (value: string) => [...value].every((character) => this.allowed.has(character.codePointAt(0)!));
+    return [...text.replace(/[\r\n\t]+/g, " ").normalize("NFC")].map((character) => {
+      if (this.allowed.has(character.codePointAt(0)!)) return character;
+      // A loose accent mark (a letter typed with a combining mark, like "N" + U+0308) is dropped, so the name keeps its letter.
+      if (/^\p{M}$/u.test(character)) return "";
+      // A letter the font lacks falls back to its plain base letter when it has one ("ā" prints as "a"); else "?".
+      const plain = character.normalize("NFD").replace(/\p{M}/gu, "");
+      return plain && fits(plain) ? plain : "?";
+    }).join("");
   }
 
   ensure(height: number) {
