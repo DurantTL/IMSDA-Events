@@ -16,3 +16,15 @@ describe("registration PDF with characters the standard font cannot draw", () =>
     expect(bytes.byteLength).toBeGreaterThan(500);
   });
 });
+
+describe("name with a loose accent mark", () => {
+  it("keeps the letter and drops the mark instead of printing a question mark", async () => {
+    const { PDFDocument, StandardFonts } = await import("pdf-lib");
+    const { Writer } = await import("@/modules/invoices/invoice-pdf");
+    const doc = await PDFDocument.create();
+    const writer = new Writer(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold));
+    expect(writer.clean("ASHLEY PEN̈A")).toBe("ASHLEY PENA");
+    expect(writer.clean("PEÑA café")).toBe("PEÑA café");
+    expect(writer.clean("ā \u{1F600}")).toBe("a ?");
+  });
+});
