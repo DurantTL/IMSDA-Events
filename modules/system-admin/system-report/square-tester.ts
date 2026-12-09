@@ -267,6 +267,11 @@ async function checkTestNotice(fetcher: Fetcher, configuration: SquareRuntimeCon
   if (status === 403) {
     return { key: "test", state: "attention", at, text: "The test notice arrived, but the signature did not match.", next: "Copy the subscription's signature key from Square into the server settings. Until then, payment notices are being ignored." };
   }
+  if (status === null) {
+    // Square took the request but its reply carried no result, so nothing here says the notice failed. Square's own
+    // delivery log is the record of what this site answered.
+    return { key: "test", state: "watch", at, text: "Square sent its test notice but did not report how this site answered.", next: "In the Square Developer Dashboard, open Webhooks, then Event logs, and look for a 200 on the newest entry for this address. A 200 means notices arrive." };
+  }
   return { key: "test", state: "attention", at, text: "The test notice did not arrive.", next: "Check that this site is reachable from the internet at the notice address, then run this again." };
 }
 

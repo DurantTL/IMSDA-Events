@@ -208,8 +208,11 @@ describe("square tester: checks", () => {
     expect(rowOf(bad.result, "test").next).toMatch(/signature key/);
     const lost = await run({ [testPath]: { body: { subscription_test_result: { status_code: 502 } } } });
     expect(rowOf(lost.result, "test").text).toBe("The test notice did not arrive.");
+    // No result in Square's reply is not proof of failure: it reads "watch" and points to Square's delivery log.
     const none = await run({ [testPath]: { body: {} } });
-    expect(rowOf(none.result, "test").text).toBe("The test notice did not arrive.");
+    expect(stateOf(none.result, "test")).toBe("watch");
+    expect(rowOf(none.result, "test").text).toBe("Square sent its test notice but did not report how this site answered.");
+    expect(rowOf(none.result, "test").next).toMatch(/Event logs/);
     expect(bad.result.overall).toBe("attention");
   });
 
