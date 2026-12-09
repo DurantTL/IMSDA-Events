@@ -218,11 +218,13 @@ export function clubInviteEmailContent(rawInput: {
       `   Use this email address: ${input.email}. Your invite is tied to it.`,
       "   Your password needs at least 14 characters. A short sentence works well.",
       "2. Type in the six-digit code we email you. It works for 20 minutes, in the same browser where you signed up.",
-      "3. On your account page, find \"You're invited to manage a club\" and choose Accept.",
-      "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
-      "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
+      "3. Once your email is confirmed, you're added to the club automatically with your role.",
+      "4. Turn on two-step sign-in. Club pages hold young people's records, so it's required.",
+      "   On your account page choose \"Set up an authenticator\", then pick one of these:",
+      "   - \"This phone or computer\" (recommended): you confirm it's you with your fingerprint, face or PIN.",
+      "   - An authenticator app such as Google Authenticator or Microsoft Authenticator: install it on your phone, add the setup key shown on the screen, then type the six-digit code the app shows.",
       "",
-      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do step 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What to do first:",
@@ -232,7 +234,7 @@ export function clubInviteEmailContent(rawInput: {
       ...expiryLine,
       `Questions? Ask your Area Coordinator, or contact ${conferenceRef(branding)} youth department.`,
       "",
-      "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
+      "If you weren't expecting this, you can ignore it. Nothing happens unless you create an account with this email address.",
       "",
       product,
     ].join("\n"),
@@ -640,6 +642,26 @@ export async function listInvitesForAccount(verifiedEmail: string, now = new Dat
     select: { id: true, role: true, organization: { select: { id: true, name: true } } },
   });
   return invites.map((invite) => ({ id: invite.id, role: invite.role, clubId: invite.organization.id, clubName: invite.organization.name }));
+}
+
+/**
+ * Accepts every open club invite addressed to this account's verified email, so an invited person lands in their club
+ * with their role without having to find a button. The match is the same one the Accept button needs (the account's
+ * own verified address is the invite's address), and each invite goes through `acceptClubInvite`, so every rule there
+ * still applies. An invite that can't be accepted stays listed for the person to see; nothing here throws.
+ */
+export async function acceptOpenInvitesForAccount(account: { id: string; verifiedEmail: string }, now = new Date()) {
+  const accepted: string[] = [];
+  const open = await listInvitesForAccount(account.verifiedEmail, now);
+  for (const invite of open) {
+    try {
+      await acceptClubInvite(invite.id, account, now);
+      accepted.push(invite.id);
+    } catch (error) {
+      if (!(error instanceof ClubInviteError)) throw error;
+    }
+  }
+  return accepted;
 }
 
 const teamManagerRoles = (["DIRECTOR", "DEPUTY", "REGISTRAR", "REPORTER"] as const satisfies readonly ClubRole[])

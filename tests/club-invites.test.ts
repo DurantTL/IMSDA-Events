@@ -261,8 +261,10 @@ describe("the sign-up link a club invite's email carries (#434)", () => {
     for (const step of [
       "at least 14 characters",
       "six-digit code",
-      "You're invited to manage a club",
+      "added to the club automatically",
       "two-step sign-in",
+      "Set up an authenticator",
+      "Google Authenticator",
       "This phone or computer",
       "Send a new code",
       "Details needed",
