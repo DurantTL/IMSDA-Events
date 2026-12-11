@@ -55,7 +55,7 @@ function removeAllSentinels(value: string) {
 export function removeUnsafeLinkPlaceholders(html: string): string {
   if (!hasSentinel(html)) return html;
   const nonce = randomBytes(16).toString("hex");
-  const markers: Markers = { link: `__IMSDA_KEEP_LINK_${nonce}__`, api: `__IMSDA_KEEP_API_${nonce}__` };
+  const markers: Markers = { link: `__KEEP_LINK_${nonce}__`, api: `__KEEP_API_${nonce}__` };
   const marked = html.replace(TAG_PATTERN, (tagText, rawTag: string, attributes: string) => {
     if (!hasSentinel(attributes)) return tagText;
     const tag = rawTag.toLowerCase();
