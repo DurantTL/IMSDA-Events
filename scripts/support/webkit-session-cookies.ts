@@ -64,8 +64,11 @@ export async function trackWebkitCookies(context: any, baseUrl: string) {
   await context.route("**/*", async (route: any) => {
     try {
       const request = route.request();
-      const headers = { ...request.headers() };
-      if (request.url().startsWith(baseUrl) && jar.size > 0) headers.cookie = mergeCookieHeader(headers.cookie, jar);
+      // Only a request to the app that has a session cookie to add is changed. `allHeaders()` keeps the browser-set
+      // headers (Origin, Referer, Fetch metadata) that `headers()` leaves out, so the rest of the request is unchanged.
+      if (!request.url().startsWith(baseUrl) || jar.size === 0) return await route.fallback();
+      const headers = { ...(await request.allHeaders()) };
+      headers.cookie = mergeCookieHeader(headers.cookie, jar);
       await route.fallback({ headers });
     } catch {
       await route.abort().catch(() => undefined);

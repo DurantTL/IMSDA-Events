@@ -49,7 +49,7 @@ describe("webkit session cookie helpers", () => {
     expect(added.map((cookie) => cookie.name)).toEqual(["plain"]);
 
     const sent: any[] = [];
-    const request = (url: string, cookie?: string) => ({ request: () => ({ url: () => url, headers: () => (cookie ? { cookie } : {}) }), fallback: async (options: any) => { sent.push(options.headers.cookie); }, abort: async () => undefined });
+    const request = (url: string, cookie?: string) => ({ request: () => ({ url: () => url, allHeaders: async () => (cookie ? { cookie } : {}) }), fallback: async (options?: any) => { sent.push(options?.headers?.cookie); }, abort: async () => undefined });
     await handlers.route(request(`${base}/account`, "a=1"));
     await handlers.route(request("https://example.test/x"));
     expect(sent).toEqual(["a=1; __Host-s=tok", undefined]);
