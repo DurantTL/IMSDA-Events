@@ -34,8 +34,7 @@
  *   PRIVACY_EMBED_HOST_PORT     default 3999 (the app's EMBED_ALLOWED_ORIGINS must allow http://127.0.0.1:<port>)
  *   PRIVACY_KEEP                set to 1 to keep the synthetic rows
  */
-import { serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
-import { applySetCookieHeader, HOST_COOKIE_PREFIX, mergeCookieHeader } from "./support/webkit-session-cookies";
+import { addSessionCookies as addTrackedSessionCookies, trackWebkitCookies } from "./support/webkit-session-cookies";
 import { createServer, type Server } from "node:http";
 import { randomBytes } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
@@ -98,47 +97,9 @@ function hostOf(url: string) {
   }
 }
 
-/**
- * WebKit (Playwright's build) refuses Secure and `__Host-` cookies on http://localhost, which is how this check runs the
- * production build, and production reads only the `__Host-` names. So for WebKit the app's session cookies stay out of
- * the browser's cookie jar: each context keeps them in a Map (name to value), filled from the `Set-Cookie` headers of
- * the app's responses (an empty value or Max-Age=0 removes one) and from the cookies a journey adds through
- * `addSessionCookies`. A route handler then adds the Map to the `Cookie` header of every request to the app's origin
- * and hands the request on with `route.fallback`, so the request blocking routes still apply. Other browsers use their
- * own cookie jar as before. A real WebKit on https keeps the cookie as written.
- */
-function trackWebkitCookies(context: Context) {
-  const jar = new Map<string, string>();
-  context.on("response", async (response: any) => {
-    try {
-      if (!response.url().startsWith(baseUrl)) return;
-      applySetCookieHeader(jar, (await response.allHeaders())["set-cookie"]);
-    } catch {
-      // The context closed while a response was still arriving.
-    }
-  });
-  const route = async (route: any) => {
-    try {
-      const request = route.request();
-      const headers = { ...request.headers() };
-      if (request.url().startsWith(baseUrl) && jar.size > 0) headers.cookie = mergeCookieHeader(headers.cookie, jar);
-      await route.fallback({ headers });
-    } catch {
-      await route.abort().catch(() => undefined);
-    }
-  };
-  return { jar, route };
-}
-
-/** Adds cookies the journey minted. For WebKit the `__Host-` ones go to the context's Map (see `trackWebkitCookies`), everything else to the cookie jar. */
-async function addSessionCookies(context: Context, cookies: Array<{ name: string; value: string; expires?: number }>) {
-  const jar: Map<string, string> | undefined = context.__webkitCookieJar;
-  const rest = [];
-  for (const cookie of cookies) {
-    if (jar && cookie.name.startsWith(HOST_COOKIE_PREFIX)) jar.set(cookie.name, cookie.value);
-    else rest.push({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires });
-  }
-  if (rest.length > 0) await context.addCookies(rest);
+/** Adds cookies the journey minted (WebKit keeps the `__Host-` ones in a header Map; see `scripts/support/webkit-session-cookies.ts`). */
+function addSessionCookies(context: Context, cookies: Array<{ name: string; value: string; expires?: number }>) {
+  return addTrackedSessionCookies(context, baseUrl, cookies);
 }
 
 async function newContext(browser: Browser, mode: BlockMode, tracker: Tracker, browserName: string, options: { allowFrameFrom?: string[] } = {}): Promise<Context> {
@@ -157,9 +118,7 @@ async function newContext(browser: Browser, mode: BlockMode, tracker: Tracker, b
   }
   if (browserName === "webkit") {
     // Registered last, so it runs first and falls back to the blocking route above.
-    const webkit = trackWebkitCookies(context);
-    context.__webkitCookieJar = webkit.jar;
-    await context.route("**/*", webkit.route);
+    await trackWebkitCookies(context, baseUrl);
   }
   return context;
 

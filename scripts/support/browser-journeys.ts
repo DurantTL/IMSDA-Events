@@ -11,7 +11,8 @@
  * image); install it first with
  *   npm i --no-save playwright@1.63.0 && npx playwright install chromium firefox webkit
  */
-import { serverCookieName, serverCookieScope, serverCookieSecure } from "./server-session-cookie";
+import { serverCookieName } from "./server-session-cookie";
+import { addSessionCookies, trackWebkitCookies } from "./webkit-session-cookies";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -431,9 +432,9 @@ export async function newContext(browser: Browser, options: { translate: boolean
   // (it is a no-op marked as already installed, so the app's own install is skipped).
   if (options.withoutGuard) await context.addInitScript("Node.prototype[Symbol.for('imsda.translationSafeDom')] = true;");
   if (options.translate) await context.addInitScript(translationSimulatorScript);
-  if (options.cookie) {
-    await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: options.cookie.expires }]);
-  }
+  // WebKit refuses `__Host-` cookies on http://localhost, so it keeps them in a header Map (webkit-session-cookies.ts); Chromium and Firefox use their jar.
+  if (browser.browserType().name() === "webkit") await trackWebkitCookies(context, baseUrl);
+  if (options.cookie) await addSessionCookies(context, baseUrl, [options.cookie]);
   return context;
 }
 

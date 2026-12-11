@@ -1,8 +1,15 @@
 /**
- * Pure helpers for keeping the app's `__Host-` session cookies out of WebKit's cookie jar (used by
- * `scripts/verify-privacy-browsers.ts`). The browser refuses Secure and `__Host-` cookies on http://localhost, so the
- * script holds them in a Map and sends them as a request header.
+ * Helpers for keeping the app's `__Host-` session cookies out of WebKit's cookie jar (used by
+ * `scripts/verify-privacy-browsers.ts` and `scripts/support/browser-journeys.ts`). WebKit (Playwright's build) refuses
+ * Secure and `__Host-` cookies on http://localhost, which is how the checks run the production build, and production
+ * reads only the `__Host-` names. So for WebKit each context keeps them in a Map (name to value), filled from the
+ * `Set-Cookie` headers of the app's responses (an empty value or Max-Age=0 removes one) and from the cookies a journey
+ * adds through `addSessionCookies`. A route handler adds the Map to the `Cookie` header of every request to the app's
+ * origin and hands the request on with `route.fallback`, so other routes (such as request blocking) still apply.
+ * Other browsers use their own cookie jar. A real WebKit on https keeps the cookie as written.
  */
+import { serverCookieScope, serverCookieSecure } from "./server-session-cookie";
+
 export const HOST_COOKIE_PREFIX = "__Host-";
 
 /** Applies the `Set-Cookie` lines of a response (joined by newlines, as Playwright reports them) to the Map. An empty value or Max-Age=0 (or a past Expires) removes the entry. */
@@ -32,4 +39,49 @@ export function mergeCookieHeader(existing: string | undefined, jar: Map<string,
     .map((part) => part.trim())
     .filter((part) => part !== "" && !jar.has(part.slice(0, Math.max(part.indexOf("="), 0))));
   return [...kept, ...[...jar].map(([name, value]) => `${name}=${value}`)].join("; ");
+}
+
+const jars = new WeakMap<object, Map<string, string>>();
+
+/**
+ * Starts tracking `__Host-` cookies for a WebKit context (see the file comment). Register it after any other
+ * `context.route`, so it runs first and falls back to them.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function trackWebkitCookies(context: any, baseUrl: string) {
+  const jar = new Map<string, string>();
+  jars.set(context, jar);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  context.on("response", async (response: any) => {
+    try {
+      if (!response.url().startsWith(baseUrl)) return;
+      applySetCookieHeader(jar, (await response.allHeaders())["set-cookie"]);
+    } catch {
+      // The context closed while a response was still arriving.
+    }
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await context.route("**/*", async (route: any) => {
+    try {
+      const request = route.request();
+      const headers = { ...request.headers() };
+      if (request.url().startsWith(baseUrl) && jar.size > 0) headers.cookie = mergeCookieHeader(headers.cookie, jar);
+      await route.fallback({ headers });
+    } catch {
+      await route.abort().catch(() => undefined);
+    }
+  });
+  return jar;
+}
+
+/** Adds cookies a journey minted. On a tracked WebKit context the `__Host-` ones go to its Map, everything else to the cookie jar. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function addSessionCookies(context: any, baseUrl: string, cookies: Array<{ name: string; value: string; expires?: number }>) {
+  const jar = jars.get(context);
+  const rest = [];
+  for (const cookie of cookies) {
+    if (jar && cookie.name.startsWith(HOST_COOKIE_PREFIX)) jar.set(cookie.name, cookie.value);
+    else rest.push({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires });
+  }
+  if (rest.length > 0) await context.addCookies(rest);
 }

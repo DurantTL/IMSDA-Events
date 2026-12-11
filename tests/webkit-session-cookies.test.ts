@@ -1,5 +1,6 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- minimal Playwright context fakes */
 import { describe, expect, it } from "vitest";
-import { applySetCookieHeader, mergeCookieHeader } from "../scripts/support/webkit-session-cookies";
+import { addSessionCookies, applySetCookieHeader, mergeCookieHeader, trackWebkitCookies } from "../scripts/support/webkit-session-cookies";
 
 describe("webkit session cookie helpers", () => {
   it("stores __Host- cookies from Set-Cookie lines and ignores others", () => {
@@ -31,5 +32,35 @@ describe("webkit session cookie helpers", () => {
     expect(mergeCookieHeader("x=1; __Host-a=old; y=2", jar)).toBe("x=1; y=2; __Host-a=new");
     expect(mergeCookieHeader(undefined, jar)).toBe("__Host-a=new");
     expect(mergeCookieHeader("x=1", new Map())).toBe("x=1");
+  });
+
+  it("tracks a webkit context: minted __Host- cookies go to the header Map, others to the jar", async () => {
+    const handlers: Record<string, (arg: any) => Promise<void>> = {};
+    const added: any[] = [];
+    const context = {
+      on: (name: string, handler: (arg: any) => Promise<void>) => { handlers[name] = handler; },
+      route: async (_pattern: string, handler: (arg: any) => Promise<void>) => { handlers.route = handler; },
+      addCookies: async (cookies: any[]) => { added.push(...cookies); },
+    };
+    const base = "http://localhost:3000";
+    const jar = await trackWebkitCookies(context, base);
+    await addSessionCookies(context, base, [{ name: "__Host-s", value: "tok" }, { name: "plain", value: "x" }]);
+    expect([...jar]).toEqual([["__Host-s", "tok"]]);
+    expect(added.map((cookie) => cookie.name)).toEqual(["plain"]);
+
+    const sent: any[] = [];
+    const request = (url: string, cookie?: string) => ({ request: () => ({ url: () => url, headers: () => (cookie ? { cookie } : {}) }), fallback: async (options: any) => { sent.push(options.headers.cookie); }, abort: async () => undefined });
+    await handlers.route(request(`${base}/account`, "a=1"));
+    await handlers.route(request("https://example.test/x"));
+    expect(sent).toEqual(["a=1; __Host-s=tok", undefined]);
+
+    await handlers.response({ url: () => `${base}/sign-out`, allHeaders: async () => ({ "set-cookie": "__Host-s=; Max-Age=0; Path=/" }) });
+    expect(jar.size).toBe(0);
+  });
+
+  it("uses the cookie jar for every cookie on a context that is not tracked", async () => {
+    const added: any[] = [];
+    await addSessionCookies({ addCookies: async (cookies: any[]) => { added.push(...cookies); } }, "http://localhost:3000", [{ name: "__Host-s", value: "tok", expires: 5 }]);
+    expect(added).toEqual([expect.objectContaining({ name: "__Host-s", value: "tok", domain: "localhost", path: "/", expires: 5 })]);
   });
 });
