@@ -34,13 +34,13 @@
  *   PRIVACY_EMBED_HOST_PORT     default 3999 (the app's EMBED_ALLOWED_ORIGINS must allow http://127.0.0.1:<port>)
  *   PRIVACY_KEEP                set to 1 to keep the synthetic rows
  */
-import { addSessionCookies as addTrackedSessionCookies, trackWebkitCookies } from "./support/webkit-session-cookies";
 import { createServer, type Server } from "node:http";
 import { randomBytes } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { processingFeeForSubtotal } from "@/modules/forms/definition";
 import { assertLocalDatabase, assertLocalUrl } from "./support/local-only-guard";
+import { serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { BLOCK_FILTERS, PREVIEW_FAILS_INIT_SCRIPT, STRICT_STORAGE_INIT_SCRIPT, blockedBy, type BlockMode } from "./support/privacy-block-lists";
 import {
   cleanupPrivacyBrowsers,
@@ -97,9 +97,9 @@ function hostOf(url: string) {
   }
 }
 
-/** Adds cookies the journey minted (WebKit keeps the `__Host-` ones in a header Map; see `scripts/support/webkit-session-cookies.ts`). */
+/** Adds cookies the journey minted. */
 function addSessionCookies(context: Context, cookies: Array<{ name: string; value: string; expires?: number }>) {
-  return addTrackedSessionCookies(context, baseUrl, cookies);
+  return context.addCookies(cookies.map((cookie) => ({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires })));
 }
 
 async function newContext(browser: Browser, mode: BlockMode, tracker: Tracker, browserName: string, options: { allowFrameFrom?: string[] } = {}): Promise<Context> {
@@ -115,10 +115,6 @@ async function newContext(browser: Browser, mode: BlockMode, tracker: Tracker, b
         await route.abort().catch(() => undefined);
       }
     });
-  }
-  if (browserName === "webkit") {
-    // Registered last, so it runs first and falls back to the blocking route above.
-    await trackWebkitCookies(context, baseUrl);
   }
   return context;
 
@@ -199,6 +195,8 @@ type Journey = {
   name: string;
   /** Needs the second app with Turnstile keys. */
   turnstile?: boolean;
+  /** Signed in with the production build's `__Host-` session cookie, which WebKit refuses on http://localhost. */
+  signedIn?: boolean;
   run: (ctx: { browser: Browser; mode: BlockMode; tracker: Tracker; browserName: string }) => Promise<void>;
 };
 
@@ -560,8 +558,8 @@ async function securityCheckBlocked(path: string, { browser, mode, tracker, brow
 }
 
 const journeys: Journey[] = [
-  { name: "sign-in with the emailed code", run: signInWithEmailCode },
-  { name: "club director pages and roster", run: clubDirectorPages },
+  { name: "sign-in with the emailed code", signedIn: true, run: signInWithEmailCode },
+  { name: "club director pages and roster", signedIn: true, run: clubDirectorPages },
   { name: "event page, analytics blocked", run: eventPageWithoutAnalytics },
   { name: "public registration, promo code and card", run: publicRegistration },
   { name: "public registration, price preview throws", run: publicRegistrationPreviewFails },
@@ -600,6 +598,7 @@ async function main() {
           for (const journey of journeys) {
             if (only && !journey.name.includes(only)) continue;
             if (journey.turnstile && !turnstileUrl) continue;
+            if (journey.signedIn && browserName === "webkit") continue;
             const tracker: Tracker = { pageErrors: [], blocked: new Set(), blockedUrls: [], thirdPartyFramesBlocked: 0 };
             const started = Date.now();
             try {

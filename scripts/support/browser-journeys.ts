@@ -11,8 +11,7 @@
  * image); install it first with
  *   npm i --no-save playwright@1.63.0 && npx playwright install chromium firefox webkit
  */
-import { serverCookieName } from "./server-session-cookie";
-import { addSessionCookies } from "./webkit-session-cookies";
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./server-session-cookie";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -433,7 +432,7 @@ export async function newContext(browser: Browser, options: { translate: boolean
   if (options.withoutGuard) await context.addInitScript("Node.prototype[Symbol.for('imsda.translationSafeDom')] = true;");
   if (options.translate) await context.addInitScript(translationSimulatorScript);
   // WebKit refuses `__Host-` cookies on http://localhost, so a signed-in journey cannot run there against the production build.
-  if (options.cookie && browser.browserType().name() !== "webkit") await addSessionCookies(context, baseUrl, [options.cookie]);
+  if (options.cookie && browser.browserType().name() !== "webkit") await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: options.cookie.expires }]);
   return context;
 }
 
