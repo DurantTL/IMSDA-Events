@@ -113,7 +113,7 @@ async function sessionCookie(prisma: PrismaClient, account: StaffAccount) {
   if (!user) throw new Error(`The seeded account ${emails[account]} is missing. Run \`npm run db:seed\` first.`);
   const session = await createDatabaseSession(user.id, null);
   mintedTokens.push(session.token);
-  return { name: staffSessionCookie.legacyName, value: session.token, url: baseUrl, httpOnly: true, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: staffSessionCookie.writeName(), value: session.token, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }
 
 async function openPage(context: Context, width: number, height = 844) {

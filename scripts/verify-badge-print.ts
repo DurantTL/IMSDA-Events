@@ -238,10 +238,11 @@ async function signIn(page: Page, prisma: PrismaClient) {
   const session = await createDatabaseSession(user.id, null);
   mintedToken = session.token;
   await page.context().addCookies([{
-    name: staffSessionCookie.legacyName,
+    name: staffSessionCookie.writeName(),
     value: session.token,
     url: baseUrl,
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
     expires: Math.floor(session.expiresAt.getTime() / 1000),
   }]);
 }

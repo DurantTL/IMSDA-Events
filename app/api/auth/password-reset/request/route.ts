@@ -56,8 +56,8 @@ async function postHandler(request: Request) {
     // way to obtain one at all. Production cannot reach that branch: the
     // startup contract requires the sender address and the Resend key.
     //
-    // In production the response never waits on email delivery, so it takes the
-    // same time for every address; a failure is logged. Elsewhere the call is
+    // In production the response never waits on email delivery, so the reply
+    // does not depend on email delivery; a failure is logged. Elsewhere the call is
     // awaited so the development fallback below can tell whether email is set up.
     const sending = sendAccountRecoveryEmail(email);
     let token: string | null = null;

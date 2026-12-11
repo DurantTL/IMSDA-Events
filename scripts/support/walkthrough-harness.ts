@@ -234,7 +234,7 @@ export async function runWalkthroughHarness(options: HarnessOptions): Promise<Ha
             const { staffSessionCookie } = await import("../../modules/security/session-cookies");
             const staffSession = await createDatabaseSession(fixtures.walkthroughClubsAdmin.id, null);
             staffTokens.push(staffSession.token);
-            await context.addCookies([{ name: staffSessionCookie.legacyName, value: staffSession.token, url: baseUrl, httpOnly: true, expires: Math.floor(staffSession.expiresAt.getTime() / 1000) }]);
+            await context.addCookies([{ name: staffSessionCookie.writeName(), value: staffSession.token, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: Math.floor(staffSession.expiresAt.getTime() / 1000) }]);
             return;
           }
           const accountId = start === "signed-in" ? fixtures.walkthroughIds.director : start === "signed-in-family" ? fixtures.walkthroughFamily.id : fixtures.walkthroughCoordinator.id;
@@ -242,7 +242,7 @@ export async function runWalkthroughHarness(options: HarnessOptions): Promise<Ha
           if (start === "signed-in-family") await fixtures.enrolPlaceholderTwoStep(prisma, fixtures.walkthroughFamily.id);
           const session = await sessionStore.createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() });
           tokens.push(session.token);
-          await context.addCookies([{ name: attendeeSessionCookie.legacyName, value: session.token, url: baseUrl, httpOnly: true, expires: Math.floor(session.expiresAt.getTime() / 1000) }]);
+          await context.addCookies([{ name: attendeeSessionCookie.writeName(), value: session.token, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: Math.floor(session.expiresAt.getTime() / 1000) }]);
         };
         const walkthroughContext: WalkthroughContext = {
           page,

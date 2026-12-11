@@ -162,5 +162,5 @@ export async function directorCookie() {
   const attendeeSession = await import("../../modules/attendee-accounts/session-store");
   const { attendeeSessionCookie } = await import("../../modules/security/session-cookies");
   const session = await attendeeSession.createAttendeeSession(ids.directorAccount, null, { secondFactorVerifiedAt: new Date() });
-  return { name: attendeeSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: attendeeSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }

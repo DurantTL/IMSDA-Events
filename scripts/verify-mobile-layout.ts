@@ -2650,14 +2650,14 @@ async function mintSessions(prisma: PrismaClient, tokens: { staff: string[]; att
       const accountId = accountIds[role];
       const session = await attendeeSession.createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() });
       tokens.attendee.push(session.token);
-      return { name: attendeeSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+      return { name: attendeeSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
     }
     const email = role === "system-admin" ? "system@imsda-events.test" : role === "clubs-admin" ? `${P}.clubsadmin@example.test` : role === "kitchen" ? `${P}.kitchen@example.test` : "admin@imsda-events.test";
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) throw new Error(`The seeded account ${email} is missing. Run \`npm run db:seed\` first.`);
     const session = await staffSession.createDatabaseSession(user.id, null);
     tokens.staff.push(session.token);
-    return { name: staffSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+    return { name: staffSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
   };
   const cookies: Record<SignedInRole, { name: string; value: string; expires: number }> = {
     "event-admin": await cookie("event-admin"),
@@ -5269,7 +5269,7 @@ async function denseRowsAudit(browser: Browser, cookie: { name: string; value: s
     for (const pointer of ["touch", "mouse"] as const) {
       const context: Context = await browser.newContext({ viewport: { width, height: heightFor(width) }, hasTouch: pointer === "touch", deviceScaleFactor: 1, reducedMotion: "reduce" });
       await context.addInitScript("window.__name = (target) => target;");
-      await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, expires: cookie.expires }]);
+      await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: cookie.expires }]);
       const page = await context.newPage();
       for (const spec of denseRowPages) {
         const label = `${spec.name} ${pointer}`;
@@ -5370,7 +5370,7 @@ async function main() {
         await context.addInitScript("window.__name = (target) => target;");
         if (role !== "visitor") {
           await context.addCookies([{
-            name: cookies[role].name, value: cookies[role].value, url: baseUrl, httpOnly: true, expires: cookies[role].expires,
+            name: cookies[role].name, value: cookies[role].value, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: cookies[role].expires,
           }]);
         }
         const page = await context.newPage();

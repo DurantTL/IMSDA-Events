@@ -104,7 +104,7 @@ async function requireRecentProofToBegin(accountId: string, sessionId: string | 
   if (session?.accountId !== accountId || !hasRecentSecondFactor(session.secondFactorVerifiedAt, now)) {
     throw new AttendeeMfaError(
       "RECENT_VERIFICATION_REQUIRED",
-      "Confirm it's you first with your passkey, then set up an authenticator.",
+      "Sign in again with your passkey, then set up an authenticator.",
     );
   }
 }

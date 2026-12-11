@@ -175,7 +175,7 @@ async function createWorld() {
     const { createAttendeeSession } = await import("../modules/attendee-accounts/session-store");
     const { attendeeSessionCookie } = await import("../modules/security/session-cookies");
     const session = await createAttendeeSession(account.id, null, { secondFactorVerifiedAt: new Date() });
-    clubs.push({ organizationId, accountId: account.id, cookie: `${attendeeSessionCookie.legacyName}=${session.token}`, youth });
+    clubs.push({ organizationId, accountId: account.id, cookie: `${attendeeSessionCookie.writeName()}=${session.token}`, youth });
   }
   return { offerings, clubs };
 }

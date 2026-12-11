@@ -32,11 +32,8 @@ describe("signed-out /check-in goes to staff sign-in and back (#470)", () => {
     expect(checkInRules).toHaveLength(2);
     for (const rule of checkInRules) {
       expect(rule.permanent).toBe(false);
-      // Every `missing` entry must be absent, so the rule fires only with neither name present (#1402).
-      expect(rule.missing).toEqual([
-        { type: "cookie", key: staffSessionCookie.legacyName },
-        { type: "cookie", key: staffSessionCookie.hostName },
-      ]);
+      // Only the cookie name this environment reads counts as signed in (#1402).
+      expect(rule.missing).toEqual([{ type: "cookie", key: staffSessionCookie.writeName() }]);
       expect(rule.destination.startsWith("/login?next=/check-in")).toBe(true);
       expect(matches(rule.source, "/check-in")).toBe(true);
       expect(matches(rule.source, "/check-in/anything")).toBe(false);

@@ -74,7 +74,9 @@ export function MfaManager({
         if (result.error === "RECENT_VERIFICATION_REQUIRED" && !attendee) {
           throw new Error(status.status === "ACTIVE"
             ? "Enter a code from your authenticator, or one of your recovery codes."
-            : "That didn't match. Check your current password and try again.");
+            : hasPasskey
+              ? "That passkey couldn't be confirmed. Try again."
+              : "That didn't match. Check your current password and try again.");
         }
         throw new Error(result.message ?? "That could not be completed.");
       }
@@ -107,12 +109,15 @@ export function MfaManager({
 
   async function beginWithPasskey() {
     setError("");
+    setBusy(true);
     try {
       const { options } = await postPasskeyJson("/api/auth/passkeys/verification/options");
       const response = await startAuthentication({ optionsJSON: options as Parameters<typeof startAuthentication>[0]["optionsJSON"] });
       await begin({ passkey: response });
     } catch (caught) {
       setError(passkeyPromptMessage(caught, "That passkey couldn't be checked."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -226,9 +231,12 @@ export function MfaManager({
                 Current password
                 <input name="password" type="password" autoComplete="current-password" required maxLength={128} />
               </label>
-              <button className="primary-button" type="submit" disabled={busy}>
-                <ShieldCheck size={16} /> {busy ? "Checking…" : "Continue"}
-              </button>
+              <div className="form-actions">
+                <button className="secondary-button" type="button" disabled={busy} onClick={() => { setAskingForProof(false); setError(""); }}>Cancel</button>
+                <button className="primary-button" type="submit" disabled={busy}>
+                  <ShieldCheck size={16} /> {busy ? "Checking…" : "Continue"}
+                </button>
+              </div>
             </form>
           )}
           {(attendee || !askingForProof || hasPasskey) && (

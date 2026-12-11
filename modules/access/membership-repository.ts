@@ -199,6 +199,8 @@ export async function assignEventMembership(
   if (existing) await stripInvoiceFinalizationAccess(tx, existing, actorUserId, "RE_ADDED");
   // Nor does permission to override registration rules (#1510).
   if (existing) await stripRegistrationOverrideAccess(tx, existing, actorUserId, "RE_ADDED");
+  // The login's stored name, not the name typed in the invite: an existing person keeps their own.
+  const stored = await tx.user.findUnique({ where: { id: user.userId }, select: { displayName: true } });
   const membership = existing
     ? await tx.eventMembership.update({ where: { id: existing.id }, data: { role: input.role, status: "ACTIVE" } })
     : await tx.eventMembership.create({ data: { eventId, userId: user.userId, role: input.role, status: "ACTIVE" } });
@@ -210,7 +212,7 @@ export async function assignEventMembership(
     entityType: "EventMembership",
     entityId: membership.id,
     correlationId: randomUUID(),
-    summary: `${input.displayName.trim()} was assigned as ${input.role.toLowerCase().replaceAll("_", " ")}.`,
+    summary: `${stored?.displayName ?? input.displayName.trim()} was assigned as ${input.role.toLowerCase().replaceAll("_", " ")}.`,
     metadata: { userId: user.userId, email: user.email, role: input.role, previousRole: existing?.role ?? null, previousStatus: existing?.status ?? null },
   }, tx);
   return membership;
