@@ -59,6 +59,7 @@ allow("a localStorage or sessionStorage key already held in browsers", DASH_OR_C
   "modules/checkin-stations/offline-queue.ts", "modules/club-rosters/roster-view.ts", "modules/forms/answer-draft.ts",
   "modules/forms/public-draft.ts", "lib/help-return.ts", "lib/install-card.ts", "lib/local-edit-draft.ts", "lib/recent-error-ids.ts",
 );
+allow("the sign-in handoff cookie name, already set in browsers during sign-in", /^imsda_attendee_oauth$/, "modules/security/oauth-handoff-cookie.ts");
 allow("a localStorage key written with dots, already held in browsers", /^imsda\.registrationBuilder\.editorLayout\.v1$/, "components/registration-builder/editor-layout.ts");
 allow("a localStorage key written with dots, already held in browsers", /^imsda\.passkeyOffer\.snoozedAt$/, "modules/attendee-accounts/passkey-offer.ts");
 allow("the name of a page-level script global the unsaved-changes guard sets", /^__imsdaUnsavedGuard$/, "components/link-guard.ts");
