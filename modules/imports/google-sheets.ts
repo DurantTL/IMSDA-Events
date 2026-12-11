@@ -37,7 +37,7 @@ export const SHEET_MAX_TAB_BYTES = 5 * 1024 * 1024;
 export const SHEET_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 export const SHEET_MAX_ROWS = 20_000;
 export const SHEET_MAX_COLUMNS = 200;
-export const SHEET_MAX_TABS = Object.keys(TAB_CANDIDATES).length;
+/** The loop below visits each fixed candidate name once, so this is also the most requests one import makes. */
 export const SHEET_MAX_TAB_REQUESTS = Object.values(TAB_CANDIDATES).reduce((sum, names) => sum + names.length, 0);
 
 const TOO_BIG_MESSAGE =
@@ -74,7 +74,7 @@ async function readCapped(response: Response, maxBytes: number): Promise<string 
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Rows and columns of a CSV, counted without parsing it. Quoted line breaks count as rows, which only errs on the safe side. */
+/** Rows and columns of a CSV, counted without parsing it. Columns come from the first row because the Sheets CSV output is rectangular. Quoted line breaks count as rows, which only errs on the safe side. */
 export function measureCsv(text: string) {
   let rows = 0;
   let columns = 1;
@@ -118,10 +118,11 @@ async function fetchTab(spreadsheetId: string, tabName: string, budget: TabBudge
     return null;
   }
   if (text === null) throw importError(TOO_BIG_MESSAGE);
-  budget.bytesLeft -= Buffer.byteLength(text);
   if (!looksLikeCsv(text)) return null;
   const { rows, columns } = measureCsv(text);
   if (rows > SHEET_MAX_ROWS || columns > SHEET_MAX_COLUMNS) throw importError(TOO_BIG_MESSAGE);
+  // Only tabs that are kept count toward the total.
+  budget.bytesLeft -= Buffer.byteLength(text);
   return text;
 }
 
@@ -140,12 +141,8 @@ export async function fetchWr26BundleFromGoogleSheet(url: string): Promise<Wr26B
   }
   const files: Wr26BundleFile[] = [];
   const budget: TabBudget = { deadline: Date.now() + SHEET_TOTAL_TIMEOUT_MS, bytesLeft: SHEET_MAX_TOTAL_BYTES };
-  let requests = 0;
   for (const [key, candidates] of Object.entries(TAB_CANDIDATES)) {
-    if (files.length >= SHEET_MAX_TABS) break;
     for (const candidate of candidates) {
-      if (requests >= SHEET_MAX_TAB_REQUESTS) break;
-      requests += 1;
       const text = await fetchTab(spreadsheetId, candidate, budget);
       if (text) {
         files.push({ name: `${key}.csv`, text });

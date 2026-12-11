@@ -44,12 +44,9 @@ Local development, which needs host access to the database, layers in
 
 The **app** publishes a web port for the reverse proxy, `3100` by default. If that is
 already taken on the host, set `APP_PORT` to a free port and point the proxy at that.
-The port is published on `127.0.0.1` only (`APP_BIND_ADDRESS`, default `127.0.0.1`), so
-only a proxy on the same host can reach it. The app reads a forwarded client address only
-when `RATE_LIMIT_TRUSTED_PROXY_HOPS` is set (compose defaults it to `1`; the app's own
-default is `0`, meaning forwarded headers are ignored). Set it to the number of proxies in
-front of the app, and set `APP_BIND_ADDRESS=0.0.0.0` only when the proxy is on another host
-and a firewall limits who can reach the port.
+The port is bound to `127.0.0.1` by default (`APP_BIND_ADDRESS`), so traffic arrives
+through the reverse proxy. `RATE_LIMIT_TRUSTED_PROXY_HOPS` should equal the number of
+proxies in front of the app (compose defaults it to `1`; the app's own default is `0`).
 
 ## Environment variables (set these in the xCloud env panel)
 

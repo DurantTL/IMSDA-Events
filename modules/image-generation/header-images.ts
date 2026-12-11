@@ -16,7 +16,7 @@ import {
   type StylePresetId,
 } from "@/modules/image-generation/house-style";
 import { isOpenAiKeyConfigured, readOpenAiKey } from "@/modules/image-generation/key-settings";
-import { checkScopeAllowance } from "@/modules/image-generation/scope-limits";
+import { reserveScopedImages, settleScopeReservation } from "@/modules/image-generation/scope-limits";
 import { getUsage, refundImages, reserveImages, type UsageSnapshot } from "@/modules/image-generation/usage";
 import sharp from "sharp";
 
@@ -78,20 +78,32 @@ export async function generateHeaderOptions(input: {
   const apiKey = await readOpenAiKey();
   if (!apiKey) throw new HeaderImageError("NOT_CONFIGURED", "Header image generation is not set up. Ask a system administrator to add the key in Platform settings.");
 
-  // One editor or one event cannot use the whole shared allowance; checked before anything is reserved.
+  // The shared allowance is named first when the request is larger than what is left of it. Then one editor or one
+  // event cannot use the whole allowance: that check and its record are written together before anything is reserved.
   const shared = await getUsage(input.now);
-  const scope = await checkScopeAllowance({
+  const auditMetadata = { description: checked.description, preset, model: OPENAI_IMAGE_MODEL };
+  const scope = await reserveScopedImages({
     eventId: input.eventId,
     actorUserId: input.actorUserId,
     requested: count,
     month: shared.month,
     cap: shared.cap,
+    sharedLeft: Math.max(0, shared.cap - shared.used),
+    metadata: auditMetadata,
     now: input.now,
   });
-  if (!scope.ok) throw new HeaderImageError("CAP_REACHED", scope.message);
+  if (!scope.ok) throw new HeaderImageError("CAP_REACHED", scope.decision.message);
+  const settle = (generated: number) =>
+    settleScopeReservation(scope.auditId, generated, { ...auditMetadata, month: shared.month, requested: count }).catch((error) =>
+      logWarn("Could not update the header image record.", { error: error instanceof Error ? error.name : typeof error }),
+    );
 
-  const reservation = await reserveImages(count, input.now);
+  const reservation = await reserveImages(count, input.now).catch(async (error) => {
+    await settle(0);
+    throw error;
+  });
   if (!reservation.ok) {
+    await settle(0);
     const left = Math.max(0, reservation.cap - reservation.used);
     throw new HeaderImageError(
       "CAP_REACHED",
@@ -109,6 +121,7 @@ export async function generateHeaderOptions(input: {
     if (finished.length === 0) throw new ImageGenerationError("bad-response");
   } catch (error) {
     // A failed request does not count against the cap.
+    await settle(0);
     await refundImages(reservation.month, count).catch((refundError) =>
       logWarn("Giving back the reserved image count failed.", { error: refundError instanceof Error ? refundError.name : typeof refundError }),
     );
@@ -122,21 +135,9 @@ export async function generateHeaderOptions(input: {
   if (unmade > 0) await refundImages(reservation.month, unmade).catch(() => undefined);
   const used = reservation.used - unmade;
 
-  try {
-    // The audit row names the event, the person (by id), the staff-typed description and the numbers. Never the key,
-    // never the full prompt text the house style wraps around it, and no personal data.
-    await writeAuditLog({
-      eventId: input.eventId,
-      actorUserId: input.actorUserId,
-      action: "EVENT_HEADER_IMAGES_GENERATED",
-      entityType: "Event",
-      entityId: input.eventId,
-      summary: `Generated ${finished.length} header image option${finished.length === 1 ? "" : "s"}.`,
-      metadata: { description: checked.description, preset, requested: count, generated: finished.length, month: reservation.month, model: OPENAI_IMAGE_MODEL },
-    });
-  } catch (error) {
-    logWarn("Could not audit a header image request.", { error: error instanceof Error ? error.name : typeof error });
-  }
+  // The record written before generation (event, person by id, staff-typed description, numbers; never the key or the
+  // full prompt) now holds the number of pictures actually made.
+  await settle(finished.length);
 
   return {
     options: finished.map((bytes, index) => ({ id: `option-${index + 1}`, dataUrl: `data:image/jpeg;base64,${bytes.toString("base64")}` })),

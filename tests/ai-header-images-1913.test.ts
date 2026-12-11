@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   addGeneratedImageToLibrary: vi.fn(),
   authorizeImageLibrary: vi.fn(),
   getCurrentSession: vi.fn(),
-  checkScopeAllowance: vi.fn(),
+  reserveScopedImages: vi.fn(),
+  settleScopeReservation: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -30,7 +31,7 @@ vi.mock("@/modules/image-generation/key-settings", () => ({
   saveOpenAiKey: vi.fn(),
 }));
 vi.mock("@/modules/image-generation/usage", () => ({ reserveImages: mocks.reserveImages, refundImages: mocks.refundImages, getUsage: mocks.getUsage }));
-vi.mock("@/modules/image-generation/scope-limits", () => ({ checkScopeAllowance: mocks.checkScopeAllowance }));
+vi.mock("@/modules/image-generation/scope-limits", () => ({ reserveScopedImages: mocks.reserveScopedImages, settleScopeReservation: mocks.settleScopeReservation }));
 vi.mock("@/modules/events/image-library", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/events/image-library")>()),
   addGeneratedImageToLibrary: mocks.addGeneratedImageToLibrary,
@@ -77,7 +78,8 @@ beforeEach(() => {
   mocks.isOpenAiKeyConfigured.mockResolvedValue(true);
   mocks.reserveImages.mockImplementation(async (count: number) => ({ ok: true, month: "2026-12", used: count, cap: 20 }));
   mocks.getUsage.mockResolvedValue({ month: "2026-12", used: 4, cap: 20 });
-  mocks.checkScopeAllowance.mockResolvedValue({ ok: true });
+  mocks.reserveScopedImages.mockResolvedValue({ ok: true, auditId: "audit_1" });
+  mocks.settleScopeReservation.mockResolvedValue(undefined);
   mocks.authorizeImageLibrary.mockResolvedValue({ user: { id: "user_1", globalRole: "USER" } });
 });
 
@@ -173,10 +175,13 @@ describe("generateHeaderOptions", () => {
     expect(mocks.reserveImages).toHaveBeenCalledWith(3, undefined);
     expect(mocks.refundImages).not.toHaveBeenCalled();
     expect(adapter.calls[0].prompt).toContain("pine forest at dawn");
-    const audit = mocks.writeAuditLog.mock.calls[0][0];
-    expect(audit).toMatchObject({ eventId: "event_1", actorUserId: "user_1", action: "EVENT_HEADER_IMAGES_GENERATED" });
-    expect(audit.metadata).toMatchObject({ description: "pine forest at dawn", preset: "golden", generated: 3 });
-    expect(JSON.stringify(audit)).not.toContain(KEY);
+    // The record is written before generation and then settled to the number made.
+    expect(mocks.reserveScopedImages.mock.invocationCallOrder[0]).toBeLessThan(mocks.settleScopeReservation.mock.invocationCallOrder[0]);
+    const reserveInput = mocks.reserveScopedImages.mock.calls[0][0];
+    expect(reserveInput).toMatchObject({ eventId: "event_1", actorUserId: "user_1", requested: 3 });
+    expect(reserveInput.metadata).toMatchObject({ description: "pine forest at dawn", preset: "golden" });
+    expect(mocks.settleScopeReservation).toHaveBeenCalledWith("audit_1", 3, expect.objectContaining({ description: "pine forest at dawn" }));
+    expect(JSON.stringify(mocks.reserveScopedImages.mock.calls)).not.toContain(KEY);
   });
 
   it("does nothing without a key", async () => {
@@ -197,10 +202,20 @@ describe("generateHeaderOptions", () => {
     expect(error.code).toBe("CAP_REACHED");
     expect(error.message).toMatch(/Only 1 generated image left/);
     expect(adapter.calls).toHaveLength(0);
+    expect(mocks.settleScopeReservation).toHaveBeenCalledWith("audit_1", 0, expect.anything());
+  });
+
+  it("refuses when the share cannot be recorded, before calling the provider", async () => {
+    mocks.reserveScopedImages.mockRejectedValue(new Error("db down"));
+    const adapter = createFakeImageAdapter();
+    setImageGenerationAdapterForTests(adapter);
+    await expect(generateHeaderOptions(base)).rejects.toThrow("db down");
+    expect(mocks.reserveImages).not.toHaveBeenCalled();
+    expect(adapter.calls).toHaveLength(0);
   });
 
   it("stops one editor at their own share before reserving anything", async () => {
-    mocks.checkScopeAllowance.mockResolvedValue({ ok: false, scope: "user", limit: 8, left: 0, message: "You have used your share of 8 generated images this month." });
+    mocks.reserveScopedImages.mockResolvedValue({ ok: false, decision: { ok: false, scope: "user", limit: 8, left: 0, message: "You have used your share of 8 generated images this month." } });
     const adapter = createFakeImageAdapter();
     setImageGenerationAdapterForTests(adapter);
     const error = await generateHeaderOptions(base).catch((caught) => caught);
@@ -217,7 +232,7 @@ describe("generateHeaderOptions", () => {
     expect(error.code).toBe("GENERATION_FAILED");
     expect(error.message).toMatch(/would not make a picture/);
     expect(mocks.refundImages).toHaveBeenCalledWith("2026-12", 3);
-    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    expect(mocks.settleScopeReservation).toHaveBeenCalledWith("audit_1", 0, expect.anything());
   });
 
   it("counts only the pictures actually made", async () => {

@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { getRateLimitConfiguration } from "@/modules/rate-limit/domain";
@@ -48,5 +50,41 @@ describe("runtime guard installer", () => {
     const updater = read("scripts/update-xcloud-guard-pin.sh");
     expect(updater).toContain("git -C \"$ROOT\" show \"$COMMIT:scripts/xcloud-post-deploy.sh\"");
     expect(updater).toContain("sha256sum");
+  });
+
+  it("stops without editing the installer when the commit is unknown or not on origin/main", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "pin-"));
+    try {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe", encoding: "utf8" }).trim();
+      mkdirSync(path.join(dir, "scripts"));
+      copyFileSync(path.join(root, "scripts/update-xcloud-guard-pin.sh"), path.join(dir, "scripts/update-xcloud-guard-pin.sh"));
+      copyFileSync(path.join(root, "scripts/install-xcloud-runtime-guard.sh"), path.join(dir, "scripts/install-xcloud-runtime-guard.sh"));
+      writeFileSync(path.join(dir, "scripts/xcloud-post-deploy.sh"), "echo ok\n");
+      git("init", "-q");
+      git("config", "user.email", "test@example.test");
+      git("config", "user.name", "Test");
+      git("add", ".");
+      git("commit", "-q", "-m", "first");
+      const before = readFileSync(path.join(dir, "scripts/install-xcloud-runtime-guard.sh"), "utf8");
+      const run = (commit: string) => spawnSync("sh", ["scripts/update-xcloud-guard-pin.sh", commit], { cwd: dir, encoding: "utf8" });
+
+      const missing = run("0".repeat(40));
+      expect(missing.status).toBe(1);
+
+      // A commit that is not an ancestor of origin/main is refused when that ref exists.
+      git("update-ref", "refs/remotes/origin/main", git("rev-parse", "HEAD"));
+      writeFileSync(path.join(dir, "scripts/xcloud-post-deploy.sh"), "echo changed\n");
+      git("commit", "-q", "-am", "second");
+      const unmerged = run(git("rev-parse", "HEAD"));
+      expect(unmerged.status).toBe(1);
+      expect(unmerged.stderr).toMatch(/not part of origin\/main/);
+
+      expect(readFileSync(path.join(dir, "scripts/install-xcloud-runtime-guard.sh"), "utf8")).toBe(before);
+
+      const merged = run(git("rev-parse", "HEAD~1"));
+      expect(merged.status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
