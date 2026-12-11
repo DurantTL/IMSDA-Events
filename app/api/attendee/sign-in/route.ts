@@ -5,6 +5,7 @@ import { countPublicMetric } from "@/modules/public-metrics/record";
 import { withRequestContext } from "@/lib/request-context";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { authenticateAttendee } from "@/modules/attendee-accounts/account-service";
 import {
   ATTENDEE_SESSION_LIFETIME_SECONDS,
@@ -40,7 +41,7 @@ async function postHandler(request: Request) {
 
   let rateLimit: RateLimitOutcome | undefined;
   try {
-    const input = signInSchema.parse(await request.json());
+    const input = signInSchema.parse(await readJsonWithLimit(request, 16 * 1024));
     rateLimit = await checkAttendeeSignInRateLimit(request, input.email);
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json({
