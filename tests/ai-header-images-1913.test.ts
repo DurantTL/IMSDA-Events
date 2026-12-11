@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   addGeneratedImageToLibrary: vi.fn(),
   authorizeImageLibrary: vi.fn(),
   getCurrentSession: vi.fn(),
+  checkScopeAllowance: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -29,6 +30,7 @@ vi.mock("@/modules/image-generation/key-settings", () => ({
   saveOpenAiKey: vi.fn(),
 }));
 vi.mock("@/modules/image-generation/usage", () => ({ reserveImages: mocks.reserveImages, refundImages: mocks.refundImages, getUsage: mocks.getUsage }));
+vi.mock("@/modules/image-generation/scope-limits", () => ({ checkScopeAllowance: mocks.checkScopeAllowance }));
 vi.mock("@/modules/events/image-library", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/events/image-library")>()),
   addGeneratedImageToLibrary: mocks.addGeneratedImageToLibrary,
@@ -75,6 +77,7 @@ beforeEach(() => {
   mocks.isOpenAiKeyConfigured.mockResolvedValue(true);
   mocks.reserveImages.mockImplementation(async (count: number) => ({ ok: true, month: "2026-12", used: count, cap: 20 }));
   mocks.getUsage.mockResolvedValue({ month: "2026-12", used: 4, cap: 20 });
+  mocks.checkScopeAllowance.mockResolvedValue({ ok: true });
   mocks.authorizeImageLibrary.mockResolvedValue({ user: { id: "user_1", globalRole: "USER" } });
 });
 
@@ -193,6 +196,18 @@ describe("generateHeaderOptions", () => {
     expect(error).toBeInstanceOf(HeaderImageError);
     expect(error.code).toBe("CAP_REACHED");
     expect(error.message).toMatch(/Only 1 generated image left/);
+    expect(adapter.calls).toHaveLength(0);
+  });
+
+  it("stops one editor at their own share before reserving anything", async () => {
+    mocks.checkScopeAllowance.mockResolvedValue({ ok: false, scope: "user", limit: 8, left: 0, message: "You have used your share of 8 generated images this month." });
+    const adapter = createFakeImageAdapter();
+    setImageGenerationAdapterForTests(adapter);
+    const error = await generateHeaderOptions(base).catch((caught) => caught);
+    expect(error).toBeInstanceOf(HeaderImageError);
+    expect(error.code).toBe("CAP_REACHED");
+    expect(error.message).toMatch(/your share/);
+    expect(mocks.reserveImages).not.toHaveBeenCalled();
     expect(adapter.calls).toHaveLength(0);
   });
 

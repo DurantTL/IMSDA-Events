@@ -16,6 +16,7 @@ import {
   type StylePresetId,
 } from "@/modules/image-generation/house-style";
 import { isOpenAiKeyConfigured, readOpenAiKey } from "@/modules/image-generation/key-settings";
+import { checkScopeAllowance } from "@/modules/image-generation/scope-limits";
 import { getUsage, refundImages, reserveImages, type UsageSnapshot } from "@/modules/image-generation/usage";
 import sharp from "sharp";
 
@@ -76,6 +77,18 @@ export async function generateHeaderOptions(input: {
 
   const apiKey = await readOpenAiKey();
   if (!apiKey) throw new HeaderImageError("NOT_CONFIGURED", "Header image generation is not set up. Ask a system administrator to add the key in Platform settings.");
+
+  // One editor or one event cannot use the whole shared allowance; checked before anything is reserved.
+  const shared = await getUsage(input.now);
+  const scope = await checkScopeAllowance({
+    eventId: input.eventId,
+    actorUserId: input.actorUserId,
+    requested: count,
+    month: shared.month,
+    cap: shared.cap,
+    now: input.now,
+  });
+  if (!scope.ok) throw new HeaderImageError("CAP_REACHED", scope.message);
 
   const reservation = await reserveImages(count, input.now);
   if (!reservation.ok) {

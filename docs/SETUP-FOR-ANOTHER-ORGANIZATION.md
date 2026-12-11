@@ -21,7 +21,7 @@ the conference's own host, so skip anything in it that names xCloud or
   a small server.
 - A domain name and a way to serve it over HTTPS. The app does not do HTTPS
   itself. A reverse proxy (nginx, Caddy or similar) must forward your domain to
-  the app's port (`APP_PORT`, default `3100`).
+  the app's port (`APP_PORT`, default `3100`, published on `127.0.0.1` only; see `APP_BIND_ADDRESS`).
 - An email service for account email: Resend or Amazon SES (see Email).
 - Optional: a Square account if you will take card payments (see Payments).
 - A person who can keep secrets safe and make backups. Several secrets cannot

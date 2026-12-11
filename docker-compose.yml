@@ -143,7 +143,12 @@ services:
       #   target: /run/secrets/azure-client-secret
       #   read_only: true
     ports:
-      - "${APP_PORT:-3100}:3000"
+      # Loopback only by default, so the app is reached through the reverse proxy
+      # and a caller cannot reach it directly with its own forwarded-address
+      # header. RATE_LIMIT_TRUSTED_PROXY_HOPS (default 1 here) trusts exactly
+      # that many proxies; set APP_BIND_ADDRESS=0.0.0.0 only when the proxy runs
+      # on another host and a firewall limits who can reach this port.
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3100}:3000"
     healthcheck:
       # Reads the public answer: 200 while the app is up and the database answers.
       test:
