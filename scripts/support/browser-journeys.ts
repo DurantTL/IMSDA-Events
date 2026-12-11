@@ -11,7 +11,7 @@
  * image); install it first with
  *   npm i --no-save playwright@1.63.0 && npx playwright install chromium firefox webkit
  */
-import { serverCookieName, serverCookieSecure } from "./server-session-cookie";
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./server-session-cookie";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -432,7 +432,7 @@ export async function newContext(browser: Browser, options: { translate: boolean
   if (options.withoutGuard) await context.addInitScript("Node.prototype[Symbol.for('imsda.translationSafeDom')] = true;");
   if (options.translate) await context.addInitScript(translationSimulatorScript);
   if (options.cookie) {
-    await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: options.cookie.expires }]);
+    await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: options.cookie.expires }]);
   }
   return context;
 }

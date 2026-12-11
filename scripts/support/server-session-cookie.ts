@@ -22,3 +22,11 @@ export function serverCookieName(cookie: NamedSessionCookie) {
 export function serverCookieSecure() {
   return !serverIsDevelopment();
 }
+
+/**
+ * Where a minted session cookie applies. Chromium refuses a `__Host-` cookie given by `url` on plain http, but takes it
+ * given as a host name and Path=/ (no Domain attribute is stored for it), which is how the app's own cookie is scoped.
+ */
+export function serverCookieScope(baseUrl: string) {
+  return { domain: new URL(baseUrl).hostname, path: "/" };
+}

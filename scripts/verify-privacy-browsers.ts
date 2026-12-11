@@ -34,7 +34,7 @@
  *   PRIVACY_EMBED_HOST_PORT     default 3999 (the app's EMBED_ALLOWED_ORIGINS must allow http://127.0.0.1:<port>)
  *   PRIVACY_KEEP                set to 1 to keep the synthetic rows
  */
-import { serverCookieSecure } from "./support/server-session-cookie";
+import { serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { applySetCookieHeader, HOST_COOKIE_PREFIX, mergeCookieHeader } from "./support/webkit-session-cookies";
 import { createServer, type Server } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -136,7 +136,7 @@ async function addSessionCookies(context: Context, cookies: Array<{ name: string
   const rest = [];
   for (const cookie of cookies) {
     if (jar && cookie.name.startsWith(HOST_COOKIE_PREFIX)) jar.set(cookie.name, cookie.value);
-    else rest.push({ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires });
+    else rest.push({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires });
   }
   if (rest.length > 0) await context.addCookies(rest);
 }

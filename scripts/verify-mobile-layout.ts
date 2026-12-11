@@ -76,7 +76,7 @@
  *                           the run must then FAIL with all of them reported
  *   DATABASE_URL            the local database the app uses (read from .env when not exported)
  */
-import { serverCookieName, serverCookieSecure } from "./support/server-session-cookie";
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5270,7 +5270,7 @@ async function denseRowsAudit(browser: Browser, cookie: { name: string; value: s
     for (const pointer of ["touch", "mouse"] as const) {
       const context: Context = await browser.newContext({ viewport: { width, height: heightFor(width) }, hasTouch: pointer === "touch", deviceScaleFactor: 1, reducedMotion: "reduce" });
       await context.addInitScript("window.__name = (target) => target;");
-      await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires }]);
+      await context.addCookies([{ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires }]);
       const page = await context.newPage();
       for (const spec of denseRowPages) {
         const label = `${spec.name} ${pointer}`;
@@ -5371,7 +5371,7 @@ async function main() {
         await context.addInitScript("window.__name = (target) => target;");
         if (role !== "visitor") {
           await context.addCookies([{
-            name: cookies[role].name, value: cookies[role].value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: cookies[role].expires,
+            name: cookies[role].name, value: cookies[role].value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookies[role].expires,
           }]);
         }
         const page = await context.newPage();

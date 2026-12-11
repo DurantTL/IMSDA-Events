@@ -22,7 +22,7 @@
  *   VISUAL_OUT_DIR    before, after and difference pictures and report.json go here (default: a temp dir)
  *   VISUAL_BROWSER    path to a Chromium or Chrome executable (default: Playwright's)
  */
-import { serverCookieName, serverCookieSecure } from "./support/server-session-cookie";
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -328,7 +328,7 @@ async function main() {
         await context.clock.setFixedTime(new Date(VISUAL_FIXED_NOW));
         const cookie = cookies.get(role);
         // No expiry date: the browser's own cookie clock is the real one, and the session's expiry is set on the fixed clock.
-        if (cookie) await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure() }]);
+        if (cookie) await context.addCookies([{ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure() }]);
         const page = await context.newPage();
         for (const spec of roleSpecs) {
           console.log(`${spec.name} @${width}`);
