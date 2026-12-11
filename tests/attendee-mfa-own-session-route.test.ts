@@ -127,7 +127,7 @@ describe("/api/attendee/mfa own-session rule", () => {
 
     it("begins enrollment", async () => {
       expect((await POST(post({ action: "begin" }))).status).toBe(200);
-      expect(mocks.begin).toHaveBeenCalledWith("account-1");
+      expect(mocks.begin).toHaveBeenCalledWith("account-1", { sessionId: "session-1" });
     });
 
     it("confirms enrollment and marks the session verified", async () => {

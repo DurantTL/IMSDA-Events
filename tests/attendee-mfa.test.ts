@@ -52,6 +52,7 @@ function prismaStub() {
       createMany: vi.fn().mockResolvedValue({ count: 10 }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    attendeePasskey: { count: vi.fn().mockResolvedValue(0) },
     attendeeSession: { findUnique: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn(async (values: Promise<unknown>[]) => Promise.all(values)),
   };
@@ -71,7 +72,7 @@ beforeEach(() => {
 
 describe("attendee authenticator enrollment", () => {
   it("offers a secret and stores only its sealed form", async () => {
-    const offer = await beginAttendeeMfaEnrollment("acct-1");
+    const offer = await beginAttendeeMfaEnrollment("acct-1", { sessionId: "session-1" });
 
     expect(offer.secret).toMatch(/^[A-Z2-7]+$/);
     expect(offer.otpauthUri).toContain("otpauth://totp/");
@@ -82,12 +83,40 @@ describe("attendee authenticator enrollment", () => {
     );
   });
 
+  it("asks an account that has a passkey for a recent second step before offering a secret", async () => {
+    prisma.attendeePasskey.count.mockResolvedValue(1);
+    prisma.attendeeSession.findUnique.mockResolvedValue({ accountId: "acct-1", secondFactorVerifiedAt: null });
+
+    await expect(beginAttendeeMfaEnrollment("acct-1", { sessionId: "session-1" }, NOW))
+      .rejects.toMatchObject({ code: "RECENT_VERIFICATION_REQUIRED" });
+    expect(prisma.attendeeMfaEnrollment.upsert).not.toHaveBeenCalled();
+
+    prisma.attendeeSession.findUnique.mockResolvedValue({ accountId: "acct-1", secondFactorVerifiedAt: NOW });
+    await expect(beginAttendeeMfaEnrollment("acct-1", { sessionId: "session-1" }, NOW))
+      .resolves.toHaveProperty("secret");
+  });
+
+  it("will not confirm a setup that was started long ago", async () => {
+    prisma.attendeeMfaEnrollment.findUnique.mockResolvedValue({
+      id: "mfa-1",
+      status: "PENDING",
+      sealedSecret: "sealed-secret",
+      lastUsedStep: null,
+      updatedAt: new Date(NOW.getTime() - 16 * 60_000),
+    });
+
+    await expect(confirmAttendeeMfaEnrollment("acct-1", totpCode(SECRET, NOW), NOW))
+      .rejects.toMatchObject({ code: "MFA_NOT_ENROLLED" });
+    expect(prisma.attendeeMfaEnrollment.update).not.toHaveBeenCalled();
+  });
+
   it("confirms a current code and issues single-use recovery codes", async () => {
     prisma.attendeeMfaEnrollment.findUnique.mockResolvedValue({
       id: "mfa-1",
       status: "PENDING",
       sealedSecret: "sealed-secret",
       lastUsedStep: null,
+      updatedAt: new Date(NOW.getTime() - 60_000),
     });
 
     const result = await confirmAttendeeMfaEnrollment(

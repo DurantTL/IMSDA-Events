@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { KeyRound, ShieldCheck, ShieldAlert } from "lucide-react";
+import { startAuthentication } from "@simplewebauthn/browser";
 import { OneTimeCodeInput } from "@/components/one-time-code-input";
+import { passkeyPromptMessage, postPasskeyJson } from "@/components/passkey-unlock-button";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 export type MfaStatus = {
@@ -30,6 +32,7 @@ export function MfaManager({
   heading = "Two-step sign-in",
   eyebrow = "Account security",
   hideIntro = false,
+  hasPasskey = false,
 }: {
   initialStatus: MfaStatus;
   endpoint?: string;
@@ -43,6 +46,8 @@ export function MfaManager({
   eyebrow?: string;
   /** The setup screen already said why; skip the generic paragraph. */
   hideIntro?: boolean;
+  /** Staff: the account has a passkey, so setup is confirmed with it instead of the password. */
+  hasPasskey?: boolean;
 }) {
   const [status, setStatus] = useState(initialStatus);
   const [offer, setOffer] = useState<{ secret: string; otpauthUri: string } | null>(null);
@@ -67,7 +72,9 @@ export function MfaManager({
         if (result.error === "RECENT_VERIFICATION_REQUIRED") setNeedsCodeToRegenerate(true);
         // The shared refusal also names passkeys and passwords; this form only takes a code.
         if (result.error === "RECENT_VERIFICATION_REQUIRED" && !attendee) {
-          throw new Error("Enter a code from your authenticator, or one of your recovery codes.");
+          throw new Error(status.status === "ACTIVE"
+            ? "Enter a code from your authenticator, or one of your recovery codes."
+            : "That didn't match. Check your current password and try again.");
         }
         throw new Error(result.message ?? "That could not be completed.");
       }
@@ -80,11 +87,32 @@ export function MfaManager({
     }
   }
 
-  async function begin() {
-    const result = await call({ action: "begin" });
+  // Staff confirm it is them before setup starts: the current password, or a passkey when one exists.
+  const [askingForProof, setAskingForProof] = useState(false);
+
+  async function begin(proof?: Record<string, unknown>) {
+    const result = await call(proof ? { action: "begin", proof } : { action: "begin" });
     if (result) {
+      setAskingForProof(false);
       setRecoveryCodes(null);
       setOffer(result);
+    }
+  }
+
+  async function beginWithProof(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const password = new FormData(event.currentTarget).get("password");
+    await begin({ password: typeof password === "string" ? password : "" });
+  }
+
+  async function beginWithPasskey() {
+    setError("");
+    try {
+      const { options } = await postPasskeyJson("/api/auth/passkeys/verification/options");
+      const response = await startAuthentication({ optionsJSON: options as Parameters<typeof startAuthentication>[0]["optionsJSON"] });
+      await begin({ passkey: response });
+    } catch (caught) {
+      setError(passkeyPromptMessage(caught, "That passkey couldn't be checked."));
     }
   }
 
@@ -192,9 +220,31 @@ export function MfaManager({
             </p>
           )}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="primary-button" type="button" disabled={busy} onClick={begin}>
-            <ShieldCheck size={16} /> {busy ? "Preparing…" : "Set up an authenticator"}
-          </button>
+          {!attendee && askingForProof && !hasPasskey && (
+            <form className="form-stack" onSubmit={beginWithProof}>
+              <label>
+                Current password
+                <input name="password" type="password" autoComplete="current-password" required maxLength={128} />
+              </label>
+              <button className="primary-button" type="submit" disabled={busy}>
+                <ShieldCheck size={16} /> {busy ? "Checking…" : "Continue"}
+              </button>
+            </form>
+          )}
+          {(attendee || !askingForProof || hasPasskey) && (
+            <button
+              className="primary-button"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (attendee) void begin();
+                else if (hasPasskey) void beginWithPasskey();
+                else setAskingForProof(true);
+              }}
+            >
+              <ShieldCheck size={16} /> {busy ? "Preparing…" : hasPasskey && !attendee ? "Set up an authenticator with your passkey" : "Set up an authenticator"}
+            </button>
+          )}
         </>
       )}
 

@@ -38,7 +38,7 @@ const mfaCodeSchema = z.string()
   .pipe(z.string().min(1).max(32));
 
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("begin") }),
+  z.object({ action: z.literal("begin"), proof: changeProofSchema.optional() }),
   z.object({ action: z.literal("confirm"), code: mfaCodeSchema }),
   z.object({ action: z.literal("regenerate-recovery-codes"), proof: changeProofSchema.optional() }),
   z.object({ action: z.literal("disable"), code: mfaCodeSchema }),
@@ -91,6 +91,19 @@ async function postHandler(request: Request) {
     const input = actionSchema.parse(await request.json());
 
     if (input.action === "begin") {
+      // Adding a sign-in factor needs a fresh proof from the factors the account already has,
+      // the same as changing a passkey. A pending enrolment never counts as one.
+      const { account, sessionId } = await requireOwnStaffSession();
+      await requireRecentVerification(
+        account,
+        sessionId,
+        request.headers.get("origin"),
+        input.proof && {
+          code: input.proof.code,
+          password: input.proof.password,
+          passkey: input.proof.passkey as unknown as AuthenticationResponseJSON | undefined,
+        },
+      );
       return Response.json(await beginMfaEnrollment(user.id));
     }
     if (input.action === "confirm") {

@@ -5,7 +5,7 @@ import {
   beginGoogleAuthorization,
   isGoogleSignInConfigured,
 } from "@/integrations/oauth/google";
-import { ATTENDEE_OAUTH_COOKIE_NAME } from "@/modules/attendee-accounts/session-store";
+import { oauthHandoffCookie } from "@/modules/security/oauth-handoff-cookie";
 import {
   mutableRedirect,
   OAUTH_HANDOFF_LIFETIME_SECONDS,
@@ -48,20 +48,16 @@ async function getHandler(request: Request) {
     }
 
     const authorization = beginGoogleAuthorization();
+    const handoffCookie = oauthHandoffCookie();
     (await cookies()).set(
-      ATTENDEE_OAUTH_COOKIE_NAME,
+      handoffCookie.name,
       JSON.stringify({
         state: authorization.state,
         nonce: authorization.nonce,
         codeVerifier: authorization.codeVerifier,
       }),
       {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        // Lax, not Strict: the browser arrives back from Google as a top-level
-        // navigation, and Strict would withhold the cookie on exactly that hop.
-        sameSite: "lax",
-        path: "/api/attendee/oauth",
+        ...handoffCookie.options,
         maxAge: OAUTH_HANDOFF_LIFETIME_SECONDS,
         priority: "high",
       },

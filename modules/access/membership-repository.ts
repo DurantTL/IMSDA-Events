@@ -171,7 +171,7 @@ export async function findOrCreatePendingStaffUser(
     });
     credentialCreated = true;
   } else {
-    await tx.user.update({ where: { id: user.id }, data: { displayName: input.displayName.trim() } });
+    // An existing person keeps their own name; the name given here is only used for a new login.
     if (!user.credential) {
       await tx.authCredential.create({ data: { userId: user.id, passwordHash: unusableHash } });
       await tx.user.update({
