@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { RosterAccessError, requireRosterAccess } from "@/modules/club-rosters/access";
 import { rosterApiError } from "@/modules/club-rosters/api-errors";
@@ -27,7 +28,7 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
   if (originError) return originError;
   try {
     const { organizationId } = await context.params;
-    const form = await request.formData().catch(() => null);
+    const form = await readFormDataWithLimit(request, 64 * 1024).catch(() => null);
     const items = parseCertificateItems(text(form?.getAll("items") ?? []));
     const choices = { layout: parseCertificateLayout(text(form?.getAll("layout") ?? [])), logo: parseCertificateLogo(text(form?.getAll("logo") ?? [])) };
     const back = clubCertificatesPrintHref(organizationId, items, choices);

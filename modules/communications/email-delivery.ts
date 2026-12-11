@@ -32,6 +32,7 @@ import {
   REGISTRATION_MANAGE_API_SENTINEL,
   REGISTRATION_MANAGE_LINK_SENTINEL,
 } from "@/modules/communications/manage-link";
+import { removeUnsafeLinkPlaceholders } from "@/modules/communications/email-token-safety";
 import { markdownToPlainText } from "@/modules/communications/email-html";
 import {
   appendEmailPlainTextFooter,
@@ -286,7 +287,8 @@ export async function prepareEmailBodyForDelivery(
     .replaceAll(REGISTRATION_MANAGE_LINK_SENTINEL, manageLinkUrl);
   return {
     bodyText: resolveSentinels(input.bodyText),
-    bodyHtml: input.bodyHtml ? resolveSentinels(input.bodyHtml) : null,
+    // Placeholders are checked first, so a private address is only ever filled in where it is meant to go.
+    bodyHtml: input.bodyHtml ? resolveSentinels(removeUnsafeLinkPlaceholders(input.bodyHtml)) : null,
     revokeOnDefinitiveFailure: async () => {
       await revokeRegistrationAccessToken(access.token);
     },

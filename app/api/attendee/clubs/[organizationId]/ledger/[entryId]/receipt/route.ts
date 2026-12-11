@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { clubLedgerRateLimitKey, requireClubLedgerAccess } from "@/modules/club-ledger/access";
 import { clubLedgerApiError } from "@/modules/club-ledger/api-errors";
@@ -53,7 +54,11 @@ async function postHandler(request: Request, context: RouteContext) {
     }
     let file: FormDataEntryValue | null = null;
     try {
-      file = (await request.formData()).get("file");
+      const form = await readFormDataWithLimit(request, MAX_BODY_BYTES);
+      if (!form) {
+        return Response.json({ error: "FILE_TOO_LARGE", message: clubLedgerReceiptFileMessages.FILE_TOO_LARGE }, { status: 413 });
+      }
+      file = form.get("file");
     } catch {
       // A body that is not a readable form is the same as no file.
     }

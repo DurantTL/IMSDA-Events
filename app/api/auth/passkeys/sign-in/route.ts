@@ -8,6 +8,7 @@ import {
 } from "@/modules/attendee-accounts/session-store";
 import { withRequestContext } from "@/lib/request-context";
 import { logError } from "@/lib/logger";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { passkeyApiError } from "@/modules/access/passkey-api";
 import { STAFF_PASSKEY_SIGN_IN_COOKIE } from "@/modules/access/passkey-sign-in";
@@ -62,7 +63,7 @@ async function postHandler(request: Request) {
     const challengeId = cookieStore.get(STAFF_PASSKEY_SIGN_IN_COOKIE)?.value ?? null;
     // The prompt is single-use whatever happens next.
     cookieStore.delete({ name: STAFF_PASSKEY_SIGN_IN_COOKIE, path: "/api/auth/passkeys/sign-in" });
-    const { response, next } = bodySchema.parse(await request.json());
+    const { response, next } = bodySchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     const result = await finishPasskeySignIn(
       challengeId,
       request.headers.get("origin"),

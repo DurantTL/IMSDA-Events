@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { groupRegistrationApiError } from "@/modules/group-registrations/api-errors";
 import { setGroupClassesByToken } from "@/modules/group-registrations/repository";
@@ -33,7 +34,7 @@ async function putHandler(request: Request, context: Context) {
         rateLimit,
       );
     }
-    const { selections } = selectionsSchema.parse(await request.json());
+    const { selections } = selectionsSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     const classes = await setGroupClassesByToken(token, selections);
     // Same shape as a club's class save, so the one class picker reads both.
     return applyRateLimitHeaders(Response.json({ workspace: classes }, { headers: privateHeaders }), rateLimit);

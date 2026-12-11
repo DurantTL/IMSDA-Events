@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import {
   getPublicPromoCodeQuote,
@@ -94,8 +95,8 @@ async function postHandler(
         { status: 413, headers: noStoreHeaders },
       ), rateLimit);
     }
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return applyRateLimitHeaders(Response.json(
         { error: "REQUEST_TOO_LARGE", message: "This request is too large." },
         { status: 413, headers: noStoreHeaders },

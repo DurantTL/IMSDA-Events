@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { parseClubAwardQuery } from "@/modules/club-certificates/club-award-domain";
@@ -27,7 +28,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const form = await request.formData().catch(() => null);
+    const form = await readFormDataWithLimit(request, 64 * 1024).catch(() => null);
     const parsed = parseClubAwardQuery({ award: text(form?.getAll("award") ?? []), date: text(form?.getAll("date") ?? []), club: text(form?.getAll("club") ?? []) });
     if (!parsed.ok) return redirectTo("/admin/clubs/awards");
     const choices = { layout: parseCertificateLayout(text(form?.getAll("layout") ?? [])), logo: parseCertificateLogo(text(form?.getAll("logo") ?? [])) };

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AccessDeniedError, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { MAX_MESSAGE_FILE_BYTES } from "@/modules/communications/message-file-rules";
 import { createMessageFile, listInlineImages, MessageFileError } from "@/modules/communications/message-files";
@@ -67,7 +68,13 @@ async function postHandler(request: Request, context: RouteContext) {
         { status: 413 },
       );
     }
-    const formData = await request.formData();
+    const formData = await readFormDataWithLimit(request, MAX_MESSAGE_UPLOAD_REQUEST_BYTES);
+    if (!formData) {
+      return Response.json(
+        { error: "FILE_TOO_LARGE", message: "That file is too large. Each attachment must be 10 MB or smaller." },
+        { status: 413 },
+      );
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return Response.json(

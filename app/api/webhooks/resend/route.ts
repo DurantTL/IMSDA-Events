@@ -1,3 +1,4 @@
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import {
   ResendWebhookConfigurationError,
   ResendWebhookVerificationError,
@@ -10,8 +11,18 @@ import { withRequestContext } from "@/lib/request-context";
 
 export const runtime = "nodejs";
 
+const maximumWebhookBytes = 1_024 * 1_024;
+
 async function postHandler(request: Request) {
-  const rawBody = await request.text();
+  let rawBody: string | null;
+  try {
+    rawBody = await readBodyWithLimit(request, maximumWebhookBytes);
+  } catch {
+    return Response.json({ error: "WEBHOOK_BODY_UNREADABLE" }, { status: 400 });
+  }
+  if (rawBody === null) {
+    return Response.json({ error: "WEBHOOK_TOO_LARGE" }, { status: 413 });
+  }
   try {
     const verified = verifyResendWebhook(rawBody, request.headers);
     const result = await recordResendWebhookEvent(

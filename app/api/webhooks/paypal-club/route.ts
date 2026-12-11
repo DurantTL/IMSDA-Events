@@ -1,3 +1,5 @@
+
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { after } from "next/server";
 import { z } from "zod";
 import { logError } from "@/lib/logger";
@@ -40,13 +42,13 @@ async function postHandler(request: Request) {
     return json({ error: "PAYPAL_CLUB_WEBHOOK_NOT_CONFIGURED", message: "Club payment webhook verification is not configured." }, 503);
   }
   if (Number(request.headers.get("content-length") ?? 0) > maximumWebhookBytes) return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
-  let rawBody: string;
+  let rawBody: string | null;
   try {
-    rawBody = await request.text();
+    rawBody = await readBodyWithLimit(request, maximumWebhookBytes);
   } catch {
     return json({ error: "WEBHOOK_BODY_UNREADABLE" }, 400);
   }
-  if (new TextEncoder().encode(rawBody).byteLength > maximumWebhookBytes) return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
+  if (rawBody === null) return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
 
   let verified: boolean;
   try {

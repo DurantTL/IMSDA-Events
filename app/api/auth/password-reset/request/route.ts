@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { issuePasswordReset } from "@/modules/access/auth-service";
 import { sendAccountRecoveryEmail } from "@/modules/communications/account-email-dispatch";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { logError } from "@/lib/logger";
 import {
@@ -31,7 +32,7 @@ async function postHandler(request: Request) {
       }), rateLimit);
     }
 
-    const { email } = requestSchema.parse(await request.json());
+    const { email } = requestSchema.parse(await readJsonWithLimit(request, 16 * 1024));
     rateLimit = mergeRateLimitOutcomes(
       rateLimit,
       await checkPasswordResetAccountRateLimit(request, email)
