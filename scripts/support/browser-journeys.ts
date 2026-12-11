@@ -11,6 +11,7 @@
  * image); install it first with
  *   npm i --no-save playwright@1.63.0 && npx playwright install chromium firefox webkit
  */
+import { serverCookieName, serverCookieSecure } from "./server-session-cookie";
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -384,7 +385,7 @@ export async function mintDirectorSession(tokens: string[], accountId: string = 
   const { attendeeSessionCookie } = await import("../../modules/security/session-cookies");
   const session = await createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() });
   tokens.push(session.token);
-  return { name: attendeeSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(attendeeSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }
 
 /** A signed-in staff session for the seeded administrator, minted directly (staff sign-in needs a second factor, as in verify-badge-print). */
@@ -398,7 +399,7 @@ export async function mintStaffSession(tokens: string[], email = "admin@imsda-ev
   const { staffSessionCookie } = await import("../../modules/security/session-cookies");
   const session = await createDatabaseSession(user.id, null);
   tokens.push(session.token);
-  return { name: staffSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(staffSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }
 
 /** A staff session for one of the stamped synthetic staff users a suite seeded (its email must carry the suite's stamp prefix). */
@@ -408,7 +409,7 @@ export async function mintStaffSessionFor(tokens: string[], user: { id: string; 
   const { staffSessionCookie } = await import("../../modules/security/session-cookies");
   const session = await createDatabaseSession(user.id, null);
   tokens.push(session.token);
-  return { name: staffSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(staffSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }
 
 /** Ends the staff sessions `mintStaffSession` made. */
@@ -431,7 +432,7 @@ export async function newContext(browser: Browser, options: { translate: boolean
   if (options.withoutGuard) await context.addInitScript("Node.prototype[Symbol.for('imsda.translationSafeDom')] = true;");
   if (options.translate) await context.addInitScript(translationSimulatorScript);
   if (options.cookie) {
-    await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production", expires: options.cookie.expires }]);
+    await context.addCookies([{ name: options.cookie.name, value: options.cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: options.cookie.expires }]);
   }
   return context;
 }

@@ -22,6 +22,7 @@
  *   VISUAL_OUT_DIR    before, after and difference pictures and report.json go here (default: a temp dir)
  *   VISUAL_BROWSER    path to a Chromium or Chrome executable (default: Playwright's)
  */
+import { serverCookieName, serverCookieSecure } from "./support/server-session-cookie";
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -125,14 +126,14 @@ const cookieFor = async (prisma: PrismaClient, role: VisualRole, tokens: { staff
   if (role === "attendee" || role === "director" || role === "area") {
     const session = await attendeeSession.createAttendeeSession(visualAccounts[role], null, { secondFactorVerifiedAt: new Date() });
     tokens.attendee.push(session.token);
-    return { name: attendeeSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+    return { name: serverCookieName(attendeeSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
   }
   const email = role === "system-admin" ? "system@imsda-events.test" : "admin@imsda-events.test";
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) throw new Error(`The seeded account ${email} is missing. Run \`npm run db:seed\` first.`);
   const session = await staffSession.createDatabaseSession(user.id, null);
   tokens.staff.push(session.token);
-  return { name: staffSessionCookie.writeName(), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(staffSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 };
 
 /** Waits for the shell's "Loading IMAdventist…" fallback to go away; true when it did. */
@@ -327,7 +328,7 @@ async function main() {
         await context.clock.setFixedTime(new Date(VISUAL_FIXED_NOW));
         const cookie = cookies.get(role);
         // No expiry date: the browser's own cookie clock is the real one, and the session's expiry is set on the fixed clock.
-        if (cookie) await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: process.env.NODE_ENV === "production" }]);
+        if (cookie) await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure() }]);
         const page = await context.newPage();
         for (const spec of roleSpecs) {
           console.log(`${spec.name} @${width}`);

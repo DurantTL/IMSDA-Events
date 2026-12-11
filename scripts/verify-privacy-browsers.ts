@@ -34,6 +34,7 @@
  *   PRIVACY_EMBED_HOST_PORT     default 3999 (the app's EMBED_ALLOWED_ORIGINS must allow http://127.0.0.1:<port>)
  *   PRIVACY_KEEP                set to 1 to keep the synthetic rows
  */
+import { serverCookieSecure } from "./support/server-session-cookie";
 import { createServer, type Server } from "node:http";
 import { randomBytes } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
@@ -271,7 +272,7 @@ async function clubDirectorPages({ browser, mode, tracker, browserName }: Parame
   const context = await newContext(browser, mode, tracker, browserName);
   try {
     const cookie = await directorCookie();
-    await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, expires: cookie.expires }]);
+    await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires }]);
     const page: Page = await context.newPage();
     watch(page, tracker);
     await page.goto(`${baseUrl}/account/clubs`);
