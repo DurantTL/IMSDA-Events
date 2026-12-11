@@ -433,7 +433,7 @@ export async function newContext(browser: Browser, options: { translate: boolean
   if (options.withoutGuard) await context.addInitScript("Node.prototype[Symbol.for('imsda.translationSafeDom')] = true;");
   if (options.translate) await context.addInitScript(translationSimulatorScript);
   // WebKit refuses `__Host-` cookies on http://localhost, so it keeps them in a header Map (webkit-session-cookies.ts); Chromium and Firefox use their jar.
-  if (browser.browserType().name() === "webkit") await trackWebkitCookies(context, baseUrl);
+  if (browser.browserType().name() === "webkit") await trackWebkitCookies(context, baseUrl, { mode: "extra-headers" });
   if (options.cookie) await addSessionCookies(context, baseUrl, [options.cookie]);
   return context;
 }

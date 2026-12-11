@@ -42,24 +42,35 @@ export function mergeCookieHeader(existing: string | undefined, jar: Map<string,
 }
 
 const jars = new WeakMap<object, Map<string, string>>();
+const extraHeaderContexts = new WeakSet<object>();
+
+/** In "extra-headers" mode the whole context carries the cookie as an extra request header, updated whenever the Map changes. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function syncExtraHeader(context: any, jar: Map<string, string>) {
+  if (!extraHeaderContexts.has(context)) return;
+  await context.setExtraHTTPHeaders(jar.size === 0 ? {} : { cookie: mergeCookieHeader(undefined, jar) });
+}
 
 /**
  * Starts tracking `__Host-` cookies for a WebKit context (see the file comment). Register it after any other
  * `context.route`, so it runs first and falls back to them.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function trackWebkitCookies(context: any, baseUrl: string) {
+export async function trackWebkitCookies(context: any, baseUrl: string, options: { mode?: "route" | "extra-headers" } = {}) {
   const jar = new Map<string, string>();
   jars.set(context, jar);
+  if (options.mode === "extra-headers") extraHeaderContexts.add(context);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   context.on("response", async (response: any) => {
     try {
       if (!response.url().startsWith(baseUrl)) return;
       applySetCookieHeader(jar, (await response.allHeaders())["set-cookie"]);
+      await syncExtraHeader(context, jar);
     } catch {
       // The context closed while a response was still arriving.
     }
   });
+  if (options.mode === "extra-headers") return jar;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await context.route("**/*", async (route: any) => {
     try {
@@ -87,4 +98,5 @@ export async function addSessionCookies(context: any, baseUrl: string, cookies: 
     else rest.push({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires });
   }
   if (rest.length > 0) await context.addCookies(rest);
+  if (jar) await syncExtraHeader(context, jar);
 }
