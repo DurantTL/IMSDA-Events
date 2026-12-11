@@ -85,7 +85,7 @@ describe("admin notification bell model (#1032)", () => {
     expect(items["pending-teams"]).toMatchObject({ count: 3, href: "/people/pending-teams?event=evt%20a" });
     expect(items["staff-invitation-approvals"]).toMatchObject({ count: 1, href: "/people/staff-invitations/approvals?event=evt_b", label: "staff registration waiting for approval" });
     expect(items["directory-review"].href).toBe("/people/directory-review?event=evt_c");
-    expect(items["email-failed"].href).toBe("/communications?view=deliveries&event=evt_d");
+    expect(items["email-failed"].href).toBe("/admin/email#failed-email");
     expect(items["email-stuck"].href).toBe("/admin");
     expect(items["outbox-sweep"]).toMatchObject({ count: 1, href: "/admin", group: "health" });
     expect(items["scheduled-emails-overdue"].href).toBe("/communications/scheduled?event=evt_e");
@@ -343,7 +343,7 @@ describe("admin notification bell component (#1032)", () => {
     expect(markup).toContain("Waiting on staff");
     expect(markup).toContain("Email problems");
     expect(markup).toContain('href="/admin/clubs/applications"');
-    expect(markup).toContain('href="/communications?view=deliveries&amp;event=e1"');
+    expect(markup).toContain('href="/admin/email#failed-email"');
     expect(markup).toContain('aria-expanded="true"');
     expect(markup).toContain('tabindex="-1"');
   });
