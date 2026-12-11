@@ -124,6 +124,11 @@ async function main() {
     await J.seedJourneyData(prisma);
     const cookie = await J.mintDirectorSession(tokens);
     for (const name of J.browserNames()) {
+      // WebKit refuses the production build's `__Host-` session cookie on http://localhost, and this journey is signed in.
+      if (name === "webkit") {
+        console.log("webkit: skipped (the browser refuses Secure cookies on http://localhost)");
+        continue;
+      }
       const browser = await J.launch(playwright, name);
       try {
         await flow(browser, name, false, cookie);
