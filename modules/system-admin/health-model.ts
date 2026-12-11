@@ -13,7 +13,7 @@
  */
 import { SWEEP_STALE_AFTER_MS, type SweepHeartbeat } from "@/modules/operations/sweep-heartbeat";
 import type { AttentionSummary } from "@/modules/system-admin/attention-model";
-import { EMAIL_PROBLEM_WINDOW_DAYS } from "@/modules/system-admin/attention-model";
+import { EMAIL_PROBLEM_WINDOW_DAYS, FAILED_EMAIL_LIST_HREF } from "@/modules/system-admin/attention-model";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { attentionValue, readTimeLabel } from "@/modules/system-admin/home-model";
 
@@ -41,6 +41,9 @@ export type HealthSignal = {
   technical?: string;
   /** Open alert summaries, shown under the alert signal. */
   items?: string[];
+  /** Where to look at what the result counts, when there is a list for it. */
+  href?: string;
+  hrefLabel?: string;
 };
 
 /** The shape `getSystemHealth` returns. Each part is `null` when its own read failed. */
@@ -233,6 +236,7 @@ function deliverySignal(attention: AttentionSummary | null): HealthSignal {
   return {
     key, name, checked, state: problems > 0 ? "bad" : "ok", label: problems > 0 ? `${problems} to look at` : "None found",
     freshness: "current", observedAt,
+    ...(failed ? { href: FAILED_EMAIL_LIST_HREF, hrefLabel: "See which emails failed" } : {}),
     detail: `${parts.join(" ")} These can overlap with the queue and alerts above, so the signals are not added together.`,
     when,
   };

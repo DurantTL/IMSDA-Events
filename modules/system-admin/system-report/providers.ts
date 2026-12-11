@@ -2,6 +2,7 @@ import "server-only";
 
 import { OPEN_ALERT_WHERE } from "@/modules/operations/discord-alerts-domain";
 import { getPrisma } from "@/lib/prisma";
+import { FAILED_EMAIL_LIST_HREF } from "@/modules/system-admin/attention-model";
 import { logError } from "@/lib/logger";
 import { getReleaseIdentity, getReleaseTimes } from "@/lib/release";
 import { getMessageFileStorageUsage } from "@/modules/communications/message-file-usage";
@@ -516,7 +517,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
   ]),
 
   defineProvider("email", [
-    m("email-delivery", "Delivery problems", "Failed, bounced or spam-marked messages in the last 7 days, and messages stuck in delivery.", "/admin/email", "Review deliveries"),
+    m("email-delivery", "Delivery problems", "Failed, bounced or spam-marked messages in the last 7 days, and messages stuck in delivery.", FAILED_EMAIL_LIST_HREF, "Review deliveries"),
     m("email-queue", "Email queue", "Messages waiting, processing or given up.", "/admin/email", "Open email settings"),
     m("email-provider", "Email provider", "An email service is set up.", "/admin/settings", "Platform settings", systemSetupFor("email-provider")),
     m("email-sender", "Sender address", "The sender address is set and is not a placeholder.", "/admin/settings", "Platform settings", systemSetupFor("email-sender")),

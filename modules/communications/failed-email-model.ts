@@ -93,8 +93,9 @@ export function failedEmailReason(row: FailedEmailRowInput): string {
     parts.push("The message could not be sent.");
   }
   if (report?.providerMessage) parts.push(`Provider said: ${report.providerMessage}`);
-  else if (kind === "BOUNCED" && row.lastError && !parts[0]!.includes(row.lastError)) parts.push(row.lastError);
-  if (row.provider && !report) parts.push(`No detail was sent back by ${row.provider === "SES" ? "Amazon SES" : "Resend"}.`);
+  if (row.provider && !report && row.providerDeliveryStatus) {
+    parts.push(`No detail was sent back by ${row.provider === "SES" ? "Amazon SES" : row.provider === "RESEND" ? "Resend" : row.provider}.`);
+  }
   return parts.join(" ");
 }
 

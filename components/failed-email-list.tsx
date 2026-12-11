@@ -40,10 +40,10 @@ export function FailedEmailList({ list }: { list: FailedEmailListData | null }) 
                   {row.clubName && <><dt>Club</dt><dd>{row.clubName}</dd></>}
                   {row.recipientName && <><dt>Recipient</dt><dd>{row.recipientName}</dd></>}
                   {row.provider && <><dt>Sent through</dt><dd>{row.provider === "SES" ? "Amazon SES" : row.provider === "RESEND" ? "Resend" : row.provider}</dd></>}
-                  {row.suppression && <><dt>Address</dt><dd>Not being sent to now: {suppressionLabel(row.suppression)}</dd></>}
+                  {row.suppression && <><dt>Address</dt><dd>{suppressionLabel(row.suppression)} (reload after re-enabling)</dd></>}
                 </dl>
                 <div className={styles.actions}>
-                  {row.deliveryLogHref && <Link className="secondary-button" href={row.deliveryLogHref}>Open in the event&apos;s delivery log (send again)</Link>}
+                  {row.deliveryLogHref && <Link className="secondary-button" href={row.deliveryLogHref}>Open in the event&apos;s delivery log to send again</Link>}
                   {row.suppression && <a className="secondary-button" href="#email-not-sending">Re-enable this address</a>}
                 </div>
               </li>

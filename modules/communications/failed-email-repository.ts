@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { MESSAGE_TEMPLATE_KEYS } from "@/modules/communications/templates";
 import { normalizeSuppressionEmail } from "@/modules/communications/effective-delivery";
 import {
   failedEmailKind,
@@ -26,6 +27,7 @@ const select = {
   recipientName: true,
   subjectSnapshot: true,
   templateKey: true,
+  recipientKind: true,
   status: true,
   provider: true,
   providerDeliveryStatus: true,
@@ -102,7 +104,10 @@ export async function listFailedEmails(now = new Date(), limit = FAILED_EMAIL_LI
       clubName: row.registration?.clubRegistration?.organization.name ?? (orgId ? orgName.get(orgId) ?? null : null),
       provider: row.provider,
       suppression: suppressionByAddress.get(normalizeSuppressionEmail(row.recipientEmail)) ?? null,
-      deliveryLogHref: row.eventId ? `/communications?event=${encodeURIComponent(row.eventId)}&view=deliveries&status=${kind === "SPAM" ? "SENT" : "FAILED"}` : null,
+      // Only where the event's delivery log really shows the message, and never for a spam complaint (do not write again).
+      deliveryLogHref: row.eventId && kind !== "SPAM" && row.recipientKind !== "ACCOUNT" && (MESSAGE_TEMPLATE_KEYS as readonly string[]).includes(row.templateKey)
+        ? `/communications?event=${encodeURIComponent(row.eventId)}&view=deliveries&status=FAILED`
+        : null,
     };
   });
 

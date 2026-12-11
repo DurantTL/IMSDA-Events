@@ -407,7 +407,7 @@ export default async function SystemAdminPage({
         {!health && <Unavailable what="System health" />}
         {healthNote && <p className={styles.healthNote} role="status" data-testid="health-note">{healthNote}</p>}
         <div className={styles.healthGrid} data-testid="health-signals">
-          {healthSignals.map(({ key, name, checked, state, label, detail, freshness, when, items, technical }) => {
+          {healthSignals.map(({ key, name, checked, state, label, detail, freshness, when, items, technical, href, hrefLabel }) => {
             const Icon = healthIcons[key];
             return (
               <article key={key} data-signal={key} data-freshness={freshness}>
@@ -421,6 +421,7 @@ export default async function SystemAdminPage({
                   <div><dt>Result</dt><dd>{detail}</dd></div>
                   <div><dt>When</dt><dd>{when}</dd></div>
                 </dl>
+                {href && <Link className="secondary-button" href={href}>{hrefLabel ?? "Open"}</Link>}
                 {technical && (
                   <details className={styles.healthTechnical}>
                     <summary>Technical details</summary>
