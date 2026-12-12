@@ -24,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   currentStaffActingContext: vi.fn(),
   rateLimit: vi.fn(),
   listDirectedClubs: vi.fn(),
+  noteItemDecision: vi.fn(async () => undefined),
+  takeReturned: vi.fn(async () => null),
+  notifyResubmitted: vi.fn(async () => undefined),
+  cancelPending: vi.fn(async () => 0),
 }));
 
 const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) => (value === null ? row[key] == null : row[key] === value));
@@ -108,6 +112,12 @@ vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: m
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSecondStep: mocks.accountNeedsSecondStep }));
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: vi.fn(async () => false) }));
 vi.mock("@/modules/attendee-accounts/return-redirect", () => ({ twoStepRedirectPath: vi.fn(async () => "/account/two-step") }));
+vi.mock("@/modules/club-reports/area-review-notices", () => ({
+  noteItemDecision: mocks.noteItemDecision,
+  takeReturnedBeforeResubmit: mocks.takeReturned,
+  notifyResubmitted: mocks.notifyResubmitted,
+  cancelPendingReturnNotices: mocks.cancelPending,
+}));
 vi.mock("@/modules/rate-limit/service", () => ({ checkMasterGuideWriteRateLimit: mocks.rateLimit }));
 
 import { POST as reviewRoute } from "@/app/api/attendee/area-clubs/monthly-records/item-review/route";
@@ -568,5 +578,64 @@ describe("reviewReportItem directly", () => {
   it("reads the ministries inside the same transaction as the write", async () => {
     await reviewReportItem({ organizationId: "club-1", month: "2026-10", itemKey: "ratio", outcome: "OK", version: VERSION }, coordinator, now);
     expect(current("report-club-1")).toHaveLength(1);
+  });
+});
+
+describe("the emails are triggered only by the actions that should send them (#1701)", () => {
+  it("queues the director's email after a saved return or OK, with the record and the outcome", async () => {
+    await call(body());
+    expect(mocks.noteItemDecision).toHaveBeenCalledTimes(1);
+    expect(mocks.noteItemDecision).toHaveBeenCalledWith({ reportId: "report-club-1", outcome: "RETURNED" });
+    await call(body({ outcome: "OK", note: undefined }));
+    expect(mocks.noteItemDecision).toHaveBeenLastCalledWith({ reportId: "report-club-1", outcome: "OK" });
+  });
+
+  it("does nothing for an unchanged decision", async () => {
+    await call(body());
+    mocks.noteItemDecision.mockClear();
+    await call(body());
+    expect(mocks.noteItemDecision).not.toHaveBeenCalled();
+  });
+
+  it.each(["club-adv", "club-visiting", "club-closed", "club-missing"])("does nothing for another club (%s)", async (organizationId) => {
+    await call(body({ organizationId }));
+    expect(mocks.noteItemDecision).not.toHaveBeenCalled();
+  });
+
+  it.each(["director", "coordinatorNoSecondStep", "staffActingAsCoordinator", "staff", "signedOut"] as const)("does nothing for %s", async (kind) => {
+    signInAs(kind);
+    await call(body());
+    expect(mocks.noteItemDecision).not.toHaveBeenCalled();
+  });
+
+  it("does nothing with the switch off, and for a draft record", async () => {
+    db.settings[0]!.enabled = false;
+    await call(body());
+    db.settings[0]!.enabled = true;
+    db.reports[0]!.status = "DRAFT";
+    await call(body());
+    expect(mocks.noteItemDecision).not.toHaveBeenCalled();
+  });
+
+  it("tells the coordinators only after a club's own resubmission, and cancels a waiting email on a staff save", async () => {
+    stage("report-club-1", "RETURNED");
+    mocks.takeReturned.mockResolvedValueOnce({ reportId: "report-club-1", reportMonth: "2026-10", organizationId: "club-1", itemKeys: ["ratio"], coordinatorAccountIds: ["acct-ac"] } as never);
+    await saveClubReport("club-1", "2026-10", input(), club, beforeDue);
+    expect(mocks.takeReturned).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyResubmitted).toHaveBeenCalledWith(expect.objectContaining({ itemKeys: ["ratio"], coordinatorAccountIds: ["acct-ac"] }));
+    mocks.takeReturned.mockClear();
+    mocks.notifyResubmitted.mockClear();
+    stage("report-club-1", "RETURNED");
+    await saveClubReport("club-1", "2026-10", input(), { userId: "staff-1" }, beforeDue);
+    expect(mocks.takeReturned).not.toHaveBeenCalled();
+    expect(mocks.cancelPending).toHaveBeenCalledTimes(1);
+    expect(mocks.notifyResubmitted).toHaveBeenCalledWith(null);
+  });
+
+  it("does not look for returned items on a draft save or a reopen", async () => {
+    db.reports[0]!.status = "DRAFT";
+    await saveClubReport("club-1", "2026-10", input({ status: "DRAFT" }), club, beforeDue);
+    expect(mocks.takeReturned).not.toHaveBeenCalled();
+    expect(mocks.cancelPending).not.toHaveBeenCalled();
   });
 });

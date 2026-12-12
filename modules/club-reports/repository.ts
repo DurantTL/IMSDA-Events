@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
+import { cancelPendingReturnNotices, notifyResubmitted, takeReturnedBeforeResubmit, type ReturnedBeforeResubmit } from "@/modules/club-reports/area-review-notices";
 import {
   clubReportClosedMessage,
   clubJoinSelect,
@@ -173,7 +174,8 @@ export async function saveClubReport(
   if (problems.length > 0) throw new ClubReportError("CLUB_REPORT_INVALID_POINTS", problems.map((problem) => problem.message).join(" "));
 
   const prisma = getPrisma();
-  return prisma.$transaction(async (tx) => {
+  let resubmitted: ReturnedBeforeResubmit | null = null;
+  const savedReport = await prisma.$transaction(async (tx) => {
     const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, name: true, clubKind: true } });
     if (!club || club.type !== "CLUB") throw new ClubReportError("CLUB_NOT_FOUND", "That club could not be found.");
     const existing = await tx.clubMonthlyReport.findUnique({
@@ -243,7 +245,13 @@ export async function saveClubReport(
       ? await tx.clubMonthlyReport.update({ where: { id: existing.id }, data, select: reportSelect })
       : await tx.clubMonthlyReport.create({ data: { ...data, organizationId, reportMonth }, select: reportSelect });
     // A save that leaves the record SUBMITTED needs a fresh look from the coordinator (#1701).
+    // The coordinators who returned items are told after a club's own resubmission (#1701); read before superseding.
+    if (existing && input.status === "SUBMITTED" && "accountId" in actor) {
+      resubmitted = await takeReturnedBeforeResubmit(tx, { id: existing.id, organizationId, reportMonth, clubYear });
+    }
     const supersededDecisions = existing && input.status === "SUBMITTED" ? await supersedeCurrentReviews(tx, existing.id, now) : 0;
+    // A returned-items email still waiting is stale once the decisions are superseded, whoever saved.
+    if (existing && supersededDecisions > 0 && !resubmitted) await cancelPendingReturnNotices(tx, existing.id);
     const action = input.status === "DRAFT" ? "CLUB_REPORT_DRAFT_SAVED" : becomingSubmittedNow ? "CLUB_REPORT_SUBMITTED" : "CLUB_REPORT_UPDATED";
     await writeAuditLog({
       ...("userId" in actor ? { actorUserId: actor.userId } : {}),
@@ -272,6 +280,9 @@ export async function saveClubReport(
     }, tx);
     return serializeReport(saved);
   });
+  // Never throws: a failed email cannot undo or block the save.
+  await notifyResubmitted(resubmitted);
+  return savedReport;
 }
 
 /**
