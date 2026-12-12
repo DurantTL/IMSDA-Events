@@ -25,6 +25,16 @@ import {
 } from "@/modules/club-roster-charts/domain";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { BIRTH_DATE_LOCKED_ACTION_MESSAGE } from "@/modules/club-rosters/birth-dates";
+import { toCsv } from "@/modules/reporting/csv";
+import {
+  buildRosterReportTable,
+  canExportRosterReport,
+  orderedReportColumns,
+  reportColumnsNeedBirthDate,
+  type RosterReportColumnKey,
+  type RosterReportMember,
+} from "@/modules/club-roster-charts/report-columns";
 import { clubYearDateBounds } from "@/modules/club-meeting-notes/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -207,4 +217,81 @@ export async function loadAreaRosterCharts(organizationId: string, now = new Dat
     return result.birthDate;
   });
   return { ...counts, birthdayView: null, areaAgeView: { locked, ageBands: locked ? [] : countByAgeBand(birthDates, conferenceToday(now)) } };
+}
+
+export class RosterReportError extends Error {
+  constructor(public readonly code: "NOT_AVAILABLE" | "DATA_KEY_UNAVAILABLE", message: string) {
+    super(message);
+    this.name = "RosterReportError";
+  }
+}
+
+/**
+ * The club roster report as a CSV (#1704): the active people on the roster this club year, in the columns the director
+ * or deputy chose. Needs the Roster charts feature on and a role that sees birth dates; anything else is "not available"
+ * (the same answer as a club that never switched the feature on). Birth dates are opened only when a column that needs
+ * one is chosen, are used for the age group and the month and day only, and are never written out in full. Every
+ * export is audited with the columns and counts, never a name or a date. Formula-looking cells are neutralized by `toCsv`.
+ */
+export async function runRosterReport(
+  organizationId: string,
+  capabilities: Pick<ClubCapabilities, "roster" | "seeBirthDates">,
+  columns: readonly RosterReportColumnKey[],
+  actor: RosterChartsActor,
+  now = new Date(),
+): Promise<{ csv: string; rowCount: number }> {
+  if (!canExportRosterReport(capabilities) || !(await isClubFeatureEnabled(organizationId, CLUB_ROSTER_CHARTS_FEATURE_KEY))) {
+    throw new RosterReportError("NOT_AVAILABLE", "This report is not available.");
+  }
+  const keys = orderedReportColumns(columns);
+  const needsBirthDate = reportColumnsNeedBirthDate(keys);
+  const clubYear = clubYearFor(now);
+  const rows = await getPrisma().clubRosterMember.findMany({
+    where: { organizationId, clubYear, status: "ACTIVE" },
+    select: {
+      attendeeType: true, classLevel: true, schoolGrade: true, gender: true, role: true, isTlt: true, baptized: true,
+      ...(needsBirthDate ? { sealedBirthDate: true } : {}),
+      person: { select: { firstName: true, lastName: true } },
+    },
+  });
+  const members: RosterReportMember[] = rows.map((row) => {
+    let birthDate: string | null = null;
+    if (needsBirthDate && "sealedBirthDate" in row && row.sealedBirthDate) {
+      const opened = openBirthDateOrLocked(row.sealedBirthDate);
+      // A report with these columns is refused while birth dates are locked, never exported with blanks.
+      if (opened.locked) throw new RosterReportError("DATA_KEY_UNAVAILABLE", BIRTH_DATE_LOCKED_ACTION_MESSAGE);
+      birthDate = opened.birthDate;
+    }
+    return {
+      firstName: row.person?.firstName ?? "",
+      lastName: row.person?.lastName ?? "",
+      attendeeType: row.attendeeType,
+      classLevel: row.classLevel,
+      schoolGrade: row.schoolGrade,
+      gender: row.gender,
+      role: row.role,
+      isTlt: row.isTlt,
+      baptized: row.baptized,
+      birthDate,
+    };
+  });
+  const table = buildRosterReportTable(members, keys, conferenceToday(now));
+  await writeAuditLog({
+    ...("userId" in actor ? { actorUserId: actor.userId } : {}),
+    action: "CLUB_ROSTER_REPORT_EXPORTED",
+    entityType: "Organization",
+    entityId: organizationId,
+    summary: "Exported the club roster report to CSV from Roster charts.",
+    metadata: {
+      organizationId,
+      clubYear,
+      columns: keys,
+      rowCount: table.rows.length,
+      birthDatesOpened: needsBirthDate,
+      ...("accountId" in actor
+        ? { actorAttendeeAccountId: actor.accountId }
+        : actor.actAsId ? { actAsId: actor.actAsId } : { viewedAsStaff: true }),
+    },
+  });
+  return { csv: toCsv([table.headers, ...table.rows]), rowCount: table.rows.length };
 }

@@ -4,6 +4,13 @@ import { canSwitchClubFeatures } from "@/modules/club-features/domain";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubRosterCharts } from "@/components/club-roster-charts";
+import { ClubRosterReport } from "@/components/club-roster-report";
+import {
+  DEFAULT_ROSTER_REPORT_COLUMN_KEYS,
+  ROSTER_REPORT_COLUMNS,
+  ROSTER_REPORT_COLUMN_KEYS,
+  canExportRosterReport,
+} from "@/modules/club-roster-charts/report-columns";
 import { loadRosterCharts } from "@/modules/club-roster-charts/repository";
 import { conferenceMonthOf, parseBirthdayMonth } from "@/modules/club-roster-charts/domain";
 import { actorAttribution, getRosterAccessStateForPage } from "@/modules/club-rosters/access";
@@ -45,6 +52,21 @@ export default async function ClubRosterChartsPage({
           {canSwitchClubFeatures(access.capabilities) && <> You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>.</>}
         </p>
         <ClubRosterCharts action={`${base}/charts`} view={view} />
+        {canExportRosterReport(access.capabilities) && (
+          <section aria-labelledby="roster-report-heading" className="public-manage-card">
+            <h3 id="roster-report-heading">Roster report</h3>
+            <p className="quiet-copy">
+              Download the active roster as a spreadsheet file (CSV, opens in Excel). Choose the columns. There are no health,
+              medical, insurance or contact details, no full birth dates and no exact ages: a birthday is a month and day, and
+              age is an age group. Each download is recorded.
+            </p>
+            <ClubRosterReport
+              defaultKeys={DEFAULT_ROSTER_REPORT_COLUMN_KEYS}
+              endpoint={`/api/attendee/clubs/${encodeURIComponent(organizationId)}/charts/report`}
+              options={ROSTER_REPORT_COLUMN_KEYS.map((key) => ({ key, header: ROSTER_REPORT_COLUMNS[key] }))}
+            />
+          </section>
+        )}
       </section>
     </>
   );
