@@ -181,7 +181,7 @@ function renderBlock(block: Block, ctx: BlockEmailContext, headerTag: "h1" | "h2
       }).join("");
       return {
         html: row(`${heading ? `<h2 class="em-head" style="margin:0 0 6px;font-family:${FONT};font-size:20px;line-height:1.3;color:${P.head};">${escapeHtml(oneLine(heading))}</h2>` : ""}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${items}</table>`),
-        text: [heading, ...block.items.map((item) => `- ${oneLine(item.title)}, ${oneLine(item.dateText)}${item.url ? ` (${item.url.trim()})` : ""}`)].filter(Boolean).join("\n"),
+        text: [heading, ...block.items.map((item) => `- ${oneLine(item.title)}, ${oneLine(item.dateText)}${item.url && isAllowedBlockLink(item.url) ? ` (${item.url.trim()})` : ""}`)].filter(Boolean).join("\n"),
       };
     }
     case "button": {
@@ -201,16 +201,28 @@ function renderBlock(block: Block, ctx: BlockEmailContext, headerTag: "h1" | "h2
   }
 }
 
-/** The email for a block document: a full HTML document and its plain-text part, both from the same blocks. */
-export function renderBlockEmail(doc: BlockDocument, ctx: BlockEmailContext): BlockEmailOutput {
+/**
+ * The body of a block email without the page shell: the blocks as an HTML fragment and as plain text, plus the footer
+ * block's lines. The outbox stores this and the delivery step wraps it in the shared layout, so a stored message is
+ * wrapped exactly once. The footer lines are not in either part; `renderBlockEmail` and the outbox path place them.
+ */
+export function renderBlockEmailBody(doc: BlockDocument, ctx: BlockEmailContext): { bodyHtml: string; bodyText: string; footerLines: string[] } {
   let sawHeader = false;
   const rendered = doc.blocks.map((block) => {
     const headerTag = block.type === "header" && block.title.trim() && !sawHeader ? "h1" : "h2";
     if (block.type === "header" && block.title.trim()) sawHeader = true;
     return { block, ...renderBlock(block, ctx, headerTag) };
   });
-  const footerLines = rendered.filter((entry) => entry.block.type === "footer").map((entry) => entry.text).filter(Boolean);
-  const bodyHtml = rendered.map((entry) => entry.html).filter(Boolean).join("\n");
+  return {
+    bodyHtml: rendered.map((entry) => entry.html).filter(Boolean).join("\n"),
+    bodyText: rendered.filter((entry) => entry.block.type !== "footer").map((entry) => entry.text).filter(Boolean).join("\n\n"),
+    footerLines: rendered.filter((entry) => entry.block.type === "footer").map((entry) => entry.text).filter(Boolean),
+  };
+}
+
+/** The email for a block document: a full HTML document and its plain-text part, both from the same blocks. */
+export function renderBlockEmail(doc: BlockDocument, ctx: BlockEmailContext): BlockEmailOutput {
+  const { bodyHtml, bodyText, footerLines } = renderBlockEmailBody(doc, ctx);
   const headerName = oneLine(ctx.headerName ?? "") || DEFAULT_EMAIL_LAYOUT_SETTINGS.headerName;
   // Resolved here so the HTML footer and the plain-text footer say the same thing.
   const whyLine = ctx.whyLine?.trim() ? oneLine(ctx.whyLine) : `You got this because of something you did on ${headerName}.`;
@@ -231,7 +243,7 @@ export function renderBlockEmail(doc: BlockDocument, ctx: BlockEmailContext): Bl
     footer: footerLines.join(" ") || null,
   });
   const text = [
-    ...rendered.filter((entry) => entry.block.type !== "footer").map((entry) => entry.text).filter(Boolean),
+    ...(bodyText ? [bodyText] : []),
     ...(footerLines.length ? ["--", ...footerLines] : []),
     emailPlainTextFooter({ headerName, whyLine, helpLine, organizationName: ctx.organizationName?.trim() || undefined }, { separator: footerLines.length === 0 }),
     ...(unsubscribeUrl ? [`Unsubscribe or change your email preferences: ${unsubscribeUrl}`] : []),

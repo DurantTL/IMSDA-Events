@@ -81,7 +81,8 @@ export function checkBlockDocument(doc: BlockDocument, opts: BlockCheckOptions):
       case "button":
         if (!block.label.trim()) add("error", "A button has no text. People need to know what it does.", block.id);
         else if (URL_TEXT_PATTERN.test(block.label.trim())) add("warning", `The button text “${block.label.trim()}” is a web address. Say what the button is for, such as “Register now”.`, block.id);
-        checkLink(block.url, block.id, "button link");
+        if (!block.url.trim()) add("error", "A button has no link. Add the address it should open.", block.id);
+        else checkLink(block.url, block.id, "button link");
         break;
       case "footer":
         if (!block.text.trim()) add("warning", "The footer block is empty.", block.id);

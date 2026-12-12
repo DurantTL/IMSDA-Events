@@ -1666,7 +1666,7 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" ? markdownToPlainText : (text: string) => text)(unsubscribe
+        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" ? markdownToPlainText : (text: string) => text)(unsubscribe
           ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
@@ -1963,6 +1963,11 @@ async function prepareAccountEmailBody(
   }
   // The copy of a problem report (#1715) holds the person's own words: never replace anything in it.
   if (input.templateKey === "PROBLEM_REPORT_COPY") {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
+  }
+  // A staff test of a block-builder draft (#2190): the body was rendered from a validated block document, so it holds no
+  // sentinel and nothing is rewritten. The text part is already plain text and is never read as Markdown.
+  if (input.templateKey === "BLOCK_EMAIL_TEST") {
     return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
   }
   // Module request email (#741) carries free text and no sentinel: never replace anything in it.
