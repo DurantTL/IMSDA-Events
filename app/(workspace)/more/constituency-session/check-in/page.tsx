@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { AccessRestricted } from "@/components/access-restricted";
+import { ConstituencyBadgeScanner } from "@/components/constituency-badge-scanner";
 import { ConstituencyCheckInForm } from "@/components/constituency-check-in-form";
 import { ConstituencySavedNotice } from "@/components/constituency-saved-notice";
 import { ConstituencyUndoCheckIn } from "@/components/constituency-undo-check-in";
@@ -101,7 +102,7 @@ export default async function ConstituencyCheckInPage({ searchParams }: { search
   return (
     <section className="page-stack">
       <PageHeader
-        description="Search for a delegate, confirm their check-in, and undo it if it was a mistake. The quorum page shows the running totals."
+        description="Scan a delegate's badge or search for them by name, confirm their check-in, and undo it if it was a mistake. The quorum page shows the running totals."
         secondary={checkedInCount > 0 ? <ExportLink className="secondary-button" href={`/api/events/${encodeURIComponent(event.id)}/constituency/check-in/export`}><Download aria-hidden="true" size={16} /> Download checked-in CSV</ExportLink> : undefined}
         title={staffPageTitles.constituencyCheckIn}
       />
@@ -111,7 +112,10 @@ export default async function ConstituencyCheckInPage({ searchParams }: { search
       <nav aria-label="Constituency session pages" className={styles.row}>
         <Link className="secondary-button" href={`${LIST}?${eventQuery}`}>Delegate list</Link>
         <Link className="secondary-button" href={`${LIST}/quorum?${eventQuery}`}>Quorum dashboard</Link>
+        <Link className="secondary-button" href={`${LIST}/badges?${eventQuery}`}>Delegate badges</Link>
       </nav>
+
+      <ConstituencyBadgeScanner checkInHref={`${BASE}?${eventQuery}`} eventId={event.id} />
 
       {checkInId && !target && <p className="inline-notice error" role="alert">That delegate is not on this list any more.</p>}
       {target && targetRecord && targetStatus === "PENDING" && (

@@ -100,6 +100,7 @@ export default async function ConstituencyQuorumPage({ searchParams }: { searchP
       <nav aria-label="Constituency session pages" className={styles.row}>
         <Link className="secondary-button" href={`${LIST}?${eventQuery}`}>Delegate list</Link>
         <Link className="secondary-button" href={`${LIST}/check-in?${eventQuery}`}>Check-in station</Link>
+        <Link className="secondary-button" href={`${LIST}/badges?${eventQuery}`}>Delegate badges</Link>
       </nav>
 
       <section aria-labelledby="quorum-heading" className="panel page-stack">
