@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn() },
-    clubLedgerEntry: { findFirst: vi.fn(), update: vi.fn() },
+    clubLedgerEntry: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   },
   writeAuditLog: vi.fn(),
 }));
@@ -46,7 +46,8 @@ vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: 
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubLedgerRateLimit: mocks.rateLimit }));
 
 import { DELETE, GET, POST } from "@/app/api/attendee/clubs/[organizationId]/ledger/[entryId]/receipt/route";
-import { verifyReceiptUpload } from "@/modules/club-ledger/receipts";
+import { deleteExpiredClubLedgerReceipts, verifyReceiptUpload } from "@/modules/club-ledger/receipts";
+import { clubLedgerReceiptsExpiredThroughYear, isClubLedgerReceiptExpired } from "@/modules/club-ledger/receipt-rules";
 
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
 const routeParams = (organizationId = "club-1", entryId = "line-1") => ({ params: Promise.resolve({ organizationId, entryId }) });
@@ -323,6 +324,102 @@ describe("voided lines and removal", () => {
     lineOf("line-1")!.voidedAt = new Date("2026-11-20T00:00:00Z");
     expect((await DELETE(request("DELETE"), routeParams())).status).toBe(200);
     expect((await DELETE(request("DELETE"), routeParams())).status).toBe(404);
+  });
+});
+
+describe("replacing a receipt", () => {
+  const postReplace = async (bytes: Uint8Array, type: string) => {
+    const form = new FormData();
+    form.append("file", new File([bytes as BlobPart], "new.png", { type }));
+    form.append("replace", "1");
+    const encoded = new Response(form);
+    const body = new Uint8Array(await encoded.arrayBuffer());
+    return POST(new Request(url, {
+      method: "POST",
+      headers: { origin: "https://events.imsda.test", "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength) },
+      body,
+    }), routeParams());
+  };
+
+  it("swaps the file, deletes the old one and audits it as a replacement, ids only", async () => {
+    await post(png, "image/png");
+    const oldKey = lineOf("line-1")!.receiptStorageKey;
+    mocks.writeAuditLog.mockClear();
+    expect((await postReplace(jpeg, "image/jpeg")).status).toBe(201);
+    expect(lineOf("line-1")!.receiptStorageKey).not.toBe(oldKey);
+    expect(lineOf("line-1")!.receiptContentType).toBe("image/jpeg");
+    expect(storedFiles()).toHaveLength(1);
+    const entry = mocks.writeAuditLog.mock.calls[0][0] as { action: string; metadata: Record<string, unknown> };
+    expect(entry.action).toBe("CLUB_LEDGER_RECEIPT_REPLACED");
+    expect(JSON.stringify(entry)).not.toMatch(/new\.png/);
+  });
+
+  it("still refuses a second receipt when the request does not say replace", async () => {
+    await post(png, "image/png");
+    expect((await post(pdf, "application/pdf")).status).toBe(409);
+    expect(storedFiles()).toHaveLength(1);
+  });
+});
+
+describe("audited reads", () => {
+  it("records each time a receipt is opened, with ids and type only", async () => {
+    await post(png, "image/png", "private name.png");
+    mocks.writeAuditLog.mockClear();
+    expect((await GET(request("GET"), routeParams())).status).toBe(200);
+    const entry = mocks.writeAuditLog.mock.calls[0][0] as { action: string; metadata: Record<string, unknown> };
+    expect(entry.action).toBe("CLUB_LEDGER_RECEIPT_VIEWED");
+    expect(entry.metadata).toMatchObject({ organizationId: "club-1", entryId: "line-1", contentType: "image/png", actorAttendeeAccountId: "account-1" });
+    expect(JSON.stringify(entry)).not.toMatch(/private name/);
+  });
+
+  it("does not send the file when the record can't be written, and records nothing for a refused person", async () => {
+    await post(png, "image/png");
+    mocks.writeAuditLog.mockRejectedValueOnce(new Error("synthetic"));
+    expect((await GET(request("GET"), routeParams())).status).toBe(500);
+    signedInAs("REGISTRAR");
+    mocks.writeAuditLog.mockClear();
+    expect((await GET(request("GET"), routeParams())).status).toBe(403);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+});
+
+describe("keeping receipts for the club year, then deleting them", () => {
+  it("expires a year once Dec 31 plus the grace days has passed", () => {
+    expect(clubLedgerReceiptsExpiredThroughYear("2027-03-30")).toBe(2025);
+    expect(clubLedgerReceiptsExpiredThroughYear("2027-04-01")).toBe(2026);
+    expect(isClubLedgerReceiptExpired("2026-06-15", "2027-03-15")).toBe(false);
+    expect(isClubLedgerReceiptExpired("2026-06-15", "2027-04-15")).toBe(true);
+    expect(isClubLedgerReceiptExpired("2027-01-02", "2027-12-31")).toBe(false);
+  });
+
+  it("deletes an expired receipt's file and fields, keeps the line, and audits ids only", async () => {
+    await post(png, "image/png", "private name.png");
+    const key = lineOf("line-1")!.receiptStorageKey;
+    mocks.prisma.clubLedgerEntry.findMany.mockResolvedValue([{ id: "line-1", organizationId: "club-1", receiptStorageKey: key }]);
+    mocks.prisma.clubLedgerEntry.updateMany.mockImplementation(async ({ where, data }: { where: { id: string; receiptStorageKey: string }; data: Record<string, unknown> }) => {
+      const row = mocks.lines.get(where.id)!;
+      if (row.receiptStorageKey !== where.receiptStorageKey) return { count: 0 };
+      Object.assign(row, data);
+      return { count: 1 };
+    });
+    mocks.writeAuditLog.mockClear();
+    const result = await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"));
+    expect(result).toEqual({ deleted: 1 });
+    const query = mocks.prisma.clubLedgerEntry.findMany.mock.calls[0][0] as { where: { occurredOn: { lt: string } } };
+    expect(query.where.occurredOn.lt).toBe("2027-01-01");
+    expect(storedFiles()).toHaveLength(0);
+    expect(lineOf("line-1")).toMatchObject({ kind: "EXPENSE", receiptStorageKey: null, receiptFileName: null });
+    const entry = mocks.writeAuditLog.mock.calls[0][0] as { action: string; metadata: Record<string, unknown> };
+    expect(entry.action).toBe("CLUB_LEDGER_RECEIPT_EXPIRED");
+    expect(entry.metadata).toEqual({ organizationId: "club-1", entryId: "line-1" });
+  });
+
+  it("leaves a receipt alone when the line points at a different file by then", async () => {
+    await post(png, "image/png");
+    mocks.prisma.clubLedgerEntry.findMany.mockResolvedValue([{ id: "line-1", organizationId: "club-1", receiptStorageKey: "club-ledger-receipts/club-1/old.png" }]);
+    mocks.prisma.clubLedgerEntry.updateMany.mockResolvedValue({ count: 0 });
+    expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 0 });
+    expect(storedFiles()).toHaveLength(1);
   });
 });
 

@@ -22,3 +22,27 @@ export const clubLedgerReceiptFileMessages: Record<ClubLedgerReceiptFileCode, st
   FILE_TOO_LARGE: `That file is too large. Receipts can be up to ${CLUB_LEDGER_RECEIPT_MAX_LABEL}.`,
   FILE_TYPE_NOT_ALLOWED: "That file type isn't allowed. Choose a JPG, PNG or WebP photo, or a PDF.",
 };
+
+/**
+ * How long a receipt is kept (#1693). A receipt is a financial paper for the club year its line belongs to (the year of the
+ * line's date), not a health record. It is kept through that year plus this many days, so the year-end summary and the
+ * church treasurer's review can use it, and is then deleted. Owner-chosen; a change applies to every receipt still held.
+ */
+export const CLUB_LEDGER_RECEIPT_GRACE_DAYS = 90;
+
+/**
+ * The last line year whose receipts are past their keep time on `today` (YYYY-MM-DD, conference date): a year Y is
+ * expired once Dec 31 of Y plus the grace days is behind us.
+ */
+export function clubLedgerReceiptsExpiredThroughYear(today: string): number {
+  const [year, month, day] = today.split("-").map(Number);
+  const earlier = new Date(Date.UTC(year, month - 1, day - CLUB_LEDGER_RECEIPT_GRACE_DAYS));
+  return earlier.getUTCFullYear() - 1;
+}
+
+/** Whether a line dated `occurredOn` (YYYY-MM-DD) has a receipt that is past its keep time on `today`. */
+export function isClubLedgerReceiptExpired(occurredOn: string, today: string): boolean {
+  return Number(occurredOn.slice(0, 4)) <= clubLedgerReceiptsExpiredThroughYear(today);
+}
+
+export const clubLedgerReceiptKeepNotice = `A receipt is kept for the year of its line, plus ${CLUB_LEDGER_RECEIPT_GRACE_DAYS} days, and then deleted. The ledger line stays.`;

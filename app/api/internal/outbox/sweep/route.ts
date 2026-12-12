@@ -16,6 +16,7 @@ import { sendDueHonorWatchSummaries } from "@/modules/honors/watch-emails";
 import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-reminders";
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
+import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
@@ -368,6 +369,12 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Club ledger receipts (#1693): a receipt is deleted once its line's year plus the grace period has passed; the line
+    // stays. Safe on every sweep; it reports a count only. Its failure must not make a successful sweep look failed.
+    const clubLedgerReceipts = await deleteExpiredClubLedgerReceipts().catch((error) => {
+      logError("The club ledger receipt retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
     // General registration link (#931): teams still waiting 30 days after their event ended lose their typed answers and are
     // marked EXPIRED. Safe on every sweep; it reports counts only. Its failure must not make a successful sweep look failed.
     const generalLinkRetention = await expireStalePendingTeams().catch((error) => {
@@ -453,6 +460,7 @@ async function postHandler(request: Request) {
       clubDraftReminders,
       clubCalendarReminders,
       healthSnapshots,
+      clubLedgerReceipts,
       generalLinkRetention,
       messageFiles,
       locationWaitlistDigest: locationWaitlistDigest && {

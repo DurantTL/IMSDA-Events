@@ -27,6 +27,7 @@ import {
   CLUB_LEDGER_RECEIPT_ACCEPT,
   CLUB_LEDGER_RECEIPT_MAX_BYTES,
   clubLedgerReceiptFileMessages,
+  clubLedgerReceiptKeepNotice,
 } from "@/modules/club-ledger/receipt-rules";
 import type { ClubLedgerPageView } from "@/modules/club-ledger/repository";
 import { Money } from "@/components/exact-value";
@@ -202,7 +203,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
   const receiptUrl = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/receipt`;
   if (!hasReceipt && entry.isVoided) return null;
 
-  async function attach(file: File | undefined) {
+  async function attach(file: File | undefined, replace = false) {
     if (!file) return;
     setError("");
     if (file.size === 0) return setError(notSavedMessage(clubLedgerReceiptFileMessages.FILE_EMPTY));
@@ -211,10 +212,11 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
     try {
       const body = new FormData();
       body.append("file", file);
+      if (replace) body.append("replace", "1");
       const response = await fetch(receiptUrl, { method: "POST", body });
       const result = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "The receipt could not be saved.");
-      onChanged(`Receipt attached to ${entry.description}.`);
+      onChanged(replace ? `Receipt replaced on ${entry.description}.` : `Receipt attached to ${entry.description}.`);
       router.refresh();
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "The receipt could not be saved."));
@@ -251,6 +253,10 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
             <a className="secondary-button" href={receiptUrl} rel="noopener" target="_blank">
               <FileText aria-hidden="true" size={16} /> Attached receipt<span className="sr-only">{` for ${what}, ${entry.receiptFileName}. ${entry.receiptContentType === "application/pdf" ? "Downloads the PDF" : "Opens in a new tab"}`}</span>
             </a>
+            <input accept={CLUB_LEDGER_RECEIPT_ACCEPT} aria-hidden="true" className="sr-only" onChange={(event) => void attach(event.target.files?.[0], true)} ref={inputRef} tabIndex={-1} type="file" />
+            <button className="secondary-button" disabled={busy} onClick={() => inputRef.current?.click()} type="button">
+              <Paperclip aria-hidden="true" size={16} /> {busy ? "Replacing…" : "Replace receipt"}<span className="sr-only">{` for ${what}`}</span>
+            </button>
             <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setRemoveError(""); setRemoving(true); }} type="button">
               <Trash2 aria-hidden="true" size={16} /> Remove receipt<span className="sr-only">{` for ${what}`}</span>
             </button>
@@ -264,6 +270,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
           </>
         )}
       </div>
+      {hasReceipt ? <p className={`quiet-copy ${styles.receiptKeep}`}>{clubLedgerReceiptKeepNotice}</p> : null}
       {error ? <p className="inline-notice error" role="alert">{error}</p> : null}
       <ConfirmDialog
         busy={busy}

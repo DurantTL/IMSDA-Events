@@ -18,6 +18,7 @@
 .meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .removeButton { min-height: 44px; }
+.receiptKeep { margin: 4px 0 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .panel { display: grid; gap: 8px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
 .add summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--imsda-purple); font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .form { display: grid; gap: 10px; padding-top: 6px; }
