@@ -1,0 +1,61 @@
+import { z } from "zod";
+import {
+  MAX_BLOCKS, MAX_EVENT_LIST_ITEMS, BLOCK_DOCUMENT_SCHEMA_VERSION,
+  bannerBlockSchema, buttonBlockSchema, eventListBlockSchema, eventListItemSchema, headerBlockSchema, messageBlockSchema,
+  storyBlockSchema, galleryBlockSchema, scriptureBlockSchema, dividerBlockSchema, spacerBlockSchema, footerBlockSchema,
+} from "@/modules/content-blocks/schema";
+
+export const DRAFT_TITLE_MAX = 120;
+export const DRAFT_SUBJECT_MAX = 200;
+export const DRAFT_PREHEADER_MAX = 200;
+
+/**
+ * A draft may hold a link that is not finished yet (a new button with no address). The block schema's link rule is
+ * relaxed to "a string" here and nowhere else; everything else is the shared schema. The renderer drops a link it does
+ * not allow, the Send Check reports it as an error, and a test send is refused while any error stands, so an unfinished
+ * link is never written into an email. Sending to real people (a later step) checks the strict schema again.
+ */
+const draftLink = z.string().max(500);
+const draftBlockSchema = z.discriminatedUnion("type", [
+  headerBlockSchema,
+  bannerBlockSchema.extend({ linkUrl: draftLink.optional() }),
+  messageBlockSchema, storyBlockSchema, galleryBlockSchema, scriptureBlockSchema,
+  buttonBlockSchema.extend({ url: draftLink }),
+  eventListBlockSchema.extend({ items: z.array(eventListItemSchema.extend({ url: draftLink.optional() })).max(MAX_EVENT_LIST_ITEMS) }),
+  dividerBlockSchema, spacerBlockSchema, footerBlockSchema,
+]);
+
+export const draftDocumentSchema = z.object({
+  schemaVersion: z.literal(BLOCK_DOCUMENT_SCHEMA_VERSION),
+  blocks: z.array(draftBlockSchema).max(MAX_BLOCKS),
+}).strict().superRefine((doc, ctx) => {
+  const seen = new Set<string>();
+  doc.blocks.forEach((block, index) => {
+    if (seen.has(block.id)) ctx.addIssue({ code: "custom", path: ["blocks", index, "id"], message: "Block ids must be unique." });
+    seen.add(block.id);
+  });
+});
+
+const oneLine = (max: number) => z.string().max(max).refine((value) => !/[\r\n\u0000-\u001f\u007f]/.test(value), "Use one line of plain text.");
+
+/** What a save carries. The document is checked here and again by the repository before it is written. */
+export const messageDraftInputSchema = z.object({
+  title: oneLine(DRAFT_TITLE_MAX).transform((value) => value.trim()).refine((value) => value.length > 0, "Give the draft a name."),
+  subject: oneLine(DRAFT_SUBJECT_MAX),
+  preheader: oneLine(DRAFT_PREHEADER_MAX),
+  document: draftDocumentSchema,
+}).strict();
+
+/** An update also names the version it was made from, so two people saving the same draft cannot overwrite each other. */
+export const messageDraftUpdateSchema = messageDraftInputSchema.extend({ baseUpdatedAt: z.string().datetime() }).strict();
+
+/** Creating a draft needs only a name; the first save fills in the rest. */
+export const messageDraftCreateSchema = z.object({ title: messageDraftInputSchema.shape.title }).strict();
+
+export const previewInputSchema = z.object({
+  subject: oneLine(DRAFT_SUBJECT_MAX),
+  preheader: oneLine(DRAFT_PREHEADER_MAX),
+  document: draftDocumentSchema,
+}).strict();
+
+export type MessageDraftInput = z.infer<typeof messageDraftInputSchema>;

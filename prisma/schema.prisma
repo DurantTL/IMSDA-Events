@@ -730,6 +730,8 @@ enum MessageTemplateKey {
   CONFERENCE_CLUB_ORDER_CONFIRMATION
   /// The copy of a problem report (#1715) sent to the address the reporter gave, with or without an account: the reference and their own words. Not an event template.
   PROBLEM_REPORT_COPY
+  /// One staff member's test of a saved block-builder draft, sent to their own address only (#2190).
+  BLOCK_EMAIL_TEST
   /// A reminder to a club director (and the volunteer, when an email is on file) that a Sterling Volunteers check is expiring or not current (#1844). Sent only when staff press Send after a preview. No event.
   STERLING_REMINDER
   /// The post-event debrief invitation (#1679): one email to each person on the event's debrief audience, the morning after the last day, with a link to the debrief form. Never carries a question or an answer. Not an event template.
@@ -921,6 +923,8 @@ enum ProgramUnassignedReason {
 
 model User {
   id            String            @id @default(cuid())
+  messageDraftsCreated MessageDraft[] @relation("MessageDraftCreatedBy")
+  messageDraftsUpdated MessageDraft[] @relation("MessageDraftUpdatedBy")
   attendeeProfileChangesMade   AttendeeProfileChange[]       @relation("AttendeeProfileChangeActorUser")
   registrationSavedViews RegistrationSavedView[] @relation("RegistrationSavedViewOwner")
   baptismFollowUpsMarked       BaptismFollowUp[]             @relation("BaptismFollowUpFollowedUpBy")
@@ -13888,4 +13892,25 @@ model ConstituencySessionSettings {
   updatedAt         DateTime  @updatedAt
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// A saved block-builder email draft (#2190). The body is a versioned block document (`modules/content-blocks`), checked
+/// by `blockDocumentSchema` on every save and again on every render; nothing here is HTML. Staff-only; drafts are shared
+/// among the staff roles that may use the builder. A draft is never sent to real recipients from here.
+model MessageDraft {
+  id              String   @id @default(cuid())
+  /// The name staff see in the list. Never sent.
+  title           String
+  subject         String   @default("")
+  preheader       String   @default("")
+  document        Json
+  createdByUserId String?
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  createdBy User? @relation("MessageDraftCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("MessageDraftUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([updatedAt])
 }
