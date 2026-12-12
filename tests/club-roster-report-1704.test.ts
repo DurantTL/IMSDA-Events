@@ -92,6 +92,25 @@ describe("who may build it", () => {
     expect(JSON.stringify(entry)).not.toMatch(/Ann|Cy|Example|Sample|\d{4}-\d{2}-\d{2}/);
   });
 
+  it("downloads for a deputy through the route, audited by account id", async () => {
+    mocks.requireRosterAccess.mockResolvedValue({ state: "OPEN", capabilities: { roster: true, seeBirthDates: true }, actor: { kind: "ATTENDEE", accountId: "account-deputy" } });
+    const response = await call(["firstName", "lastName"]);
+    expect(response.status).toBe(200);
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_ROSTER_REPORT_EXPORTED", metadata: { actorAttendeeAccountId: "account-deputy" } });
+  });
+
+  it("downloads for staff acting as the director, recording the staff user and act-as", async () => {
+    mocks.requireRosterAccess.mockResolvedValue({ state: "OPEN", capabilities: { roster: true, seeBirthDates: true }, actor: { kind: "STAFF", userId: "staff-1", actAsId: "act-1" } });
+    const response = await call(["firstName", "birthday"]);
+    expect(response.status).toBe(200);
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    const entry = mocks.writeAuditLog.mock.calls[0]![0];
+    expect(entry).toMatchObject({ actorUserId: "staff-1", metadata: { actAsId: "act-1", rowCount: 2 } });
+    expect(entry.metadata).not.toHaveProperty("viewedAsStaff");
+    expect(entry.metadata).not.toHaveProperty("actorAttendeeAccountId");
+  });
+
   it("does not open birth dates when no column needs one", async () => {
     await call(["firstName"]);
     expect(mocks.openBirthDateOrLocked).not.toHaveBeenCalled();

@@ -40,8 +40,10 @@ export function ClubRosterReport({ endpoint, options, defaultKeys }: { endpoint:
       const link = document.createElement("a");
       link.href = url;
       link.download = fileNameFromDisposition(response.headers.get("Content-Disposition")) ?? "roster-report.csv";
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
       setMessage("Downloaded the report.");
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "The report could not be built.");

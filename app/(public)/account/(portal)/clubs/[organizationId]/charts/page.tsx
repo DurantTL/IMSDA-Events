@@ -53,12 +53,13 @@ export default async function ClubRosterChartsPage({
         </p>
         <ClubRosterCharts action={`${base}/charts`} view={view} />
         {canExportRosterReport(access.capabilities) && (
-          <section aria-labelledby="roster-report-heading" className="public-manage-card">
+          <section aria-labelledby="roster-report-heading">
             <h3 id="roster-report-heading">Roster report</h3>
             <p className="quiet-copy">
               Download the active roster as a spreadsheet file (CSV, opens in Excel). Choose the columns. There are no health,
-              medical, insurance or contact details, no full birth dates and no exact ages: a birthday is a month and day, and
-              age is an age group. Each download is recorded.
+              medical, insurance or contact details, no full birth date column and no exact ages: a birthday is a month and day,
+              and age is an age group. A grade and a birthday together can reveal a birth year, so keep the file private.
+              Each download is recorded.
             </p>
             <ClubRosterReport
               defaultKeys={DEFAULT_ROSTER_REPORT_COLUMN_KEYS}

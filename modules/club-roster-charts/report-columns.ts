@@ -2,9 +2,10 @@
  * The club roster report (#1704), pure: the columns a director or deputy may choose for a spreadsheet of their own
  * active roster. Only the Roster charts feature offers it, and only to the roles that already see birth dates.
  *
- * Deliberately never offered: a full birth date, an exact age, health, medical or insurance data, emergency contacts,
- * and any contact detail. A birth date appears only as a month and day (the same as the birthdays list), and the
- * age appears only as an age group (the same as the charts), so no cell rebuilds a birth date on its own.
+ * Deliberately never offered: a full birth date column, an exact age, health, medical or insurance data, emergency
+ * contacts, and any contact detail. A birth date appears only as a month and day (the same as the birthdays list), and
+ * the age appears only as an age group (the same as the charts). Grade plus birthday together can still reveal a birth
+ * year, so the file is for the club's own use and should be kept private.
  */
 
 import { z } from "zod";
