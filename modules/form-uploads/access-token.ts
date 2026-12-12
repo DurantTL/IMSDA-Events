@@ -8,8 +8,8 @@ import { FORM_UPLOAD_ACCESS_SECONDS, FormUploadError } from "@/modules/form-uplo
  * person, expires after `FORM_UPLOAD_ACCESS_SECONDS`, and is signed under its own namespace, so it cannot be used as any
  * other token. It carries no storage key. Opening a file also checks the person's role again.
  */
-const namespace = "imsda:form-upload-access:v1:";
-const localSigningSecret = "imsda-events-local-form-upload-secret-2026";
+const namespace = "form-upload-access:v1:";
+const localSigningSecret = "local-form-upload-secret-2026";
 
 function secret(source: Record<string, string | undefined> = process.env) {
   const configured = source.ATTENDEE_PASS_SIGNING_SECRET?.trim() ?? "";
