@@ -205,15 +205,19 @@ export function clubChoices(rows: readonly YouthDirectoryRow[]): Array<{ id: str
   return [...clubs].map(([id, name]) => ({ id, name })).sort((a, b) => compareText(a.name, b.name));
 }
 
-export type DirectContactCounts = { agreed: number; declined: number; notAsked: number; total: number };
+/** `declined` counts a declined box and a later removal together; `removed` is how many of those were removed after agreeing. */
+export type DirectContactCounts = { agreed: number; declined: number; removed: number; notAsked: number; total: number };
 
 /** How many youth agreed, declined or removed it, or were never asked. Every youth counts, whatever the family chose. */
 export function countByDirectContact(rows: readonly YouthDirectoryRow[]): DirectContactCounts {
-  const counts: DirectContactCounts = { agreed: 0, declined: 0, notAsked: 0, total: rows.length };
+  const counts: DirectContactCounts = { agreed: 0, declined: 0, removed: 0, notAsked: 0, total: rows.length };
   for (const row of rows) {
     const group = directContactGroup(row.directContact);
     if (group === "AGREED") counts.agreed += 1;
-    else if (group === "DECLINED") counts.declined += 1;
+    else if (group === "DECLINED") {
+      counts.declined += 1;
+      if (row.directContact === "WITHDRAWN") counts.removed += 1;
+    }
     else counts.notAsked += 1;
   }
   return counts;

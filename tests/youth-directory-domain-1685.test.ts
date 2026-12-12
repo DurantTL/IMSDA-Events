@@ -192,7 +192,7 @@ describe("direct contact (#1685)", () => {
   });
 
   it("counts every youth, whatever the family chose", () => {
-    expect(countByDirectContact(withContact)).toEqual({ agreed: 2, declined: 2, notAsked: 1, total: 5 });
+    expect(countByDirectContact(withContact)).toEqual({ agreed: 2, declined: 2, removed: 1, notAsked: 1, total: 5 });
     expect(filterYouth(withContact, parseYouthQuery({}).filters)).toHaveLength(withContact.length);
   });
 

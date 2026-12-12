@@ -1,0 +1,11 @@
+/* Youth director message (#1685): the compose form and preview on the Youth directory, one column at 390px. */
+.form { display: grid; gap: 14px; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field input, .field textarea { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field textarea { min-height: 160px; padding: 8px 10px; resize: vertical; }
+.help { margin: 4px 0 0; font-weight: 400; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.preview { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.previewHeading { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.previewText { margin: 0; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); white-space: pre-wrap; overflow-wrap: anywhere; }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
