@@ -90,8 +90,8 @@ function qrPath(text: string): { size: number; path: string } {
 export async function renderBadgePdf(rows: readonly BadgeRow[], tokenFor: (row: BadgeRow) => string, createdAt: Date): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Constituency session badges");
-  doc.setCreator("IMSDA Events");
-  doc.setProducer("IMSDA Events");
+  doc.setCreator("Events");
+  doc.setProducer("Events");
   doc.setCreationDate(createdAt);
   doc.setModificationDate(createdAt);
   const regular = await doc.embedFont(StandardFonts.Helvetica);

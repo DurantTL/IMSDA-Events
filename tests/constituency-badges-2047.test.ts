@@ -29,7 +29,7 @@ const row = (id: string, overrides: Partial<BadgeRow> = {}): BadgeRow => ({ id, 
 describe("the badge token", () => {
   it("round-trips the delegate for its own event and carries ids only", () => {
     const token = createDelegateBadgeToken({ eventId: "event-1", delegateId: "delegate-1" }, source);
-    expect(token.startsWith("imsda-delegate.v1.")).toBe(true);
+    expect(token.startsWith("delegate-badge.v1.")).toBe(true);
     expect(verifyDelegateBadgeToken(token, { expectedEventId: "event-1", source })).toEqual({ delegateId: "delegate-1" });
     const payload = JSON.parse(Buffer.from(token.split(".")[2]!, "base64url").toString("utf8"));
     expect(Object.keys(payload).sort()).toEqual(["d", "e", "t", "v"]);
@@ -96,8 +96,8 @@ describe("the badge PDF", () => {
 
   it("puts six badges on a page and is the same bytes every time", async () => {
     const rows = Array.from({ length: BADGES_PER_PAGE + 1 }, (_, index) => row(String(index)));
-    const first = await renderBadgePdf(rows, (r) => `imsda-delegate.v1.${r.id}.sig`, created);
-    const second = await renderBadgePdf(rows, (r) => `imsda-delegate.v1.${r.id}.sig`, created);
+    const first = await renderBadgePdf(rows, (r) => `delegate-badge.v1.${r.id}.sig`, created);
+    const second = await renderBadgePdf(rows, (r) => `delegate-badge.v1.${r.id}.sig`, created);
     expect(Buffer.from(first).equals(Buffer.from(second))).toBe(true);
     expect(Buffer.from(first).subarray(0, 5).toString()).toBe("%PDF-");
     expect((await PDFDocument.load(first)).getPageCount()).toBe(2);

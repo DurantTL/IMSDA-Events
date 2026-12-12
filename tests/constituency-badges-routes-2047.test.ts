@@ -95,10 +95,10 @@ describe("the badge PDF route", () => {
 
 describe("the badge scan route", () => {
   it("hands the scanned text to the lookup and answers with the delegate id only", async () => {
-    const response = await postScan(scan({ code: "imsda-delegate.v1.abc.def" }), context);
+    const response = await postScan(scan({ code: "delegate-badge.v1.abc.def" }), context);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ delegateId: "d-1" });
-    expect(mocks.resolveBadgeScan).toHaveBeenCalledWith("event-1", "imsda-delegate.v1.abc.def");
+    expect(mocks.resolveBadgeScan).toHaveBeenCalledWith("event-1", "delegate-badge.v1.abc.def");
   });
 
   it("rejects extra fields and an oversize code, and never echoes what was scanned", async () => {

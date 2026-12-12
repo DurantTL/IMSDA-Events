@@ -47,7 +47,7 @@ export const RESET_CONFIRMATION = "RESET";
 
 // QR badges (slice 3). Client-safe: the check-in station's scanner reads these.
 /** The start of a delegate badge's QR text. A person's attendee pass and a club pass start differently, so none is mistaken for another. */
-export const DELEGATE_BADGE_PREFIX = "imsda-delegate.v1";
+export const DELEGATE_BADGE_PREFIX = "delegate-badge.v1";
 export const BADGE_TOKEN_MAX_LENGTH = 400;
 
 /** The badge token in a scanned code or typed text, or null. A delegate badge is the token itself. */

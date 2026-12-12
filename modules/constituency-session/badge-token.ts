@@ -13,7 +13,7 @@ import { BADGE_TOKEN_MAX_LENGTH, DELEGATE_BADGE_PREFIX } from "@/modules/constit
  * change; a delegate who is removed from the list simply no longer resolves.
  */
 
-const tokenNamespace = "imsda:constituency-delegate:v1:";
+const tokenNamespace = "constituency-delegate:v1:";
 const partPattern = /^[A-Za-z0-9_-]+$/;
 const identifierPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const invalid = () => new AttendeePassTokenError("PASS_MALFORMED", "That badge is not valid.");
