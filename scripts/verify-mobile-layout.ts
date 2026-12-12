@@ -452,6 +452,8 @@ const pages: PageSpec[] = [
   { ...staff("constituency-churches", "/more/constituency-session/churches", "system-admin"), expectText: /Church setup/ },
   { name: "public-constituency-church-link", path: `/constituency/${constituencyChurchToken}`, role: "visitor", expectText: /Name your church.s delegates/ },
   { ...staff("constituency-submissions", "/more/constituency-session/submissions", "system-admin"), expectText: /Church submissions/ },
+  // Badges (#2047, slice 3): the badge sheet page.
+  { ...staff("constituency-badges", "/more/constituency-session/badges", "system-admin"), expectText: /Delegate badges/ },
   staff("issued-assets", "/more/issued-assets"),
   staff("issued-assets-desk", "/check-in/assets"),
   // Check-out for a person with keys out, a held cash deposit, a lost key and a charge (#214), and the closeout.

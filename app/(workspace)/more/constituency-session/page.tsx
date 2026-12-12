@@ -110,7 +110,7 @@ export default async function ConstituencySessionPage({ searchParams }: { search
   return (
     <section className="page-stack">
       <PageHeader
-        description="Import the delegate list from the secretary's office, then search, filter and correct it. Check in delegates and watch the quorum on the pages below. Badges come later."
+        description="Import the delegate list from the secretary's office, then search, filter and correct it. Check in delegates, watch the quorum and print badges on the pages below."
         secondary={all.length > 0 ? <ExportLink className="secondary-button" href={exportHref}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink> : undefined}
         title={staffPageTitles.constituencySession}
       />
@@ -120,6 +120,7 @@ export default async function ConstituencySessionPage({ searchParams }: { search
         <Link className="secondary-button" href={`/more/constituency-session/quorum?${eventQuery}`}>Quorum dashboard</Link>
         <Link className="secondary-button" href={`/more/constituency-session/churches?${eventQuery}`}>Church setup</Link>
         <Link className="secondary-button" href={`/more/constituency-session/submissions?${eventQuery}`}>Church submissions</Link>
+        <Link className="secondary-button" href={`/more/constituency-session/badges?${eventQuery}`}>Delegate badges</Link>
       </nav>
 
       {savedNote && <ConstituencySavedNotice key={`${savedKind}-${clearedCount}`} message={savedNote} />}

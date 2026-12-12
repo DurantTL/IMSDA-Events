@@ -198,6 +198,7 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/more/constituency-session/quorum", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
   ["/more/constituency-session/churches", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
   ["/more/constituency-session/submissions", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/badges", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
   ["/more/honors/instructors", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/rosters", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/schedule", "/more/honors", "modules/honors/honors-views-model.ts"],
