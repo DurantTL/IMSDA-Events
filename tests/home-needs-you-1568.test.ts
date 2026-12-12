@@ -159,7 +159,7 @@ describe("Needs you model (#1568)", () => {
     const view = buildNeedsView({ held: ["CLUBS_ADMIN", "SYSTEM_ADMIN"], clubs: { applications: 2, lateRecords: 0 }, attention });
     const system = view.sections.find((section) => section.role === "SYSTEM_ADMIN")!;
     expect(system.items.map((item) => item.key)).toEqual(["email-failed"]);
-    expect(system.items[0].links).toEqual([{ label: "Open", href: "/communications?view=deliveries&event=evt_1" }]);
+    expect(system.items[0].links).toEqual([{ label: "Open", href: "/admin/email#failed-email" }]);
     expect(system.total).toBe(3);
   });
 
