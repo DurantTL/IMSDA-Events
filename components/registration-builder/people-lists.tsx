@@ -156,7 +156,7 @@ export function PeopleLists({ information }: { information: InformationBuilderCo
         Build a list of names and email addresses here and keep it to reuse on other forms. A list is personal data: only {information.scope === "EVENT" ? "staff who manage this event's forms" : "system administrators"} can see it, and every change is recorded. A list does not decide who can fill a form.
       </p>
       <div className={styles.row}>
-        <label>New list name<input autoComplete="off" name="people-list-new-name" maxLength={120} disabled={busy} value={newName} onChange={(event) => setNewName(event.target.value)} /></label>
+        <label>New list name<input autoComplete="off" name="builder-people-list-new-name" maxLength={120} disabled={busy} value={newName} onChange={(event) => setNewName(event.target.value)} /></label>
         <button className="fb-btn outline" type="button" disabled={busy || newName.trim().length < 2} onClick={createList}><Plus size={15} aria-hidden="true" /> {working === "create" ? "Saving…" : "Create list"}</button>
       </div>
       {problemAt("create")}
@@ -164,7 +164,7 @@ export function PeopleLists({ information }: { information: InformationBuilderCo
       {rosters !== null && rosters.length === 0 && <p className="fb-hint">No lists yet. Create one to start adding people.</p>}
       {rosters !== null && rosters.length > 0 && (
         <label className={styles.field}>Open a list
-          <select name="people-list-select" disabled={busy} value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setConfirmDelete(false); setConfirmEntryId(""); setResult(null); setPage(1); }}>
+          <select name="builder-people-list-select" disabled={busy} value={selectedId} onChange={(event) => { setSelectedId(event.target.value); setConfirmDelete(false); setConfirmEntryId(""); setResult(null); setPage(1); }}>
             <option value="">Choose a list</option>
             {rosters.map((item) => <option key={item.id} value={item.id}>{`${item.name} (${item.entryCount})`}</option>)}
           </select>
@@ -191,7 +191,7 @@ export function PeopleLists({ information }: { information: InformationBuilderCo
               <div className={`report-table-wrap ${styles.tableWrap}`}>
                 <table role="table" className="report-table table-cards">
                   <caption className="sr-only">{`People on ${roster.name}`}</caption>
-                  <thead role="rowgroup"><tr role="row">{sorted.header("name")}{sorted.header("email")}{sorted.header("added")}<th role="columnheader" scope="col"><span className="sr-only">Remove</span></th></tr></thead>
+                  <thead role="rowgroup"><tr role="row">{sorted.header("name", "Name")}{sorted.header("email", "Email")}{sorted.header("added", "Added")}<th role="columnheader" scope="col"><span className="sr-only">Remove</span></th></tr></thead>
                   <tbody role="rowgroup">
                     {slice.items.map((entry) => (
                       <tr role="row" key={entry.id}>
@@ -219,18 +219,18 @@ export function PeopleLists({ information }: { information: InformationBuilderCo
           <fieldset className={styles.panel} disabled={busy}>
             <legend>Add one person</legend>
             <div className={styles.row}>
-              <label>Name<input autoComplete="off" name="people-list-one-name" maxLength={120} value={oneName} onChange={(event) => setOneName(event.target.value)} /></label>
-              <label>Email<EmailInput label="Email" name="people-list-one-email" maxLength={254} value={oneEmail} onValueChange={setOneEmail} error={problem?.where === "one" ? problem.text : ""} /></label>
+              <label>Name<input autoComplete="off" name="builder-people-list-one-name" maxLength={120} value={oneName} onChange={(event) => setOneName(event.target.value)} /></label>
+              <label>Email<EmailInput label="Email" name="builder-people-list-one-email" maxLength={254} value={oneEmail} onValueChange={setOneEmail} error={problem?.where === "one" ? problem.text : ""} /></label>
               <button className="fb-btn outline" type="button" disabled={busy || oneEmail.trim() === ""} onClick={() => add("one", { email: oneEmail, name: oneName }, () => { setOneName(""); setOneEmail(""); })}>{working === "one" ? "Saving…" : "Add person"}</button>
             </div>
           </fieldset>
           <fieldset className={styles.panel} disabled={busy}>
             <legend>Paste or import a CSV</legend>
             <label className={styles.field}>One person per line, such as &quot;Pat Sample, pat@example.test&quot;, or a CSV with an email column
-              <textarea name="people-list-paste" rows={5} autoComplete="off" spellCheck={false} maxLength={200000} value={pasted} onChange={(event) => setPasted(event.target.value)} />
+              <textarea name="builder-people-list-paste" rows={5} autoComplete="off" spellCheck={false} maxLength={200000} value={pasted} onChange={(event) => setPasted(event.target.value)} />
             </label>
             <div className={styles.row}>
-              <label>Or choose a CSV file<input className={styles.file} type="file" name="people-list-file" accept=".csv,text/csv,text/plain" onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
+              <label>Or choose a CSV file<input className={styles.file} type="file" name="builder-people-list-file" accept=".csv,text/csv,text/plain" onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
               <button className="fb-btn outline" type="button" disabled={busy || pasted.trim() === ""} onClick={() => add("paste", { text: pasted }, () => setPasted(""))}>{working === "paste" ? "Saving…" : "Add these people"}</button>
             </div>
             {problemAt("paste")}
