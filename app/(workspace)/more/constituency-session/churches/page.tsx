@@ -124,7 +124,7 @@ export default async function ConstituencyChurchesPage({ searchParams }: { searc
                   <span translate="no">{row.churchName}</span>
                   {row.waiting > 0 && <span className={styles.entryMeta}> {row.waiting} {row.waiting === 1 ? "name is" : "names are"} waiting for review</span>}
                 </th>
-                <td {...cardCell("Members")}><ConstituencyMemberForm churchName={row.churchName} eventId={event.id} memberCount={row.memberCount} /></td>
+                <td {...cardCell(null)}><ConstituencyMemberForm churchName={row.churchName} eventId={event.id} memberCount={row.memberCount} /></td>
                 <td {...cardCell("Allotment")}>{allotmentSentence(row.allotment)}{row.allotment.over ? " Over the allotment: check it with the church." : ""}</td>
                 <td {...cardCell("Private link")}>
                   <p className={styles.entryMeta}>{row.link.active && row.link.expiresAt ? `On until ${dateTimeInZone(row.link.expiresAt.toISOString(), event.timezone)}` : row.link.expiresAt ? "Expired" : "No link yet"}</p>

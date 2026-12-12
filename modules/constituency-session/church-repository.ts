@@ -23,7 +23,7 @@ import {
   type SubmittableType,
 } from "@/modules/constituency-session/church-shared";
 import { CONSTITUENCY_MODULE_KEY, nameKey, normalizeKey } from "@/modules/constituency-session/domain";
-import { requireEvent, serializable } from "@/modules/constituency-session/repository";
+import { assertNoSamePerson, requireEvent, serializable } from "@/modules/constituency-session/repository";
 
 /**
  * Church submission storage and the secretary's review (#2047, slice 4). A church reaches its form only through a private link a
@@ -382,6 +382,8 @@ export async function reviewSubmission(eventId: string, submissionId: string, ac
       if (emailTakenBy(submission.email, null)) {
         throw new ChurchSubmissionError("Another delegate on the list already has this email address. If it is the same person, choose a \"same person\" button. If not, ask the church for a different email.", "EMAIL_IN_USE", 409);
       }
+      // Different people may share a name, but the list's own rule (the same name and church needs an email on both rows) still holds.
+      await assertNoSamePerson(tx, eventId, { firstName: submission.firstName, lastName: submission.lastName, churchName: submission.church.churchName, area: "", delegateType: submission.delegateType, email: submission.email }, null);
       const area = delegates.find((row) => normalizeKey(row.churchName) === submission.church.normalizedChurch && row.area)?.area ?? "";
       const created = await tx.constituencyDelegate.create({
         data: {
@@ -409,6 +411,10 @@ export async function reviewSubmission(eventId: string, submissionId: string, ac
         // does not move someone between regular, alternate and at-large.
         if (emailTakenBy(submission.email, delegateId)) {
           throw new ChurchSubmissionError("Another delegate on the list already has this email address, so the list's row cannot take it.", "EMAIL_IN_USE", 409);
+        }
+        const listed = delegates.find((row) => row.id === delegateId)!;
+        if (nameKey(listed.firstName, listed.lastName) !== nameKey(submission.firstName, submission.lastName)) {
+          await assertNoSamePerson(tx, eventId, { firstName: submission.firstName, lastName: submission.lastName, churchName: listed.churchName, area: listed.area, delegateType: listed.delegateType, email: submission.email ?? listed.email }, delegateId);
         }
         await tx.constituencyDelegate.update({
           where: { id: delegateId! },

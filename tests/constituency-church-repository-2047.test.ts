@@ -259,12 +259,34 @@ describe("the secretary's review", () => {
     expect(store.submissions[0].resolution).toBe("UPDATED_LIST_ROW");
   });
 
-  it("adds a matched name as a different person when the office says so and the email is free", async () => {
-    store.delegates.push(listedDelegate({ email: null }));
+  it("adds a matched name as a different person when the office says so and both rows have different emails", async () => {
+    store.delegates.push(listedDelegate({ email: "avery@example.test" }));
     const { id } = await waiting({ email: "avery.two@example.test" });
     const result = await reviewSubmission("event-1", id, "admin-1", { decision: "ADD_NEW", matchedDelegateId: null }, NOW);
     expect(store.delegates).toHaveLength(2);
     expect(result.delegateId).not.toBe("list-1");
+  });
+
+  it("refuses to add a different person with the same name and church when either row has no email, as the list's own form does", async () => {
+    store.delegates.push(listedDelegate({ email: null }));
+    const withEmail = await waiting({ email: "avery.two@example.test" });
+    await expect(reviewSubmission("event-1", withEmail.id, "admin-1", { decision: "ADD_NEW", matchedDelegateId: null }, NOW)).rejects.toMatchObject({ code: "NAME_IN_USE", status: 409 });
+    await expect(reviewSubmission("event-1", withEmail.id, "admin-1", { decision: "ADD_NEW", matchedDelegateId: null }, NOW)).rejects.toThrow(/already on the list without an email/);
+    store.delegates[0].email = "avery@example.test";
+    store.submissions.length = 0;
+    const withoutEmail = await waiting({ email: "" });
+    await expect(reviewSubmission("event-1", withoutEmail.id, "admin-1", { decision: "ADD_NEW", matchedDelegateId: null }, NOW)).rejects.toMatchObject({ code: "NAME_IN_USE" });
+    expect(store.delegates).toHaveLength(1);
+    expect(store.submissions[0].status).toBe("SUBMITTED");
+  });
+
+  it("refuses 'same person: update' when the new spelling is the name of another row of the church that has no email", async () => {
+    store.delegates.push(listedDelegate({ id: "list-1", firstName: "Avry", normalizedName: "avry sample", email: "avry@example.test" }));
+    store.delegates.push(listedDelegate({ id: "list-2", firstName: "Avery", normalizedName: "avery sample", email: null }));
+    const { id } = await waiting({ firstName: "Avery", lastName: "Sample", email: "avry@example.test" });
+    await expect(reviewSubmission("event-1", id, "admin-1", { decision: "UPDATE_LIST_ROW", matchedDelegateId: "list-1" }, NOW)).rejects.toMatchObject({ code: "NAME_IN_USE" });
+    expect(store.delegates[0]).toMatchObject({ firstName: "Avry" });
+    expect(store.submissions[0].status).toBe("SUBMITTED");
   });
 
   it("declines without touching the list, and a settled submission cannot be settled again", async () => {

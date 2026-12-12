@@ -255,7 +255,7 @@ export async function confirmDelegateImport(eventId: string, actorUserId: string
 // ---------------------------------------------------------------------------------------------
 
 /** The same person is the same email, or the same name and church when either row has no email (the import matches the same way). */
-async function assertNoSamePerson(tx: Tx, eventId: string, fields: DelegateFields, ownId: string | null) {
+export async function assertNoSamePerson(tx: Tx, eventId: string, fields: DelegateFields, ownId: string | null) {
   const normalizedName = nameKey(fields.firstName, fields.lastName);
   const normalizedChurch = normalizeKey(fields.churchName);
   if (fields.email) {

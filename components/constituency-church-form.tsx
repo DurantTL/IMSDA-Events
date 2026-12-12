@@ -160,7 +160,7 @@ export function ConstituencyChurchForm({ token, entries, allotted, regularNamed 
           )}
       </section>
 
-      <form className={`panel ${styles.stack}`} data-testid="constituency-church-form" noValidate onSubmit={save}>
+      <form className={`panel form-stack ${styles.stack}`} data-testid="constituency-church-form" noValidate onSubmit={save}>
         <h2>{editingId ? "Change this entry" : "Add a delegate or alternate"}</h2>
         {summaryItems.length > 0 && <FormErrorSummary action="saving" items={summaryItems} ref={summaryRef} />}
         <div className={styles.formGrid}>
