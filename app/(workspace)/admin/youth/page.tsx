@@ -8,6 +8,7 @@ import { GetFilterForm } from "@/components/get-filter-form";
 import { ListPager } from "@/components/list-pager";
 import { SortOrderNote } from "@/components/list-sort";
 import { StaffPageHeader } from "@/components/staff-page-header";
+import { YouthDirectorMessage } from "@/components/youth-director-message";
 import { cardCell } from "@/components/table-card-labels";
 import { paginate } from "@/lib/pagination";
 import { serverSort, sortOrderText, type SortKind } from "@/lib/list-sort";
@@ -46,6 +47,7 @@ import {
   type YouthSort,
 } from "@/modules/youth-directory/domain";
 import { listYouthDirectoryRows } from "@/modules/youth-directory/repository";
+import { messageFilterRecord, youthMessageReach } from "@/modules/youth-directory/messages-domain";
 import styles from "./youth-directory.module.css";
 import { yearLabel } from "@/modules/club-rosters/home-view";
 
@@ -89,6 +91,14 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   const pageHref = (page: number) => `/admin/youth${youthQueryString(query, page > 1 ? { page: String(page) } : {})}`;
   const exportHref = `/api/admin/youth-directory/export${youthQueryString(query)}`;
   const clubs = clubChoices(rows);
+  const reach = youthMessageReach(contactCounts);
+  const messageGroup = [
+    query.filters.grade ? (query.filters.grade === NOT_GIVEN ? "grade not given" : clubSchoolGradeLabels[query.filters.grade]) : "",
+    query.filters.schoolType ? (query.filters.schoolType === NOT_GIVEN ? "school type not given" : clubSchoolTypeLabels[query.filters.schoolType]) : "",
+    query.filters.churchMember ? (query.filters.churchMember === NOT_GIVEN ? "church membership not given" : clubChurchMemberLabels[query.filters.churchMember]) : "",
+    query.filters.classLevel ? (query.filters.classLevel === NOT_GIVEN ? "class level not given" : clubClassLevelLabels[query.filters.classLevel]) : "",
+    query.filters.club ? (clubs.find((club) => club.id === query.filters.club)?.name ?? "one club") : "",
+  ].filter(Boolean).join(", ") || "every youth in the directory";
   const activeSort = sorting.order.key ? sortLabels[sorting.order.key] : null;
 
   return (
@@ -216,7 +226,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
               </table>
             </div>
             <p className={styles.lead} data-testid="youth-contact-counts">
-              Direct contact by the youth director: {contactCounts.agreed} agreed, {contactCounts.declined} declined or removed, {contactCounts.notAsked} not asked. Every youth is listed whatever the family chose.
+              Direct contact by the youth director: {contactCounts.agreed} agreed, {contactCounts.declined} declined or removed ({contactCounts.removed} of them removed later), {contactCounts.notAsked} not asked. Every youth is listed whatever the family chose.
             </p>
             <div className={styles.countGrid}>
               <div>
@@ -245,6 +255,19 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
               </div>
             </div>
           </>
+        )}
+      </section>
+
+      <section className={`panel ${styles.panel}`} aria-labelledby="youth-message-heading" data-testid="youth-message">
+        <h2 id="youth-message-heading">Message families</h2>
+        <p className={styles.lead} data-testid="youth-message-reach">
+          Write to the families in the group above (change the filters to change the group). A message goes only to families who agreed to direct contact: {reach.agreed} of the {reach.inGroup} youth in this group.
+          {reach.notReached > 0 ? ` The other ${reach.notReached} (declined, removed, or not asked) are never contacted.` : ""} You see how many families it reaches, and the message, before anything is sent, and nothing is sent until you press Send.
+        </p>
+        {reach.agreed === 0 ? (
+          <p className={styles.lead}>No family in this group has agreed to direct contact, so there is no one to write to. Try a different group.</p>
+        ) : (
+          <YouthDirectorMessage key={youthQueryString(query)} filters={messageFilterRecord(query.filters)} groupDescription={messageGroup} />
         )}
       </section>
 

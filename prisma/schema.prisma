@@ -750,6 +750,8 @@ enum MessageTemplateKey {
   CLUB_CALENDAR_REMINDER
   /// A message a club's director or deputy sent to the club's own parents or staff (#1691, optional feature `club-messages`). One per club per day. Text only, the sender's words; honours an opt-out of all announcements and address suppression. No event slice.
   CLUB_MESSAGE
+  /// A message the conference youth director sent from the Youth directory to families who agreed to direct contact (#1685).
+  YOUTH_DIRECTOR_MESSAGE
   /// The private pay link for a club charge, emailed by a club's director or deputy to one address they type (#2094).
   CLUB_CHARGE_LINK
   /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
@@ -7753,6 +7755,29 @@ model ClubMessage {
   @@unique([organizationId, sentOn])
   @@unique([organizationId, requestId])
   @@index([organizationId, createdAt])
+}
+
+/// One message the conference youth director sent from the Youth directory to families who agreed to direct contact
+/// (#1685). Written in the same transaction that queues the outbox rows, so a send is all or nothing. `requestId` makes
+/// a retry of the same press return the first result; `contentHash` tells a retry with other content apart. `filters`
+/// holds only the directory's fixed choices (grade, school type, church membership, class level, a club id), never a
+/// name or an address. The outbox rows carry the message id in their metadata. Counts only; no recipient is stored here.
+model YouthDirectorMessage {
+  id              String   @id @default(cuid())
+  requestId       String   @unique @db.VarChar(64)
+  contentHash     String   @db.VarChar(64)
+  subject         String
+  bodyText        String
+  filters         Json
+  recipientCount  Int
+  /// Addresses left out because they opted out of announcements or cannot receive email.
+  skippedCount    Int      @default(0)
+  /// Youth whose family agreed to contact and was reached, and youth in the same choice left out because they did not agree.
+  youthReached    Int      @default(0)
+  sentByUserId    String
+  createdAt       DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// Which outbox rows one club message queued (#1691), so the history can summarise delivery (sent, failed, suppressed)

@@ -38,6 +38,14 @@ export const CLUB_CALENDAR_REMINDER_TEMPLATE_KEY = "CLUB_CALENDAR_REMINDER";
  */
 export const CLUB_MESSAGE_TEMPLATE_KEY = "CLUB_MESSAGE";
 
+/**
+ * A message the conference youth director sent, from the Youth directory, to the families who agreed to direct contact
+ * (#1685). Event-less and club-less mail: it honours an opt-out of ALL announcements, when the audience is counted and
+ * again at delivery, and gets an unsubscribe link for that. Not in `isOptOutEligibleTemplate`, for the same reason as
+ * a club message.
+ */
+export const YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY = "YOUTH_DIRECTOR_MESSAGE";
+
 /** The deadline reminder (#910): event-less mail to club role holders and Area Coordinators. */
 export const DEADLINE_REMINDER_TEMPLATE_KEY = "DEADLINE_REMINDER";
 
@@ -132,6 +140,10 @@ export function clubCalendarReminderOptOutSkipMessage(scope: AnnouncementOptOutS
 /** Why a club message was not sent, as recorded on the outbox row (#1691). */
 export function clubMessageOptOutSkipMessage(scope: AnnouncementOptOutScope) {
   return `${ANNOUNCEMENT_OPT_OUT_REASON[scope]}; the club message was not sent.`;
+}
+
+export function youthDirectorMessageOptOutSkipMessage(scope: AnnouncementOptOutScope) {
+  return `${ANNOUNCEMENT_OPT_OUT_REASON[scope]}; the youth director message was not sent.`;
 }
 
 /** Why a message was not sent, as recorded on the outbox row. */

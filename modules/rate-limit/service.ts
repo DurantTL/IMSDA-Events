@@ -1146,6 +1146,33 @@ export async function checkClubMessagesRateLimit(
 }
 
 /**
+ * The conference youth director previewing or sending a message to families (#1685): per client and per signed-in staff
+ * user, and for sends a conference-wide daily cap on top of the database's own limit. Previews are looser than sends;
+ * these only stop scripted hammering, since every send is a person pressing Send.
+ */
+export async function checkYouthMessagesRateLimit(
+  request: Request,
+  actorKey: string,
+  kind: "preview" | "send",
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("youth-messages-actor", actorKey, configuration);
+  const everyone = hashRateLimitIdentifier("youth-messages-all", "youth-director", configuration);
+  if (kind === "preview") {
+    return evaluate([
+      { policy: "youth-messages.preview.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+      { policy: "youth-messages.preview.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    ], configuration);
+  }
+  return evaluate([
+    { policy: "youth-messages.send.client", limit: 10, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "youth-messages.send.actor", limit: 10, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "youth-messages.send.all", limit: 20, windowSeconds: oneDay, identifierHashes: [everyone] },
+  ], configuration);
+}
+
+/**
  * A club leader adding, changing or deleting a fill-in letter or certificate (#1708): per client, per signed-in leader
  * (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry, and the limits
  * only stop scripted hammering.
