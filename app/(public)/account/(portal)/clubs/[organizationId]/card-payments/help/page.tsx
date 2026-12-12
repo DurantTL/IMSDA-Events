@@ -1,0 +1,34 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { BackLink } from "@/components/back-link";
+import { clubAccessClosed } from "@/components/club-access-closed";
+import { ClubCardPaymentsGuide } from "@/components/club-card-payments-guide";
+import { loadClubCardPaymentsPage } from "@/modules/club-payments/page-data";
+import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+
+export const metadata: Metadata = { title: "Help with card payments" };
+export const dynamic = "force-dynamic";
+
+/**
+ * Help for the Card payments page (#2149): the setup steps with a marked picture placeholder for each. Same access as the
+ * Card payments page itself; it shows words only and changes nothing.
+ */
+export default async function ClubCardPaymentsHelpPage({ params }: { params: Promise<{ organizationId: string }> }) {
+  const { organizationId } = await params;
+  const access = await getRosterAccessStateForPage(organizationId);
+  if (access.state !== "OPEN") return clubAccessClosed(access);
+  const page = await loadClubCardPaymentsPage(organizationId, access.capabilities);
+  if (!page) notFound();
+  return (
+    <>
+      <BackLink href={`/account/clubs/${organizationId}/card-payments`}>Back to Card payments</BackLink>
+      <section aria-labelledby="card-payments-help-heading" className="public-manage-card">
+        <div className="public-manage-card-heading">
+          <p className="public-registration-eyebrow">Help</p>
+          <h2 id="card-payments-help-heading">Help with card payments</h2>
+        </div>
+        <ClubCardPaymentsGuide helpLink={false} organizationId={organizationId} pictures />
+      </section>
+    </>
+  );
+}
