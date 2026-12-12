@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   member: null as null | Record<string, unknown>,
   links: 0,
   switchOn: true,
+  accountPersons: [] as string[],
+  rosterRows: [] as Array<Record<string, unknown>>,
 }));
 const audit = vi.hoisted(() => ({ writeAuditLog: vi.fn() }));
 
@@ -34,8 +36,8 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: transaction,
     memberProfilePhoto,
     platformSettings: { findUnique: vi.fn(async () => ({ clubMemberPhotosEnabled: state.switchOn })) },
-    clubRosterMember: { findFirst: vi.fn(async () => state.member), findMany: vi.fn(async () => []) },
-    attendeeAccountPersonLink: { count: vi.fn(async () => state.links), findMany: vi.fn(async () => []) },
+    clubRosterMember: { findFirst: vi.fn(async () => state.member), findUnique: vi.fn(async () => state.member), findMany: vi.fn(async () => state.rosterRows) },
+    attendeeAccountPersonLink: { count: vi.fn(async () => state.links), findMany: vi.fn(async () => state.accountPersons.map((personId) => ({ personId }))) },
   }),
 }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: audit.writeAuditLog }));
@@ -44,6 +46,7 @@ import {
   MemberPhotoError,
   getMemberPhotoState,
   removeOwnAccountPhoto,
+  removeLinkedRosterPhotoByAccount,
   removeRosterMemberPhotoByDirector,
   saveOwnAccountPhoto,
   saveRosterMemberPhoto,
@@ -68,6 +71,8 @@ beforeEach(async () => {
   state.member = { id: "m1", attendeeType: "ADULT", reportedAge: null, personId: "p1" };
   state.links = 0;
   state.switchOn = true;
+  state.accountPersons = [];
+  state.rosterRows = [];
   await rm(path.join(root, "profile-photos"), { recursive: true, force: true });
 });
 
@@ -81,6 +86,23 @@ describe("attendee account photos (#1640)", () => {
     expect(await files()).toHaveLength(0);
     expect(audit.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "MEMBER_PHOTO_REMOVED" }), expect.anything());
     expect(await removeOwnAccountPhoto("acct-1")).toBe(false);
+  });
+
+  it.each([{ attendeeType: "YOUTH", reportedAge: null }, { attendeeType: "UNDERAGE", reportedAge: null }, { attendeeType: "ADULT", reportedAge: 16 }])(
+    "refuses an account whose linked person has an active $attendeeType roster row",
+    async (row) => {
+      state.accountPersons = ["p1"];
+      state.rosterRows = [row];
+      await expect(saveOwnAccountPhoto("acct-1", await photo())).rejects.toMatchObject({ code: "NOT_ADULT" });
+      expect(await files()).toHaveLength(0);
+      expect(state.rows.size).toBe(0);
+    },
+  );
+
+  it("allows an account whose linked person only has adult rows", async () => {
+    state.accountPersons = ["p1"];
+    state.rosterRows = [{ attendeeType: "ADULT", reportedAge: null }, { attendeeType: "STAFF", reportedAge: null }];
+    await expect(saveOwnAccountPhoto("acct-1", await photo())).resolves.toMatchObject({ version: expect.any(Number) });
   });
 
   it("rejects a file that is not an image and stores nothing", async () => {
@@ -133,6 +155,26 @@ describe("director-added photos (#1640)", () => {
     state.member = { id: "m1" };
     expect(await removeRosterMemberPhotoByDirector("club-1", "m1", director)).toBe(true);
     expect(await files()).toHaveLength(0);
+  });
+
+  it("lets the director remove it even after the person gets an account", async () => {
+    await saveRosterMemberPhoto("club-1", "m1", await photo(), director, "Dana");
+    state.links = 1;
+    state.member = { id: "m1" };
+    expect(await removeRosterMemberPhotoByDirector("club-1", "m1", director)).toBe(true);
+    expect(await files()).toHaveLength(0);
+  });
+
+  it("lets a person with an account remove the director-added photo of their own row, and nobody else's", async () => {
+    await saveRosterMemberPhoto("club-1", "m1", await photo(), director, "Dana");
+    state.member = { id: "m1", personId: "p1" };
+    state.links = 0;
+    await expect(removeLinkedRosterPhotoByAccount("other-acct", "m1")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await files()).toHaveLength(2);
+    state.links = 1;
+    expect(await removeLinkedRosterPhotoByAccount("acct-1", "m1")).toBe(true);
+    expect(await files()).toHaveLength(0);
+    expect(audit.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "MEMBER_PHOTO_REMOVED", entityType: "ClubRosterMember" }), expect.anything());
   });
 
   it("an account's own save replaces nothing on the roster row and clears no label", async () => {

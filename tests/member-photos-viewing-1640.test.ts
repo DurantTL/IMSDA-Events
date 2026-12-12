@@ -6,23 +6,28 @@ const mocks = vi.hoisted(() => ({
   linkCount: vi.fn(),
   attendeeFindMany: vi.fn(),
   listPermissions: vi.fn(),
-  listDirectedClubs: vi.fn(),
+  rosterAccess: vi.fn(),
+  switchOn: true,
+  memberFindMany: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
-    clubRosterMember: { findUnique: mocks.rosterFindUnique, findMany: vi.fn(async () => []) },
+    clubRosterMember: { findUnique: mocks.rosterFindUnique, findMany: mocks.memberFindMany },
+    platformSettings: { findUnique: vi.fn(async () => ({ clubMemberPhotosEnabled: mocks.switchOn })) },
     attendeeAccountPersonLink: { findMany: mocks.linkFindMany, count: mocks.linkCount },
     registrationAttendee: { findMany: mocks.attendeeFindMany },
   }),
 }));
 vi.mock("@/modules/access/membership-repository", () => ({ listActiveEventPermissionsForUser: mocks.listPermissions }));
-vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
+vi.mock("@/modules/club-rosters/access", () => ({ getRosterAccessState: mocks.rosterAccess }));
 
-import { canViewMemberPhoto, rosterRowsOfferingPhoto } from "@/modules/profile-photos/member-photo-viewing";
+import { canViewMemberPhoto, memberPhotoThumbUrlsByPerson, rosterRowsOfferingPhoto } from "@/modules/profile-photos/member-photo-viewing";
 
-const adultRow = { organizationId: "club-1", personId: "p1", attendeeType: "ADULT", reportedAge: null, status: "ACTIVE" };
+const adultRow = { organizationId: "club-1", personId: "p1", attendeeType: "ADULT", reportedAge: null, status: "ACTIVE", removedAt: null };
+const open = (actor: Record<string, unknown>, manageTeam = true) => ({ state: "OPEN", club: {}, capabilities: { manageTeam }, actor });
+const asDirector = (accountId = "dir") => open({ kind: "ATTENDEE", accountId, sessionId: "s" });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -30,7 +35,9 @@ beforeEach(() => {
   mocks.linkFindMany.mockResolvedValue([]);
   mocks.linkCount.mockResolvedValue(0);
   mocks.attendeeFindMany.mockResolvedValue([]);
-  mocks.listDirectedClubs.mockResolvedValue([]);
+  mocks.switchOn = true;
+  mocks.memberFindMany.mockResolvedValue([]);
+  mocks.rosterAccess.mockResolvedValue({ state: "NOT_FOUND" });
 });
 
 describe("who may view an adult's photo (#1640)", () => {
@@ -62,21 +69,69 @@ describe("who may view an adult's photo (#1640)", () => {
     expect(await canViewMemberPhoto({ staff: { id: "s1" } }, { kind: "account", id: "a1" })).toBe(false);
   });
 
-  it("lets the club's director see a roster photo but not another club's director or a registrar", async () => {
-    mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", role: "DIRECTOR" }]);
+  it("lets the club's open-roster director see a roster photo, but not a registrar, another club's director or a locked roster", async () => {
+    mocks.rosterAccess.mockResolvedValue(asDirector());
     expect(await canViewMemberPhoto({ attendeeAccountId: "dir" }, { kind: "roster", id: "m1" })).toBe(true);
-    mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-2", role: "DIRECTOR" }]);
+    mocks.rosterAccess.mockResolvedValue(asDirector("someone-else"));
     expect(await canViewMemberPhoto({ attendeeAccountId: "dir" }, { kind: "roster", id: "m1" })).toBe(false);
-    mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", role: "REGISTRAR" }]);
+    mocks.rosterAccess.mockResolvedValue(open({ kind: "ATTENDEE", accountId: "reg", sessionId: "s" }, false));
     expect(await canViewMemberPhoto({ attendeeAccountId: "reg" }, { kind: "roster", id: "m1" })).toBe(false);
+    for (const state of ["MFA_UNLOCK", "MFA_SETUP", "NOT_FOUND", "SECOND_STEP_REQUIRED"]) {
+      mocks.rosterAccess.mockResolvedValue({ state });
+      expect(await canViewMemberPhoto({ attendeeAccountId: "dir" }, { kind: "roster", id: "m1" })).toBe(false);
+    }
   });
 
-  it("never serves a roster photo for a youth row or a removed row, even to the director", async () => {
-    mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", role: "DIRECTOR" }]);
-    mocks.rosterFindUnique.mockResolvedValue({ ...adultRow, attendeeType: "YOUTH" });
+  it("lets a staff member acting as that club's director see a roster photo, not an act-as of another user", async () => {
+    mocks.rosterAccess.mockResolvedValue(open({ kind: "STAFF_ACTING", userId: "s1", staffSessionId: "x", actAsId: "y", organizationId: "club-1" }));
+    expect(await canViewMemberPhoto({ staff: { id: "s1" } }, { kind: "roster", id: "m1" })).toBe(true);
+    expect(await canViewMemberPhoto({ staff: { id: "s2" } }, { kind: "roster", id: "m1" })).toBe(false);
+  });
+
+  it("lets the person's own linked account see the director-added photo", async () => {
+    mocks.linkCount.mockResolvedValue(1);
+    expect(await canViewMemberPhoto({ attendeeAccountId: "acct" }, { kind: "roster", id: "m1" })).toBe(true);
+  });
+
+  it("never serves a roster photo for a youth, underage, under-18, inactive or removed row, to anyone", async () => {
+    mocks.rosterAccess.mockResolvedValue(asDirector());
+    mocks.linkCount.mockResolvedValue(1);
+    mocks.linkFindMany.mockResolvedValue([{ personId: "p1" }]);
+    mocks.attendeeFindMany.mockResolvedValue([{ eventId: "e1" }]);
+    mocks.listPermissions.mockResolvedValue(new Map([["e1", ["MANAGE_CHECK_IN"]]]));
+    const rows = [
+      { ...adultRow, attendeeType: "YOUTH" },
+      { ...adultRow, attendeeType: "UNDERAGE" },
+      { ...adultRow, reportedAge: 15 },
+      { ...adultRow, status: "INACTIVE" },
+      { ...adultRow, status: "REMOVED" },
+      { ...adultRow, removedAt: new Date() },
+    ];
+    const viewers = [
+      { attendeeAccountId: "dir" },
+      { staff: { id: "s1", globalRole: "SYSTEM_ADMIN" as const } },
+      { staff: { id: "s1" } },
+    ];
+    for (const row of rows) {
+      mocks.rosterFindUnique.mockResolvedValue(row);
+      for (const viewer of viewers) expect(await canViewMemberPhoto(viewer, { kind: "roster", id: "m1" })).toBe(false);
+    }
+  });
+
+  it("hides director-added photos while the switch is off, from everyone", async () => {
+    mocks.rosterAccess.mockResolvedValue(asDirector());
+    mocks.linkCount.mockResolvedValue(1);
+    mocks.switchOn = false;
     expect(await canViewMemberPhoto({ attendeeAccountId: "dir" }, { kind: "roster", id: "m1" })).toBe(false);
-    mocks.rosterFindUnique.mockResolvedValue({ ...adultRow, status: "REMOVED" });
-    expect(await canViewMemberPhoto({ attendeeAccountId: "dir" }, { kind: "roster", id: "m1" })).toBe(false);
+    expect(await canViewMemberPhoto({ staff: { id: "s1", globalRole: "SYSTEM_ADMIN" } }, { kind: "roster", id: "m1" })).toBe(false);
+  });
+
+  it("lets check-in staff see an adult roster photo through the registered person, but not without permission", async () => {
+    mocks.attendeeFindMany.mockResolvedValue([{ eventId: "e1" }]);
+    mocks.listPermissions.mockResolvedValue(new Map([["e1", ["MANAGE_CHECK_IN"]]]));
+    expect(await canViewMemberPhoto({ staff: { id: "s1" } }, { kind: "roster", id: "m1" })).toBe(true);
+    mocks.listPermissions.mockResolvedValue(new Map([["e1", ["VIEW_REPORTS"]]]));
+    expect(await canViewMemberPhoto({ staff: { id: "s1" } }, { kind: "roster", id: "m1" })).toBe(false);
   });
 
   it("refuses an anonymous viewer", async () => {
@@ -100,5 +155,21 @@ describe("which roster rows offer the photo action (#1640)", () => {
   it("offers only active adults with no account, never youth or underage", async () => {
     mocks.linkFindMany.mockResolvedValue([{ personId: "p2" }]);
     expect(await rosterRowsOfferingPhoto(members, true)).toEqual(["adult"]);
+  });
+});
+
+describe("the check-in photo map (#1640)", () => {
+  it("leaves out a person who has an active youth roster row, even when their account has a photo", async () => {
+    mocks.linkFindMany.mockResolvedValue([{ personId: "p1", accountId: "a1", account: { memberProfilePhoto: { uploadedAt: new Date(5) } } }]);
+    mocks.memberFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ personId: "p1", attendeeType: "YOUTH", reportedAge: null }]);
+    expect((await memberPhotoThumbUrlsByPerson(["p1"])).size).toBe(0);
+    mocks.memberFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ personId: "p1", attendeeType: "ADULT", reportedAge: null }]);
+    expect((await memberPhotoThumbUrlsByPerson(["p1"])).get("p1")).toContain("/api/member-photos/account/a1");
+  });
+
+  it("leaves out director-added photos while the switch is off", async () => {
+    mocks.switchOn = false;
+    mocks.memberFindMany.mockResolvedValue([{ personId: "p1", attendeeType: "ADULT", reportedAge: null }]);
+    expect((await memberPhotoThumbUrlsByPerson(["p1"])).size).toBe(0);
   });
 });

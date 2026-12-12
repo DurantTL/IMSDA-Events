@@ -14,6 +14,7 @@ import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
 import { projectCheckInArrivals } from "@/modules/checkin/arrival-view";
 import { getPrisma } from "@/lib/prisma";
+import { classifyAttendeeType } from "@/modules/attendee-types/domain";
 import { memberPhotoThumbUrlsByPerson } from "@/modules/profile-photos/member-photo-viewing";
 import { listRegistrations } from "@/modules/registrations/repository";
 import { backgroundFlaggedAttendeeIds } from "@/modules/background-checks/repository";
@@ -68,10 +69,12 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
   // is what the photo route checks too. Youth and underage people are never in the map.
   const attendeePeople = await getPrisma().registrationAttendee.findMany({
     where: { eventId: event.id, id: { in: registrations.flatMap((registration) => registration.attendees.map((attendee) => attendee.id)) } },
-    select: { id: true, personId: true },
+    select: { id: true, personId: true, attendeeTypeDefinition: { select: { minimumAge: true, maximumAge: true } } },
   });
-  const photoByPerson = await memberPhotoThumbUrlsByPerson(attendeePeople.map((row) => row.personId));
-  const photoUrls = new Map(attendeePeople.flatMap((row) => (photoByPerson.has(row.personId) ? [[row.id, photoByPerson.get(row.personId)!] as const] : [])));
+  // Only an arrival whose attendee type is an adult type can show a photo; an unknown or youth type never does.
+  const adultPeople = attendeePeople.filter((row) => row.attendeeTypeDefinition && classifyAttendeeType(row.attendeeTypeDefinition) === "ADULT");
+  const photoByPerson = await memberPhotoThumbUrlsByPerson(adultPeople.map((row) => row.personId));
+  const photoUrls = new Map(adultPeople.flatMap((row) => (photoByPerson.has(row.personId) ? [[row.id, photoByPerson.get(row.personId)!] as const] : [])));
   const arrivals = projectCheckInArrivals(registrations, { showBalances: event.billingMode !== "DEFERRED_ORGANIZATION_INVOICE", photoUrls });
   return <>
     <CheckInWorkspace locationSlot={<DeskLocationSelect basePath="/check-in" locations={locations} params={{ event: event.id }} selectedId={locationId} />} key={`${event.id}:${locationId ?? "all"}`} locationName={selected ? deskLocationLabel(selected) : undefined} eventName={event.name} eventId={event.id} loadedAt={loadedAt} initialArrivals={arrivals} canCheckIn={permissions.includes("MANAGE_CHECK_IN")} backgroundFlaggedAttendeeIds={[...flagged]} clubs={clubs} />

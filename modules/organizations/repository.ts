@@ -14,6 +14,7 @@ import {
   isSponsorOrganizationType,
   normalizeOrganizationName,
 } from "@/modules/organizations/domain";
+import { deleteMemberPhotoFilesQuietly, rosterPhotoFileKeys } from "@/modules/profile-photos/member-photos";
 import { organizationSearchWhere } from "@/modules/organizations/search";
 import type { NewClubPlace, SimilarClubCandidate } from "@/modules/organizations/similar-clubs";
 import type {
@@ -617,6 +618,7 @@ export async function deleteOrganization(
   confirmName: string,
   actorUserId: string,
 ) {
+  let photoFileKeys: string[] = [];
   await getPrisma().$transaction(async (tx) => {
     const check = await getOrganizationDeletionCheck(organizationId, tx);
     if (confirmName.trim() !== check.name.trim()) {
@@ -628,6 +630,8 @@ export async function deleteOrganization(
     if (check.blockers.length > 0) {
       throw new OrganizationOperationError("ORGANIZATION_DELETE_BLOCKED", check.blockers[0]!);
     }
+    // Photos directors added for members (#1640): the rows go with the roster, so the stored files are read now and deleted after the commit.
+    photoFileKeys = await rosterPhotoFileKeys(tx, organizationId);
     // Restrict relations first; the rest cascade with the organization.
     await tx.clubRosterMember.deleteMany({ where: { organizationId } });
     await tx.clubDirectorGrant.deleteMany({ where: { organizationId } });
@@ -647,5 +651,6 @@ export async function deleteOrganization(
       metadata: { type: check.type, ...check.removes },
     }, tx);
   });
+  await deleteMemberPhotoFilesQuietly(photoFileKeys);
   return listOrganizations();
 }

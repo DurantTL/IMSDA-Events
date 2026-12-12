@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { MemberPhotoCard } from "@/components/member-photo-card";
+import { PortalSectionHeading } from "@/components/portal-section-heading";
 import { ExactValue } from "@/components/exact-value";
 import { getPrisma } from "@/lib/prisma";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
@@ -43,10 +44,9 @@ export default async function ClubMemberPhotoPage({ params }: { params: Promise<
   return (
     <section className="page-stack club-form-page">
       <BackLink href={rosterHref}>Back to roster</BackLink>
-      <header>
-        <h2>Profile photo: <ExactValue>{name}</ExactValue></h2>
-        <p className="quiet-copy">Adults only. Once this person has an account they can replace or remove the photo themselves.</p>
-      </header>
+      <PortalSectionHeading eyebrow="Club roster" title={<>Profile photo: <ExactValue>{name}</ExactValue></>}>
+        <p className="quiet-copy">Adults only. Once this person has an account they can remove the photo themselves.</p>
+      </PortalSectionHeading>
       <MemberPhotoCard
         addedByName={state.addedByName}
         consent={{ version: CLUB_MEMBER_PHOTO_CONSENT_VERSION, text: CLUB_MEMBER_PHOTO_CONSENT_TEXT, placeholder: consentTextIsPlaceholder() }}

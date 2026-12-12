@@ -37,6 +37,19 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
       />
     )
     : null;
+  const linkedPhotoCards = secondStepPending
+    ? null
+    : data.linkedRosterPhotos.map((photo) => (
+      <MemberPhotoCard
+        addedByName={photo.addedByName}
+        endpoint={`/api/attendee/profile/member-photos/${encodeURIComponent(photo.memberId)}`}
+        key={photo.memberId}
+        mode="linked"
+        name={attendeeAccount?.displayName ?? ""}
+        subject={{ kind: "roster", id: photo.memberId }}
+        version={photo.version}
+      />
+    ));
 
   const staffSections = staff && mfaStatus && passkeySettings
     ? (
@@ -132,6 +145,7 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
             {!secondStepPending && attendeeAccount.verifiedEmail && <VerifiedEmailExplainer email={attendeeAccount.verifiedEmail} />}
             {backLinks}
             {attendeePhotoCard}
+            {linkedPhotoCards}
             {secondStepPending
               ? secondStepNotice
               : <AttendeeAccountSettings account={attendeeAccount} sessionId={data.sessionId} />}
@@ -169,7 +183,7 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
               {!secondStepPending && attendeeAccount.verifiedEmail && <VerifiedEmailExplainer email={attendeeAccount.verifiedEmail} />}
             </div>
           </div>
-          {attendeePhotoCard && <div className="account-page-body">{attendeePhotoCard}</div>}
+          {(attendeePhotoCard || (linkedPhotoCards && linkedPhotoCards.length > 0)) && <div className="account-page-body">{attendeePhotoCard}{linkedPhotoCards}</div>}
           {secondStepPending
             ? (
               <div className="account-page-body">

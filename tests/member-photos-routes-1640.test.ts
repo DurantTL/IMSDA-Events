@@ -6,6 +6,7 @@ const dependencies = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   saveOwnAccountPhoto: vi.fn(),
   removeOwnAccountPhoto: vi.fn(),
+  removeLinkedRosterPhotoByAccount: vi.fn(),
   saveRosterMemberPhoto: vi.fn(),
   removeRosterMemberPhotoByDirector: vi.fn(),
   removeMemberPhotoByStaff: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("@/modules/profile-photos/member-photos", async () => {
     MemberPhotoError,
     saveOwnAccountPhoto: dependencies.saveOwnAccountPhoto,
     removeOwnAccountPhoto: dependencies.removeOwnAccountPhoto,
+    removeLinkedRosterPhotoByAccount: dependencies.removeLinkedRosterPhotoByAccount,
     saveRosterMemberPhoto: dependencies.saveRosterMemberPhoto,
     removeRosterMemberPhotoByDirector: dependencies.removeRosterMemberPhotoByDirector,
     removeMemberPhotoByStaff: dependencies.removeMemberPhotoByStaff,
@@ -45,6 +47,7 @@ vi.mock("@/modules/profile-photos/member-photos", async () => {
 
 import { DELETE as deleteOwn, POST as uploadOwn } from "@/app/api/attendee/profile/photo/route";
 import { DELETE as deleteByStaff, GET as getPhoto } from "@/app/api/member-photos/[kind]/[id]/route";
+import { DELETE as deleteLinked } from "@/app/api/attendee/profile/member-photos/[memberId]/route";
 import { POST as directorUpload } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/photo/route";
 import { CLUB_MEMBER_PHOTO_CONSENT_VERSION } from "@/modules/profile-photos/member-photo-domain";
 import { MemberPhotoError } from "@/modules/profile-photos/member-photos";
@@ -152,5 +155,24 @@ describe("director route (#1640)", () => {
     const response = await directorUpload(upload(url, { consent: CLUB_MEMBER_PHOTO_CONSENT_VERSION }), clubParams);
     expect(response.status).toBe(403);
     expect((await response.json()).message).toBe("Photos can only be added for adults.");
+  });
+});
+
+describe("removing a director-added photo from the profile (#1640)", () => {
+  const request = () => new Request(`${origin}/api/attendee/profile/member-photos/m1`, { method: "DELETE", headers: { origin } });
+  const context = { params: Promise.resolve({ memberId: "m1" }) };
+
+  it("needs the account's own sign-in", async () => {
+    dependencies.getCurrentAttendee.mockResolvedValue({ account: null, via: null });
+    expect((await deleteLinked(request(), context)).status).toBe(401);
+    expect(dependencies.removeLinkedRosterPhotoByAccount).not.toHaveBeenCalled();
+  });
+
+  it("removes for the signed-in account, and answers not found for a row that is not theirs", async () => {
+    dependencies.removeLinkedRosterPhotoByAccount.mockResolvedValue(true);
+    expect((await deleteLinked(request(), context)).status).toBe(200);
+    expect(dependencies.removeLinkedRosterPhotoByAccount).toHaveBeenCalledWith("a1", "m1");
+    dependencies.removeLinkedRosterPhotoByAccount.mockRejectedValue(new MemberPhotoError("NOT_FOUND", "That photo could not be found."));
+    expect((await deleteLinked(request(), context)).status).toBe(404);
   });
 });

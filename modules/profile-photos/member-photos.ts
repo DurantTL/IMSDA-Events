@@ -63,6 +63,19 @@ export async function findMemberPhotoFile(subject: MemberPhotoSubject, size: "th
   return (size === "thumb" ? row?.thumbStorageKey : row?.storageKey) ?? null;
 }
 
+export async function deleteMemberPhotoFilesQuietly(keys: Array<string | null | undefined>) {
+  await deleteFilesQuietly(keys);
+}
+
+/** The stored file keys of every director-added photo in a club, for a caller that deletes the roster rows itself. */
+export async function rosterPhotoFileKeys(tx: Prisma.TransactionClient, organizationId: string): Promise<string[]> {
+  const rows = await tx.memberProfilePhoto.findMany({
+    where: { rosterMember: { organizationId } },
+    select: { storageKey: true, thumbStorageKey: true },
+  });
+  return rows.flatMap((row) => [row.storageKey, row.thumbStorageKey].filter((key): key is string => Boolean(key)));
+}
+
 async function deleteFilesQuietly(keys: Array<string | null | undefined>) {
   for (const key of keys) {
     if (!key) continue;
@@ -137,8 +150,24 @@ async function saveFiles(subject: MemberPhotoSubject, bytes: Uint8Array, extra: 
   }
 }
 
+/**
+ * Whether an attendee account may keep its own photo: false when a person linked to it has an active roster row that is
+ * not an adult row (a youth or under-18 row). Accounts hold no birth date, so a youth row is the only signal there is.
+ */
+export async function accountMayHaveOwnPhoto(accountId: string): Promise<boolean> {
+  const links = await getPrisma().attendeeAccountPersonLink.findMany({ where: { accountId }, select: { personId: true } });
+  if (links.length === 0) return true;
+  const rows = await getPrisma().clubRosterMember.findMany({
+    where: { personId: { in: links.map((link) => link.personId) }, status: "ACTIVE", removedAt: null },
+    select: { attendeeType: true, reportedAge: true },
+  });
+  return rows.every((row) => canRosterMemberHavePhoto(row));
+}
+
 /** An attendee account adds or replaces its own photo. A photo a director added earlier is replaced, and its label goes. */
 export async function saveOwnAccountPhoto(accountId: string, bytes: Uint8Array) {
+  // Adults only. Accounts hold no birth date, so a linked person with an active youth or under-18 roster row is refused.
+  if (!(await accountMayHaveOwnPhoto(accountId))) throw new MemberPhotoError("NOT_ADULT", MEMBER_PHOTO_MINOR_MESSAGE);
   const subject: MemberPhotoSubject = { kind: "account", id: accountId };
   return saveFiles(
     subject,
@@ -277,6 +306,43 @@ export async function removeRosterMemberPhotoByDirector(organizationId: string, 
   const member = await getPrisma().clubRosterMember.findFirst({ where: { id: memberId, organizationId }, select: { id: true } });
   if (!member) throw new MemberPhotoError("NOT_FOUND", "That member could not be found.");
   return clearMemberPhoto({ kind: "roster", id: member.id }, { kind: "director", actor });
+}
+
+/**
+ * Photos a director added for roster rows of the people linked to an account (#1640): a person who later gets an account
+ * can see who added each one and remove it. Only while the director-added photos switch is on (they are hidden while off),
+ * and only active adult rows. Names the director who added it, never the club's other members.
+ */
+export async function listLinkedRosterPhotos(accountId: string) {
+  if (!(await clubMemberPhotosEnabled())) return [];
+  const links = await getPrisma().attendeeAccountPersonLink.findMany({ where: { accountId }, select: { personId: true } });
+  if (links.length === 0) return [];
+  const rows = await getPrisma().clubRosterMember.findMany({
+    where: {
+      personId: { in: links.map((link) => link.personId) },
+      status: "ACTIVE",
+      removedAt: null,
+      memberProfilePhoto: { is: { storageKey: { not: null } } },
+    },
+    select: { id: true, attendeeType: true, reportedAge: true, memberProfilePhoto: { select: { uploadedAt: true, addedByName: true } } },
+    take: 20,
+  });
+  return rows.flatMap((row) => {
+    const uploadedAt = row.memberProfilePhoto?.uploadedAt;
+    return uploadedAt && canRosterMemberHavePhoto(row)
+      ? [{ memberId: row.id, version: uploadedAt.getTime(), addedByName: row.memberProfilePhoto?.addedByName ?? null }]
+      : [];
+  });
+}
+
+/** A person with an account removes a photo a director added for their roster row. The row's person must be linked to the account. */
+export async function removeLinkedRosterPhotoByAccount(accountId: string, memberId: string) {
+  const member = await getPrisma().clubRosterMember.findUnique({ where: { id: memberId }, select: { id: true, personId: true } });
+  const linked = member?.personId
+    ? await getPrisma().attendeeAccountPersonLink.count({ where: { accountId, personId: member.personId } })
+    : 0;
+  if (!member || linked === 0) throw new MemberPhotoError("NOT_FOUND", "That photo could not be found.");
+  return clearMemberPhoto({ kind: "roster", id: member.id }, { kind: "own", actor: { kind: "account", accountId } });
 }
 
 /** Deletes the photo of a roster row that is being erased or removed from the roster. Best effort: never throws. */

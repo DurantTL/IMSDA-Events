@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { getClubMemberPhotosSwitch, setClubMemberPhotosEnabled } from "@/modules/profile-photos/switch";
+import { ClubMemberPhotosSwitchError, getClubMemberPhotosSwitch, setClubMemberPhotosEnabled } from "@/modules/profile-photos/switch";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 
@@ -37,6 +37,9 @@ async function patchHandler(request: Request) {
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
       return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true} or {\"enabled\": false}." }, { status: 400 });
+    }
+    if (error instanceof ClubMemberPhotosSwitchError) {
+      return Response.json({ error: error.code, message: error.message }, { status: 409 });
     }
     logError("Changing the member photos switch failed", error);
     return Response.json({ error: "CLUB_MEMBER_PHOTOS_UPDATE_FAILED", message: "The switch could not be changed." }, { status: 500 });

@@ -3,6 +3,7 @@ import "server-only";
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
+import { canRosterMemberHavePhoto } from "@/modules/profile-photos/member-photo-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { personIsMarkedNonDriver, rosterMemberIdsMarkedNonDriver } from "@/modules/background-checks/repository";
 import { lockClubOrders } from "@/modules/club-orders/repository";
@@ -377,7 +378,9 @@ export async function updateRosterMember(
   options: { requireGender?: boolean } = {},
 ) {
   if (input.birthDate !== undefined) assertBirthDate(input.birthDate, now);
-  return getPrisma().$transaction(async (tx) => {
+  // Set inside the transaction when the edit leaves the person as something other than an adult (#1640).
+  let photoNoLongerAllowed = false;
+  const result = await getPrisma().$transaction(async (tx) => {
     const member = await findMember(tx, organizationId, memberId);
     // Emergency contacts can be changed on the current club year's row and on
     // next year's (#959: a director fixes a carried-forward contact in August,
@@ -407,6 +410,9 @@ export async function updateRosterMember(
     // A blank role defaults by the type the person ends up with (#424): youth
     // become "Pathfinder", staff and adults stay blank. A typed role is kept.
     const finalType = input.attendeeType ?? member.attendeeType;
+    // A photo is for adults only (#1640): a type that is no longer adult, or a birth date under 18, deletes it after the edit commits.
+    const newAge = input.birthDate === undefined ? null : ageOn(input.birthDate, calendarDateOf(now));
+    photoNoLongerAllowed = !canRosterMemberHavePhoto({ attendeeType: finalType, reportedAge: input.birthDate === undefined ? member.reportedAge : newAge });
     const clubKind = input.role !== undefined || input.attendeeType !== undefined
       ? (await tx.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true } }))?.clubKind
       : undefined;
@@ -509,6 +515,8 @@ export async function updateRosterMember(
     });
     return { personId: member.personId };
   });
+  if (photoNoLongerAllowed) await removeRosterMemberPhotoQuietly(memberId, "no longer an adult row");
+  return result;
 }
 
 /**

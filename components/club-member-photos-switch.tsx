@@ -48,10 +48,10 @@ export function ClubMemberPhotosSwitch({ initial, consentIsPlaceholder }: { init
         <span>Director-added photos are {state.enabled ? "on" : "off"}</span>
       </label>
       <p className={`field-help ${styles.help}`}>
-        Off by default. When on, a club director or deputy can add a photo for an adult member or staff member who has no account. Never for children. Keep it off until the consent wording is approved.
+        Off by default. When on, a club director or deputy can add a photo for an adult member or staff member who has no account. Never for children. It cannot be turned on until the consent wording is approved. Turning it off hides the photos directors added (they are kept, not deleted) and stops new ones.
       </p>
       {consentIsPlaceholder && (
-        <p className={`field-help ${styles.help}`}>The consent wording is still a placeholder, so this should stay off.</p>
+        <p className={`field-help ${styles.help}`}>The consent wording is still a placeholder, so the switch cannot be turned on yet; trying will show why.</p>
       )}
       {state.setAt && <p className={`field-help ${styles.help}`}>Last changed {formatInConferenceTime(state.setAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}

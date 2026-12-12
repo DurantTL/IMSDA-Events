@@ -67,8 +67,24 @@ them on the Staff page). Anyone else gets "not found", the same as a person with
   or deputy. Everyone else gets "not found". A system administrator can remove a photo (`DELETE`, audited).
 - Shown on `/account/profile`, the director screen and the check-in desk row. Never public, in emails, exports or badges.
 - Audit actions: `MEMBER_PHOTO_ADDED`, `MEMBER_PHOTO_REMOVED`, `CLUB_MEMBER_PHOTOS_SWITCHED` (no names, images or paths).
-- Deleted when the roster member is removed (`removeRosterMember`) and when the person is anonymized. A roster row erased by
-  a transfer no longer serves its photo (reads need an active row), but its files stay until a sweep for files with no row.
+- Deleted when the roster member is removed (`removeRosterMember`), when the person is anonymized, when a transfer erases
+  the sending row, when a club (organization) is deleted, and when an edit makes the row not an adult row (type changed to
+  youth or underage, or a reported age or birth date under 18).
+- Review fixes (Dec 12):
+  - Reads load the roster row for every viewer, system administrators included, and need an active adult row. A director
+    reads only while the roster's second-step unlock is open (`getRosterAccessState` is `OPEN`) and the role can manage the
+    team; a staff member acting as that club's director (Clubs Administrator or system administrator) may view the photo
+    they upload. The person's own linked account may view it.
+  - Accounts hold no birth date. ASSUMPTION (Caleb to confirm): an account's own photo is refused, hidden from the
+    check-in desk and not offered on `/account/profile` while a person linked to it has an active YOUTH or under-18 roster
+    row; and the check-in desk shows a photo only when the arrival's attendee type is an adult type
+    (`classifyAttendeeType` is `ADULT`; an unknown or youth type never shows one).
+  - A person who later gets an account sees a director-added photo on `/account/profile`, labelled "Added by ...", and can
+    remove it (`DELETE /api/attendee/profile/member-photos/[memberId]`, checked on the server against the account's linked
+    person). The director's own removal keeps working after the person has an account.
+  - The switch cannot be turned on while the consent wording is still a placeholder (refused on the server, 409). Turning it
+    off hides director-added photos from every view and from the check-in desk; the photos are kept, not deleted, and show
+    again if the switch is turned back on. Nobody can add one while it is off.
 
 ## Still left
 

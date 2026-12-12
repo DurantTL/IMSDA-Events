@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   writeAuditLog: vi.fn(),
   requireSystemAdministrator: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
+  photoKeys: vi.fn(),
+  deletePhotoFiles: vi.fn(),
 }));
 
 const client = {
@@ -20,6 +22,7 @@ const client = {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
+vi.mock("@/modules/profile-photos/member-photos", () => ({ rosterPhotoFileKeys: mocks.photoKeys, deleteMemberPhotoFilesQuietly: mocks.deletePhotoFiles }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/organizations/access", () => ({ requireSystemAdministrator: mocks.requireSystemAdministrator }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -56,6 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.orgFindUnique.mockResolvedValue(club());
   mocks.orgFindMany.mockResolvedValue([]);
+  mocks.photoKeys.mockResolvedValue([]);
   mocks.orgDeleteMany.mockResolvedValue({ count: 1 });
   mocks.requireSystemAdministrator.mockResolvedValue({ id: "admin-1" });
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
@@ -82,6 +86,16 @@ describe("deleting Clubs and churches (#386)", () => {
     const check = await getOrganizationDeletionCheck("club-1");
     expect(check.blockers).toEqual([]);
     expect(check.removes).toEqual({ rosterMembers: 12, clubRoles: 2, invites: 1, monthlyReports: 3, providerIdentifiers: 0 });
+  });
+
+  it("deletes the stored photo files of director-added photos after the club is deleted (#1640), and not when blocked", async () => {
+    mocks.photoKeys.mockResolvedValue(["profile-photos/a.webp", "profile-photos/b.webp"]);
+    await deleteOrganization("club-1", "Test Pathfinders", "admin-1");
+    expect(mocks.deletePhotoFiles).toHaveBeenCalledWith(["profile-photos/a.webp", "profile-photos/b.webp"]);
+    mocks.deletePhotoFiles.mockClear();
+    mocks.orgFindUnique.mockResolvedValueOnce(club({ eventRegistrations: 1 }));
+    await expect(deleteOrganization("club-1", "Test Pathfinders", "admin-1")).rejects.toMatchObject({ code: "ORGANIZATION_DELETE_BLOCKED" });
+    expect(mocks.deletePhotoFiles).not.toHaveBeenCalled();
   });
 
   it("keeps a church that still has clubs, and a club with event registrations or honor enrollments", async () => {

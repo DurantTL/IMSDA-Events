@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getPrisma: vi.fn(), writeAuditLog: vi.fn(), getServerEnv: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getPrisma: vi.fn(), writeAuditLog: vi.fn(), getServerEnv: vi.fn(), removePhoto: vi.fn(async () => undefined) }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ getServerEnv: mocks.getServerEnv }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
+vi.mock("@/modules/profile-photos/member-photos", () => ({ removeRosterMemberPhotoQuietly: mocks.removePhoto }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 
 import { resetDataKeyringForTests, setDataKeyStateForTests } from "@/lib/data-key/keyring";
@@ -227,6 +228,19 @@ describe("club roster storage", () => {
       "CLUB_ROSTER_BIRTH_DATES_REVEALED",
       "CLUB_ROSTER_MEMBER_REMOVED",
     ]);
+  });
+
+  it("deletes a stored profile photo after an edit that leaves the person not an adult row (#1640), and keeps it otherwise", async () => {
+    const { memberId } = await addRosterMember("club-1", "2026-27", { ...youth, attendeeType: "ADULT", birthDate: "1985-03-04" }, actor, { now });
+    mocks.removePhoto.mockClear();
+    await updateRosterMember("club-1", memberId, { attendeeType: "STAFF" }, actor, now);
+    await updateRosterMember("club-1", memberId, { birthDate: "1990-01-01" }, actor, now);
+    expect(mocks.removePhoto).not.toHaveBeenCalled();
+    await updateRosterMember("club-1", memberId, { birthDate: "2012-01-01" }, actor, now);
+    expect(mocks.removePhoto).toHaveBeenCalledWith(memberId, "no longer an adult row");
+    mocks.removePhoto.mockClear();
+    await updateRosterMember("club-1", memberId, { attendeeType: "YOUTH", birthDate: "2012-01-01" }, actor, now);
+    expect(mocks.removePhoto).toHaveBeenCalledTimes(1);
   });
 
   describe("guardian contacts (#510)", () => {

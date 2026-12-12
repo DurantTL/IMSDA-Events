@@ -17,8 +17,11 @@ export type MemberPhotoCardProps = {
   version: number | null;
   /** The route that takes the upload (POST) and the removal (DELETE). */
   endpoint: string;
-  /** "own" is a person's own profile; "director" is a club director adding a photo for an adult member (#1640). */
-  mode: "own" | "director";
+  /**
+   * "own" is a person's own profile; "director" is a club director adding a photo for an adult member; "linked" is a person
+   * with an account who sees a photo a director added for their roster row and can only remove it (#1640).
+   */
+  mode: "own" | "director" | "linked";
   addedByName?: string | null;
   removedByStaffAt?: string | null;
   /** Director mode: the consent wording and its version, read from one constant on the server. */
@@ -41,7 +44,8 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const hasPhoto = version !== null;
-  const own = mode === "own";
+  const own = mode !== "director";
+  const linked = mode === "linked";
   const uploading = busy && busyAction === "upload";
   const removing = busy && busyAction === "remove";
   const needsConsent = mode === "director";
@@ -75,7 +79,7 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
 
   async function remove() {
     const confirmed = await confirm({
-      title: own ? "Remove your profile photo" : `Remove the photo of ${name}`,
+      title: linked ? "Remove the photo a director added" : own ? "Remove your profile photo" : `Remove the photo of ${name}`,
       body: `The stored photo is deleted. Initials show instead. A photo can be added again at any time.`,
       confirmLabel: "Remove photo",
       destructive: true,
@@ -88,7 +92,7 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
     try {
       const response = await fetch(endpoint, { method: "DELETE" });
       if (!response.ok) throw new Error("The photo could not be removed. Please try again.");
-      setMessage(own ? "Your profile photo was removed." : `${name}'s photo was removed.`);
+      setMessage(linked ? "The photo was removed." : own ? "Your profile photo was removed." : `${name}'s photo was removed.`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The photo could not be removed. Please try again.");
@@ -100,14 +104,16 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
   const chooseDisabled = busy || (needsConsent && !agreed);
 
   return (
-    <section aria-labelledby={headingId} className={`panel ${styles.card}`}>
-      <div className="section-heading">
-        <div>
-          <p className="eyebrow">{own ? "Registration account" : "Club member"}</p>
-          <h2 id={headingId}>{own ? "Profile photo" : `Photo of ${name}`}</h2>
+    <section aria-label={own ? undefined : `Photo of ${name}`} aria-labelledby={own ? headingId : undefined} className={`panel ${styles.card}`}>
+      {own && (
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">{linked ? "Club roster" : "Registration account"}</p>
+            <h2 id={headingId}>{linked ? "Photo a club director added" : "Profile photo"}</h2>
+          </div>
         </div>
-      </div>
-      {removedByStaffAt && !hasPhoto && (
+      )}
+      {removedByStaffAt && !hasPhoto && !linked && (
         <p className="inline-notice" role="status">
           A staff member removed {subjectName} profile photo on {formatInConferenceTime(removedByStaffAt, { dateStyle: "medium" })}.{own ? " You can add a different one." : ""}
         </p>
@@ -118,7 +124,7 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
           ? <img alt="" className={styles.photo} height={96} src={memberPhotoUrl(subject, version, "full")} width={96} />
           : <span aria-hidden="true" className={styles.initials}>{initialsOf(name)}</span>}
         <div className={styles.actions}>
-          <input
+          {!linked && <input
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
             hidden
             disabled={chooseDisabled}
@@ -126,11 +132,13 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
             onChange={(event) => { void choose(event.target.files?.[0]); }}
             ref={inputRef}
             type="file"
-          />
-          <button aria-busy={uploading} className="secondary-button" disabled={chooseDisabled} onClick={() => inputRef.current?.click()} type="button">
-            <Camera aria-hidden="true" size={16} />
-            {uploading ? "Saving…" : hasPhoto ? "Change photo" : own ? "Add a profile photo" : "Add a photo"}
-          </button>
+          />}
+          {!linked && (
+            <button aria-busy={uploading} className="secondary-button" disabled={chooseDisabled} onClick={() => inputRef.current?.click()} type="button">
+              <Camera aria-hidden="true" size={16} />
+              {uploading ? "Saving…" : hasPhoto ? "Change photo" : own ? "Add a profile photo" : "Add a photo"}
+            </button>
+          )}
           {hasPhoto && (
             <button aria-busy={removing} className="secondary-button" disabled={busy} onClick={() => { void remove(); }} type="button">
               <Trash2 aria-hidden="true" size={16} />
@@ -139,13 +147,13 @@ export function MemberPhotoCard({ name, subject, version, endpoint, mode, addedB
           )}
         </div>
       </div>
-      {hasPhoto && !own && addedByName !== undefined && <p className="field-help">{addedByLabel(addedByName)}</p>}
-      {hasPhoto && own && addedByName && <p className="field-help">{addedByLabel(addedByName)}. Choose Change photo to replace it, or Remove photo to delete it.</p>}
+      {hasPhoto && !own && addedByName !== undefined && <p className={`field-help ${styles.help}`}>{addedByLabel(addedByName)}</p>}
+      {hasPhoto && linked && <p className={`field-help ${styles.help}`}>{addedByLabel(addedByName)}. Choose Remove photo to delete it. Your own photo, if you add one, shows instead.</p>}
       {needsConsent && consent && (
         <div className="field">
           <p id={`${headingId}-consent`}>{consent.text}</p>
-          {consent.placeholder && <p className="field-help">This wording is not final yet.</p>}
-          <label className="checkbox-row">
+          {consent.placeholder && <p className={`field-help ${styles.help}`}>This wording is not final yet.</p>}
+          <label className={styles.consentRow}>
             <input aria-describedby={`${headingId}-consent`} checked={agreed} disabled={busy} onChange={(event) => setAgreed(event.target.checked)} type="checkbox" />
             <span>I have read this and the member agrees.</span>
           </label>
