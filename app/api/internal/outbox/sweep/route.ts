@@ -17,7 +17,7 @@ import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-re
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
 import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
-import { runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
+import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
@@ -383,6 +383,10 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Health-type form answers (#2140): a daily DRY-RUN report of what a retention job would clear, at most once in 20 hours.
+    // It counts only and clears nothing; with HEALTH_ANSWER_RETENTION_LIVE on it refuses to start. Its failure must not make a
+    // successful sweep look failed.
+    const healthAnswerRetention = await runHealthAnswerRetentionDryRun();
     // Club ledger receipts (#1693): deleting a receipt once its line's year plus the grace period has passed is OFF unless
     // CLUB_LEDGER_RECEIPT_EXPIRY=on. While off this step deletes nothing and reports a counts-only dry run (wouldDelete).
     // When on the line stays and only the file goes. It reports counts only. Its failure must not make a successful sweep look failed.
@@ -479,6 +483,7 @@ async function postHandler(request: Request) {
       clubDraftReminders,
       clubCalendarReminders,
       healthSnapshots,
+      healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,
       messageFiles,

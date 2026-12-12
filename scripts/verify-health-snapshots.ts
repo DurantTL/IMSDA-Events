@@ -64,6 +64,7 @@ const healthUserId = `${P}_health_user`;
 const emailDomain = "health.example.test";
 const SECRETS = ["Verify allergy text only", "Verify medication text only", "Verify Mutual Insurer", "4 Verify Road", "515-555-0188", "Pat Verify"];
 const REASON = "Verify typed reason for sealed copy access";
+const APPROVER = "Synthetic Approver";
 const DAY = 86_400_000;
 
 const record = {
@@ -295,7 +296,7 @@ async function main() {
   // Holds stay available to a system administrator with the flag off, so one can always be placed before a deletion.
   const offHold = await access.placeSnapshotHold(admin, { scope: "PERSON", personId: ids.minor }, REASON, now);
   assert(!offHold.alreadyHeld && (await access.listSnapshotHolds(admin)).some((row) => row.id === offHold.holdId), "a hold can be placed and listed with the flag off");
-  await access.liftSnapshotHold(admin, offHold.holdId, REASON, now);
+  await access.liftSnapshotHold(admin, offHold.holdId, REASON, APPROVER, now);
   assert((await access.listSnapshotBreakGlassGrants(admin)).length === 0, "the break-glass review list works with the flag off");
   await prisma.auditLog.deleteMany({ where: { action: { in: ["HEALTH_SNAPSHOT_HOLD_PLACED", "HEALTH_SNAPSHOT_HOLD_LIFTED", "HEALTH_SNAPSHOT_BREAK_GLASS_LISTED"] } } });
   assert((await prisma.healthRecordSnapshot.count({ where: { personId: { in: personIds } } })) === 0, "nothing is stored with the flag off");
@@ -485,26 +486,28 @@ async function main() {
   const raceResults = await Promise.all(Array.from({ length: 8 }, () => access.placeSnapshotHold(admin, { scope: "PERSON", personId: ids.raced }, REASON, now)));
   assert(raceResults.filter((row) => !row.alreadyHeld).length === 1 && new Set(raceResults.map((row) => row.holdId)).size === 1, "eight racing holds give one hold, returned to all");
   assert((await prisma.healthSnapshotHold.count({ where: { personId: ids.raced, liftedAt: null } })) === 1, "one active hold after the race");
-  await access.liftSnapshotHold(admin, raceResults[0]!.holdId, REASON, now);
+  await access.liftSnapshotHold(admin, raceResults[0]!.holdId, REASON, APPROVER, now);
   await prisma.auditLog.deleteMany({ where: { action: { in: ["HEALTH_SNAPSHOT_HOLD_PLACED", "HEALTH_SNAPSHOT_HOLD_LIFTED"] }, entityId: raceResults[0]!.holdId } });
   const holdAudit = await prisma.auditLog.findMany({ where: { action: "HEALTH_SNAPSHOT_HOLD_PLACED" } });
   assert(holdAudit.length === 1 && (holdAudit[0]!.metadata as Record<string, unknown>).reason === REASON && (holdAudit[0]!.metadata as Record<string, unknown>).snapshotsCovered === 1, "a hold is audited with its reason and count");
   const held = await snapshots.deleteExpiredHealthSnapshots(farFuture, { force: true });
   assert(held.ran && held.deleted === 0 && held.heldSkipped === 1, "a hold blocks the deletion");
   assert((await prisma.healthRecordSnapshot.count({ where: { id: adultCopy.id } })) === 1, "the held copy is still there");
-  await expectCode(access.liftSnapshotHold(directorA, hold.holdId, REASON, now), "FORBIDDEN", "a director lifting a hold");
-  await expectCode(access.liftSnapshotHold(admin, hold.holdId, "short", now), "VALIDATION_FAILED", "lifting with no reason");
-  await access.liftSnapshotHold(admin, hold.holdId, REASON, now);
-  await expectCode(access.liftSnapshotHold(admin, hold.holdId, REASON, now), "NOT_FOUND", "lifting a hold twice");
+  await expectCode(access.liftSnapshotHold(directorA, hold.holdId, REASON, APPROVER, now), "FORBIDDEN", "a director lifting a hold");
+  await expectCode(access.liftSnapshotHold(admin, hold.holdId, "short", APPROVER, now), "VALIDATION_FAILED", "lifting with no reason");
+  await expectCode(access.liftSnapshotHold(admin, hold.holdId, REASON, "", now), "VALIDATION_FAILED", "lifting with no approver name (#2140)");
+  await access.liftSnapshotHold(admin, hold.holdId, REASON, APPROVER, now);
+  await expectCode(access.liftSnapshotHold(admin, hold.holdId, REASON, APPROVER, now), "NOT_FOUND", "lifting a hold twice");
   const liftAudit = await prisma.auditLog.findMany({ where: { action: "HEALTH_SNAPSHOT_HOLD_LIFTED" } });
-  assert(liftAudit.length === 1 && (liftAudit[0]!.metadata as Record<string, unknown>).reason === REASON, "a lift is audited with its reason");
+  assert(liftAudit.length === 1 && (liftAudit[0]!.metadata as Record<string, unknown>).reason === REASON && (liftAudit[0]!.metadata as Record<string, unknown>).approvedBy === APPROVER, "a lift is audited with its reason and the approver's name (#2140)");
+  assert((await prisma.healthSnapshotHold.findUniqueOrThrow({ where: { id: hold.holdId } })).liftApprovedBy === APPROVER, "the approver's name is stored on the lifted hold (#2140)");
   assert((await access.listSnapshotHolds(admin)).some((row) => row.id === hold.holdId && row.liftedAt !== null), "a lifted hold is kept in the list");
 
   // An event hold blocks too.
   const eventHold = await access.placeSnapshotHold(admin, { scope: "EVENT", eventId: ids.eventA }, REASON, now);
   assert(eventHold.snapshotsCovered === 4, "an event hold covers the event's copies");
   assert((await snapshots.deleteExpiredHealthSnapshots(farFuture, { force: true })).deleted === 0, "an event hold blocks the deletion");
-  await access.liftSnapshotHold(admin, eventHold.holdId, REASON, now);
+  await access.liftSnapshotHold(admin, eventHold.holdId, REASON, APPROVER, now);
 
   const ran = await snapshots.deleteExpiredHealthSnapshots(farFuture, { force: true });
   assert(ran.deleted === 1 && ran.heldSkipped === 0, "with no hold the expired copy is deleted");
@@ -532,7 +535,7 @@ async function main() {
   assert(!preview.decision.allowed && /sealed health copy under a legal hold/.test(preview.decision.reason), "the refusal names the hold");
   await expectCode(eventDeletion.deleteEvent({ eventId: ids.eventB, actor: sysAdminActor, confirmName: "Synthetic Snapshot Camporee B" }), "EVENT_DELETE_FORBIDDEN", "deleting an event with a held copy");
   assert((await prisma.healthRecordSnapshot.count({ where: { eventId: ids.eventB } })) === 1, "the held copy survived the refused deletion");
-  await access.liftSnapshotHold(admin, personHold.holdId, REASON, now);
+  await access.liftSnapshotHold(admin, personHold.holdId, REASON, APPROVER, now);
   const result = await eventDeletion.deleteEvent({ eventId: ids.eventB, actor: sysAdminActor, confirmName: "Synthetic Snapshot Camporee B" });
   assert(result.counts.healthSnapshots === 1, "the deletion reports the copy count");
   assert((await prisma.healthRecordSnapshot.count({ where: { eventId: ids.eventB } })) === 0, "deleting the event deletes its copies");
@@ -687,7 +690,7 @@ async function main() {
   const run2 = await snapshots.deleteExpiredHealthSnapshots(far, { force: true, batchSize: 2, maxBatches: 2 });
   assert(run2.deleted === 2 && run2.backlogRemaining === false, `the backlog is finished (${JSON.stringify(run2)})`);
   assert((await prisma.healthRecordSnapshot.count({ where: { personId: ids.submitted } })) === 1, "the held copy is still there");
-  await access.liftSnapshotHold(admin, offHold2.holdId, REASON, now);
+  await access.liftSnapshotHold(admin, offHold2.holdId, REASON, APPROVER, now);
   const run3 = await snapshots.deleteExpiredHealthSnapshots(far, { force: true });
   assert(run3.deleted === 1 && (await prisma.healthRecordSnapshot.count({ where: { personId: { in: personIds } } })) === 0, "with the hold lifted (with the flag off) the last copy goes");
   process.env.HEALTH_RECORDS_ENABLED = "true";

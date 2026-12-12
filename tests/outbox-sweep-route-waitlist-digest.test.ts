@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   refreshDueCalendarFeeds: vi.fn(),
   sweepHostedCheckouts: vi.fn(),
   runHealthSnapshotSweep: vi.fn(),
+  runHealthAnswerRetentionDryRun: vi.fn(),
   expireStalePendingTeams: vi.fn(),
   endVisitingClubAccess: vi.fn(),
   prunePublicMetrics: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock("@/modules/community/repository", () => ({ pruneExpiredCommunityContent:
 vi.mock("@/modules/operations/alert-scan", () => ({ runAlertScan: mocks.runAlertScan }));
 vi.mock("@/modules/operations/sweep-heartbeat-repository", () => ({ recordSweepHeartbeat: mocks.recordSweepHeartbeat, recordJobRun: mocks.recordJobRun }));
 vi.mock("@/modules/payments/square-hosted-invalidation", () => ({ sweepHostedCheckouts: mocks.sweepHostedCheckouts }));
-vi.mock("@/modules/health-records/snapshot-hooks", () => ({ runHealthSnapshotSweep: mocks.runHealthSnapshotSweep, sealedCopiesEnabled: mocks.healthRecordsEnabled }));
+vi.mock("@/modules/health-records/snapshot-hooks", () => ({ runHealthSnapshotSweep: mocks.runHealthSnapshotSweep, runHealthAnswerRetentionDryRun: mocks.runHealthAnswerRetentionDryRun, sealedCopiesEnabled: mocks.healthRecordsEnabled }));
 vi.mock("@/modules/general-link-registrations/repository", () => ({ expireStalePendingTeams: mocks.expireStalePendingTeams }));
 vi.mock("@/modules/visiting-clubs/access-end", () => ({ endVisitingClubAccess: mocks.endVisitingClubAccess }));
 vi.mock("@/modules/public-metrics/repository", () => ({ prunePublicMetrics: mocks.prunePublicMetrics }));
@@ -96,6 +97,7 @@ beforeEach(() => {
   mocks.refreshDueCalendarFeeds.mockResolvedValue({ due: 0, refreshed: 0, failed: 0 });
   mocks.sweepHostedCheckouts.mockResolvedValue({ withdrawn: 0, deleted: 0, failed: 0 });
   mocks.runHealthSnapshotSweep.mockResolvedValue(null);
+  mocks.runHealthAnswerRetentionDryRun.mockResolvedValue(null);
   mocks.expireStalePendingTeams.mockResolvedValue({ expired: 0, events: 0 });
   mocks.endVisitingClubAccess.mockResolvedValue({ ended: 0, clubs: 0, invitesCancelled: 0, clubsDeactivated: 0 });
   mocks.prunePublicMetrics.mockResolvedValue(0);

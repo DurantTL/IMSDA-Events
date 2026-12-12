@@ -2,6 +2,8 @@ import "server-only";
 
 import { logError, logWarn } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
+import { healthAnswerRetentionLiveRequested } from "@/modules/health-records/answer-retention-rules";
+import { runHealthAnswerRetentionReport } from "@/modules/health-records/answer-retention-report";
 import { healthRecordsEnabled } from "@/modules/health-records/flag";
 import { deleteExpiredHealthSnapshots, sealHealthSnapshot, sealStartedEventSnapshots } from "@/modules/health-records/snapshot-repository";
 
@@ -61,4 +63,25 @@ export async function runHealthSnapshotSweep(now = new Date()) {
     return null;
   });
   return { started, retention };
+}
+
+/**
+ * The daily dry-run report on health-type form answers (#2140), called by the same scheduled sweep (at most once in 20
+ * hours). It counts what a retention job would clear and writes one audit row of counts; it clears nothing. With
+ * `HEALTH_ANSWER_RETENTION_LIVE=on` it refuses to start (only the dry run exists) and logs that. Never throws.
+ */
+export async function runHealthAnswerRetentionDryRun(now = new Date()) {
+  if (healthAnswerRetentionLiveRequested()) {
+    const action = "Starting the health answer retention dry run";
+    const error = new Error("Live mode is not built, so the report refused to start");
+    logError(`${action} failed`, error);
+    return { ran: false as const, reason: "LIVE_MODE_REFUSED" as const };
+  }
+  try {
+    return await runHealthAnswerRetentionReport(now);
+  } catch (error) {
+    const action = "The health answer retention dry run";
+    logError(`${action} failed`, error);
+    return null;
+  }
 }
