@@ -86,7 +86,9 @@ default.
 health retention settings record (ADR 0005 Addendum B) holds two incident
 periods, editable by a system administrator and not read by anything yet,
 because incident records do not exist: an accident or injury report involving a
-minor is kept until that person's 31st birthday, and a settled accident report or
+minor is kept until that person's 31st birthday (a conservative internal choice
+for serious incident records, not a general legal requirement; RSMo 537.046
+covers child sexual abuse claims only; awaiting legal confirmation), and a settled accident report or
 claim is kept 7 years after settlement (NAD schedule). These are proposed
 Adventist Risk Management guidance, not verified requirements, and they vary by
 state; the legal/insurance owner is to confirm them. A legal hold still

@@ -816,7 +816,7 @@ The record also holds three periods that nothing reads yet (recorded for later):
 | Record | Period | Default |
 | --- | --- | --- |
 | Camp staff health | Years after the person leaves | 7 |
-| Accident or injury report involving a minor | Kept until this birthday | 31 |
+| Accident or injury report involving a minor (internal choice, awaiting legal confirmation) | Kept until this birthday | 31 |
 | Settled accident report or claim | Years after settlement (NAD schedule) | 7 |
 
 The staff period is proposed Adventist Risk Management guidance. OSHA 29 CFR
@@ -908,10 +908,13 @@ its copies; a copy under a hold blocks the deletion.
 erased with the roster membership (the club's row, when the person has no other roster row left in that club), like class
 completions, and the removal's audit entry counts them (`masterGuideCandidatesErased`).
 
-**Incident reports for a minor** are kept until the person turns **31** (RSMo
-537.046). Incident records do not exist yet; the rule is recorded here and as a
-constant (`incidentReportMinorKeepUntilAge`, not used by any code today) for
-when they do.
+**Incident reports for a minor** are kept until the person turns **31**. This is
+a conservative internal choice for serious incident records, not a general legal
+requirement. RSMo 537.046 covers claims of child sexual abuse only (age 31, or 3
+years after discovery) and does not set a period for incident reports in
+general. The age is awaiting legal confirmation. Incident records do not exist
+yet; the rule is recorded here and as a constant
+(`incidentReportMinorKeepUntilAge`, not used by any code today) for when they do.
 
 **Backups.** 30 nightly copies, rolling. The sealed copies cover the long-term
 legal need, so the backups do not have to. (The Compose default

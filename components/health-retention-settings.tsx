@@ -47,7 +47,7 @@ const FIELDS: Array<{ key: HealthRetentionPeriodKey; label: string; unit: string
     key: "incidentMinorKeepUntilAge",
     label: "Accident or injury report involving a minor: keep until this birthday",
     unit: "age",
-    meaning: "An accident or injury report that involves a minor is kept until this birthday.",
+    meaning: "An accident or injury report that involves a minor is kept until this birthday. A cautious internal choice, not a general legal requirement; awaiting legal confirmation.",
     usedBy: "Recorded for later. Nothing reads it yet.",
   },
   {

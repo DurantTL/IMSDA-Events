@@ -17,7 +17,10 @@ import { ageOn, parseCalendarDate } from "@/modules/club-rosters/domain";
  *   starts the clock for a minor at age 21, so a minor's claim runs to 26.
  * - Iowa is shorter (2 years, or until 19 for a minor; Iowa Code 614.1(2) and
  *   614.8), so Missouri governs.
- * - RSMo 537.046: incident reports involving a minor are kept to age 31.
+ * - Incident reports involving a minor (age 31): RSMo 537.046 covers child sexual abuse claims only
+ *   (age 31, or 3 years after discovery). It is not a general rule for incident reports. Age 31 is a
+ *   conservative internal choice for serious incident records, not a legal requirement, and is
+ *   awaiting legal confirmation.
  */
 export const HEALTH_SNAPSHOT_RETENTION = {
   /** Younger than this on the event's first day is a minor. */
@@ -27,7 +30,9 @@ export const HEALTH_SNAPSHOT_RETENTION = {
   /** An adult's copy is kept this many years after the event's last day. */
   adultYearsAfterEvent: 5,
   /**
-   * Incident reports that involve a minor are kept until this birthday (RSMo 537.046).
+   * Incident reports that involve a minor are kept until this birthday. A conservative internal choice
+   * for serious incident records, not a general legal requirement (RSMo 537.046 covers child sexual
+   * abuse claims only); awaiting legal confirmation.
    * Incident records do not exist yet; this records the rule for when they do. Nothing reads it today.
    */
   incidentReportMinorKeepUntilAge: 31,
