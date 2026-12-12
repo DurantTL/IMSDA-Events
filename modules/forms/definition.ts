@@ -299,6 +299,15 @@ export function hasAttendeeTypePrices(field: { attendeeTypePricesCents?: unknown
   return filled(field.attendeeTypePricesCents) || filled(field.latePricing?.attendeeTypePricesCents) || (field.pricingWindows ?? []).some((window) => filled(window.attendeeTypePricesCents));
 }
 
+/** Why the whole-number message reads this way (#2187). */
+export const WHOLE_NUMBER_MESSAGE = "Enter a whole number.";
+
+/** A NUMBER field that is a quantity: charged a price each or credited per unit (#2187). It takes whole numbers only. */
+export function isWholeQuantityField(field: { type: string; priceCents?: number | undefined; creditCentsPerUnit?: number | undefined; attendeeTypePricesCents?: unknown; latePricing?: { priceCents?: number | undefined; attendeeTypePricesCents?: unknown } | undefined; pricingWindows?: ReadonlyArray<{ priceCents?: number | undefined; attendeeTypePricesCents?: unknown }> | undefined }): boolean {
+  if (field.type !== "NUMBER") return false;
+  return field.priceCents !== undefined || field.creditCentsPerUnit !== undefined || field.latePricing?.priceCents !== undefined || (field.pricingWindows ?? []).some((window) => window.priceCents !== undefined) || hasAttendeeTypePrices(field);
+}
+
 /** Why a field cannot take per-attendee-type prices, or undefined when it can (only the field itself; the form must also have a selector). */
 export function attendeeTypePricesRefusal(field: { type: string; scope: string; optionSource?: string | undefined; creditCentsPerUnit?: number | undefined }): string | undefined {
   if (field.optionSource === "ATTENDEE_TYPES") return "The attendee-type question itself cannot be priced by attendee type.";
@@ -2275,6 +2284,8 @@ export function typedAnswerProblem(field: RegistrationFormField, value: unknown,
   if (field.type === "NUMBER") {
     if (typeof value !== "number" && typeof value !== "string") return `${fieldDisplayLabel(field)} must be a number.`;
     if (isUnchangedFromStored(value, stored)) return null;
+    // A priced or credited quantity is a whole number (#2187); a saved decimal is flagged by `typedFieldNote`, not broken.
+    if (isWholeQuantityField(field) && validateNumber(value).ok && !Number.isInteger(Number(value))) return WHOLE_NUMBER_MESSAGE;
     const bounds = numberFieldBounds(field);
     if (bounds) {
       const check = validateNumber(value, { min: bounds.minimumAge, max: bounds.maximumAge, integer: true });

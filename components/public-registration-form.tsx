@@ -113,6 +113,7 @@ import {
   numberFieldBounds,
   SIGNATURE_NAME_MAX,
   typedFieldNote,
+  isWholeQuantityField,
   validateTestResponses,
   type ChoiceUsage,
   type FormCalculation,
@@ -2475,6 +2476,7 @@ export function PublicRegistrationForm({
             type={field.type === "EMAIL" ? "email" : field.type === "DATE" ? "date" : field.type === "NUMBER" ? "number" : "text"}
             min={field.type === "NUMBER" ? numberFieldBounds(field)?.minimumAge ?? 0 : field.type === "DATE" ? dateFieldBounds(field).min : undefined}
             max={field.type === "NUMBER" ? numberFieldBounds(field)?.maximumAge : field.type === "DATE" ? (isBirthDateField(field) ? pricingDate : undefined) : undefined}
+            step={field.type === "NUMBER" && isWholeQuantityField(field) ? 1 : undefined}
             inputMode={field.type === "EMAIL" ? "email" : field.type === "NUMBER" ? "numeric" : undefined}
             autoComplete={autoComplete}
             required={field.required && !excused}
