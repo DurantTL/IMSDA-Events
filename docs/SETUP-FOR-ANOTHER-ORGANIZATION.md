@@ -21,7 +21,7 @@ the conference's own host, so skip anything in it that names xCloud or
   a small server.
 - A domain name and a way to serve it over HTTPS. The app does not do HTTPS
   itself. A reverse proxy (nginx, Caddy or similar) must forward your domain to
-  the app's port (`APP_PORT`, default `3100`).
+  the app's port (`APP_PORT`, default `3100`, published on `127.0.0.1` only; see `APP_BIND_ADDRESS`).
 - An email service for account email: Resend or Amazon SES (see Email).
 - Optional: a Square account if you will take card payments (see Payments).
 - A person who can keep secrets safe and make backups. Several secrets cannot
@@ -220,7 +220,7 @@ variable. System administrators must also enrol a second factor (an
 authenticator app) the first time they sign in. Save the recovery codes it
 shows; each one signs you in once if you lose the authenticator.
 
-Invite colleagues from **People & access** (`/admin/people`). If an administrator
+Invite colleagues from **Staff and access** (`/admin/people`). If an administrator
 loses their authenticator and recovery codes, use
 `docker compose exec app npm run admin:reset-mfa -- --email them@example.org`.
 
@@ -275,7 +275,7 @@ underneath. Today, to use only club ministry:
   leave **Show on the public calendar** off. See
   [`EVENT-FEATURES.md`](EVENT-FEATURES.md).
 - Add clubs and churches under **Clubs and churches** (`/admin/organizations`)
-  and give the Clubs Administrator role from **People & access**.
+  and give the Clubs Administrator role from **Staff and access**.
 - Each club can switch on optional tools in its own Club settings. All are off
   by default. The list is in `modules/club-features/domain.ts`.
 - What cannot be hidden: the public header still shows Events and Calendar
@@ -369,11 +369,12 @@ built-in forms come from Platform settings (issue
 
 - **Content loaded on every start.** The `app` container's entrypoint runs
   `npm run club-forms:sync`, `lodging:sync`, `form-templates:sync`,
-  `event-content:sync` and `conference-supplies:sync`. They add the Camp
+  `event-content:sync`, `conference-supplies:sync` and `honors:sync`. They add the Camp
   Heritage and Sunnydale lodging templates, the Women's Retreat, Camp Meeting,
   Spring Camporee and Music Festival form templates, the Camp Meeting meal and
-  cancellation presets, the club form templates and the conference's club
-  supplies. They add or update their own rows only, and run again on each start.
+  cancellation presets, the club form templates, the conference's club
+  supplies and the honor catalog with its wiki facts and requirement text
+  (`prisma/seed-data/honors/NOTICE.md` gives the source and license). They add or update their own rows only, and run again on each start.
   This is event content, not branding. Treat it as examples you can ignore, not
   content you can remove today.
 - **Technical names that stay.** The calendar event `UID` ending, CSS class names

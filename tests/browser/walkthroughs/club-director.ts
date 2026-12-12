@@ -242,7 +242,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-forms": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Forms", "More");
+        return menuLink(ctx, "Records", "Records");
       },
       required: async (ctx) => {
         await open(ctx, `${ctx.clubPath}/forms`);
@@ -280,7 +280,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-events": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Club events", "Events");
+        return menuLink(ctx, "Events", "Events");
       },
       register: async (ctx) => {
         await open(ctx, `${ctx.clubPath}/events`);
@@ -360,7 +360,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-records": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Monthly Records", "Records");
+        return menuLink(ctx, "Records", "Records");
       },
       "open-month": async (ctx) => {
         await open(ctx, `${ctx.clubPath}/records`);
@@ -387,7 +387,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-records": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return menuLink(ctx, "Monthly Records", "Records");
+        return menuLink(ctx, "Records", "Records");
       },
       "open-report": async (ctx) => {
         await open(ctx, `${ctx.clubPath}/records`);
@@ -411,10 +411,10 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
     steps: {
       "open-help": async (ctx) => {
         await open(ctx, ctx.clubPath);
-        return ctx.page.getByRole("button", { name: "Forms help" });
+        return ctx.page.getByRole("button", { name: "Help", exact: true });
       },
       "help-choices": async (ctx) => {
-        await ctx.page.getByRole("button", { name: "Forms help" }).click();
+        await ctx.page.getByRole("button", { name: "Help", exact: true }).click();
         return { target: ctx.page.getByText("Having form issues?"), alsoMark: ctx.page.getByText("Need more help?") };
       },
       "support-contact": async (ctx) => {

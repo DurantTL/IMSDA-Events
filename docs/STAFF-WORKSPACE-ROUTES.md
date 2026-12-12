@@ -9,12 +9,15 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | Route | Previously reached from | Rail area | Tab | View | Phone | Menu line | Note | Source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `/admin` | System management | Admin | System administration | - | More, Areas | Admin menu | - | `app/(workspace)/admin/page.tsx` |
-| `/admin/accounts` | System management | People | People & access | - | More, Areas | People menu | - | `app/(workspace)/admin/accounts/page.tsx` |
+| `/admin/accounts` | System management | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/accounts/page.tsx` |
 | `/admin/analytics` | System management | Reports | Public analytics | - | More, Areas | Reports menu | - | `app/(workspace)/admin/analytics/page.tsx` |
 | `/admin/background-checks` | System management | Clubs | Club administration | Sterling Volunteers | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/background-checks/page.tsx` |
 | `/admin/calendar` | System management | Events | Conference calendar | - | bar: Events | Events menu | - | `app/(workspace)/admin/calendar/page.tsx` |
 | `/admin/club-forms` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/page.tsx` |
 | `/admin/club-forms/[templateKey]` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/[templateKey]/page.tsx` |
+| `/admin/club-forms/made-form-samples` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/page.tsx` |
+| `/admin/club-forms/made-form-samples/[sampleId]` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/[sampleId]/page.tsx` |
+| `/admin/club-forms/made-form-samples/new` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/made-form-samples/new/page.tsx` |
 | `/admin/club-forms/public-page` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/public-page/page.tsx` |
 | `/admin/club-forms/public-page/preview` | Page link | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/public-page/preview/page.tsx` |
 | `/admin/club-supplies` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-supplies/page.tsx` |
@@ -28,6 +31,9 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/clubs/import` | Page link | Clubs | Club summary | Import clubs | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/import/page.tsx` |
 | `/admin/clubs/invites` | System management | Clubs | Club leaders | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/invites/page.tsx` |
 | `/admin/clubs/leaders` | System management | Clubs | Club leaders | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/leaders/page.tsx` |
+| `/admin/clubs/master-guide` | System management | Clubs | Club administration | Master Guide investiture | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/master-guide/page.tsx` |
+| `/admin/clubs/message-builder` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/page.tsx` |
+| `/admin/clubs/message-builder/[draftId]` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/[draftId]/page.tsx` |
 | `/admin/clubs/reports` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/page.tsx` |
 | `/admin/clubs/reports/[organizationId]/[month]` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/[organizationId]/[month]/page.tsx` |
 | `/admin/clubs/reports/year-end` | Page link | Clubs | Monthly Records | Club Year-End Reports | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/year-end/page.tsx` |
@@ -70,9 +76,9 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/organizations/import` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/import/page.tsx` |
 | `/admin/organizations/map-locations` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/map-locations/page.tsx` |
 | `/admin/pauses` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/pauses/page.tsx` |
-| `/admin/people` | System management | People | People & access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/page.tsx` |
-| `/admin/people/[kind]/[id]` | System management | People | People & access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/[kind]/[id]/page.tsx` |
-| `/admin/people/invite-lookup` | Page link | People | People & access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/invite-lookup/page.tsx` |
+| `/admin/people` | System management | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/page.tsx` |
+| `/admin/people/[kind]/[id]` | System management | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/[kind]/[id]/page.tsx` |
+| `/admin/people/invite-lookup` | Page link | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/people/invite-lookup/page.tsx` |
 | `/admin/problem-reports` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/problem-reports/page.tsx` |
 | `/admin/question-library` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/question-library/page.tsx` |
 | `/admin/readiness` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/readiness/page.tsx` |
@@ -80,7 +86,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/site-content` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/site-content/page.tsx` |
 | `/admin/site-content/preview` | Page link | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/site-content/preview/page.tsx` |
 | `/admin/system-report` | System management | Reports | System report | - | More, Areas | Reports menu | - | `app/(workspace)/admin/system-report/page.tsx` |
-| `/admin/team` | System management | People | People & access | - | More, Areas | People menu | - | `app/(workspace)/admin/team/page.tsx` |
+| `/admin/team` | System management | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/team/page.tsx` |
 | `/admin/youth` | System management | Clubs | youth-directory | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/youth/page.tsx` |
 | `/archived-events` | System management | Events | Archived events | - | bar: Events | Events menu | - | `app/archived-events/page.tsx` |
 | `/check-in` | Event sidebar | Events (inside an event) | Check-in | Arrivals | bar: Check-in | Event menu | - | `app/(workspace)/check-in/page.tsx` |
@@ -89,8 +95,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/check-in/badges` | Page link | Events (inside an event) | Check-in | Name badges | bar: Check-in | Event menu | - | `app/(workspace)/check-in/badges/page.tsx` |
 | `/check-in/passes` | Page link | Events (inside an event) | Check-in | Attendee passes | bar: Check-in | Event menu | - | `app/(workspace)/check-in/passes/page.tsx` |
 | `/communications` | Event sidebar | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/page.tsx` |
-| `/communications/scheduled` | Page link | Events (inside an event) | Communications | Scheduled emails | More, This event | Event menu | - | `app/(workspace)/communications/scheduled/page.tsx` |
-| `/community` | More directory | Events (inside an event) | Communications | Attendee community | More, This event | Event menu | - | `app/(workspace)/community/page.tsx` |
+| `/communications/scheduled` | Page link | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/scheduled/page.tsx` |
+| `/community` | More directory | Events (inside an event) | Communications | - | More, This event | Event menu | - | `app/(workspace)/community/page.tsx` |
 | `/event-setup` | System management | Events | Create an event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/page.tsx` |
 | `/event-setup/copy` | System management | Events | Copy from a past event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/copy/page.tsx` |
 | `/event-setup/from-template` | Page link | Events | Create an event | - | bar: Events | Events menu | - | `app/(workspace)/event-setup/from-template/page.tsx` |
@@ -116,6 +122,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/help/glossary` | Page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/(workspace)/help/glossary/page.tsx` |
 | `/home` | Page link | Home | Needs you | - | bar: Home | Home menu | - | `app/(workspace)/home/page.tsx` |
 | `/home/coming-up` | Page link | Home | Coming up | - | bar: Home | Home menu | - | `app/(workspace)/home/coming-up/page.tsx` |
+| `/home/shared-forms` | Page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/(workspace)/home/shared-forms/page.tsx` |
+| `/home/shared-forms/[formId]` | Page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/(workspace)/home/shared-forms/[formId]/page.tsx` |
 | `/imports` | More directory | Events (inside an event) | Registrations | Imports | More, This event | Event menu | - | `app/(workspace)/imports/page.tsx` |
 | `/information-forms` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/information-forms/page.tsx` |
 | `/information-forms/responses` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/information-forms/responses/page.tsx` |
@@ -132,6 +140,12 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/clubs/[organizationId]` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/clubs/[organizationId]/page.tsx` |
 | `/more/clubs/reports` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/clubs/reports/page.tsx` |
 | `/more/clubs/reports/[organizationId]/[month]` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/clubs/reports/[organizationId]/[month]/page.tsx` |
+| `/more/constituency-session` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/page.tsx` |
+| `/more/constituency-session/badges` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/badges/page.tsx` |
+| `/more/constituency-session/check-in` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/check-in/page.tsx` |
+| `/more/constituency-session/churches` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/churches/page.tsx` |
+| `/more/constituency-session/quorum` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/quorum/page.tsx` |
+| `/more/constituency-session/submissions` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/submissions/page.tsx` |
 | `/more/debrief` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/debrief/page.tsx` |
 | `/more/emergency-plan` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/emergency-plan/page.tsx` |
 | `/more/emergency-plan/print` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/emergency-plan/print/page.tsx` |
@@ -178,7 +192,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/team-results` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/team-results/page.tsx` |
 | `/overview` | Event sidebar | Events (inside an event) | Event home | Event home | More, This event | Event menu | - | `app/(workspace)/overview/page.tsx` |
 | `/people` | Event sidebar | Events (inside an event) | Registrations | All registrations | More, This event | Event menu | - | `app/(workspace)/people/page.tsx` |
-| `/people/attendees` | More directory | Events (inside an event) | Registrations | Attendee list | More, This event | Event menu | - | `app/(workspace)/people/attendees/page.tsx` |
+| `/people/anonymize` | Page link | Admin | System administration | - | More, Areas | Admin menu | - | `app/(workspace)/people/anonymize/page.tsx` |
+| `/people/attendees` | More directory | Events (inside an event) | Registrations | Attendees | More, This event | Event menu | - | `app/(workspace)/people/attendees/page.tsx` |
 | `/people/bulk-actions` | Page link | Events (inside an event) | Registrations | All registrations | More, This event | Event menu | - | `app/(workspace)/people/bulk-actions/page.tsx` |
 | `/people/directory-review` | Page link | Events (inside an event) | Registrations | Review queues | More, This event | Event menu | - | `app/(workspace)/people/directory-review/page.tsx` |
 | `/people/duplicates` | Page link | Events (inside an event) | Registrations | Review queues | More, This event | Event menu | - | `app/(workspace)/people/duplicates/page.tsx` |
@@ -192,10 +207,11 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/people/staff-invitations` | Page link | Events (inside an event) | Registrations | Review queues | More, This event | Event menu | - | `app/(workspace)/people/staff-invitations/page.tsx` |
 | `/people/staff-invitations/approvals` | Page link | Events (inside an event) | Registrations | Review queues | More, This event | Event menu | - | `app/(workspace)/people/staff-invitations/approvals/page.tsx` |
 | `/registration-builder` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/registration-builder/page.tsx` |
+| `/search` | Page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/(workspace)/search/page.tsx` |
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-186 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+202 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 
@@ -227,7 +243,7 @@ Each Admin tab (Events, Clubs, People, Forms, Catalogs and settings) opens its o
 | Check-in passes, badges and keys (`/check-in/passes`, `/check-in/badges`, `/check-in/assets`) | Views of the Check-in tab: Attendee passes, Name badges, Keys and items |
 | `/finance` sub-pages (Owed by churches, Billing responsibility, Attendance reconciliation, Scholarship fund, Invoices, Cancellation rules and requests, Unmatched Square payments, Ledger check) | Money > Payments owns them for the marking, and the Payments page keeps its tool links; the "More money tools" grouped page waits for #1575 and is not listed until it exists |
 | `/people` sub-pages (Find duplicates, Directory review, Teams waiting for a club, Responsible adults, Staff invitations) | Registrations > Review queues owns them (#1574): the grouped page lists each one the person can open as a card, with a count where its own page already has one. `/people/matches` stays with All registrations |
-| Imports, Attendee list | Views of the Registrations tab |
+| Imports, Attendees | Views of the Registrations tab |
 | Honors Weekend classes, instructors, rosters and schedule (`/more/honors/**`) | Event setup (the `/more` page, grouped cards) lists the classes card under Program, and the classes page links the other three |
 | Event features (`/more/features`) | A card in the Basics group of Event setup (the tab has no view strip) |
 | Event module requests (`/admin/feature-requests`) | The Event module requests section of the System administration dashboard (`/admin`); it is the page's own title now |

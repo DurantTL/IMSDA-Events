@@ -20,7 +20,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("@/lib/logger", () => ({ logError: mocks.logError, logInfo: vi.fn(), logWarn: vi.fn() }));
+vi.mock("@/lib/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/logger")>()),
+  logError: mocks.logError,
+  logInfo: vi.fn(),
+  logWarn: vi.fn(),
+}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ attendeeSession: { findUnique: mocks.sessionFind }, attendeeAccount: { findUnique: mocks.accountFind } }) }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkAttendeeSignInCodeSendRateLimit: mocks.checkSend }));
 vi.mock("@/modules/attendee-accounts/sign-in-code-service", () => ({

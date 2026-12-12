@@ -43,11 +43,20 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "events/[eventId]/baptism-follow-up/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/baptism-follow-up/settings/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/baptism-follow-up/[followUpId]/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  // Recognitions (#1683): the one narrow write an Area Coordinator has (switch the tool, list, mark and undo their own marks, scan; no rename or switching off a recognition, Caleb, Dec 7), the coordinator's own account only.
+  "events/[eventId]/recognitions/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/settings/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/marks/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
+  "events/[eventId]/recognitions/scan/route.ts": { gate: "requireAreaCoordinatorRecognitionActor", actingStaff: "refused" },
   "events/[eventId]/club-teachers/route.ts": { gate: "requireAreaCoordinatorTeacherActor", actingStaff: "refused" },
   "events/[eventId]/event-scoring/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "events/[eventId]/inspections/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "events/[eventId]/inspections/import/route.ts": { gate: "requireAreaCoordinatorScoringActor", actingStaff: "refused" },
   "team-permissions/[permissionId]/route.ts": { gate: "currentAreaCoordinator", actingStaff: "refused" },
+  // Gate mode (#1684): the switch, the lookup and the arrival log are the coordinator's own account only; acting staff use Check-in instead.
+  "events/[eventId]/gate/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/gate/lookup/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  "events/[eventId]/gate/arrival/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   // Exports (#1760, #1761): POST only for the cross-site check; they write only the audit log, never club data.
   "roster-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },
   "records-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },
@@ -62,6 +71,8 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "tlt-directory/suggestion/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   "tlt-directory/move-up/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   // TLT staffing (#1678): the TLT director's own account only.
+  // A club-made form shared with the coordinator (#2099): a POST for the audited CSV; the coordinator's own account with a live grant only.
+  "shared-forms/[formId]/csv/route.ts": { gate: "requireMadeFormHelper", actingStaff: "refused" },
   "tlt-staffing/[eventId]/assignments/route.ts": { gate: "requireTltDirectorStaffingActor", actingStaff: "refused" },
 };
 

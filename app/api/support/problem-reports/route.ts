@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { logError } from "@/lib/logger";
@@ -44,7 +45,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const input = problemReportInputSchema.parse(await request.json().catch(() => ({})));
+    const input = problemReportInputSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES).catch(() => ({})));
 
     const rateLimit = await checkProblemReportRateLimit(request, input.email);
     if (!rateLimit.allowed) {

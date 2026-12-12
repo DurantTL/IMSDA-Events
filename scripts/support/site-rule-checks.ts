@@ -71,7 +71,7 @@ const NOT_A_RECORD_STATUS = [...Object.values(clubDirectorRoleLabels), "Clear", 
  *    in that order of severity;
  *  - neutral reading labels (grey, never OK): "Unavailable", "Count only", "Not run yet";
  *  - progress: "N of M ticked", "Ticked", "Not ticked";
- *  - summaries (#2025): "Configured", "Not configured", "N forms on", "All published", "Nothing paused", "N of M paused",
+ *  - summaries (#2025): "Configured", "Not configured", "N forms on", "N club forms turned on", "N forms open", "All published", "Nothing paused", "N of M paused",
  *    "Nearly full", "Full", "Clash", the calendar and platform settings notes ("On calendar", "Deadline", "Possible match",
  *    "Linked to an event", "Affects everyone", "Central value", "A template copy", "Owned by Email", "Not separate yet"), "Needs gender, current class", "Version 2", "Published (version 2)";
  *  - tallies of the above: "N OK", "N check soon", "N need attention", "N unavailable", "N count only".
@@ -95,7 +95,7 @@ const TICK_WORDS = ["Ticked", "Not ticked"];
 const CONFIGURATION_WORDS = ["Configured", "Not configured"];
 // Hub-card summaries (a count of what is on or paused, or nothing outstanding) and a class's seat and clash flags on the
 // Honors schedule: they describe a tally or a capacity, not a record.
-const SUMMARY_LABELS = [/^\d+ forms? on$/, /^All published$/, /^Nothing paused$/, /^\d+ of \d+ paused$/];
+const SUMMARY_LABELS = [/^\d+ forms? on$/, /^\d+ club forms? turned on$/, /^\d+ forms? open$/, /^All published$/, /^Nothing paused$/, /^\d+ of \d+ paused$/];
 const CAPACITY_WORDS = ["Nearly full", "Full", "Clash"];
 // Calendar settings and Platform settings chips that say what a row is or who it reaches, not the state of a record (#2025).
 const SETTINGS_NOTE_WORDS = ["On calendar", "Deadline", "Possible match", "Linked to an event", "Affects everyone", "Central value", "A template copy", "Owned by Email", "Not separate yet"];
@@ -861,9 +861,9 @@ export async function checkChipsAndBadges(page: Page, rec: Recorder, name: strin
   }
 }
 
-// Reviewed own looks. The portal masthead's outlined action (Sign out and friends, `club-portal-masthead-view.module.css`
-// `.action`, #1319) is the club portal's approved header button, the reference look for every portal masthead (L9, #1555).
-const REVIEWED_OWN_LOOK = /retryButton|resetButton|skip|linkButton|productSelect|undo|chipRemove|masthead-view-module__\w+__action/;
+// Reviewed own looks. The account shell bar's outlined action (Sign out and friends, `account-shell-bar.module.css` `.action`,
+// the look of the club portal's approved header button #1319) is the account's header button (L9, #1555).
+const REVIEWED_OWN_LOOK = /retryButton|resetButton|skip|linkButton|productSelect|undo|chipRemove|masthead-view-module__\w+__action|account-shell-bar-module__\w+__action/;
 
 /** L5: buttons use the shared classes (no button styled by a module class alone), main and light buttons have a hover look, a disabled button shows the not-allowed cursor. */
 export async function checkButtons(page: Page, rec: Recorder, name: string) {

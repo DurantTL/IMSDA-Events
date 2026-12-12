@@ -35,6 +35,8 @@ import {
 } from "lucide-react";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { BrandLink } from "@/components/brand-link";
+import { publicExploreLinks } from "@/components/public-explore-nav";
+import { SharedTopBar } from "@/components/shared-top-bar";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { ChurchInvoiceNotice, ChurchInvoiceReviewFacts } from "@/components/church-invoice-notice";
@@ -111,6 +113,7 @@ import {
   numberFieldBounds,
   SIGNATURE_NAME_MAX,
   typedFieldNote,
+  isWholeQuantityField,
   validateTestResponses,
   type ChoiceUsage,
   type FormCalculation,
@@ -353,6 +356,8 @@ export type PublicRegistrationFormProps = {
   securityCheck?: SecurityCheckConfig;
   /** The help contact for the small "Forms help" link under Submit (#1445); absent (the embed) leaves the link off. */
   formsHelpContact?: FormsHelpContact;
+  /** The server-rendered Help button and Sign in / My account links for the shared top bar (`PublicBarHelp`, `PublicHeaderSessionLinks`). Without them the bar shows the logo, the pill and the tabs only. */
+  topBarSlots?: { help?: ReactNode; account?: ReactNode };
   /**
    * Club registration (#358): the people come from the club roster, so the
    * party is fixed (no add, remove, or CSV) and their roster-owned fields are
@@ -400,6 +405,8 @@ export type PublicRegistrationFormProps = {
      * still must pass. The server applies the same rule.
      */
     previousResponses?: Record<string, FormResponses>;
+    /** The once-asked answers as saved on the registration, treated the same way as `previousResponses` (#2187). */
+    previousRegistrationResponses?: FormResponses;
     submitLabel?: string;
     /** Rendered under a person's details: their location and classes, chosen here rather than on a separate step (#650). */
     renderAttendeeExtras?: (attendee: RosterAttendee, index: number) => ReactNode;
@@ -578,6 +585,7 @@ export function PublicRegistrationForm({
   group,
   securityCheck = null,
   formsHelpContact,
+  topBarSlots,
 }: PublicRegistrationFormProps) {
   const securityCheckRef = useRef<SecurityCheckHandle>(null);
   // Staff sending for the registrant (#1510): the paper location, the override reason, and a rule the server named at submit.
@@ -2414,7 +2422,7 @@ export function PublicRegistrationForm({
     // The same inline check as club forms (#855, #1193). A saved answer left alone that fails today's rules is flagged
     // for correcting but never blocks; a changed one shows its message once the person leaves the field. The server
     // decides on its own by comparing with what is stored; this only guides. The message never carries the value.
-    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : undefined;
+    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : club?.previousRegistrationResponses?.[field.key];
     const typed = issue ? { message: "", flagged: false, invalid: false } : typedFieldNote(field, context.values[field.key], storedAnswer, Boolean(typedTouched[id]));
     const typedNote = typed.message;
     const typedNoteId = `${id}_typed`;
@@ -2470,6 +2478,7 @@ export function PublicRegistrationForm({
             type={field.type === "EMAIL" ? "email" : field.type === "DATE" ? "date" : field.type === "NUMBER" ? "number" : "text"}
             min={field.type === "NUMBER" ? numberFieldBounds(field)?.minimumAge ?? 0 : field.type === "DATE" ? dateFieldBounds(field).min : undefined}
             max={field.type === "NUMBER" ? numberFieldBounds(field)?.maximumAge : field.type === "DATE" ? (isBirthDateField(field) ? pricingDate : undefined) : undefined}
+            step={field.type === "NUMBER" && isWholeQuantityField(field) ? 1 : undefined}
             inputMode={field.type === "EMAIL" ? "email" : field.type === "NUMBER" ? "numeric" : undefined}
             autoComplete={autoComplete}
             required={field.required && !excused}
@@ -3295,6 +3304,7 @@ export function PublicRegistrationForm({
         ? [definition.payment.paymentMethodFieldKey]
         : undefined,
       previousResponses: club?.previousResponses,
+      previousRegistrationResponses: club?.previousRegistrationResponses,
     });
   }
 
@@ -3564,12 +3574,13 @@ export function PublicRegistrationForm({
     return (
       <ConfirmationShell className="public-registration-page">
         {!staffSubmit && (
-        <header className="public-registration-header">
-          <div className="public-registration-header-inner">
-            <BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />
-            <span className="public-registration-secure">{waitlisted ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {waitlisted ? "Waitlist request received" : "Registration received"}</span>
-          </div>
-        </header>
+        <SharedTopBar
+          account={topBarSlots?.account}
+          brand={<BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />}
+          brandAddon={<span className="public-registration-secure">{waitlisted ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {waitlisted ? "Waitlist request received" : "Registration received"}</span>}
+          help={topBarSlots?.help}
+          links={publicExploreLinks()}
+        />
         )}
         <section className="public-registration-confirmation-wrap">
           <article className="public-registration-confirmation">
@@ -3717,12 +3728,13 @@ export function PublicRegistrationForm({
     <Shell className={club ? "public-registration-page club-registration-form" : "public-registration-page"}>
       {confirmDialog}
       {!club && !staffSubmit && (<>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />
-          <span className="public-registration-secure">{joiningWaitlist ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {joiningWaitlist ? "Event waitlist" : "Secure event registration"}</span>
-        </div>
-      </header>
+      <SharedTopBar
+        account={topBarSlots?.account}
+        brand={<BrandLink className="public-registration-brand public-event-brand-link" target={embedded ? "_top" : undefined} wordmark />}
+        brandAddon={<span className="public-registration-secure">{joiningWaitlist ? <Clock3 size={16} aria-hidden="true" /> : <LockKeyhole size={16} aria-hidden="true" />} {joiningWaitlist ? "Event waitlist" : "Secure event registration"}</span>}
+        help={topBarSlots?.help}
+        links={publicExploreLinks()}
+      />
       <TranslateHint />
 
       <RegistrationBannerStrip />
@@ -3836,6 +3848,15 @@ export function PublicRegistrationForm({
                 );
               })}
             </ol>
+            {/* Phones show only the current pill's label, so the whole path is spelled out in words here (screen readers use the list above). */}
+            <p aria-hidden="true" className="public-registration-step-path">
+              {stepItems.map((item, position) => (
+                <span className={item.isCurrent ? "is-current" : undefined} key={item.step.id}>
+                  {position > 0 && <span className="public-registration-step-path-sep"> › </span>}
+                  {item.index + 1}. {item.step.shortLabel}
+                </span>
+              ))}
+            </p>
             {stepItems.some((item) => item.clickable) && (
               <p className="public-registration-step-hint">Tap a step to go back</p>
             )}

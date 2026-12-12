@@ -3,9 +3,10 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import { everyTermMatches, insensitiveContains } from "@/lib/server-search";
 import {
-  STAFF_SEARCH_GROUP_LIMIT,
   STAFF_SEARCH_RECORD_SELECTS as select,
   interleaveRecords,
+  pageStaffSearchGroup,
+  staffSearchTake,
   staffCalendarEntryHref,
   staffClubApplicationHref,
   staffClubFormHref,
@@ -14,6 +15,7 @@ import {
   staffInformationFormHref,
   staffSearchRecordWhere as where,
   type StaffSearchGroup,
+  type StaffSearchPaging,
   type StaffSearchRecord,
 } from "@/modules/staff-search/domain";
 
@@ -33,15 +35,14 @@ import {
 
 export type OtherRecordsAccess = { systemAdmin: boolean; clubsAdministration: boolean };
 
-const take = STAFF_SEARCH_GROUP_LIMIT + 1;
-
 export const hasOtherRecordsAccess = (access: OtherRecordsAccess): boolean => access.systemAdmin || access.clubsAdministration;
 
 /** One search word against a title or name column. */
 const titleMatches = <K extends string>(field: K) => (term: string) => ({ [field]: insensitiveContains(term) }) as Record<K, ReturnType<typeof insensitiveContains>>;
 
 /** The records for the box. The caller has checked `hasOtherRecordsAccess`; each kind is read only when its page opens for this viewer. */
-export async function findOtherRecordsForSearch(terms: string[], access: OtherRecordsAccess): Promise<StaffSearchGroup<StaffSearchRecord>> {
+export async function findOtherRecordsForSearch(terms: string[], access: OtherRecordsAccess, seeAllHref: string, paging: StaffSearchPaging): Promise<StaffSearchGroup<StaffSearchRecord>> {
+  const take = staffSearchTake(paging);
   const prisma = getPrisma();
   const { systemAdmin, clubsAdministration } = access;
   const [informationForms, clubForms, honors, entries, applications, orders] = await Promise.all([
@@ -106,8 +107,6 @@ export async function findOtherRecordsForSearch(terms: string[], access: OtherRe
     applications.map((row) => ({ id: row.id, kind: "Club application", title: row.clubName, where: where.clubApplication(row.status), href: staffClubApplicationHref(row.id) })),
     orders.map((row) => ({ id: row.id, kind: "Club order", title: row.club.name, where: where.clubOrder(row.status, row.submittedAt), href: staffClubOrdersHref() })),
   ];
-  const rows = interleaveRecords(kinds);
-  // No "See all" link yet: the full results page (#2109) supplies it.
-  const more = rows.length > STAFF_SEARCH_GROUP_LIMIT;
-  return { items: rows.slice(0, STAFF_SEARCH_GROUP_LIMIT), more, seeAllHref: null };
+  // Each kind is read to the end of the page plus one, so taking turns between kinds gives the same rows on every page.
+  return pageStaffSearchGroup(interleaveRecords(kinds), seeAllHref, paging);
 }

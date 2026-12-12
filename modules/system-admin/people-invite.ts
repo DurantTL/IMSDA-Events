@@ -261,11 +261,11 @@ export async function invitePerson(actorUserId: string, input: PeopleInviteInput
   if (inviteFamily) {
     const prisma = getPrisma();
     if (access.areaCoordinator && await findOpenAreaCoordinatorInvite(prisma, email)) {
-      throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending Area Coordinator invite for ${email}. Resend or cancel it from People & access.`);
+      throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending Area Coordinator invite for ${email}. Resend or cancel it from Staff and access.`);
     }
     for (const club of access.clubs) {
       if (await findOpenClubInvite(prisma, { organizationId: club.organizationId, email, role: club.role })) {
-        throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending club invite for ${email} with that role. Resend or cancel it from People & access.`);
+        throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending club invite for ${email} with that role. Resend or cancel it from Staff and access.`);
       }
     }
   }
@@ -300,7 +300,7 @@ export async function invitePerson(actorUserId: string, input: PeopleInviteInput
     } catch (error) {
       // The partial unique index on open Area Coordinator invites: two invites for one email racing each other.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending invite for ${email}. Resend or cancel it from People & access.`);
+        throw new PeopleInviteError("ALREADY_INVITED", `There's already a pending invite for ${email}. Resend or cancel it from Staff and access.`);
       }
       throw error;
     }

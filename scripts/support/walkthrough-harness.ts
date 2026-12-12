@@ -14,6 +14,7 @@
  * coordinator walkthroughs the clubs already in the database). Their "before" state is saved to a marker file in the OS temp directory before anything changes;
  * the end of the run, SIGINT and SIGTERM restore it, and so does the next run if this one was killed (walkthrough-restore.ts).
  */
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./server-session-cookie";
 import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -234,7 +235,7 @@ export async function runWalkthroughHarness(options: HarnessOptions): Promise<Ha
             const { staffSessionCookie } = await import("../../modules/security/session-cookies");
             const staffSession = await createDatabaseSession(fixtures.walkthroughClubsAdmin.id, null);
             staffTokens.push(staffSession.token);
-            await context.addCookies([{ name: staffSessionCookie.legacyName, value: staffSession.token, url: baseUrl, httpOnly: true, expires: Math.floor(staffSession.expiresAt.getTime() / 1000) }]);
+            await context.addCookies([{ name: serverCookieName(staffSessionCookie), value: staffSession.token, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: Math.floor(staffSession.expiresAt.getTime() / 1000) }]);
             return;
           }
           const accountId = start === "signed-in" ? fixtures.walkthroughIds.director : start === "signed-in-family" ? fixtures.walkthroughFamily.id : fixtures.walkthroughCoordinator.id;
@@ -242,7 +243,7 @@ export async function runWalkthroughHarness(options: HarnessOptions): Promise<Ha
           if (start === "signed-in-family") await fixtures.enrolPlaceholderTwoStep(prisma, fixtures.walkthroughFamily.id);
           const session = await sessionStore.createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() });
           tokens.push(session.token);
-          await context.addCookies([{ name: attendeeSessionCookie.legacyName, value: session.token, url: baseUrl, httpOnly: true, expires: Math.floor(session.expiresAt.getTime() / 1000) }]);
+          await context.addCookies([{ name: serverCookieName(attendeeSessionCookie), value: session.token, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: Math.floor(session.expiresAt.getTime() / 1000) }]);
         };
         const walkthroughContext: WalkthroughContext = {
           page,

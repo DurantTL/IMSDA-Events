@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   listPublicClubs: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/site-content/hub-content", async () => ({ getPublishedHubContent: async () => ({ ...(await import("@/modules/site-content/hub-content-domain")).defaultHubContent(), navLinks: [{ label: "Unexpected category", href: "/unexpected-category" }] }) }));
 // The header's session links read cookies and the database (#1009); they have their own tests.

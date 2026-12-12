@@ -9,9 +9,11 @@ import { DraftRestoredNotice } from "@/components/draft-restored-notice";
 import { useAnswerDraft } from "@/components/use-answer-draft";
 import { shortHash } from "@/modules/forms/answer-draft";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
-import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers } from "@/components/club-form-state";
+import { clubFormIsDirty, dropStaleRankedChoices, clubFormUnsavedMessage, rankLabel, rankedMaximum, toggleRankedChoice, withAutoDateAnswers, withDefaultCheckedAnswers } from "@/components/club-form-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { LockKeyhole } from "lucide-react";
+import type { ReactNode } from "react";
+
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { DateInput } from "@/components/club-form-date-input";
 import { inputAttributesFor } from "@/lib/field-validation";
@@ -28,6 +30,7 @@ import {
   isFieldVisible,
   todayDateValue,
   typedAnswerProblem,
+  isWholeQuantityField,
   type RegistrationFormDefinition,
   type RegistrationFormField,
 } from "@/modules/forms/definition";
@@ -42,7 +45,12 @@ type Props = {
   /** Today in the conference zone (Chicago), from the server, so signing dates fill in the same day on both sides (#719). */
   todayDate?: string;
   /** An outing permission slip's details (#1672), shown read-only inside the permission section. Never answers: the server sets them. */
-  outing?: { detailRows: Array<{ label: string; value: string }>; sectionId: string } | null;
+  outing?: {
+    detailRows: Array<{ label: string; value: string }>;
+    sectionId: string;
+    /** The child a slip sent for one roster member is for (#2146), shown read-only in its section: the parent can't type another name. */
+    child?: { name: string; label: string; sectionId: string } | null;
+  } | null;
   /** Public open application only (#1399): from `securityCheckConfigForPage()`; null while Turnstile is off. */
   securityCheck?: SecurityCheckConfig;
 } & (
@@ -58,7 +66,7 @@ type Props = {
     doneHref: string;
   }
   /** `madeForm` (#2098): a club-made form's link, answered at its own API and kept apart in the local draft; its button says Send answers. */
-  | { mode: "link"; token: string; madeForm?: boolean }
+  | { mode: "link"; token: string; madeForm?: boolean; costPanel?: (answers: Answers) => { panel: ReactNode; submitLabel: string | null } }
   /** A public open application (#1229): anyone with the link, who picks their club (id and name only) or "Not listed". */
   | { mode: "open"; templateKey: string; clubs: Array<{ id: string; name: string }> }
 );
@@ -90,7 +98,8 @@ export function ClubFormFillIn(props: Props) {
   const today = props.todayDate ?? todayDateValue();
   const [initialAnswers] = useState<Answers>(() => {
     const cleaned = dropStaleRankedChoices(props.definition, props.initialAnswers ?? {});
-    if (props.mode !== "club") return withAutoDateAnswers(props.definition, cleaned, today, true);
+    // A box that starts checked (#1685) is set only on a parent-facing form nobody has saved yet (private link or public). A director typing a paper form starts it unchecked, so nothing is consented on a family's behalf.
+    if (props.mode !== "club") return withDefaultCheckedAnswers(props.definition, withAutoDateAnswers(props.definition, cleaned, today, true));
     return props.submissionId ? cleaned : withAutoDateAnswers(props.definition, cleaned, today);
   });
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
@@ -102,6 +111,8 @@ export function ClubFormFillIn(props: Props) {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [notice, setNotice] = useState("");
   const [doneMessage, setDoneMessage] = useState("");
+  /** A club-made form's own card checkout (#2100), set when the club takes card payment and the form has a fee. */
+  const [payPath, setPayPath] = useState("");
   // Open applications: the club choice, and one key per fill so a repeated submit returns the first result (#1229).
   const [clubChoice, setClubChoice] = useState("");
   const [unlistedClubName, setUnlistedClubName] = useState("");
@@ -253,6 +264,7 @@ export function ClubFormFillIn(props: Props) {
         issues?: Issue[];
         submission?: { id: string; status: string };
         confirmationMessage?: string;
+        payPath?: string;
       };
       if (!response.ok) {
         // A single-use link that is already used or withdrawn (404): the saved answers have nowhere to go.
@@ -265,6 +277,10 @@ export function ClubFormFillIn(props: Props) {
       answerDraft.clear();
       if (props.mode !== "club") {
         setDoneMessage(result.confirmationMessage ?? "Thank you. Your form has been received.");
+        if (typeof result.payPath === "string" && result.payPath.startsWith("/pay/club/")) {
+          setPayPath(result.payPath);
+          window.location.assign(result.payPath);
+        }
         return;
       }
       if (submit) {
@@ -282,11 +298,16 @@ export function ClubFormFillIn(props: Props) {
     }
   }
 
+  // A club-made form's cost (#2100): a panel and a button label worked out from the answers so far. Display only; the server
+  // works the amount out again from the answers it stores.
+  const cost = props.mode === "link" && props.costPanel ? props.costPanel(answers) : null;
+
   if (doneMessage) {
     return (
       <div className="inline-notice success club-form-done" role="status">
         <strong>{doneMessage}</strong>
         {props.mode === "link" && <span> This link has now been used and cannot be opened again.</span>}
+        {payPath && <span> <a href={payPath}>Pay by card</a> (we are taking you there now).</span>}
       </div>
     );
   }
@@ -350,12 +371,24 @@ export function ClubFormFillIn(props: Props) {
       {definition.sections.map((section) => {
         const fields = section.fields.filter((field) => isFieldVisible(field, answers));
         const outingDetails = props.outing && props.outing.sectionId === section.id ? props.outing.detailRows : null;
-        if (fields.length === 0 && !outingDetails) return null;
+        const pinnedChild = props.outing?.child && props.outing.child.sectionId === section.id ? props.outing.child : null;
+        if (fields.length === 0 && !outingDetails && !pinnedChild) return null;
         return (
           <fieldset className="public-manage-card form-stack" disabled={saving} key={section.id}>
             <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
             {section.description && <p className="field-help">{section.description}</p>}
             {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index}>{note}</p>)}
+            {pinnedChild && (
+              <>
+                <p className="field-help">This slip is for one child only. Each child in the club gets their own slip.</p>
+                <dl className="club-form-answers" data-testid="outing-child">
+                  <div>
+                    <dt>{pinnedChild.label}</dt>
+                    <dd translate="no">{pinnedChild.name}</dd>
+                  </div>
+                </dl>
+              </>
+            )}
             {outingDetails && (
               <>
                 <p className="field-help">These details were set by the club. You don&apos;t need to type them.</p>
@@ -397,6 +430,8 @@ export function ClubFormFillIn(props: Props) {
         );
       })}
 
+      {cost?.panel}
+
       {answerDraft.notice && (
         <DraftRestoredNotice
           kind={answerDraft.notice}
@@ -424,7 +459,7 @@ export function ClubFormFillIn(props: Props) {
         {props.mode === "club" && (
           <button className="secondary-button" disabled={saving} onClick={() => void send(false)} type="button">Save draft</button>
         )}
-        <SubmitButton className="primary-button" label={props.mode === "link" && props.madeForm ? "Send answers" : "Submit form"} submitting={saving} submittingLabel={props.mode === "link" && props.madeForm ? "Sending…" : "Submitting…"} />
+        <SubmitButton className="primary-button" label={props.mode === "link" && props.madeForm ? (cost?.submitLabel ?? "Send answers") : "Submit form"} submitting={saving} submittingLabel={props.mode === "link" && props.madeForm ? "Sending…" : "Submitting…"} />
       </div>
     </form>
   );
@@ -564,8 +599,10 @@ export function FieldInput({
       return (
         <label className={`checkbox-label ${className ?? "club-form-field-wide"}`}>
           <input {...controlProps} checked={value === true} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
-          {label}
-          {help}
+          <span className="checkbox-label-text" style={{ display: "block", minWidth: 0 }}>
+            {label}
+            {help}
+          </span>
         </label>
       );
     case "ADDRESS": {
@@ -604,7 +641,7 @@ export function FieldInput({
     case "NUMBER":
       return (
         <label className={className}>{label}
-          <input {...controlProps} inputMode="decimal" onBlur={onBlur} required={required} step="any" type="number" value={typeof value === "number" || typeof value === "string" ? String(value) : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />
+          <input {...controlProps} inputMode={isWholeQuantityField(field) ? "numeric" : "decimal"} onBlur={onBlur} required={required} step={isWholeQuantityField(field) ? 1 : "any"} type="number" value={typeof value === "number" || typeof value === "string" ? String(value) : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />
           {help}
         </label>
       );

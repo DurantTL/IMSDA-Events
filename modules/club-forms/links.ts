@@ -17,13 +17,14 @@ import {
   viewerCanSendLinkForClub,
   viewerCanWriteForClub,
   type ClubFormsViewer,
+  clubMayDeleteSubmission,
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { CLUB_FORM_LINK_TEMPLATE_KEY, clubFormLinkEmailContent } from "@/modules/club-forms/link-email";
 import { prepareFillerAnswers, sealFillerAnswers } from "@/modules/club-forms/public-fill";
-import { OUTING_PERMISSION_SECTION_ID, definitionForOutingFill, outingDateLabel, outingDetailRows, readStoredOuting } from "@/modules/club-forms/outing-domain";
+import { OUTING_PERMISSION_SECTION_ID, definitionForOutingFill, outingChildPlacement, outingDateLabel, outingDetailRows, readStoredOuting } from "@/modules/club-forms/outing-domain";
 import { prepareOutingAnswers } from "@/modules/club-forms/outing-fill";
 import { assertClubFormTemplateCurrent } from "@/modules/club-forms/template-lock";
 import { assertAnswersSize, resolveRosterMemberName } from "@/modules/club-forms/submissions";
@@ -96,7 +97,7 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
   const outing = input.outingId
     ? await prisma.clubFormOuting.findFirst({
       where: { id: input.outingId, organizationId: input.organizationId },
-      select: { id: true, templateId: true, status: true, details: true, questions: true },
+      select: { id: true, templateId: true, status: true, details: true, questions: true, updatedAt: true },
     })
     : null;
   if (input.outingId) {
@@ -119,7 +120,7 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
     productName: (await loadBranding(prisma)).productName,
-    ...(outingInput ? { outing: { activity: outingInput.details.activity, dateLabel: outingDateLabel(outingInput.details) } } : {}),
+    ...(outingInput ? { outing: { activity: outingInput.details.activity, dateLabel: outingDateLabel(outingInput.details), childName: memberName } } : {}),
   });
   const actor = leader.actor;
   const creator = actor.kind === "ATTENDEE"
@@ -127,6 +128,18 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
     : { createdByUserId: actor.userId };
 
   return prisma.$transaction(async (tx) => {
+    if (outing) {
+      // An outing can be edited or deleted until its first slip goes out (#2146). Its row is held (shared) for the rest of
+      // this send, so an edit or delete waits for it, and a send that started before an edit is refused rather than
+      // emailing the old details.
+      await tx.$queryRaw`SELECT "id" FROM "ClubFormOuting" WHERE "id" = ${outing.id} FOR SHARE`;
+      const current = await tx.clubFormOuting.findFirst({ where: { id: outing.id, organizationId: input.organizationId }, select: { status: true, updatedAt: true } });
+      if (!current) throw new ClubFormError("OUTING_NOT_FOUND", "That outing could not be found.");
+      if (current.status !== "OPEN") throw new ClubFormError("OUTING_CLOSED", "This outing is closed, so slips can't be sent for it.");
+      if (current.updatedAt.getTime() !== outing.updatedAt.getTime()) {
+        throw new ClubFormError("OUTING_CHANGED", "This outing was just changed. Reload the page and send again.");
+      }
+    }
     if (outing && input.rosterMemberId) {
       // One send per member at a time: the member's row is locked, so a double click or two tabs queue up and the second one
       // sees the first one's link (refused, or, for a resend, withdrawn here before the new one is made).
@@ -212,7 +225,7 @@ export async function listClubFormLinks(viewer: ClubFormsViewer, organizationId:
       createdAt: true,
       clubYear: true,
       template: { select: { key: true, name: true } },
-      submission: { select: { id: true } },
+      submission: { select: { id: true, hasSensitiveAnswers: true } },
     },
   });
   const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
@@ -236,6 +249,7 @@ export async function listClubFormLinks(viewer: ClubFormsViewer, organizationId:
     createdAt: link.createdAt.toISOString(),
     clubYear: link.clubYear,
     submissionId: link.submission?.id ?? null,
+    canDelete: clubMayDeleteSubmission({ enteredVia: "LINK", templateKey: link.template.key, hasSensitiveAnswers: link.submission?.hasSensitiveAnswers }),
   }));
 }
 
@@ -305,6 +319,81 @@ export async function deleteUnusedClubFormLink(viewer: ClubFormsViewer, organiza
   });
 }
 
+/** Held (shared) like a save, so a template change that re-seals answers waits for a delete instead of tripping on it. */
+export async function lockSubmissionForDelete(tx: Prisma.TransactionClient, submission: { templateId: string; linkId: string | null }) {
+  await tx.$queryRaw`SELECT "id" FROM "ClubFormTemplate" WHERE "id" = ${submission.templateId} FOR SHARE`;
+  if (submission.linkId) await tx.$queryRaw`SELECT "id" FROM "ClubFormLink" WHERE "id" = ${submission.linkId} FOR UPDATE`;
+}
+
+/** Deletes the submission, then the private link it came from (cancelling an email still waiting to go out). The caller audits first. */
+export async function removeSubmissionAndLink(tx: Prisma.TransactionClient, submission: { id: string; linkId: string | null; link: { messageId: string | null } | null }) {
+  // A deletion request still waiting for this form has nothing left to decide: close it, so none is left without a form.
+  await tx.clubFormDeletionRequest.updateMany({ where: { submissionId: submission.id, status: "REQUESTED" }, data: { status: "CANCELLED", decidedAt: new Date(), decisionNote: "The form was deleted." } });
+  await tx.clubFormSubmission.delete({ where: { id: submission.id } });
+  if (submission.linkId) {
+    if (submission.link?.messageId) {
+      await tx.messageOutbox.updateMany({ where: { id: submission.link.messageId, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
+    }
+    await tx.clubFormLink.delete({ where: { id: submission.linkId } });
+  }
+}
+
+/**
+ * A director or deputy deletes a filled (or draft) form of their own club, and the private link it came from, so the
+ * family's answers are gone and the link no longer shows. Only that club's own director or deputy, signed in as themselves,
+ * may do it: staff, staff acting as the director and other clubs' leaders are refused. Open applications and the TLT forms
+ * are the conference's to keep (the TLT director and staff read them), and a form with sensitive (health) answers can't be deleted by the club at all, so a club can't delete those. The audit row says who, which form and whether it held sensitive answers, never the answers
+ * or the name. A roster member that "Add to roster" created from it stays on the roster.
+ */
+export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organizationId: string, submissionId: string) {
+  const leader = leaderOnly(viewer, organizationId);
+  if (leader.actor.kind !== "ATTENDEE") {
+    throw new ClubFormError("FORBIDDEN", "Only the club's director or deputy can delete a filled form.");
+  }
+  return getPrisma().$transaction(async (tx) => {
+    const submission = await tx.clubFormSubmission.findFirst({
+      where: { id: submissionId, organizationId },
+      select: {
+        id: true,
+        templateId: true,
+        linkId: true,
+        status: true,
+        enteredVia: true,
+        hasSensitiveAnswers: true,
+        rosterAction: true,
+        template: { select: { key: true } },
+        link: { select: { messageId: true } },
+      },
+    });
+    if (!submission) throw new ClubFormError("SUBMISSION_NOT_FOUND", "That form could not be found.");
+    if (!clubMayDeleteSubmission({ enteredVia: submission.enteredVia, templateKey: submission.template.key, hasSensitiveAnswers: submission.hasSensitiveAnswers })) {
+      throw new ClubFormError("FORBIDDEN", submission.hasSensitiveAnswers
+        ? "This form holds health or other private answers, so it can't be deleted here. Use Request deletion on the form and give the reason; the Clubs Administrator decides."
+        : "The conference keeps this form, so it can't be deleted from the club.");
+    }
+    await lockSubmissionForDelete(tx, submission);
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_FORM_SUBMISSION_DELETED",
+      entityType: "ClubFormSubmission",
+      entityId: submission.id,
+      summary: "Deleted a filled club form.",
+      metadata: {
+        ...who.metadata,
+        organizationId,
+        templateKey: submission.template.key,
+        status: submission.status,
+        enteredVia: submission.enteredVia,
+        hadSensitiveAnswers: submission.hasSensitiveAnswers,
+        hadLink: submission.linkId !== null,
+        addedToRoster: submission.rosterAction !== null,
+      },
+    }, tx);
+    await removeSubmissionAndLink(tx, submission);
+  });
+}
+
 // ---------------------------------------------------------------------------
 // The public side: no account, only the token.
 
@@ -348,8 +437,19 @@ async function findUsableLink(token: string, now: Date) {
 }
 
 /**
+ * The child an outing link was sent for (#2146): the roster member's name, kept on the link when it was sent. Empty for
+ * an ordinary link, or an outing link with no roster member, where the parent types the name as before.
+ */
+function pinnedOutingChild(link: { outingId: string | null; rosterMemberId: string | null; subjectName: string }) {
+  return link.outingId && link.rosterMemberId ? link.subjectName.trim() : "";
+}
+
+/**
  * What the link's page shows: the club's name, the form, and nothing else. No
  * roster member, no label the director typed, no other form or submission.
+ * The one exception is an outing slip sent for one child (#2146): it names that
+ * child, as a club-made form's link does, so a parent with several children in
+ * the club signs each slip for the right one.
  */
 export async function resolveClubFormLinkForFill(token: string, now = new Date()) {
   const link = await findUsableLink(token, now);
@@ -358,9 +458,11 @@ export async function resolveClubFormLinkForFill(token: string, now = new Date()
   const outing = link.outingId && link.outing ? readStoredOuting(link.outing) : null;
   if (link.outingId && !outing) throw unavailable();
   const linkDefinition = await withLiveDirectory(definitionForLink(template));
+  const childName = outing ? pinnedOutingChild(link) : "";
   // An outing's slip: the permission section keeps its wording, the outing's details stand in for the three typed
-  // answers (read-only), and the club's questions come next. Every other section is the template's own.
-  const definition = outing ? definitionForOutingFill(linkDefinition, outing.questions, link.organization.name) : linkDefinition;
+  // answers (read-only), and the club's questions come next. A slip sent for one child names the child read-only.
+  // Every other section is the template's own.
+  const definition = outing ? definitionForOutingFill(linkDefinition, outing.questions, link.organization.name, { childPinned: childName !== "" }) : linkDefinition;
   const sectionIds = new Set(definition.sections.map((section) => section.id));
   return {
     clubName: link.organization.name,
@@ -372,8 +474,14 @@ export async function resolveClubFormLinkForFill(token: string, now = new Date()
       sectionNotes: Object.fromEntries(Object.entries(template.sectionNotes).filter(([id]) => sectionIds.has(id))),
       sensitiveFieldKeys: template.sensitiveFieldKeys,
     },
-    /** Read-only outing details for a parent (#1672); null on an ordinary link. */
-    outing: outing ? { detailRows: outingDetailRows(outing.details, linkDefinition), sectionId: OUTING_PERMISSION_SECTION_ID } : null,
+    /** Read-only outing details for a parent (#1672), and the child the slip is for (#2146); null on an ordinary link. */
+    outing: outing
+      ? {
+        detailRows: outingDetailRows(outing.details, linkDefinition),
+        sectionId: OUTING_PERMISSION_SECTION_ID,
+        child: childName ? { name: childName, ...outingChildPlacement(linkDefinition) } : null,
+      }
+      : null,
   };
 }
 
@@ -393,7 +501,7 @@ export async function submitClubFormViaLink(token: string, rawAnswers: Record<st
   const outing = link.outingId && link.outing ? readStoredOuting(link.outing) : null;
   if (link.outingId && !outing) throw unavailable();
   const answers = outing
-    ? await prepareOutingAnswers(template, outing, link.organization.name, rawAnswers, now)
+    ? await prepareOutingAnswers(template, outing, link.organization.name, rawAnswers, now, pinnedOutingChild(link))
     : await prepareFillerAnswers(template, rawAnswers, now);
   const submissionId = randomUUID();
   const tokenHash = hashOpaqueToken(token);

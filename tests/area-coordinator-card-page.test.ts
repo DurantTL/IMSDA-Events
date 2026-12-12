@@ -19,7 +19,7 @@ vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingConte
 vi.mock("@/modules/attendee-accounts/portal-second-step", () => ({ requireAttendeeSignInStep: vi.fn() }));
 vi.mock("@/modules/attendee-accounts/mfa-service", () => ({ getAttendeeMfaStatus: vi.fn(async () => ({ status: "NONE" })) }));
 vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({ listRegistrationsForVerifiedEmail: vi.fn(async () => []) }));
-vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: vi.fn(async () => []) }));
+vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: vi.fn(async () => []), acceptOpenInvitesForAccount: vi.fn(async () => []) }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: vi.fn(async () => []) }));
 vi.mock("@/modules/organizations/area-coordinator-invites", () => ({ listAreaCoordinatorInvitesForAccount: vi.fn(async () => []) }));
 vi.mock("@/components/club-invite-accept", () => ({ ClubInviteAccept: () => null, AreaCoordinatorInviteAccept: () => null }));

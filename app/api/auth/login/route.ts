@@ -4,6 +4,7 @@ import { authenticateWithPassword } from "@/modules/access/auth-service";
 import { issueMfaChallenge } from "@/modules/access/mfa-service";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { SESSION_LIFETIME_SECONDS } from "@/modules/access/session-store";
 import { logError } from "@/lib/logger";
@@ -66,7 +67,7 @@ async function postHandler(request: Request) {
       ), rateLimit);
     }
 
-    const input = loginSchema.parse(await request.json());
+    const input = loginSchema.parse(await readJsonWithLimit(request, 16 * 1024));
     rateLimit = mergeRateLimitOutcomes(
       rateLimit,
       await checkLoginAccountRateLimit(request, input.email)

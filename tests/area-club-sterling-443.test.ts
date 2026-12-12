@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   areaGrantFindUnique: vi.fn(),
   organizationFindUnique: vi.fn(),
   organizationFindFirst: vi.fn(),
+  optionalFeatureFindUnique: vi.fn(),
   getCurrentAttendee: vi.fn(),
   accountNeedsSecondStep: vi.fn(),
   currentStaffActingContext: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     areaCoordinatorGrant: { findUnique: mocks.areaGrantFindUnique },
     organization: { findUnique: mocks.organizationFindUnique, findFirst: mocks.organizationFindFirst },
+    clubOptionalFeature: { findUnique: mocks.optionalFeatureFindUnique },
   }),
 }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
@@ -68,6 +70,23 @@ beforeEach(() => {
   mocks.currentStaffActingContext.mockResolvedValue(null);
   mocks.resolveAreaGuardianViewer.mockResolvedValue(null);
   mocks.organizationFindUnique.mockResolvedValue({ type: "CLUB", isActive: true });
+  mocks.optionalFeatureFindUnique.mockResolvedValue(null);
+});
+
+describe("the Roster charts link (#1704)", () => {
+  const chartsLink = async () => elements(await AreaClubPage(params("club-1"))).find((element) => element.props?.href === "/account/area/club-1/charts");
+
+  it("is not shown while the club has the feature off", async () => {
+    expect(await chartsLink()).toBeUndefined();
+  });
+
+  it("is shown, named Roster charts, only when the club has the feature on", async () => {
+    mocks.optionalFeatureFindUnique.mockResolvedValue({ id: "feature-1" });
+    const link = await chartsLink();
+    expect(link).toBeDefined();
+    expect(link!.props.children).toBe("Roster charts");
+    expect(mocks.optionalFeatureFindUnique).toHaveBeenCalledWith({ where: { organizationId_featureKey: { organizationId: "club-1", featureKey: "roster-charts" } }, select: { id: true } });
+  });
 });
 
 describe("the note's access rule (#427, #544, #443)", () => {

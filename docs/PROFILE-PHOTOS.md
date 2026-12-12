@@ -1,7 +1,7 @@
 # Profile photos (#1640)
 
 First slice: staff accounts (`User`) only. Attendee photos, photos a club director adds for members without accounts,
-Registrations and check-in station photos (#1577), People & access list photos and children are later slices.
+Registrations and check-in station photos (#1577), Staff and access list photos and children are later slices.
 
 ## What is stored
 
@@ -18,7 +18,7 @@ Registrations and check-in station photos (#1577), People & access list photos a
 
 - The person's own `/profile` page, the header account button and the account popover.
 - The event Staff page (`/staff`) list.
-- A system administrator's People & access page for that staff member (with the Remove photo button).
+- A system administrator's Staff and access page for that staff member (with the Remove photo button).
 
 It never shows on public pages, emails, exports, CSV downloads, printed name badges or the attendee community.
 

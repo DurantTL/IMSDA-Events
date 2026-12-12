@@ -97,7 +97,7 @@ describe("the gate", () => {
 describe("what it shows", () => {
   it("renders the header, cards and sections for a Clubs Administrator", async () => {
     const html = await render();
-    expect(html).toContain("Club administration");
+    expect(html).toContain(">Overview<");
     expect(html).toContain("All clubs and applications");
     expect(html).toContain("Signed in as <strong>Synthetic Admin</strong> (admin@example.test)");
     // The section's tab row (Overview, New clubs (2) ...) is the shell's since #1565; the page header no longer draws it.
@@ -173,7 +173,7 @@ describe("what it shows", () => {
     expect(html).toContain('id="new-clubs-heading" tabindex="-1"');
     expect(html).toContain('data-testid="new-clubs-status"');
     expect(html).toContain("Search by club or church name");
-    expect(html).toContain("Every active club today; records below are for club year 2026-27");
+    expect(html).toContain("Every active club today; records below are for club year 2026–27");
   });
 
   it("says so when no club event is coming", async () => {

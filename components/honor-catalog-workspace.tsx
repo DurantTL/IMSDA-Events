@@ -20,6 +20,8 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { HonorCategoryLabel } from "@/components/honor-category-label";
 import { honorCategoryLabels } from "@/modules/honors/domain";
 import { searchHonors } from "@/modules/honors/honor-search";
+import { HonorLabels } from "@/components/honor-labels";
+import { filterByApproval, filterByPatch, stockedFirst, type ApprovalFilter, type PatchFilter } from "@/modules/honors/honor-labels";
 
 /** Sorts from the headers, in the address (#1458); the catalog stays in the order the server gave until a column is chosen. */
 const HONOR_CATALOG_SORT = {
@@ -43,6 +45,9 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const search = useClientSearch();
+  // Both filters start on "All", so nothing is hidden until one is chosen (#2134).
+  const [approvedBy, setApprovedBy] = useState<ApprovalFilter>("all");
+  const [patch, setPatch] = useState<PatchFilter>("all");
   // The honor form is unsaved when a field differs from what it opened with (a blank form, or the honor being edited).
   // It leaves the page, and so clears, on a save that closes an edit, Cancel, or choosing another honor to edit (#1468).
   const edits = useEditedForms();
@@ -58,7 +63,12 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
 
   const query = search.term.trim();
   // Ranked like the pickers (#2112): the best name match first, then similar names, then code matches, until a column sort is chosen.
-  const visible = useMemo(() => (query ? searchHonors(honors, query).map((match) => match.option) : honors), [honors, query]);
+  // With nothing typed, AdventSource's stocked honors come first and the optional ones after, each group by name (#2134).
+  // The typed word "GC" or "NAD" is not an authority filter here: the "Approved by" filter does that.
+  const visible = useMemo(() => {
+    const narrowed = filterByPatch(filterByApproval(honors, approvedBy), patch);
+    return query ? searchHonors(narrowed, query, { authorityWords: false }).map((match) => match.option) : stockedFirst(narrowed);
+  }, [honors, query, approvedBy, patch]);
   const sorted = useTableSort(visible, HONOR_CATALOG_SORT, "catalog");
 
   /** Close, Cancel, Escape and the backdrop all come here: a form with typed work asks first, and a save in flight waits. */
@@ -193,6 +203,28 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
               />
             </label>
           )}
+          {honors.length > 0 && (
+            <>
+              <label className={styles.filter}>
+                Approved by
+                <select onChange={(event) => setApprovedBy(event.target.value as ApprovalFilter)} value={approvedBy}>
+                  <option value="all">All</option>
+                  <option value="NAD">NAD</option>
+                  <option value="GC">GC</option>
+                  <option value="OTHER">Other division</option>
+                  <option value="NONE">Not set</option>
+                </select>
+              </label>
+              <label className={styles.filter}>
+                AdventSource patch
+                <select onChange={(event) => setPatch(event.target.value as PatchFilter)} value={patch}>
+                  <option value="all">All</option>
+                  <option value="has">Has a patch</option>
+                  <option value="none">No patch</option>
+                </select>
+              </label>
+            </>
+          )}
           <span className={styles.toolbarTools}>{importDialog}{requirementsImportDialog}</span>
         </div>
         <section className="panel dense-rows">
@@ -230,6 +262,7 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                         <th role="rowheader" scope="row">
                           <strong className={styles.name}><Link href={`/admin/honors/${encodeURIComponent(honor.id)}`}>{honor.name}</Link></strong>
                           {honor.description && <small className={styles.detail}>{honor.description}</small>}
+                          <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} />
                         </th>
                         <td {...cardCell("Category")}>
                           {honor.category ? <HonorCategoryLabel category={honor.category} /> : "Not set"}
@@ -261,6 +294,12 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                     ))}
                   </tbody>
                 </table>
+                {sorted.rows.length === 0 && (
+                  <p className="field-help" data-honor-no-match="">
+                    No honors match these filters.{" "}
+                    <button className="text-button" onClick={() => { search.setValue(""); setApprovedBy("all"); setPatch("all"); }} type="button">Clear filters</button>
+                  </p>
+                )}
               </div>
             </>
           )}

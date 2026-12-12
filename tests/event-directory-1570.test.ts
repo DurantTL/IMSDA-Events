@@ -85,6 +85,8 @@ describe("the directory rows (#1570)", () => {
     expect(filterDirectoryRows(rows, { q: "sample camp", status: null }).map((row) => row.id)).toEqual(["e1", "e3"]); // the place; the draft has none
     expect(filterDirectoryRows(rows, { q: "meeting draft", status: null }).map((row) => row.id)).toEqual(["e2"]);
     expect(filterDirectoryRows(rows, { q: "", status: "Draft" }).map((row) => row.id)).toEqual(["e2"]);
+    expect(filterDirectoryRows(rows, { q: "march", status: null })).toHaveLength(3); // the long month name
+    expect(filterDirectoryRows(rows, { q: "mar", status: null })).toHaveLength(3); // the compact text shown
     expect(filterDirectoryRows(rows, { q: "zzz", status: null })).toEqual([]);
   });
 

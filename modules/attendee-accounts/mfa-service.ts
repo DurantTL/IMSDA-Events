@@ -16,6 +16,7 @@ import {
 
 const SECRET_PURPOSE = "attendee-mfa-totp-secret";
 const RECOVERY_CODE_COUNT = 10;
+const ENROLLMENT_CONFIRM_WINDOW_MS = 15 * 60_000;
 // Decision 2026-09-25 (#456): three wrong codes, not zero enforcement, lock
 // the second factor for fifteen minutes — the attendee/club-leader equivalent
 // of the staff threshold in modules/access/mfa-service.ts.
@@ -86,7 +87,33 @@ export async function getAttendeeMfaStatus(accountId: string) {
   } as const;
 }
 
-export async function beginAttendeeMfaEnrollment(accountId: string) {
+/**
+ * Starting setup adds a way to pass the second step, so once the account has a passkey this
+ * session must have passed a second step recently, as adding another passkey does. The very
+ * first second step can still be added from an email-code sign-in alone.
+ */
+async function requireRecentProofToBegin(accountId: string, sessionId: string | null, now: Date) {
+  const passkeyCount = await getPrisma().attendeePasskey.count({ where: { accountId, revokedAt: null } });
+  if (passkeyCount === 0) return;
+  const session = sessionId
+    ? await getPrisma().attendeeSession.findUnique({
+      where: { id: sessionId },
+      select: { accountId: true, secondFactorVerifiedAt: true },
+    })
+    : null;
+  if (session?.accountId !== accountId || !hasRecentSecondFactor(session.secondFactorVerifiedAt, now)) {
+    throw new AttendeeMfaError(
+      "RECENT_VERIFICATION_REQUIRED",
+      "Sign in again with your passkey, then set up an authenticator.",
+    );
+  }
+}
+
+export async function beginAttendeeMfaEnrollment(
+  accountId: string,
+  proof: { sessionId: string | null },
+  now = new Date(),
+) {
   const account = await getPrisma().attendeeAccount.findUniqueOrThrow({
     where: { id: accountId },
     select: {
@@ -100,6 +127,7 @@ export async function beginAttendeeMfaEnrollment(accountId: string) {
       "This account already has an authenticator.",
     );
   }
+  await requireRecentProofToBegin(accountId, proof.sessionId, now);
 
   const secret = generateTotpSecret();
   const sealedSecret = sealSecret(secret, SECRET_PURPOSE);
@@ -136,12 +164,19 @@ export async function confirmAttendeeMfaEnrollment(
 ) {
   const enrollment = await getPrisma().attendeeMfaEnrollment.findUnique({
     where: { accountId },
-    select: { id: true, status: true, sealedSecret: true, lastUsedStep: true },
+    select: { id: true, status: true, sealedSecret: true, lastUsedStep: true, updatedAt: true },
   });
   if (!enrollment || enrollment.status === "ACTIVE") {
     throw new AttendeeMfaError(
       "MFA_NOT_ENROLLED",
       "Start setting up an authenticator before confirming a code.",
+    );
+  }
+  // Only a setup started a moment ago can be confirmed; an older one is started again.
+  if (!(now.getTime() - enrollment.updatedAt.getTime() <= ENROLLMENT_CONFIRM_WINDOW_MS)) {
+    throw new AttendeeMfaError(
+      "MFA_NOT_ENROLLED",
+      "That setup has expired. Start setting up an authenticator again.",
     );
   }
   const verified = verifyTotp(openSecret(enrollment.sealedSecret, SECRET_PURPOSE), code, {

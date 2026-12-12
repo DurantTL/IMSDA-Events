@@ -65,7 +65,7 @@ export function PersonGrantPanel({ rows, person, eventNames, clubNames, cleanHre
     else if (item.type === "ca") await call(`/api/admin/users/${encodeURIComponent(person.staffId!)}/clubs-administrator`, "PUT");
     else if (item.type === "ac") await call(`/api/admin/accounts/${encodeURIComponent(person.accountId!)}`, "POST", { action: "area-coordinator", on: true, ...(item.ministries ? { ministries: item.ministries } : {}) });
     else if (item.type === "event") await call(`/api/events/${encodeURIComponent(item.eventId)}/memberships`, "POST", { email: person.staffEmail, displayName: person.displayName, role: item.role });
-    else await call(`/api/admin/organizations/${encodeURIComponent(item.organizationId)}/director-grants`, "POST", { email: person.accountEmail, role: item.role, reason: "Invited from People & access." });
+    else await call(`/api/admin/organizations/${encodeURIComponent(item.organizationId)}/director-grants`, "POST", { email: person.accountEmail, role: item.role, reason: "Invited from Staff and access." });
   }
 
   async function save() {

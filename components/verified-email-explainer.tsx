@@ -9,23 +9,29 @@ export function VerifiedEmailExplainer({ email }: { email: string }) {
   return (
     <section className="attendee-verified" aria-labelledby="profile-verified-heading">
       <h3 id="profile-verified-heading">What your verified email means</h3>
-      <ul>
-        <li>
-          You confirmed that you can read mail sent to <strong translate="no">{email}</strong>. It is the address you sign in with, and it
-          cannot be changed here.
-        </li>
-        <li>
-          Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address,
-          never on a name, so one made with a different address will not appear.
-        </li>
-        <li>
-          It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.
-        </li>
-        <li>
-          Changing your usual details below only prefills new registrations. It never changes a registration you already submitted. Contact
-          details on an upcoming registration are updated from My registrations, with an emailed code.
-        </li>
-      </ul>
+      <p>
+        You confirmed that you can read mail sent to <strong translate="no">{email}</strong>. Registrations made with this address appear
+        under My registrations.
+      </p>
+      <details className="attendee-verified-more">
+        <summary>More about your verified email</summary>
+        <ul>
+          <li>
+            It is the address you sign in with, and it cannot be changed here.
+          </li>
+          <li>
+            Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address,
+            never on a name, so one made with a different address will not appear.
+          </li>
+          <li>
+            It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.
+          </li>
+          <li>
+            Changing your usual details below only prefills new registrations. It never changes a registration you already submitted. Contact
+            details on an upcoming registration are updated from My registrations, with an emailed code.
+          </li>
+        </ul>
+      </details>
       <p className="attendee-verified-links">
         <Link className="empty-state-link" href="/account/registrations">My registrations</Link>
         <a className="empty-state-link" href="#profile-security">Sign-in security on this page</a>

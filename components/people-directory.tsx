@@ -91,7 +91,7 @@ function PeopleFilterPanel({ query, scope, filters, eventOptions, clubOptions }:
   );
 }
 
-/** The People & access list (#1275): search box, one row per person, Previous/Next. Server rendered, URL state. */
+/** The Staff and access list (#1275): search box, one row per person, Previous/Next. Server rendered, URL state. */
 export function PeopleDirectory({
   query,
   rows,

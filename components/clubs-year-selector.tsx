@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { GetFilterForm } from "@/components/get-filter-form";
 import styles from "./clubs-year-selector.module.css";
 import { clubYearSelectorModel } from "@/components/clubs-year-selector-model";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 /**
  * The club year, kept in the Clubs sidebar under the search (#1245). A real GET form, so it works without scripts;
@@ -26,7 +27,7 @@ export function ClubsYearSelector() {
           name="year"
           defaultValue={model.selected}
         >
-          {model.options.map((year) => <option key={year} value={year}>{year}</option>)}
+          {model.options.map((year) => <option key={year} value={year}>{yearLabel(year)}</option>)}
         </select>
         <button type="submit">Show</button>
       </div>

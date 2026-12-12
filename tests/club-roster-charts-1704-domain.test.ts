@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   attendanceByMonth,
+  completionsByMonth,
+  rangeUpToToday,
+  currentHonorCompletionDates,
+  summarizeCompletions,
   birthdaysInMonth,
   canSeeRosterBirthdays,
   canSeeRosterCharts,
@@ -187,5 +191,58 @@ describe("attendance by month", () => {
 
   it("covers a club year from September to August", () => {
     expect(clubYearDateBounds("2026-27")).toEqual({ from: "2026-09-01", to: "2027-08-31" });
+  });
+});
+
+describe("completions by month", () => {
+  const range = clubYearDateBounds("2026-27");
+
+  it("counts the dates inside the club year by month and fills the gap months with zero", () => {
+    const months = completionsByMonth(["2026-10-05", "2026-10-20", "2026-12-01", "2026-08-31", "2027-09-01", "not a date"], range);
+    expect(months).toEqual([
+      { month: "2026-10", label: "Oct 2026", count: 2 },
+      { month: "2026-11", label: "Nov 2026", count: 0 },
+      { month: "2026-12", label: "Dec 2026", count: 1 },
+    ]);
+  });
+
+  it("runs across the new year and is empty with nothing to count", () => {
+    expect(completionsByMonth(["2026-12-31", "2027-01-02"], range).map((row) => row.label)).toEqual(["Dec 2026", "Jan 2027"]);
+    expect(completionsByMonth([], range)).toEqual([]);
+    expect(summarizeCompletions("Honors completed", [])).toBe("Honors completed this club year: none recorded.");
+  });
+
+  it("ends the range at today, so a completion dated in the future is left out and no future month is listed", () => {
+    const capped = rangeUpToToday(range, "2026-11-12");
+    expect(capped).toEqual({ from: "2026-09-01", to: "2026-11-12" });
+    expect(completionsByMonth(["2026-10-05", "2026-11-12", "2026-11-13", "2027-03-01"], capped)).toEqual([
+      { month: "2026-10", label: "Oct 2026", count: 1 },
+      { month: "2026-11", label: "Nov 2026", count: 1 },
+    ]);
+    expect(completionsByMonth(["2027-03-01"], capped)).toEqual([]);
+    // After the club year ends, the year's own end still applies.
+    expect(rangeUpToToday(range, "2027-12-01")).toEqual(range);
+  });
+
+  it("counts an honor once per person, by its current status only (newest entry first)", () => {
+    const dates = currentHonorCompletionDates([
+      { personId: "p1", honorId: "h1", status: "IN_PROGRESS", completionDate: "", organizationId: "club-1" },
+      { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-01", organizationId: "club-1" },
+      { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-02", organizationId: "club-1" },
+      { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-09-01", organizationId: "club-1" },
+      { personId: "p2", honorId: "h2", status: "COMPLETED", completionDate: "2026-11-02", organizationId: "club-1" },
+    ], "club-1");
+    expect(dates).toEqual(["2026-10-02", "2026-11-02"]);
+  });
+
+  it("counts only the honors this club recorded, as the year-end report does, by the person's latest entry from any club", () => {
+    const dates = currentHonorCompletionDates([
+      { personId: "p1", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-01", organizationId: "club-2" },
+      { personId: "p2", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-02", organizationId: "club-1" },
+      // Reopened by another club later: the current status is not completed, so the older completion is not counted.
+      { personId: "p3", honorId: "h1", status: "IN_PROGRESS", completionDate: "", organizationId: "club-2" },
+      { personId: "p3", honorId: "h1", status: "COMPLETED", completionDate: "2026-10-03", organizationId: "club-1" },
+    ], "club-1");
+    expect(dates).toEqual(["2026-10-02"]);
   });
 });

@@ -4,7 +4,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
 
 /**
- * Who may open People & access (#1275): system administrators (everything) and active Clubs Administrators
+ * Who may open Staff and access (#1275): system administrators (everything) and active Clubs Administrators
  * (read-only system-wide roles and the Clubs box). `null` for anyone else; a signed-out visitor is
  * `{ user: null }` so the page can send them to staff sign-in.
  */

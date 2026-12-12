@@ -37,7 +37,7 @@ export async function isActiveYouthAdministrator(userId: string, client: RolesCl
 /**
  * What a staff user may do in the club areas, read from the database by id (never from a request): a system
  * administrator, an active Clubs Administrator (`viaClubsAdministrator`), or null for anyone else, including an id that
- * no longer exists. For the module-level re-checks behind People & access (#1275, #1276).
+ * no longer exists. For the module-level re-checks behind Staff and access (#1275, #1276).
  */
 export async function resolveClubsActor(userId: string, client: RolesClient = getPrisma()) {
   const actor = await client.user.findUnique({ where: { id: userId }, select: { globalRole: true } });

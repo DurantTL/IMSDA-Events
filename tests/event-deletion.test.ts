@@ -30,7 +30,7 @@ const emptyCounts: EventDeletionCounts = {
   realPayments: 0,
   scholarshipContributions: 0,
   healthSnapshots: 0,
-  heldHealthSnapshots: 0,
+  heldHealthSnapshots: 0, heldFormUploads: 0,
   acknowledgmentEvidence: 0,
   acknowledgmentWithdrawals: 0,
   signatureEvidence: 0,

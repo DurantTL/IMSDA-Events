@@ -29,7 +29,7 @@ export default async function HonorsSetupPage({ searchParams }: { searchParams: 
     <>
       <HonorsViewsStrip current="classes" eventId={event.id} permissions={permissions} />
       <HonorsSetupWorkspace
-        catalog={honors.filter((honor) => honor.isActive).map(({ id, code, name }) => ({ id, code, name }))}
+        catalog={honors.filter((honor) => honor.isActive).map(({ id, code, name, catalogNumber, approvalAuthority }) => ({ id, code, name, catalogNumber, approvalAuthority }))}
         eventId={event.id}
         eventName={event.name}
         initialSetup={setup}

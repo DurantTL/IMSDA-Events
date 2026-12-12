@@ -122,6 +122,14 @@ describe("public event landing domain", () => {
     });
   });
 
+  it("shows only the day when an event was saved with no times", () => {
+    expect(formatPublicEventSchedule(
+      new Date("2027-01-16T12:00:00.000Z"),
+      new Date("2027-01-16T12:00:00.000Z"),
+      "America/Chicago",
+    )).toEqual({ dateLabel: "January 16, 2027", timeLabel: "Saturday" });
+  });
+
   it("reads a one-day event's hours once, and a multi-day event's days next to its times (#1205)", () => {
     expect(formatPublicEventSchedule(
       new Date("2026-10-10T14:00:00.000Z"),

@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { authorizeImageLibrary, imageLibraryApiError, libraryViewer } from "@/modules/events/image-library-http";
 import {
@@ -61,7 +62,13 @@ async function postHandler(request: Request, context: RouteContext) {
         { status: 413 },
       );
     }
-    const formData = await request.formData();
+    const formData = await readFormDataWithLimit(request, MAX_UPLOAD_BODY_BYTES);
+    if (!formData) {
+      return Response.json(
+        { error: "IMAGE_TOO_LARGE", message: `Images must be ${Math.floor(MAX_ASSET_BYTES / (1024 * 1024))} MB or smaller.` },
+        { status: 413 },
+      );
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return Response.json({ error: "FILE_REQUIRED", message: "Choose an image to upload." }, { status: 400 });

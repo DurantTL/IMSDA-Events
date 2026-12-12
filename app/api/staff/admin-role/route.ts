@@ -1,6 +1,7 @@
 import { withRequestContext } from "@/lib/request-context";
 import { switchAdminRoleView } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 
 /**
@@ -16,7 +17,7 @@ async function postHandler(request: Request) {
   if (!user) {
     return Response.json({ error: "AUTHENTICATION_REQUIRED", message: "Sign in to the staff workspace first." }, { status: 401 });
   }
-  const form = await request.formData().catch(() => null);
+  const form = await readFormDataWithLimit(request, 16 * 1024).catch(() => null);
   const location = await switchAdminRoleView(user, form?.get("role"));
   return new Response(null, { status: 303, headers: { location, "cache-control": "no-store" } });
 }

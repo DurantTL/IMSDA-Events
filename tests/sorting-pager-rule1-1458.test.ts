@@ -30,8 +30,15 @@ const files = [...sourceFiles(path.join(root, "app")), ...sourceFiles(path.join(
 
 /** Tables that are not sortable, and why. */
 const unsortedTables: Record<string, string> = {
+  "app/(workspace)/more/constituency-session/check-in/page.tsx": "set order: last name, then first name, so a station finds a delegate by search and never reshuffles mid-check-in (#2047)",
+  "app/(workspace)/more/constituency-session/quorum/page.tsx": "set order: check-ins oldest period first, and churches by seats still to fill (#2047)",
+  "app/(workspace)/more/constituency-session/churches/page.tsx": "set order: church name, so a church is found by search and the list never reshuffles while numbers are typed (#2047)",
+  "app/(workspace)/more/constituency-session/submissions/page.tsx": "set order: the settled list is newest first, the most recent 100 (#2047)",
+  "components/constituency-import.tsx": "set order: a preview of the uploaded file, problems first and then the file's own order (#2047)",
+  "app/(workspace)/admin/club-forms/made-form-samples/page.tsx": "short fixed list: the conference sample forms for clubs, by name",
   "app/(public)/account/(portal)/clubs/[organizationId]/events/[eventId]/schedule/page.tsx": "set order: schedule",
   "app/(public)/account/(portal)/clubs/[organizationId]/exports/class-tracking/page.tsx": "print sheet",
+  "app/(public)/account/(portal)/clubs/[organizationId]/ledger/summary/page.tsx": "print sheet: year-end summary in a fixed order (categories, then the dues list by name)",
   "app/(public)/account/(portal)/clubs/[organizationId]/orders/print/page.tsx": "print sheet",
   "app/(public)/account/(portal)/clubs/[organizationId]/forms/outings/[outingId]/print/page.tsx": "print sheet: who signed an outing slip",
   "app/(workspace)/more/reports/packets/page.tsx": "print sheet",
@@ -40,6 +47,7 @@ const unsortedTables: Record<string, string> = {
   "components/event-health-sheet.tsx": "print sheet",
   "components/check-in-book.tsx": "print sheet",
   "components/bulk-actions-panel.tsx": "set order: the not-completed list by confirmation code, and the last 10 bulk actions newest first (a fixed short list)",
+  "components/club-form-deletion-requests-admin.tsx": "short fixed list: deletion requests waiting for a decision, oldest first",
   "components/bulk-message-approvals.tsx": "short fixed list: messages waiting for approval, oldest first, and the last 10 decided",
   "components/kitchen-counts-table.tsx": "short fixed list: kitchen meal counts in meal order",
   "components/kitchen-meals-served.tsx": "short fixed list: kitchen meals served in meal order",

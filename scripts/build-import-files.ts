@@ -14,7 +14,7 @@ import path from "node:path";
 import { CLUB_SUPPLY_CSV_HEADERS } from "../modules/club-supplies/catalog-csv";
 import { clubSupplySectionLabels, honorCategoryForSection, normalizeClubSupplyName, resolveClubSupplySection } from "../modules/club-supplies/domain";
 import { HONOR_CSV_HEADERS, HONOR_FACT_COLUMNS } from "../modules/honors/catalog-csv";
-import { type HonorCategory, honorCategoryLabels, resolveHonorCategory } from "../modules/honors/domain";
+import { type HonorCategory, honorCategoryLabels, resolveHonorCategory, stripZeroWidth } from "../modules/honors/domain";
 import { parseMasterAwardRulesFile } from "../modules/earned-awards/master-award-import";
 import { parseCsvMatrix } from "../modules/imports/csv-parser";
 import { toCsv } from "../modules/reporting/csv";
@@ -94,7 +94,9 @@ export function canonicalHonorName(names: readonly string[]) {
 export function buildHonorsCsv(sourceCsv: string, ledgerCsv?: string) {
   const [, ...rows] = parseCsvMatrix(sourceCsv);
   const groups = new Map<string, HonorGroup>();
-  for (const [rawSection, item, catalogNumber] of rows) {
+  for (const [rawSection, rawItem, catalogNumber] of rows) {
+    // An invisible zero-width character in a source name (#2133) would keep the honor from matching by name, so the honor file never carries one.
+    const item = stripZeroWidth(rawItem);
     const section = resolveClubSupplySection(rawSection);
     const category = section ? honorCategoryForSection(section) : null;
     if (!category) continue;

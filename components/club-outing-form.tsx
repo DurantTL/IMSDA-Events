@@ -25,18 +25,26 @@ const errorId = (key: string) => `outing-${key}-error`;
  * Birth-date and medical questions are refused by the server; its message lands next to the question.
  * The slip's own sections (child, permission, medical and emergency, signature) are not editable here.
  */
-export function ClubOutingForm({ organizationId, initial, formsHref }: { organizationId: string; initial?: OutingInput; formsHref: string }) {
+export function ClubOutingForm({ organizationId, initial, formsHref, outingId }: {
+  organizationId: string;
+  initial?: OutingInput;
+  formsHref: string;
+  /** Editing this outing (#2146), before its first slip goes out; without it, a new outing is made. */
+  outingId?: string;
+}) {
   const router = useRouter();
   const [details, setDetails] = useState({ ...blankDetails, ...(initial?.details ?? {}) });
   const [questions, setQuestions] = useState<QuestionDraft[]>(
-    (initial?.questions ?? []).map((question) => ({ label: question.label, type: question.type, required: question.required, options: question.options.join("\n") })),
+    () => (initial?.questions ?? []).map((question) => ({ label: question.label, type: question.type, required: question.required, options: question.options.join("\n") })),
   );
   const [saving, setSaving] = useState(false);
   const [problems, setProblems] = useState<Problems>({});
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary } = useFormErrorSummary();
-  const dirty = !done && (JSON.stringify(details) !== JSON.stringify({ ...blankDetails, ...(initial?.details ?? {}) }) || questions.length !== (initial?.questions.length ?? 0) || questions.some((question) => question.label.trim() !== ""));
+  const initialQuestions = (initial?.questions ?? []).map((question) => ({ label: question.label, type: question.type, required: question.required, options: question.options.join("\n") }));
+  const dirty = !done && (JSON.stringify(details) !== JSON.stringify({ ...blankDetails, ...(initial?.details ?? {}) })
+    || (outingId ? JSON.stringify(questions) !== JSON.stringify(initialQuestions) : questions.length !== (initial?.questions.length ?? 0) || questions.some((question) => question.label.trim() !== "")));
   const allowNavigation = useUnsavedChangesGuard(dirty, "You have not saved this outing yet. Leave this page and discard it?");
 
   const set = (key: keyof typeof blankDetails, value: string) => setDetails((current) => ({ ...current, [key]: value }));
@@ -49,8 +57,9 @@ export function ClubOutingForm({ organizationId, initial, formsHref }: { organiz
     setProblems({});
     clearSummary();
     try {
-      const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/outings`, {
-        method: "POST",
+      const outingsApi = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/forms/outings`;
+      const response = await fetch(outingId ? `${outingsApi}/${encodeURIComponent(outingId)}` : outingsApi, {
+        method: outingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           details,
@@ -178,7 +187,7 @@ export function ClubOutingForm({ organizationId, initial, formsHref }: { organiz
 
       {error && <div className="inline-notice error" role="alert">{error}</div>}
       <div className="intro-actions">
-        <SubmitButton className="primary-button" label="Save outing" submitting={saving} submittingLabel="Saving…" />
+        <SubmitButton className="primary-button" label={outingId ? "Save changes" : "Save outing"} submitting={saving} submittingLabel="Saving…" />
       </div>
     </form>
   );

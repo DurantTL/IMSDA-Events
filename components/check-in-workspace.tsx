@@ -587,7 +587,7 @@ export function CheckInWorkspace({
                   ? "Online"
                   : "Offline"}
             </strong>
-            <span className={connectionState !== "CHECKING" && online && queue.length === 0 ? styles.quietNote : undefined}>
+            <span>
               {connectionState === "CHECKING"
                 ? "Saved actions will appear here after this page loads."
                 : online
@@ -849,13 +849,21 @@ export function CheckInWorkspace({
             <p className="eyebrow">{locationName ? `Arrivals \u00b7 ${locationName}` : "Arrival roster"}</p>
             <h2 ref={rosterHeadingRef}>Expected attendees</h2>
             {owingCount > 0 && (
-              <small className="checkin-balance-note">
-                {owingCount} {owingCount === 1 ? "registration still owes" : "registrations still owe"} money.{" "}
-                A balance covers everyone on the registration. The card amount includes Square&rsquo;s in-person fee (2.6% + 15&cent;):
-                key it into the Square app and put the confirmation code in the note. Cash or check is the balance
-                shown. Balances are as of when this page loaded &mdash; refresh after
-                finance records a payment.
-              </small>
+              <>
+                <small className="checkin-balance-note">
+                  {owingCount} {owingCount === 1 ? "registration still owes" : "registrations still owe"} money.
+                </small>
+                <details className={styles.paymentHelp}>
+                  <summary>How to take a card payment in the Square app</summary>
+                  <p>
+                    A balance covers everyone on the registration. The card amount includes Square&rsquo;s in-person fee (2.6% + 15&cent;):
+                    key that amount into the Square app and put the registration&rsquo;s confirmation code in the Square note, so finance
+                    can attach the payment afterwards. Open a person&rsquo;s details to see their card amount, fee and code. Cash or check
+                    is the balance shown.
+                  </p>
+                  <p>Balances are as of when this page loaded. Refresh after finance records a payment.</p>
+                </details>
+              </>
             )}
           </div>
           <span className="count-badge">

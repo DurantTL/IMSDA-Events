@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { AttendeeAnswerUpdateError } from "@/modules/attendee-accounts/registration-answer-policy";
 import { updatePublicTieredAttendeeAnswers } from "@/modules/public-access/repository";
@@ -62,8 +63,8 @@ async function putHandler(request: Request, context: Context) {
         message: "The attendee choice update is too large.",
       }, { status: 413 }, rateLimit);
     }
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return json({
         error: "REQUEST_TOO_LARGE",
         message: "The attendee choice update is too large.",

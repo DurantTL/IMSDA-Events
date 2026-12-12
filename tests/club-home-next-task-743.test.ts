@@ -148,11 +148,11 @@ describe("Home tasks pick from every step, in order, without repeating one", () 
   });
 });
 
-describe("the club menu order is unchanged", () => {
+describe("the club menu order", () => {
   const capabilities = { roster: true, registerForEvents: true, seeBirthDates: true, manageTeam: true, editProfile: true, submitReports: true, guardians: true };
   it("keeps the director's menu in its order", () => {
     expect(clubPortalNavItems({ base: "/account/clubs/c", role: "DIRECTOR", capabilities }).map((item) => item.label)).toEqual([
-      "Home", "Roster", "Honors", "Class tracking", "Club events", "Forms", "Health", "Monthly Records", "Orders", "Club settings",
+      "Home", "Roster", "Events", "Records", "Orders", "Club settings",
     ]);
   });
   it("keeps the Area Coordinator's menu in its order", () => {

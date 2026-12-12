@@ -55,7 +55,8 @@ function environment(
       : "development";
 }
 
-function configuredSecrets(
+/** The signing secrets every signed pass and badge reads (current first, then the previous one while it rotates). */
+export function configuredSecrets(
   source: Record<string, string | undefined>,
 ) {
   const current = source.ATTENDEE_PASS_SIGNING_SECRET?.trim() ?? "";

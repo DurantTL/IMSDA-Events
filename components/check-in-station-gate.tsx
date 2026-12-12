@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, ShieldAlert, WifiOff, XCircle } from "lucide-react";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   GATE_NAME_MESSAGE,
   GATE_NAME_MIN_LENGTH,
@@ -13,31 +13,39 @@ import {
   type GateResult,
   type GateState,
 } from "@/modules/checkin-stations/domain";
+import { TabList } from "@/components/tab-list";
 import styles from "@/components/check-in-station-gate.module.css";
 
 export type StationMode = "check-in" | "gate";
 
-type SendResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
-type GateSend = <T>(path: string, body: unknown) => Promise<SendResult<T>>;
+export type SendResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+export type GateSend = <T>(path: string, body: unknown) => Promise<SendResult<T>>;
 
 export const GATE_OFFLINE_MESSAGE = "You're offline. Gate lookups need a connection, so nothing is saved for later. Look the person up again once you're back online.";
 
-/** Check-in | Gate. Only shown while the event has gate mode on. */
+const MODE_TABS = [
+  { key: "check-in", id: "cis-mode-tab-check-in", panelId: "cis-mode-panel-check-in", label: "Check-in" },
+  { key: "gate", id: "cis-mode-tab-gate", panelId: "cis-mode-panel-gate", label: "Gate" },
+] as const;
+
+/** ids that tie each mode's panel to its tab (the shared tabs component, WAI-ARIA Tabs). */
+export const stationModePanel = (mode: StationMode) => ({
+  id: mode === "gate" ? MODE_TABS[1].panelId : MODE_TABS[0].panelId,
+  tabId: mode === "gate" ? MODE_TABS[1].id : MODE_TABS[0].id,
+});
+
+/** Check-in | Gate, the shared tabs component. Only shown while the event has gate mode on. */
 export function StationModeSwitch({ mode, onChange }: { mode: StationMode; onChange: (mode: StationMode) => void }) {
   return (
-    <div className={styles.modeSwitch} role="group" aria-label="Station mode">
-      {(["check-in", "gate"] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          className={`secondary-button ${styles.modeButton}`}
-          aria-pressed={mode === value}
-          onClick={() => onChange(value)}
-        >
-          {value === "gate" ? "Gate" : "Check-in"}
-        </button>
-      ))}
-    </div>
+    <TabList
+      label="Station mode"
+      tabs={MODE_TABS}
+      selectedKey={mode}
+      onSelect={(key) => onChange(key === "gate" ? "gate" : "check-in")}
+      className={styles.modeSwitch}
+      tabClassName={`secondary-button ${styles.modeButton}`}
+      selectedClassName={styles.modeButtonSelected}
+    />
   );
 }
 
@@ -60,10 +68,18 @@ export function CheckInStationGate({
   offline,
   send,
   onStopped,
+  lookupPath = "/api/check-in-station/gate-lookup",
+  arrivalPath = "/api/check-in-station/gate-arrival",
+  onArrival,
 }: {
   offline: boolean;
   send: GateSend;
   onStopped: () => void;
+  /** The station's own endpoints by default; the coordinator page passes its own. */
+  lookupPath?: string;
+  arrivalPath?: string;
+  /** Called after an arrival is saved, so a list on the page can refresh. */
+  onArrival?: () => void;
 }) {
   const [entry, setEntry] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,6 +91,13 @@ export function CheckInStationGate({
   const [arrivalError, setArrivalError] = useState("");
   const keys = useRef(new Map<string, string>());
   const inputRef = useRef<HTMLInputElement>(null);
+  // After "Log arrival at gate" the button is gone, so focus moves to the "Arrived at gate" line that replaced it.
+  const [focusArrival, setFocusArrival] = useState("");
+  const arrivedLines = useRef(new Map<string, HTMLParagraphElement>());
+  useEffect(() => {
+    if (!focusArrival) return;
+    arrivedLines.current.get(focusArrival)?.focus();
+  }, [focusArrival]);
 
   async function lookup(event: FormEvent) {
     event.preventDefault();
@@ -95,7 +118,7 @@ export function CheckInStationGate({
     setBusy(true);
     setError("");
     setArrivalError("");
-    const result = await send<GateLookupResponse>("/api/check-in-station/gate-lookup", input);
+    const result = await send<GateLookupResponse>(lookupPath, input);
     setBusy(false);
     if (!result.ok) {
       if (result.status === 401) onStopped();
@@ -121,7 +144,7 @@ export function CheckInStationGate({
     // One key per person until it succeeds, so a retry after a lost answer is the same arrival.
     const key = keys.current.get(person.attendeeId) ?? crypto.randomUUID();
     keys.current.set(person.attendeeId, key);
-    const result = await send<GateArrivalResponse>("/api/check-in-station/gate-arrival", {
+    const result = await send<GateArrivalResponse>(arrivalPath, {
       attendeeId: person.attendeeId,
       idempotencyKey: key,
     });
@@ -133,6 +156,8 @@ export function CheckInStationGate({
     }
     keys.current.delete(person.attendeeId);
     setArrivals((current) => ({ ...current, [person.attendeeId]: result.data.arrivedAtLabel }));
+    setFocusArrival(person.attendeeId);
+    onArrival?.();
   }
 
   const results = response?.results ?? [];
@@ -192,7 +217,16 @@ export function CheckInStationGate({
               </p>
               <p className={styles.gateReminder}>{gateStateReminder(person.state)}</p>
               {arrivedLabel ? (
-                <p className={styles.gateArrived}>Arrived at gate {arrivedLabel}</p>
+                <p
+                  className={styles.gateArrived}
+                  tabIndex={-1}
+                  ref={(node) => {
+                    if (node) arrivedLines.current.set(person.attendeeId, node);
+                    else arrivedLines.current.delete(person.attendeeId);
+                  }}
+                >
+                  Arrived at gate {arrivedLabel}
+                </p>
               ) : (
                 <button
                   type="button"

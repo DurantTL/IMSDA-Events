@@ -16,6 +16,7 @@ import { sendDueHonorWatchSummaries } from "@/modules/honors/watch-emails";
 import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-reminders";
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
+import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
@@ -45,6 +46,7 @@ import {
 } from "@/modules/operations/sweep-heartbeat";
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
+import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
 import { sweepMessageFiles } from "@/modules/communications/message-file-sweep";
 import { messageFileSweepDeletes } from "@/modules/communications/message-file-config";
 
@@ -115,13 +117,26 @@ async function postHandler(request: Request) {
       logError("The public analytics retention sweep failed after a successful outbox sweep", error);
       return null;
     });
-    // One row for the three clean-ups: succeeded only when all three did, with each one's deleted count (null for one that failed).
+    // Form file uploads (#151): files past the end of their retention year are deleted. Counts only. Its failure must
+    // not make a successful outbox sweep look failed, but it does count against the retention clean-up row below.
+    const formUploadRetention = await deleteExpiredFormUploads().catch((error) => {
+      logError("The form upload retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    // One row for the four clean-ups: succeeded only when all four did (and every due upload was deleted), with each
+    // one's deleted count (nothing for a run where one failed).
+    const retentionSucceeded =
+      communityRetention !== null &&
+      alertFeedRetention !== null &&
+      publicMetricsRetention !== null &&
+      formUploadRetention !== null &&
+      formUploadRetention.remaining === 0;
     await recordStep(
       RETENTION_CLEANUP_JOB,
       "retention clean-up",
-      communityRetention !== null && alertFeedRetention !== null && publicMetricsRetention !== null,
-      communityRetention !== null && alertFeedRetention !== null && publicMetricsRetention !== null
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention }
+      retentionSucceeded,
+      retentionSucceeded
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted }
         : undefined,
     );
     // The daily location waitlist digest to Area Coordinators and event staff
@@ -368,6 +383,17 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Club ledger receipts (#1693): deleting a receipt once its line's year plus the grace period has passed is OFF unless
+    // CLUB_LEDGER_RECEIPT_EXPIRY=on. While off this step deletes nothing and reports a counts-only dry run (wouldDelete).
+    // When on the line stays and only the file goes. It reports counts only. Its failure must not make a successful sweep look failed.
+    const clubLedgerReceipts = await deleteExpiredClubLedgerReceipts().catch((error) => {
+      logError("The club ledger receipt retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    if (clubLedgerReceipts && clubLedgerReceipts.failed > 0) {
+      // Some lines were skipped and are retried next run; the sweep itself still succeeded.
+      logError("The club ledger receipt retention sweep could not clear some receipts", new Error(`${clubLedgerReceipts.failed} receipt(s) failed`));
+    }
     // General registration link (#931): teams still waiting 30 days after their event ended lose their typed answers and are
     // marked EXPIRED. Safe on every sweep; it reports counts only. Its failure must not make a successful sweep look failed.
     const generalLinkRetention = await expireStalePendingTeams().catch((error) => {
@@ -453,6 +479,7 @@ async function postHandler(request: Request) {
       clubDraftReminders,
       clubCalendarReminders,
       healthSnapshots,
+      clubLedgerReceipts,
       generalLinkRetention,
       messageFiles,
       locationWaitlistDigest: locationWaitlistDigest && {

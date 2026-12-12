@@ -20,7 +20,6 @@ import {
 import { startSignInCodeIfRequired } from "@/modules/attendee-accounts/sign-in-code-issue";
 import { attendeePublicUrl } from "@/modules/attendee-accounts/public-navigation";
 import {
-  ATTENDEE_OAUTH_COOKIE_NAME,
   ATTENDEE_PENDING_COOKIE_NAME,
   ATTENDEE_SESSION_LIFETIME_SECONDS,
 } from "@/modules/attendee-accounts/session-store";
@@ -28,6 +27,7 @@ import {
   applyRateLimitHeaders,
   type RateLimitOutcome,
 } from "@/modules/rate-limit/domain";
+import { oauthHandoffCookie } from "@/modules/security/oauth-handoff-cookie";
 import { checkAttendeeOAuthCallbackRateLimit } from "@/modules/rate-limit/service";
 import { attendeeSessionCookie } from "@/modules/security/session-cookies";
 
@@ -49,17 +49,12 @@ function back(error: string) {
 
 async function getHandler(request: Request) {
   const cookieStore = await cookies();
-  const handoff = parseOAuthHandoff(cookieStore.get(ATTENDEE_OAUTH_COOKIE_NAME)?.value);
+  const handoffCookie = oauthHandoffCookie();
+  const handoff = parseOAuthHandoff(cookieStore.get(handoffCookie.name)?.value);
 
   // Single use, whatever happens next. Leaving it live would let a failed or
   // intercepted attempt be retried against the same state and verifier.
-  cookieStore.set(ATTENDEE_OAUTH_COOKIE_NAME, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/api/attendee/oauth",
-    maxAge: 0,
-  });
+  cookieStore.set(handoffCookie.name, "", { ...handoffCookie.options, maxAge: 0 });
 
   // Single use too (#568); validated again before it is followed.
   const next = attendeeReturnDestination(cookieStore.get(ATTENDEE_OAUTH_NEXT_COOKIE_NAME)?.value, "");

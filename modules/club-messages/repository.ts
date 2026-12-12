@@ -22,6 +22,8 @@ import {
   clubMessageEmail,
   clubMessageIdempotencyKey,
   summarizeDeliveryStatuses,
+  didNotArrive,
+  type ClubMessageDeliveryState,
   type ClubMessageAudience,
   type ClubMessageDeliverySummary,
 } from "@/modules/club-messages/domain";
@@ -280,6 +282,8 @@ export type ClubMessageHistoryRow = {
   recipientCount: number;
   leftOutCount: number;
   delivery: ClubMessageDeliverySummary;
+  /** Names (never addresses) of the people whose email failed or bounced, so the director can fix their contact details. */
+  undelivered: string[];
 };
 
 const HISTORY_LIMIT = 100;
@@ -306,11 +310,16 @@ export async function listClubMessages(
   const [accounts, users, deliveries] = await Promise.all([
     accountIds.length ? prisma.attendeeAccount.findMany({ where: { id: { in: accountIds } }, select: { id: true, displayName: true } }) : Promise.resolve([]),
     userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } }) : Promise.resolve([]),
-    prisma.clubMessageDelivery.findMany({ where: { messageId: { in: rows.map((row) => row.id) } }, select: { messageId: true, outboxMessage: { select: { status: true } } } }),
+    prisma.clubMessageDelivery.findMany({ where: { messageId: { in: rows.map((row) => row.id) } }, select: { messageId: true, outboxMessage: { select: { status: true, providerDeliveryStatus: true, recipientName: true } } } }),
   ]);
   const names = new Map<string, string>([...accounts, ...users].map((person) => [person.id, person.displayName]));
-  const statuses = new Map<string, string[]>();
-  for (const delivery of deliveries) (statuses.get(delivery.messageId) ?? statuses.set(delivery.messageId, []).get(delivery.messageId)!).push(delivery.outboxMessage.status);
+  const statuses = new Map<string, ClubMessageDeliveryState[]>();
+  const undelivered = new Map<string, string[]>();
+  for (const delivery of deliveries) {
+    const state = { status: delivery.outboxMessage.status, providerDeliveryStatus: delivery.outboxMessage.providerDeliveryStatus };
+    (statuses.get(delivery.messageId) ?? statuses.set(delivery.messageId, []).get(delivery.messageId)!).push(state);
+    if (didNotArrive(state)) (undelivered.get(delivery.messageId) ?? undelivered.set(delivery.messageId, []).get(delivery.messageId)!).push(delivery.outboxMessage.recipientName?.trim() || "A parent or guardian");
+  }
   return rows.map((row) => ({
     id: row.id,
     sentAtLabel: formatInConferenceTime(row.createdAt, { dateStyle: "medium", timeStyle: "short" }),
@@ -321,6 +330,25 @@ export async function listClubMessages(
     recipientCount: row.recipientCount,
     leftOutCount: displayLeftOutCount(row.skippedCount),
     // Small "not sent" counts are not shown, like the left-out count, so they cannot point at one address.
+    undelivered: (undelivered.get(row.id) ?? []).sort((a, b) => a.localeCompare(b)),
     delivery: (() => { const summary = summarizeDeliveryStatuses(statuses.get(row.id) ?? []); return { ...summary, suppressed: displayLeftOutCount(summary.suppressed) }; })(),
   }));
+}
+
+/** How many emails from the club's messages in the last 30 days failed or bounced, for the notice at the top of the page. */
+export async function countUndeliveredClubMessages(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">, now = new Date()): Promise<number> {
+  const prisma = getPrisma();
+  await guard(prisma, organizationId, capabilities);
+  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  return prisma.clubMessageDelivery.count({
+    where: {
+      message: { organizationId, createdAt: { gte: since } },
+      outboxMessage: {
+        OR: [
+          { status: "FAILED" },
+          { status: { in: ["SENT", "CAPTURED"] }, providerDeliveryStatus: { in: ["BOUNCED", "FAILED"] } },
+        ],
+      },
+    },
+  });
 }

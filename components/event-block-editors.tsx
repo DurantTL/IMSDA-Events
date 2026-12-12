@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EventImageLibraryPicker } from "@/components/event-image-library-picker";
+import { HeaderImageGenerator } from "@/components/header-image-generator";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { EmailInput } from "@/components/email-input";
 import { PhoneInput } from "@/components/phone-input";
@@ -457,6 +458,13 @@ export function BlockEditor({
               }}
             />
           )}
+          <HeaderImageGenerator
+            eventId={eventId}
+            onChoose={({ assets: nextAssets, asset, altText }) => {
+              onAssetsChange?.(nextAssets);
+              set({ assetId: asset.id, ...(text(data.alt).trim() === "" && altText ? { alt: altText } : {}) });
+            }}
+          />
           <TextField label="Image description (alt text)" value={text(data.alt)} max={200} required onChange={(alt) => set({ alt })} help="Describe the photo for people who cannot see it." />
           <TextField label="Subtitle" value={text(data.subtitle)} max={200} onChange={(subtitle) => set({ subtitle })} />
           <label className="message-enabled-toggle">

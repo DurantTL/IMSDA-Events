@@ -282,7 +282,10 @@ export function retentionCleanupFields(key: string, run: JobRun, readAt: Date): 
   if (problem) return problem;
   const c = counts(run, ["community", "alertFeed", "analytics"]);
   if (!c) return ranFields(key, run, "watch", COUNTS_MISSING);
-  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.`);
+  // Uploaded form files (#151) were added to this row later, so an older run without the count still reads as before.
+  const formUploads = num(run.summary, "formUploads");
+  const files = formUploads === null ? "" : ` ${formUploads} uploaded form files past their retention year were deleted.`;
+  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}`);
 }
 
 /** Under 10% free is attention, under 20% is watch. Only a percentage and a size are ever shown, never the path. */

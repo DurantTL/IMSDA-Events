@@ -35,6 +35,8 @@ describe("health data stays out of exports, the check-in book, communications an
       "app/(workspace)/admin/clubs/page.tsx",
       // Hides the Clubs Administrator's "Import health records" sidebar link while the feature is off (#1232); flag only.
       "components/workspace-shell.tsx",
+      // The full search results page builds the same Pages list as the header (#2109), so it reads the same flag; flag only.
+      "modules/staff-search/pages.ts",
     ]);
     const offenders = [...sourceFiles("modules"), ...sourceFiles("components"), ...sourceFiles("app"), ...sourceFiles("lib")]
       .filter((path) => !path.startsWith("modules/health-records/"))
@@ -51,6 +53,11 @@ describe("health data stays out of exports, the check-in book, communications an
 
   it("lets the Club administration page import nothing from the health module but the feature flag (#1568)", () => {
     const imports = [...read("app/(workspace)/admin/clubs/page.tsx").matchAll(/from "(@\/modules\/health-records\/[^"]+)"/g)].map((match) => match[1]);
+    expect(imports).toEqual(["@/modules/health-records/flag"]);
+  });
+
+  it("lets the search results page's Pages list import nothing from the health module but the feature flag (#2109)", () => {
+    const imports = [...read("modules/staff-search/pages.ts").matchAll(/from "(@\/modules\/health-records\/[^"]+)"/g)].map((match) => match[1]);
     expect(imports).toEqual(["@/modules/health-records/flag"]);
   });
 

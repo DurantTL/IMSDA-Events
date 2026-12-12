@@ -106,7 +106,7 @@ describe("the Clubs destination groups", () => {
       ["clubs-people", "People"],
     ]);
     expect(clubsAdminGroups.map((group) => group.items.map((item) => item.href))).toEqual([
-      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/organizations/background-checks", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
+      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/clubs/master-guide", "/admin/clubs/message-builder", "/admin/organizations/background-checks", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
       ["/admin/clubs/summary?view=records#monthly-records", "/admin/clubs/reports/year-end", "/admin/clubs/summary?view=points#points"],
       ["/admin/clubs/summary?view=events#club-events"],
       ["/admin/club-forms", "/admin/club-forms/public-page"],
@@ -248,7 +248,7 @@ describe("the club year selector", () => {
     expect(html).toContain('<form data-clubs-year-form="true"');
     expect(html).toContain('<label for="clubs-year-select">Club year</label>');
     expect(html).toMatch(/<select id="clubs-year-select" name="year">/);
-    expect(html).toContain('<option value="2026-27" selected="">2026-27</option>');
+    expect(html).toContain('<option value="2026-27" selected="">2026–27</option>');
     expect(html).toMatch(/<button type="submit">Show<\/button>/);
     navigation.pathname = "/admin/people";
     expect(render({ user: admin })).not.toContain("data-clubs-year-form");

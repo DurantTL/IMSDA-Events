@@ -1598,11 +1598,11 @@ describe("club page compliance (#427, #527)", () => {
     currentClient = client;
     seed.rosterMembers.push(member("member-1", { complianceStatus: "NOT_COMPLIANT", expiresOn: null, issuesNote: "Pending paperwork, Non-Driver" }));
     const forClub = await clubRosterComplianceStatuses("org-1", "2026", { includeNotes: false });
-    expect(forClub.statuses["member-1"]).toEqual({ state: "NOT_COMPLIANT", note: null, reasons: [] });
+    expect(forClub.statuses["member-1"]).toEqual({ state: "NOT_COMPLIANT", note: null, reasons: [], nonDriver: true });
     expect(JSON.stringify(forClub)).not.toContain("Pending paperwork");
     expect(JSON.stringify(forClub)).not.toContain("Non-Driver");
     const forStaff = await clubRosterComplianceStatuses("org-1", "2026", { includeNotes: true });
-    expect(forStaff.statuses["member-1"]).toEqual({ state: "NOT_COMPLIANT", note: "Pending paperwork, Non-Driver", reasons: ["Marked Non-Driver"] });
+    expect(forStaff.statuses["member-1"]).toEqual({ state: "NOT_COMPLIANT", note: "Pending paperwork, Non-Driver", reasons: ["Marked Non-Driver"], nonDriver: true });
   });
 
   it("shows a club's own roster the status for directors and deputies only, never a registrar, and never the note", async () => {
@@ -1611,7 +1611,7 @@ describe("club page compliance (#427, #527)", () => {
     seed.rosterMembers.push(member("member-1", { complianceStatus: "FLAGGED", expiresOn: null, issuesNote: "Training expires 2026-11-01" }));
     await expect(clubPortalComplianceStatuses("org-1", "2026", clubCapabilities("REGISTRAR"))).resolves.toBeUndefined();
     for (const role of ["DIRECTOR", "DEPUTY"] as const) {
-      await expect(clubPortalComplianceStatuses("org-1", "2026", clubCapabilities(role))).resolves.toEqual({ "member-1": { state: "FLAGGED", note: null, reasons: [] } });
+      await expect(clubPortalComplianceStatuses("org-1", "2026", clubCapabilities(role))).resolves.toEqual({ "member-1": { state: "FLAGGED", note: null, reasons: [], nonDriver: false } });
     }
   });
 
@@ -1787,10 +1787,10 @@ describe("read-time matching for people the cache hasn't matched yet (#527 B5)",
       person: { firstName: "Maria", lastName: "Rivera-Lopez", normalizedEmail: null, attendeeAccountLinks: [], backgroundCheckMatch: null },
     });
     const forClub = await clubRosterComplianceStatuses("org-1", "2026", { includeNotes: false });
-    expect(forClub.statuses["member-maria"]).toEqual({ state: "FLAGGED", note: null, reasons: [] });
+    expect(forClub.statuses["member-maria"]).toEqual({ state: "FLAGGED", note: null, reasons: [], nonDriver: false });
     expect(forClub.missing).toBe(0);
     const forStaff = await clubRosterComplianceStatuses("org-1", "2026", { includeNotes: true });
-    expect(forStaff.statuses["member-maria"]).toEqual({ state: "FLAGGED", note: "Training expires 2026-11-01", reasons: [] });
+    expect(forStaff.statuses["member-maria"]).toEqual({ state: "FLAGGED", note: "Training expires 2026-11-01", reasons: [], nonDriver: false });
     await expect(clubComplianceReminderCounts("org-1", "2026")).resolves.toEqual({ notInCompliance: 0, expiringSoon: 1, missing: 0 });
   });
 });

@@ -21,7 +21,7 @@ import { grantMinistries } from "@/modules/organizations/area-coordinator-minist
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 
 /**
- * People & access (#1275): one directory over staff logins (`User`) and website accounts
+ * Staff and access (#1275): one directory over staff logins (`User`) and website accounts
  * (`AttendeeAccount`). A staff login and the account linked to it (`User.attendeeAccountId`) are one
  * person and one row. Read only; the callers gate on a system administrator or an active Clubs
  * Administrator. A system administrator lists everyone; a Clubs Administrator lists club people only

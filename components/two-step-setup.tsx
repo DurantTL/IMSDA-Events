@@ -150,6 +150,23 @@ export function TwoStepGate({
                 </span>
               </label>
             </fieldset>
+            <div className={styles.walkthrough}>
+              <strong>{choice === "passkey" ? "What happens next" : "Before you continue"}</strong>
+              {choice === "passkey" ? (
+                <ol>
+                  <li>Choose Continue, then choose Add a passkey.</li>
+                  <li>Your phone or computer asks for your fingerprint, face or PIN. Approve it.</li>
+                  <li>That&apos;s it. Next time, you confirm it&apos;s you the same way instead of typing a code.</li>
+                </ol>
+              ) : (
+                <ol>
+                  <li>On your phone, install Google Authenticator or Microsoft Authenticator from your app store.</li>
+                  <li>Choose Continue. A setup key (a short string of letters and numbers) appears on this screen.</li>
+                  <li>In the app, tap Add (the + button), choose Enter a setup key, and type in the key.</li>
+                  <li>The app shows a six-digit code that changes every 30 seconds. Type the current one here to finish.</li>
+                </ol>
+              )}
+            </div>
             <button className={`primary-button ${styles.primary}`} type="button" onClick={() => { setMethod(choice); setStep("setup"); }}>
               Continue
             </button>

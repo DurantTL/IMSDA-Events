@@ -3,7 +3,6 @@ import { Link2Off } from "lucide-react";
 import { redirect } from "next/navigation";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { BrandContactLink } from "@/components/brand-contact-link";
-import { BrandLink } from "@/components/brand-link";
 import { EventContentBlocks, publicEventAssetUrl } from "@/components/event-content-blocks";
 import { EventInfoCards } from "@/components/event-info-cards";
 import { PublicRegistrationForm, type FormResponses } from "@/components/public-registration-form";
@@ -13,6 +12,7 @@ import { passkeyOfferForPage } from "@/modules/attendee-accounts/passkey-offer-e
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
 import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
 import { clubEventEntryRedirect } from "@/modules/general-link-registrations/repository";
+import { PublicSiteBar, publicTopBarSlots } from "@/components/public-site-bar";
 import { RegistrationThemeScope } from "@/components/registration-theme-scope";
 import { publicRegistrationBrandingImages } from "@/components/registration-branding-urls";
 import { getPublishedThemeRowBySlug } from "@/modules/registration-themes/repository";
@@ -37,11 +37,7 @@ async function LinkUnavailable() {
   const branding = await loadBranding();
   return (
     <main className="public-registration-page public-manage-page">
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
-        </div>
-      </header>
+      <PublicSiteBar />
       <section className="public-registration-not-found">
         <span><Link2Off size={32} aria-hidden="true" /></span>
         <h1>This link has been used or has expired.</h1>
@@ -82,6 +78,7 @@ export default async function FinishStaffRegistrationPage({ params }: { params: 
     <RegistrationThemeScope style={themeStyle} images={themeImages}>
     <PublicRegistrationForm
       formsHelpContact={await getFormsHelpContact()}
+      topBarSlots={publicTopBarSlots()}
       event={{
         ...experience.event,
         startsAt: serializeDate(experience.event.startsAt),

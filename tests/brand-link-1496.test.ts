@@ -50,6 +50,9 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
     const source = read("components/brand-link.tsx");
     expect(source).toContain('BRAND_HOME_HREF = "/"');
     expect(source).toContain('destination = "calendar"');
+    // The shared top bar (`PublicSiteBar`) sends the logo Home only when the page names its section with `current`.
+    expect(sourceFiles.filter((file) => /destination="home"/.test(read(file))).sort()).toEqual(["components/public-site-bar.tsx"]);
+    expect(read("components/public-site-bar.tsx")).toMatch(/current\s*\?[\s\S]*destination="home"/);
     const homePages = [
       "components/public-home-page.tsx",
       "app/(public)/calendar/page.tsx",
@@ -59,9 +62,7 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
       "components/public-event-landing-view.tsx",
       "app/(public)/events/[eventSlug]/loading.tsx",
     ];
-    const found = sourceFiles.filter((file) => /destination="home"/.test(read(file))).sort();
-    expect(found).toEqual([...homePages].sort());
-    for (const file of homePages) expect(read(file), file).toContain('destination="home"');
+    for (const file of homePages) expect(read(file), file).toMatch(/<PublicSiteBar current="/);
   });
 
   it("opens the calendar in the top window from the embedded registration pages", () => {
@@ -74,13 +75,13 @@ describe("every IMAdventist logo links to the calendar (#1496, #1549)", () => {
     expect(read("components/public-registration-form.tsx")).toContain('target={embedded ? "_top" : undefined}');
   });
 
-  it("keeps the unsaved-changes guard on the app shell and both mastheads", () => {
-    for (const file of ["components/app-shell.tsx", "components/club-portal-masthead-view.tsx", "components/coordinator-masthead-view.tsx"]) {
+  it("keeps the unsaved-changes guard on the app shell and the account shell bar", () => {
+    for (const file of ["components/app-shell.tsx", "components/account-shell-bar.tsx"]) {
       expect(read(file), file).toContain("<BrandLink");
     }
     expect(read("components/app-shell.tsx")).toContain("<BrandLink guarded");
     expect(read("components/brand-link.tsx")).toContain("GuardedLink");
-    // Both mastheads rely on the form hook's document-level click listener, which guards any plain link.
+    // The account shell bar relies on the form hook's document-level click listener, which guards any plain link.
     expect(read("components/use-unsaved-changes-guard.ts")).toContain('document.addEventListener("click"');
   });
 });

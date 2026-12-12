@@ -22,10 +22,10 @@ page that replaced them.
 
 | Area | Menu | Items | Source |
 | --- | --- | --- | --- |
-| Public site | Header | Home, Events, Calendar, Club ministry; then Sign in, or My account / Staff workspace for a signed-in person. Staff can add header and footer links on the site content page. | `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
+| Public site | Top bar (shared with the sign-in and registration pages) | Logo (Home); tabs Events, Calendar, Club ministry; a Help button; then Sign in, or My account / Staff workspace for a signed-in person. On a phone the tabs and Sign in are in a Menu. Staff can add header and footer links on the site content page. | `components/shared-top-bar.tsx`, `components/public-site-bar.tsx`, `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
 | Your account | Account tabs | Overview, My registrations, Profile, My club / My clubs, Club coordination, Leader directory, Help | `components/account-portal-nav.ts` |
-| Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster, Forms, Club events, Honors, Class tracking, Monthly Records, Orders, Health, Club settings | `modules/club-rosters/portal-nav.ts` |
-| Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it | `components/area-clubs-subnav.tsx` |
+| Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster (pills: Roster, Honors, Class tracking), Events, Records (pills: Monthly Records, Forms, Health), Orders, Club tools, Club settings; Home also has a Jump to card | `modules/club-rosters/portal-nav.ts` |
+| Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it; Shared with you while a club has given the coordinator access to a club-made form | `components/area-clubs-subnav.tsx` |
 | A club an Area Coordinator is viewing | Club tabs (view only) | Home, Roster, Honors, Events, Club forms, Monthly Records, Earned awards | `modules/club-rosters/portal-nav.ts` (`areaViewedClubNavItems`) |
 | Staff workspace | Rail, area tabs, event tabs | See the [staff workspace route matrix](STAFF-WORKSPACE-ROUTES.md) | `components/staff-areas.ts`, `components/staff-event-tabs.ts` |
 
@@ -45,6 +45,7 @@ page that replaced them.
 | `/clubs/register/[token]` | The person the invitation was emailed to | Link in an invitation email | New club application from an invitation |
 | `/club-forms/[token]` | The person given the private link | Private link from the club | Fill in a club form |
 | `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
+| `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
 | `/register/[eventSlug]` | Anyone | Event address; goes to the event page when it has one | Registration entry for an event |
@@ -55,6 +56,8 @@ page that replaced them.
 | `/event-preview/[token]` | The person given the private link, until it expires or is turned off | Preview link made on the event page editor | Preview of an event page with its unpublished changes |
 | `/manage/[token]` | The person given the registration's private link | Link in registration emails | Manage one registration |
 | `/recover-registration` | Anyone | "Find a registration made with another email" | Find a registration or get its link again |
+| `/pay/club/[token]` | The person given the private link | Private link from the club | Pay a club charge by card into the club's own account, with no sign-in |
+| `/pay/club/paypal-return` | The payer, coming back from PayPal | PayPal's approval page, after paying or cancelling | Says in words how a PayPal payment ended (received, being confirmed, not finished, could not be completed); names no club, amount or person, with no sign-in |
 | `/pay/square/return/[returnId]` | The person who just paid | Square sends people back here after checkout | Payment status after card checkout |
 | `/staff-invite/[token]` | The person the invitation was emailed to | Link in a staff invitation email | Accept a staff invitation |
 | `/unsubscribe/[token]` | The person the email was sent to | Link in an event announcement email | Event email preferences |
@@ -117,46 +120,53 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/roster/next-year` | Director, deputy | Club home and Roster | Start next year's roster |
 | `/account/clubs/[organizationId]/roster/[memberId]/health` | Director, deputy, when health records are on | A member's Health tab on Roster | One member's Health Record |
 | `/account/clubs/[organizationId]/roster-health` | Director, deputy, when turned on | Club home card; button on Roster | Roster health list |
-| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club settings | Staff certifications and workshops |
-| `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Honors | Members' honors |
+| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club tools | Staff certifications and workshops |
+| `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |
-| `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Class tracking | Earned awards and class completions |
+| `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Roster, Class tracking pill | Earned awards and class completions |
 | `/account/clubs/[organizationId]/class-tracking/[personId]` | Director, deputy, registrar | A member on Class tracking | One member's class history |
 | `/account/clubs/[organizationId]/exports/class-tracking` | Director, deputy, registrar | Print on Class tracking | Printable class tracking report |
-| `/account/clubs/[organizationId]/events` | The club's leaders | Club tabs: Club events | The club's events |
-| `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Club events | One event: registration, team list, actions |
+| `/account/clubs/[organizationId]/events` | The club's leaders | Club tabs: Events | The club's events |
+| `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Events | One event: registration, team list, actions |
 | `/account/clubs/[organizationId]/events/[eventId]/packet` | The club's leaders | The event's page | Club packet for the event |
 | `/account/clubs/[organizationId]/events/[eventId]/schedule` | The club's leaders | The event's page (print view) | Printable class schedule |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form` | The club's leaders | The event's page | The club's team form |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form/blank` | The club's leaders | The event's page (print view) | Blank team form |
-| `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Forms | Club forms, filled forms and private links |
+| `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Records, Forms pill | Club forms, filled forms and private links |
 | `/account/clubs/[organizationId]/forms/[templateKey]/new` | Director, deputy | "Start a form" on Forms | Fill in a club form |
 | `/account/clubs/[organizationId]/forms/submissions/[submissionId]` | Director, deputy | A filled form on Forms | One filled form |
 | `/account/clubs/[organizationId]/forms/submissions/[submissionId]/roster` | Director, deputy | "Add to roster" on a filled form | Add a roster member from a form |
 | `/account/clubs/[organizationId]/forms/outings/new` | Director, deputy | "New outing" on Forms | New outing permission slip |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]` | Director, deputy | An outing on Forms | One outing and its signatures |
+| `/account/clubs/[organizationId]/forms/outings/[outingId]/edit` | Director, deputy | Edit outing on the outing, until the first slip is sent | Edit outing permission slip |
 | `/account/clubs/[organizationId]/forms/outings/[outingId]/print` | Director, deputy | Print on the outing (print view) | Outing binder page |
-| `/account/clubs/[organizationId]/forms/made/new` | Director, deputy (not staff acting as them) | "New form" under Club-made forms on Forms | New club-made form |
-| `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close |
+| `/account/clubs/[organizationId]/forms/made/new` | Director, deputy (not staff acting as them) | "New form" under Club-made forms on Forms | New club-made form, or start from a conference sample |
+| `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close, CSV, ask for help (give or remove access), the access log, copy and reply email addresses |
 | `/account/clubs/[organizationId]/forms/made/[formId]/edit` | Director, deputy (not staff acting as them) | "Edit draft" on a club-made form | Edit a draft club-made form |
-| `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Health | The club's event health information |
-| `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Monthly Records | Monthly Records |
+| `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Records, Health pill | The club's event health information |
+| `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Records, Monthly Records pill | Monthly Records |
 | `/account/clubs/[organizationId]/reports/year-end/[year]` | Director, deputy, reporter | Monthly Records | Year-End Report |
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
 | `/account/clubs/[organizationId]/orders/print` | Director, deputy, registrar | Print on Orders (print view) | Printable order list |
 | `/account/clubs/[organizationId]/club-info` | Director, deputy | Club tabs: Club settings | Club profile, club admins and optional features |
 | `/account/clubs/[organizationId]/tools` | Director, deputy, registrar, when a feature is on that the role can open | Club tabs: Club tools; club search | The optional features turned on, one tile each with a short status, and (director, deputy) the ones still off |
-| `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | "Open letters" in Club settings | Letters and certificates |
+| `/account/clubs/[organizationId]/letters` | Director, deputy, when turned on | Open button on its tile on Club tools | Letters and certificates |
 | `/account/clubs/[organizationId]/letters/[templateId]/print` | Director, deputy, when turned on | "Open print view" on Letters | Printable letters |
-| `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | "Open units" in Club settings | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
-| `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | "Open certificates" in Club settings | Class and honor certificates, and the printed certificates with a Void button |
+| `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | Open button on its tile on Club tools | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
+| `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | Open button on its tile on Club tools | Class and honor certificates, and the printed certificates with a Void button |
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Preview of the certificates (records nothing), then "Record and print" gives each a verification number and QR code |
-| `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club settings | Roster charts and birthdays |
-| `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | "Open messages" in Club settings | Email the club's parents or staff, one message a day, and the history of sent messages |
-| `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | "Open card payments" in Club settings | Connect the church's Square account, see whether the conference approved it, and disconnect; nothing is charged |
-| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | "Open calendar" in Club settings | Club calendar and reminders |
-| `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | "Open Master Guide tracking" in Club settings | Master Guide candidates and approvals |
+| `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club tools | Roster charts and birthdays |
+| `/account/clubs/[organizationId]/messages` | Director, deputy, when turned on | Open button on its tile on Club tools | Email the club's parents or staff, one message a day, and the history of sent messages |
+| `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | Open button on its tile on Club tools | Connect the church's Square, Stripe or PayPal account, see whether the conference approved it, and disconnect; nothing is charged |
+| `/account/clubs/[organizationId]/card-payments/help` | Director, deputy, when turned on | "Open the full help page with pictures" under the setup steps on the Card payments page | Step-by-step card payments setup help, with a marked picture placeholder for each step and a conference contact placeholder |
+| `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge, copy or email its private pay link, and cancel it; a charge is marked paid only when Square, Stripe or PayPal confirms it |
+| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | Open button on its tile on Club tools | Club calendar and reminders |
+| `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's money in and out with a running balance; lines are voided, never deleted |
+| `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on Club money | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
+| `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
+| `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on Club money | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
+| `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | Open button on its tile on Club tools | Master Guide candidates and approvals |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |
 | `/account/clubs/[organizationId]/exports` | - | Old address; goes to Honors | - |
 | `/account/clubs/[organizationId]/notes` | - | Old address; goes to Monthly Records | - |
@@ -178,6 +188,7 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/clubs` | Area Coordinators | Coordinator tabs: Clubs | Club list and search |
 | `/account/area-clubs/reports` | Area Coordinators | Coordinator tabs: Monthly Records | Monthly Record status by club and month |
 | `/account/area-clubs/reports/export` | Area Coordinators | "More export options" on Monthly Records and Points | Monthly Record exports |
+| `/account/area-clubs/reports/to-review` | Area Coordinators | A link with a count on Overview and Monthly Records, shown only while item review is on and a record waits | Submitted Monthly Records still waiting for item review, each opening the record |
 | `/account/area-clubs/points` | Area Coordinators | Coordinator tabs: Points | Club points |
 | `/account/area-clubs/roster-export` | Area Coordinators | "Export rosters" on Overview, Clubs and club pages | Roster export |
 | `/account/area-clubs/events` | Area Coordinators | Coordinator tabs: Club events | Club events, with a button row per event |
@@ -189,12 +200,16 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/events/[eventId]/budget` | Area Coordinators | Club events: Budget sheet | Event budget sheet |
 | `/account/area-clubs/events/[eventId]/staffing` | Area Coordinators | Club events: Event staffing | Event staffing |
 | `/account/area-clubs/events/[eventId]/baptism-follow-up` | Area Coordinators | Club events: Baptism follow-up | Baptism follow-up |
+| `/account/area-clubs/events/[eventId]/gate` | Area Coordinators | Club events: Gate mode | Gate mode: the optional gate lookup, arrival log and CSV |
+| `/account/area-clubs/events/[eventId]/recognitions` | Area Coordinators | Club events: Recognitions | Recognitions: mark pins, patches and stars by name or by scanning a pass |
 | `/account/area-clubs/events/[eventId]/report` | Area Coordinators | A button on Club events | Attendee report for an event |
 | `/account/area-clubs/kitchen/[eventId]` | Area Coordinators | Club events: Kitchen report | Kitchen counts for an event (`docs/MEALS.md`) |
 | `/account/area-clubs/team-permissions` | Area Coordinators | Coordinator tabs: Team approvals | Team approval rules |
 | `/account/area-clubs/applications` | Area Coordinators (and conference club staff) | Coordinator tabs: New clubs | New club applications, view only |
 | `/account/waitlists` | Area Coordinators | Coordinator tabs: Waitlists | Clubs waitlisted per location (`docs/LOCATION-WAITLISTS.md`) |
 | `/account/area-clubs/master-guide` | Area Coordinators | Coordinator tabs: Master Guide approvals | Master Guide approvals |
+| `/account/area-clubs/shared-forms` | Area Coordinators a club gave access to a club-made form | Coordinator tabs: Shared with you (shown only while a grant is live) | Club-made forms shared with the coordinator, no answers |
+| `/account/area-clubs/shared-forms/[formId]` | The one Area Coordinator named in a live grant | Open on a row of Shared with you | One shared club-made form's answers, read only, with CSV |
 | `/account/area-clubs/tlt` | TLT director | Coordinator tabs: TLT directory | TLT directory |
 | `/account/area-clubs/tlt/forms` | TLT director | "TLT forms" on TLT directory | TLT forms inbox |
 | `/account/area-clubs/tlt/forms/[submissionId]` | TLT director | "Open" on a TLT form | One TLT form |
@@ -206,6 +221,7 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/health/[eventId]/[organizationId]/[memberId]` | Area Coordinators | An attendee on an event health sheet | One attendee's Health Record, view only |
 | `/account/area/[organizationId]` | Area Coordinators | A club name on Clubs, Monthly Records, Points or Overview; viewed club tabs: Home | A club's home, view only |
 | `/account/area/[organizationId]/honors` | Area Coordinators | Viewed club tabs: Honors | The club's honors |
+| `/account/area/[organizationId]/charts` | Area Coordinators, when the club has turned on Roster charts | "Roster charts" on the club's view-only home | The club's roster charts, view only: counts and age groups, no names or birthdays |
 | `/account/area/[organizationId]/forms` | Area Coordinators | Viewed club tabs: Club forms | The club's forms |
 | `/account/area/[organizationId]/forms/[submissionId]` | Area Coordinators | "View" on Club forms | One club form |
 | `/account/area/[organizationId]/reports/[month]` | Area Coordinators | A cell on Monthly Records | One club's Monthly Record |

@@ -117,7 +117,8 @@ const membershipApplication: ClubFormTemplateSeed = {
   name: "Pathfinder Club Membership Application",
   description: "An applicant's membership application with the parent or guardian's approval, waiver and signatures.",
   // v4 (#1664, #1668): optional School type and church membership questions; grade, school type and church membership also copy to the roster.
-  version: 4,
+  // v5 (#1685): an optional "youth director may contact our family" box, checked to start. The roster copies it (DIRECT_CONTACT_FIELD_KEY).
+  version: 5,
   sortOrder: 10,
   fillMode: "FAMILY",
   printLayout: "STANDARD",
@@ -205,6 +206,8 @@ const membershipApplication: ClubFormTemplateSeed = {
         text("mother_guardian_signature", "Mother or guardian signature (type full name)", true, { optionalWhen: { fieldKey: "father_guardian_signature", operator: "NOT_EMPTY", value: "" } }),
         text("mother_guardian_occupation", "Mother or guardian occupation"),
         field("approval_agreement", "We have read and agree to the approval, waiver and cooperation statements above.", "CHECKBOX", true),
+        // v5 (#1685): wording is a draft for the conference to approve. Checked to start; an unchecked box is the family saying no.
+        field("youth_director_contact", "The conference youth director may contact our family directly about youth events and opportunities.", "CHECKBOX", false, { defaultChecked: true, helpText: "This is optional and does not affect membership. You can change your mind later." }),
         date("application_date", "Date of application", true, today),
       ]),
     ],

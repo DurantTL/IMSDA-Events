@@ -101,6 +101,7 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         <WindowFacts window={row.window} />
         {row.clubApprovedOn && <div><dt>Club approved</dt><dd>{formatMasterGuideDate(row.clubApprovedOn)}</dd></div>}
         {row.areaApprovedOn && <div><dt>Area Coordinator approved</dt><dd>{formatMasterGuideDate(row.areaApprovedOn)}</dd></div>}
+        {row.conferenceApprovedOn && <div><dt>Conference approved</dt><dd>{formatMasterGuideDate(row.conferenceApprovedOn)}</dd></div>}
       </dl>
       <PastWindow window={row.window} />
       {row.status === "IN_PROGRESS" && (

@@ -7,6 +7,7 @@ import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstil
 import { issueMfaChallenge } from "@/modules/access/mfa-service";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { SESSION_LIFETIME_SECONDS } from "@/modules/access/session-store";
 import { unifiedPasswordSignIn } from "@/modules/account-merge/unified-sign-in";
@@ -76,7 +77,7 @@ async function postHandler(request: Request) {
       return applyRateLimitHeaders(Response.json(RATE_LIMITED_BODY, { status: 429 }), rateLimit);
     }
 
-    const input = signInSchema.parse(await request.json());
+    const input = signInSchema.parse(await readJsonWithLimit(request, 16 * 1024));
     // Per address and per source, counted the same for known and unknown addresses.
     rateLimit = mergeRateLimitOutcomes(
       rateLimit,

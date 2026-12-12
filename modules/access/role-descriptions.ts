@@ -2,7 +2,7 @@ import type { EventRole } from "@/modules/access/permissions";
 
 /**
  * The one place role wording lives (#1278). Every page that names a role or
- * explains it reads from here: People & access, the person page and invite
+ * explains it reads from here: Staff and access, the person page and invite
  * dialog, the event Staff page, the club Team and directors pages, the role
  * switcher and Help. Wording only: what a role may actually do is decided by
  * `rolePermissions`, `clubCapabilities` and the access checks, never by this file.

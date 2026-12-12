@@ -128,10 +128,10 @@ describe("header ownership (#1591)", () => {
     const list = read("app/(workspace)/admin/people/page.tsx");
     const detail = read("app/(workspace)/admin/people/[kind]/[id]/page.tsx");
     expect(list).not.toContain("StaffPageHeader");
-    expect(list).toContain('title: "People & access"');
+    expect(list).toContain('title: "Staff and access"');
     // One back link on the person page: the header's, so the section header draws none.
     expect(detail).toContain("<AdminPageHeader back={null}");
-    expect(detail.match(/Back to People & access/g)).toHaveLength(1);
+    expect(detail.match(/Back to Staff and access/g)).toHaveLength(1);
   });
 });
 
@@ -139,7 +139,7 @@ describe("/admin/people (#1591)", () => {
   it("draws one h1, one filled action (Invite a person) and the Area Coordinator tools outlined, for a system administrator", async () => {
     const html = await renderPeople();
     expect(h1Count(html)).toBe(1);
-    expect(html).toContain("People &amp; access");
+    expect(html).toContain("Staff and access");
     const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
     expect(filledCount(header)).toBe(1);
     expect(header).toContain("Invite a person");
@@ -206,7 +206,7 @@ describe("/admin/people/[kind]/[id] (#1591)", () => {
     expect(header).toContain("Staff login");
     expect(header).toContain("Website account");
     expect(header).toContain('href="/admin/people"');
-    expect(html.match(/Back to People &amp; access/g)).toHaveLength(1);
+    expect(html.match(/Back to Staff and access/g)).toHaveLength(1);
   });
 
   it("returns to the search the person was opened from", async () => {

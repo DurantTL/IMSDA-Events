@@ -144,7 +144,7 @@ export async function loadClassTrackingExport(
     const origin = originOf(need.sourceId);
     const label = `${need.item.name} (${STATUS_WORDS[need.status as keyof typeof STATUS_WORDS] ?? need.status.toLowerCase()})`;
     if (origin === "Class insignia") row.insignia.push(label);
-    else if (origin === "Event patch") row.eventPatches.push(label);
+    else if (origin === "Event patch" || origin === "Recognition") row.eventPatches.push(label);
     else if (origin === "Added by hand") row.conductAndTlt.push(label);
     else row.masterAwards.push(`${need.item.name}: ${STATUS_WORDS[need.status as keyof typeof STATUS_WORDS] ?? need.status.toLowerCase()}`);
   }

@@ -11,6 +11,7 @@
  *
  *   npm run test:honor-instructors-http   (against `npm run start`, like the other HTTP suites)
  */
+import { serverCookieName } from "./support/server-session-cookie";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
@@ -84,7 +85,7 @@ async function main() {
     data: { uploadId: `${P}_upload`, line: 1, firstName: "Ina", lastName: `Instructor${key}`, normalizedName: matchableName(`Ina Instructor${key}`), email: a.email, identityKey: `${P}-key-1`, checkedOn: "2025-01-01", expiresOn: future },
   });
 
-  const cookieFor = async (accountId: string) => `${attendeeSessionCookie.legacyName}=${(await createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() })).token}`;
+  const cookieFor = async (accountId: string) => `${serverCookieName(attendeeSessionCookie)}=${(await createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() })).token}`;
   const ina = await cookieFor(a.id);
   const ben = await cookieFor(b.id);
   const other = await cookieFor(nobody.id);

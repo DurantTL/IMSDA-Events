@@ -37,6 +37,7 @@ import {
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
 import { formatInConferenceTime, formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
+import { compactEventDateRange } from "@/modules/calendar/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -71,13 +72,7 @@ function eventDateLabel(
   endsAt: string,
   timeZone: string,
 ) {
-  const dates = new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone,
-  });
-  return dates.formatRange(new Date(startsAt), new Date(endsAt));
+  return compactEventDateRange(new Date(startsAt), new Date(endsAt), timeZone);
 }
 
 function eventTimeLabel(

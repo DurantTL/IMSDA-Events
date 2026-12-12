@@ -76,6 +76,7 @@
  *                           the run must then FAIL with all of them reported
  *   DATABASE_URL            the local database the app uses (read from .env when not exported)
  */
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -109,6 +110,7 @@ const P = "mobilecheck";
 const eventId = "evt_wr26";
 const clubEventId = `${P}_club_event`;
 const clubLetterId = `${P}_club_letter`;
+const ledgerReceiptId = `${P}_ledger_receipt`;
 const clubCertificateId = `${P}_club_certificate`;
 const clubEventSlug = `${P}-club-weekend`;
 const clubA = `${P}_club_a`;
@@ -118,6 +120,8 @@ const blocksEventId = `${P}_blocks_event`;
 const blocksEventSlug = `${P}-blocks-weekend`;
 // A new club application waiting for a decision, and a private link that opens the form (#817).
 const applicationLinkToken = `${P}-application-link-token-0123456789-abcdefghijklmnopqrstuv`;
+// A church's private constituency session link (#2047, slice 4).
+const constituencyChurchToken = `${P}-constituency-link-token-0123456789-abcdefghijklmnopqrstu`;
 // A class that teaches several honors, on the staff class builder (#812).
 const multiHonorSessionId = `${P}_honor_session`;
 const multiHonorIds = [1, 2, 3, 4].map((index) => `${P}_honor_${index}`);
@@ -352,6 +356,12 @@ const pages: PageSpec[] = [
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.
   { ...club("calendar", "/calendar"), expectText: /Club calendar/ },
+  // Optional club ledger (#1693): switched on for the club by this script's seed.
+  { ...club("ledger", "/ledger"), expectText: /Club money/ },
+  // Dues, a receipt and the year-end summary (#1693, piece 2): the dues page lists the roster, and the receipt is for one synthetic payment seeded below.
+  { ...club("ledger-dues", "/ledger/dues"), expectText: /Club dues/ },
+  { ...club("ledger-receipt", `/ledger/receipts/${ledgerReceiptId}`), expectText: /Receipt number/ },
+  { ...club("ledger-summary", "/ledger/summary"), expectText: /Year-end summary/ },
   // Optional club messages (#1691): switched on for the club by this script's seed.
   { ...club("messages", "/messages"), expectText: /Club messages/ },
   // Area Coordinator.
@@ -372,6 +382,9 @@ const pages: PageSpec[] = [
   { ...area("event-staffing", `/account/area-clubs/events/${clubEventId}/staffing`), expectText: /Event staffing/ },
   // The optional Baptism follow-up (#1680) for an Area Coordinator: the switch, the lead addresses and the names with their followed-up forms.
   { ...area("baptism-follow-up", `/account/area-clubs/events/${clubEventId}/baptism-follow-up`), expectText: /Baptism follow-up/ },
+  // The optional Gate mode (#1684) for an Area Coordinator: the switch, the gate lookup (when on) and the arrival list.
+  { ...area("gate", `/account/area-clubs/events/${clubEventId}/gate`), expectText: /Gate mode/ },
+  { ...area("recognitions", `/account/area-clubs/events/${clubEventId}/recognitions`), expectText: /Recognitions/ },
   // The optional Inspections tool (#1896): the switch, the phone score entry and the CSV import (switched on in seedInspections).
   { ...area("inspections", `/account/area-clubs/events/${clubEventId}/inspections`), expectText: /Inspections/ },
   area("team-permissions", "/account/area-clubs/team-permissions"),
@@ -384,6 +397,7 @@ const pages: PageSpec[] = [
   area("club-report", `/account/area/${clubA}/reports/${reportMonth}`),
   // No area club Orders page (#918): club Orders are not an Area Coordinator's to see; the route answers 404.
   area("club-honors", `/account/area/${clubA}/honors`),
+  area("club-charts", `/account/area/${clubA}/charts`),
   area("club-forms", `/account/area/${clubA}/forms`),
   // A new form's fill-in page (#1221): the Can Collecting Report, as the director. Turned on by this script's seed.
   { name: "club-form-can-collecting-new", path: `/account/clubs/${clubA}/forms/can_collecting_report/new`, role: "director" },
@@ -427,6 +441,19 @@ const pages: PageSpec[] = [
   // The emergency plan (#114): the editor with a saved draft and one published version, and the printed reference sheet.
   staff("emergency-plan", "/more/emergency-plan"),
   staff("emergency-plan-print", "/more/emergency-plan/print"),
+  // The constituency session delegate list (#2047): the list with filters, the edit form for one delegate and the add form, as a system administrator.
+  { ...staff("constituency-session", "/more/constituency-session", "system-admin"), expectText: /Constituency session/ },
+  { ...staff("constituency-session-edit", `/more/constituency-session?edit=${P}_delegate_1`, "system-admin"), expectText: /Edit delegate/ },
+  { ...staff("constituency-session-add", "/more/constituency-session?add=1", "system-admin"), expectText: /Add a delegate/ },
+  // Check-in and quorum (#2047, slice 2): the station with a check-in form open, and the quorum dashboard with its settings and reset forms.
+  { ...staff("constituency-check-in", "/more/constituency-session/check-in", "system-admin"), expectText: /Delegate check-in/ },
+  { ...staff("constituency-check-in-form", `/more/constituency-session/check-in?checkin=${P}_delegate_3`, "system-admin"), expectText: /Confirm check-in/ },
+  { ...staff("constituency-quorum", "/more/constituency-session/quorum", "system-admin"), expectText: /Quorum dashboard/ },
+  { ...staff("constituency-churches", "/more/constituency-session/churches", "system-admin"), expectText: /Church setup/ },
+  { name: "public-constituency-church-link", path: `/constituency/${constituencyChurchToken}`, role: "visitor", expectText: /Name your church.s delegates/ },
+  { ...staff("constituency-submissions", "/more/constituency-session/submissions", "system-admin"), expectText: /Church submissions/ },
+  // Badges (#2047, slice 3): the badge sheet page.
+  { ...staff("constituency-badges", "/more/constituency-session/badges", "system-admin"), expectText: /Delegate badges/ },
   staff("issued-assets", "/more/issued-assets"),
   staff("issued-assets-desk", "/check-in/assets"),
   // Check-out for a person with keys out, a held cash deposit, a lost key and a charge (#214), and the closeout.
@@ -457,6 +484,11 @@ const pages: PageSpec[] = [
   { name: "staff-help-hub-clubs-admin", path: "/help", role: "clubs-admin", expectText: /Clubs administration/ },
   { name: "staff-help-guide-clubs-admin", path: "/help/clubs-find-a-club", role: "clubs-admin", expectText: /Find a club/ },
   { name: "staff-help-walkthrough-clubs-admin", path: "/help/walkthrough-clubs-find-club", role: "clubs-admin", expectText: /Step by step: Find a club/ },
+  // The full search results page (#2109): every group at once, one group with its paging, and the empty page.
+  { name: "staff-search-all-admin", path: "/search?q=maple", role: "system-admin" },
+  { name: "staff-search-clubs-admin", path: "/search?q=maple&type=clubs", role: "system-admin" },
+  { name: "staff-search-pages-admin", path: "/search?q=club&type=pages", role: "system-admin" },
+  { name: "staff-search-empty-admin", path: "/search", role: "system-admin" },
   staff("reports", "/more/reports"),
   staff("reports-clubs", "/more/reports/clubs"),
   staff("clubs-oversight", "/more/clubs"),
@@ -480,6 +512,7 @@ const pages: PageSpec[] = [
   staff("directory-review", "/people/directory-review"),
   staff("person-matches", "/people/matches", "system-admin"),
   staff("profile-updates", "/people/profile-updates", "system-admin"),
+  staff("anonymize", "/people/anonymize", "system-admin"),
   staff("promo-codes", "/more/promo-codes"),
   staff("tags", "/more/tags"),
   staff("event-settings", "/more/event-settings"),
@@ -507,7 +540,7 @@ const pages: PageSpec[] = [
     role: "station",
     expectText: /Check-in station/i,
     prepare: async (page) => {
-      await page.getByRole("button", { name: /^Gate$/ }).click();
+      await page.getByRole("tab", { name: "Gate" }).click();
       await page.getByLabel(/Search a name or scan a pass/i).fill("Quillfeather");
       await page.getByRole("button", { name: /Look up/i }).click();
       await page.getByText(/Registered/).first().waitFor({ timeout: 5000 }).catch(() => undefined);
@@ -550,7 +583,7 @@ const pages: PageSpec[] = [
   { ...staff("admin-hub-events", "/admin/hubs/events", "system-admin"), expectText: /Start something/ },
   { ...staff("admin-hub-clubs", "/admin/hubs/clubs", "system-admin"), expectText: /Directory/ },
   { ...staff("admin-hub-people", "/admin/hubs/people", "system-admin"), expectText: /Health records/ },
-  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Building blocks/ },
+  { ...staff("admin-hub-forms", "/admin/hubs/forms", "system-admin"), expectText: /Templates and saved questions/ },
   { ...staff("admin-hub-catalogs", "/admin/hubs/catalogs", "system-admin"), expectText: /Website and email/ },
   // Break-glass and legal holds (#1617). The audit server runs with HEALTH_RECORDS_ENABLED off, so the page skips the
   // acknowledgment gate and shows the real grants and holds.
@@ -594,6 +627,8 @@ const pages: PageSpec[] = [
   { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
   // Club card payments (#2093): the conference list of connected church payment accounts.
   { ...staff("club-card-payments", "/admin/clubs/card-payments", "system-admin"), expectText: /Club card payments/ },
+  { ...staff("message-builder", "/admin/clubs/message-builder", "system-admin"), expectText: /Start a draft/ },
+  { ...staff("master-guide-investiture", "/admin/clubs/master-guide", "system-admin"), expectText: /Investiture list/ },
   staff("youth-directory", "/admin/youth", "system-admin"),
   staff("youth-directory-filtered", "/admin/youth?grade=GRADE_7&schoolType=PUBLIC_SCHOOL&sort=grade", "system-admin"),
   staff("club-transfers-overdue", "/admin/clubs/transfers?view=overdue", "system-admin"),
@@ -603,7 +638,7 @@ const pages: PageSpec[] = [
   staff("background-checks-events", "/admin/organizations/background-checks?view=events", "system-admin"),
   staff("club-as-director", `/admin/organizations/${clubA}/club`, "system-admin"),
   staff("club-as-director-honors", `/admin/organizations/${clubA}/club/honors`, "system-admin"),
-  // People & access (#1275): the list, and one person (the seeded Registration manager, a non-admin staff login with an event membership) with its boxes.
+  // Staff and access (#1275): the list, and one person (the seeded Registration manager, a non-admin staff login with an event membership) with its boxes.
   staff("people", "/admin/people?q=imsda-events.test", "system-admin"),
   // Filters active (#1321): chips, a role mix with a seeded event and club.
   staff("people-filtered", `/admin/people?role=club-director&role=club-deputy&role=event-event-admin&event=${eventId}&club=${clubA}`, "system-admin"),
@@ -618,6 +653,7 @@ const pages: PageSpec[] = [
   staff("site-content", "/admin/site-content", "system-admin"),
   staff("site-content-preview", "/admin/site-content/preview", "system-admin"),
   staff("public-club-forms-settings", "/admin/club-forms/public-page", "system-admin"),
+  staff("made-form-samples", "/admin/club-forms/made-form-samples", "system-admin"),
   { ...staff("public-club-forms-preview", "/admin/club-forms/public-page/preview", "system-admin"), expectText: /Preview: not published/ },
   staff("analytics", "/admin/analytics", "system-admin"),
   staff("system-email", "/admin/email", "system-admin"),
@@ -746,7 +782,7 @@ const dialogOpeners = [
   "[data-roster-sheet-trigger]",
   'button:has-text("Add club admin")',
   'button:has-text("New announcement")',
-  'button[aria-label^="Add or view honors"]',
+  'button[aria-label^="Edit honors for"]',
   'button[aria-label^="Honors for "]',
   'button[aria-label^="Edit "]',
   "button.record-card",
@@ -1730,6 +1766,38 @@ async function seedEmergencyPlan(prisma: PrismaClient) {
 }
 
 /**
+ * The constituency session (#2047): turns the module on for the audit's event and adds a few synthetic delegates (one with a
+ * long name and church, one alternate standing in for another) so the list, filters and edit form render real content. The delegate rows and the module row
+ * are the audit's own; the end of the run removes them whether or not MOBILE_LAYOUT_CLEANUP is set.
+ */
+let constituencyModuleCreated = false;
+async function seedConstituencyDelegates(prisma: PrismaClient) {
+  if (!(await prisma.eventModule.findUnique({ where: { eventId_moduleKey: { eventId, moduleKey: "constituency-session" } }, select: { id: true } }))) {
+    await prisma.eventModule.create({ data: { eventId, moduleKey: "constituency-session" } });
+    constituencyModuleCreated = true;
+  }
+  const rows = [
+    { id: `${P}_delegate_1`, firstName: "Avery", lastName: "Sample", churchName: "Maple Grove", area: "North", delegateType: "REGULAR" as const, email: "avery.sample@example.test" },
+    { id: `${P}_delegate_2`, firstName: "Blake Alexander Montgomery", lastName: "Synthetic-Longname", churchName: "Fairview Community Seventh-day Adventist Church of Synthetic Springs", area: "South Central", delegateType: "AT_LARGE" as const, email: null },
+    { id: `${P}_delegate_3`, firstName: "Casey", lastName: "Placeholder", churchName: "Maple Grove", area: "North", delegateType: "ALTERNATE" as const, email: null, alternateForId: `${P}_delegate_1` },
+    { id: `${P}_delegate_4`, firstName: "Drew", lastName: "Example", churchName: "Elm Street", area: "East", delegateType: "OBSERVER" as const, email: null },
+  ];
+  for (const row of rows) {
+    const { id, ...fields } = row;
+    const data = { ...fields, eventId, normalizedName: `${row.firstName} ${row.lastName}`.toLowerCase(), normalizedChurch: row.churchName.toLowerCase() };
+    await prisma.constituencyDelegate.upsert({ where: { id }, create: { id, ...data }, update: {} });
+  }
+  // One church with a private link (Maple Grove), so the public page the link opens renders for the audit.
+  const { hashOpaqueToken } = await import("../modules/access/tokens");
+  const linkFields = { linkTokenHash: hashOpaqueToken(constituencyChurchToken), linkIssuedAt: new Date(), linkExpiresAt: new Date(Date.now() + 30 * 86_400_000) };
+  await prisma.constituencyChurch.upsert({
+    where: { id: `${P}_constituency_church` },
+    create: { id: `${P}_constituency_church`, eventId, churchName: "Maple Grove", normalizedChurch: "maple grove", memberCount: 60, ...linkFields },
+    update: linkFields,
+  });
+}
+
+/**
  * Hub content at its longest (#111): three notices (one of each level), six announcements, six header links and a full
  * footer. Published only when nothing is published yet, so every public page in the run shows the notices and links;
  * the same content is the draft the preview page renders. Both rows are the audit's own and cleanup removes them.
@@ -1780,6 +1848,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
   await prisma.clubOptionalFeature.deleteMany({ where: orgs });
@@ -2097,6 +2166,18 @@ async function seedSynthetic(prisma: PrismaClient) {
     create: { id: `${P}_unit`, organizationId: clubA, clubYear, name: "Blue Hawks", captainMemberId: unitPeople[0]?.id ?? null },
   });
   await prisma.clubRosterMember.updateMany({ where: { id: { in: unitPeople.map((member) => member.id) } }, data: { unitId: unit.id } });
+  // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-ledger" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-ledger" },
+  });
+  // #1693 piece 2: one synthetic money-in line, for the receipt page (removed in cleanupSynthetic).
+  await prisma.clubLedgerEntry.upsert({
+    where: { id: ledgerReceiptId },
+    update: {},
+    create: { id: ledgerReceiptId, organizationId: clubA, kind: "INCOME", amountCents: 2500, occurredOn: new Date().toISOString().slice(0, 10), category: "Donation", description: "Synthetic donation", counterparty: "Synthetic Donor" },
+  });
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },
@@ -2223,6 +2304,7 @@ async function seedSynthetic(prisma: PrismaClient) {
   await seedMultiHonorClass(prisma);
   await seedLauncherModule(prisma);
   await seedEmergencyPlan(prisma);
+  await seedConstituencyDelegates(prisma);
   await seedHubContent(prisma);
   await seedIssuedAssets(prisma);
   await seedKitchenCounts(prisma);
@@ -2411,8 +2493,11 @@ async function seedMultiHonorClass(prisma: PrismaClient) {
   // Wiki facts and an answer key link (#2111), so the honor's About panel shows every fact.
   await prisma.honor.update({
     where: { id: multiHonorIds[0]! },
-    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
+    data: { skillLevel: 2, yearIntroduced: 1975, approvalAuthority: "General Conference", catalogNumber: "MOBILECHECK-AS-1", answerKeyUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Mobilecheck/Answer_Key" },
   });
+  // The approval and AdventSource labels (#2134): one North American Division honor with a patch, one with no patch number.
+  await prisma.honor.update({ where: { id: multiHonorIds[1]! }, data: { approvalAuthority: "North American Division", catalogNumber: "MOBILECHECK-AS-2" } });
+  await prisma.honor.update({ where: { id: multiHonorIds[2]! }, data: { approvalAuthority: "General Conference", catalogNumber: null } });
   // Requirement text with long lines, lettered and deeper parts and a second section (#2054), for the honor's requirements pages.
   if (!(await prisma.requirementSet.findFirst({ where: { honorId: multiHonorIds[0]!, retiredAt: null } }))) {
     const lines = [
@@ -2583,14 +2668,14 @@ async function mintSessions(prisma: PrismaClient, tokens: { staff: string[]; att
       const accountId = accountIds[role];
       const session = await attendeeSession.createAttendeeSession(accountId, null, { secondFactorVerifiedAt: new Date() });
       tokens.attendee.push(session.token);
-      return { name: attendeeSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+      return { name: serverCookieName(attendeeSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
     }
     const email = role === "system-admin" ? "system@imsda-events.test" : role === "clubs-admin" ? `${P}.clubsadmin@example.test` : role === "kitchen" ? `${P}.kitchen@example.test` : "admin@imsda-events.test";
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) throw new Error(`The seeded account ${email} is missing. Run \`npm run db:seed\` first.`);
     const session = await staffSession.createDatabaseSession(user.id, null);
     tokens.staff.push(session.token);
-    return { name: staffSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+    return { name: serverCookieName(staffSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
   };
   const cookies: Record<SignedInRole, { name: string; value: string; expires: number }> = {
     "event-admin": await cookie("event-admin"),
@@ -4342,7 +4427,7 @@ type PortalMenuEntry = { href: string; ok: boolean; current: boolean };
 
 /**
  * The club portal's and coordinator's menus (#1641), opened for real: the menu line's button, or on a phone the bottom bar and
- * its More, must reach exactly the tabs the row has (the strip's links stay in the page, hidden, so they are the reference);
+ * its More, must reach every tab the row has (and the pill pages under them) (the strip's links stay in the page, hidden, so they are the reference);
  * every entry is a 44px target inside the window, one entry is marked `aria-current`, Escape closes the menu and gives focus
  * back to what opened it, and the page itself never scrolls sideways.
  */
@@ -4350,6 +4435,7 @@ async function auditPortalMenus(page: Page) {
   const root = page.locator("[data-club-portal-nav]").first();
   if (!(await root.count())) return;
   const pathOf = (href: string) => new URL(href, "http://x.test").pathname + new URL(href, "http://x.test").hash;
+  await auditPillReach(page, root, pathOf);
   const tabHrefs = (await root.locator(":scope > div > nav a").evaluateAll((links: Element[]) => links.map((link: Element) => link.getAttribute("href") ?? ""))).map(pathOf).sort();
   const bar = root.locator("[data-club-phone-bar]");
   const barShown = (await bar.count()) > 0 && (await bar.isVisible());
@@ -4371,7 +4457,10 @@ async function auditPortalMenus(page: Page) {
       return { href: link.getAttribute("href") ?? "", ok: box.height >= 43.5 && box.left >= 0 && box.right <= window.innerWidth + 1, current: link.hasAttribute("aria-current") };
     }));
     const reached = [...barHrefs, ...entries.map((entry: PortalMenuEntry) => pathOf(entry.href))].sort();
-    if (reached.join("|") !== tabHrefs.join("|")) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations, the row has ${tabHrefs.length}`);
+    // The menu and More also list each tab's pill pages (Honors, Class tracking, Forms, Health), so they reach every tab, each once, and may reach more.
+    // A pill page itself is reached from its tab's pill row (checked below) or the Home "Jump to" card, not only from this menu.
+    const missing = tabHrefs.filter((href: string) => !reached.includes(href));
+    if (missing.length > 0 || new Set(reached).size !== reached.length) throw new Error(`The menu${barShown ? " and phone bar" : ""} reach ${reached.length} destinations; the row's ${tabHrefs.length} tabs need each reached once (missing: ${missing.join(", ") || "none"})`);
     if (entries.some((entry: PortalMenuEntry) => !entry.ok)) throw new Error("A menu entry is under 44px tall or outside the window");
     const currentCount = entries.filter((entry: PortalMenuEntry) => entry.current).length;
     if (currentCount > 1) throw new Error(`${currentCount} menu entries are marked aria-current`);
@@ -4380,6 +4469,30 @@ async function auditPortalMenus(page: Page) {
     if (!(await opener.evaluate((element: Element) => element === document.activeElement))) throw new Error("Escape did not give focus back to the menu button");
   }
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) throw new Error("The page scrolls sideways");
+}
+
+/**
+ * A pill page is reached from its tab's pill row (every page of the tab shows it) or the Home "Jump to" card (rule L12, L15).
+ * On a page with a pill row: the row lists the current tab's pills, each once, and exactly one of them is the page ("page"),
+ * while the tab itself says "true" so one "page" is visible. On the club Home: each Jump to link is a real link in the card.
+ */
+async function auditPillReach(page: Page, root: Locator, pathOf: (href: string) => string) {
+  const row = page.locator("[data-club-portal-pills]");
+  if (await row.count()) {
+    const hrefs = (await row.locator("a").evaluateAll((links: Element[]) => links.map((link: Element) => link.getAttribute("href") ?? ""))).map(pathOf);
+    if (hrefs.length < 2 || new Set(hrefs).size !== hrefs.length) throw new Error("The pill row has fewer than two pills or lists one twice");
+    const marked = await row.locator('a[aria-current="page"]').count();
+    if (marked > 1) throw new Error(`${marked} pills are marked aria-current="page"`);
+    const visiblePage = await root.locator('[aria-current="page"]:visible').count();
+    if (visiblePage > 1) throw new Error(`${visiblePage} visible items are marked aria-current="page" (the tab with a pill row must say "true")`);
+  }
+  const jump = page.locator("#club-home-jump-heading");
+  if (await jump.count()) {
+    const links = page.locator('[aria-labelledby="club-home-jump-heading"] a');
+    if ((await links.count()) === 0) throw new Error("The Home Jump to card has no links");
+    const boxes: number[] = await links.evaluateAll((els: Element[]) => els.map((el: Element) => el.getBoundingClientRect().height));
+    if (boxes.some((height: number) => height < 43.5)) throw new Error("A Jump to link is under 44px tall");
+  }
 }
 
 /** Attendee links stay reachable from club/coordinator pages, and real transitions retain the account surface (#1302). */
@@ -4397,7 +4510,10 @@ async function auditPortalNavigationFlow(page: Page, spec: PageSpec, width: numb
       };
     });
     await auditPortalMenus(page);
-    // The "Your account" drop-down sits in the club and coordinator masthead row (#1555); the details element itself carries the class.
+    // The "Your account" drop-down sits in the account shell's top bar on club and coordinator pages (#1555); the details element itself carries the class.
+    // On a phone the bar keeps only the logo, Help and Menu, so the Menu panel is opened first.
+    const barMenu = page.locator("[data-shared-top-bar] button[aria-controls][aria-expanded]").first();
+    if (await barMenu.isVisible() && (await barMenu.getAttribute("aria-expanded")) === "false") await barMenu.click();
     const menu = page.locator(".account-workspace-menu:visible");
     if (await menu.count()) {
       await menu.locator("summary").click();
@@ -5171,7 +5287,7 @@ async function denseRowsAudit(browser: Browser, cookie: { name: string; value: s
     for (const pointer of ["touch", "mouse"] as const) {
       const context: Context = await browser.newContext({ viewport: { width, height: heightFor(width) }, hasTouch: pointer === "touch", deviceScaleFactor: 1, reducedMotion: "reduce" });
       await context.addInitScript("window.__name = (target) => target;");
-      await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, expires: cookie.expires }]);
+      await context.addCookies([{ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires }]);
       const page = await context.newPage();
       for (const spec of denseRowPages) {
         const label = `${spec.name} ${pointer}`;
@@ -5272,7 +5388,7 @@ async function main() {
         await context.addInitScript("window.__name = (target) => target;");
         if (role !== "visitor") {
           await context.addCookies([{
-            name: cookies[role].name, value: cookies[role].value, url: baseUrl, httpOnly: true, expires: cookies[role].expires,
+            name: cookies[role].name, value: cookies[role].value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookies[role].expires,
           }]);
         }
         const page = await context.newPage();
@@ -5302,6 +5418,13 @@ async function main() {
     if (launcherModuleCreated) {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "attendee-community" } }).catch((error: Error) => console.error(`Could not remove the synthetic module row: ${error.message}`));
       await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "attendee-community" } }).catch(() => undefined);
+    }
+    await prisma.constituencySessionSettings.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session settings: ${error.message}`));
+    await prisma.constituencyChurch.deleteMany({ where: { id: { startsWith: `${P}_constituency_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency church: ${error.message}`));
+    await prisma.constituencyDelegate.deleteMany({ where: { id: { startsWith: `${P}_delegate_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic delegates: ${error.message}`));
+    if (constituencyModuleCreated) {
+      await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "constituency-session" } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session module row: ${error.message}`));
+      await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "constituency-session" } }).catch(() => undefined);
     }
     if (emergencyPlanCreated) {
       await prisma.emergencyPlan.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic emergency plan: ${error.message}`));

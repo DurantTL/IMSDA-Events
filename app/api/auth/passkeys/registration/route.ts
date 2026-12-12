@@ -1,4 +1,5 @@
 import type { RegistrationResponseJSON } from "@simplewebauthn/server";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { managementRateLimited, passkeyApiError, requireOwnStaffSession } from "@/modules/access/passkey-api";
 import { finishPasskeyRegistration } from "@/modules/access/passkeys";
@@ -12,7 +13,7 @@ async function postHandler(request: Request) {
     const { account, sessionId } = await requireOwnStaffSession();
     const limited = await managementRateLimited(request, account.id);
     if (limited) return limited;
-    const input = passkeyRegistrationSchema.parse(await request.json());
+    const input = passkeyRegistrationSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     const passkeys = await finishPasskeyRegistration(account, sessionId, request.headers.get("origin"), {
       response: input.response as unknown as RegistrationResponseJSON,
       name: input.name,

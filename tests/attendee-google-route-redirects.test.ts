@@ -44,7 +44,6 @@ vi.mock("@/modules/attendee-accounts/federated-sign-in", () => ({
   signInWithGoogle: mocks.signInWithGoogle,
 }));
 vi.mock("@/modules/attendee-accounts/session-store", () => ({
-  ATTENDEE_OAUTH_COOKIE_NAME: "imsda_attendee_oauth",
   ATTENDEE_PENDING_COOKIE_NAME: "imsda_attendee_pending",
   ATTENDEE_SESSION_COOKIE_NAME: "imsda_attendee_session",
   ATTENDEE_SESSION_LIFETIME_SECONDS: 1_209_600,

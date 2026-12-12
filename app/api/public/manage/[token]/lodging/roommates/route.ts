@@ -1,4 +1,5 @@
 import { withRequestContext } from "@/lib/request-context";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { lodgingApiError } from "@/modules/lodging/api-errors";
 import { changeRegistrantRoommates, getRegistrantLodgingView } from "@/modules/lodging/preferences-service";
@@ -37,8 +38,8 @@ async function postHandler(request: Request, context: Context) {
     if (!rateLimit.allowed) {
       return json({ error: "RATE_LIMITED", message: "Too many updates for this private registration link. Try again later." }, { status: 429 }, rateLimit);
     }
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return json({ error: "REQUEST_TOO_LARGE", message: "The roommate request is too large." }, { status: 413 }, rateLimit);
     }
     // A lookup by name and confirmation code is the one thing here that could be used to guess codes: it has its own,

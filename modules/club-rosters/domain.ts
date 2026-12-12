@@ -162,6 +162,32 @@ export type ClubChurchMember = keyof typeof clubChurchMemberLabels;
 
 export const clubChurchMembers = Object.keys(clubChurchMemberLabels) as ClubChurchMember[];
 
+/**
+ * Direct contact by the conference youth director (#1685): whether the family agreed that the youth director may contact
+ * them directly. Not set means the family was never asked. It only controls that contact; the Youth directory lists every
+ * youth either way. A box left unchecked on the form is DECLINED, one a family removed later is WITHDRAWN; both read
+ * "Declined or removed" in the directory.
+ */
+export const clubDirectContactLabels = {
+  AGREED: "Agreed",
+  DECLINED: "Declined or removed",
+  WITHDRAWN: "Declined or removed",
+} as const;
+
+export type ClubDirectContact = keyof typeof clubDirectContactLabels;
+
+export const clubDirectContacts = Object.keys(clubDirectContactLabels) as ClubDirectContact[];
+
+/** The membership application's checkbox for it. The roster copies this one key, whatever the form's roster mapping says. */
+export const DIRECT_CONTACT_FIELD_KEY = "youth_director_contact";
+
+/** A form answer (a checked or unchecked box) as the roster stores it; anything else, including no answer, is "not asked". */
+export function directContactFromAnswer(value: unknown): ClubDirectContact | null {
+  if (value === true) return "AGREED";
+  if (value === false) return "DECLINED";
+  return null;
+}
+
 /** Baptized (#1852): any member type, shown to everyone who can see the roster, Area Coordinators included. */
 export const clubBaptizedLabels = {
   YES: "Yes",
@@ -525,4 +551,21 @@ export function missingRosterFields(member: MissingFieldMember): string[] {
 export function rosterRowMissingFields(member: MissingFieldMember & { status?: string }): string[] {
   const missing = missingRosterFields(member);
   return member.status === "INACTIVE" ? missing : missing.filter((field) => field !== rosterFieldLabels.birthDate);
+}
+
+/** Who can carry the approved-driver mark (#1695): adults and staff, never youth or underage members. */
+export function canBeApprovedDriver(attendeeType: string) {
+  return attendeeType === "STAFF" || attendeeType === "ADULT";
+}
+
+/**
+ * The mark as the roster and event lists show it (#1695): "Marked Non-Driver" when the Sterling list says so (it always
+ * wins over a mark set earlier), else "Approved driver (MM/DD/YYYY)", else nothing. Only adults and staff ever show one.
+ */
+export function driverLabel(member: { attendeeType: string; approvedDriverOn?: string | null }, nonDriver: boolean | undefined) {
+  if (!canBeApprovedDriver(member.attendeeType)) return null;
+  if (nonDriver) return "Marked Non-Driver";
+  if (!member.approvedDriverOn) return null;
+  const [year, month, day] = member.approvedDriverOn.split("-");
+  return `Approved driver (${month}/${day}/${year})`;
 }

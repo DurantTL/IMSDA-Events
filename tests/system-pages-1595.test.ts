@@ -41,6 +41,10 @@ vi.mock("@/modules/operations/discord-alert-settings", () => ({
     lastFailedAt: null,
   }),
 }));
+vi.mock("@/modules/image-generation/key-settings", () => ({
+  getAiImageSettingsView: async () => ({ connected: false, last4: null, setAt: null, setByName: null, monthlyCap: 20, usedThisMonth: 0 }),
+}));
+vi.mock("@/modules/image-generation/header-images", () => ({ getMonthUsed: async () => 0 }));
 vi.mock("@/modules/system-admin/system-report/load", () => ({ loadSystemReport: mocks.loadSystemReport }));
 vi.mock("@/integrations/email/provider", () => ({ getEmailBackupStatus: () => ({ active: false }) }));
 vi.mock("@/integrations/cloudflare/purge", () => ({ isCloudflarePurgeConfigured: () => false }));

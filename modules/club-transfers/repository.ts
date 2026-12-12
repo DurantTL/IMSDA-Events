@@ -132,6 +132,10 @@ const rosterMemberSelect = {
   schoolType: true,
   churchMember: true,
   baptized: true,
+  directContact: true,
+  directContactChangedAt: true,
+  directContactChangedByAccountId: true,
+  directContactChangedByUserId: true,
   reportedAge: true,
   gender: true,
   sealedBirthDate: true,
@@ -626,6 +630,11 @@ async function completeTransfer(
       churchMember: sending.churchMember,
       // Baptized (#1852) moves with the member too.
       baptized: sending.baptized,
+      // The family's youth director contact choice (#1685) moves with the member.
+      directContact: sending.directContact,
+      directContactChangedAt: sending.directContactChangedAt,
+      directContactChangedByAccountId: sending.directContactChangedByAccountId,
+      directContactChangedByUserId: sending.directContactChangedByUserId,
       reportedAge: sending.reportedAge,
       gender: sending.gender,
       sealedBirthDate: sending.sealedBirthDate,

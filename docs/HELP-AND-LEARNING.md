@@ -59,7 +59,7 @@ member transfers, Import clubs from a file, Follow Monthly Records, Review Year-
 Download club reports. Each says what saves or sends email and what does not, with one action per step and the page's own labels.
 Their destinations have scope `Clubs` and use the labels of the tabs and views a Clubs Administrator really sees (`areaTabs("clubs", viewer)` in `components/staff-areas.ts`): Club summary, Monthly Records,
 Review monthly records, Club Year-End Reports, Club member transfers, Sterling Volunteers, Club leaders, Import clubs, New club
-applications and People & access. A destination path may carry a `?view=` or `#section`; `help:check` only needs the page.
+applications and Staff and access. A destination path may carry a `?view=` or `#section`; `help:check` only needs the page.
 
 ## Adding or changing a guide
 

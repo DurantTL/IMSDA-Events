@@ -1,4 +1,4 @@
-import { eventModuleCatalog, type EventModuleKey } from "@/modules/event-modules/catalog";
+import { eventModuleCatalog, systemAdminOnlyModuleKeys, type EventModuleKey } from "@/modules/event-modules/catalog";
 import { moduleFeatureState, moduleNotApplicableLabel, moduleRequestHref } from "@/modules/event-features/model";
 
 /**
@@ -48,6 +48,10 @@ export function moduleDestinationStates(input: {
       on: !input.hiddenCardKeys.has(definition.cardKey),
       dataPresent: input.dataPresent ?? new Set(),
     });
+    if (state !== "on" && !input.isSystemAdmin && systemAdminOnlyModuleKeys.includes(definition.key)) {
+      // Delegate data is for system administrators only: nobody else is offered a way to turn it on or ask for it.
+      continue;
+    }
     if (state === "on") {
       entries.push({ ...base, state: "enabled", href: null });
     } else if (!input.isSystemAdmin && !input.canConfigure) {

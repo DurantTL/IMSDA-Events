@@ -13,12 +13,17 @@ import type { AreaApprovalRow, MasterGuideList, MasterGuideRow } from "@/modules
 const window = (pastWindow: boolean) => ({ earliestFinish: "2026-11-01", latestFinish: "2028-11-01", pastWindow });
 const row = (over: Partial<MasterGuideRow>): MasterGuideRow => ({
   id: "cand-1", personId: "person-1", name: "Casey Sample", startedOn: "2025-11-01", mentorName: "Sam Sample", status: "IN_PROGRESS",
-  window: window(false), clubApprovedOn: null, areaApprovedOn: null, approvalProblem: null, ...over,
+  window: window(false), clubApprovedOn: null, areaApprovedOn: null, conferenceApprovedOn: null, approvalProblem: null, ...over,
 });
 const list = (rows: MasterGuideRow[], over: Partial<MasterGuideList> = {}): MasterGuideList => ({ clubYear: "2026-27", rows, eligible: [{ personId: "person-2", name: "Adult Roster" }], needBirthDate: [], unreadableBirthDate: [], ...over });
 const html = (value: MasterGuideList) => renderToStaticMarkup(createElement(MasterGuideCandidates, { list: value, organizationId: "club-1" }));
 
 describe("the club's candidate list", () => {
+  it("shows the conference approval date once the conference has approved", () => {
+    expect(html(list([row({ status: "CONFERENCE_APPROVED", conferenceApprovedOn: "2026-11-02" })]))).toContain("Conference approved");
+    expect(html(list([row({})]))).not.toContain("Conference approved");
+  });
+
   it("shows start date, mentor, the earliest and latest finish and the status", () => {
     const out = html(list([row({})]));
     expect(out).toContain("Casey Sample");

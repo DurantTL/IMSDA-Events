@@ -39,7 +39,7 @@ describe("the Problem reports page", () => {
   it("says why the list is empty and offers the next step", async () => {
     const html = renderToStaticMarkup(await ProblemReportsPage());
     expect(html).toContain("No problem reports yet");
-    expect(html).toContain("Forms help popup");
+    expect(html).toContain("Help popup");
     expect(html).toMatch(/<a[^>]*href="\/admin\/system-report"[^>]*>Open the System report<\/a>/);
     expect(html).toContain("Nothing open");
   });

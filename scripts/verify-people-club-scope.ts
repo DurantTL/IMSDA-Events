@@ -1,5 +1,5 @@
 /**
- * Proves who the People & access list holds for each kind of viewer (#1788) against a real PostgreSQL database: a
+ * Proves who the Staff and access list holds for each kind of viewer (#1788) against a real PostgreSQL database: a
  * Clubs Administrator lists club people only (a current or scheduled club role in a club, a current Area Coordinator,
  * a current Clubs Administrator), with or without a search, and a system administrator still lists everyone. Uses
  * fictitious rows it creates and removes itself.

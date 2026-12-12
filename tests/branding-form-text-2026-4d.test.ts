@@ -32,7 +32,7 @@ const BLANK = DEFAULT_BRANDING;
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 const BEFORE: Record<string, string> = {
-  "club:pathfinder_membership_application": "109325582a3e3223f780a9bc6d26f9620d14118aa49363bfcb1391c8d9a871e5",
+  "club:pathfinder_membership_application": "f7c6ab342180e52fac740119e1fbc4b6d0a7681162be7e408f5da0f35bc1772a",
   "club:pathfinder_staff_service_information": "96222b2b739851b68e3df31fa4b2e8f12e5a5bdbf5b8dc868ef30f76fb80d18a",
   "club:off_premises_permission_slip": "7cc411f2cbe9c56ff8115c1217b078ba113845a5dc7089afcc67d637ee0d6b1c",
   "club:transportation_passenger_list": "73983b8d9572d9e35013b55cc57c9435b03347ccc48a6f33e5ea28ce4c4b6c1b",

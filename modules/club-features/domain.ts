@@ -9,8 +9,24 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
+
+/** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
+export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
+  "roster-health-flags": "Shows who on your roster has something missing or out of date.",
+  "staff-training-records": "NAD certifications and workshops for your adults.",
+  "master-guide-tracking": "Candidates and where each is in the approval chain.",
+  "fill-in-letters": "Letter templates that fill in each member's name.",
+  "completion-certificates": "Print certificates for completed honors and classes.",
+  "roster-charts": "Counts by class, grade and type; this month's birthdays.",
+  "club-calendar": "Meetings, outings and deadlines beside conference events.",
+  "club-units": "Split the club into units and place members in them.",
+  "club-messages": "Email your parents or staff, one message a day.",
+  "card-payments": "Take card payments through your church's account. Needs a payment account first.",
+  "club-ledger": "Money in and out, with a running balance.",
+  "requirement-tracking": "Tick off an honor's requirements one by one for each member.",
+};
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
   "roster-health-flags": {
@@ -47,7 +63,15 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "card-payments": {
     title: "Card payments",
-    description: "Lets your director and deputy connect your local church's own Square account, so your club can take card payments later. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing, and nothing can be charged yet. It adds a Card payments page to your club.",
+    description: "Lets your director and deputy connect your local church's own Square, Stripe or PayPal account, so your club can take card payments. The money goes into your church's account, not the conference's, and your church treasurer should agree first. The conference has to approve each connection before it can be used, and can pause it. Connecting charges nothing; a family is charged only when you send them a pay link for a charge and they pay it. It adds a Card payments page to your club.",
+  },
+  "club-ledger": {
+    title: "Club money",
+    description: "Lets your director and deputy record the club's money in and out, with a category and a date for each line and a running balance. It is record-keeping only: no payments are taken or sent. Only your director and deputy, or conference staff acting as your director, can see it. A line you got wrong is voided, not deleted, so the history stays. It also keeps the club's dues (who has paid and who still owes), prints receipts, and prints a year-end summary for your church treasurer. It adds a Ledger page to your club.",
+  },
+  "requirement-tracking": {
+    title: "Requirement tracking",
+    description: "Lets your director, deputy and registrar tick off an honor's requirements one by one for a member, with the date, who signed off and an optional note, and see the percent complete. When the last requirement is ticked, your director or deputy can mark the honor complete, which records it in the member's honor record. It is a record only: nothing is uploaded. It adds a Requirements button to a member's in-progress honors on your Honors page.",
   },
   "staff-training-records": {
     title: "Staff training records",

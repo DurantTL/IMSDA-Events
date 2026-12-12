@@ -38,6 +38,7 @@ vi.mock("@/modules/club-forms/templates", () => ({
   getEnabledClubFormTemplate: mocks.getEnabledClubFormTemplate,
   withLiveDirectory: async (definition: unknown) => definition,
 }));
+vi.mock("@/modules/club-forms/deletion-requests", () => ({ listOpenDeletionRequests: vi.fn(async () => []) }));
 vi.mock("@/modules/club-forms/open-applications", () => ({ listClosedOpenApplicationKeys: vi.fn(async () => new Set<string>()) }));
 vi.mock("@/modules/club-forms/submissions", () => ({ listRosterChoices: mocks.listRosterChoices }));
 vi.mock("@/modules/club-forms/access", () => ({ clubLeaderViewerFromAccess: vi.fn() }));

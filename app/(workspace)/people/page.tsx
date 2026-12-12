@@ -39,7 +39,7 @@ import { StaffContextualHelp } from "@/components/contextual-help-slot";
 import { PageHeader } from "@/components/page-header";
 import { ExportLink } from "@/components/export-link";
 import listStyles from "@/components/people-list.module.css";
-import { ClipboardCheck, CopyCheck, Download, ExternalLink, FileUp, ListChecks, Phone, Tags, UserPen } from "lucide-react";
+import { ClipboardCheck, CopyCheck, Download, ExternalLink, FileUp, ListChecks, Phone, Tags, UserPen, UserX } from "lucide-react";
 
 export const metadata: Metadata = { title: staffPageTitles.registrations };
 
@@ -134,12 +134,12 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <section className="page-stack">
     <PageHeader
       title={staffPageTitles.registrations}
-      description={<>A registration is one sign-up with everyone it covers. For one row per person, open the <a className={listStyles.descLink} href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendee list</a>.</>}
+      description={<>A registration is one sign-up with everyone it covers. For one row per person, open the <a className={listStyles.descLink} href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendees</a>.</>}
       primary={canEdit ? <a className="primary-button" href={`/events/${event.slug}`} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" size={17} /> Start registration</a> : undefined}
       extra={<div className={listStyles.helpSlot}><StaffContextualHelp guideId="find-a-registration" event={requested} /></div>}
       actions={<>
         {/* Attendee list and Imports left the sidebar (#964); this page reaches them. The list needs the same permission as this page. */}
-        <li><a href={`/people/attendees?event=${encodeURIComponent(event.id)}`}><ListChecks aria-hidden="true" size={16} /> Attendee list</a></li>
+        <li><a href={`/people/attendees?event=${encodeURIComponent(event.id)}`}><ListChecks aria-hidden="true" size={16} /> Attendees</a></li>
         {permissions.includes("MANAGE_IMPORTS") && <li><a href={`/imports?event=${encodeURIComponent(event.id)}`}><FileUp aria-hidden="true" size={16} /> Imports</a></li>}
         {/* Registrations staff start for someone by phone, on paper or at the door (#1510): a draft the registrant finishes. */}
         {canEdit && event.audience !== "CLUB" && <li><a href={`/people/staff-drafts?event=${encodeURIComponent(event.id)}`}><Phone aria-hidden="true" size={16} /> Phone and paper registrations</a></li>}
@@ -148,6 +148,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         {/* The cross-event identity queue lives beside the event's own review queues, not in the sidebar; the page checks the role again. */}
         {canReviewPeopleMatches && <li><a href="/people/matches"><CopyCheck aria-hidden="true" size={16} /> Possible duplicate people (all events)</a></li>}
         {canReviewPeopleMatches && <li><a href="/people/profile-updates"><UserPen aria-hidden="true" size={16} /> Profile updates (all attendees)</a></li>}
+        {canReviewPeopleMatches && <li><a href="/people/anonymize"><UserX aria-hidden="true" size={16} /> Anonymize a person</a></li>}
         {/* Reviewed bulk actions on the registrations this filter shows (#182): the page carries the current search. */}
         <li><a href={bulkActionsHref}><Tags aria-hidden="true" size={16} /> Bulk actions</a></li>
         <li><ExportLink href={`/api/events/${event.id}/exports/registrations${locationId ? `?location=${encodeURIComponent(locationId)}` : ""}`}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink></li>

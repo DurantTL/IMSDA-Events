@@ -1,0 +1,7 @@
+/* Void and Remove sit together in one row, wrapping only when the dialog is very narrow. */
+.entryActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

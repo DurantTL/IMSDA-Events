@@ -2,21 +2,26 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PlatformSettingsWorkspace } from "@/components/platform-settings-workspace";
+import { platformTabFromParam } from "@/components/platform-settings-tabs";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-ministries";
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
+import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
+import { getMonthUsed } from "@/modules/image-generation/header-images";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { FormPage } from "@/components/page-templates/form-page";
 
 export const metadata: Metadata = { title: "Platform settings" };
 
-export default async function PlatformSettingsPage() {
+export default async function PlatformSettingsPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
   if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
+
+  const initialTab = platformTabFromParam((await searchParams)?.tab);
 
   return (
     <>
@@ -27,7 +32,9 @@ export default async function PlatformSettingsPage() {
         initialMinistries={await getHomepageMinistriesForAdmin()}
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
+        initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         environmentStatus={getEnvironmentStatusForViewer(user)}
+        initialTab={initialTab}
       />
       </FormPage>
     </>

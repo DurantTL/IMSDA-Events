@@ -261,8 +261,10 @@ describe("the sign-up link a club invite's email carries (#434)", () => {
     for (const step of [
       "at least 14 characters",
       "six-digit code",
-      "You're invited to manage a club",
+      "added to the club automatically",
       "two-step sign-in",
+      "Set up an authenticator",
+      "Google Authenticator",
       "This phone or computer",
       "Send a new code",
       "Details needed",
@@ -460,7 +462,7 @@ describe("listing invites for an account (#425)", () => {
   });
 });
 
-describe("People & access club invites (#1276)", () => {
+describe("Staff and access club invites (#1276)", () => {
   it("renews the 14-day expiry when a PEOPLE invite is sent again, with the PEOPLE wording", async () => {
     mocks.inviteFindMany.mockResolvedValue([
       { id: "invite-1", email: "leader@example.test", name: "Pat Example", role: "REGISTRAR", source: "PEOPLE", organizationId: "club-1", organization: { name: "Example Pathfinders" } },

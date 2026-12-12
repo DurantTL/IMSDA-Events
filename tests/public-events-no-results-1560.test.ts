@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** #1560: the events list adds a no-result search hit only when the visitor saw no events. */
 
 const mocks = vi.hoisted(() => ({ items: vi.fn(), beacon: vi.fn(), noResult: vi.fn(), hub: vi.fn() }));
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/navigation")>()), useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/modules/calendar/repository", () => ({ conferenceToday: () => "2026-11-12", listPublicCalendarItems: mocks.items }));

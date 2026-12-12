@@ -31,7 +31,7 @@ import { MissingAgeSummary } from "@/components/missing-age-summary";
 import { ageFieldId, ageInputProblem, ageInputValue, effectiveRosterAges, parseTypedAge, peopleMissingAges, withRosterAge } from "@/modules/club-registrations/roster-ages";
 import { continueButtonLabel, focusFirstMissingAge, leaveAfterSave } from "@/modules/club-registrations/roster-age-flow";
 import { ClubLocationPicker } from "@/components/club-location-picker";
-import { clubRosterAttendeeTypeLabels } from "@/modules/club-rosters/domain";
+import { clubRosterAttendeeTypeLabels, driverLabel } from "@/modules/club-rosters/domain";
 import {
   clubGuestClientId,
   formatCalendarDate,
@@ -105,6 +105,7 @@ export function ClubRegistrationWorkspace({
   draftKey = "",
   honorsCatalog = null,
   backgroundStates,
+  nonDriverMemberIds,
   organizationId,
   staffActingAsDirector = false,
   workspace,
@@ -113,6 +114,8 @@ export function ClubRegistrationWorkspace({
   staffActingAsDirector?: boolean;
   /** Each staff or adult roster member's Sterling Volunteers state, by roster member id (#853). Only for someone allowed to see it. */
   backgroundStates?: Record<string, ClubComplianceState>;
+  /** Roster members the Sterling list marks Non-Driver (#1695); shown beside them, with the approved-driver mark. */
+  nonDriverMemberIds?: string[];
   contactPrefill: Record<string, string>;
   /** The id of the team's draft (#809), picked by the page; empty on an event without teams. */
   draftKey?: string;
@@ -574,7 +577,7 @@ export function ClubRegistrationWorkspace({
       router.refresh();
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [initialAttendees, workspace.roster, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, base, onDraftChange, router, organizationId, workspace.event.id, queue]);
+  }), [initialAttendees, workspace.roster, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, nonDriverMemberIds, base, onDraftChange, router, organizationId, workspace.event.id, queue]);
 
   const saveLabel = conflict
     ? DRAFT_CONFLICT_MESSAGE
@@ -686,6 +689,7 @@ export function ClubRegistrationWorkspace({
                     <small>
                       {clubRosterAttendeeTypeLabels[person.attendeeType]}
                       {person.role ? ` · ${person.role}` : ""}
+                      {driverLabel(person, nonDriverMemberIds?.includes(person.memberId)) ? ` · ${driverLabel(person, nonDriverMemberIds?.includes(person.memberId))}` : ""}
                       {person.ageOnEventDate !== null
                         ? <> · Age <span translate="no">{person.ageOnEventDate}</span></>
                         : person.reportedAge !== null ? <> · Age <span translate="no">{person.reportedAge}</span> (reported)</> : ""}

@@ -26,6 +26,11 @@ export type OutingQuestionType = (typeof OUTING_QUESTION_TYPES)[number];
 /** The slip's typed fields that an outing presets, so a parent no longer types them. */
 export const OUTING_PRESET_KEYS = { activity: "activity", date: "activity_date", rideWith: "ride_with" } as const;
 const PRESET_KEY_SET: ReadonlySet<string> = new Set(Object.values(OUTING_PRESET_KEYS));
+/**
+ * The slip's "Child's name" field. On a link sent for one roster member it is set from the roster and never typed, so a
+ * parent with several children in the club can't sign one child's slip for another, or put two children on one slip.
+ */
+export const OUTING_CHILD_NAME_KEY = "child_name";
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -170,21 +175,45 @@ export function withOutingQuestions(definition: RegistrationFormDefinition, ques
  * What a parent fills in: the permission section keeps its place and its wording but its three typed fields are
  * gone (the outing's details stand in, read-only), and the club's questions follow it.
  */
-export function definitionForOutingFill(definition: RegistrationFormDefinition, questions: readonly OutingQuestion[], clubName = ""): RegistrationFormDefinition {
-  const sections = definition.sections.map((section) => (
-    section.id === OUTING_PERMISSION_SECTION_ID
-      ? { ...section, fields: section.fields.filter((field) => !PRESET_KEY_SET.has(field.key)) }
-      : section
-  ));
+export function definitionForOutingFill(
+  definition: RegistrationFormDefinition,
+  questions: readonly OutingQuestion[],
+  clubName = "",
+  options: { childPinned?: boolean } = {},
+): RegistrationFormDefinition {
+  const sections = definition.sections.map((section) => {
+    if (section.id === OUTING_PERMISSION_SECTION_ID) return { ...section, fields: section.fields.filter((field) => !PRESET_KEY_SET.has(field.key)) };
+    // A slip sent for one child names that child; the parent can't type another name.
+    if (options.childPinned && section.fields.some((field) => field.key === OUTING_CHILD_NAME_KEY)) {
+      return { ...section, fields: section.fields.filter((field) => field.key !== OUTING_CHILD_NAME_KEY) };
+    }
+    return section;
+  });
   return withOutingQuestions({ ...definition, sections }, questions, clubName);
 }
 
-/** The slip's three typed answers, set from the outing and never from the parent. */
-export function outingPresetAnswers(details: Pick<OutingDetails, "activity" | "startDate" | "transportation">): Record<string, string> {
+/**
+ * Where a pinned child's name shows on the parent's page: the section that holds the slip's child name field, with that
+ * field's own label. When the template has no such field, the first section and a plain label.
+ */
+export function outingChildPlacement(definition: RegistrationFormDefinition): { sectionId: string; label: string } {
+  for (const section of definition.sections) {
+    const field = section.fields.find((candidate) => candidate.key === OUTING_CHILD_NAME_KEY);
+    if (field) return { sectionId: section.id, label: field.label };
+  }
+  return { sectionId: definition.sections[0]?.id ?? OUTING_PERMISSION_SECTION_ID, label: "Child's name" };
+}
+
+/**
+ * The slip's typed answers that are set by the club and never by the parent: the outing's three details and, on a link
+ * sent for one roster member, the child's name.
+ */
+export function outingPresetAnswers(details: Pick<OutingDetails, "activity" | "startDate" | "transportation">, childName = ""): Record<string, string> {
   return {
     [OUTING_PRESET_KEYS.activity]: details.activity,
     [OUTING_PRESET_KEYS.date]: details.startDate,
     [OUTING_PRESET_KEYS.rideWith]: details.transportation,
+    ...(childName.trim() ? { [OUTING_CHILD_NAME_KEY]: childName.trim() } : {}),
   };
 }
 

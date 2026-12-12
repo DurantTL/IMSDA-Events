@@ -17,6 +17,8 @@ import { listEventStaffListSummaries } from "@/modules/notifications/event-lists
 import { listNotificationSwitches } from "@/modules/notifications/settings";
 import { getAdminAttentionSummary } from "@/modules/system-admin/attention-repository";
 import { buildEmailHealth } from "@/modules/system-admin/email-health";
+import { listFailedEmails } from "@/modules/communications/failed-email-repository";
+import { logError } from "@/lib/logger";
 import { listActiveSuppressions } from "@/modules/communications/email-suppression";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
@@ -32,7 +34,7 @@ export default async function EmailPage() {
   if (!user) redirect(await staffLoginRedirectPath());
   if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
 
-  const [switches, settings, eventLists, emailEvents, attention, suppressions, fileUsage] = await Promise.all([
+  const [switches, settings, eventLists, emailEvents, attention, suppressions, fileUsage, failedEmails] = await Promise.all([
     listNotificationSwitches(),
     getPlatformSettings(),
     listEventStaffListSummaries(),
@@ -40,6 +42,10 @@ export default async function EmailPage() {
     getAdminAttentionSummary(),
     listActiveSuppressions(),
     getMessageFileStorageUsage(),
+    listFailedEmails().catch((error) => {
+      logError("Email page could not list failed email", error);
+      return null;
+    }),
   ]);
   const availability = getEmailAvailability();
   const health = buildEmailHealth(attention, {
@@ -78,7 +84,7 @@ export default async function EmailPage() {
         events={eventLists}
         switches={switches}
       />
-      <EmailHealthSection health={health} />
+      <EmailHealthSection failedEmails={failedEmails} health={health} />
       <MessageFileStorageSection usage={fileUsage} />
     </section>
   );

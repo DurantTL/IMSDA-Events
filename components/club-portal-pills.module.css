@@ -1,0 +1,58 @@
+/* The club menu's pill row: a tab's second level. It scrolls sideways when it does not fit, so it lives apart from the tab row's module (the tab row never scrolls, #1641). */
+.pills {
+  border-top: 1px solid var(--line);
+  background: var(--card);
+}
+
+.pillList {
+  display: flex;
+  width: min(1180px, calc(100% - 32px));
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 6px 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.pillList li {
+  flex: 0 0 auto;
+}
+
+.pill {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--card);
+  color: var(--muted);
+  padding: 0 16px;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.pill:hover {
+  color: var(--imsda-navy);
+}
+
+.pill[aria-current] {
+  border-color: var(--imsda-purple);
+  background: var(--imsda-navy-soft);
+  color: var(--imsda-navy);
+  font-weight: 800;
+}
+
+.pill:focus-visible {
+  outline: 3px solid var(--imsda-purple);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .pillList {
+    width: calc(100% - 24px);
+  }
+}

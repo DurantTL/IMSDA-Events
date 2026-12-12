@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { LockKeyhole } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
-import { ClubFormFillIn } from "@/components/club-form-fill-in";
+import { ClubMadeFormFillIn } from "@/components/club-made-form-fill-in";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { resolveMadeFormLinkForFill } from "@/modules/club-made-forms/public";
 import { checkClubFormLinkRateLimit } from "@/modules/rate-limit/service";
@@ -65,10 +65,9 @@ export default async function PublicClubMadeFormPage({ params }: { params: Promi
         </div>
       </section>
       <div className="public-manage-layout club-form-public">
-        <ClubFormFillIn
+        <ClubMadeFormFillIn
           definition={view.definition}
-          madeForm
-          mode="link"
+          fee={view.fee}
           sectionNotes={{}}
           sensitiveFieldKeys={[]}
           todayDate={view.today}

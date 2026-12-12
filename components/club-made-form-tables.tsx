@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { Eye } from "lucide-react";
-import { PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
+import { CopyMadeFormButton } from "@/components/club-made-form-extras";
+import { DeleteMadeFormReplyButton, PaidTick, ResendMadeFormButton, RevokeMadeFormLinkButton } from "@/components/club-made-form-actions";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
 import { sortOrderText, sortRows, type SortKind, type SortState, type SortValue } from "@/lib/list-sort";
 import { emailDeliveryLabel, formatDate } from "@/components/club-forms-lists";
-import { madeFormLinkStateLabel, type MadeFormTotal } from "@/modules/club-made-forms/domain";
+import { madeFormLinkStateLabel, madeFormPaidByCard, madeFormPaymentLabel, type MadeFormTotal } from "@/modules/club-made-forms/domain";
+import { formatCents } from "@/modules/payments/format-cents";
 import type { MadeFormListRow, MadeFormTracking } from "@/modules/club-made-forms/repository";
 import styles from "./club-made-form.module.css";
 
@@ -29,8 +31,8 @@ const LIST_LABELS: Record<ListColumn, { label: string; kind: SortKind }> = {
   form: { label: "form name", kind: "text" }, status: { label: "form status", kind: "text" }, answered: { label: "answered count", kind: "number" }, waiting: { label: "waiting count", kind: "number" }, expired: { label: "expired count", kind: "number" },
 };
 
-export function MadeFormListTable({ forms, base }: { forms: MadeFormListRow[]; base: string }) {
-  const sort = useAddressSort(LIST_COLUMNS, NO_LIST_SORT, undefined, "madeforms");
+export function MadeFormListTable({ forms, base, organizationId, sortPrefix = "madeforms" }: { forms: MadeFormListRow[]; base: string; organizationId: string; sortPrefix?: string }) {
+  const sort = useAddressSort(LIST_COLUMNS, NO_LIST_SORT, undefined, sortPrefix);
   const rows = sort.key ? sortRows(forms, sort.key, sort.dir, listAccessors) : forms;
   return (
     <div className="report-table-wrap">
@@ -48,7 +50,12 @@ export function MadeFormListTable({ forms, base }: { forms: MadeFormListRow[]; b
               <td {...cardCell("Answered")}>{form.counts.ANSWERED}</td>
               <td {...cardCell("Waiting")}>{form.counts.WAITING}</td>
               <td {...cardCell("Link expired")}>{form.counts.EXPIRED}</td>
-              <td {...cardCell(null)}><Link className="secondary-button" href={`${base}/made/${form.id}`}><Eye aria-hidden="true" size={13} /> Open<span className="sr-only"> {form.name}</span></Link></td>
+              <td {...cardCell(null)}>
+                <div className={styles.actions}>
+                  <Link className="secondary-button" href={`${base}/made/${form.id}`}><Eye aria-hidden="true" size={13} /> Open<span className="sr-only"> {form.name}</span></Link>
+                  <CopyMadeFormButton formId={form.id} formName={form.name} formsHref={base} organizationId={organizationId} />
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -94,6 +101,7 @@ export function MadeFormTrackingTable({ organizationId, formId, members, open }:
                 <div className={styles.actions}>
                   {open && row.state !== "ANSWERED" && <ResendMadeFormButton formId={formId} memberId={row.memberId} name={row.name} organizationId={organizationId} />}
                   {open && row.canRevoke && <RevokeMadeFormLinkButton formId={formId} linkId={row.linkId} name={row.name} organizationId={organizationId} />}
+                  {row.reply && !madeFormPaidByCard(row.reply.payment) && <DeleteMadeFormReplyButton formId={formId} markedPaid={row.reply.paidAt !== null} name={row.name} organizationId={organizationId} replyId={row.reply.id} />}
                 </div>
               </td>
             </tr>
@@ -119,8 +127,12 @@ export function MadeFormTotals({ totals }: { totals: MadeFormTotal[] }) {
   );
 }
 
-/** Each reply's answers, with the Paid tick. */
-export function MadeFormReplies({ organizationId, formId, members }: { organizationId: string; formId: string; members: MadeFormTracking["members"] }) {
+/**
+ * Each reply's answers, with the Paid tick. On a form with a fee (#2100) each reply also says what was owed and how it stands:
+ * paid by card (and refunded, if the club refunded it), paid by hand or unpaid. A reply paid by card has no tick: the money is
+ * in the club's account, and a refund is made there. A form with no fee shows exactly what it showed before.
+ */
+export function MadeFormReplies({ organizationId, formId, members, hasFee = false }: { organizationId: string; formId: string; members: MadeFormTracking["members"]; hasFee?: boolean }) {
   const answered = members.filter((member) => member.reply);
   return (
     <div className="form-stack" data-testid="made-form-replies">
@@ -128,7 +140,15 @@ export function MadeFormReplies({ organizationId, formId, members }: { organizat
         <article className={styles.reply} key={member.memberId}>
           <div className={styles.replyHead}>
             <h3 translate="no">{member.name}</h3>
-            <PaidTick formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paid} replyId={member.reply.id} />
+            {hasFee && (
+              <small className="field-help" data-testid="made-form-payment">
+                {member.reply.feeCents === 0 ? "Nothing owed" : <>{member.reply.feeCents !== null && `${formatCents(member.reply.feeCents)} owed. `}{madeFormPaymentLabel[member.reply.payment]}</>}
+              </small>
+            )}
+            {!(hasFee && (madeFormPaidByCard(member.reply.payment) || member.reply.feeCents === 0)) && (
+              <PaidTick closesCardCharge={member.reply.payment === "CARD_PENDING"} formId={formId} name={member.name} organizationId={organizationId} paid={member.reply.paidAt !== null} replyId={member.reply.id} />
+            )}
+            {!madeFormPaidByCard(member.reply.payment) && <DeleteMadeFormReplyButton formId={formId} markedPaid={member.reply.paidAt !== null} name={member.name} organizationId={organizationId} replyId={member.reply.id} />}
           </div>
           <dl className={styles.answerRows}>
             {member.reply.rows.map((row, index) => (

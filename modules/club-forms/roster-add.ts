@@ -80,6 +80,8 @@ async function loadAddable(organizationId: string, submissionId: string) {
       rosterAction: true,
       rosterActionMemberId: true,
       rosterActionMember: { select: { status: true } },
+      // Plain answers only (sensitive ones are sealed elsewhere): read here for the youth director contact box (#1685) alone.
+      answers: true,
       // A form the director filed against an existing member when filling it in.
       rosterMemberId: true,
       rosterMember: { select: { id: true, status: true, person: { select: { firstName: true, lastName: true } } } },
@@ -141,7 +143,7 @@ export async function getRosterAddReview(
     const empty = { name: "", relationship: "", email: "", phone: "" };
     return {
       ...base,
-      prefill: { firstName: "", lastName: "", birthDate: "", attendeeType: mapping.rosterType, role: "", classLevel: null, isTlt: false, schoolGrade: null, schoolType: null, churchMember: null, baptized: null, gender: null, guardians: [empty, empty] },
+      prefill: { firstName: "", lastName: "", birthDate: "", attendeeType: mapping.rosterType, role: "", classLevel: null, isTlt: false, schoolGrade: null, schoolType: null, churchMember: null, baptized: null, directContact: null, gender: null, guardians: [empty, empty] },
       duplicates: [{ ...filedMember, attendeeType: "", status: "" }],
       canAdd: false,
     };
@@ -169,7 +171,7 @@ export type RosterAddResult = { action: "ADDED" | "LINKED"; rosterMemberId: stri
  */
 export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterAddInput, now = new Date()): Promise<RosterAddResult> {
   const leader = requireLeader(viewer, input.organizationId);
-  const { row, template, filedMember } = await loadAddable(input.organizationId, input.submissionId);
+  const { row, template, mapping, filedMember } = await loadAddable(input.organizationId, input.submissionId);
   const who = viewerAuditFields(leader);
   const actor = rosterActor(leader);
   const prisma = getPrisma();
@@ -196,11 +198,29 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
         // Only a member of this club who is still on its roster: another club's member is "not found".
         const member = await tx.clubRosterMember.findFirst({
           where: { id: input.memberId, organizationId: input.organizationId, status: { not: "REMOVED" } },
-          select: { id: true, clubYear: true },
+          select: { id: true, clubYear: true, attendeeType: true, directContact: true },
         });
         if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
         if ((await claim(tx, "LINKED", member.id)).count === 0) {
           throw new ClubFormError("ALREADY_ON_ROSTER", "This form has already been added to the roster.");
+        }
+        // The family's answer to the youth director contact box (#1685) counts when a renewal is linked too: written to a youth
+        // member with who and when (an unchecked box is DECLINED); a form without the box, or a staff member, leaves it alone.
+        const linkedContact = member.attendeeType === "YOUTH"
+          ? rosterPrefillFromAnswers(mapping, (row.answers ?? {}) as Record<string, unknown>, template).directContact
+          : null;
+        // A family that removed its consent stays removed: only the family's own control puts it back, never a later form.
+        if (linkedContact && member.directContact !== "WITHDRAWN") {
+          await tx.clubRosterMember.update({
+            where: { id: member.id },
+            data: {
+              directContact: linkedContact,
+              directContactChangedAt: now,
+              ...("accountId" in actor
+                ? { directContactChangedByAccountId: actor.accountId, directContactChangedByUserId: null }
+                : { directContactChangedByUserId: actor.userId, directContactChangedByAccountId: null }),
+            },
+          });
         }
         await writeAuditLog({
           actorUserId: who.actorUserId,
@@ -208,7 +228,7 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
           entityType: "ClubFormSubmission",
           entityId: row.id,
           summary: "Linked a club form to an existing roster member.",
-          metadata: { ...who.metadata, organizationId: row.organizationId, templateKey: template.key, rosterMemberId: member.id, clubYear: member.clubYear },
+          metadata: { ...who.metadata, organizationId: row.organizationId, templateKey: template.key, rosterMemberId: member.id, clubYear: member.clubYear, ...(linkedContact ? { directContact: linkedContact } : {}) },
         }, tx);
         return { action: "LINKED" as const, rosterMemberId: member.id, clubYear: member.clubYear };
       });
@@ -216,7 +236,9 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
 
     const member = input.member;
     const result = await prisma.$transaction(async (tx) => {
-      const added = await addRosterMemberInTransaction(tx, input.organizationId, clubYear, member, actor, { source: "DIRECTOR", now });
+      // The family's answer to the youth director contact box (#1685), read from the form itself: the review screen cannot set or change it.
+      const directContact = rosterPrefillFromAnswers(mapping, (row.answers ?? {}) as Record<string, unknown>, template).directContact;
+      const added = await addRosterMemberInTransaction(tx, input.organizationId, clubYear, member, actor, { source: "DIRECTOR", now, directContact });
       if ((await claim(tx, "ADDED", added.memberId)).count === 0) {
         throw new ClubFormError("ALREADY_ON_ROSTER", "This form has already been added to the roster.");
       }
@@ -234,6 +256,7 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
           rosterMemberId: added.memberId,
           clubYear,
           attendeeType: member.attendeeType,
+          ...(directContact ? { directContact } : {}),
         },
       }, tx);
       return added;

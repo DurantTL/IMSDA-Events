@@ -10,6 +10,9 @@
 
 /** Email that failed or bounced this recently still counts as a problem. */
 export const EMAIL_PROBLEM_WINDOW_DAYS = 7;
+
+/** Where the failed, bounced and spam-marked email list is: Email health, System management > Email. */
+export const FAILED_EMAIL_LIST_HREF = "/admin/email#failed-email";
 /** A message still queued or sending this long after it was due is stuck. */
 export const EMAIL_STUCK_AFTER_MINUTES = 30;
 /** An approved scheduled email this long past its send time has not run when expected. */
@@ -162,7 +165,9 @@ export function buildAttentionSummary(signals: AttentionSignals): AttentionSumma
         `email failed, bounced or marked as spam in the last ${EMAIL_PROBLEM_WINDOW_DAYS} days`,
         `emails failed, bounced or marked as spam in the last ${EMAIL_PROBLEM_WINDOW_DAYS} days`,
       ),
-      href: emailHref(signals.emailFailed.topEventId),
+      // The failed email list on System management > Email, which lists every message the count includes (account
+      // email too), not one event's delivery log.
+      href: FAILED_EMAIL_LIST_HREF,
     });
   }
   if (signals.emailStuck.total > 0) {

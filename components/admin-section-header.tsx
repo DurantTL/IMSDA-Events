@@ -10,12 +10,12 @@ import styles from "./admin-section-header.module.css";
  * ordinary links to the parent page, never `history.back()`. It draws what `buildAdminSectionNav` decided and nothing
  * else, so a page never shows a link its viewer cannot open.
  */
-export function AdminSectionHeader({ nav }: { nav: AdminSectionNav }) {
+export function AdminSectionHeader({ nav, eyebrow }: { nav: AdminSectionNav; eyebrow?: string }) {
   return (
     <PageHeader
       back={nav.back ? { href: nav.back.href, label: nav.back.label } : undefined}
       below={(nav.localTabs?.length ?? 0) > 1 ? <div className={styles.localNavigation}><DashboardTabs label={`${nav.name} page views`} tabs={nav.localTabs!} /></div> : undefined}
-      eyebrow={nav.name}
+      eyebrow={eyebrow ?? nav.name}
       legacy={{ root: styles.header, eyebrow: `eyebrow ${styles.name}`, testId: "admin-section-header", data: { section: nav.section } }}
     />
   );
@@ -34,6 +34,7 @@ export function AdminSectionHeaderFor({
   parentName,
   viaParent,
   back,
+  eyebrow,
 }: {
   section: AdminSection;
   path: string;
@@ -43,6 +44,8 @@ export function AdminSectionHeaderFor({
   parentName?: string;
   viaParent?: boolean;
   back?: AdminBackLink | null;
+  /** Replaces the section name above the title, for a page whose title already is the section name. */
+  eyebrow?: string;
 }) {
-  return <AdminSectionHeader nav={buildAdminSectionNav({ section, pathname: path, clubYear, waitingApplications, eventId, parentName, viaParent, back })} />;
+  return <AdminSectionHeader nav={buildAdminSectionNav({ section, pathname: path, clubYear, waitingApplications, eventId, parentName, viaParent, back })} eyebrow={eyebrow} />;
 }

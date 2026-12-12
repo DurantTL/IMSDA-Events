@@ -127,3 +127,9 @@
   .layout4 .verify { font-size: max(var(--type-staff-floor, 0px), 8pt, 1.05cqi); }
   .certificate { min-height: 6.5in; border: 3px double var(--ink); border-radius: 0; padding: 32px 32px 88px; }
 }
+.summary { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; color: var(--imsda-purple); }
+/* inline-flex hides the browser's triangle, so draw a small chevron that turns when the details open. */
+.summary::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s; }
+details[open] > .summary::before { transform: rotate(45deg); }
+.summary::-webkit-details-marker { display: none; }
+

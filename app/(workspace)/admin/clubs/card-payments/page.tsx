@@ -29,7 +29,7 @@ export default async function ClubCardPaymentsAdminPage() {
         <div className="public-manage-card">
           <PortalSectionHeading eyebrow="Club administration" title="Club card payments" />
           <p className="field-help">
-            A club&apos;s director connects the local church&apos;s own Square account. Approve a connection once the church
+            A club&apos;s director connects the local church&apos;s own Square, Stripe or PayPal account. Approve a connection once the church
             treasurer has signed off. Pausing or disconnecting stops that club&apos;s card payments at once. You see only the
             business name and status here, never totals or credentials. The conference takes no cut.
           </p>

@@ -8,10 +8,13 @@ import {
   clubClassLevels,
   clubSchoolTypeLabels,
   clubSchoolTypes,
+  DIRECT_CONTACT_FIELD_KEY,
+  directContactFromAnswer,
   parseRosterBirthDateInput,
   schoolGradeFromText,
   type ClubBaptized,
   type ClubChurchMember,
+  type ClubDirectContact,
   type ClubClassLevel,
   type RosterClassLevel,
   type ClubSchoolGrade,
@@ -305,6 +308,8 @@ export type RosterPrefill = {
   schoolType: ClubSchoolType | null;
   churchMember: ClubChurchMember | null;
   baptized: ClubBaptized | null;
+  /** Direct contact by the youth director (#1685): the form's own checkbox, never a mapped question. Null when the form had none or it was not answered. */
+  directContact: ClubDirectContact | null;
   gender: "FEMALE" | "MALE" | null;
   guardians: GuardianValues[];
 };
@@ -420,6 +425,11 @@ export function rosterPrefillFromAnswers(
   const churchMember = youth ? churchMemberFrom(text(answers, plain(fields.churchMember), 40)) : null;
   // Baptized (#1852) is asked of every roster type, staff included.
   const baptized = baptizedFrom(text(answers, plain(fields.baptized), 40));
+  // The youth director contact box (#1685) is read by its fixed key, so a stored mapping saved before it existed still copies it.
+  const directContactField = fieldByKey.get(DIRECT_CONTACT_FIELD_KEY);
+  const directContact = youth && directContactField?.type === "CHECKBOX" && plain(DIRECT_CONTACT_FIELD_KEY)
+    ? directContactFromAnswer(answers[DIRECT_CONTACT_FIELD_KEY])
+    : null;
   const guardians: GuardianValues[] = Array.from({ length: GUARDIAN_SLOTS }, (_, index) => {
     const slot = mapping.guardians[index];
     if (!slot) return { name: "", relationship: "", email: "", phone: "" };
@@ -449,6 +459,7 @@ export function rosterPrefillFromAnswers(
     schoolType,
     churchMember,
     baptized,
+    directContact,
     gender,
     guardians,
   };

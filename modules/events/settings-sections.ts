@@ -184,8 +184,10 @@ export function selectActivity<T extends { action: string }>(
   showAll: boolean,
   limit = 12,
 ): ActivitySelection<T> {
-  const matching = showAll ? [...all] : filterActivityForKind(all, kind);
-  const filtered = !showAll && matching.length < all.length;
+  // Entries the preview data seed writes are system noise: dropped here so the count and the empty messages agree.
+  const visible = all.filter((entry) => !entry.action.startsWith("SEED_"));
+  const matching = showAll ? [...visible] : filterActivityForKind(visible, kind);
+  const filtered = !showAll && matching.length < visible.length;
   return {
     entries: matching.slice(0, limit),
     filtered,

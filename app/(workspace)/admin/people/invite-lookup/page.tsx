@@ -55,7 +55,7 @@ export default async function InviteLookupPage({
 
   return (
     <>
-      <AdminPageHeader path="/admin/people/invite-lookup" back={{ href: "/admin/people", label: "Back to People & access" }} />
+      <AdminPageHeader path="/admin/people/invite-lookup" back={{ href: "/admin/people", label: "Back to Staff and access" }} />
       <div className={styles.wrap}>
         <GetFilterForm action="/admin/people/invite-lookup" className={styles.box} noValidate>
           <h2>Find the person by email</h2>

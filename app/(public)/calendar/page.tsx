@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { CalendarDays, CalendarRange, DoorClosed, List } from "lucide-react";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
@@ -168,15 +166,7 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
 
   return (
     <main className={`public-registration-page public-calendar-page public-home-page ${homeStyles.page} ${styles.calendarPage}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="calendar" />
-          <div className="public-header-links">
-            <PublicHeaderSessionLinks navLinks={[]} />
-          </div>
-        </div>
-      </header>
+      <PublicSiteBar current="calendar" />
 
       <PublicMetricsBeacon />
       <SiteNoticesView notices={activeNotices(hubContent, today)} />

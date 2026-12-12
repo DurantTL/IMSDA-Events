@@ -99,7 +99,7 @@ function CountFields({
 
 function SeminarFields({ fields, sorting }: { fields: OperationalSeminarField[]; sorting: ServerSort<typeof REPORT_SEMINAR_SORT_COLUMNS[number]> }) {
   if (fields.length === 0) {
-    return <EmptyReport>No ranked-choice fields are configured on an active registration form yet.</EmptyReport>;
+    return <EmptyReport>No ranked-choice questions are on an active registration form yet.</EmptyReport>;
   }
   return (
     <div className="report-field-list">
@@ -195,37 +195,37 @@ export default async function OperationalReportsPage({
     {
       label: "Meal selections",
       value: displayCount(report.summary.mealSelections),
-      detail: `${report.meals.length} structured ${report.meals.length === 1 ? "field" : "fields"}`,
+      detail: `${report.meals.length} ${report.meals.length === 1 ? "question" : "questions"} on the form`,
       tone: "gold",
     },
     {
       label: "Housing selections",
       value: displayCount(report.summary.housingSelections),
-      detail: `${report.housing.length} structured ${report.housing.length === 1 ? "field" : "fields"}`,
+      detail: `${report.housing.length} ${report.housing.length === 1 ? "question" : "questions"} on the form`,
       tone: "green",
     },
     {
       label: "Ranked interests",
       value: report.summary.seminarInterests,
-      detail: `${report.seminars.length} ranked ${report.seminars.length === 1 ? "field" : "fields"}`,
+      detail: `${report.seminars.length} ranked ${report.seminars.length === 1 ? "question" : "questions"} on the form`,
       tone: "purple",
     },
     {
       label: "Childcare responses",
       value: displayCount(report.summary.childcareSelections),
-      detail: `${report.childcare.length} structured ${report.childcare.length === 1 ? "field" : "fields"}`,
+      detail: `${report.childcare.length} ${report.childcare.length === 1 ? "question" : "questions"} on the form`,
       tone: "green",
     },
     {
       label: "Volunteer responses",
       value: displayCount(report.summary.volunteerSelections),
-      detail: `${report.volunteers.length} structured ${report.volunteers.length === 1 ? "field" : "fields"}`,
+      detail: `${report.volunteers.length} ${report.volunteers.length === 1 ? "question" : "questions"} on the form`,
       tone: "gold",
     },
     {
       label: "Attendance responses",
       value: displayCount(report.summary.attendanceSelections),
-      detail: `${report.attendance.length} structured ${report.attendance.length === 1 ? "field" : "fields"}`,
+      detail: `${report.attendance.length} ${report.attendance.length === 1 ? "question" : "questions"} on the form`,
       tone: "navy",
     },
   ];
@@ -373,11 +373,11 @@ export default async function OperationalReportsPage({
           <div className="section-heading report-section-heading">
             <div className="report-title">
               <span className="report-icon gold"><Utensils aria-hidden="true" size={19} /></span>
-              <div><p className="eyebrow">Food service</p><h2>Meal and dietary-choice counts</h2><p>Counts structured meal choices and ticket quantities. Free-text dietary and allergy notes stay private.</p></div>
+              <div><p className="eyebrow">Food service</p><h2>Meal and dietary-choice counts</h2><p>Counts meal choices and ticket quantities. Free-text dietary and allergy notes stay private.</p></div>
             </div>
             <ExportLink className="secondary-button report-download" href={reportDownloadHref(event.id, "meals")}><Download aria-hidden="true" size={15} /> Download meal CSV</ExportLink>
           </div>
-          <CountFields fields={report.meals} emptyCopy="No structured meal or dietary-choice fields are configured on an active registration form yet." sorting={countSorts.meals} />
+          <CountFields fields={report.meals} emptyCopy="No meal or dietary-choice questions are on an active registration form yet." sorting={countSorts.meals} />
         </section>
       )}
 
@@ -390,7 +390,7 @@ export default async function OperationalReportsPage({
             </div>
             <ExportLink className="secondary-button report-download" href={reportDownloadHref(event.id, "housing")}><Download aria-hidden="true" size={15} /> Download housing CSV</ExportLink>
           </div>
-          <CountFields fields={report.housing} sorting={countSorts.housing} emptyCopy="No structured housing or lodging fields are configured on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
+          <CountFields fields={report.housing} sorting={countSorts.housing} emptyCopy="No housing or lodging questions are on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
         </section>
       )}
 
@@ -399,7 +399,7 @@ export default async function OperationalReportsPage({
           <div className="section-heading report-section-heading">
             <div className="report-title">
               <span className="report-icon purple"><ListOrdered aria-hidden="true" size={19} /></span>
-              <div><p className="eyebrow">Program planning</p><h2>Ranked seminar interest</h2><p>Compares first choices, second choices, and total interest for every ranked-choice field.</p></div>
+              <div><p className="eyebrow">Program planning</p><h2>Ranked seminar interest</h2><p>Compares first choices, second choices, and total interest for every ranked-choice question.</p></div>
             </div>
             <ExportLink className="secondary-button report-download" href={reportDownloadHref(event.id, "seminars")}><Download aria-hidden="true" size={15} /> Download ranking CSV</ExportLink>
           </div>
@@ -412,11 +412,11 @@ export default async function OperationalReportsPage({
           <div className="section-heading report-section-heading">
             <div className="report-title">
               <span className="report-icon green"><Baby aria-hidden="true" size={19} /></span>
-              <div><p className="eyebrow">Family support</p><h2>Childcare planning</h2><p>Counts structured childcare requests and child quantities without exporting free-text ages or care notes.</p></div>
+              <div><p className="eyebrow">Family support</p><h2>Childcare planning</h2><p>Counts childcare requests and child quantities without exporting free-text ages or care notes.</p></div>
             </div>
             <ExportLink className="secondary-button report-download" href={reportDownloadHref(event.id, "childcare")}><Download aria-hidden="true" size={15} /> Download childcare CSV</ExportLink>
           </div>
-          <CountFields fields={report.childcare} sorting={countSorts.childcare} emptyCopy="No structured childcare fields are configured on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
+          <CountFields fields={report.childcare} sorting={countSorts.childcare} emptyCopy="No childcare questions are on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
         </section>
       )}
 
@@ -424,7 +424,7 @@ export default async function OperationalReportsPage({
         <div className="section-heading report-section-heading">
           <div className="report-title">
             <span className="report-icon gold"><HandHeart aria-hidden="true" size={19} /></span>
-            <div><p className="eyebrow">Service team</p><h2>Volunteer responses</h2><p>Shows structured willingness-to-help choices for staff follow-up and shift planning.</p></div>
+            <div><p className="eyebrow">Service team</p><h2>Volunteer responses</h2><p>Shows willingness-to-help choices for staff follow-up and shift planning.</p></div>
           </div>
           <span className="report-download-group">
             {permissions.includes("MANAGE_COMMUNICATIONS") && (
@@ -478,16 +478,16 @@ export default async function OperationalReportsPage({
           <div className="section-heading report-section-heading">
             <div className="report-title">
               <span className="report-icon navy"><CalendarCheck2 aria-hidden="true" size={19} /></span>
-              <div><p className="eyebrow">Programme planning</p><h2>Optional-session attendance</h2><p>Counts structured attendance intentions such as Sunday sessions without treating interest rankings as attendance.</p></div>
+              <div><p className="eyebrow">Programme planning</p><h2>Optional-session attendance</h2><p>Counts attendance intentions such as Sunday sessions without treating interest rankings as attendance.</p></div>
             </div>
             <ExportLink className="secondary-button report-download" href={reportDownloadHref(event.id, "attendance")}><Download aria-hidden="true" size={15} /> Download attendance CSV</ExportLink>
           </div>
-          <CountFields fields={report.attendance} sorting={countSorts.attendance} emptyCopy="No structured attendance fields are configured on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
+          <CountFields fields={report.attendance} sorting={countSorts.attendance} emptyCopy="No attendance questions are on an active registration form yet." help={<EventSetupHelp eventId={event.id} context="this report section" id="reports-no-fields" />} />
         </section>
       )}
       {emptyCountSections.length > 0 && (
         <p className="report-empty" data-testid="empty-report-sections">
-          Not shown, because the active registration form has no structured fields for them: {emptyCountSections.join(", ")}.
+          Not shown, because the active registration form has no questions for them: {emptyCountSections.join(", ")}.
         </p>
       )}
     </section>

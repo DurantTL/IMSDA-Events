@@ -3,13 +3,15 @@ import { Activity } from "lucide-react";
 import type { EmailHealth } from "@/modules/system-admin/email-health";
 import { isSafeAttentionHref } from "@/modules/system-admin/attention-model";
 import { SuppressedAddressesPanel } from "@/components/suppressed-addresses-panel";
+import { FailedEmailList } from "@/components/failed-email-list";
+import type { FailedEmailList as FailedEmailListData } from "@/modules/communications/failed-email-model";
 
 /**
  * System management > Email > Email health (#1043). Reads what the bell (#1032) already computed. Three separate
  * statements: whether the provider is configured here, whether the central sender is set, and whether mail is
  * actually getting through (the problems list). One is never used as proof of another.
  */
-export function EmailHealthSection({ health }: { health: EmailHealth }) {
+export function EmailHealthSection({ health, failedEmails = null }: { health: EmailHealth; failedEmails?: FailedEmailListData | null }) {
   const { provider } = health;
   return (
     <section className="panel" id="email-health">
@@ -49,6 +51,7 @@ export function EmailHealthSection({ health }: { health: EmailHealth }) {
           </span>
         </li>
       </ul>
+      <FailedEmailList list={failedEmails} />
       <SuppressedAddressesPanel initial={health.suppressions} />
       <h3>Live delivery health: problems in the last {health.windowDays} days</h3>
       {health.partial && (

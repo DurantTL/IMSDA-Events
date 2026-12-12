@@ -21,7 +21,7 @@ import {
   REGISTRATION_MANAGE_API_SENTINEL,
   REGISTRATION_MANAGE_LINK_SENTINEL,
 } from "@/modules/communications/manage-link";
-import { MESSAGE_FILE_ID_PATTERN, MESSAGE_FILE_SCHEME } from "@/modules/communications/message-file-rules";
+import { MESSAGE_FILE_ID_PATTERN, MESSAGE_FILE_SCHEME, unwrapCalloutFences } from "@/modules/communications/message-file-rules";
 import { renderEmailLayoutDocument, type EmailLayoutInput } from "@/modules/communications/email-layout";
 
 const ESCAPE_PATTERN = /[&<>"']/g;
@@ -81,7 +81,7 @@ export function plainTextFromEscapedMarkdown(value: string) {
  * `[label](url)` and `![alt](url)` become `label: url`. Idempotent on text that has no Markdown.
  */
 export function markdownToPlainText(value: string) {
-  return value
+  return unwrapCalloutFences(value)
     // An image cannot show in plain text, so keep its address (a check-in QR is
     // sometimes only an image): `![alt](url)` becomes `alt: url`, or just `url`.
     .replace(/!\[([^\]\n]*)\]\(([^)\s]+)\)/g, (_match, alt: string, url: string) =>
@@ -196,6 +196,7 @@ type Block =
   | { kind: "paragraph"; lines: string[] }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "button"; text: string; rawUrl: string }
+  | { kind: "callout"; blocks: Block[] }
   | { kind: "rule" };
 
 const HEADING_PATTERN = /^(#{1,3})\s+(.*)$/;
@@ -203,7 +204,10 @@ const UNORDERED_PATTERN = /^[-*]\s+(.*)$/;
 const ORDERED_PATTERN = /^\d+[.)]\s+(.*)$/;
 const RULE_PATTERN = /^(-{3,}|_{3,}|\*{3,})$/;
 
-function parseBlocks(source: string): Block[] {
+const CALLOUT_OPEN_PATTERN = /^:::callout$/;
+const CALLOUT_CLOSE_PATTERN = /^:::$/;
+
+function parseBlocks(source: string, allowCallout = true): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
@@ -221,8 +225,9 @@ function parseBlocks(source: string): Block[] {
     }
   };
 
-  for (const rawLine of source.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = rawLine.trimEnd();
+  const lines = source.replace(/\r\n?/g, "\n").split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trimEnd();
     if (!line.trim()) {
       flushParagraph();
       flushList();
@@ -230,6 +235,18 @@ function parseBlocks(source: string): Block[] {
     }
 
     const trimmed = line.trim();
+    // A callout (#837) is only a callout when it is closed; an unclosed `:::callout` stays an ordinary line, so no
+    // earlier body changes unless it already holds the exact pair.
+    if (allowCallout && CALLOUT_OPEN_PATTERN.test(trimmed)) {
+      const close = lines.findIndex((candidate, at) => at > index && CALLOUT_CLOSE_PATTERN.test(candidate.trim()));
+      if (close > index) {
+        flushParagraph();
+        flushList();
+        blocks.push({ kind: "callout", blocks: parseBlocks(lines.slice(index + 1, close).join("\n"), false) });
+        index = close;
+        continue;
+      }
+    }
     const rule = RULE_PATTERN.exec(trimmed);
     if (rule) {
       flushParagraph();
@@ -354,31 +371,41 @@ export function withPlainLeadNote(rendered: { body: string; bodyHtml: string }, 
   return { body: `${note}\n\n${rendered.body}`, bodyHtml: `${renderPlainNoteHtml(note)}\n${rendered.bodyHtml}` };
 }
 
+const CALLOUT_CELL_STYLE = "background:#eef6f8;border-left:4px solid #0f6f8c;border-radius:6px;padding:14px 16px 2px;";
+
+function renderBlock(block: Block): string {
+  if (block.kind === "rule") return `<hr style="${RULE_STYLE}" />`;
+  if (block.kind === "callout") {
+    return [
+      '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 14px;">',
+      `<tr><td bgcolor="#eef6f8" class="em-callout" style="${CALLOUT_CELL_STYLE}">`,
+      block.blocks.map(renderBlock).join("\n"),
+      "</td></tr></table>",
+    ].join("");
+  }
+  if (block.kind === "button") {
+    const url = safeLinkUrl(block.rawUrl);
+    // A destination that fails the scheme check is neither a button nor a link: just the text, as for any link.
+    return url
+      ? renderButton(block.text, url)
+      : `<p style="${PARAGRAPH_STYLE}">${block.text}</p>`;
+  }
+  if (block.kind === "heading") {
+    return `<h${block.level} style="${HEADING_STYLES[block.level]}">${renderInline(block.text)}</h${block.level}>`;
+  }
+  if (block.kind === "list") {
+    const tag = block.ordered ? "ol" : "ul";
+    const items = block.items
+      .map((item) => `<li style="margin:0 0 4px;">${renderInline(item)}</li>`)
+      .join("");
+    return `<${tag} style="${LIST_STYLE}">${items}</${tag}>`;
+  }
+  return `<p style="${PARAGRAPH_STYLE}">${block.lines.map(renderInline).join("<br />")}</p>`;
+}
+
 export function renderEmailBodyHtml(body: string) {
   const { text, literals } = extractBackslashEscapes(body);
-  const html = parseBlocks(escapeHtml(text))
-    .map((block) => {
-      if (block.kind === "rule") return `<hr style="${RULE_STYLE}" />`;
-      if (block.kind === "button") {
-        const url = safeLinkUrl(block.rawUrl);
-        // A destination that fails the scheme check is neither a button nor a link: just the text, as for any link.
-        return url
-          ? renderButton(block.text, url)
-          : `<p style="${PARAGRAPH_STYLE}">${block.text}</p>`;
-      }
-      if (block.kind === "heading") {
-        return `<h${block.level} style="${HEADING_STYLES[block.level]}">${renderInline(block.text)}</h${block.level}>`;
-      }
-      if (block.kind === "list") {
-        const tag = block.ordered ? "ol" : "ul";
-        const items = block.items
-          .map((item) => `<li style="margin:0 0 4px;">${renderInline(item)}</li>`)
-          .join("");
-        return `<${tag} style="${LIST_STYLE}">${items}</${tag}>`;
-      }
-      return `<p style="${PARAGRAPH_STYLE}">${block.lines.map(renderInline).join("<br />")}</p>`;
-    })
-    .join("\n");
+  const html = parseBlocks(escapeHtml(text)).map(renderBlock).join("\n");
   return restoreEscapedLiterals(html, literals);
 }
 

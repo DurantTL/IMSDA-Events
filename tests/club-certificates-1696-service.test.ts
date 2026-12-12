@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const prisma = {
     $transaction: vi.fn(),
+    $executeRaw: vi.fn(),
+    memberHonorEntry: { findFirst: vi.fn() },
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findMany: vi.fn() },
@@ -30,6 +32,7 @@ const registrar = clubCapabilities("REGISTRAR");
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.prisma.$transaction.mockImplementation(async (work: (tx: typeof mocks.prisma) => unknown) => work(mocks.prisma));
+  mocks.prisma.memberHonorEntry.findFirst.mockResolvedValue({ id: "entry-1" });
   mocks.prisma.organization.findUnique.mockResolvedValue({ type: "CLUB", isActive: true, name: "Test Pathfinders" });
   mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue({ id: "feature-1" });
   mocks.prisma.clubOptionalFeature.createMany.mockResolvedValue({ count: 1 });

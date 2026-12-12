@@ -1,5 +1,5 @@
 /**
- * The pure half of the People & access directory (#1275): merging staff logins and website
+ * The pure half of the Staff and access directory (#1275): merging staff logins and website
  * accounts into one list of people and paging it. No database, so it is unit tested directly.
  */
 

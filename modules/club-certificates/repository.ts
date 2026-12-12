@@ -27,6 +27,7 @@ import {
 } from "@/modules/club-certificates/domain";
 import { clubYearFor, type ClubClassLevel } from "@/modules/club-rosters/domain";
 import { listClubHonorsPage } from "@/modules/honors/member-honor-repository";
+import { lockPersonHonor } from "@/modules/honors/person-honor-lock";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 /** Whether this viewer and club may use certificates: the one check the pages and the access tests share. */
@@ -152,6 +153,22 @@ async function clubForSheets(organizationId: string) {
 }
 
 /**
+ * Records an honor certificate under the person-and-honor lock that recording,
+ * voiding and removing an honor entry take, re-checking that a current
+ * (non-voided) Completed entry with this completion date still exists, so a printed certificate can't
+ * land for a completion removed at the same moment (#2163). Null when it is gone.
+ * A unique-key clash rolls this transaction back; the caller re-reads the winner.
+ */
+async function createHonorCertificate(prisma: ReturnType<typeof getPrisma>, data: Prisma.ClubCertificateUncheckedCreateInput & { personId: string; refId: string }) {
+  return prisma.$transaction(async (tx) => {
+    await lockPersonHonor(tx, data.personId, data.refId);
+    const entry = await tx.memberHonorEntry.findFirst({ where: { personId: data.personId, honorId: data.refId, status: "COMPLETED", completionDate: data.completedOn, void: null }, select: { id: true } });
+    if (!entry) return null;
+    return tx.clubCertificate.create({ data, select: { id: true, code: true } });
+  });
+}
+
+/**
  * The record of each sheet: the valid one for this completion when there is one (a reprint keeps its number), otherwise
  * a new one with a fresh verification number. A voided certificate is never reused. Two records at once end in one row:
  * the loser of the unique key re-reads the winner's, and a number that collides is drawn again.
@@ -169,23 +186,27 @@ async function issueSheets(organizationId: string, clubName: string, candidates:
     for (const candidate of candidates) {
       const activeKey = keyOf(candidate);
       let code = codeByKey.get(activeKey);
+      let gone = false;
       for (let attempt = 0; !code && attempt < CODE_ATTEMPTS; attempt += 1) {
         try {
-          const created = await prisma.clubCertificate.create({
-            data: {
-              code: generateCertificateCode(randomInt),
-              organizationId,
-              personId: candidate.personId,
-              kind: candidate.kind,
-              refId: certificateRefId(candidate),
-              title: candidate.title,
-              completedOn: candidate.completedOn,
-              clubName,
-              activeKey,
-              ...issuerColumns(actor),
-            },
-            select: { id: true, code: true },
-          });
+          const data = {
+            code: generateCertificateCode(randomInt),
+            organizationId,
+            personId: candidate.personId,
+            kind: candidate.kind,
+            refId: certificateRefId(candidate),
+            title: candidate.title,
+            completedOn: candidate.completedOn,
+            clubName,
+            activeKey,
+            ...issuerColumns(actor),
+          };
+          const created = candidate.kind === "HONOR" ? await createHonorCertificate(prisma, data) : await prisma.clubCertificate.create({ data, select: { id: true, code: true } });
+          // The completion was removed or voided while this was printing: nothing is recorded and no sheet is made for it.
+          if (!created) {
+            gone = true;
+            break;
+          }
           createdIds.push(created.id);
           code = created.code;
         } catch (error) {
@@ -195,6 +216,7 @@ async function issueSheets(organizationId: string, clubName: string, candidates:
           if (winner) code = winner.code;
         }
       }
+      if (gone) continue;
       if (!code) throw new CertificateRecordError();
       sheets.push({ ...candidate, code });
     }

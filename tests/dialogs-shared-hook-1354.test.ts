@@ -393,7 +393,7 @@ describe("phone builder sheet", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const menuTabs = [
-  { key: "a", label: "People & access", href: "/admin/people", current: true },
+  { key: "a", label: "Staff and access", href: "/admin/people", current: true },
   { key: "b", label: "Break-glass and legal holds", href: "/admin/health-access", current: false, views: [{ key: "v", label: "Legal holds", href: "/admin/health-access?view=holds" }] },
 ];
 
@@ -417,7 +417,7 @@ describe("menu line dialog", () => {
     const { sheet } = await openMenu();
     expect(document.activeElement).toBe(sheet.querySelector('[aria-current]'));
     expect(openDialogCount()).toBe(1);
-    expect([...sheet.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["People & access", "Break-glass and legal holds", "Legal holds"]);
+    expect([...sheet.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["Staff and access", "Break-glass and legal holds", "Legal holds"]);
   });
 
   it("Escape closes it and focus returns to the menu button", async () => {

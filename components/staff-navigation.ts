@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Vote,
   ClipboardCheck,
   ArrowRightLeft,
   Award,
@@ -15,6 +16,7 @@ import {
   KeyRound,
   LayoutDashboard,
   ListChecks,
+  Mail,
   Megaphone,
   MessagesSquare,
   Package,
@@ -95,7 +97,7 @@ export type NavigationItem = {
   sidebar?: SidebarSection;
   /**
    * For a page that is not a sidebar item: the sidebar item to highlight while
-   * the page is open (#964), so Attendee list lights Registrations.
+   * the page is open (#964), so Attendees lights Registrations.
    */
   sidebarParent?: string;
 };
@@ -129,7 +131,7 @@ export const staffPageTitles = {
   tags: "Tags",
   eventSettings: "Event settings",
   registrations: "Registrations",
-  attendeeList: "Attendee list",
+  attendeeList: "Attendees",
   kitchenReport: "Kitchen report",
   kitchenCounts: "Kitchen counts",
   scannerResults: "Scanner results",
@@ -170,6 +172,12 @@ export const staffPageTitles = {
   eventBudget: "Budget sheet",
   baptismFollowUp: "Baptism follow-up",
   recognitions: "Recognitions",
+  constituencySession: "Constituency session",
+  constituencyCheckIn: "Delegate check-in",
+  constituencyQuorum: "Quorum dashboard",
+  constituencyChurches: "Church setup",
+  constituencySubmissions: "Church submissions",
+  constituencyBadges: "Delegate badges",
   eventStaffing: "Event staffing",
   teamResults: "Team results",
   teamForm: "Team form",
@@ -205,6 +213,8 @@ export const staffPageTitles = {
 
 /** Help & learning (#1077): not a nav item (the sidebar draws its own link), so it is not in `staffPageTitles`. */
 export const helpPageTitle = "Help & learning";
+/** The header button for Help & learning reads "Help", like the club and area portal headers. */
+export const helpHeaderLabel = "Help";
 
 type SubpageRule = readonly [path: string, match: "exact" | "prefix" | "under", title: string];
 
@@ -215,8 +225,12 @@ type SubpageRule = readonly [path: string, match: "exact" | "prefix" | "under", 
  */
 const subpageRules: readonly SubpageRule[] = [
   // Home (#1568): Needs you and Coming up are the two tabs of one area, so the header names the area.
+  // Shared with you (#2099): club-made forms a club shared with this staff member.
+  ["/home/shared-forms", "prefix", "Shared with you"],
   ["/home", "prefix", "Home"],
   // Help & learning (#1077) is not a nav item; the sidebar draws its own link.
+  // Search (#2109): the full results page behind the header search.
+  ["/search", "prefix", "Search"],
   ["/help/glossary", "prefix", "Glossary"],
   ["/help", "prefix", helpPageTitle],
   // Attendee community (#1596): a Communications tab, so the header names it rather than falling back to Event home.
@@ -251,6 +265,12 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/baptism-follow-up", "prefix", staffPageTitles.baptismFollowUp],
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
+  ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
+  ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
+  ["/more/constituency-session/churches", "exact", staffPageTitles.constituencyChurches],
+  ["/more/constituency-session/submissions", "exact", staffPageTitles.constituencySubmissions],
+  ["/more/constituency-session/badges", "exact", staffPageTitles.constituencyBadges],
+  ["/more/constituency-session", "prefix", staffPageTitles.constituencySession],
   ["/more/team-results", "prefix", staffPageTitles.teamResults],
   ["/more/event-health", "prefix", staffPageTitles.eventHealth],
   ["/more/event-content", "prefix", staffPageTitles.eventContent],
@@ -340,6 +360,8 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
       { href: "/admin/clubs/transfers", label: "Club member transfers", icon: ArrowRightLeft },
       { href: "/admin/clubs/awards", label: "Club awards", icon: Award },
       { href: "/admin/clubs/card-payments", label: "Club card payments", icon: CreditCard },
+      { href: "/admin/clubs/master-guide", label: "Master Guide investiture", icon: Award },
+      { href: "/admin/clubs/message-builder", label: "Message builder", icon: Mail },
       { href: "/admin/organizations/background-checks", label: "Sterling Volunteers", icon: ShieldCheck },
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },
@@ -378,7 +400,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
     label: "People",
     items: [
       { href: "/admin/clubs/leaders", label: "Club leaders", icon: Users },
-      { href: "/admin/people", label: "People & access", icon: UsersRound },
+      { href: "/admin/people", label: "Staff and access", icon: UsersRound },
     ],
   },
 ];
@@ -495,7 +517,7 @@ export function staffShellPageTitle(pathname: string): string {
   if (isEventFeaturesPath(pathname)) return "Event features";
   const current = isSystemWorkspacePath(pathname)
     ? systemNavigation
-    // The most specific match wins, so /people/attendees is "Attendee list", not "Registrations".
+    // The most specific match wins, so /people/attendees is "Attendees", not "Registrations".
     : navigation.reduce<NavigationItem | null>((best, item) => (
       pathname.startsWith(item.href) && (!best || item.href.length > best.href.length) ? item : best
     ), null) ?? navigation[0];
@@ -822,6 +844,8 @@ export function buildMoreDirectoryCards({
     { key: "debrief", group: "people-access", allowed: clubEvent && (clubOversight || has("MANAGE_FORMS")), href: `/more/debrief${eventQuery}`, icon: ClipboardCheck, title: "Event debrief", description: "Ask the event's staff and the Area Coordinators a few questions the morning after the event, and keep the answers for next year.", cta: "Open event debrief" },
     { key: "baptism-follow-up", group: "people-access", allowed: clubEvent && clubOversight, href: `/more/baptism-follow-up${eventQuery}`, icon: HeartHandshake, title: "Baptism follow-up", description: "Set who is emailed when a club names someone for baptism on its registration, and see which names were passed on.", cta: "Open baptism follow-up" },
     { key: "recognitions", group: "people-access", allowed: clubEvent && has("MANAGE_REGISTRATION"), href: `/more/recognitions${eventQuery}`, icon: Award, title: "Recognitions", description: "Mark who earned a pin, patch or star, undo a mark, and see totals and a hand-out list for each club.", cta: "Open recognitions" },
+    // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
+    { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
     { key: "event-budget", group: "reports", allowed: clubEvent && (clubOversight || has("MANAGE_FINANCE") || has("VIEW_REPORTS")), href: `/more/budget${eventQuery}`, icon: WalletCards, title: "Budget sheet", description: "A one-page planning budget: income and head counts fill in from registrations, add the costs, and compare with last year.", cta: "Open budget sheet" },
     { key: "event-staffing", group: "people-access", allowed: clubEvent && (clubOversight || has("VIEW_EVENT")), href: `/more/event-staffing${eventQuery}`, icon: UsersRound, title: "Event staffing", description: "List the event's activities, who leads each one, which adults help and how many lifeguards and TLTs each still needs, then print or download it.", cta: "Open event staffing" },
     { key: "event-patches", group: "setup", allowed: clubEvent && has("CONFIGURE_EVENT"), href: `/more/event-patches${eventQuery}`, icon: Trophy, title: "Event patches", description: "Link the patch or pin a club event gives, so directors are suggested it for every member who attended.", cta: "Link patches" },
@@ -832,7 +856,7 @@ export function buildMoreDirectoryCards({
     { key: "event-health", group: "people-access", allowed: clubEvent && has("VIEW_HEALTH_INFORMATION"), href: `/more/event-health${eventQuery}`, icon: HeartPulse, title: "Event health information", description: "Dietary notes as entered, the medical-need flag, and emergency contacts for this club event, with a printable confidential sheet.", cta: "Open health information" },
     { key: "lodging-assignments", group: "people-access", allowed: has("MANAGE_REGISTRATION"), href: `/more/lodging/assignments${eventQuery}`, icon: BedDouble, title: "Lodging assignments", description: "Place guests in rooms and sites, move them, run the lodging waitlist, and print rooming lists and occupancy by night.", cta: "Assign lodging" },
     { key: "lodging-requests", group: "people-access", allowed: has("MANAGE_REGISTRATION"), href: `/more/lodging/requests${eventQuery}`, icon: BedDouble, title: "Lodging requests", description: "Review what guests asked for, roommate requests, keep-together rules and the review queue. Nobody is assigned here.", cta: "Review requests" },
-    { key: "attendee-list", group: "people-access", allowed: has("VIEW_SENSITIVE_DATA"), href: `/people/attendees${eventQuery}`, icon: ListChecks, title: "Attendee list", description: "One row per attendee with meal, dietary, childcare and volunteer answers, filters, and a CSV download.", cta: "Open attendee list" },
+    { key: "attendee-list", group: "people-access", allowed: has("VIEW_SENSITIVE_DATA"), href: `/people/attendees${eventQuery}`, icon: ListChecks, title: "Attendees", description: "One row per attendee with meal, dietary, childcare and volunteer answers, filters, and a CSV download.", cta: "Open attendees" },
     { key: "imports", group: "people-access", allowed: has("MANAGE_IMPORTS"), href: `/imports${eventQuery}`, icon: FileUp, title: "Import registrations", description: "Preview a CSV, review every change, then import approved records.", cta: "Open imports" },
     { key: "reports", group: "reports", allowed: has("VIEW_REPORTS"), href: `/more/reports${eventQuery}`, icon: ChartNoAxesCombined, title: "Operational reports", description: "Print active attendee rosters and review meal, housing, and ranked seminar totals.", cta: "Open reports" },
     { key: "health", group: "reports", allowed: canAccessOperationalHealth(permissions), href: `/more/health${eventQuery}`, icon: HeartPulse, title: "Operational health", description: "Review failed or delayed work, open balances, import exceptions, and capacity warnings.", cta: "Review exceptions" },

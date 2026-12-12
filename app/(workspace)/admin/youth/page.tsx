@@ -8,6 +8,7 @@ import { GetFilterForm } from "@/components/get-filter-form";
 import { ListPager } from "@/components/list-pager";
 import { SortOrderNote } from "@/components/list-sort";
 import { StaffPageHeader } from "@/components/staff-page-header";
+import { YouthDirectorMessage } from "@/components/youth-director-message";
 import { cardCell } from "@/components/table-card-labels";
 import { paginate } from "@/lib/pagination";
 import { serverSort, sortOrderText, type SortKind } from "@/lib/list-sort";
@@ -32,7 +33,9 @@ import {
   churchMemberLabel,
   classLevelLabel,
   clubChoices,
+  directContactLabel,
   countByClub,
+  countByDirectContact,
   countByGradeAndSchool,
   filterYouth,
   gradeLabel,
@@ -44,7 +47,9 @@ import {
   type YouthSort,
 } from "@/modules/youth-directory/domain";
 import { listYouthDirectoryRows } from "@/modules/youth-directory/repository";
+import { YOUTH_MESSAGING_OFF_NOTE, messageFilterRecord, messageFilters, youthDirectorMessagingEnabled, youthMessageReach } from "@/modules/youth-directory/messages-domain";
 import styles from "./youth-directory.module.css";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Youth directory" };
 export const dynamic = "force-dynamic";
@@ -78,6 +83,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   const sorted = sortYouth(selected, query.sort);
   const gradeCounts = countByGradeAndSchool(selected);
   const clubCounts = countByClub(selected);
+  const contactCounts = countByDirectContact(selected);
   const maxGrade = Math.max(1, ...gradeCounts.rows.map((row) => row.total));
   const maxClub = Math.max(1, ...clubCounts.map((club) => club.count));
   const slice = paginate(sorted, Number(typeof params.page === "string" ? params.page : 1), PAGE_SIZE);
@@ -85,12 +91,23 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   const pageHref = (page: number) => `/admin/youth${youthQueryString(query, page > 1 ? { page: String(page) } : {})}`;
   const exportHref = `/api/admin/youth-directory/export${youthQueryString(query)}`;
   const clubs = clubChoices(rows);
+  // The same group the preview and send use: the page filters, without the Direct contact filter (a message never widens by it).
+  const reach = youthMessageReach(countByDirectContact(filterYouth(rows, messageFilters(query.filters))));
+  const messagingOn = youthDirectorMessagingEnabled();
+  const messageGroup = [
+    query.filters.grade ? (query.filters.grade === NOT_GIVEN ? "grade not given" : clubSchoolGradeLabels[query.filters.grade]) : "",
+    query.filters.schoolType ? (query.filters.schoolType === NOT_GIVEN ? "school type not given" : clubSchoolTypeLabels[query.filters.schoolType]) : "",
+    query.filters.churchMember ? (query.filters.churchMember === NOT_GIVEN ? "church membership not given" : clubChurchMemberLabels[query.filters.churchMember]) : "",
+    query.filters.classLevel ? (query.filters.classLevel === NOT_GIVEN ? "class level not given" : clubClassLevelLabels[query.filters.classLevel]) : "",
+    query.filters.club ? (clubs.find((club) => club.id === query.filters.club)?.name ?? "one club") : "",
+  ].filter(Boolean).join(", ") || "every youth in the directory";
+  const messageGroupLine = query.filters.directContact ? `${messageGroup} (the Direct contact filter does not change who is reached)` : messageGroup;
   const activeSort = sorting.order.key ? sortLabels[sorting.order.key] : null;
 
   return (
     <section className={`page-stack ${styles.workspace}`}>
       <StaffPageHeader
-        description={`Club year ${clubYear}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership and class level only.`}
+        description={`Club year ${yearLabel(clubYear)}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership, class level and whether the family agreed to direct contact.`}
         primary={<ExportLink className="secondary-button" href={exportHref}>Download CSV</ExportLink>}
       />
 
@@ -156,6 +173,15 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
               <option value={NOT_GIVEN}>Not given</option>
             </select>
           </label>
+          <label>
+            Direct contact
+            <select name="directContact" defaultValue={query.filters.directContact ?? ""}>
+              <option value="">Any answer</option>
+              <option value="AGREED">Agreed</option>
+              <option value="DECLINED">Declined or removed</option>
+              <option value={NOT_GIVEN}>Not asked</option>
+            </select>
+          </label>
           <button className="secondary-button" type="submit">Apply</button>
           {filtered && <Link className="secondary-button" href="/admin/youth" prefetch={false}>Clear filters</Link>}
         </GetFilterForm>
@@ -202,6 +228,9 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                 </tbody>
               </table>
             </div>
+            <p className={styles.lead} data-testid="youth-contact-counts">
+              Direct contact by the youth director: {contactCounts.agreed} agreed, {contactCounts.declined} declined or removed ({contactCounts.removed} of them removed later), {contactCounts.notAsked} not asked. Every youth is listed whatever the family chose.
+            </p>
             <div className={styles.countGrid}>
               <div>
                 <h3 id="youth-by-grade-heading">Youth by grade</h3>
@@ -232,6 +261,25 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
         )}
       </section>
 
+      <section className={`panel ${styles.panel}`} aria-labelledby="youth-message-heading" data-testid="youth-message">
+        <h2 id="youth-message-heading">Message families</h2>
+        {!messagingOn ? (
+          <p className={styles.lead} data-testid="youth-message-off">{YOUTH_MESSAGING_OFF_NOTE}</p>
+        ) : (
+          <>
+            <p className={styles.lead} data-testid="youth-message-reach">
+              Write to the families in the group chosen by the filters above (change the filters to change the group; the Direct contact filter does not change who is reached). A message goes only to families who agreed to direct contact: {reach.agreed} of the {reach.inGroup} youth in this group.
+              {reach.notReached > 0 ? ` The other ${reach.notReached} (declined, removed, or not asked) are never contacted.` : ""} You see how many families it reaches, and the message, before anything is sent, and nothing is sent until you press Send.
+            </p>
+            {reach.agreed === 0 ? (
+              <p className={styles.lead}>No family in this group has agreed to direct contact, so there is no one to write to. Try a different group.</p>
+            ) : (
+              <YouthDirectorMessage key={youthQueryString(query)} filters={messageFilterRecord(query.filters)} groupDescription={messageGroupLine} />
+            )}
+          </>
+        )}
+      </section>
+
       <section className={`panel ${styles.panel}`} aria-labelledby="youth-list-heading">
         <h2 id="youth-list-heading">Youth</h2>
         {slice.total === 0 ? (
@@ -241,7 +289,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
             {activeSort && <SortOrderNote>{sortOrderText(activeSort.label, sorting.order.dir, activeSort.kind)}</SortOrderNote>}
             <div className="report-table-wrap">
               <table role="table" className="report-table table-cards">
-                <caption className="sr-only">Youth on club rosters, club year {clubYear}</caption>
+                <caption className="sr-only">Youth on club rosters, club year {yearLabel(clubYear)}</caption>
                 <thead role="rowgroup">
                   <tr role="row">
                     <ColumnHeader column="name" label="Name" sorting={sorting} />
@@ -251,6 +299,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                     <th role="columnheader" scope="col">School type</th>
                     <th role="columnheader" scope="col">Church member</th>
                     <th role="columnheader" scope="col">Class level</th>
+                    <th role="columnheader" scope="col">Direct contact</th>
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
@@ -265,6 +314,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
                       <td {...cardCell("School type")}>{schoolTypeLabel(row.schoolType)}</td>
                       <td {...cardCell("Church member")}>{churchMemberLabel(row.churchMember)}</td>
                       <td {...cardCell("Class level")}>{classLevelLabel(row.classLevel)}</td>
+                      <td {...cardCell("Direct contact")}>{directContactLabel(row.directContact)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -273,7 +323,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
             <ListPager hrefFor={pageHref} label="Youth pages" noun="youth" nounOne="youth" slice={slice} />
           </>
         )}
-        <p className={styles.note}>Age comes from the birth date on the roster; one marked reported is the age a form gave, with no birth date on file. Messaging families comes later.</p>
+        <p className={styles.note}>Age comes from the birth date on the roster; one marked reported is the age a form gave, with no birth date on file. Direct contact is whether the family agreed that the youth director may contact them directly; it never hides a youth from this list. Messaging families comes later.</p>
       </section>
     </section>
   );

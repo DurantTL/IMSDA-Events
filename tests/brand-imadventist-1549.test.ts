@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
+vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/security/request-nonce", () => ({ getRequestNonce: vi.fn() }));
 vi.mock("@/components/public-metrics-beacon", () => ({ PublicWebVitals: () => null }));
@@ -63,14 +65,15 @@ describe("public Home destination (#1561)", () => {
     expect(calendar).toContain('aria-label="IMAdventist calendar"');
   });
 
-  it("draws Home first in the public header nav and marks only the current page", async () => {
-    const { PublicExploreNav } = await import("@/components/public-explore-nav");
-    const onHome = renderToStaticMarkup(createElement(PublicExploreNav, { current: "home" }));
-    expect(onHome).toMatch(/^<nav aria-label="Explore"[^>]*><a aria-current="page" href="\/">Home<\/a><a href="\/events">Events<\/a><a href="\/calendar">Calendar<\/a><a href="\/clubs">Club ministry<\/a><\/nav>$/);
-    const onClubForms = renderToStaticMarkup(createElement(PublicExploreNav, { current: "clubs", currentKind: "location" }));
-    expect(onClubForms).toContain('<a href="/">Home</a>');
-    expect(onClubForms).toContain('<a href="/clubs" aria-current="location">Club ministry</a>');
-    expect(renderToStaticMarkup(createElement(PublicExploreNav))).not.toContain("aria-current");
+  it("draws Events, Calendar and Club ministry in the public top bar (Home is the logo) and marks only the current page", async () => {
+    const { publicExploreLinks } = await import("@/components/public-explore-nav");
+    const { SharedTopBar } = await import("@/components/shared-top-bar");
+    const nav = (current?: Parameters<typeof publicExploreLinks>[0], currentKind?: "page" | "location") =>
+      /<nav aria-label="Explore".*?<\/nav>/.exec(renderToStaticMarkup(createElement(SharedTopBar, { brand: null, links: publicExploreLinks(current, currentKind) })))![0];
+    expect(nav("calendar")).toMatch(/^<nav aria-label="Explore"[^>]*><a href="\/events">Events<\/a><a href="\/calendar" aria-current="page">Calendar<\/a><a href="\/clubs">Club ministry<\/a><\/nav>$/);
+    expect(nav("clubs", "location")).toContain('<a href="/clubs" aria-current="location">Club ministry</a>');
+    expect(nav()).not.toContain("aria-current");
+    expect(nav("home")).not.toContain("aria-current");
   });
 });
 

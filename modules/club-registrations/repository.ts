@@ -9,7 +9,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { assertTeachersMeetRule, ClubTeacherError } from "@/modules/club-teachers/repository";
 import { DataKeyUnavailableError } from "@/lib/secret-box";
 import { openBirthDateOrLocked, openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
-import { ageOn, clubYearFor } from "@/modules/club-rosters/domain";
+import { ageOn, canBeApprovedDriver, clubYearFor } from "@/modules/club-rosters/domain";
 import {
   clubAttendeeClientId,
   clubDirectoryOwnedResponses,
@@ -116,6 +116,7 @@ import {
   type ChurchAmountOwedRow,
 } from "@/modules/club-registrations/church-owed";
 import { formatPersonName } from "@/lib/person-name";
+import { rosterMemberIdsMarkedNonDriver } from "@/modules/background-checks/repository";
 
 /**
  * Club registration (#358): a director picks who's going from the roster and
@@ -638,6 +639,7 @@ async function activeRosterFor(client: Prisma.TransactionClient, organizationId:
       attendeeType: true,
       classLevel: true,
       isTlt: true,
+      approvedDriverAt: true,
       role: true,
       gender: true,
       sealedBirthDate: true,
@@ -867,6 +869,8 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
       ...(clubRegistration ? { excludeRegistrationId: clubRegistration.registrationId } : {}),
     })
     : new Set<string>();
+  // A mark on someone the Sterling list now marks Non-Driver is hidden from every viewer, the reason never sent (#1695).
+  const nonDriverMemberIds = await rosterMemberIdsMarkedNonDriver(organizationId, members.filter((member) => member.approvedDriverAt && canBeApprovedDriver(member.attendeeType)), now);
   const roster = members
     .map((member) => {
       const person = rosterPerson(member, ageDate);
@@ -883,6 +887,8 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         attendeeType: member.attendeeType,
         classLevel: member.classLevel,
         isTlt: member.isTlt,
+        /** The approved-driver mark (#1695), shown beside adults and staff on the going list. */
+        approvedDriverOn: member.approvedDriverAt && canBeApprovedDriver(member.attendeeType) && !nonDriverMemberIds.has(member.id) ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
         role: member.role,
         ownedResponses: experience ? rosterOwnedResponses(experience.form.definition, person) : {},
         prefillResponses: experience

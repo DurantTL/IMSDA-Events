@@ -4,6 +4,7 @@ import { clubOrderApiError } from "@/modules/club-orders/api-errors";
 import { loadOrderWorkspace } from "@/modules/club-orders/repository";
 import { requireClubOrdersAccess } from "@/modules/club-supplies/access";
 import { syncHonorOrderNeeds } from "@/modules/honors/order-source";
+import { syncRecognitionOrderNeeds } from "@/modules/recognitions/order-source";
 
 type RouteContext = { params: Promise<{ organizationId: string }> };
 
@@ -22,7 +23,7 @@ async function getHandler(_request: Request, context: RouteContext) {
     const { organizationId } = await context.params;
     const access = await requireClubOrdersAccess(organizationId);
     // Only an editor's visit records new needs; a view-only role reads what's on file.
-    if (access.mode === "EDIT") await syncHonorOrderNeeds(organizationId);
+    if (access.mode === "EDIT") { await syncHonorOrderNeeds(organizationId); await syncRecognitionOrderNeeds(organizationId); }
     return liveJson({ ...(await loadOrderWorkspace(organizationId)), canEdit: access.mode === "EDIT" });
   } catch (error) {
     return clubOrderApiError(error, "Loading the order list");

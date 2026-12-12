@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { Suspense, type CSSProperties } from "react";
 import { redirect } from "next/navigation";
+import { accountNeedsSecondStep } from "@/modules/attendee-accounts/sign-in-gate";
+import { twoStepPathFor } from "@/modules/attendee-accounts/return-destination";
 import { ArrowRight, CircleAlert, CircleDollarSign, CircleHelp, GraduationCap, Inbox, ShieldAlert, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { AccountRegistrationCard } from "@/components/account-registration-card";
 import { MyEventStaffing } from "@/components/my-event-staffing";
@@ -15,7 +17,7 @@ import { getAttendeeMfaStatus } from "@/modules/attendee-accounts/mfa-service";
 import { accountAmountDue, upcomingRegistrations } from "@/modules/attendee-accounts/account-overview";
 import { overviewPrimaryCardId } from "@/modules/attendee-accounts/registration-card";
 import { listRegistrationsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
-import { listInvitesForAccount } from "@/modules/club-imports/invites";
+import { acceptOpenInvitesForAccount, listInvitesForAccount } from "@/modules/club-imports/invites";
 import { accountIsInstructor, listInstructorInvitesForAccount } from "@/modules/honors/instructor-repository";
 import { listOwnAssignments } from "@/modules/event-staffing/own-assignments";
 import { currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
@@ -25,6 +27,7 @@ import { staffSignInEndedMarker } from "@/modules/account-merge/staff-timeout";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
 import { logError } from "@/lib/logger";
+import { PayPalReturnNotice } from "@/components/paypal-return-notice";
 import { AccountInstallCard } from "@/components/account-install-card";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
@@ -55,8 +58,20 @@ function reservedHelp(lines: number) {
  */
 export default async function AttendeeAccountOverviewPage() {
   await requireAttendeeSignInStep();
-  const { account, via } = await getCurrentAttendee();
+  const { account, via, sessionId } = await getCurrentAttendee();
   if (!account) redirect("/account/sign-in");
+
+  // An invited person is added to the club with their invited role as soon as they reach their account with the
+  // invited address verified; a failure leaves the invite showing with its Accept button.
+  if (via === "attendee") {
+    const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }).catch((error: unknown) => {
+      logError("Automatic club invite acceptance failed", error, { accountId: account.id });
+      return [];
+    });
+    // A new club role needs two-step sign-in: take them straight to setting it up (the gate sends a signed-in
+    // account that still owes the emailed code to that step first, and returns here once done).
+    if (accepted.length > 0 && (await accountNeedsSecondStep(account.id, sessionId)) !== "OK") redirect(twoStepPathFor("/account"));
+  }
 
   const [registrationsResult, mfaStatus, clubs, invites, areaInvites, areaCoordinator, instructorInvites, isInstructor, ownStaffing, staffEndedMarker] = await Promise.all([
     // A failed load is its own calm state with a retry: not "no registrations", and not a blank page.
@@ -127,6 +142,8 @@ export default async function AttendeeAccountOverviewPage() {
       <AccountPageBanner title={<>Hello, <span translate="no">{account.displayName}</span></>}>
         <p>Here are your event plans and anything you need to finish.</p>
       </AccountPageBanner>
+
+      <Suspense fallback={null}><PayPalReturnNotice /></Suspense>
 
       {invites.length > 0 && <ClubInviteAccept invites={invites} fill="first" />}
       {areaInvites.length > 0 && <AreaCoordinatorInviteAccept invites={areaInvites} fill={invites.length > 0 ? "none" : "first"} />}

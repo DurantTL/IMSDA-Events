@@ -105,7 +105,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/youth": ["youth", "pathfinders", "grade", "school", "school type", "outreach", "church member", "directory"],
   "/admin/clubs": ["clubs dashboard", "what is waiting", "club year"],
   "/admin/clubs/reports": ["review monthly records", "records to review", "review records", "club reports"],
-  [clubsAdminRecordsHref]: ["monthly record", "monthly records", "club reports", "records"],
+  [clubsAdminRecordsHref]: ["monthly record", "monthly records", "monthly report", "monthly reports", "club reports", "records"],
   "/admin/clubs/reports/year-end": ["year end", "pathfinder year", "annual report"],
   "/admin/clubs/leaders": ["club invites", "invite club", "club invitation", "director invite", "waiting invites"],
   "/admin/clubs/import": ["upload clubs", "csv", "bulk clubs"],
@@ -116,8 +116,10 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/clubs/applications": ["invite club", "new club", "club invite", "application"],
   "/admin/clubs/transfers": ["move member", "transfer member"],
   "/admin/clubs/card-payments": ["card payments", "square", "church square account", "stripe", "paypal", "approve payment account"],
+  "/admin/clubs/message-builder": ["email builder", "block email", "compose email", "newsletter", "email draft", "send test email", "message builder"],
+  "/admin/clubs/master-guide": ["master guide", "investiture", "conference approval", "master guide approval", "candidates"],
   "/admin/clubs/awards": ["club award", "certificate of recognition", "conference award", "award certificate"],
-  "/admin/people": ["invite staff", "add staff", "staff access", "permissions", "roles", "who can", "sign in", "login", "password", "user accounts", "team", "accounts"],
+  "/admin/people": ["people", "people and access", "people & access", "invite staff", "add staff", "staff access", "permissions", "roles", "who can", "sign in", "login", "password", "user accounts", "team", "accounts"],
   "/admin/health-access": ["break glass", "legal hold", "hold", "health access", "grants", "monthly review", "medical"],
   "/admin/forms": ["questions", "survey"],
   "/admin/club-forms": ["membership", "permission slip"],
@@ -151,7 +153,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/staff": ["invite staff", "add staff", "staff access", "permissions", "roles", "volunteers"],
   "/imports": ["csv", "upload", "import"],
   "/more/promo-codes": ["discount", "coupon", "promo"],
-  "/people/attendees": ["attendee list", "dietary", "csv", "download"],
+  "/people/attendees": ["attendee list", "attendees", "dietary", "csv", "download"],
   "/more/lodging": ["rooms", "beds", "housing", "sites"],
   "/more/lodging/assignments": ["rooming", "housing", "place guests"],
   "/more/lodging/requests": ["roommate", "housing requests"],
@@ -803,6 +805,19 @@ function groupRows(group: RecordGroupView): ResultEntry[] {
  * before (`groupDestinationsByScope`), or one "Pages" section when `spec.pages` is set. Records off (the More sheet):
  * ranked pages, ungrouped, as before.
  */
+/** A page or task as a row of the full results page (#2109): the same words and scope badge the header search shows for it. */
+export function staffPageResultEntry(destination: SearchDestination): ResultEntry {
+  return {
+    key: destination.key,
+    kind: "page",
+    label: destination.parent ? `${destination.parent} › ${destination.label}` : destination.label,
+    description: destination.description,
+    href: destination.href,
+    badge: destinationScopeLabels[destination.scope],
+    badgeSpoken: `Scope: ${destinationScopeDescription(destination.scope)}`,
+  };
+}
+
 export function buildResultLayout<R extends { query: string } = StaffSearchResult>(input: {
   pages: readonly SearchDestination[];
   hasQuery: boolean;

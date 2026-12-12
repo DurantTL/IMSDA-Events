@@ -9,6 +9,7 @@ import { withRequestContext } from "@/lib/request-context";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { passkeyApiError } from "@/modules/access/passkey-api";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { SESSION_LIFETIME_SECONDS } from "@/modules/access/session-store";
 import { finishCombinedPasskeySignIn } from "@/modules/account-merge/combined-passkey-sign-in";
@@ -60,7 +61,7 @@ async function postHandler(request: Request) {
     const handle = cookieStore.get(COMBINED_PASSKEY_SIGN_IN_COOKIE)?.value ?? null;
     // The prompt is single-use whatever happens next.
     cookieStore.delete({ name: COMBINED_PASSKEY_SIGN_IN_COOKIE, path: "/api/sign-in/passkey" });
-    const { response, next } = bodySchema.parse(await request.json());
+    const { response, next } = bodySchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     const result = await finishCombinedPasskeySignIn(
       handle,
       request.headers.get("origin"),

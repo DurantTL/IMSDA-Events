@@ -72,8 +72,9 @@ describe("counts for checks that never ran", () => {
   it("reads Not checked, never zero, on the list page's and Home's counts", () => {
     const counts = rosterHealthCounts(rows);
     const home = renderToStaticMarkup(createElement(ClubHomeRosterHealth, { counts, notChecked: ["NO_HEALTH_RECORD", "NO_PHOTO_RELEASE"], href: "/x" }));
-    expect(home.match(/Not checked/g)).toHaveLength(2);
-    expect(home).toMatch(/No health record<\/dt><dd class="club-home-count-value">Not checked/);
+    // Each unchecked count says it once to a screen reader (hidden text in the value) and once on screen (aria-hidden label).
+    expect(home.match(/Not checked/g)).toHaveLength(4);
+    expect(home).toMatch(/No health record<\/dt><dd class="club-home-count-value"><span aria-hidden="true">—<\/span><span class="sr-only">Not checked<\/span><\/dd><dd class="club-home-count-definition" aria-hidden="true">Not checked/);
     expect(home).toMatch(/No emergency contact<\/dt><dd class="club-home-count-value">1</);
     const checked = renderToStaticMarkup(createElement(ClubHomeRosterHealth, { counts, href: "/x" }));
     expect(checked).not.toContain("Not checked");
@@ -90,9 +91,14 @@ describe("the Club settings switch", () => {
     expect(html).toContain("Save optional features");
   });
 
-  it("links to the list once it is on", () => {
+  it("shows only a one-line description and points to Club tools, with no Open buttons", () => {
     const html = renderToStaticMarkup(createElement(ClubOptionalFeatures, { organizationId: "club-1", initialEnabled: ["roster-health-flags"] }));
     expect(html).toContain("checked");
-    expect(html).toContain('href="/account/clubs/club-1/roster-health"');
+    expect(html).toContain('href="/account/clubs/club-1/tools"');
+    expect(html).not.toContain('href="/account/clubs/club-1/roster-health"');
+    expect(html).not.toContain("Sterling Volunteers check");
+    expect(html).toContain("Needs a payment account first");
+    const none = renderToStaticMarkup(createElement(ClubOptionalFeatures, { organizationId: "club-1", initialEnabled: [] }));
+    expect(none).not.toContain('href="/account/clubs/club-1/tools"');
   });
 });

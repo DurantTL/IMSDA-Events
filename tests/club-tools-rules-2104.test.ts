@@ -12,6 +12,7 @@ import { clubLettersAvailable } from "@/modules/club-letters/repository";
 import { clubUnitsAvailable } from "@/modules/club-units/repository";
 import { rosterChartsAvailable } from "@/modules/club-roster-charts/repository";
 import { staffTrainingAvailable } from "@/modules/staff-training/repository";
+import { clubLedgerAvailable } from "@/modules/club-ledger/repository";
 import { canManageMasterGuide } from "@/modules/master-guide/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -40,5 +41,6 @@ describe("Club tools rules match each feature's own rule", () => {
     expect(clubToolRoleAllows("club-calendar", caps)).toBe(true);
     // The Card payments page opens for the roles that can edit the club profile (loadClubCardPaymentsPage).
     expect(clubToolRoleAllows("card-payments", caps)).toBe(caps.editProfile);
+    expect(clubToolRoleAllows("club-ledger", caps)).toBe(await clubLedgerAvailable("club-1", caps));
   });
 });

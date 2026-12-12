@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { countPublicMetric } from "@/modules/public-metrics/record";
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { passkeyApiError } from "@/modules/attendee-accounts/passkey-api";
 import { passkeyVerificationSchema } from "@/modules/attendee-accounts/passkey-schemas";
 import { PASSKEY_SIGN_IN_COOKIE } from "@/modules/attendee-accounts/passkey-sign-in";
@@ -28,7 +29,7 @@ async function postHandler(request: Request) {
     const challengeId = cookieStore.get(PASSKEY_SIGN_IN_COOKIE)?.value ?? null;
     // The prompt is single-use whatever happens next.
     cookieStore.delete({ name: PASSKEY_SIGN_IN_COOKIE, path: "/api/attendee/passkeys/sign-in" });
-    const { response } = passkeyVerificationSchema.parse(await request.json());
+    const { response } = passkeyVerificationSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     const result = await finishPasskeySignIn(
       challengeId,
       request.headers.get("origin"),

@@ -145,6 +145,8 @@ type StationPostOptions<T> = {
   schema?: z.ZodType<T>;
   capability?: "payments" | "checkIn";
   rateLimit?: (station: ResolvedStation) => Promise<RateLimitOutcome>;
+  /** False for a background poll: it must not bump the station's last-seen time. */
+  touch?: boolean;
 };
 
 /**
@@ -160,7 +162,7 @@ export function stationPostHandler<T = undefined>(
     const originError = rejectCrossOriginRequest(request);
     if (originError) return applyStationPrivateHeaders(originError);
     try {
-      const station = await resolveStation();
+      const station = options.touch === false ? await resolveStation(new Date(), { touch: false }) : await resolveStation();
       if (!station) return stationInactiveResponse();
       if (options.capability === "payments" && !station.capabilities.canRecordPayments) {
         return stationJson({

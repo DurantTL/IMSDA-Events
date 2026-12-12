@@ -156,7 +156,7 @@ export function queueClubInviteMessage(
   });
 }
 
-/** Where an invite came from: the club import, a club's own director, an approved application, or People & access (#1276). */
+/** Where an invite came from: the club import, a club's own director, an approved application, or Staff and access (#1276). */
 export type ClubInviteSource = "IMPORT" | "CLUB" | "APPLICATION" | "PEOPLE";
 
 /** `ClubInvite.source` is free text in the database; anything unknown behaves as an import invite. */
@@ -175,7 +175,7 @@ export function clubInviteEmailContent(rawInput: {
 }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
   const product = branding.productName;
-  // An application's club and director names are typed by a stranger (a People & access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
+  // An application's club and director names are typed by a stranger (a Staff and access invite's name by staff) and the body is scanned for `{{...}}` sentinels at
   // delivery (the account link one would throw): break any braces up (#817).
   const input = rawInput.source === "APPLICATION" || rawInput.source === "PEOPLE"
     ? { ...rawInput, name: neutralizePlaceholders(rawInput.name), clubName: neutralizePlaceholders(rawInput.clubName) }
@@ -218,11 +218,13 @@ export function clubInviteEmailContent(rawInput: {
       `   Use this email address: ${input.email}. Your invite is tied to it.`,
       "   Your password needs at least 14 characters. A short sentence works well.",
       "2. Type in the six-digit code we email you. It works for 20 minutes, in the same browser where you signed up.",
-      "3. On your account page, find \"You're invited to manage a club\" and choose Accept.",
-      "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
-      "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
+      "3. Once your email is confirmed, you're added to the club automatically with your role.",
+      "4. Turn on two-step sign-in. Club pages hold young people's records, so it's required.",
+      "   On your account page choose \"Set up an authenticator\", then pick one of these:",
+      "   - \"This phone or computer\" (recommended): you confirm it's you with your fingerprint, face or PIN.",
+      "   - An authenticator app such as Google Authenticator or Microsoft Authenticator: install it on your phone, add the setup key shown on the screen, then type the six-digit code the app shows.",
       "",
-      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
+      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do step 4.`,
       "If you're asked for an emailed code, choose Send a new code.",
       "",
       "What to do first:",
@@ -232,7 +234,7 @@ export function clubInviteEmailContent(rawInput: {
       ...expiryLine,
       `Questions? Ask your Area Coordinator, or contact ${conferenceRef(branding)} youth department.`,
       "",
-      "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
+      "If you weren't expecting this, you can ignore it. Nothing happens unless you create an account with this email address.",
       "",
       product,
     ].join("\n"),
@@ -277,7 +279,7 @@ export async function sendClubInvites(
     const messageId = await prisma.$transaction(async (tx) => {
       const queuedId = await queueClubInviteMessage(tx, invite, content, correlationId);
       // Staff import invites (#376) reuse this flow's model and email but keep their prior, unexpiring behavior;
-      // club-created (#425), application (#817) and People & access (#1276) invites get the 14-day expiry.
+      // club-created (#425), application (#817) and Staff and access (#1276) invites get the 14-day expiry.
       const expiresAt = inviteSource(invite.source) === "IMPORT" ? null : clubInviteExpiry(now);
       await tx.clubInvite.update({
         where: { id: invite.id },
@@ -485,7 +487,7 @@ export function findOpenClubInvite(
 }
 
 /**
- * A club role invite from People & access (#1276), made inside the caller's transaction. Acceptance is by verified
+ * A club role invite from Staff and access (#1276), made inside the caller's transaction. Acceptance is by verified
  * email and carries no secret, so with account email set up the invite is SENT and emailed (14-day expiry), and
  * without it the invite is still SENT but nothing is queued: staff pass `clubInviteSignUpUrl(email)` on themselves.
  * One open invite per email, club and role.
@@ -498,7 +500,7 @@ export async function createPeopleClubInvite(
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
   if (await findOpenClubInvite(tx, { organizationId: input.organizationId, email, role: input.role })) {
-    throw new ClubInviteError("INVITE_ALREADY_OPEN", `There's already a pending invite for ${email} as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} of ${input.clubName}. Resend or cancel it from People & access.`);
+    throw new ClubInviteError("INVITE_ALREADY_OPEN", `There's already a pending invite for ${email} as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} of ${input.clubName}. Resend or cancel it from Staff and access.`);
   }
   const canSend = isAccountEmailConfigured();
   const invite = await tx.clubInvite.create({
@@ -527,7 +529,7 @@ export async function createPeopleClubInvite(
     action: "CLUB_INVITE_CREATED",
     entityType: "ClubInvite",
     entityId: invite.id,
-    summary: `Invited someone as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} from People & access.`,
+    summary: `Invited someone as ${clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US")} from Staff and access.`,
     metadata: { organizationId: input.organizationId, role: input.role, source: "PEOPLE", emailQueued: canSend },
   }, tx);
   return { inviteId: invite.id, messageId };
@@ -642,6 +644,26 @@ export async function listInvitesForAccount(verifiedEmail: string, now = new Dat
   return invites.map((invite) => ({ id: invite.id, role: invite.role, clubId: invite.organization.id, clubName: invite.organization.name }));
 }
 
+/**
+ * Accepts every open club invite addressed to this account's verified email, so an invited person lands in their club
+ * with their role without having to find a button. The match is the same one the Accept button needs (the account's
+ * own verified address is the invite's address), and each invite goes through `acceptClubInvite`, so every rule there
+ * still applies. An invite that can't be accepted stays listed for the person to see; nothing here throws.
+ */
+export async function acceptOpenInvitesForAccount(account: { id: string; verifiedEmail: string }, now = new Date()) {
+  const accepted: string[] = [];
+  const open = await listInvitesForAccount(account.verifiedEmail, now);
+  for (const invite of open) {
+    try {
+      await acceptClubInvite(invite.id, account, now);
+      accepted.push(invite.id);
+    } catch (error) {
+      if (!(error instanceof ClubInviteError)) throw error;
+    }
+  }
+  return accepted;
+}
+
 const teamManagerRoles = (["DIRECTOR", "DEPUTY", "REGISTRAR", "REPORTER"] as const satisfies readonly ClubRole[])
   .filter((role) => clubCapabilities(role).manageTeam);
 
@@ -718,7 +740,7 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "That invite's role can no longer be accepted this way.");
     }
 
-    // A People & access invite is only as good as the person who sent it (#1276): if they have since lost the role,
+    // A Staff and access invite is only as good as the person who sent it (#1276): if they have since lost the role,
     // it is no longer open.
     if (invite.source === "PEOPLE" && !(invite.createdByUserId && await staffSenderIsActive(tx, invite.createdByUserId) && await resolveClubsActor(invite.createdByUserId, tx))) {
       throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");

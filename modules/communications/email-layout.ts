@@ -84,6 +84,7 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   MEMBER_TRANSFER_COMPLETED: "club",
   CLUB_FORM_LINK: "club",
   CLUB_MADE_FORM_LINK: "club",
+  CLUB_MADE_FORM_REPLY: "club",
   STAFF_REGISTRATION_DRAFT_LINK: "general",
   HEALTH_RECORD_LINK: "club",
   MODULE_REQUEST_SUBMITTED: "general",
@@ -114,12 +115,16 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   CONFERENCE_CLUB_ORDER_SUBMITTED: "club",
   CONFERENCE_CLUB_ORDER_CONFIRMATION: "club",
   PROBLEM_REPORT_COPY: "general",
+  BLOCK_EMAIL_TEST: "general",
   STERLING_REMINDER: "club",
   MONTHLY_RECORD_REMINDER: "club",
   MONTHLY_RECORD_REMINDER_SUMMARY: "general",
   CLUB_DRAFT_REMINDER: "club",
   CLUB_CALENDAR_REMINDER: "club",
   CLUB_MESSAGE: "club",
+  YOUTH_DIRECTOR_MESSAGE: "club",
+  CLUB_CHARGE_LINK: "club",
+  CLUB_CHARGE_RECEIPT: "club",
 };
 
 /** The header context for a template. An unknown key (a row from a newer version) is general, never an error. */
@@ -227,6 +232,7 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   MEMBER_TRANSFER_COMPLETED: "You got this because a member transfer involving your club was completed.",
   CLUB_FORM_LINK: "You got this because a club asked you to fill in a form.",
   CLUB_MADE_FORM_LINK: "You got this because a club asked you to fill in a form.",
+  CLUB_MADE_FORM_REPLY: "You got this because the director of a club listed your address to hear when a family answers one of its forms.",
   STAFF_REGISTRATION_DRAFT_LINK: "You got this because event staff started a registration for you.",
   HEALTH_RECORD_LINK: "You got this because a club asked you to fill in a health record.",
   MODULE_REQUEST_SUBMITTED: "You got this because you are on the list for event module requests.",
@@ -257,12 +263,16 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CONFERENCE_CLUB_ORDER_SUBMITTED: "You got this because you are on the list for conference club orders (patches and pins).",
   CONFERENCE_CLUB_ORDER_CONFIRMATION: "You got this because you are the director of a club that ordered patches and pins from the conference.",
   PROBLEM_REPORT_COPY: "You got this because this address was given when a problem was reported from the Forms help popup.",
+  BLOCK_EMAIL_TEST: "You got this because a staff member sent a test of an email draft to this address. It went to this one address only.",
   STERLING_REMINDER: "You got this because you are a club director, or a volunteer with a club, and conference staff sent a Sterling Volunteers reminder.",
   MONTHLY_RECORD_REMINDER: "You got this because you are the director or deputy of a club whose Monthly Record for last month is not submitted yet. The conference Clubs Administrator can turn these reminders off.",
   MONTHLY_RECORD_REMINDER_SUMMARY: "You got this because you are an Area Coordinator and clubs were reminded about last month's Monthly Record. The conference Clubs Administrator can turn these reminders off.",
   CLUB_DRAFT_REMINDER: "You got this because you are a director or deputy of a club with an unfinished registration for an event.",
   CLUB_CALENDAR_REMINDER: "You got this because you are the director or deputy of a club that turned on calendar reminders, and a meeting, outing or deadline on its calendar is coming up. You can turn these reminders off on the club calendar page.",
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
+  YOUTH_DIRECTOR_MESSAGE: "You got this because your family agreed that the conference youth director may contact you directly. The parent who filled in the membership form can remove that choice from their account, or any parent can ask the club director to remove it.",
+  CLUB_CHARGE_LINK: "You got this because a club's director or deputy typed your email address to send you a private link for paying the club by card.",
+  CLUB_CHARGE_RECEIPT: "You got this because you paid a club by card online and gave this address for the receipt.",
 };
 
 /** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
@@ -417,7 +427,7 @@ const D = EMAIL_PALETTE.dark;
  * (`themed`) keeps its own bar and button backgrounds (its main color already passes white-text contrast), so those rules,
  * and the bar's two text colors that were chosen for the navy bar, are left out; everything else is the same.
  */
-function darkModeCss(themed: boolean) {
+function darkModeCss(themed: boolean, callout: boolean) {
   return [
     ":root{color-scheme:light dark;supported-color-schemes:light dark;}",
     "@media (prefers-color-scheme: dark){",
@@ -436,19 +446,26 @@ function darkModeCss(themed: boolean) {
     `.em-body a{color:${D.link}!important;}`,
     `.em-body code{background:${D.codeBg}!important;color:${D.ink}!important;}`,
     `.em-body hr{border-top-color:${D.line}!important;}`,
-    ...(themed ? [] : [`.em-body td[bgcolor]{background:${D.btnBg}!important;}`]),
+    ...(themed ? [] : [`.em-body td[bgcolor]${callout ? ":not(.em-callout)" : ""}{background:${D.btnBg}!important;}`]),
     `.em-body a.em-btn-a{color:${D.btnInk}!important;}`,
     ...(themed ? [] : [`.em-btn{background:${D.btnBg}!important;}`]),
     `.em-code{background:${D.codeBg}!important;border-color:${D.codeLine}!important;}`,
     `.em-code-ink{color:${D.codeInk}!important;}`,
+    ...(callout ? [
+      `.em-body .em-callout{background:${D.noteBg}!important;border-left-color:${D.link}!important;}`,
+      `.em-body .em-callout a{color:${D.link}!important;}`,
+    ] : []),
     `.em-note{background:${D.noteBg}!important;border-color:${D.noteLine}!important;}`,
     `.em-note-title{color:${D.head}!important;}`,
     "}",
   ].join("\n");
 }
 
-const DARK_MODE_CSS = darkModeCss(false);
-const THEMED_DARK_MODE_CSS = darkModeCss(true);
+// The highlighted-callout rules (#837) are added only to a message that has a callout, so every other email is unchanged.
+const DARK_MODE_CSS = darkModeCss(false, false);
+const THEMED_DARK_MODE_CSS = darkModeCss(true, false);
+const DARK_MODE_CSS_CALLOUT = darkModeCss(false, true);
+const THEMED_DARK_MODE_CSS_CALLOUT = darkModeCss(true, true);
 
 const BODY_PARAGRAPH_STYLE = `margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;`;
 
@@ -605,7 +622,7 @@ export function renderEmailLayoutDocument(input: EmailLayoutInput) {
     '<meta name="color-scheme" content="light dark" />',
     '<meta name="supported-color-schemes" content="light dark" />',
     `<title>${title}</title>`,
-    `<style>${look ? THEMED_DARK_MODE_CSS : DARK_MODE_CSS}</style>`,
+    `<style>${bodyHtml.includes('class="em-callout"') ? (look ? THEMED_DARK_MODE_CSS_CALLOUT : DARK_MODE_CSS_CALLOUT) : (look ? THEMED_DARK_MODE_CSS : DARK_MODE_CSS)}</style>`,
     "</head>",
     `<body class="em-bg" style="margin:0;padding:0;background:${L.bg};-webkit-font-smoothing:antialiased;">`,
     ...(preheaderHtml ? [preheaderHtml] : []),

@@ -8,7 +8,7 @@ page, who it is for and where it is in the menus, see the site map
 ## Staff workspaces (#1565)
 
 The staff shell has no sidebar. A branded header (the IMAdventist symbol, "Find a
-page or task", Help & learning, Create, notifications and the account menu) sits
+page or task", Help, Create, notifications and the account menu) sits
 over an 88px icon rail of at most five areas today: Events, Clubs, People, Reports and
 Admin (Home joins when #1568 builds its pages). An area shows when at least one
 of its tabs is a page that area owns, and its rail item opens its first such tab,
@@ -270,7 +270,7 @@ visibility condition is exactly what gated that destination before.
 
 An extra tab, **TLT directory**, in the coordinator's Club coordination menu (`/account/area-clubs/tlt`, with Manage lists
 at `/account/area-clubs/tlt/lists` and the club-year Year move-up review at `/account/area-clubs/tlt/move-up`). It is shown only to the TLT director: an Area Coordinator whose **TLT director
-setting** is on. Only a system administrator switches it (People & access, the coordinator's row; audited both ways).
+setting** is on. Only a system administrator switches it (Staff and access, the coordinator's row; audited both ways).
 Removing the Area Coordinator role switches it off, and granting the role again does not bring it back.
 
 - **Gate:** `currentTltDirector()` in `modules/tlt-directory/access.ts`: active grant, setting on, second sign-in step

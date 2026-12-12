@@ -150,6 +150,10 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
         { href: "/admin/organizations/background-checks", visible: clubs },
         // Club card payments (#2093): the churches' payment accounts clubs connected, for the conference to approve.
         { href: "/admin/clubs/card-payments", visible: clubs },
+        // Master Guide conference approval and the investiture list (#1698), for the clubs that switched the optional feature on.
+        { href: "/admin/clubs/master-guide", visible: clubs },
+        // The block email builder (#2190): saved drafts and a test send to the signed-in person only.
+        { href: "/admin/clubs/message-builder", visible: clubs },
       ],
     },
     {
@@ -314,12 +318,12 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
 
   if (pathname === homeDestinations.comingUp.href) return place("home", "coming-up");
   if (pathname === homeDestinations.needsYou.href) return place("home", "needs-you");
-  if (under(pathname, "/help") || under(pathname, "/profile")) return place("home", null);
+  if (under(pathname, "/help") || under(pathname, "/profile") || under(pathname, "/search")) return place("home", null);
   // Submitted club forms belong to the clubs, not to an event (#1573): with no `event` parameter they sit in Admin -> Forms beside
   // the definitions. With one (the person came from that event's More card) they stay in the event shell.
   if (under(pathname, "/more/club-forms") && !params.get("event")) return place("admin", "hub-forms", "/admin/club-forms");
   // Possible duplicate people compares people across every event: system identity review, so it sits under System (#1886).
-  if (under(pathname, "/people/matches") || under(pathname, "/people/profile-updates")) return place("admin", "system-administration");
+  if (under(pathname, "/people/matches") || under(pathname, "/people/profile-updates") || under(pathname, "/people/anonymize")) return place("admin", "system-administration");
   if (isEventScopedPath(pathname)) return { area: "events", tab: null, view: null, inEvent: true };
 
   if (pathname === "/admin") return place("admin", "system-administration");
@@ -358,6 +362,8 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/clubs/transfers")) return place("clubs", "transfers");
   if (under(pathname, "/admin/clubs/awards")) return place("clubs", "club-awards");
   if (under(pathname, "/admin/clubs/card-payments")) return place("clubs", "club-administration", "/admin/clubs/card-payments");
+  if (under(pathname, "/admin/clubs/message-builder")) return place("clubs", "club-administration", "/admin/clubs/message-builder");
+  if (under(pathname, "/admin/clubs/master-guide")) return place("clubs", "club-administration", "/admin/clubs/master-guide");
   if (under(pathname, "/admin/youth")) return place("clubs", "youth-directory");
   if (under(pathname, "/admin/clubs/import")) return place("clubs", "club-summary", "/admin/clubs/import");
   if (under(pathname, "/admin/clubs/health-import")) return place("clubs", "club-summary", clubsAdminHealthImportHref);

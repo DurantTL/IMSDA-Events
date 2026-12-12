@@ -213,6 +213,26 @@ describe("staff password reset request", () => {
     expect(JSON.parse(seen[0].body)).not.toHaveProperty("resetUrl");
   });
 
+  it("in production answers without waiting for the email to be sent, and keeps a failure out of the response", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      // A send that never finishes must not hold the response.
+      mocks.sendAccountRecoveryEmail.mockReturnValue(new Promise(() => {}));
+      const hanging = await STAFF_RESET(post("/api/auth/password-reset/request", { email: EMAIL.existing }));
+      expect(hanging.status).toBe(200);
+      expect(mocks.after).toHaveBeenCalledTimes(1);
+
+      mocks.after.mockClear();
+      mocks.sendAccountRecoveryEmail.mockRejectedValue(new Error("synthetic delivery failure"));
+      const failed = await STAFF_RESET(post("/api/auth/password-reset/request", { email: EMAIL.existing }));
+      expect(failed.status).toBe(200);
+      // The scheduled work resolves (the failure is logged), it does not reject.
+      await expect(mocks.after.mock.calls[0][0]()).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("never returns a reset link in production, even with account email unconfigured", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {

@@ -1089,6 +1089,42 @@ export async function checkClubCalendarRateLimit(
 }
 
 /**
+ * A club leader adding, changing or voiding a club ledger line (#1693): per client, per signed-in leader (an attendee account, or a
+ * staff user acting as director), and per club. Generous: this is data entry, and the limits only stop scripted hammering.
+ */
+export async function checkClubLedgerRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-ledger-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-ledger-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-ledger.write.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-ledger.write.actor", limit: 120, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-ledger.write.club", limit: 400, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * A club leader copying a club-made form, starting one from a sample, or changing a form's reply-alert addresses (#2099):
+ * per client, per signed-in leader (an attendee account), and per club. Generous: it only stops scripted hammering.
+ */
+export async function checkClubMadeFormWriteRateLimit(request: Request, actorKey: string, organizationId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-write-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-made-form-write-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-made-form.write.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.write.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader previewing or sending a club message (#1691): per client, per signed-in leader (an attendee account, or a
  * staff user acting as director), and per club. The club's one-message-a-day limit is enforced by the database; these
  * only stop scripted hammering of the preview and the send.
@@ -1106,6 +1142,33 @@ export async function checkClubMessagesRateLimit(
     { policy: "club-messages.write.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "club-messages.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-messages.write.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * The conference youth director previewing or sending a message to families (#1685): per client and per signed-in staff
+ * user, and for sends a conference-wide daily cap on top of the database's own limit. Previews are looser than sends;
+ * these only stop scripted hammering, since every send is a person pressing Send.
+ */
+export async function checkYouthMessagesRateLimit(
+  request: Request,
+  actorKey: string,
+  kind: "preview" | "send",
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("youth-messages-actor", actorKey, configuration);
+  const everyone = hashRateLimitIdentifier("youth-messages-all", "youth-director", configuration);
+  if (kind === "preview") {
+    return evaluate([
+      { policy: "youth-messages.preview.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+      { policy: "youth-messages.preview.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    ], configuration);
+  }
+  return evaluate([
+    { policy: "youth-messages.send.client", limit: 10, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "youth-messages.send.actor", limit: 10, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "youth-messages.send.all", limit: 20, windowSeconds: oneDay, identifierHashes: [everyone] },
   ], configuration);
 }
 
@@ -1173,6 +1236,57 @@ export async function checkClubPaymentsRateLimit(
 }
 
 /**
+ * Emailing a club charge's pay link (#2094) mails an address a director typed, so it is held per acting director, per club,
+ * per client and, tightest, per recipient address, like a club form link.
+ */
+export async function checkClubChargeEmailRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+  recipientEmail: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-charge-email-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-charge-email-club", organizationId, configuration);
+  const recipient = hashRateLimitIdentifier("club-charge-email-recipient", recipientEmail.trim().toLowerCase(), configuration);
+  return evaluate([
+    { policy: "club-charge.email.client", limit: 30, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-charge.email.actor", limit: 20, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-charge.email.club", limit: 60, windowSeconds: oneDay, identifierHashes: [club] },
+    { policy: "club-charge.email.recipient", limit: 3, windowSeconds: oneHour, identifierHashes: [recipient] },
+    { policy: "club-charge.email.club-recipient", limit: 2, windowSeconds: oneHour, identifierHashes: [club, recipient] },
+  ], configuration);
+}
+
+/**
+ * Budgets for a club charge's public pay link (#2094), per 15 minutes. The token is a 256-bit secret, so these only stop
+ * scripted guessing and hammering: `read` is opening the page or checking its status, `pay` is sending a card, `paypal-return` is a payer coming back from PayPal.
+ */
+const clubChargePayBudgets = {
+  read: { client: 120, token: 120, clientToken: 60 },
+  pay: { client: 20, token: 10, clientToken: 6 },
+  // A payer coming back from PayPal (#2102): its own budget, so a few refreshes never use up the pay button's.
+  "paypal-return": { client: 30, token: 20, clientToken: 12 },
+} as const;
+
+export async function checkClubChargePayRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof clubChargePayBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("club-charge-pay-token", token, configuration);
+  const budget = clubChargePayBudgets[operation];
+  return evaluate([
+    { policy: `club-charge.pay.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `club-charge.pay.${operation}.token`, limit: budget.token, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+    { policy: `club-charge.pay.${operation}.client-token`, limit: budget.clientToken, windowSeconds: fifteenMinutes, identifierHashes: [client, tokenHash] },
+  ], configuration);
+}
+
+/**
  * Per-operation budgets for a club form's private link (#610), per 15
  * minutes. The token is a 256-bit secret, so these exist to stop scripted
  * guessing and hammering, not to slow a parent filling in a form: `read` is
@@ -1234,6 +1348,47 @@ export async function checkClubFormLinkRateLimit(
     },
     {
       policy: `club-form.link.${operation}.client-token`,
+      limit: budget.clientToken,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [client, tokenHash],
+    },
+  ], configuration);
+}
+
+/**
+ * Budgets for a church's private constituency session link (#2047), per 15 minutes. `read` is opening the page, `submit` is
+ * adding, changing or removing a named delegate. A church's person types a handful of names, so these are generous for one
+ * person and tight for a guesser.
+ */
+const constituencyChurchLinkBudgets = {
+  read: { client: 60, token: 60, clientToken: 30 },
+  submit: { client: 40, token: 40, clientToken: 30 },
+} as const;
+
+export async function checkConstituencyChurchLinkRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof constituencyChurchLinkBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("constituency-church-link-token", token, configuration);
+  const budget = constituencyChurchLinkBudgets[operation];
+  return evaluate([
+    {
+      policy: `constituency-church.link.${operation}.client`,
+      limit: budget.client,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [client],
+    },
+    {
+      policy: `constituency-church.link.${operation}.token`,
+      limit: budget.token,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [tokenHash],
+    },
+    {
+      policy: `constituency-church.link.${operation}.client-token`,
       limit: budget.clientToken,
       windowSeconds: fifteenMinutes,
       identifierHashes: [client, tokenHash],
@@ -1693,5 +1848,34 @@ export async function checkAreaSearchRateLimit(key: string, limit: number) {
       windowSeconds: 60,
       identifierHashes: [who],
     },
+  ], configuration);
+}
+
+/**
+ * Giving or removing a helper's access to a club-made form (#2099): per client and per acting director an hour, and per
+ * club a day. Giving access is rare, so the limits are low.
+ */
+export async function checkClubMadeFormHelpRateLimit(request: Request, actorKey: string, organizationId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-help-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-made-form-help-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-made-form.help.client", limit: 30, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.help.actor", limit: 20, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.help.club", limit: 60, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/** A CSV download of a club-made form's answers (#2099), by the club or a helper: per client and per person an hour, and per form a day. */
+export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: string, formId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-made-form-csv-actor", actorKey, configuration);
+  const form = hashRateLimitIdentifier("club-made-form-csv-form", formId, configuration);
+  return evaluate([
+    { policy: "club-made-form.csv.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-made-form.csv.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
   ], configuration);
 }

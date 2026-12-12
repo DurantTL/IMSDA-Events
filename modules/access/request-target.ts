@@ -13,6 +13,7 @@ export const requestTargetPrefixes = [
   "/information-forms",
   "/more",
   "/overview",
+  "/search",
   "/profile",
   "/people",
   "/registration-builder",

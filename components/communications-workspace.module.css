@@ -6,3 +6,15 @@
 
 /* The contextual Help button sits in the header's actions (#2023); its own row margin is dropped there. */
 .helpSlot.helpSlot > * { margin: 0; }
+
+/* A view's panel under the tool row: spaces its content like .page-stack does. */
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+}
+
+.panel > * {
+  min-width: 0;
+}

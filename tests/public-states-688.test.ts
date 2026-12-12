@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   getGroupRegistrationExperience: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 // The header's session links read cookies and the database (#1009); they have their own tests.
 vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
@@ -37,7 +38,7 @@ describe("group registration not-available state", () => {
   it("renders the site header, the gutter card, and Group wording", async () => {
     mocks.getGroupRegistrationExperience.mockResolvedValue({ problem: "not configured", event: null, experience: null });
     const markup = renderToStaticMarkup(await GroupRegistrationPage({ params: Promise.resolve({ eventSlug: "synthetic-weekend" }) }));
-    expect(markup).toContain("public-registration-header");
+    expect(markup).toContain("data-shared-top-bar");
     expect(markup).toContain("public-group-state");
     // next/image adds style="color:transparent" to the IMAdventist symbol (#1549); nothing else may be inline.
     expect(markup.replaceAll('style="color:transparent"', "")).not.toContain("style=");

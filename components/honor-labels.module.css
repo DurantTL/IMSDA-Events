@@ -1,0 +1,14 @@
+/* Who approved an honor and whether AdventSource has a patch (#2134). Tokens only. */
+.tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.authority {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 1px 8px;
+}
+.note { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.4; }

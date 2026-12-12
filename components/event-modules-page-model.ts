@@ -8,6 +8,7 @@ import {
   dataDrivenReasons,
   eventModuleCatalog,
   scopedToggleModuleKeys,
+  systemAdminOnlyModuleKeys,
   type EventModuleApplicability,
   type EventModuleDefinition,
   type EventModuleKey,
@@ -225,7 +226,7 @@ export function buildRequestPanel({
   const latest = latestRequestPerModule(requests);
   return eventModuleCatalog
     // A scoped tool (Club teachers, #1681) is switched on by its own people, never asked for through the office.
-    .filter((definition) => !scopedToggleModuleKeys.includes(definition.key) && !effective.has(definition.key) && canEnableForEvent(definition.key, audience, dataPresent))
+    .filter((definition) => !scopedToggleModuleKeys.includes(definition.key) && !systemAdminOnlyModuleKeys.includes(definition.key) && !effective.has(definition.key) && canEnableForEvent(definition.key, audience, dataPresent))
     .map((definition) => {
       const newest = latest.get(definition.key);
       return { definition, latest: newest, canRequest: canRequestAgain(newest) };

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const prisma = vi.hoisted(() => ({
   clubFormSubmission: { count: vi.fn(), findMany: vi.fn() },
+  clubFormTemplate: { findMany: vi.fn(async () => []) },
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => prisma }));

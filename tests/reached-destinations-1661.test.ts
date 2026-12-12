@@ -63,12 +63,22 @@ describe("the registry", () => {
       "/event-setup/from-template": `${notSearchable}: setup step`,
       "/people/matches": `${notSearchable}: identity merging stays a human decision`,
       "/people/profile-updates": `${notSearchable}: system administrators only, like the identity queue`,
+      "/people/anonymize": `${notSearchable}: system administrators only, each use is a human decision (#1519)`,
       "/help/glossary": `${notSearchable}: already in search`,
+      "/search": `${notSearchable}: the header search's own full results page (#2109)`,
       "/admin/clubs/health-import": inClubsMenu,
       "/admin/clubs/import": inClubsMenu,
       "/admin/clubs/reports/year-end": inClubsMenu,
       "/information-forms/responses": `${notSearchable}: opens one form's responses and needs a form chosen first`,
+      "/home/shared-forms": `${notSearchable}: listed on Home only while a club has shared a form with this person (#2099)`,
       "/admin/people/invite-lookup": `${notSearchable}: reached from Invite a person with an email and a role chosen`,
+      "/admin/club-forms/made-form-samples": `${notSearchable}: system administrators only, reached from Club forms (#2099)`,
+      "/more/constituency-session/check-in": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/quorum": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/churches": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/submissions": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/badges": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/admin/club-forms/made-form-samples/new": `${notSearchable}: setup step from the sample forms list (#2099)`,
     };
     const reachedRows = buildRouteMapping().filter((row) => row.kind === "reached").map((row) => row.route);
     // Every registry route is a reached row, and none is also excluded.

@@ -227,7 +227,7 @@ describe("Club leaders", () => {
     expect(sortClubLeaders([])).toEqual([]);
   });
 
-  it("links people only for a viewer who can open People & access", () => {
+  it("links people only for a viewer who can open Staff and access", () => {
     const leaders = [{ key: "k", accountId: "a1", name: "Dee Director", email: "dee@example.test", clubId: "o1", clubName: "Synthetic Club", role: "DIRECTOR" as const, roleLabel: "Director", twoStepOn: false }];
     const props = { leaders, clubs: [{ id: "o1", name: "Synthetic Club" }], filters: { clubId: null, role: null } };
     expect(renderToStaticMarkup(createElement(ClubLeadersList, { ...props, canOpenPeople: true }))).toContain('href="/admin/people/account/a1"');
@@ -261,7 +261,7 @@ describe("Club leaders", () => {
 });
 
 describe("link gates", () => {
-  it("shows the club Team link only to staff acting who may open People & access", () => {
+  it("shows the club Team link only to staff acting who may open Staff and access", () => {
     const acting = { kind: "STAFF_ACTING" as const, userId: "u1" };
     expect(clubTeamPeopleLinkAllowed(acting, { user: { id: "u1" }, scope: "full" })).toBe(true);
     expect(clubTeamPeopleLinkAllowed(acting, { user: { id: "u1" }, scope: "clubs" })).toBe(true);

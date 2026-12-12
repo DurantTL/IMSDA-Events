@@ -26,6 +26,7 @@ export async function listYouthDirectoryRows(now = new Date()): Promise<{ clubYe
       schoolGrade: true,
       schoolType: true,
       churchMember: true,
+      directContact: true,
       reportedAge: true,
       sealedBirthDate: true,
       organization: { select: { id: true, name: true } },
@@ -46,6 +47,7 @@ export async function listYouthDirectoryRows(now = new Date()): Promise<{ clubYe
       schoolType: member.schoolType,
       churchMember: member.churchMember,
       classLevel: effectiveClassLevel(member),
+      directContact: member.directContact,
     };
   });
   return { clubYear, rows };

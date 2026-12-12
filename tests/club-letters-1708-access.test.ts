@@ -302,6 +302,19 @@ describe("the letters page", () => {
     expect(mocks.loadClubLetters).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [true, "/account/clubs/club-1/certificates"],
+    [false, "/account/clubs/club-1/club-info#club-feature-completion-certificates"],
+  ] as const)("points to Class and honor certificates (feature on: %s)", async (on, href) => {
+    signedInAs("DIRECTOR");
+    mocks.isClubFeatureEnabled.mockImplementation(async (_club: string, key: string) => key === "completion-certificates" ? on : true);
+    const page = await ClubLettersPage(params);
+    const pointer = flat(page as ReactNode).find((node) => (node.props as Record<string, unknown>)["data-testid"] === "letters-certificates-pointer");
+    expect(pointer).toBeDefined();
+    const links = flat(pointer!.props.children as ReactNode).filter((node) => node.type === "a").map((node) => (node.props as Record<string, unknown>).href);
+    expect(links).toEqual([href]);
+  });
+
   it("is not found when the club has not switched it on (the loader returns nothing)", async () => {
     signedInAs("DIRECTOR");
     mocks.loadClubLetters.mockResolvedValue(null);

@@ -1,5 +1,6 @@
 import type { EmailLook } from "@/modules/registration-themes/email-look";
 import type { MessageFileRecord } from "@/modules/communications/message-file-rules";
+import type { AnnouncementSectionsPayload } from "@/modules/communications/announcement-sections";
 import type { SendCheckResult } from "@/modules/communications/send-check";
 
 export type MessageTemplateKeyValue =
@@ -241,6 +242,8 @@ export type AnnouncementRecord = {
   id: string;
   title: string;
   body: string;
+  /** The ready-made sections `body` was compiled from (#837); null for a message written as plain Markdown. */
+  sections?: AnnouncementSectionsPayload | null;
   status: string;
   priority: string;
   publishedAt: string | null;

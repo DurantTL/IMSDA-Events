@@ -79,6 +79,7 @@ async function loadLanding(
         select: {
           title: true,
           body: true,
+          sections: true,
           audience: true,
           placement: true,
           status: true,

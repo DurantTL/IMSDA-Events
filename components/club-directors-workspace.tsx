@@ -68,7 +68,7 @@ export function ClubDirectorsWorkspace({
 }: {
   club: { id: string; name: string; isActive: boolean; clubKind?: string | null };
   initialGrants: DirectorGrantRecord[];
-  /** Whether the viewer may open People & access (#1277): each person then links to their page. The server decides again. */
+  /** Whether the viewer may open Staff and access (#1277): each person then links to their page. The server decides again. */
   canOpenPeople?: boolean;
   /** Link only grants that are current or starting later: a Clubs Administrator opens club people only (#1804). */
   linkCurrentOnly?: boolean;

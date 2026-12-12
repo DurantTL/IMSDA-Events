@@ -201,7 +201,7 @@ describe("the staff invitation page", () => {
   });
 });
 
-describe("pending invites on People & access: three sources, one list", () => {
+describe("pending invites on Staff and access: three sources, one list", () => {
   const club = (index: number, sent: string | null) => ({ id: `c${index}`, email: `club${index}@example.test`, name: "", role: "DIRECTOR", source: "PEOPLE", sentAt: sent ? new Date(sent) : null, createdAt: new Date("2026-10-01T00:00:00Z"), expiresAt: null, organization: { name: "Synthetic Club" } });
   const area = (index: number, sent: string) => ({ id: `a${index}`, email: `area${index}@example.test`, name: "", sentAt: new Date(sent), createdAt: new Date("2026-10-01T00:00:00Z"), expiresAt: null });
   const staff = (index: number, created: string) => ({ id: `s${index}`, email: `staff${index}@example.test`, displayName: "", createdAt: new Date(created), resetTokens: [{ createdAt: new Date(created), expiresAt: new Date("2026-12-01T00:00:00Z"), usedAt: null }] });

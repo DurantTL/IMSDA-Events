@@ -89,7 +89,7 @@ export const publicClubFormGroups: readonly PublicClubFormGroup[] = [
       { id: "permission-slip", name: "Permission Slip", who: "A parent or guardian, for an off-premises activity.", kind: "PRIVATE_LINK", templateKey: "off_premises_permission_slip" },
       { id: "transportation-list", name: "Transportation List", who: "The club director or the trip's central contact.", kind: "DIRECTOR", chooseKey: "transportation-list", templateKey: "transportation_passenger_list" },
       { id: "can-collecting", name: "Can Collecting Report", who: "The club director.", kind: "DIRECTOR", chooseKey: "can-collecting-report", templateKey: "can_collecting_report" },
-      { id: "monthly-report", name: "Monthly Report", who: "The club director or the person who reports for the club.", kind: "DIRECTOR", chooseKey: "monthly-records" },
+      { id: "monthly-report", name: "Monthly Records", who: "The club director or the person who reports for the club.", kind: "DIRECTOR", chooseKey: "monthly-records" },
       { id: "patch-pin-order", name: "Conference Patch & Pin Order", who: "The club director.", kind: "DIRECTOR", chooseKey: "orders" },
       { id: "photo-release", name: "Photo and Video Release", who: "A parent or guardian, for a minor.", kind: "PRIVATE_LINK", templateKey: "pathfinder_photo_video_release" },
     ],

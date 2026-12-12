@@ -1,5 +1,6 @@
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { lodgingApiError } from "@/modules/lodging/api-errors";
 import { getRegistrantAssignmentView } from "@/modules/lodging/assignment-view";
@@ -54,8 +55,8 @@ async function postHandler(request: Request, context: Context) {
     const { token } = await context.params;
     rateLimit = await checkPublicManageRateLimit(request, token, "update");
     if (!rateLimit.allowed) return json({ error: "RATE_LIMITED", message: "Too many updates for this private registration link. Try again later." }, { status: 429 }, rateLimit);
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) return json({ error: "REQUEST_TOO_LARGE", message: "The waitlist request is too large." }, { status: 413 }, rateLimit);
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) return json({ error: "REQUEST_TOO_LARGE", message: "The waitlist request is too large." }, { status: 413 }, rateLimit);
     const access = await authorizeRegistrationAccessToken(token);
     if (!access) return json(unavailable, { status: 404 }, rateLimit);
     const result = await applyRegistrantWaitlistAction({ eventId: access.eventId, registrationId: access.registrationId, accessTokenId: access.accessTokenId, raw: JSON.parse(body) });

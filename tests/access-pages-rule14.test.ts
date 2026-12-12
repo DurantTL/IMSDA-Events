@@ -98,6 +98,7 @@ describe("club portal pages never go blank after an access check (rule 14, break
     ],
     "club-info/page.tsx": ["if (!profile) return null;"],
     "forms/outings/[outingId]/page.tsx": ["if (error instanceof ClubFormError && error.code === \"OUTING_NOT_FOUND\") return null;"],
+    "forms/outings/[outingId]/edit/page.tsx": ["if (error instanceof ClubFormError && error.code === \"OUTING_NOT_FOUND\") return null;"],
     "forms/outings/[outingId]/print/page.tsx": ["if (error instanceof ClubFormError && error.code === \"OUTING_NOT_FOUND\") return null;"],
     "forms/outings/new/page.tsx": ["if (error instanceof ClubFormError && error.code === \"OUTING_NOT_FOUND\") return null;"],
     "forms/submissions/[submissionId]/page.tsx": ["if (error instanceof ClubFormError && error.code === \"SUBMISSION_NOT_FOUND\") return null;"],

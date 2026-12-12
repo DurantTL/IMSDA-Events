@@ -44,6 +44,9 @@ Local development, which needs host access to the database, layers in
 
 The **app** publishes a web port for the reverse proxy, `3100` by default. If that is
 already taken on the host, set `APP_PORT` to a free port and point the proxy at that.
+The port is bound to `127.0.0.1` by default (`APP_BIND_ADDRESS`), so traffic arrives
+through the reverse proxy. `RATE_LIMIT_TRUSTED_PROXY_HOPS` should equal the number of
+proxies in front of the app (compose defaults it to `1`; the app's own default is `0`).
 
 ## Environment variables (set these in the xCloud env panel)
 
@@ -157,6 +160,7 @@ The xCloud repair script copies `XCLOUD_DEPLOYED_COMMIT` into
 
 ```
 APP_PORT=3100                    # only if host 3100 is already in use
+APP_BIND_ADDRESS=127.0.0.1       # leave as is when the proxy runs on this host
 APP_RELEASE_SHA=                 # optional 7–64 character Git SHA; see release health below
 ALERT_WEBHOOK_URL=               # Slack/Teams incoming webhook; see Alerting below
 ALERT_REPEAT_MINUTES=60          # how long the same condition stays quiet after paging
@@ -552,8 +556,8 @@ it in again (as `root`, `install -m 644 -o u_events -g u_events
 deploy/xcloud/docker-compose.yml /home/u_events/239298/docker-compose.yml`).
 
 **The site never runs an image built on the server.** `.github/workflows/docker-image.yml` publishes
-`ghcr.io/duranttl/imsda-events:<sha>` for the latest `main` once a day at
-midnight Central, or when started by hand from the Actions tab (see "Prebuilt
+`ghcr.io/duranttl/imsda-events:<sha>` for every merge to `main` (and a midnight Central
+backstop run), or when started by hand from the Actions tab (see "Prebuilt
 images from GitHub"). Its public build values
 (`APP_BASE_URL`, `EMBED_ALLOWED_ORIGINS`, `SQUARE_ENVIRONMENT`,
 `SQUARE_ENABLE_PRODUCTION`) come from repository variables and must match the
@@ -599,12 +603,11 @@ turned off (see "Deploys without downtime" below); the timer then fetches
 
 So after a merge nothing changes on the server until the night window: the
 timer only fetches. (Until xCloud's deploy is turned off, xCloud still pulls
-the commit and restarts the old version briefly.) At midnight Central GitHub
-publishes the image for the latest `main` (about 10 minutes, "Prebuilt images
-from GitHub"), and the timer switches to it in that night's window, so the
+the commit and restarts the old version briefly.) GitHub publishes the image for each merge to `main` (about 10 minutes, "Prebuilt images
+from GitHub"; the midnight run is a backstop, and GitHub has run it hours late), and the timer switches to it in that night's window, so the
 day's merges go live together. The timer deploys only the newest commit on
-`main`: if something merges after the day's image was built, that night waits
-for the next image.
+`main`: if something merges just before the window and its image is not ready yet, that
+night waits for it.
 For a change that can't wait, open Actions → "Docker image" → "Run workflow"
 on `main`, wait about 10 minutes, then pull and run `imsda-deploy` by hand
 (step 3 under "Deploys without downtime"); otherwise the timer deploys it in
@@ -971,12 +974,16 @@ Script. When the deployment log does not contain any `[xcloud-post-deploy]`
 lines, install the server-level guard instead:
 
 ```bash
-curl --fail --silent --show-error --location \
-  https://raw.githubusercontent.com/DurantTL/imsda-events/main/scripts/install-xcloud-runtime-guard.sh \
-  --output /tmp/install-imsda-xcloud-runtime-guard.sh
-
-sh /tmp/install-imsda-xcloud-runtime-guard.sh
+sh /var/www/events.imsda.org/scripts/install-xcloud-runtime-guard.sh
 ```
+
+**Pinned installer.** The installer is run from the site checkout, not downloaded from
+`main`. It downloads the hook from a fixed commit
+(`IMSDA_GUARD_PIN_COMMIT`) and refuses to install it unless the file's sha256 matches
+`IMSDA_GUARD_PIN_SHA256`. Changing the hook is an explicit step: merge the new hook, run
+`scripts/update-xcloud-guard-pin.sh <commit>` (it recomputes the sha256 from git), review
+and commit the two changed lines, then re-run the installer as `root` after that commit
+deploys. Re-running the installer is safe and only replaces the hook file.
 
 Run those commands as `root`. The installer copies the repair hook to
 `/usr/local/sbin`, creates a systemd oneshot service and 30-second timer, and

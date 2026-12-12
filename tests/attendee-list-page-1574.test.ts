@@ -51,8 +51,8 @@ describe("attendee list header (#1574)", () => {
     dependencies.resolveEventContext.mockResolvedValue(context(["VIEW_REPORTS", "VIEW_SENSITIVE_DATA"]));
     const html = await render();
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).toMatch(/<h1[^>]*>Attendee list<\/h1>/);
-    expect(html).not.toMatch(/<h2[^>]*>Attendee list/);
+    expect(html).toMatch(/<h1[^>]*>Attendees<\/h1>/);
+    expect(html).not.toMatch(/<h2[^>]*>Attendees/);
     expect(pageOwnsHeader("/people/attendees")).toBe(true);
     expect(read("app/(workspace)/people/attendees/page.tsx")).toContain("<PageHeader title={staffPageTitles.attendeeList}");
   });

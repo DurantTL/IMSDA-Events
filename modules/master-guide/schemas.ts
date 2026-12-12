@@ -18,3 +18,5 @@ export const updateCandidateSchema = z.object({
 export const areaApprovalSchema = z.object({
   candidateId: z.string().trim().min(1).max(64),
 }).strict();
+
+export const conferenceApprovalSchema = areaApprovalSchema;

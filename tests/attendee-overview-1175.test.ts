@@ -35,6 +35,7 @@ vi.mock("@/components/account-portal-tabs", () => ({
   },
 }));
 vi.mock("@/components/act-as-banner", () => ({ ActAsBanner: () => null }));
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/components/account-announcement-banner", () => ({ AccountAnnouncementBanner: () => null }));
 vi.mock("@/modules/communications/account-banner", () => ({ listAccountBannerAnnouncements: async () => [] }));
 vi.mock("@/components/attendee-sign-in-form", () => ({ AttendeeAuthReturn: () => null }));
@@ -64,7 +65,7 @@ vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
     return mocks.registrations;
   },
 }));
-vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: async () => mocks.invites }));
+vi.mock("@/modules/club-imports/invites", () => ({ listInvitesForAccount: async () => mocks.invites, acceptOpenInvitesForAccount: async () => [] }));
 vi.mock("@/modules/organizations/area-coordinator-invites", () => ({ listAreaCoordinatorInvitesForAccount: async () => [] }));
 vi.mock("@/modules/honors/instructor-repository", () => ({
   accountIsInstructor: async () => false,
@@ -234,7 +235,7 @@ describe("registration card (#1175)", () => {
   it("shows the event, dates, location, code, people, state and View registration into the existing hub", () => {
     const html = renderCard(registration("fr1", "SUBMITTED", { eventName: "Family Retreat 2027" }));
     expect(html).toContain("Family Retreat 2027");
-    expect(html).toContain("April 23, 2027 – April 25, 2027");
+    expect(html).toContain("Apr 23–25, 2027");
     expect(html).toContain("Synthetic Campground");
     expect(html).toContain("#SYN-FR1");
     expect(html).toContain("2 people registered");
@@ -268,7 +269,7 @@ describe("registration card (#1175)", () => {
       payment: { state: "PAID", label: "Paid in full", detail: "", paymentEligible: false },
     }));
     expect(past).toContain("Paid in full");
-    expect(past).toContain("January 10, 2026");
+    expect(past).toContain("Jan 10–11, 2026");
   });
 
   it("handles a long event name and a single person without clipping markup", () => {
@@ -280,7 +281,7 @@ describe("registration card (#1175)", () => {
 
   it("builds the date tile in the event's own time zone", () => {
     expect(eventCardDates({ startsAt: "2027-04-24T02:00:00.000Z", endsAt: "2027-04-24T04:00:00.000Z", timezone: "America/Chicago" }))
-      .toEqual({ month: "Apr", day: "23", range: "April 23, 2027" });
+      .toEqual({ month: "Apr", day: "23", range: "Apr 23, 2027" });
   });
 });
 
@@ -329,7 +330,7 @@ describe("account header and tabs (#1175)", () => {
     mocks.acting = { role: "CLUB_DIRECTOR" };
     const html = renderToStaticMarkup(await AccountPortalLayout({ children: null }));
     expect(html).not.toContain("Taylor Lane");
-    expect(html).not.toContain("club-masthead-identity");
+    expect(html).not.toMatch(/Acting as/);
   });
 
   it("shows no attendee name while the sign-in step is still pending", async () => {

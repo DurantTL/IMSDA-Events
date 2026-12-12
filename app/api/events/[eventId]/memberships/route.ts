@@ -46,7 +46,7 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
       ? await deliverStaffActivation({
           userId: result.membership.user.id,
           email: input.email,
-          displayName: input.displayName,
+          displayName: result.membership.user.displayName,
         })
       : { invitationEmailed: false };
     return Response.json({

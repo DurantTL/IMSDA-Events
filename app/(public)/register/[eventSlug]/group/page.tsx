@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { BrandLink } from "@/components/brand-link";
+import { PublicSiteBar, publicTopBarSlots } from "@/components/public-site-bar";
 import { EventInfoCards } from "@/components/event-info-cards";
 import { EventContentBlocks, publicEventAssetUrl } from "@/components/event-content-blocks";
 import { GroupRegistrationFlow } from "@/components/group-registration-flow";
@@ -47,11 +47,7 @@ export default async function GroupRegistrationPage({ params }: GroupRegistratio
   if (experience.problem || !experience.event || !experience.experience) {
     return (
       <main className="public-registration-page">
-        <header className="public-registration-header">
-          <div className="public-registration-header-inner">
-            <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
-          </div>
-        </header>
+        <PublicSiteBar />
         <section className="public-manage-card public-group-state">
           <p className="public-registration-eyebrow">{GROUP_LABEL}</p>
           <h1>{GROUP_LABEL} registration isn&apos;t available yet</h1>
@@ -71,6 +67,7 @@ export default async function GroupRegistrationPage({ params }: GroupRegistratio
     <GroupRegistrationFlow
       eventSlug={eventSlug}
       securityCheck={await securityCheckConfigForPage()}
+      topBarSlots={publicTopBarSlots()}
       topContent={
         editableCards.length > 0
           ? (

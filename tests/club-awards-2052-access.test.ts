@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.prisma }));
 vi.mock("@/modules/system-admin/platform-settings", () => ({ getPlatformSettings: async () => ({ organizationName: "Test Conference of Adventists" }) }));

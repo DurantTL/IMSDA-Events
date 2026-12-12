@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   eventFindMany: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/calendar/repository", () => ({ conferenceToday: () => "2026-10-28", listPublicCalendarItems: mocks.listPublicCalendarItems }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));

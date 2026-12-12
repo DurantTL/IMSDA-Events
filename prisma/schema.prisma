@@ -706,6 +706,8 @@ enum MessageTemplateKey {
   CLUB_TEAM_ADVANCEMENT_NOTICE
   /// A club form was submitted (#1017): one internal email per address on the form's alert list. Names, a time and a staff link; never an answer.
   CLUB_FORM_SUBMITTED
+  /// A family replied to a club-made form (#2099): one email per address the director listed. The form's name, the club and a sign-in link to the answers page; never an answer, a question or a name.
+  CLUB_MADE_FORM_REPLY
   /// An information form got a response (#1222): one internal email per address on the form's alert list. The form's name, a time and a staff link; never an answer.
   INFORMATION_FORM_SUBMITTED
   /// A baptism follow-up notice (#1680): one internal email per recipient (the event lead addresses, the club's church pastor) naming only the new baptism names a club entered, the club, the event and its dates, with a request to follow up. Nothing else about the person.
@@ -728,6 +730,8 @@ enum MessageTemplateKey {
   CONFERENCE_CLUB_ORDER_CONFIRMATION
   /// The copy of a problem report (#1715) sent to the address the reporter gave, with or without an account: the reference and their own words. Not an event template.
   PROBLEM_REPORT_COPY
+  /// One staff member's test of a saved block-builder draft, sent to their own address only (#2190).
+  BLOCK_EMAIL_TEST
   /// A reminder to a club director (and the volunteer, when an email is on file) that a Sterling Volunteers check is expiring or not current (#1844). Sent only when staff press Send after a preview. No event.
   STERLING_REMINDER
   /// The post-event debrief invitation (#1679): one email to each person on the event's debrief audience, the morning after the last day, with a link to the debrief form. Never carries a question or an answer. Not an event template.
@@ -746,6 +750,12 @@ enum MessageTemplateKey {
   CLUB_CALENDAR_REMINDER
   /// A message a club's director or deputy sent to the club's own parents or staff (#1691, optional feature `club-messages`). One per club per day. Text only, the sender's words; honours an opt-out of all announcements and address suppression. No event slice.
   CLUB_MESSAGE
+  /// A message the conference youth director sent from the Youth directory to families who agreed to direct contact (#1685).
+  YOUTH_DIRECTOR_MESSAGE
+  /// The private pay link for a club charge, emailed by a club's director or deputy to one address they type (#2094).
+  CLUB_CHARGE_LINK
+  /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
+  CLUB_CHARGE_RECEIPT
 }
 
 enum MessageTemplateStatus {
@@ -844,6 +854,14 @@ enum ClubRosterChurchMember {
   NOT_SURE
 }
 
+/// Whether the family lets the conference youth director contact them directly (#1685). No row value means the family was never asked.
+/// DECLINED is an unchecked box on the form; WITHDRAWN is a family that removed it later. The Youth directory shows both as "Declined or removed".
+enum ClubRosterDirectContact {
+  AGREED
+  DECLINED
+  WITHDRAWN
+}
+
 /// Whether a roster member is baptized (#1852). Its own enum, not the church-member one.
 enum ClubRosterBaptized {
   YES
@@ -907,6 +925,8 @@ enum ProgramUnassignedReason {
 
 model User {
   id            String            @id @default(cuid())
+  messageDraftsCreated MessageDraft[] @relation("MessageDraftCreatedBy")
+  messageDraftsUpdated MessageDraft[] @relation("MessageDraftUpdatedBy")
   attendeeProfileChangesMade   AttendeeProfileChange[]       @relation("AttendeeProfileChangeActorUser")
   registrationSavedViews RegistrationSavedView[] @relation("RegistrationSavedViewOwner")
   baptismFollowUpsMarked       BaptismFollowUp[]             @relation("BaptismFollowUpFollowedUpBy")
@@ -918,6 +938,7 @@ model User {
   healthSnapshotHoldsLifted    HealthSnapshotHold[]        @relation("HealthSnapshotHoldLiftedBy")
   healthSnapshotBreakGlass     HealthSnapshotBreakGlass[]
   healthBreakGlassUses         HealthBreakGlassUse[]
+  requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffByUser")
   emailSuppressionsReenabled EmailAddressSuppression[] @relation("EmailSuppressionReenabledBy")
   email         String            @unique
   displayName   String
@@ -1303,6 +1324,8 @@ model AttendeeAccount {
   leaderDirectoryPreference LeaderDirectoryPreference?
   teamPermissionDecisions ClubTeamMemberPermission[] @relation("ClubTeamPermissionDecidedByAccount")
   baptismFollowUpsMarked BaptismFollowUp[] @relation("BaptismFollowUpFollowedUpByAccount")
+  recognitionsMarked AttendeeTagAssignment[] @relation("AttendeeTagAppliedByAccount")
+  recognitionsUndone AttendeeTagAssignment[] @relation("AttendeeTagRemovedByAccount")
   /// The staff `User` linked to this account (#554), if any. See `User.attendeeAccountId`.
   linkedUser         User?                 @relation("UserAttendeeLink")
   informationFormResponses InformationFormResponse[]
@@ -1339,6 +1362,7 @@ model AttendeeAccount {
   updatedAt          DateTime              @updatedAt
 
   honorInstructorRoles         HonorInstructor[]
+  requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffBy")
   visitingClubRequests         VisitingClubRequest[]
   credential                   AttendeeCredential?
   identities                   AttendeeIdentity[]
@@ -1858,6 +1882,60 @@ model EventAsset {
   @@index([libraryImageId])
 }
 
+/// A form field that accepts file uploads (#151). A field has no upload unless a row exists here with `enabled` true.
+/// `purpose` is one of the non-health purposes in `modules/form-uploads/policy.ts`; health purposes are refused there
+/// and never stored. `authorizedRoles` are event roles that may open the files; a system administrator always may.
+model FormUploadFieldSetting {
+  id                 String   @id @default(cuid())
+  eventId            String
+  registrationFormId String
+  fieldKey           String
+  fieldLabel         String
+  enabled            Boolean  @default(false)
+  purpose            String
+  /// Only `SAME_YEAR` exists: kept for the event's year, then deleted.
+  retentionRule      String   @default("SAME_YEAR")
+  authorizedRoles    String[] @default([])
+  allowedTypes       String[] @default([])
+  maxBytes           Int
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  event            Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationForm RegistrationForm @relation(fields: [registrationFormId], references: [id], onDelete: Cascade)
+
+  @@unique([registrationFormId, fieldKey])
+  @@index([eventId])
+}
+
+/// One file uploaded to a form field (#151). `contentType` is verified from the bytes, `storageKey` is generated and never
+/// leaves the server (no export, log line, email or public page carries it). The file and row are deleted once
+/// `expiresAt` passes, unless `heldAt` is set (a retention hold). Reads and writes are audited with ids only.
+model FormUpload {
+  id                 String    @id @default(cuid())
+  eventId            String
+  registrationFormId String
+  fieldKey           String
+  registrationId     String?
+  purpose            String
+  displayName        String
+  contentType        String
+  byteSize           Int
+  checksum           String
+  storageKey         String    @unique
+  retentionYear      Int
+  expiresAt          DateTime
+  heldAt             DateTime?
+  uploadedByUserId   String?
+  createdAt          DateTime  @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([eventId, createdAt])
+}
+
 /// A header image kept in the shared library (#1913). The library holds its own copy of the file (own `storageKey`), so
 /// deleting an event or one of its uploads never breaks it. The source event's title and start are snapshots, so searching
 /// by event name or date keeps working after the event changes. Retiring hides the image from the picker only.
@@ -1878,6 +1956,10 @@ model EventImageLibraryImage {
   createdAt           DateTime  @default(now())
   retiredAt           DateTime?
   retiredByUserId     String?
+  /// Set only on an image the AI header generator made (#1913 part 2): the staff-typed description and the style preset
+  /// used. The author is `createdByUserId`. Never holds anything but the typed description.
+  generationPrompt    String?
+  generationStyle     String?
 
   sourceEvent Event?        @relation("EventImageLibrarySource", fields: [sourceEventId], references: [id], onDelete: SetNull)
   createdBy   User?         @relation("EventImageLibraryCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -1988,6 +2070,15 @@ model PlatformSettings {
   discordAlertPracticeRuns  Boolean            @default(true)
   discordLastDeliveredAt    DateTime?
   discordLastFailedAt       DateTime?
+  /// The OpenAI key for the AI header image generator (#1913 part 2). A secret: sealed with `lib/secret-box.ts` (purpose
+  /// `openai-image-key`), never read back to a browser, and never written to a log or an audit row. `openAiKeyLast4` is
+  /// the only part ever shown. No key means the "Generate header image" button is hidden.
+  sealedOpenAiKey           String?
+  openAiKeyLast4            String?
+  openAiKeySetAt            DateTime?
+  openAiKeySetByUserId      String?
+  /// Images the generator may make per calendar month (conference time), counted per image. System administrators raise it.
+  aiHeaderMonthlyCap        Int                @default(20)
   updatedAt                 DateTime           @updatedAt
   updatedByUserId           String?
 
@@ -2054,6 +2145,12 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  formUploadSettings FormUploadFieldSetting[]
+  formUploads FormUpload[]
+  constituencyDelegates ConstituencyDelegate[]
+  constituencySessionSettings ConstituencySessionSettings?
+  constituencyChurches ConstituencyChurch[]
+  constituencySubmissions ConstituencyChurchSubmission[]
   registrationSavedViews RegistrationSavedView[]
   baptismFollowUpSetting BaptismFollowUpSetting?
   id                   String             @id @default(cuid())
@@ -2704,15 +2801,27 @@ model EventTag {
   /// Set when the tag is an event recognition (#1683): what marking it earns. Null for an ordinary tag. Recognition tags are
   /// applied and removed through the same audited attendee tag path and are kept out of the general tag lists.
   recognitionItem RecognitionItem?
+  /// The supply catalog item a recognition is ordered as (#1683). Null: it is only counted and never reaches a club's order list. Event staff set it.
+  orderItemId    String?
+  /// The one honor marking a recognition also records on the member's club record (#1683). Null by default. Event staff set it.
+  honorId        String?
+  /// The one earned award (an award-section supply catalog item) marking a recognition also records for the member (#2170). Null by default. Event staff set it.
+  earnedAwardId  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   event                   Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
   registrationAssignments RegistrationTagAssignment[]
   attendeeAssignments     AttendeeTagAssignment[]
+  orderItem               ClubSupplyItem?             @relation("RecognitionOrderItem", fields: [orderItemId], references: [id], onDelete: SetNull)
+  honor                   Honor?                      @relation("RecognitionHonor", fields: [honorId], references: [id], onDelete: SetNull)
+  earnedAward             ClubSupplyItem?             @relation("RecognitionEarnedAward", fields: [earnedAwardId], references: [id], onDelete: SetNull)
 
   @@unique([eventId, normalizedName])
   @@index([eventId, isActive, name])
+  @@index([orderItemId])
+  @@index([honorId])
+  @@index([earnedAwardId])
 }
 
 /// Applying and removing a tag are both recorded rows. Removal sets
@@ -2745,19 +2854,35 @@ model AttendeeTagAssignment {
   eventId         String
   attendeeId      String
   tagId           String
-  appliedByUserId String
+  /// Staff who applied it. Null only for a recognition an Area Coordinator marked (#1683), which names `appliedByAttendeeAccountId`
+  /// instead; a database check keeps one of the two set, so an account that marked anyone cannot be deleted (the link is restricted, not cleared).
+  appliedByUserId String?
+  appliedByAttendeeAccountId String?
   appliedAt       DateTime  @default(now())
   removedByUserId String?
+  removedByAttendeeAccountId String?
   removedAt       DateTime?
+  /// The honor entry this mark recorded on the member's club record (#1683), so undoing the mark can take it back. Null when nothing was recorded.
+  honorEntryId    String?
+  /// The earned-award need this mark recorded for the member (#2170), so undoing the mark can take it back. Null when nothing was recorded.
+  awardNeedId     String?
 
   event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  honorEntry MemberHonorEntry?   @relation("RecognitionHonorEntry", fields: [honorEntryId], references: [id], onDelete: SetNull)
+  awardNeed  ClubOrderNeed?      @relation("RecognitionAwardNeed", fields: [awardNeedId], references: [id], onDelete: SetNull)
   attendee  RegistrationAttendee @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
   tag       EventTag             @relation(fields: [tagId], references: [id], onDelete: Restrict)
-  appliedBy User                 @relation("AttendeeTagAppliedBy", fields: [appliedByUserId], references: [id], onDelete: Restrict)
+  appliedBy User?                @relation("AttendeeTagAppliedBy", fields: [appliedByUserId], references: [id], onDelete: Restrict)
   removedBy User?                @relation("AttendeeTagRemovedBy", fields: [removedByUserId], references: [id], onDelete: Restrict)
+  appliedByAccount AttendeeAccount? @relation("AttendeeTagAppliedByAccount", fields: [appliedByAttendeeAccountId], references: [id], onDelete: Restrict)
+  removedByAccount AttendeeAccount? @relation("AttendeeTagRemovedByAccount", fields: [removedByAttendeeAccountId], references: [id], onDelete: SetNull)
 
   @@index([eventId, attendeeId, removedAt])
   @@index([tagId, removedAt])
+  @@index([appliedByAttendeeAccountId])
+  @@index([removedByAttendeeAccountId])
+  @@index([honorEntryId])
+  @@index([awardNeedId])
 }
 
 /// Attached to exactly one of a registration, an attendee, or a person (a
@@ -3141,6 +3266,7 @@ model Person {
   mergesAsSecondary         PersonMerge[]                       @relation("PersonMergeSecondary")
   anonymization             PersonAnonymization?
   clubRosterMemberships ClubRosterMember[]
+  requirementProgress   RequirementProgress[]
   staffTrainingRecords  ClubStaffTrainingRecord[]
   healthSnapshots       HealthRecordSnapshot[]
   healthSnapshotHolds   HealthSnapshotHold[]
@@ -3378,6 +3504,9 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  constituencyDelegates ConstituencyDelegate[]
+  constituencyChurches ConstituencyChurch[]
+  requirementProgress RequirementProgress[]
   announcementOptOuts EmailAnnouncementOptOut[]
   unsubscribeTokens EmailUnsubscribeToken[]
   monthlyRecordReminders MonthlyRecordReminderLog[]
@@ -3389,7 +3518,13 @@ model Organization {
   clubOptionalFeatures ClubOptionalFeature[]
   clubPaymentConnections ClubPaymentConnection[]
   clubPaymentOAuthStates ClubPaymentOAuthState[]
+  clubCharges ClubCharge[]
+  clubCardPaymentAttempts ClubCardPaymentAttempt[]
+  clubChargeRefunds ClubChargeRefund[]
   clubCalendarItems ClubCalendarItem[]
+  clubLedgerEntries ClubLedgerEntry[]
+  clubDuesSettings ClubDuesSetting[] @relation("ClubDuesSettings")
+  clubDuesMemberAmounts ClubDuesMemberAmount[] @relation("ClubDuesMemberAmounts")
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
@@ -3481,6 +3616,7 @@ model Organization {
   clubMessages ClubMessage[]
   sponsoredPromoCodes PromoCode[] @relation("PromoCodeSponsor")
   clubFormSubmissions ClubFormSubmission[]
+  clubFormDeletionRequests ClubFormDeletionRequest[]
   billingContacts         OrganizationBillingContact[]
   contacts                OrganizationContact[]
   billingResponsibilities RegistrationBillingResponsibility[]
@@ -3490,6 +3626,7 @@ model Organization {
   clubMadeForms       ClubMadeForm[]
   clubMadeFormLinks   ClubMadeFormLink[]
   clubMadeFormReplies ClubMadeFormReply[]
+  clubMadeFormHelpGrants ClubMadeFormHelpGrant[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -5255,6 +5392,10 @@ model Announcement {
   /// The inbox preview line (preheader) of the announcement's email (#836). Plain text, tokens allowed like the subject.
   /// Null when none was written; the email then uses the template version's own line, if it has one.
   preheader       String?
+  /// The ready-made sections the message was built from (#837), a versioned payload (`{ version, sections }`).
+  /// Null for a message written as plain Markdown. `body` always holds the Markdown the sections compile to, so every
+  /// reader of `body` (email, plain text, send check, public feed) works the same with or without this column.
+  sections        Json?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
@@ -5543,6 +5684,7 @@ model RegistrationForm {
   programAssignmentRuns ProgramAssignmentRun[]
   notifications         RegistrationFormNotification[]
   staffRegistrationDrafts StaffRegistrationDraft[]
+  formUploadSettings    FormUploadFieldSetting[]
 
   @@unique([eventId, slug])
   @@index([eventId, status, updatedAt])
@@ -6489,6 +6631,7 @@ model Honor {
   weekendCompletionLinks HonorWeekendCompletionLink[]
   memberEntries   MemberHonorEntry[]
   clubSupplyItems ClubSupplyItem[]
+  recognitionTags EventTag[] @relation("RecognitionHonor")
   clubOrderHonorLines ClubOrderHonorLine[]
   masterAwardGroupHonors MasterAwardRuleGroupHonor[]
   /// Requirement text (#2054), one current set per language; older versions stay.
@@ -6550,6 +6693,7 @@ model RequirementSet {
 
   honor        Honor?        @relation(fields: [honorId], references: [id], onDelete: Restrict)
   requirements Requirement[]
+  progress     RequirementProgress[]
 
   @@index([honorId, language])
   @@index([classLevel, language])
@@ -6574,6 +6718,38 @@ model Requirement {
 
   @@unique([setId, position])
   @@unique([setId, section, number, label])
+}
+
+/// One ticked requirement for one person (#1689): a leader signed off a single requirement of an honor (a class level
+/// later) on a date. Nothing is stored for a requirement that is not ticked, and unticking deletes the row (audited with
+/// ids only). `kind` and `subjectId` are generic so class requirements can reuse the table: for HONOR `subjectId` is the
+/// honor id, and `requirementKey` is the top-level requirement's number (`section#number` when it has a section).
+/// `requirementSetId` remembers which version of the wording was ticked. The person is the durable `Person`, like the
+/// honor record. Exactly one of the two signer columns is set when written (a staff "act as" director uses the user);
+/// the FKs are SET NULL so deleting an account keeps the tick, so the migration's CHECK allows at most one, never both.
+model RequirementProgress {
+  id                   String             @id @default(cuid())
+  organizationId       String
+  personId             String
+  kind                 RequirementSubject
+  subjectId            String
+  requirementKey       String
+  requirementSetId     String?
+  /// A calendar date (`YYYY-MM-DD`), never in the future.
+  completedOn          String
+  note                 String             @default("")
+  signedOffByAccountId String?
+  signedOffByUserId    String?
+  createdAt            DateTime           @default(now())
+
+  organization       Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person             Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  requirementSet     RequirementSet?  @relation(fields: [requirementSetId], references: [id], onDelete: Restrict)
+  signedOffByAccount AttendeeAccount? @relation("RequirementProgressSignedOffBy", fields: [signedOffByAccountId], references: [id], onDelete: SetNull)
+  signedOffByUser    User?            @relation("RequirementProgressSignedOffByUser", fields: [signedOffByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, personId, kind, subjectId, requirementKey])
+  @@index([personId, kind, subjectId])
 }
 
 /// Every section of the club supply catalog (#531). The last ten are the
@@ -6641,6 +6817,8 @@ model ClubSupplyItem {
   orderListLines ClubOrderListLine[]
   eventAwardItems EventAwardItem[]
   masterAwardRules MasterAwardRule[]
+  recognitionTags EventTag[] @relation("RecognitionOrderItem")
+  recognitionEarnedAwardTags EventTag[] @relation("RecognitionEarnedAward")
 
   @@unique([section, normalizedName])
   @@index([catalogNumber])
@@ -6681,6 +6859,8 @@ enum ClubOrderSourceType {
   HONOR
   UNIFORM
   AWARD
+  /// A pin, patch or star earned at a club event (#1683): one need per member per recognition marked.
+  RECOGNITION
 }
 
 /// How one need for a catalog item has moved along (#487): completed/needed
@@ -6726,6 +6906,7 @@ model ClubOrderNeed {
   person       Person                @relation(fields: [personId], references: [id], onDelete: Restrict)
   item         ClubSupplyItem?       @relation(fields: [itemId], references: [id], onDelete: Restrict)
   batch        ClubSupplyOrderBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  recognitionMarks AttendeeTagAssignment[] @relation("RecognitionAwardNeed")
 
   @@unique([sourceType, sourceId])
   @@index([organizationId, status])
@@ -7064,6 +7245,7 @@ model ClubRosterMember {
   eventTeacherRows     ClubEventTeacher[]
   healthRecord        HealthRecord?
   healthRecordLinks   HealthRecordLink[]
+  clubCharges         ClubCharge[]
   organizationId       String
   clubYear             String
   personId             String?
@@ -7080,6 +7262,15 @@ model ClubRosterMember {
   churchMember         ClubRosterChurchMember?
   /// Baptized (#1852), any member type. Optional, never flagged as missing. Unlike school type and church member, shown to everyone who can see the roster, Area Coordinators included.
   baptized             ClubRosterBaptized?
+  /// Direct contact by the conference youth director (#1685), youth only. Null means never asked. It only says whether the
+  /// youth director may contact the family directly; the Youth directory lists every youth either way. Never in audit metadata with a name.
+  directContact        ClubRosterDirectContact?
+  /// When it last changed, and who: an attendee account id or a staff user id (no names, no foreign key, so a deleted account leaves the id as it was).
+  directContactChangedAt DateTime?
+  directContactChangedByAccountId String?
+  directContactChangedByUserId String?
+  /// Approved-driver mark (#1695): the moment a director or deputy marked this adult or staff member as an approved driver, null when not marked. Never set for youth or underage rows; the audit log says who.
+  approvedDriverAt     DateTime?
   /// Age as a form reported it (#376), for people imported without a birth
   /// date. Shown with "birth date needed" until the director adds one.
   reportedAge          Int?
@@ -7126,6 +7317,9 @@ model ClubRosterMember {
   unitsAsCounselor    ClubUnit[]           @relation("ClubUnitCounselor")
   unitsAsCaptain      ClubUnit[]           @relation("ClubUnitCaptain")
   unitsAsScribe       ClubUnit[]           @relation("ClubUnitScribe")
+  /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
+  ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
+  duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
@@ -7290,7 +7484,8 @@ model ClubPaymentConnection {
   createdAt               DateTime                    @default(now())
   updatedAt               DateTime                    @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  cardPaymentAttempts ClubCardPaymentAttempt[]
 
   @@index([organizationId, status])
   @@index([status, tokenExpiresAt])
@@ -7312,6 +7507,155 @@ model ClubPaymentOAuthState {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+}
+
+/// What a club charge is for (#2094). MANUAL is a charge a director types in; DUES (#2141) and FORM_REPLY (#2100) are
+/// reserved for the features that will create charges of their own.
+enum ClubChargeSourceKind {
+  MANUAL
+  DUES
+  FORM_REPLY
+}
+
+enum ClubChargeStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+/// One amount a club asks a payer to pay by card (#2094). `amountCents` is the club's own price; the card fee, when the payer
+/// pays it, is worked out on the server for each payment and never stored here. The private pay link is a random secret of
+/// which only a SHA-256 is kept (`payTokenHash`), so it is shown once when it is made and a new link replaces the old one.
+/// Exactly one creator column is set: the attendee account of a director or deputy, or the staff user acting as the club's
+/// director (#442).
+model ClubCharge {
+  id                 String               @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String?
+  description        String               @db.VarChar(200)
+  amountCents        Int
+  payerPaysCardFee   Boolean              @default(true)
+  sourceKind         ClubChargeSourceKind @default(MANUAL)
+  /// The club-made form reply this charge is for (#2100), set only on a FORM_REPLY charge and only to a reply of the same club.
+  /// One charge per reply. A payment counts on this charge and nowhere else: the answers page reads it back through here.
+  formReplyId        String?              @unique
+  status             ClubChargeStatus     @default(OPEN)
+  paidAt             DateTime?
+  /// What the payer paid in all (price plus any card fee), set when the payment is counted (#2095). Null before then.
+  paidCents          Int?
+  /// The card payment attempt whose money was counted as this charge being paid (#2095). A refund counts only against that payment.
+  paidByAttemptId    String?
+  /// The total of completed refunds (#2095), made in the club's own payment dashboard and read from its signed webhook.
+  refundedCents      Int                  @default(0)
+  lastRefundedAt     DateTime?
+  cancelledAt        DateTime?
+  payTokenHash       String?              @unique
+  createdByAccountId String?
+  createdByUserId    String?
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember?        @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  formReply    ClubMadeFormReply?       @relation(fields: [formReplyId], references: [id], onDelete: SetNull)
+  cardAttempts ClubCardPaymentAttempt[]
+  refunds      ClubChargeRefund[]
+
+  @@index([organizationId, status, createdAt])
+  @@index([rosterMemberId])
+}
+
+/// One completed refund of a club card payment (#2095), keyed by the provider's own refund id so an updated refund is never
+/// counted twice. Only completed refunds are kept. Holds ids and amounts, never a name or an address.
+model ClubChargeRefund {
+  id                String   @id @default(cuid())
+  organizationId    String
+  chargeId          String
+  attemptId         String
+  providerRefundId  String   @unique
+  providerPaymentId String
+  amountCents       Int
+  currency          String   @default("USD")
+  refundedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  charge       ClubCharge   @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+
+  @@index([chargeId, refundedAt])
+  @@index([organizationId, refundedAt])
+}
+
+enum ClubCardPaymentAttemptStatus {
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+/// One try at paying a club charge by card (#2094), written before the provider is contacted. It snapshots the club's
+/// connection (account and location) at that moment. `activeChargeKey` holds the charge id while the attempt is unfinished
+/// and is cleared when it ends, so a charge has at most one active attempt. Never holds a card number or the browser's source
+/// token; `payerEmail` is kept only to send the receipt.
+model ClubCardPaymentAttempt {
+  id                     String                       @id @default(cuid())
+  organizationId         String
+  chargeId               String
+  connectionId           String
+  provider               String                       @default("SQUARE")
+  environment            String
+  providerAccountId      String
+  providerLocationId     String
+  clientIdempotencyKey   String                       @unique
+  providerIdempotencyKey String                       @unique
+  activeChargeKey        String?                      @unique
+  amountCents            Int
+  surchargeCents         Int                          @default(0)
+  currency               String                       @default("USD")
+  payerEmail             String?                      @db.VarChar(254)
+  status                 ClubCardPaymentAttemptStatus @default(PROCESSING)
+  providerPaymentId      String?                      @unique
+  providerStatus         String?
+  providerStatusAt       DateTime?
+  failureCode            String?
+  failureMessage         String?
+  receiptMessageId       String?
+  requestCount           Int                          @default(1)
+  lastRequestedAt        DateTime?
+  completedAt            DateTime?
+  createdAt              DateTime                     @default(now())
+  updatedAt              DateTime                     @updatedAt
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  charge        ClubCharge             @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  connection    ClubPaymentConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  webhookEvents ClubCardWebhookEvent[]
+
+  @@index([chargeId, createdAt])
+  @@index([organizationId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+/// A signed club-account webhook already handled (#2094), keyed by the provider's own event id so a repeat is a no-op. Only
+/// a hash of the body and the minimal provider references are kept, never the body.
+model ClubCardWebhookEvent {
+  id              String   @id @default(cuid())
+  providerEventId String   @unique
+  eventType       String
+  merchantId      String?
+  objectId        String?
+  attemptId       String?
+  outcome         String
+  payloadHash     String
+  occurredAt      DateTime
+  receivedAt      DateTime @default(now())
+
+  attempt ClubCardPaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([objectId, occurredAt])
+  @@index([receivedAt])
 }
 
 /// What a club calendar item is (#1700, optional feature `club-calendar`).
@@ -7416,6 +7760,29 @@ model ClubMessage {
   @@index([organizationId, createdAt])
 }
 
+/// One message the conference youth director sent from the Youth directory to families who agreed to direct contact
+/// (#1685). Written in the same transaction that queues the outbox rows, so a send is all or nothing. `requestId` makes
+/// a retry of the same press return the first result; `contentHash` tells a retry with other content apart. `filters`
+/// holds only the directory's fixed choices (grade, school type, church membership, class level, a club id), never a
+/// name or an address. The outbox rows carry the message id in their metadata. Counts only; no recipient is stored here.
+model YouthDirectorMessage {
+  id              String   @id @default(cuid())
+  requestId       String   @unique @db.VarChar(64)
+  contentHash     String   @db.VarChar(64)
+  subject         String
+  bodyText        String
+  filters         Json
+  recipientCount  Int
+  /// Addresses left out because they opted out of announcements or cannot receive email.
+  skippedCount    Int      @default(0)
+  /// Youth whose family agreed to contact and was reached, and youth in the same choice left out because they did not agree.
+  youthReached    Int      @default(0)
+  sentByUserId    String
+  createdAt       DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 /// Which outbox rows one club message queued (#1691), so the history can summarise delivery (sent, failed, suppressed)
 /// from the outbox itself. The row goes when either side goes.
 model ClubMessageDelivery {
@@ -7473,6 +7840,8 @@ model MasterGuideCandidate {
   clubApprovedByUserId    String?
   areaApprovedAt          DateTime?
   areaApprovedByAccountId String?
+  conferenceApprovedAt         DateTime?
+  conferenceApprovedByUserId   String?
   createdByAccountId      String?
   createdByUserId         String?
   createdAt               DateTime  @default(now())
@@ -7483,6 +7852,7 @@ model MasterGuideCandidate {
 
   @@unique([organizationId, personId])
   @@index([status])
+  @@index([conferenceApprovedAt])
 }
 
 /// What a ClubLetterTemplate is: a letter, or a certificate (a centered, larger layout).
@@ -8119,6 +8489,7 @@ model MemberHonorEntry {
   recordedByAccount AttendeeAccount? @relation("MemberHonorEntryRecordedBy", fields: [recordedByAccountId], references: [id], onDelete: SetNull)
   recordedByUser    User?            @relation("MemberHonorEntryRecordedByUser", fields: [recordedByUserId], references: [id], onDelete: SetNull)
   weekendCompletionLinks HonorWeekendCompletionLink[]
+  recognitionMarks       AttendeeTagAssignment[] @relation("RecognitionHonorEntry")
   /// Set when the entry was voided (#591); the entry row itself is never changed.
   void                   MemberHonorEntryVoid?
 
@@ -9050,6 +9421,41 @@ model ClubFormTemplateVersion {
   @@unique([templateId, version])
 }
 
+enum ClubFormDeletionRequestStatus {
+  REQUESTED
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+/// A club director's request to delete a filled form that holds health or other private answers, with the reason. A Clubs
+/// Administrator or system administrator approves (the form is then deleted) or declines. The row keeps no answers: the
+/// form, the club, the director's own reason (free text, shown to the administrator) and who decided. `submissionId` is
+/// cleared when the form is deleted.
+model ClubFormDeletionRequest {
+  id                   String                        @id @default(cuid())
+  organizationId       String
+  submissionId         String?
+  templateKey          String
+  status               ClubFormDeletionRequestStatus @default(REQUESTED)
+  reason               String
+  requestedByAccountId String?
+  requestedByUserId    String?
+  requestedAt          DateTime                      @default(now())
+  decidedByUserId      String?
+  decidedAt            DateTime?
+  decisionNote         String                        @default("")
+  createdAt            DateTime                      @default(now())
+  updatedAt            DateTime                      @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  submission   ClubFormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([status, requestedAt])
+  @@index([organizationId, status])
+  @@index([submissionId])
+}
+
 /// One filled-in club form (#610). `answers` holds only non-sensitive answers;
 /// sensitive ones are sealed into `sealedSensitiveAnswers` (AES-256-GCM, key
 /// bound to this row's id). Every read of a row with sensitive answers writes
@@ -9095,6 +9501,7 @@ model ClubFormSubmission {
   enteredByAccount AttendeeAccount?  @relation("ClubFormSubmissionEnteredByAccount", fields: [enteredByAccountId], references: [id], onDelete: SetNull)
   enteredByUser    User?             @relation("ClubFormSubmissionEnteredByUser", fields: [enteredByUserId], references: [id], onDelete: SetNull)
   link             ClubFormLink?     @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  deletionRequests ClubFormDeletionRequest[]
 
   @@index([organizationId, templateId, status])
   @@index([organizationId, clubYear])
@@ -9198,14 +9605,52 @@ model ClubMadeForm {
   status             ClubMadeFormStatus @default(DRAFT)
   closedAt           DateTime?
   createdByAccountId String?
+  /// Addresses told, with no answers in the email, when a family replies (#2099). At most 10, lower-cased.
+  replyAlertEmails   String[]           @default([])
+  /// An optional fee (#2100): a fixed amount and or an amount per choice, and whether the family pays the card fee. Null is no
+  /// fee. Locked with the questions once the form is sent. Shape and checks: `madeFormFeeSchema`.
+  fee                Json?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
   organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   links        ClubMadeFormLink[]
   replies      ClubMadeFormReply[]
+  helpGrants   ClubMadeFormHelpGrant[]
 
   @@index([organizationId, clubYear, status])
+}
+
+/// Who a club's director may ask for help with a form's answers (#2099): one of the club's Area Coordinators, or a named
+/// conference staff member.
+enum ClubMadeFormHelperKind {
+  AREA_COORDINATOR
+  STAFF
+}
+
+/// Read access to ONE club-made form for ONE person, given by the club's director or a deputy (#2099). Nobody outside the
+/// club reads a club-made form's answers without a row here that is not removed and has not ended. `expiresAt` is compared
+/// with the server's clock on every request; null means "until the club removes it". The helper's id is an
+/// `AttendeeAccount` id for an Area Coordinator and a `User` id for staff, kept as plain text on purpose so no staff or
+/// account table reads this one.
+model ClubMadeFormHelpGrant {
+  id                 String                 @id @default(cuid())
+  formId             String
+  organizationId     String
+  helperKind         ClubMadeFormHelperKind
+  helperId           String
+  grantedByAccountId String
+  expiresAt          DateTime?
+  revokedAt          DateTime?
+  revokedByAccountId String?
+  createdAt          DateTime               @default(now())
+
+  form         ClubMadeForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([formId, revokedAt])
+  @@index([helperKind, helperId, revokedAt])
+  @@index([organizationId])
 }
 
 /// One family's single-use private link to a club-made form (#2098). Only the SHA-256 of the token is stored.
@@ -9248,12 +9693,19 @@ model ClubMadeFormReply {
   submittedAt     DateTime
   paidAt          DateTime?
   paidByAccountId String?
+  /// What the family owed when they answered (#2100), worked out on the server from the form's fee and the stored answers.
+  /// Null on a form with no fee.
+  feeCents        Int?
+  /// Set when ticking Paid by hand closed this reply's open card charge (#2100), so clearing the tick can open it again. Only a
+  /// charge closed this way is ever reopened; one cancelled from the Charges page is left alone.
+  cardClosedByTickAt DateTime?
   createdAt       DateTime  @default(now())
 
   form         ClubMadeForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   link         ClubMadeFormLink  @relation(fields: [linkId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  charge       ClubCharge?
 
   @@index([formId])
   @@index([organizationId])
@@ -9273,6 +9725,22 @@ model ClubFormYearStart {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@id([organizationId, clubYear])
+}
+
+/// A sample club-made form the conference offers every club (#2099). Starting from one copies it into the club's own
+/// draft; there is no link to any club, and later edits here never change a copy.
+model ClubMadeFormSample {
+  id              String   @id @default(cuid())
+  name            String
+  note            String   @default("")
+  questions       Json     @default("[]")
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedByUserId String?
+
+  @@index([isActive, sortOrder])
 }
 
 // ---------------------------------------------------------------------------
@@ -13349,4 +13817,281 @@ model ClosedEventMoneyReview {
   refund  Refund?  @relation(fields: [refundId], references: [id], onDelete: SetNull)
 
   @@index([eventId, clearedAt])
+}
+
+/// Whether a club ledger line is money in or money out (#1693, optional feature `club-ledger`).
+enum ClubLedgerEntryKind {
+  INCOME
+  EXPENSE
+}
+
+/// One line in a club's own money ledger (#1693). Record-keeping only: no payment is made or taken. `amountCents` is
+/// always positive; `kind` says which way it went. `occurredOn` is a calendar date (YYYY-MM-DD) as text, like the club
+/// calendar. A line is never deleted: voiding keeps it with who, when and why, and it no longer counts in the balance.
+model ClubLedgerEntry {
+  id                 String              @id @default(cuid())
+  organizationId     String
+  kind               ClubLedgerEntryKind
+  amountCents        Int
+  occurredOn         String              @db.VarChar(10)
+  category           String              @db.VarChar(60)
+  description        String              @db.VarChar(200)
+  counterparty       String?             @db.VarChar(120)
+  createdByAccountId String?
+  createdByUserId    String?
+  updatedByAccountId String?
+  updatedByUserId    String?
+  voidedAt           DateTime?
+  voidedByAccountId  String?
+  voidedByUserId     String?
+  voidReason         String?             @db.VarChar(200)
+  /// A dues payment (#1693, piece 2): the roster member (one row per club year) it was recorded for. Null for every other line.
+  duesRosterMemberId String?
+  /// How a dues payment was made: CASH, CHECK or OTHER. Null for other lines.
+  paymentMethod      String?             @db.VarChar(10)
+  checkNumber        String?             @db.VarChar(40)
+  /// Sent with a recorded dues payment so a double submit adds one line. Unique per club.
+  idempotencyKey     String?             @db.VarChar(80)
+  /// One photo or PDF of a paper receipt (#1693, piece 3), all null when none is attached. `receiptStorageKey` is a
+  /// generated path under the shared asset storage (partition `club-ledger-receipts`), never the uploader's file name;
+  /// `receiptFileName` is the sanitized original name, kept only as a label. Voiding a line keeps its receipt.
+  receiptStorageKey  String?             @db.VarChar(200)
+  receiptFileName    String?             @db.VarChar(120)
+  receiptContentType String?             @db.VarChar(40)
+  receiptByteSize    Int?
+  receiptChecksum    String?             @db.VarChar(64)
+  receiptAddedAt     DateTime?
+  receiptAddedByAccountId String?
+  receiptAddedByUserId    String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  duesMember   ClubRosterMember? @relation("ClubLedgerDuesMember", fields: [duesRosterMemberId], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, occurredOn])
+  @@index([duesRosterMemberId])
+}
+
+/// The club's dues for one club year (#1693, piece 2): one amount for everyone, and optionally a different amount per roster
+/// member type. A member's own amount (`ClubDuesMemberAmount`) beats both. Amounts are whole cents; zero means no dues.
+model ClubDuesSetting {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  clubYear            String   @db.VarChar(7)
+  defaultAmountCents  Int
+  youthAmountCents    Int?
+  staffAmountCents    Int?
+  adultAmountCents    Int?
+  underageAmountCents Int?
+  updatedByAccountId  String?
+  updatedByUserId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  organization Organization @relation("ClubDuesSettings", fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, clubYear])
+}
+
+/// One member's own dues amount for the club year (#1693, piece 2), instead of the club's amount for their type. Zero waives it.
+model ClubDuesMemberAmount {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String   @unique
+  amountCents        Int
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization     @relation("ClubDuesMemberAmounts", fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation("ClubDuesMemberAmount", fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+/// How many AI header images were generated in one calendar month (#1913 part 2), `YYYY-MM` in conference time. There is
+/// one conference, so one row per month. Reserved atomically before a request and refunded when it fails.
+model AiImageUsageMonth {
+  month           String   @id
+  imagesGenerated Int      @default(0)
+  updatedAt       DateTime @updatedAt
+}
+
+enum ConstituencyDelegateType {
+  REGULAR
+  AT_LARGE
+  ALTERNATE
+  OBSERVER
+}
+
+/// A delegate on one event's constituency session list (#2047, slice 1). Staff-only personal data: no public page, never in audit
+/// metadata with names. `organizationId` links a church when the name matches one; `churchName` is always kept as the list gave it.
+/// Slice 2 (#2047) adds check-in: when, by whom (an id only), in person or virtual, a clicker number and the absent regular delegate
+/// whose seat an alternate takes. Badges and church submission are later slices.
+model ConstituencyDelegate {
+  id               String                   @id @default(cuid())
+  eventId          String
+  firstName        String
+  lastName         String
+  /// Lower-cased "first last" with single spaces: what a re-import matches on when there is no email.
+  normalizedName   String
+  churchName       String
+  /// Lower-cased church name with single spaces.
+  normalizedChurch String
+  organizationId   String?
+  area             String                   @default("")
+  delegateType     ConstituencyDelegateType @default(REGULAR)
+  /// Lower-cased; null when the list gave none. Unique within an event, so a re-import matches on it.
+  email            String?
+  /// The delegate this alternate would sit in place of (same church).
+  alternateForId   String?
+  importBatchId    String?
+  /// Set when staff check the delegate in; cleared by undo and by the admin dry-run reset.
+  checkedInAt      DateTime?
+  /// The staff user who checked the delegate in. An id only, no relation: a deleted user must not block the list.
+  checkedInByUserId String?
+  attendanceMode   ConstituencyAttendanceMode?
+  /// The voting keypad number handed out at check-in. Unique within an event while set, so no two delegates share one.
+  clickerNumber    Int?
+  /// For a checked-in alternate: the absent regular delegate of the same church whose seat this alternate takes. One alternate per seat.
+  standsInForId    String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+
+  event        Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization?          @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  alternateFor ConstituencyDelegate?  @relation("ConstituencyAlternate", fields: [alternateForId], references: [id], onDelete: SetNull)
+  alternates   ConstituencyDelegate[] @relation("ConstituencyAlternate")
+  standsInFor  ConstituencyDelegate?  @relation("ConstituencyStandsIn", fields: [standsInForId], references: [id], onDelete: SetNull)
+  stoodInBy    ConstituencyDelegate?  @relation("ConstituencyStandsIn")
+  churchSubmissions ConstituencyChurchSubmission[]
+
+  @@unique([eventId, email])
+  @@unique([eventId, clickerNumber])
+  @@unique([standsInForId])
+  @@index([eventId, checkedInAt])
+  @@index([eventId, normalizedChurch])
+  @@index([eventId, normalizedName])
+  @@index([eventId, delegateType])
+  @@index([organizationId])
+}
+
+enum ConstituencyAttendanceMode {
+  IN_PERSON
+  VIRTUAL
+}
+
+/// One event's constituency session settings and live-meeting state (#2047, slice 2): the quorum percent, whether virtual attendance
+/// counts, and the audited moment the meeting was declared open. A missing row means the defaults (51 percent, in person only, not open).
+model ConstituencySessionSettings {
+  eventId           String    @id
+  quorumPercent     Int       @default(51)
+  virtualAllowed    Boolean   @default(false)
+  /// The fewest leftover members (1 to 24) of a church's last 25 that add one regular delegate (the Bylaws' "major fraction of 25").
+  /// Null until the conference sets it, and then a leftover never adds a delegate (#2047, slice 4).
+  majorFractionFrom Int?
+  meetingOpenedAt   DateTime?
+  /// The staff user who declared the meeting open. An id only.
+  meetingOpenedByUserId String?
+  updatedAt         DateTime  @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+enum ConstituencySubmissionStatus {
+  SUBMITTED
+  ACCEPTED
+  DECLINED
+}
+
+/// How the secretary settled a church submission that matched someone already on the list (#2047, slice 4). Never a silent merge:
+/// each is a button the secretary pressed. ADDED is also used for a submission that matched no one.
+enum ConstituencySubmissionResolution {
+  ADDED
+  KEPT_LIST_ROW
+  UPDATED_LIST_ROW
+}
+
+/// One church's setup for one event's constituency session (#2047, slice 4): the membership number the allotment is worked out
+/// from, typed by the secretary's office, and the private link the church's person uses to name its delegates. Only a hash of the
+/// link's token is stored; the link itself is shown once, to the system administrator who made it. No delegate data lives here.
+model ConstituencyChurch {
+  id                 String    @id @default(cuid())
+  eventId            String
+  churchName         String
+  /// Lower-cased church name with single spaces, as on the delegate list, so the two line up.
+  normalizedChurch   String
+  organizationId     String?
+  /// Members on the church's books. Null until the secretary's office enters it: the allotment is then not worked out.
+  memberCount        Int?
+  linkTokenHash      String?   @unique
+  linkIssuedAt       DateTime?
+  linkExpiresAt      DateTime?
+  /// The staff user who made the current link. An id only.
+  linkIssuedByUserId String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  event        Event                          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization?                  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  submissions  ConstituencyChurchSubmission[]
+
+  @@unique([eventId, normalizedChurch])
+  @@index([organizationId])
+}
+
+/// A delegate or alternate a church named through its private link (#2047, slice 4), waiting for the secretary's office. It is NOT
+/// on the delegate list, so it is not counted for check-in or quorum, until the secretary accepts it. Staff-only personal data: the
+/// church sees only its own rows through its link, and audit entries carry ids and counts, never names.
+model ConstituencyChurchSubmission {
+  id               String                            @id @default(cuid())
+  eventId          String
+  churchId         String
+  firstName        String
+  lastName         String
+  normalizedName   String
+  /// REGULAR or ALTERNATE only; the form offers nothing else.
+  delegateType     ConstituencyDelegateType
+  email            String?
+  status           ConstituencySubmissionStatus      @default(SUBMITTED)
+  resolution       ConstituencySubmissionResolution?
+  /// The delegate this submission became, or the list row it was matched with. Null while waiting or declined.
+  delegateId       String?
+  submittedAt      DateTime                          @default(now())
+  reviewedAt       DateTime?
+  /// The staff user who settled it. An id only.
+  reviewedByUserId String?
+  updatedAt        DateTime                          @updatedAt
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  church   ConstituencyChurch    @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  delegate ConstituencyDelegate? @relation(fields: [delegateId], references: [id], onDelete: SetNull)
+
+  @@index([eventId, status])
+  @@index([churchId, status])
+  @@index([delegateId])
+}
+
+/// A saved block-builder email draft (#2190). The body is a versioned block document (`modules/content-blocks`), checked
+/// by `blockDocumentSchema` on every save and again on every render; nothing here is HTML. Staff-only; drafts are shared
+/// among the staff roles that may use the builder. A draft is never sent to real recipients from here.
+model MessageDraft {
+  id              String   @id @default(cuid())
+  /// The name staff see in the list. Never sent.
+  title           String
+  subject         String   @default("")
+  preheader       String   @default("")
+  document        Json
+  createdByUserId String?
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  createdBy User? @relation("MessageDraftCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("MessageDraftUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([updatedAt])
 }

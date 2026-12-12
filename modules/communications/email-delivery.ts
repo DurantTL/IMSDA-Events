@@ -32,6 +32,7 @@ import {
   REGISTRATION_MANAGE_API_SENTINEL,
   REGISTRATION_MANAGE_LINK_SENTINEL,
 } from "@/modules/communications/manage-link";
+import { removeUnsafeLinkPlaceholders } from "@/modules/communications/email-token-safety";
 import { markdownToPlainText } from "@/modules/communications/email-html";
 import {
   appendEmailPlainTextFooter,
@@ -103,13 +104,16 @@ import {
   clubDraftReminderOptOutSkipMessage,
   CLUB_CALENDAR_REMINDER_TEMPLATE_KEY,
   CLUB_MESSAGE_TEMPLATE_KEY,
+  YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY,
   clubMessageOptOutSkipMessage,
+  youthDirectorMessageOptOutSkipMessage,
   clubCalendarReminderOptOutSkipMessage,
   unsubscribeApiPath,
   unsubscribeHeadersAllowed,
   unsubscribePagePath,
   type AnnouncementOptOutScope,
 } from "@/modules/communications/email-preferences";
+import { youthDirectorMessageConsentCheck } from "@/modules/youth-directory/message-consent";
 import { findAnnouncementOptOut, issueUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
 import { isScheduledEmailMetadata } from "@/modules/communications/retry-failed-domain";
 import {
@@ -138,7 +142,7 @@ type DeliveryPrisma = Pick<
   PrismaClient,
   "$transaction" | "eventMessageSettings" | "messageOutbox" | "auditLog" | "invoiceDeliveryRecipient"
 > & Pick<PrismaClient, "emailAddressSuppression">
-& Partial<Pick<PrismaClient, "emailAnnouncementOptOut" | "emailUnsubscribeToken" | "announcement" | "platformSettings" | "messageDeliveryAttempt">>;
+& Partial<Pick<PrismaClient, "clubRosterMember" | "emailAnnouncementOptOut" | "emailUnsubscribeToken" | "announcement" | "platformSettings" | "messageDeliveryAttempt">>;
 
 export type ExternalEmailDeliveryDependencies = {
   prisma?: DeliveryPrisma;
@@ -286,7 +290,8 @@ export async function prepareEmailBodyForDelivery(
     .replaceAll(REGISTRATION_MANAGE_LINK_SENTINEL, manageLinkUrl);
   return {
     bodyText: resolveSentinels(input.bodyText),
-    bodyHtml: input.bodyHtml ? resolveSentinels(input.bodyHtml) : null,
+    // Placeholders are checked first, so a private address is only ever filled in where it is meant to go.
+    bodyHtml: input.bodyHtml ? resolveSentinels(removeUnsafeLinkPlaceholders(input.bodyHtml)) : null,
     revokeOnDefinitiveFailure: async () => {
       await revokeRegistrationAccessToken(access.token);
     },
@@ -714,6 +719,41 @@ async function cancelIfClubCalendarReminderObsolete(
   return true;
 }
 
+/**
+ * A youth director message (#1685) goes only while a youth behind the address still has direct contact Agreed on an active
+ * roster, read now. A retry after consent was removed is skipped, with its own audit entry (no address, name or text).
+ */
+async function skipIfYouthConsentRemoved(prisma: DeliveryPrisma, message: ClaimedMessage, at: Date): Promise<boolean> {
+  if (message.templateKey !== YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY) return false;
+  let note: string | null;
+  try {
+    if (!prisma.clubRosterMember) throw new Error("The roster is not available to the delivery worker.");
+    note = await youthDirectorMessageConsentCheck({ clubRosterMember: prisma.clubRosterMember }, message.metadata);
+  } catch (error) {
+    logError("Unable to check whether a family still agrees to youth director messages; it will be retried.", error);
+    await finalizeFailedAttempt(prisma, message, { code: "YOUTH_DIRECTOR_CONSENT_CHECK_FAILED", message: "Could not confirm the family still agrees to direct contact, so the message was not sent.", retryable: true }, at, true);
+    return true;
+  }
+  if (note === null) return false;
+  const updated = await prisma.messageOutbox.updateMany({
+    where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
+    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: note },
+  });
+  if (updated.count === 1) {
+    await prisma.auditLog.create({
+      data: {
+        action: "YOUTH_DIRECTOR_MESSAGE_SKIPPED_NO_CONSENT",
+        entityType: "MessageOutbox",
+        entityId: message.id,
+        correlationId: randomUUID(),
+        summary: "Skipped a youth director message because the family no longer agrees to direct contact.",
+        metadata: { messageId: message.id, templateKey: message.templateKey },
+      },
+    });
+  }
+  return true;
+}
+
 /** A club calendar reminder queued for a registrar or reporter (#1999); only the server writes this metadata. */
 function isStaffCalendarReminder(metadata: unknown) {
   return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).staffRecipient === true;
@@ -787,8 +827,10 @@ async function suppressIfAnnouncementOptedOut(
   const calendarReminder = message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY;
   // A club message (#1691) is event-less and honours an opt-out of ALL announcements the same way.
   const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
+  // A youth director message (#1685) is event-less too, with no club: only an opt-out of ALL announcements applies.
+  const youthMessage = message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY;
   const reminder = message.templateKey === DEADLINE_REMINDER_TEMPLATE_KEY || calendarReminder;
-  if (!calendarReminder && !clubMessage && (reminder ? !deadlineRemindersHonourAnnouncementOptOut() : (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId))) return false;
+  if (!calendarReminder && !clubMessage && !youthMessage && (reminder ? !deadlineRemindersHonourAnnouncementOptOut() : (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId))) return false;
   const draftReminder = message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY;
   const optOutEventId = message.eventId ?? "";
   const failClosed = async (code: string, text: string, error?: unknown): Promise<OptOutCheckResult> => {
@@ -817,17 +859,19 @@ async function suppressIfAnnouncementOptedOut(
   if (!scope) return false;
   const updated = await prisma.messageOutbox.updateMany({
     where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
-    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: clubMessage ? clubMessageOptOutSkipMessage(scope) : calendarReminder ? clubCalendarReminderOptOutSkipMessage(scope) : reminder ? reminderOptOutSkipMessage(scope) : draftReminder ? clubDraftReminderOptOutSkipMessage(scope) : announcementOptOutSkipMessage(scope) },
+    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: youthMessage ? youthDirectorMessageOptOutSkipMessage(scope) : clubMessage ? clubMessageOptOutSkipMessage(scope) : calendarReminder ? clubCalendarReminderOptOutSkipMessage(scope) : reminder ? reminderOptOutSkipMessage(scope) : draftReminder ? clubDraftReminderOptOutSkipMessage(scope) : announcementOptOutSkipMessage(scope) },
   });
   if (updated.count !== 1) return "lost";
   await prisma.auditLog.create({
     data: {
       eventId: message.eventId ?? undefined,
-      action: clubMessage ? "CLUB_MESSAGE_SKIPPED_OPTED_OUT" : calendarReminder ? "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT" : reminder ? "DEADLINE_REMINDER_SKIPPED_OPTED_OUT" : draftReminder ? "CLUB_DRAFT_REMINDER_SKIPPED_OPTED_OUT" : "EVENT_ANNOUNCEMENT_SKIPPED_OPTED_OUT",
+      action: youthMessage ? "YOUTH_DIRECTOR_MESSAGE_SKIPPED_OPTED_OUT" : clubMessage ? "CLUB_MESSAGE_SKIPPED_OPTED_OUT" : calendarReminder ? "CLUB_CALENDAR_REMINDER_SKIPPED_OPTED_OUT" : reminder ? "DEADLINE_REMINDER_SKIPPED_OPTED_OUT" : draftReminder ? "CLUB_DRAFT_REMINDER_SKIPPED_OPTED_OUT" : "EVENT_ANNOUNCEMENT_SKIPPED_OPTED_OUT",
       entityType: "MessageOutbox",
       entityId: message.id,
       correlationId: randomUUID(),
-      summary: clubMessage
+      summary: youthMessage
+        ? "Skipped a youth director message because the recipient opted out of announcements."
+        : clubMessage
         ? (scope === "CLUB" ? "Skipped a club message because the recipient opted out of this club's messages." : "Skipped a club message because the recipient opted out of announcements.")
         : calendarReminder
         ? (scope === "CLUB_CALENDAR" ? "Skipped a club calendar reminder because the recipient opted out of this club's calendar reminders." : "Skipped a club calendar reminder because the recipient opted out of announcements.")
@@ -904,8 +948,9 @@ async function announcementUnsubscribeLinks(message: ClaimedMessage, policy: Ann
   // A club calendar reminder (#2088) gets the same kind of link, for that club's calendar reminders.
   const calendarReminder = message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY;
   const clubMessage = message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY;
+  const youthMessage = message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY;
   if (!message.recipientEmail.trim()) return null;
-  if (!clubMessage && !calendarReminder && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
+  if (!clubMessage && !youthMessage && !calendarReminder && (!isOptOutEligibleTemplate(message.templateKey) || !message.eventId)) return null;
   // Any failure here is transient and says nothing a person could act on: a typed, retryable error with a generic
   // message, so no raw error text is stored on the message.
   let token: string;
@@ -1576,6 +1621,7 @@ async function runDeliveryLoop(
     if (await cancelIfLodgingStale(prisma, message, now())) continue;
     if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
     if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+    if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
     if (await suppressIfAnnouncementOptedOut(prisma, message, announcementPolicy, now())) continue;
     // A suppressed address (hard bounce or complaint, #863) receives nothing, of any kind. Checked before the body is
     // prepared so no private link is minted for a message that will not go.
@@ -1624,6 +1670,7 @@ async function runDeliveryLoop(
       if (await cancelIfScheduledEmailObsolete(prisma, message, now(), preparedBody)) continue;
       if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
       if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+      if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
       // And the opt-out again (#838): someone may have unsubscribed while the message was being prepared. An essential
       // announcement still goes. The private link minted for the body is unused, so it is withdrawn.
       const recheck = await suppressIfAnnouncementOptedOut(prisma, message, announcementPolicy, now());
@@ -1664,8 +1711,8 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" ? markdownToPlainText : (text: string) => text)(unsubscribe
+          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
         { separator: !unsubscribe },
@@ -1936,6 +1983,10 @@ async function prepareAccountEmailBody(
   if (input.templateKey === "CLUB_FORM_SUBMITTED") {
     return { bodyText: input.bodyText };
   }
+  // Club-made form reply alert (#2099): the form's name, the club and a sign-in link; no sentinel, never rewrite anything in it.
+  if (input.templateKey === "CLUB_MADE_FORM_REPLY") {
+    return { bodyText: input.bodyText };
+  }
   // Baptism follow-up notice (#1680): names, the club, the event and its dates only, no sentinel; never rewrite anything in it.
   if (input.templateKey === "BAPTISM_FOLLOW_UP") {
     return { bodyText: input.bodyText };
@@ -1957,6 +2008,11 @@ async function prepareAccountEmailBody(
   }
   // The copy of a problem report (#1715) holds the person's own words: never replace anything in it.
   if (input.templateKey === "PROBLEM_REPORT_COPY") {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
+  }
+  // A staff test of a block-builder draft (#2190): the body was rendered from a validated block document, so it holds no
+  // sentinel and nothing is rewritten. The text part is already plain text and is never read as Markdown.
+  if (input.templateKey === "BLOCK_EMAIL_TEST") {
     return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
   }
   // Module request email (#741) carries free text and no sentinel: never replace anything in it.

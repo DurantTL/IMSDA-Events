@@ -4,6 +4,7 @@ import { clubOrderApiError } from "@/modules/club-orders/api-errors";
 import { listHelperLines, listPickList, loadOrderExportHeader } from "@/modules/club-orders/repository";
 import { requireClubOrdersAccess } from "@/modules/club-supplies/access";
 import { syncHonorOrderNeeds } from "@/modules/honors/order-source";
+import { syncRecognitionOrderNeeds } from "@/modules/recognitions/order-source";
 import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-response";
 
 type RouteContext = { params: Promise<{ organizationId: string }> };
@@ -29,7 +30,7 @@ async function getHandler(request: Request, context: RouteContext) {
     if (view !== "list" && view !== "picklist" && view !== "all") {
       return Response.json({ error: "INVALID_VIEW", message: "Choose list, all or picklist." }, { status: 400 });
     }
-    if (access.mode === "EDIT") await syncHonorOrderNeeds(organizationId);
+    if (access.mode === "EDIT") { await syncHonorOrderNeeds(organizationId); await syncRecognitionOrderNeeds(organizationId); }
     if (view === "picklist") {
       return csvResponse(pickListCsv(await listPickList(organizationId)), organizationId, "pick-list");
     }

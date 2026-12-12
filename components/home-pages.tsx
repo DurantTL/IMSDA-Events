@@ -117,6 +117,7 @@ export function ComingUpPage({ events, nextStep = null }: { events: ComingUpEven
                 </span>
                 <span className={styles.rowText}>{event.dates}</span>
                 <span className={styles.rowText}>{event.place}</span>
+                <span className={styles.openCue}>Open event home <ArrowRight aria-hidden="true" size={14} /></span>
               </Link>
             </li>
           ))}

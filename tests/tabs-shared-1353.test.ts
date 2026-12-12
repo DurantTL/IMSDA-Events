@@ -150,59 +150,50 @@ describe("calendar admin tabs", () => {
   });
 });
 
-describe("communications tabs", () => {
-  it("is a manual-activation tablist without aria-current or a nav element", async () => {
-    mounted = await mount(createElement(CommunicationsWorkspace, {
-      eventId: "event-1", eventName: "Synthetic Event", initialAnnouncements: [], initialMessaging: null, canManage: true, initialView: "announcements",
-    }));
-    const root = mounted.container;
-    const list = root.querySelector('[role="tablist"]')!;
-    expect(list.tagName).toBe("DIV");
-    expect(list.getAttribute("aria-label")).toBe("Communication tools");
-    expect(list.className).toBe("communications-tabs");
-    const tabs = tabsIn(root);
-    expect(tabs.length).toBeGreaterThan(1);
-    expect(root.querySelectorAll('[role="tab"][aria-current]')).toHaveLength(0);
-    expect(tabs.map((tab) => tab.hasAttribute("aria-controls"))).toEqual(tabs.map((_, index) => index === 0));
-    const panel = root.querySelector(`#${tabs[0]!.getAttribute("aria-controls")}`)!;
-    expect(panel.getAttribute("role")).toBe("tabpanel");
-    expect(panel.getAttribute("aria-labelledby")).toBe(tabs[0]!.id);
-    // Manual: an arrow moves focus without changing the view.
-    await press(tabs[0]!, "ArrowRight");
-    expect(document.activeElement).toBe(tabs[1]);
-    expect(tabsIn(root)[0]!.getAttribute("aria-selected")).toBe("true");
-    expect(tabsIn(root)[1]!.getAttribute("aria-selected")).toBe("false");
-  });
-});
-
-describe("communications without the tab row or data", () => {
+describe("communications row (one row of tools and pages)", () => {
   const props = { eventId: "event-1", eventName: "Synthetic Event", initialAnnouncements: [], initialMessaging: null };
+  const items = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>("[data-communications-tabs] li > a, [data-communications-tabs] li > button"));
 
-  it("canManage false: no tablist, no tabpanel, nothing labelled by a missing tab", async () => {
-    mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: false, initialView: "announcements" }));
+  it("is one navigation list, in the approved order, with a divider before Attendee community", async () => {
+    mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: true, initialView: "announcements" }));
     const root = mounted.container;
+    const nav = root.querySelector("[data-communications-tabs]")!;
+    expect(nav.tagName).toBe("NAV");
+    expect(nav.getAttribute("aria-label")).toBe("Communication tools");
     expect(root.querySelector('[role="tablist"]')).toBeNull();
-    expect(root.querySelector('[role="tabpanel"]')).toBeNull();
-    expect(root.querySelector("[aria-labelledby^='communications-tab-']")).toBeNull();
-    expect(root.querySelector(".communications-grid")).not.toBeNull();
+    expect(items(root).map((item) => item.textContent?.trim())).toEqual([
+      "Announcements", "Balance reminders", "Shirt sizes", "Message templates", "Scheduled emails", "Delivery log", "Attendee community", "Settings",
+    ]);
+    expect(Array.from(nav.querySelectorAll("li")).filter((li) => li.getAttribute("data-divider-before") === "true").map((li) => li.textContent?.trim())).toEqual(["Attendee community"]);
+    // The two pages are links; the six workspace views are buttons.
+    expect(items(root).map((item) => item.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON", "A", "BUTTON", "A", "BUTTON"]);
+    expect(items(root).filter((item) => item.tagName === "A").map((item) => item.getAttribute("href"))).toEqual(["/communications/scheduled?event=event-1", "/community?event=event-1"]);
+  });
+
+  it("marks the open view with aria-current and names its panel", async () => {
+    mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: true, initialView: "announcements" }));
+    const root = mounted.container;
+    const current = root.querySelectorAll("[data-communications-tabs] [aria-current]");
+    expect(Array.from(current).map((item) => item.textContent?.trim())).toEqual(["Announcements"]);
+    const first = items(root)[0]!;
+    expect(first.getAttribute("aria-controls")).toBe("communications-panel-announcements");
+    expect(root.querySelector("#communications-panel-announcements")).not.toBeNull();
+    expect(items(root).filter((item) => item.hasAttribute("aria-controls"))).toHaveLength(1);
   });
 
   it("a selected view whose panel is not rendered yet (no messaging data) leaves aria-controls off", async () => {
     mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: true, initialView: "templates" }));
     const root = mounted.container;
-    expect(root.querySelector('[role="tab"][aria-selected="true"]')).not.toBeNull();
-    expect(root.querySelectorAll('[role="tab"][aria-controls]')).toHaveLength(0);
-    expect(root.querySelector('[role="tabpanel"]')).toBeNull();
+    expect(root.querySelector('[data-communications-tabs] [aria-current="page"]')).not.toBeNull();
+    expect(root.querySelectorAll("[data-communications-tabs] [aria-controls]")).toHaveLength(0);
   });
 
-  it("Home and End move focus only (manual), wrapping nothing", async () => {
-    mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: true, initialView: "announcements" }));
-    const tabs = () => tabsIn(mounted!.container);
-    await press(tabs()[0]!, "End");
-    expect(document.activeElement).toBe(tabs()[tabs().length - 1]);
-    expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
-    await press(tabs()[tabs().length - 1]!, "Home");
-    expect(document.activeElement).toBe(tabs()[0]);
+  it("canManage false: no row, no panel wrapper, nothing labelled by a missing tab", async () => {
+    mounted = await mount(createElement(CommunicationsWorkspace, { ...props, canManage: false, initialView: "announcements" }));
+    const root = mounted.container;
+    expect(root.querySelector("[data-communications-tabs]")).toBeNull();
+    expect(root.querySelector("[id^='communications-panel-']")).toBeNull();
+    expect(root.querySelector(".communications-grid")).not.toBeNull();
   });
 });
 

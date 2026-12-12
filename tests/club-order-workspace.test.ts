@@ -76,9 +76,9 @@ describe("ClubOrderWorkspace (#654)", () => {
     expect(render(false, { ...data, batches: [] })).not.toContain("Mark received");
   });
 
-  it("says in plain words what honors and uniform needs suggested next to a changed quantity, and explains Available", () => {
+  it("says in plain words what the members' needs suggested next to a changed quantity, and explains Available", () => {
     const html = render(false);
-    expect(html).toContain("Suggested from honors and uniform needs: 2");
+    expect(html).toMatch(/Suggested from your members('|&#x27;|&apos;) needs: 2/);
     expect(html).not.toContain("calculated:");
     expect(html).toContain("Available = in stock minus items set aside for someone.");
     expect(html).not.toContain("On hand</dt>");

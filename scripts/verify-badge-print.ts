@@ -53,6 +53,7 @@
  *   DATABASE_URL           the local database the app uses (read from .env when not exported;
  *                          still refused unless it points at this machine)
  */
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -238,10 +239,11 @@ async function signIn(page: Page, prisma: PrismaClient) {
   const session = await createDatabaseSession(user.id, null);
   mintedToken = session.token;
   await page.context().addCookies([{
-    name: staffSessionCookie.legacyName,
+    name: serverCookieName(staffSessionCookie),
     value: session.token,
-    url: baseUrl,
+    ...serverCookieScope(baseUrl),
     httpOnly: true,
+    secure: serverCookieSecure(),
     expires: Math.floor(session.expiresAt.getTime() / 1000),
   }]);
 }

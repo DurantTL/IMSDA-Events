@@ -7,6 +7,7 @@ import {
   clubMessageIdempotencyKey,
   normalizeClubMessageBody,
   summarizeDeliveryStatuses,
+  didNotArrive,
 } from "@/modules/club-messages/domain";
 import { clubMessageAudienceSchema, clubMessageSendSchema } from "@/modules/club-messages/schemas";
 import { plainTextToEmailBodyHtml } from "@/modules/communications/email-layout";
@@ -121,7 +122,24 @@ describe("the outbox key and the delivery summary", () => {
   });
 
   it("groups outbox statuses into five words", () => {
-    expect(summarizeDeliveryStatuses(["SENT", "CAPTURED", "FAILED", "SUPPRESSED", "CANCELLED", "PENDING", "PROCESSING"])).toEqual({ sent: 2, failed: 1, suppressed: 1, cancelled: 1, queued: 2 });
-    expect(summarizeDeliveryStatuses([])).toEqual({ queued: 0, sent: 0, failed: 0, suppressed: 0, cancelled: 0 });
+    expect(summarizeDeliveryStatuses(["SENT", "CAPTURED", "FAILED", "SUPPRESSED", "CANCELLED", "PENDING", "PROCESSING"])).toEqual({ sent: 2, failed: 1, suppressed: 1, cancelled: 1, queued: 2, bounced: 0 });
+    expect(summarizeDeliveryStatuses([])).toEqual({ queued: 0, sent: 0, failed: 0, suppressed: 0, cancelled: 0, bounced: 0 });
+  });
+});
+
+describe("emails that did not arrive", () => {
+  it("counts a sent email the provider later bounced as bounced, not sent", () => {
+    expect(summarizeDeliveryStatuses([
+      { status: "SENT", providerDeliveryStatus: "DELIVERED" },
+      { status: "SENT", providerDeliveryStatus: "BOUNCED" },
+      { status: "SENT", providerDeliveryStatus: "COMPLAINED" },
+      { status: "FAILED", providerDeliveryStatus: null },
+    ])).toEqual({ sent: 2, bounced: 1, failed: 1, suppressed: 0, cancelled: 0, queued: 0 });
+  });
+  it("tells which states did not arrive", () => {
+    expect(didNotArrive({ status: "SENT", providerDeliveryStatus: "BOUNCED" })).toBe(true);
+    expect(didNotArrive({ status: "FAILED" })).toBe(true);
+    expect(didNotArrive({ status: "SENT", providerDeliveryStatus: "DELIVERED" })).toBe(false);
+    expect(didNotArrive("PENDING")).toBe(false);
   });
 });

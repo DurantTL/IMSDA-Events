@@ -93,6 +93,19 @@ An announcement is checked as the email it will become (`announcementSendCheckIn
 
 The **preview line** (preheader) is plain text of at most 150 characters on one line. It is stored on the immutable `MessageTemplateVersion.preheaderTemplate` and on `Announcement.preheader`, rendered at enqueue by `renderMessageTemplate` under the subject's rules (the same token allow-list, no Markdown, values not escaped), snapshotted as `MessageOutbox.preheaderSnapshot`, and written by `renderEmailHtmlDocument` as a hidden block right after `<body>` (HTML-escaped there, followed by filler so the body's first words do not fill the preview). It appears in the template preview, the delivery log, the review dialog and test sends. A message with no line has a null snapshot, writes no column, and its document is byte for byte what it was before; `tests/email-preview-line-836.test.ts` pins that against the output of the earlier renderer. Event clones and event templates do not copy the line yet.
 
+## Ready-made sections for announcements (#837)
+
+An announcement can be written as one Markdown message (unchanged) or built from a list of sections: text, schedule or
+event cards, a photo with a caption, a scripture verse, a message from a leader and a highlighted callout. The list is a
+versioned payload (`{ version: 1, sections }`, `announcement-sections.ts`) stored in the nullable `Announcement.sections`
+column. On every save the server compiles it to Markdown and stores that as `body`, so the HTML part, the plain-text
+part, the send check, the outbox snapshot and the public feed keep reading `body` through the one escaped renderer.
+Sections never carry HTML. The only new syntax is the callout fence (`:::callout` ... `:::`), which `email-html.ts`
+draws as a box and the plain-text part drops. A message without sections is stored, rendered and shown exactly as before
+(`tests/announcement-sections-837.test.ts` pins this with recorded outputs). Public pages, the account banner and the
+attendee hub show a sectioned announcement as plain text (`announcementDisplaySource`). Reusable saved sections, starting
+templates, newsletter export and galleries are not part of this slice.
+
 ## Balance-reminder workflow
 
 The Reminders tab is a two-step staff workflow. Its read-only preview considers every event registration, but includes a recipient only when all three rules are true:

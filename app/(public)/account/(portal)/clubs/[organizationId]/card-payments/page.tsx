@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubCardPayments } from "@/components/club-card-payments";
+import { ClubCardPaymentsGuide } from "@/components/club-card-payments-guide";
 import { isConnectResult } from "@/modules/club-payments/domain";
 import { loadClubCardPaymentsPage } from "@/modules/club-payments/page-data";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
@@ -44,6 +45,7 @@ export default async function ClubCardPaymentsPage({
           <a href={`${base}/club-info#club-optional-features`}>Club settings</a>.
         </p>
         <ClubCardPayments organizationId={organizationId} page={page} result={isConnectResult(result) ? result : null} />
+        <ClubCardPaymentsGuide helpLink organizationId={organizationId} pictures={false} />
       </section>
     </>
   );

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { normalizeSubmittedCode, ONE_TIME_CODE_DIGITS } from "@/modules/attendee-accounts/codes";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { verifyAttendeeSignInCode } from "@/modules/attendee-accounts/sign-in-code-service";
@@ -33,7 +34,7 @@ async function postHandler(request: Request) {
         message: "Too many attempts. Wait a few minutes and try again.",
       }, { status: 429 }), rateLimit);
     }
-    const { code } = bodySchema.parse(await request.json());
+    const { code } = bodySchema.parse(await readJsonWithLimit(request, 16 * 1024));
     if (!new RegExp(`^\\d{${ONE_TIME_CODE_DIGITS}}$`).test(normalizeSubmittedCode(code))) {
       return applyRateLimitHeaders(Response.json({
         error: "INVALID_CODE",

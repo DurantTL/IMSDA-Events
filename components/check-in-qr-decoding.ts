@@ -158,3 +158,19 @@ export function classifyCameraError(error: unknown): ScannerCameraFailure {
   }
   return "error";
 }
+
+/**
+ * The attendee pass token in a scanned QR (#1683), or null. Reads the same two shapes the check-in scanner reads: the token
+ * itself, or a link carrying it as `?pass=`. Only a person's own pass ("imsda-pass.v1."); a club pass is not one.
+ */
+export function extractPersonPassToken(value: string): string | null {
+  const isPersonPass = (text: string) => text.startsWith("imsda-pass.v1.");
+  const candidate = value.trim();
+  if (isPersonPass(candidate)) return candidate;
+  try {
+    const pass = new URL(candidate).searchParams.get("pass")?.trim() ?? "";
+    return isPersonPass(pass) ? pass : null;
+  } catch {
+    return null;
+  }
+}

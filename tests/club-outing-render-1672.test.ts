@@ -30,6 +30,22 @@ function parentPage() {
 }
 
 describe("the parent's page for an outing slip (#1672)", () => {
+  it("names the child a slip was sent for, read-only, with no child name field (#2146)", () => {
+    const html = renderToStaticMarkup(createElement(ClubFormFillIn, {
+      definition: definitionForOutingFill(definitionForLink(slip), input.questions, "Example Pathfinders", { childPinned: true }),
+      sectionNotes: slip.sectionNotes,
+      sensitiveFieldKeys: slip.sensitiveFieldKeys,
+      mode: "link",
+      token: "t",
+      outing: { detailRows: outingDetailRows(input.details, slip.definition), sectionId: "sec_permission", child: { name: "Riley Sample", label: "Child's name", sectionId: "sec_child" } },
+    }));
+    const child = html.slice(html.indexOf('data-testid="outing-child"'));
+    expect(child).toContain("Child&#x27;s name");
+    expect(child).toContain("Riley Sample");
+    expect(html).not.toContain('name="child_name"');
+    expect(html).not.toMatch(/id="[^"]*child_name/);
+  });
+
   it("shows the preset details as read-only text, with no field to type them in", () => {
     const html = parentPage();
     const details = html.slice(html.indexOf('data-testid="outing-details"'));

@@ -10,6 +10,7 @@ import { activeAdminSection } from "@/modules/access/admin-section";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { loadChurchClubSummary } from "@/modules/club-reports/church-club-summary-repository";
 import { staffClubYearView } from "@/modules/club-rosters/domain";
+import { yearLabel } from "@/modules/club-rosters/home-view";
 
 export const metadata: Metadata = { title: "Church club summary" };
 export const dynamic = "force-dynamic";
@@ -45,7 +46,7 @@ export default async function StaffChurchClubSummaryPage({
       <DetailPage
         header={{
           title: "Church club summary",
-          description: <ChurchClubNoPrint>For <span translate="no">{summary.church.name}</span>, club year {summary.clubYear}. View only.</ChurchClubNoPrint>,
+          description: <ChurchClubNoPrint>For <span translate="no">{summary.church.name}</span>, club year {yearLabel(summary.clubYear)}. View only.</ChurchClubNoPrint>,
           secondary: <ChurchClubPrintButton />,
         }}
       >

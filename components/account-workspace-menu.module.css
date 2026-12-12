@@ -51,7 +51,7 @@
 
 .link[aria-current] {
   background: var(--imsda-navy-soft);
-  box-shadow: inset 3px 0 var(--imsda-purple);
+  box-shadow: inset 3px 0 var(--imsda-gold);
 }
 
 .link:hover {

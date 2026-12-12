@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 class Redirected extends Error {}
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
+vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { mocks.redirect(to); throw new Redirected(to); },

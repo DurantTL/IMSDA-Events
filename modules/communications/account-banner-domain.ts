@@ -1,4 +1,5 @@
 import { hasEventEnded } from "@/modules/events/lifecycle";
+import { announcementDisplaySource } from "@/modules/communications/announcement-sections";
 import {
   isExactAllAttendeesAudience,
   publicAnnouncementPriorityRank,
@@ -21,6 +22,8 @@ export type AccountBannerCandidate = {
   id: string;
   title: string;
   body: string;
+  /** The sections the body was compiled from (#837); shown as plain text. Absent for a plain message. */
+  sections?: unknown;
   audience: unknown;
   placement: string;
   status: string;
@@ -70,7 +73,7 @@ export function selectAccountBannerAnnouncements(
     .map((candidate) => ({
       id: candidate.id,
       title: candidate.title,
-      body: candidate.body,
+      body: announcementDisplaySource(candidate),
       priority: candidate.priority,
       pinned: Boolean(candidate.pinnedAt),
       eventName: candidate.event.name,

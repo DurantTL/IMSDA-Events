@@ -30,6 +30,7 @@
  *   LOAD_KEEP=1                  leave the made-up data in place for a look afterwards
  *   LOAD_CLEANUP_ONLY=1          only remove data any earlier run left behind (after LOAD_KEEP or a crash), then stop
  */
+import { serverCookieName } from "./support/server-session-cookie";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { loadEnvConfig } from "@next/env";
@@ -175,7 +176,7 @@ async function createWorld() {
     const { createAttendeeSession } = await import("../modules/attendee-accounts/session-store");
     const { attendeeSessionCookie } = await import("../modules/security/session-cookies");
     const session = await createAttendeeSession(account.id, null, { secondFactorVerifiedAt: new Date() });
-    clubs.push({ organizationId, accountId: account.id, cookie: `${attendeeSessionCookie.legacyName}=${session.token}`, youth });
+    clubs.push({ organizationId, accountId: account.id, cookie: `${serverCookieName(attendeeSessionCookie)}=${session.token}`, youth });
   }
   return { offerings, clubs };
 }

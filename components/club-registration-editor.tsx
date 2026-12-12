@@ -350,6 +350,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
   const club = useMemo(() => ({
     initialAttendees,
     previousResponses,
+    previousRegistrationResponses: workspace.registration.registrationResponses as FormResponses,
     lockedAttendeeFieldKeys: workspace.lockedAttendeeFieldKeys,
     unpricedClientIds,
     submitUrl: "",
@@ -363,7 +364,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
       setStep("who");
       router.refresh();
     },
-  }), [initialAttendees, previousResponses, workspace.lockedAttendeeFieldKeys, unpricedClientIds, onDraftChange, submitEdit, router, allowNextNavigation]);
+  }), [initialAttendees, previousResponses, workspace.registration.registrationResponses, workspace.lockedAttendeeFieldKeys, unpricedClientIds, onDraftChange, submitEdit, router, allowNextNavigation]);
 
   // Reopening confirms itself: scroll to and highlight the roster section (#571 F-23).
   useEffect(() => {

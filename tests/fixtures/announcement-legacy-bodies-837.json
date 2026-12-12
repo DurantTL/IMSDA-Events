@@ -1,0 +1,50 @@
+[
+  {
+    "body": "Check-in opens at 3:00 PM in the main lodge.",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Check-in opens at 3:00 PM in the main lodge.</p>",
+    "plain": "Check-in opens at 3:00 PM in the main lodge.",
+    "display": "Check-in opens at 3:00 PM in the main lodge."
+  },
+  {
+    "body": "# Friday arrival\n\nDoors open at **3 PM**. See [the map](https://example.test/map) or https://example.test/plain.\n\n- Bring a pillow\n- Bring a towel\n\n1. First\n2. Second\n\n---\n\nSee you there!",
+    "html": "<h1 style=\"margin:0 0 12px;font-size:22px;line-height:1.3;color:#0b2b3a;font-weight:700;\">Friday arrival</h1>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Doors open at <strong>3 PM</strong>. See <a href=\"https://example.test/map\" style=\"color:#0f6f8c;text-decoration:underline;\">the map</a> or <a href=\"https://example.test/plain.\" style=\"color:#0f6f8c;text-decoration:underline;\">https://example.test/plain.</a></p>\n<ul style=\"margin:0 0 14px;padding-left:22px;font-size:15px;line-height:1.6;color:#22333b;\"><li style=\"margin:0 0 4px;\">Bring a pillow</li><li style=\"margin:0 0 4px;\">Bring a towel</li></ul>\n<ol style=\"margin:0 0 14px;padding-left:22px;font-size:15px;line-height:1.6;color:#22333b;\"><li style=\"margin:0 0 4px;\">First</li><li style=\"margin:0 0 4px;\">Second</li></ol>\n<hr style=\"border:0;border-top:1px solid #d9e2e6;margin:22px 0;\" />\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">See you there!</p>",
+    "plain": "Friday arrival\n\nDoors open at 3 PM. See the map: https://example.test/map or https://example.test/plain.\n\n- Bring a pillow\n- Bring a towel\n\n1. First\n2. Second\n\n---\n\nSee you there!",
+    "display": "# Friday arrival\n\nDoors open at **3 PM**. See [the map](https://example.test/map) or https://example.test/plain.\n\n- Bring a pillow\n- Bring a towel\n\n1. First\n2. Second\n\n---\n\nSee you there!"
+  },
+  {
+    "body": "Line one\nLine two\n\n[Register now](https://example.test/r){.button}\n\n![Map of the grounds](msgfile:cm9abc123def456)\n\n![Photo](https://example.test/p.jpg)",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Line one<br />Line two</p>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:0 0 14px;\"><tr><td align=\"center\" bgcolor=\"#0f6f8c\" style=\"background:#0f6f8c;border-radius:6px;mso-padding-alt:12px 24px;\"><a href=\"https://example.test/r\" target=\"_blank\" style=\"display:inline-block;padding:12px 24px;font-size:15px;font-weight:700;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:6px;\">Register now</a></td></tr></table>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\"><img src=\"msgfile:cm9abc123def456\" alt=\"Map of the grounds\" style=\"max-width:100%;height:auto;border:0;display:block;\" /></p>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\"><img src=\"https://example.test/p.jpg\" alt=\"Photo\" style=\"max-width:100%;height:auto;border:0;display:block;\" /></p>",
+    "plain": "Line one\nLine two\n\nRegister now: https://example.test/r{.button}\n\nMap of the grounds: msgfile:cm9abc123def456\n\nPhoto: https://example.test/p.jpg",
+    "display": "Line one\nLine two\n\n[Register now](https://example.test/r)\n\n[Image: Map of the grounds]\n\n![Photo](https://example.test/p.jpg)"
+  },
+  {
+    "body": "> quoted line\n\n:::callout\nnot closed",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">&gt; quoted line</p>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">:::callout<br />not closed</p>",
+    "plain": "> quoted line\n\n:::callout\nnot closed",
+    "display": "> quoted line\n\n:::callout\nnot closed"
+  },
+  {
+    "body": ":::\n\nSome text\n\n:::",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">:::</p>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Some text</p>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">:::</p>",
+    "plain": ":::\n\nSome text\n\n:::",
+    "display": ":::\n\nSome text\n\n:::"
+  },
+  {
+    "body": "Use `code` and _italic_ and \\*escaped\\* and <b>not html</b> & \"quotes\".\n\n### Hotel\n\nCall (515) 555-0100.",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Use <code style=\"font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f1f5f7;padding:1px 4px;border-radius:3px;\">code</code> and <em>italic</em> and *escaped* and &lt;b&gt;not html&lt;/b&gt; &amp; &quot;quotes&quot;.</p>\n<h3 style=\"margin:20px 0 6px;font-size:15px;line-height:1.4;color:#0b2b3a;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;\">Hotel</h3>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Call (515) 555-0100.</p>",
+    "plain": "Use `code` and italic and \\*escaped\\* and <b>not html</b> & \"quotes\".\n\nHotel\n\nCall (515) 555-0100.",
+    "display": "Use `code` and _italic_ and \\*escaped\\* and <b>not html</b> & \"quotes\".\n\n### Hotel\n\nCall (515) 555-0100."
+  },
+  {
+    "body": "Unsafe [x](javascript:alert(1)) and ![y](http://example.test/a.png) and [mail](mailto:a@example.test).",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">Unsafe [x](javascript:alert(1)) and <img src=\"http://example.test/a.png\" alt=\"y\" style=\"max-width:100%;height:auto;border:0;display:block;\" /> and <a href=\"mailto:a@example.test\" style=\"color:#0f6f8c;text-decoration:underline;\">mail</a>.</p>",
+    "plain": "Unsafe x: javascript:alert(1) and y: http://example.test/a.png and mail: mailto:a@example.test.",
+    "display": "Unsafe [x](javascript:alert(1)) and ![y](http://example.test/a.png) and [mail](mailto:a@example.test)."
+  },
+  {
+    "body": "{{checkin_qr_url}} stays as written\n\n**Note:** the schedule may change.",
+    "html": "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\">{{checkin_qr_url}} stays as written</p>\n<p style=\"margin:0 0 14px;font-size:15px;line-height:1.6;color:#22333b;\"><strong>Note:</strong> the schedule may change.</p>",
+    "plain": "{{checkin_qr_url}} stays as written\n\nNote: the schedule may change.",
+    "display": "{{checkin_qr_url}} stays as written\n\n**Note:** the schedule may change."
+  }
+]

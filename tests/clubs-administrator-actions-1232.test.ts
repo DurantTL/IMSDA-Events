@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createDirectorGrant: vi.fn(),
   listMemberHonorHistory: vi.fn(),
   voidMemberHonorEntryAsStaff: vi.fn(),
+  removeMemberHonorEntryAsStaff: vi.fn(),
   rematchBackgroundCheckList: vi.fn(),
   listStaffTransferQueue: vi.fn(),
   listRegistrationMoves: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock("@/modules/honors/member-honor-repository", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listMemberHonorHistory: mocks.listMemberHonorHistory,
   voidMemberHonorEntryAsStaff: mocks.voidMemberHonorEntryAsStaff,
+  removeMemberHonorEntryAsStaff: mocks.removeMemberHonorEntryAsStaff,
 }));
 vi.mock("@/modules/background-checks/repository", async (importOriginal) => ({ ...(await importOriginal<object>()), rematchBackgroundCheckList: mocks.rematchBackgroundCheckList }));
 vi.mock("@/modules/club-transfers/repository", async (importOriginal) => ({
@@ -67,6 +69,7 @@ import { GET as honorCatalog } from "@/app/api/admin/honors/route";
 import { GET as directorGrants } from "@/app/api/admin/organizations/[organizationId]/director-grants/route";
 import { GET as memberHonors } from "@/app/api/admin/organizations/[organizationId]/roster/[memberId]/honors/route";
 import { POST as voidEntry } from "@/app/api/admin/honor-entries/[entryId]/void/route";
+import { DELETE as removeEntry } from "@/app/api/admin/honor-entries/[entryId]/route";
 import { POST as rematch } from "@/app/api/admin/background-checks/rematch/route";
 import { GET as transferQueue } from "@/app/api/admin/club-transfers/route";
 import { PATCH as revokeDirectorGrant } from "@/app/api/admin/organizations/[organizationId]/director-grants/[grantId]/route";
@@ -117,6 +120,7 @@ beforeEach(() => {
   mocks.listDirectorGrants.mockResolvedValue({ club: { id: "club-1", name: "Test Pathfinders" }, grants: [] });
   mocks.listMemberHonorHistory.mockResolvedValue({ entries: [] });
   mocks.voidMemberHonorEntryAsStaff.mockResolvedValue(undefined);
+  mocks.removeMemberHonorEntryAsStaff.mockResolvedValue({ withdrawnRequests: 0 });
   mocks.rematchBackgroundCheckList.mockResolvedValue(undefined);
   mocks.listStaffTransferQueue.mockResolvedValue([]);
   mocks.listRegistrationMoves.mockResolvedValue([]);
@@ -132,6 +136,7 @@ const clubWideCalls: Call[] = [
   { name: "Sterling Volunteers rematch", call: () => rematch(json("/api/admin/background-checks/rematch", "POST")), effect: () => mocks.rematchBackgroundCheckList },
   { name: "the member transfer queue", call: () => transferQueue(json("/api/admin/club-transfers", "GET")), effect: () => mocks.listStaffTransferQueue },
   { name: "voiding an honor entry", call: () => voidEntry(json("/api/admin/honor-entries/e-1/void", "POST", { reason: "Entered twice by mistake" }), ctx({ entryId: "e-1" })), effect: () => mocks.voidMemberHonorEntryAsStaff },
+  { name: "removing an honor entry", call: () => removeEntry(json("/api/admin/honor-entries/e-1", "DELETE"), ctx({ entryId: "e-1" })), effect: () => mocks.removeMemberHonorEntryAsStaff },
 ];
 const clubOnlyCalls = (organizationId: string): Call[] => [
   { name: "club admins (director grants)", call: () => directorGrants(json(`/api/admin/organizations/${organizationId}/director-grants`, "GET"), ctx({ organizationId })), effect: () => mocks.listDirectorGrants },

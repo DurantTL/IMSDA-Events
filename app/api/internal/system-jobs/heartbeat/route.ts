@@ -1,5 +1,6 @@
 import { getServerEnv } from "@/lib/env";
 import { logError } from "@/lib/logger";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { withRequestContext } from "@/lib/request-context";
 import {
   HOST_JOB_HEARTBEAT_MAX_BODY_BYTES,
@@ -22,8 +23,7 @@ async function postHandler(request: Request) {
     );
   }
 
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  const raw = declared > HOST_JOB_HEARTBEAT_MAX_BODY_BYTES ? null : await request.text().catch(() => null);
+  const raw = await readBodyWithLimit(request, HOST_JOB_HEARTBEAT_MAX_BODY_BYTES).catch(() => null);
   const heartbeat = raw === null ? null : parseHostJobHeartbeat(raw);
   if (!heartbeat) {
     return Response.json(

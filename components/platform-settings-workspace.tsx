@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { TabList, TabPanel } from "@/components/tab-list";
+import { platformTabs, type PlatformTab } from "@/components/platform-settings-tabs";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useConfirm } from "@/components/use-confirm";
 import { Building2, CalendarPlus, FileText, Mail, Megaphone, Save, Wrench } from "lucide-react";
@@ -20,6 +22,8 @@ import {
   type PlatformSettingsField,
 } from "@/components/platform-settings-impact";
 import { DiscordAlertsPanel } from "@/components/discord-alerts-panel";
+import { AiImageSettingsPanel } from "@/components/ai-image-settings-panel";
+import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { EnvironmentStatusPanel } from "@/components/environment-status-panel";
@@ -45,6 +49,36 @@ function OwnerChip({ id }: { id: (typeof settingOwnership)[number]["id"] }) {
   const owner = settingOwnership.find((group) => group.id === id)!.owner;
   return <span className="status-chip neutral" data-owner-chip="">{owner}</span>;
 }
+
+/**
+ * The four tabs (design change 5). Every section stays mounted and is only hidden, so nothing typed is lost when you move
+ * between tabs, and the one form and its one save cover all of them.
+ */
+const headingTab: Record<string, PlatformTab> = {
+  "leader-directory-switch-heading": "organization",
+  "platform-identity-heading": "organization",
+  "platform-homepage-heading": "organization",
+  "homepage-ministries-heading": "organization",
+  "platform-defaults-heading": "events",
+  "platform-email-layout-heading": "emails",
+  "platform-invoices-heading": "emails",
+  "platform-alerts-heading": "alerts",
+  "platform-advanced-heading": "alerts",
+};
+const fieldTab: Partial<Record<PlatformSettingsField, PlatformTab>> = {
+  defaultTimezone: "events",
+  defaultAttendeeEditPolicy: "events",
+  emailHeaderName: "emails",
+  emailClubHeaderName: "emails",
+  emailHelpEmail: "emails",
+  emailHelpPhone: "emails",
+  invoiceHeaderDepartment: "emails",
+  invoiceHeaderOrganization: "emails",
+  invoiceHeaderAddress: "emails",
+  invoiceHeaderPhone: "emails",
+  passkeyRpId: "alerts",
+};
+const tabOfField = (key: PlatformSettingsField): PlatformTab => fieldTab[key] ?? "organization";
 
 type Draft = PlatformSettingsDraft;
 
@@ -94,15 +128,20 @@ export function PlatformSettingsWorkspace({
   initialSettings,
   initialLeaderDirectory,
   initialDiscordAlerts,
+  initialAiImages,
   initialMinistries,
   environmentStatus = null,
+  initialTab = "organization",
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
+  initialAiImages?: AiImageSettingsView;
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
+  /** From `?tab=` in the address, so a link lands on the right tab. */
+  initialTab?: PlatformTab;
 }) {
   const { confirm: askConfirm, confirmDialog } = useConfirm();
   const [settings, setSettings] = useState(initialSettings);
@@ -113,6 +152,23 @@ export function PlatformSettingsWorkspace({
   // The Advanced group is closed on load. It opens by itself when the passkey domain inside it is edited, collides or fails,
   // so a problem is never hidden in a closed disclosure.
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [tab, setTab] = useState<PlatformTab>(initialTab);
+  function selectTab(next: PlatformTab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "organization") url.searchParams.delete("tab"); else url.searchParams.set("tab", next);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+  // An old link to one section (#platform-alerts-heading and so on) opens the tab that holds it.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    const target = headingTab[id];
+    if (!target) return;
+    // The address bar is only known in the browser, so the tab follows it after the first paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTab(target);
+    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }, []);
 
   // The invoice phone gets the shared check inline (#1193); the saved phone is the one already stored, which is flagged but never blocks.
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -132,6 +188,8 @@ export function PlatformSettingsWorkspace({
   const emailLayoutBlocking = !nameCheck.ok || !clubNameCheck.ok || !emailCheck.ok;
   const changes = platformSettingsChanges(draftFrom(settings), draft);
   const dirty = changes.length > 0;
+  const changedTabs = platformTabs.map((item) => item.key).filter((key) => changes.some((change) => tabOfField(change.field) === key));
+  const otherTabLabels = platformTabs.filter((item) => item.key !== tab && changedTabs.includes(item.key)).map((item) => item.label);
   const shownOutcome = outcome?.kind === "conflict" && !dirty ? null : outcome;
   useUnsavedChangesGuard(dirty, "These platform settings have not been saved. Leave and discard the changes?");
 
@@ -177,6 +235,9 @@ export function PlatformSettingsWorkspace({
   }, [saving, focusRequest]);
   const focusFirstInvalid = (keys: PlatformSettingsField[]) => {
     if (keys.includes("passkeyRpId")) setAdvancedOpen(true);
+    // The first problem may sit on a tab that is not showing, so show it first.
+    const first = platformSettingsFields.find((key) => keys.includes(key));
+    if (first) setTab(tabOfField(first));
     setFocusRequest({ keys });
   };
 
@@ -261,6 +322,8 @@ export function PlatformSettingsWorkspace({
           ) as Draft);
         }
         if (Array.isArray(result.fields) && result.fields.includes("passkeyRpId")) setAdvancedOpen(true);
+        const conflicting = platformSettingsFields.find((key) => Array.isArray(result.fields) && result.fields.includes(key));
+        if (conflicting) setTab(tabOfField(conflicting));
         setOutcome({
           kind: "conflict",
           message: result.message ?? "Someone else saved platform settings since you opened this page.",
@@ -312,15 +375,37 @@ export function PlatformSettingsWorkspace({
         <Link className="text-button" href="/more/event-settings">Event settings</Link>. Your own sign-in is on{" "}
         <Link className="text-button" href="/profile">My profile and security</Link>.
       </p>
+      <p className="settings-scope-note">
+        <strong>Central value</strong> means one setting for the whole platform, used everywhere on the site. <strong>A template copy</strong> means
+        a starting value that is copied into each new event, which can then change its own. <strong>Owned by Email</strong> means the
+        value is edited on the Email page, not here.
+      </p>
 
       {confirmDialog}
 
-      <LeaderDirectorySwitch initial={initialLeaderDirectory} />
+      <TabList
+        label="Platform settings"
+        className="communications-tabs"
+        selectedClassName="active"
+        selectedKey={tab}
+        onSelect={(key) => selectTab(key as PlatformTab)}
+        tabs={platformTabs.map(({ key, label }) => ({
+          key,
+          id: `platform-tab-${key}`,
+          panelId: `platform-panel-${key}`,
+          label: <>{label}{changedTabs.includes(key) && key !== tab && <span className="unsaved-dot"><span className="sr-only"> (unsaved changes)</span></span>}</>,
+        }))}
+      />
 
-      <DiscordAlertsPanel initial={initialDiscordAlerts} />
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+
+      <div><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
+
+      {initialAiImages && <AiImageSettingsPanel initial={initialAiImages} />}
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>
+        <TabPanel id={`platform-panel-organization`} tabId="platform-tab-organization" hidden={tab !== "organization"}>
         <section className="panel" aria-labelledby="platform-identity-heading">
           <div className="section-heading">
             <div>
@@ -391,46 +476,6 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
-        <section className="panel" aria-labelledby="platform-defaults-heading">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow"><CalendarPlus aria-hidden="true" size={14} /> New event defaults</p>
-              <h2 id="platform-defaults-heading">What a new event starts from</h2><OwnerChip id="platform-defaults-heading" />
-            </div>
-          </div>
-          <p className="settings-ownership">
-            <strong>A template copy.</strong> These seed newly created events. Existing events keep their own values, and an
-            event&apos;s own setting overrides the default.
-          </p>
-          <p className="field-help">
-            These fill in when an event is created. Changing them here never rewrites an event that already exists.
-          </p>
-          <label>
-            Default timezone
-            <input required maxLength={60} {...field("defaultTimezone")} {...invalidProps("defaultTimezone")} />
-            <small>An IANA name such as America/Chicago. Each event can still choose its own timezone.</small>
-            {fieldError("defaultTimezone")}
-          </label>
-          <label>
-            Default attendee edit verification
-            <select
-              id={fieldId("defaultAttendeeEditPolicy")}
-              value={draft.defaultAttendeeEditPolicy}
-              onChange={(event) => edit("defaultAttendeeEditPolicy", event.target.value)}
-              {...invalidProps("defaultAttendeeEditPolicy")}
-            >
-              <option value="VERIFY_EVERY_EDIT">Verify every edit</option>
-              <option value="TIERED">Tiered by sensitivity</option>
-            </select>
-            <small>New events inherit this choice. Existing events are never rewritten.</small>
-            {fieldError("defaultAttendeeEditPolicy")}
-          </label>
-          <p className="field-help">
-            The sender name, address and reply-to every event&apos;s email uses are set on <Link className="text-button" href="/admin/email">System management → Email</Link>.
-            A new event still starts on local capture, so nothing reaches a registrant until someone turns real delivery on for that event.
-          </p>
-        </section>
-
         <section className="panel" aria-labelledby="platform-homepage-heading">
           <div className="section-heading">
             <div>
@@ -455,6 +500,50 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
+        </TabPanel>
+        <TabPanel id={`platform-panel-events`} tabId="platform-tab-events" hidden={tab !== "events"}>
+        <section className="panel" aria-labelledby="platform-defaults-heading">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow"><CalendarPlus aria-hidden="true" size={14} /> New event defaults</p>
+              <h2 id="platform-defaults-heading">What a new event starts from</h2><OwnerChip id="platform-defaults-heading" />
+            </div>
+          </div>
+          <p className="settings-ownership">
+            <strong>A template copy.</strong> These seed newly created events. Existing events keep their own values, and an
+            event&apos;s own setting overrides the default.
+          </p>
+          <p className="field-help">
+            These fill in when an event is created. Changing them here never rewrites an event that already exists.
+          </p>
+          <label>
+            Default timezone
+            <input required maxLength={60} {...field("defaultTimezone")} {...invalidProps("defaultTimezone")} />
+            <small>For example America/Chicago. Each event can still choose its own timezone.</small>
+            {fieldError("defaultTimezone")}
+          </label>
+          <label>
+            Default attendee edit verification
+            <select
+              id={fieldId("defaultAttendeeEditPolicy")}
+              value={draft.defaultAttendeeEditPolicy}
+              onChange={(event) => edit("defaultAttendeeEditPolicy", event.target.value)}
+              {...invalidProps("defaultAttendeeEditPolicy")}
+            >
+              <option value="VERIFY_EVERY_EDIT">Verify every edit</option>
+              <option value="TIERED">Tiered by sensitivity</option>
+            </select>
+            <small>New events inherit this choice. Existing events are never rewritten.</small>
+            {fieldError("defaultAttendeeEditPolicy")}
+          </label>
+          <p className="field-help">
+            The sender name, address and reply-to every event&apos;s email uses are set on <Link className="text-button" href="/admin/email">System management → Email</Link>.
+            A new event still starts on local capture, so nothing reaches a registrant until someone turns real delivery on for that event.
+          </p>
+        </section>
+
+        </TabPanel>
+        <TabPanel id={`platform-panel-emails`} tabId="platform-tab-emails" hidden={tab !== "emails"}>
         <section className="panel" aria-labelledby="platform-email-layout-heading">
           <div className="section-heading">
             <div>
@@ -540,6 +629,8 @@ export function PlatformSettingsWorkspace({
           </label>
         </section>
 
+        </TabPanel>
+        <TabPanel id={`platform-panel-alerts`} tabId="platform-tab-alerts" hidden={tab !== "alerts"}>
         <section className="panel" aria-labelledby="platform-alerts-heading">
           <div className="section-heading">
             <div>
@@ -584,6 +675,8 @@ export function PlatformSettingsWorkspace({
             </div>
           </details>
         </section>
+
+        </TabPanel>
         </fieldset>
 
         {shownOutcome?.kind === "conflict" && (
@@ -606,6 +699,7 @@ export function PlatformSettingsWorkspace({
         {dirty && (
           <div className="settings-changes">
             <h3>Changes to save</h3>
+            {otherTabLabels.length > 0 && <p className="field-help">Also changed on: {otherTabLabels.join(", ")}.</p>}
             <ul>
               {changes.map((change) => (
                 <li key={change.field}>
@@ -644,7 +738,7 @@ export function PlatformSettingsWorkspace({
         Notices, announcements, featured events, header links and the footer are edited, previewed and published on <Link className="text-button" href="/admin/site-content">Homepage &amp; site content</Link>.
       </p>
 
-      <HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} />
+      <div><HomepageMinistriesEditor initial={initialMinistries.ministries} updatedAt={initialMinistries.updatedAt} updatedByName={initialMinistries.updatedByName} /></div>
     </div>
   );
 }

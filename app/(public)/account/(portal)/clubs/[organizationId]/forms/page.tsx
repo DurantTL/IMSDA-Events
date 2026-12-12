@@ -1,3 +1,4 @@
+import { clubFormsNothingYet } from "@/modules/club-forms/forms-page-empty";
 import type { Metadata } from "next";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
@@ -8,6 +9,7 @@ import { GetFilterForm } from "@/components/get-filter-form";
 import { EmptyState } from "@/components/empty-state";
 import { ClubFormsStatus } from "@/components/club-forms-status";
 import { SendClubFormLink, StartClubFormsYearButton } from "@/components/club-forms-actions";
+import { ClubFormsGettingStarted } from "@/components/club-forms-getting-started";
 import { ClubOutingsSection } from "@/components/club-outings-section";
 import { ClubMadeFormsSection } from "@/components/club-made-forms-section";
 import { ClubFormLinksTable, CollapsibleList, FilledFormsList, PastYearsSection } from "@/components/club-forms-lists";
@@ -17,6 +19,8 @@ import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
 import { listClubFormLinks } from "@/modules/club-forms/links";
 import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
+import { groupMadeFormsByYear } from "@/modules/club-made-forms/past-years";
+import { hasUnmovedMadeForms } from "@/modules/club-made-forms/year-state";
 import { listMadeForms } from "@/modules/club-made-forms/repository";
 import { getOutingSlipAvailability, listOutings } from "@/modules/club-forms/outings";
 import { groupClubFormsByYear, showStartNewYear } from "@/modules/club-forms/past-years-domain";
@@ -42,9 +46,9 @@ export default async function ClubFormsPage({
   searchParams,
 }: {
   params: Promise<{ organizationId: string }>;
-  searchParams: Promise<{ member?: string; draftDeleted?: string }>;
+  searchParams: Promise<{ member?: string; draftDeleted?: string; deleted?: string }>;
 }) {
-  const [{ organizationId }, { member, draftDeleted }] = await Promise.all([params, searchParams]);
+  const [{ organizationId }, { member, draftDeleted, deleted }] = await Promise.all([params, searchParams]);
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) {
@@ -70,15 +74,29 @@ export default async function ClubFormsPage({
     getOutingSlipAvailability(),
     "viewer" in made ? listMadeForms(made.viewer, organizationId) : Promise.resolve([]),
   ]);
+  // "Start the new year" also shows when only club-made forms are from earlier years (#2099).
+  const madeHasEarlierYears = "viewer" in made && await hasUnmovedMadeForms(made.viewer, organizationId, clubYear, yearState.startedClubYear);
   const { currentLinks: links, currentSubmissions: submissions, pastYears } = groupClubFormsByYear({
     links: allLinks,
     submissions: allSubmissions,
     startedClubYear: yearState.startedClubYear,
   });
+  // Club-made forms follow "Start the new year" too (#2099): earlier-year forms are listed under Past years.
+  const { current: currentMadeForms, pastYears: madePastYears } = groupMadeFormsByYear(madeForms, yearState.startedClubYear);
   const requiredItems = requiredStatus[0]?.items ?? [];
   const fillModeByKey = new Map(templates.map((template) => [template.key, template.fillMode]));
   const base = `/account/clubs/${organizationId}/forms`;
   const { families, club: clubForms } = groupClubFormsByFillMode(templates);
+  // A brand-new club has none of the four lists: show one "Getting started" box instead of separate empty boxes.
+  const nothingYet = clubFormsNothingYet({
+    templateCount: templates.length,
+    slipEnabled: slip.enabled,
+    outingCount: outings.length,
+    madeFormCount: madeForms.length,
+    madeFormsRefused: "refused" in made && Boolean(made.refused),
+    submissionCount: allSubmissions.length,
+    linkCount: allLinks.length,
+  });
 
   return (
     <>
@@ -92,6 +110,8 @@ export default async function ClubFormsPage({
         </p>
         <ClubFormsStatus />
         {draftDeleted === "1" && <p className="inline-notice success" role="status" data-testid="made-form-draft-deleted">Draft deleted.</p>}
+        {deleted === "form" && <p className="inline-notice success" role="status" data-testid="made-form-deleted">Form deleted.</p>}
+        {deleted === "outing" && <p className="inline-notice success" role="status" data-testid="outing-deleted">Outing deleted.</p>}
       </section>
 
       {requiredItems.length > 0 && (
@@ -154,7 +174,7 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {showStartNewYear(yearState) && (
+      {showStartNewYear({ ...yearState, hasEarlierYears: yearState.hasEarlierYears || madeHasEarlierYears }) && (
         <section aria-labelledby="club-forms-start-year" className="public-manage-card" data-testid="start-new-year">
           <h2 id="club-forms-start-year">Start the new year</h2>
           <p className={`field-help ${styles.startYearHelp}`}>Move forms from earlier club years into Past years. Nothing is deleted.</p>
@@ -162,16 +182,18 @@ export default async function ClubFormsPage({
         </section>
       )}
 
-      {templates.length === 0 ? (
+      {nothingYet ? <ClubFormsGettingStarted base={base} /> : null}
+
+      {!nothingYet && templates.length === 0 ? (
         <EmptyState className="empty-state panel" icon={<FileText aria-hidden="true" size={26} />} title="No forms are available yet">The conference turns each form on when it is needed.</EmptyState>
       ) : null}
       {templates.length === 0 ? (
         <ClubSetupHelp base={`/account/clubs/${organizationId}`} context="club forms" id="forms-none" />
       ) : null}
 
-      <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />
+      {!nothingYet && <ClubOutingsSection base={base} outings={outings} slipEnabled={slip.enabled} />}
 
-      <ClubMadeFormsSection base={base} forms={madeForms} refused={"refused" in made ? made.refused : undefined} />
+      {!nothingYet && <ClubMadeFormsSection base={base} forms={currentMadeForms} organizationId={organizationId} pastYears={madePastYears} refused={"refused" in made ? made.refused : undefined} />}
 
       {(families.length > 0 || links.length > 0) && (
         <section aria-labelledby="club-forms-families" className="club-form-group">
@@ -251,7 +273,7 @@ export default async function ClubFormsPage({
       )}
 
       <section className="public-manage-card">
-        <FilledFormsList base={base} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
+        <FilledFormsList base={base} organizationId={organizationId} empty={<EmptyState className="empty-state panel" headingLevel={4} icon={<FileText aria-hidden="true" size={26} />} title="No forms filled in yet">Forms you fill in or receive by private link will be listed here.</EmptyState>} filter={rosterMembers.length > 0 && (
           <GetFilterForm action={base} className="club-form-filter">
             <label>
               Show forms for

@@ -37,6 +37,7 @@ vi.mock("@/lib/prisma", () => {
     eventModule: { findUnique: mocks.moduleFindUnique, createMany: mocks.moduleCreateMany, deleteMany: mocks.moduleDeleteMany },
     eventTag: { findFirst: mocks.tagFindFirst, create: mocks.tagCreate, findMany: mocks.tagFindMany },
     registrationAttendee: { findFirst: mocks.attendeeFindFirst, findMany: mocks.attendeeFindMany, count: mocks.attendeeCount },
+    clubOrderNeed: { findUnique: async () => null },
     attendeeTagAssignment: { findFirst: mocks.assignmentFindFirst, findMany: mocks.assignmentFindMany, create: mocks.assignmentCreate, update: mocks.assignmentUpdate, delete: mocks.assignmentDelete, findUniqueOrThrow: mocks.assignmentFindUniqueOrThrow },
     auditLog: { create: mocks.auditCreate },
     $transaction: async (run: (tx: unknown) => unknown) => run(client),
@@ -231,7 +232,7 @@ describe("the general tag routes cannot mark a recognition (#1683)", () => {
 });
 
 describe("who can switch Recognitions on (#1683)", () => {
-  it("is a scoped module, switched by staff here; the coordinator side has no route in this slice", async () => {
+  it("is a scoped module; this staff route is switched by staff only (the coordinator switch has its own route)", async () => {
     const { scopedToggleModuleKeys } = await import("@/modules/event-modules/catalog");
     expect(scopedToggleModuleKeys).toContain("recognitions");
     const { PUT } = await import("@/app/api/events/[eventId]/recognitions/settings/route");

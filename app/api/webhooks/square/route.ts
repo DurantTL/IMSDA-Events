@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
 import { logError } from "@/lib/logger";
 import {
@@ -39,15 +40,13 @@ async function postHandler(request: Request) {
     return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
   }
 
-  let rawBody: string;
+  let rawBody: string | null;
   try {
-    rawBody = await request.text();
+    rawBody = await readBodyWithLimit(request, maximumWebhookBytes);
   } catch {
     return json({ error: "WEBHOOK_BODY_UNREADABLE" }, 400);
   }
-  if (new TextEncoder().encode(rawBody).byteLength > maximumWebhookBytes) {
-    return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
-  }
+  if (rawBody === null) return json({ error: "WEBHOOK_TOO_LARGE" }, 413);
 
   const signature = request.headers.get(
     "x-square-hmacsha256-signature",

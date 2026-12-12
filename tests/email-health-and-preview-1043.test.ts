@@ -38,7 +38,7 @@ describe("email health reuses the bell's computation (#1043)", () => {
     }));
     const health = buildEmailHealth(summary, provider);
     expect(health.problems.map((item) => item.key)).toEqual(["email-failed", "email-stuck", "outbox-sweep", "scheduled-emails-failed"]);
-    expect(health.problems[0]).toMatchObject({ count: 4, href: "/communications?view=deliveries&event=event-2" });
+    expect(health.problems[0]).toMatchObject({ count: 4, href: "/admin/email#failed-email" });
     expect(health.windowDays).toBe(7);
     expect(health.partial).toBe(false);
   });

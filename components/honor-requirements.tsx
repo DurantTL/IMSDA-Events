@@ -1,6 +1,8 @@
 import { ClipboardList } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { HonorCategoryLabel } from "@/components/honor-category-label";
+import { HonorPatchNote } from "@/components/honor-labels";
+import { hasPatch } from "@/modules/honors/honor-labels";
 import styles from "@/components/honor-requirements.module.css";
 import type { HonorCategory } from "@/modules/honors/domain";
 import { requirementSourceForUrl } from "@/modules/requirements/sources";
@@ -75,6 +77,8 @@ export function HonorRequirementPanels({ honor, requirements, emptyHint, heading
     skillLevel?: number | null;
     yearIntroduced?: number | null;
     approvalAuthority?: string | null;
+    /** AdventSource catalog number (#2134); empty means there is no patch. Left out when not loaded. */
+    catalogNumber?: string | null;
     answerKeyUrl?: string | null;
     /** Names of the active master awards this honor counts toward. */
     masterAwards?: readonly string[];
@@ -100,6 +104,8 @@ export function HonorRequirementPanels({ honor, requirements, emptyHint, heading
           {honor.skillLevel ? <li data-honor-fact="skill-level">Skill level: {honor.skillLevel}</li> : null}
           {honor.yearIntroduced ? <li data-honor-fact="year-introduced">Year introduced: {honor.yearIntroduced}</li> : null}
           {honor.approvalAuthority ? <li data-honor-fact="approval-authority">Approval authority: {honor.approvalAuthority}</li> : null}
+          {hasPatch(honor.catalogNumber) === true ? <li data-honor-fact="adventsource-patch">AdventSource patch: catalog number {honor.catalogNumber}</li> : null}
+          {hasPatch(honor.catalogNumber) === false ? <li data-honor-fact="adventsource-patch"><HonorPatchNote catalogNumber={honor.catalogNumber} /></li> : null}
           {masterAwards.length > 0 ? (
             <li data-honor-fact="master-awards">Counts toward: {masterAwards.join(", ")}</li>
           ) : null}

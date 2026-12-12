@@ -16,7 +16,7 @@ import { listClubOptions, listEventOptions, searchPeople } from "@/modules/syste
 import { listPendingInvitesPage } from "@/modules/system-admin/pending-invites";
 import { keepKnownFilterIds, peopleFilterCount, parsePeopleFilters, parsePeoplePage, parsePeopleQuery } from "@/modules/system-admin/people-directory-model";
 
-export const metadata: Metadata = { title: "People & access" };
+export const metadata: Metadata = { title: "Staff and access" };
 export const dynamic = "force-dynamic";
 
 export default async function PeopleAccessPage({
@@ -60,7 +60,7 @@ export default async function PeopleAccessPage({
       <AdminPageHeader path="/admin/people" />
       <ListPage
         header={{
-          title: "People & access",
+          title: "Staff and access",
           description: full
             ? "Everyone with a staff login or a website account, and what each person can reach."
             : "Club people: club directors and club staff, Area Coordinators and Clubs Administrators, and the club roles each one holds.",

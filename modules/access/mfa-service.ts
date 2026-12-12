@@ -33,6 +33,9 @@ const CHALLENGE_LIFETIME_MINUTES = 10;
 const MAX_CHALLENGE_ATTEMPTS = 5;
 /** Sign-ins that may await their second step at once, per account (#825). */
 export const MAX_LIVE_CHALLENGES = 6;
+
+/** How long after starting setup a code may still confirm it. */
+export const ENROLLMENT_CONFIRM_WINDOW_MS = 15 * 60_000;
 // Decision 2026-09-25 (#456): three wrong codes, not five, lock the second
 // factor for fifteen minutes — covers both an authenticator code and a
 // recovery code, at sign-in and in the passkey-change proof.
@@ -175,12 +178,20 @@ export async function confirmMfaEnrollment(
   const now = options.now ?? new Date();
   const enrollment = await getPrisma().userMfaEnrollment.findUnique({
     where: { userId },
-    select: { id: true, status: true, sealedSecret: true, lastUsedStep: true },
+    select: { id: true, status: true, sealedSecret: true, lastUsedStep: true, updatedAt: true },
   });
   if (!enrollment || enrollment.status === "ACTIVE") {
     throw new MfaError(
       "MFA_NOT_ENROLLED",
       "Start setting up an authenticator before confirming a code.",
+    );
+  }
+  // Only a setup that was started a moment ago can be confirmed; an older one must be
+  // started again, which asks for a fresh proof.
+  if (!(now.getTime() - enrollment.updatedAt.getTime() <= ENROLLMENT_CONFIRM_WINDOW_MS)) {
+    throw new MfaError(
+      "MFA_NOT_ENROLLED",
+      "That setup has expired. Start setting up an authenticator again.",
     );
   }
 

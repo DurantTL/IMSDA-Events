@@ -20,6 +20,11 @@ on:
   schedule:
     - cron: "0 5 * * *"
     - cron: "0 6 * * *"
+  # Also on every merge to main. GitHub ran the midnight schedule hours late (about 8 to 12 hours, Dec 4-9, 2026), after
+  # the 00-05 deploy window had closed, and by the next night main had moved on, so the night deploy never found an image
+  # for the commit it wanted. Building each merge means the image is ready long before the window.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

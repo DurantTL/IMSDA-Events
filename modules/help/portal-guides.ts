@@ -232,7 +232,7 @@ const writtenPortalGuides: readonly PortalGuide[] = [
       "Submit report files the report for that month with its points. Reports are due the 10th of the next month. After the due date a submitted report closes. Before then you can use Reopen as draft to change it.",
     ],
     steps: [
-      "Open Monthly Records in your club menu. On a phone, tap Records at the bottom.",
+      "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.",
       "Read the list of months. Under each month it says Due with a date, Draft, its points (such as 40 points), or Missing with the date it was due.",
       "Choose Open beside the month you need. It reads View for a closed month. The month you are on says Viewing.",
       "To add a meeting, choose Add meeting note under Meetings in that month. The record fills in from your meeting notes where it can.",
@@ -269,7 +269,7 @@ const writtenPortalGuides: readonly PortalGuide[] = [
       "Submit report files it and closes it to changes.",
     ],
     steps: [
-      "Open Monthly Records in your club menu. On a phone, tap Records at the bottom.",
+      "Open Records in your club menu, then choose Monthly Records. On a phone, tap Records at the bottom.",
       "Find Year-End Report on that page. It is due April 1.",
       "Read the list. Each Pathfinder year (the club's program year, for Pathfinders) shows its dates and whether it is Due, a Draft or Submitted.",
       "Choose Open report. It reads View report once it is submitted.",

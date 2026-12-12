@@ -1,7 +1,7 @@
 /**
  * Master Guide candidate tracking (#1698), pure. A club that switched on the optional "Master Guide tracking" feature keeps
- * a list of candidates: who started and when, their mentor, and where they are in the approval chain (club, then Area
- * Coordinator). Only the two age rules and the order of the steps are enforced; the 1 to 3 year program window is shown and
+ * a list of candidates: who started and when, their mentor, and where they are in the approval chain (club, Area
+ * Coordinator, then conference). Only the two age rules and the order of the steps are enforced; the 1 to 3 year program window is shown and
  * flagged, never a reason to refuse. Nothing here holds a birth date: callers pass the age facts they derived, or a calendar
  * date they just opened and do not keep.
  */
@@ -22,13 +22,14 @@ export const MASTER_GUIDE_MAX_YEARS = 3;
 export const MASTER_GUIDE_MENTOR_MAX_LENGTH = 80;
 
 /** Stored as text and checked here, so a later conference step needs no migration. */
-export const MASTER_GUIDE_STATUSES = ["IN_PROGRESS", "CLUB_APPROVED", "AREA_APPROVED"] as const;
+export const MASTER_GUIDE_STATUSES = ["IN_PROGRESS", "CLUB_APPROVED", "AREA_APPROVED", "CONFERENCE_APPROVED"] as const;
 export type MasterGuideStatus = (typeof MASTER_GUIDE_STATUSES)[number];
 
 export const masterGuideStatusLabels: Record<MasterGuideStatus, string> = {
   IN_PROGRESS: "Working on the requirements",
   CLUB_APPROVED: "Approved by the club. Waiting for the Area Coordinator.",
-  AREA_APPROVED: "Approved by the Area Coordinator.",
+  AREA_APPROVED: "Approved by the Area Coordinator. Waiting for the conference.",
+  CONFERENCE_APPROVED: "Approved by the conference. On the investiture list.",
 };
 
 export function isMasterGuideStatus(value: unknown): value is MasterGuideStatus {
@@ -135,7 +136,8 @@ export function masterGuideWindow(startedOn: string, today: string, clubApproved
 const nextStatus: Record<MasterGuideStatus, MasterGuideStatus | null> = {
   IN_PROGRESS: "CLUB_APPROVED",
   CLUB_APPROVED: "AREA_APPROVED",
-  AREA_APPROVED: null,
+  AREA_APPROVED: "CONFERENCE_APPROVED",
+  CONFERENCE_APPROVED: null,
 };
 
 export function canTransition(from: MasterGuideStatus, to: MasterGuideStatus): boolean {

@@ -380,6 +380,28 @@ export function formatDateRange(startsOn: string, endsOn: string) {
   return `${monthNames[startMonth - 1].slice(0, 3)} ${startDay}, ${startYear} – ${monthNames[endMonth - 1].slice(0, 3)} ${endDay}, ${endYear}`;
 }
 
+const shortMonthLabels = monthNames.map((name) => name.slice(0, 3));
+
+/**
+ * The compact form for event cards: "Oct 9, 2026", "Oct 9–11, 2026" (en dash, no spaces), "Oct 30 – Nov 2, 2026" and
+ * "Dec 30, 2026 – Jan 2, 2027". Day strings in, text out; the year always shows.
+ */
+export function compactDateRange(startsOn: string, endsOn: string) {
+  const [startYear, startMonth, startDay] = startsOn.split("-").map(Number);
+  const [endYear, endMonth, endDay] = endsOn.split("-").map(Number);
+  const start = `${shortMonthLabels[startMonth - 1]} ${startDay}`;
+  const end = `${shortMonthLabels[endMonth - 1]} ${endDay}`;
+  if (startsOn === endsOn) return `${start}, ${startYear}`;
+  if (startYear === endYear && startMonth === endMonth) return `${start}–${endDay}, ${startYear}`;
+  if (startYear === endYear) return `${start} – ${end}, ${startYear}`;
+  return `${start}, ${startYear} – ${end}, ${endYear}`;
+}
+
+/** `compactDateRange` for two moments, read as calendar days in the event's own time zone. */
+export function compactEventDateRange(startsAt: Date, endsAt: Date, timeZone: string) {
+  return compactDateRange(calendarDateIn(startsAt, timeZone), calendarDateIn(endsAt, timeZone));
+}
+
 /** A one-day event's hours in its own time zone ("9:00 AM – 5:00 PM CST"); multi-day events show dates only. */
 export function eventTimeLabel(startsAt: Date, endsAt: Date, timeZone: string) {
   if (calendarDateIn(startsAt, timeZone) !== calendarDateIn(endsAt, timeZone)) return "";

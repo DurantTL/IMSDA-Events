@@ -4,13 +4,11 @@ import { CalendarDays, ChevronRight, MapPin } from "lucide-react";
 import { firstParam } from "@/lib/search-params";
 import { EventsSearchField } from "./events-search-field";
 import { SearchAsYouTypeForm } from "@/components/search-as-you-type";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { NoResultSearchBeacon, PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
-import { addDays, calendarCountLabel, calendarItemStatusLine, formatDateRange, type CalendarItem } from "@/modules/calendar/domain";
+import { addDays, calendarCountLabel, calendarItemActionLabel, calendarItemStatusLine, formatDateRange, type CalendarItem } from "@/modules/calendar/domain";
 import {
   applyEventDirectoryFilters,
   eventDirectoryHref,
@@ -83,6 +81,11 @@ function EventCard({ item, directsClub, featured }: { item: CalendarItem; direct
       {item.clubPortal && (directsClub
         ? open && <Link className="secondary-button open-events-register" href={clubRegistrationEntryPath(decodeURIComponent(item.href!.replace(/^\/events\//, "")))}>Register your club <ChevronRight size={14} aria-hidden="true" /></Link>
         : <p className="open-events-note">Clubs register through their director</p>)}
+      {!item.clubPortal && open && (
+        <Link className="primary-button open-events-register" href={item.href!}>
+          {calendarItemActionLabel(item)}<span className="sr-only">{` for ${item.eventTitle ?? item.title}`}</span> <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      )}
     </li>
   );
 }
@@ -125,13 +128,7 @@ export default async function OpenForRegistrationPage({ searchParams }: { search
 
   return (
     <main className={`public-registration-page public-calendar-page public-home-page ${homeStyles.page} ${styles.directory}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="events" />
-          <div className="public-header-links"><PublicHeaderSessionLinks navLinks={[]} /></div>
-        </div>
-      </header>
+      <PublicSiteBar current="events" />
 
       <PublicMetricsBeacon hits={[
         ...(used.search ? [{ metric: "DIRECTORY_SEARCH" as const }] : []),

@@ -1,0 +1,24 @@
+/* Club charges (#2094): a make-a-charge form and a list of charges that read as one column at 390px. */
+.stack { display: grid; gap: 16px; }
+.panel { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.panelTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.form { display: grid; gap: 10px; }
+.row { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field label { font-weight: 600; }
+.field input[type="text"], .field input[type="email"], .field select { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field small { margin: 4px 0 0; font-weight: 400; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--ink); }
+.check input { flex: none; width: 24px; height: 24px; margin: 10px 0 0; }
+.check span { padding-top: 10px; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.charge { display: grid; gap: 6px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.title { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.amount { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.0625rem); font-weight: 700; }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions > :is(button, a) { min-height: 44px; }
+.linkBox { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--surface-muted, var(--card)); }
+.linkText { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; user-select: all; }
+.empty { margin: 0; }
+.chip { justify-self: start; }

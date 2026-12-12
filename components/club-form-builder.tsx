@@ -562,6 +562,11 @@ function FieldEditor({
                 <input checked={field.autoDate === "TODAY"} onChange={(event) => edit((s) => updateField(s, field.id, { autoDate: event.target.checked ? "TODAY" : undefined }))} type="checkbox" /> Fill in today&apos;s date automatically (read-only on a private link; a director can change it)
               </label>
             )}
+            {field.type === "CHECKBOX" && (
+              <label className="checkbox-row">
+                <input checked={field.defaultChecked === true} onChange={(event) => edit((s) => updateField(s, field.id, { defaultChecked: event.target.checked ? true : undefined }))} type="checkbox" /> Checked to start (the person filling it in can uncheck it)
+              </label>
+            )}
             <label className="checkbox-row">
               <input checked={staffOnly} disabled={lockedSensitive} onChange={(event) => flag("staffOnly", event.target.checked)} type="checkbox" /> Staff only (office use; a private-link filler never sees it)
             </label>

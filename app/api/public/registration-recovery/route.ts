@@ -4,6 +4,7 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { honeypotFieldSchema } from "@/modules/security/honeypot";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
 import {
@@ -91,7 +92,7 @@ async function postHandler(request: Request) {
 
   let rateLimit: RateLimitOutcome | undefined;
   try {
-    const input = requestSchema.parse(await request.json());
+    const input = requestSchema.parse(await readJsonWithLimit(request, 16 * 1024));
     rateLimit = input.action === "access"
       ? await checkRegistrationCodeAccessRateLimit(request, input)
       : await checkRegistrationRecoveryRateLimit(request, input.email);

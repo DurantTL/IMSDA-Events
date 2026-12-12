@@ -47,6 +47,11 @@ export function offeringPlacementPatch(
   };
 }
 
+/** Zero-width spaces, joiners and byte-order marks that a pasted spreadsheet cell can carry; they are invisible but break a name match. */
+export function stripZeroWidth(value: string) {
+  return value.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "");
+}
+
 export function normalizeHonorText(value: string) {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
 }

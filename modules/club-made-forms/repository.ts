@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
 import { formatPersonName } from "@/lib/person-name";
@@ -17,7 +18,10 @@ import { madeFormsLeaderOnly, type MadeFormsViewer } from "@/modules/club-made-f
 import {
   MADE_FORM_MAX_SEND,
   madeFormAnswerRows,
+  madeFormFeeSummary,
   madeFormLinkState,
+  madeFormPaymentCounts,
+  madeFormPaymentState,
   MADE_FORM_CHILD_TYPES,
   madeFormRecipientEmail,
   madeFormTotals,
@@ -27,6 +31,8 @@ import {
   type MadeFormLinkState,
   type MadeFormSendOutcome,
 } from "@/modules/club-made-forms/domain";
+import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
+import { chargeRefundState } from "@/modules/club-payments/charge-domain";
 import { CLUB_MADE_FORM_LINK_TEMPLATE_KEY, clubMadeFormLinkEmailContent } from "@/modules/club-made-forms/link-email";
 
 /**
@@ -42,7 +48,7 @@ const NOT_FOUND = () => new ClubFormError("MADE_FORM_NOT_FOUND", "That form coul
 /** A draft belongs to the year it is first sent in, so one started in August sends to the new year's roster. */
 const effectiveClubYear = (row: { status: string; clubYear: string }, now: Date) => (row.status === "DRAFT" ? clubYearFor(now) : row.clubYear);
 
-const formSelect = { id: true, organizationId: true, clubYear: true, name: true, note: true, questions: true, status: true, closedAt: true, createdAt: true } as const;
+const formSelect = { id: true, organizationId: true, clubYear: true, name: true, note: true, questions: true, fee: true, status: true, closedAt: true, createdAt: true } as const;
 
 async function findForm(organizationId: string, formId: string) {
   // The club is part of the lookup, so another club's form is never found.
@@ -64,7 +70,7 @@ export async function createMadeForm(viewer: ClubFormsViewer, organizationId: st
   await activeClub(organizationId);
   return getPrisma().$transaction(async (tx) => {
     const form = await tx.clubMadeForm.create({
-      data: { organizationId, clubYear: clubYearFor(now), name: input.name, note: input.note, questions: input.questions, createdByAccountId: leader.actor.accountId },
+      data: { organizationId, clubYear: clubYearFor(now), name: input.name, note: input.note, questions: input.questions, ...(input.fee ? { fee: input.fee } : {}), createdByAccountId: leader.actor.accountId },
       select: { id: true },
     });
     const who = viewerAuditFields(leader);
@@ -74,7 +80,7 @@ export async function createMadeForm(viewer: ClubFormsViewer, organizationId: st
       entityType: "ClubMadeForm",
       entityId: form.id,
       summary: "Created a club-made form.",
-      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length, hasFee: input.fee !== null },
     }, tx);
     return { formId: form.id };
   });
@@ -87,7 +93,7 @@ export async function updateMadeForm(viewer: ClubFormsViewer, organizationId: st
   return getPrisma().$transaction(async (tx) => {
     const updated = await tx.clubMadeForm.updateMany({
       where: { id: formId, organizationId, status: "DRAFT" },
-      data: { name: input.name, note: input.note, questions: input.questions },
+      data: { name: input.name, note: input.note, questions: input.questions, fee: input.fee ?? Prisma.DbNull },
     });
     if (updated.count === 0) {
       const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
@@ -101,31 +107,49 @@ export async function updateMadeForm(viewer: ClubFormsViewer, organizationId: st
       entityType: "ClubMadeForm",
       entityId: formId,
       summary: "Saved a club-made form draft.",
-      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length },
+      metadata: { ...who.metadata, organizationId, questionCount: input.questions.length, hasFee: input.fee !== null },
     }, tx);
     return { formId };
   });
 }
 
-/** Deletes a form that has never been sent. Once sent (or closed) it stays. */
+/**
+ * Deletes a form nobody has answered (#2146): a draft, or a sent or closed form with no replies. A form with a reply
+ * stays (close it instead), since replies are the club's records. Every link of the form is locked first, and a
+ * parent's submit spends its link with a guarded update on the same row, so a reply racing this delete either lands
+ * first (and the delete is refused) or finds its link gone and is rolled back. Link emails still waiting to go out are
+ * cancelled; one already sent points at a link that no longer exists.
+ */
 export async function deleteMadeFormDraft(viewer: ClubFormsViewer, organizationId: string, formId: string) {
   const leader = madeFormsLeaderOnly(viewer, organizationId);
   return getPrisma().$transaction(async (tx) => {
-    const deleted = await tx.clubMadeForm.deleteMany({ where: { id: formId, organizationId, status: "DRAFT", links: { none: {} } } });
-    if (deleted.count === 0) {
-      const exists = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true } });
-      if (!exists) throw NOT_FOUND();
-      throw new ClubFormError("MADE_FORM_LOCKED", "This form has been sent, so it can't be deleted. Close it instead.");
+    const form = await tx.clubMadeForm.findFirst({ where: { id: formId, organizationId }, select: { id: true, status: true } });
+    if (!form) throw NOT_FOUND();
+    // The form's row first (NO KEY UPDATE: a send waits on it, but a parent's reply, which only needs a key lock on the
+    // form, doesn't), then every link. A send takes the form's row first too, so the two never cross.
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${form.id} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeFormLink" WHERE "formId" = ${form.id} FOR UPDATE`;
+    const answered = await tx.clubMadeFormReply.findFirst({ where: { formId: form.id }, select: { id: true } });
+    const spent = await tx.clubMadeFormLink.findFirst({ where: { formId: form.id, status: "USED" }, select: { id: true } });
+    if (answered || spent) {
+      throw new ClubFormError("MADE_FORM_LOCKED", "Someone has already answered this form, so it can't be deleted. Close it instead.");
+    }
+    const links = await tx.clubMadeFormLink.findMany({ where: { formId: form.id }, select: { messageId: true } });
+    const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
+    if (messageIds.length > 0) {
+      await tx.messageOutbox.updateMany({ where: { id: { in: messageIds }, status: "PENDING" }, data: { status: "CANCELLED", lastError: "The form was deleted before this was sent." } });
     }
     const who = viewerAuditFields(leader);
     await writeAuditLog({
       actorUserId: who.actorUserId,
-      action: "CLUB_MADE_FORM_DRAFT_DELETED",
+      action: form.status === "DRAFT" && links.length === 0 ? "CLUB_MADE_FORM_DRAFT_DELETED" : "CLUB_MADE_FORM_DELETED",
       entityType: "ClubMadeForm",
-      entityId: formId,
-      summary: "Deleted a club-made form draft.",
-      metadata: { ...who.metadata, organizationId },
+      entityId: form.id,
+      summary: form.status === "DRAFT" && links.length === 0 ? "Deleted a club-made form draft." : "Deleted a club-made form nobody had answered.",
+      // Counts only: no recipient and no form text.
+      metadata: { ...who.metadata, organizationId, withdrawnLinks: links.length },
     }, tx);
+    await tx.clubMadeForm.delete({ where: { id: form.id } });
     return { formId };
   });
 }
@@ -173,6 +197,14 @@ export type MadeFormListRow = Awaited<ReturnType<typeof listMadeForms>>[number];
 /** The answers page's data: who was sent the form, how each is doing, each reply and the totals. Director and deputy only. */
 export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationId: string, formId: string, now = new Date()) {
   madeFormsLeaderOnly(viewer, organizationId);
+  return loadMadeFormTracking(organizationId, formId, now);
+}
+
+/**
+ * The answers page's data with NO viewer check. Only `getMadeFormTracking` (the club's director or deputy) and the help
+ * access reader in `help-access.ts` (after it has checked a live grant on the server) may call it.
+ */
+export async function loadMadeFormTracking(organizationId: string, formId: string, now: Date) {
   const { row, form } = await findForm(organizationId, formId);
   const prisma = getPrisma();
   const [links, replies] = await Promise.all([
@@ -186,9 +218,18 @@ export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationI
     }),
     prisma.clubMadeFormReply.findMany({
       where: { formId: row.id, organizationId },
-      select: { id: true, linkId: true, answers: true, submittedAt: true, paidAt: true },
+      select: { id: true, linkId: true, answers: true, submittedAt: true, paidAt: true, feeCents: true },
     }),
   ]);
+  // How each reply was paid (#2100): the club's charge for it, found by BOTH the reply and this club, so another club's
+  // charge can never count here whatever its link says.
+  const charges = replies.length === 0
+    ? []
+    : await prisma.clubCharge.findMany({
+      where: { organizationId, sourceKind: "FORM_REPLY", formReplyId: { in: replies.map((reply) => reply.id) } },
+      select: { formReplyId: true, status: true, amountCents: true, payerPaysCardFee: true, paidCents: true, refundedCents: true },
+    });
+  const chargeByReply = new Map(charges.flatMap((charge) => (charge.formReplyId ? [[charge.formReplyId, charge] as const] : [])));
   const messageIds = links.flatMap((link) => (link.messageId ? [link.messageId] : []));
   const messages = messageIds.length === 0
     ? []
@@ -210,7 +251,7 @@ export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationI
       delivery: link.messageId ? delivery.get(link.messageId) ?? "UNKNOWN" : "UNKNOWN",
       /** Whether the link can still be withdrawn: open and not past its date. */
       canRevoke: link.status === "OPEN" && link.expiresAt > now,
-      reply: reply ? { id: reply.id, paid: reply.paidAt !== null, paidAt: reply.paidAt?.toISOString() ?? null, rows: madeFormAnswerRows(form.questions, answers) } : null,
+      reply: reply ? paymentFor(reply, chargeByReply.get(reply.id) ?? null, madeFormAnswerRows(form.questions, answers)) : null,
     };
   }).sort((left, right) => left.name.localeCompare(right.name, "en-US"));
   const counts: MadeFormCounts = { ANSWERED: 0, WAITING: 0, EXPIRED: 0 };
@@ -222,23 +263,81 @@ export async function getMadeFormTracking(viewer: ClubFormsViewer, organizationI
     name: form.name,
     note: form.note,
     questions: form.questions,
+    fee: form.fee,
+    feeSummary: madeFormFeeSummary(form.fee),
     members,
     counts,
     totals: madeFormTotals(form.questions, replies.map((reply) => (typeof reply.answers === "object" && reply.answers !== null && !Array.isArray(reply.answers) ? reply.answers as Record<string, unknown> : {}))),
   };
 }
 
-export type MadeFormTracking = Awaited<ReturnType<typeof getMadeFormTracking>>;
+function paymentFor(
+  reply: { id: string; paidAt: Date | null; feeCents: number | null },
+  charge: { status: "OPEN" | "PAID" | "CANCELLED"; amountCents: number; payerPaysCardFee: boolean; paidCents: number | null; refundedCents: number } | null,
+  rows: ReturnType<typeof madeFormAnswerRows>,
+) {
+  const payment = madeFormPaymentState(reply, charge ? { status: charge.status, refundState: chargeRefundState(charge) } : null);
+  return {
+    id: reply.id,
+    /** Whether the money counts as in, by card or by hand. A tick on a form with no fee reads the same as before fees. */
+    paid: madeFormPaymentCounts(payment),
+    payment,
+    /** What the family owed (#2100), null on a form with no fee. */
+    feeCents: reply.feeCents ?? null,
+    paidAt: reply.paidAt?.toISOString() ?? null,
+    rows,
+  };
+}
 
-/** Ticks or unticks Paid on one reply, by hand. The reply must belong to this club's form. */
+export type MadeFormTracking = Awaited<ReturnType<typeof loadMadeFormTracking>>;
+
+/**
+ * Ticks or unticks Paid on one reply, by hand. The reply must belong to this club's form. A reply already paid by card is not
+ * changed by a tick (the money is in the club's account; a refund is made in the club's own payment account, #2095). Ticking
+ * Paid by hand on a reply whose card charge is still open cancels that charge, so the family can't pay twice; that is refused
+ * while a card payment is being confirmed. Clearing the tick opens a charge that tick closed again (without a pay link).
+ */
 export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, paid: boolean, now = new Date()) {
   const leader = madeFormsLeaderOnly(viewer, organizationId);
+  // A card payment that was accepted but never confirmed is settled first, so a stale attempt can't block the tick.
+  const owner = await getPrisma().clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true } });
+  if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { now });
   return getPrisma().$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "formReplyId" = ${replyId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+    const charge = await tx.clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true, status: true } });
+    if (charge?.status === "PAID") {
+      throw new ClubFormError("MADE_FORM_LOCKED", "This was paid by card, so Paid can't be changed here. A refund is made in your club's payment account.");
+    }
+    let cancelledCharge = false;
+    let reopenedCharge = false;
+    if (paid && charge?.status === "OPEN") {
+      const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, activeChargeKey: { not: null } }, select: { id: true } });
+      if (active) throw new ClubFormError("MADE_FORM_LOCKED", "A card payment for this is being confirmed. Try again in a few minutes.");
+      await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "CANCELLED", cancelledAt: now, payTokenHash: null, updatedByAccountId: leader.actor.accountId }, select: { id: true } });
+      cancelledCharge = true;
+    }
+    // The reply must be this club's, on this form. A miss throws, which also undoes a charge cancelled just above.
     const updated = await tx.clubMadeFormReply.updateMany({
       where: { id: replyId, formId, organizationId },
-      data: paid ? { paidAt: now, paidByAccountId: leader.actor.accountId } : { paidAt: null, paidByAccountId: null },
+      data: paid
+        ? { paidAt: now, paidByAccountId: leader.actor.accountId, ...(cancelledCharge ? { cardClosedByTickAt: now } : {}) }
+        : { paidAt: null, paidByAccountId: null },
     });
     if (updated.count === 0) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That reply could not be found.");
+    if (!paid && charge?.status === "CANCELLED") {
+      // Only a charge this tick closed is opened again, and only if no card payment was ever taken on it. It comes back with no
+      // pay link; the director makes a new one from Charges.
+      const closedByTick = await tx.clubMadeFormReply.updateMany({ where: { id: replyId, formId, organizationId, cardClosedByTickAt: { not: null } }, data: { cardClosedByTickAt: null } });
+      if (closedByTick.count > 0) {
+        const reopened = await tx.clubCharge.updateMany({
+          // Money that arrived after the charge was cancelled is recorded on the attempt, not the charge, so an attempt that
+          // succeeded or is still being confirmed also keeps the charge closed. Clearing the tick still clears the tick.
+          where: { id: charge.id, organizationId, status: "CANCELLED", paidAt: null, paidCents: null, cardAttempts: { none: { OR: [{ status: "SUCCEEDED" }, { activeChargeKey: { not: null } }] } } },
+          data: { status: "OPEN", cancelledAt: null, payTokenHash: null, updatedByAccountId: leader.actor.accountId },
+        });
+        reopenedCharge = reopened.count > 0;
+      }
+    }
     const who = viewerAuditFields(leader);
     await writeAuditLog({
       actorUserId: who.actorUserId,
@@ -246,9 +345,9 @@ export async function setMadeFormReplyPaid(viewer: ClubFormsViewer, organization
       entityType: "ClubMadeFormReply",
       entityId: replyId,
       summary: paid ? "Ticked Paid on a club-made form reply." : "Cleared Paid on a club-made form reply.",
-      metadata: { ...who.metadata, organizationId, formId },
+      metadata: { ...who.metadata, organizationId, formId, ...(cancelledCharge ? { cancelledChargeId: charge?.id } : {}), ...(reopenedCharge ? { reopenedChargeId: charge?.id } : {}) },
     }, tx);
-    return { paid };
+    return { paid, reopened: reopenedCharge };
   });
 }
 
@@ -294,6 +393,48 @@ export async function revokeMadeFormLink(viewer: ClubFormsViewer, organizationId
   });
 }
 
+/**
+ * A director or deputy deletes one family's answer to a club-made form, and the family's link with it, so the family can be
+ * sent the form again. Refused when the family paid by card (the money is in the club's account and a refund is made there),
+ * or while a card payment is being confirmed. An unpaid card charge for the answer is cancelled. The audit row says who,
+ * which form and whether it was marked paid, never the answers or the name.
+ */
+export async function deleteMadeFormReply(viewer: ClubFormsViewer, organizationId: string, formId: string, replyId: string, now = new Date()) {
+  const leader = madeFormsLeaderOnly(viewer, organizationId);
+  const owner = await getPrisma().clubCharge.findFirst({ where: { formReplyId: replyId, organizationId }, select: { id: true } });
+  if (owner) await reconcileStaleClubAttempts({ chargeId: owner.id }, { now });
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "formReplyId" = ${replyId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+    const reply = await tx.clubMadeFormReply.findFirst({
+      where: { id: replyId, formId, organizationId },
+      select: { id: true, linkId: true, paidAt: true, feeCents: true },
+    });
+    if (!reply) throw new ClubFormError("MADE_FORM_NOT_FOUND", "That reply could not be found.");
+    const charge = await tx.clubCharge.findFirst({ where: { formReplyId: reply.id, organizationId }, select: { id: true, status: true } });
+    if (charge?.status === "PAID") {
+      throw new ClubFormError("MADE_FORM_LOCKED", "This was paid by card, so it can't be deleted here. A refund is made in your club's payment account.");
+    }
+    if (charge) {
+      const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, OR: [{ activeChargeKey: { not: null } }, { status: "SUCCEEDED" }] }, select: { id: true } });
+      if (active) throw new ClubFormError("MADE_FORM_LOCKED", "A card payment for this is being confirmed. Try again in a few minutes.");
+      if (charge.status === "OPEN") {
+        await tx.clubCharge.update({ where: { id: charge.id }, data: { status: "CANCELLED", cancelledAt: now, payTokenHash: null, updatedByAccountId: leader.actor.accountId }, select: { id: true } });
+      }
+    }
+    const who = viewerAuditFields(leader);
+    await writeAuditLog({
+      actorUserId: who.actorUserId,
+      action: "CLUB_MADE_FORM_REPLY_DELETED",
+      entityType: "ClubMadeFormReply",
+      entityId: reply.id,
+      summary: "Deleted a family's answer to a club-made form.",
+      metadata: { ...who.metadata, organizationId, formId, markedPaid: reply.paidAt !== null, hadFee: reply.feeCents !== null },
+    }, tx);
+    // The link goes with it (the reply is deleted with its link), so the family can be sent the form again.
+    await tx.clubMadeFormLink.delete({ where: { id: reply.linkId } });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Sending
 
@@ -318,7 +459,10 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, bra
   if (row.status === "CLOSED") throw new ClubFormError("MADE_FORM_CLOSED", "This form is closed, so it can't be sent.");
   // The same refusal rules as on save, so a form saved before a rule was added still can't go out.
   parseMadeFormInput(form);
-  const member = await prisma.clubRosterMember.findFirst({ where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" }, select: { id: true } });
+  const member = await prisma.clubRosterMember.findFirst({
+    where: { id: input.rosterMemberId, organizationId: input.organizationId, status: "ACTIVE" },
+    select: { id: true, person: { select: { firstName: true, lastName: true } } },
+  });
   if (!member) throw new ClubFormError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
   const clubYear = effectiveClubYear(row, now);
   const days = clampLinkDays(input.expiresInDays);
@@ -331,10 +475,13 @@ async function createMadeFormLink(leader: MadeFormsViewer, input: LinkInput, bra
     productName: branding.productName,
     days,
     expiresOn: formatInConferenceTime(expiresAt, { month: "long", day: "numeric", year: "numeric" }),
+    personName: member.person ? formatPersonName(member.person) : "",
   });
 
   return prisma.$transaction(async (tx) => {
     // One send per member at a time: a double click queues up behind the first and then sees its link.
+    // The form's row is held (shared) for the send, so a delete (#2146) waits for it or has already gone.
+    await tx.$queryRaw`SELECT "id" FROM "ClubMadeForm" WHERE "id" = ${row.id} FOR SHARE`;
     await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${input.rosterMemberId} FOR UPDATE`;
     const current = await tx.clubMadeForm.findFirst({ where: { id: row.id, organizationId: input.organizationId }, select: { status: true } });
     if (!current) throw NOT_FOUND();

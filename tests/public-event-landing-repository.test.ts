@@ -97,6 +97,7 @@ describe("public event landing repository announcements", () => {
             select: {
               title: true,
               body: true,
+              sections: true,
               audience: true,
               placement: true,
               status: true,

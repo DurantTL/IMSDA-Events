@@ -8,8 +8,9 @@ import { isAccountNavItemActive, type AccountNavItem } from "@/components/accoun
 import { ClubPortalMenuDialog } from "@/components/club-portal-menu-dialog";
 import { isPlainClick } from "@/components/more-launcher-model";
 import { clubNavLinks } from "@/modules/club-rosters/nav-year-links";
-import { clubPhoneBarSplit, type ClubPhoneBarKey } from "@/modules/club-rosters/portal-phone-bar";
+import { clubPhoneBarSplit, clubSheetItems, type ClubPhoneBarKey } from "@/modules/club-rosters/portal-phone-bar";
 import styles from "@/components/club-portal-nav.module.css";
+import pillStyles from "@/components/club-portal-pills.module.css";
 
 const rowFitsQuery = "(min-width: 1024px)";
 
@@ -79,7 +80,7 @@ function ClubPortalNavView({
   const [open, setOpen] = useState<"all" | "more" | null>(null);
   const titleId = useId();
   // The year rides on the links only; active state still compares each item's bare href.
-  const hrefOf = new Map(clubNavLinks(items, base ?? "", years).map(({ item, href }) => [item, href]));
+  const hrefOf = new Map(clubNavLinks([...items, ...items.flatMap((item) => item.pills ?? [])], base ?? "", years).map(({ item, href }) => [item, href]));
   const split = useMemo(() => (phoneBar && base !== undefined ? clubPhoneBarSplit(items, base) : null), [phoneBar, base, items]);
   // A bar with only Home would be a lone button: keep the menu line on a phone then.
   const bar = split && split.bar.length > 1 ? split : null;
@@ -107,9 +108,16 @@ function ClubPortalNavView({
     };
   }, [items]);
 
+  // A tab with pills is lit by its own page only here: its pill is listed beside it and carries the mark.
   const entries = (list: readonly AccountNavItem[]) =>
-    list.map((item) => ({ key: item.href, label: item.label, href: hrefOf.get(item) ?? item.href, current: isAccountNavItemActive(pathname, item) }));
+    list.map((item) => ({ key: item.href, label: item.label, href: hrefOf.get(item) ?? item.href, current: isAccountNavItemActive(pathname, { ...item, pills: undefined }) }));
   const close = () => setOpen(null);
+  // The menu and the More sheet also list each tab's pills (Honors, Class tracking, Forms, Health), so every page stays reachable on a phone.
+  const barTabs = useMemo(() => new Set(bar ? bar.bar.map((entry) => entry.item) : []), [bar]);
+  const sheetEntries = (which: "all" | "more") => entries(which === "more" ? clubSheetItems(items, barTabs) : clubSheetItems(items));
+  const pills = current.pills ?? [];
+  // A tab with a pill row shows that row, and the pill carries the one "page"; its own mark says "true" (the current section).
+  const tabMark = (item: AccountNavItem, active: boolean) => (!active ? undefined : (item.pills?.length ?? 0) > 1 ? "true" : "page");
 
   if (items.length === 0) return null;
   return (
@@ -120,7 +128,7 @@ function ClubPortalNavView({
             {items.map((item) => (
               <li key={item.href}>
                 <Link
-                  aria-current={isAccountNavItemActive(pathname, item) ? "page" : undefined}
+                  aria-current={tabMark(item, isAccountNavItemActive(pathname, item))}
                   className={styles.link}
                   href={hrefOf.get(item) ?? item.href}
                 >
@@ -132,7 +140,7 @@ function ClubPortalNavView({
         </nav>
         <div className={styles.menuline} data-club-portal-menu-line>
           {/* The strip is hidden while this line shows (and the reverse), so only one of them is in the accessibility tree. */}
-          <span className={styles.current} aria-current={isAccountNavItemActive(pathname, current) ? "page" : undefined}>{current.label}</span>
+          <span className={styles.current} aria-current={tabMark(current, isAccountNavItemActive(pathname, current))}>{current.label}</span>
           <button
             ref={menuButtonRef}
             type="button"
@@ -146,13 +154,27 @@ function ClubPortalNavView({
           </button>
         </div>
       </div>
+      {pills.length > 1 && (
+        // The tab's second level: shown on every page of the tab, scrolls sideways when it does not fit.
+        <nav aria-label={`${current.label} pages`} className={pillStyles.pills} data-club-portal-pills>
+          <ul className={pillStyles.pillList}>
+            {pills.map((pill) => (
+              <li key={pill.href}>
+                <Link aria-current={isAccountNavItemActive(pathname, pill) ? "page" : undefined} className={pillStyles.pill} href={hrefOf.get(pill) ?? pill.href}>
+                  {pill.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
       {bar && (
         <nav className={styles.phoneBar} aria-label={`${label} mobile navigation`} data-club-phone-bar>
           {bar.bar.map(({ key, label: text, item }) => {
             const Icon = phoneIcons[key];
             // The strip and the menu line are hidden while the bar shows, so the bar's current item is the one "page".
             return (
-              <Link key={item.href} className={styles.phoneItem} href={hrefOf.get(item) ?? item.href} aria-current={isAccountNavItemActive(pathname, item) ? "page" : undefined}>
+              <Link key={item.href} className={styles.phoneItem} href={hrefOf.get(item) ?? item.href} aria-current={tabMark(item, isAccountNavItemActive(pathname, item))}>
                 <Icon aria-hidden="true" size={22} /><span>{text}</span>
               </Link>
             );
@@ -181,7 +203,7 @@ function ClubPortalNavView({
         <ClubPortalMenuDialog
           titleId={titleId}
           title={menuTitle ?? menuLabel}
-          entries={entries(open === "more" && bar ? bar.more : items)}
+          entries={sheetEntries(open === "more" && bar ? "more" : "all")}
           onClose={close}
           returnTo={open === "more" ? moreRef : menuButtonRef}
         />

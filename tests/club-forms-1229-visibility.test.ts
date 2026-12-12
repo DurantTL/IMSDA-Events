@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const client = {
-  clubFormTemplate: { findUnique: async () => template, findFirst: async () => template },
+  clubFormTemplate: { findUnique: async () => template, findFirst: async () => template, findMany: async () => [] },
   clubFormTemplateVersion: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   clubFormSubmission: { findFirst: mocks.submissionFindFirst, findMany: mocks.submissionFindMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),

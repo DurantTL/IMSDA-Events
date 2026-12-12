@@ -42,7 +42,7 @@ export function ClubTeamWorkspace({
   organizationId: string;
   /** Null for a staff "act as" director (#442): no attendee account to mark "(you)". */
   viewerAccountId: string | null;
-  /** True only for conference staff acting as the club's director who may open People & access (#1277). A director signed in as themselves never sees the link. */
+  /** True only for conference staff acting as the club's director who may open Staff and access (#1277). A director signed in as themselves never sees the link. */
   canOpenPeople?: boolean;
 }) {
   const [team, setTeam] = useState(initialTeam);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { EMAIL_FIELD_MESSAGE, emailAddressSchema } from "@/lib/field-validation";
 import { PREHEADER_MAX_LENGTH } from "@/modules/communications/email-html";
 import { validateMessageTemplate } from "@/modules/communications/templates";
+import { LEGACY_ANNOUNCEMENT_BODY_MAX, SECTION_LIMITS } from "@/modules/communications/announcement-sections";
 
 // The shared email check, lower-cased (#855, #871, #1193); blank is none. The message never echoes the address.
 const optionalEmail = emailAddressSchema;
@@ -172,3 +173,23 @@ export type ClubAssignmentBatchInput = z.infer<
   typeof clubAssignmentBatchInputSchema
 >;
 export type MessageRetryInput = z.infer<typeof messageRetryInputSchema>;
+
+/**
+ * An announcement draft as the composer sends it (#837). A message written as plain Markdown keeps its original rules
+ * (5 to 2000 characters, no `sections`). With `sections`, the stored message is compiled from them on the server, so
+ * the typed `body` is ignored and only the sections are validated (by `resolveAnnouncementContent`).
+ */
+export const announcementDraftSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  body: z.string().trim().max(SECTION_LIMITS.compiledBody).default(""),
+  sections: z.unknown().optional(),
+  preheader: announcementPreheaderField,
+  priority: z.enum(["NORMAL", "IMPORTANT", "URGENT"]).default("NORMAL"),
+  attachmentFileIds: z.array(z.string().trim().min(1).max(64)).max(10).optional(),
+}).superRefine((value, context) => {
+  if (value.sections !== undefined && value.sections !== null) return;
+  if (value.body.length < 5) context.addIssue({ code: "custom", path: ["body"], message: "Write a message of at least 5 characters." });
+  if (value.body.length > LEGACY_ANNOUNCEMENT_BODY_MAX) {
+    context.addIssue({ code: "custom", path: ["body"], message: `The message can be at most ${LEGACY_ANNOUNCEMENT_BODY_MAX} characters.` });
+  }
+});

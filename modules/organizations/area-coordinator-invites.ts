@@ -133,7 +133,7 @@ export async function createAreaCoordinatorInvite(
   const name = input.name.trim();
   const ministries = inviteMinistries(input.ministries);
   if (await findOpenAreaCoordinatorInvite(tx, email)) {
-    throw new AreaCoordinatorInviteError("INVITE_ALREADY_OPEN", `There's already a pending Area Coordinator invite for ${email}. Resend or cancel it from People & access.`);
+    throw new AreaCoordinatorInviteError("INVITE_ALREADY_OPEN", `There's already a pending Area Coordinator invite for ${email}. Resend or cancel it from Staff and access.`);
   }
   const canSend = isAccountEmailConfigured();
   const invite = await tx.areaCoordinatorInvite.create({
@@ -159,7 +159,7 @@ export async function createAreaCoordinatorInvite(
     action: "AREA_COORDINATOR_INVITE_CREATED",
     entityType: "AreaCoordinatorInvite",
     entityId: invite.id,
-    summary: "Invited someone as an Area Coordinator from People & access.",
+    summary: "Invited someone as an Area Coordinator from Staff and access.",
     metadata: { emailQueued: canSend, ministries },
   }, tx);
   return { inviteId: invite.id, messageId };
@@ -331,7 +331,7 @@ export async function resendAreaCoordinatorInvite(inviteId: string, actorUserId:
     });
     if (!invite) throw new AreaCoordinatorInviteError("INVITE_NOT_FOUND", "That invite could not be found.");
     if (invite.status === "PENDING") {
-      throw new AreaCoordinatorInviteError("INVITE_NOT_OPEN", "That invite hasn't been sent yet. A system administrator sends imported invites with the Send button on People & access.");
+      throw new AreaCoordinatorInviteError("INVITE_NOT_OPEN", "That invite hasn't been sent yet. A system administrator sends imported invites with the Send button on Staff and access.");
     }
     if (invite.status !== "SENT") {
       throw new AreaCoordinatorInviteError("INVITE_NOT_OPEN", "That invite was already accepted or cancelled.");

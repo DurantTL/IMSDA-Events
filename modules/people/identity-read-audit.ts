@@ -14,7 +14,9 @@ export type CrossEventReadSurface =
   | "ATTENDEE_PROFILE_PERSONAL"
   | "ATTENDEE_ACCOUNT_SEARCH"
   | "ATTENDEE_ACCOUNT_OPENED"
-  | "PERSON_COMMUNICATIONS";
+  | "PERSON_COMMUNICATIONS"
+  | "ANONYMIZATION_PERSON_SEARCH"
+  | "ANONYMIZATION_PERSON_OPENED";
 
 /**
  * Records that an identity read crossed an event boundary (#128). Ids only:

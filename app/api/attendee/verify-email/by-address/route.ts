@@ -3,6 +3,7 @@ import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { verifyAttendeeEmailByAddress } from "@/modules/attendee-accounts/account-service";
 import {
   ATTENDEE_SESSION_LIFETIME_SECONDS,
@@ -38,7 +39,7 @@ async function postHandler(request: Request) {
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many attempts. Try again later." }, { status: 429 }), rateLimit);
     }
-    const input = schema.parse(await request.json());
+    const input = schema.parse(await readJsonWithLimit(request, 16 * 1024));
     rateLimit = mergeRateLimitOutcomes(rateLimit, await checkAttendeeVerifyByAddressRateLimit(request, input.email));
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many attempts. Try again later." }, { status: 429 }), rateLimit);

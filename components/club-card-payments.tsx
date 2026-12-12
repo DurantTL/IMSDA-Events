@@ -7,7 +7,7 @@ import { conferenceDateFormat } from "@/modules/calendar/conference-format";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
-import { cardStateCopy, clubPaymentProviderLabels, clubPaymentStatusLabels, clubPaymentStatusTones, clubPaymentsEmptyStaffCopy, type ClubPaymentStaffAction, type ConnectResult, connectResultCopy } from "@/modules/club-payments/domain";
+import { cardStateCopy, clubPaymentProviderLabels, type ClubPaymentProviderKey, clubPaymentStatusLabels, clubPaymentStatusTones, clubPaymentsEmptyStaffCopy, type ClubPaymentStaffAction, type ConnectResult, connectResultCopy } from "@/modules/club-payments/domain";
 import type { ClubCardPaymentsPage } from "@/modules/club-payments/page-data";
 import type { StaffConnectionRow } from "@/modules/club-payments/repository";
 import styles from "./club-card-payments.module.css";
@@ -31,19 +31,30 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [busyProvider, setBusyProvider] = useState<ClubPaymentProviderKey | null>(null);
   const copy = cardStateCopy[page.state];
+  // The company the connection is with, for the words around Disconnect. Before one exists, a church chooses.
+  const connectedLabel = page.provider ? clubPaymentProviderLabels[page.provider] : "payment account";
+  const providers = [
+    { key: "SQUARE" as const, configured: page.squareConfigured, testMode: page.testMode },
+    { key: "STRIPE" as const, configured: page.stripeConfigured, testMode: page.stripeTestMode },
+    { key: "PAYPAL" as const, configured: page.paypalConfigured, testMode: page.paypalTestMode },
+  ];
+  const anyConfigured = providers.some((provider) => provider.configured);
   const shown = error ? { tone: "error" as const, message: error } : result ? connectResultCopy[result] : null;
 
-  async function connect() {
+  async function connect(provider: ClubPaymentProviderKey) {
     setError("");
     setBusy(true);
+    setBusyProvider(provider);
     try {
-      const { redirectUrl } = await post(`${base}/connect`);
-      if (!redirectUrl) throw new Error("Square could not be started. Try again.");
+      const { redirectUrl } = await post(`${base}/connect`, { provider });
+      if (!redirectUrl) throw new Error(`${clubPaymentProviderLabels[provider]} could not be started. Try again.`);
       window.location.assign(redirectUrl);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Square could not be started. Try again.");
+      setError(caught instanceof Error ? caught.message : `${clubPaymentProviderLabels[provider]} could not be started. Try again.`);
       setBusy(false);
+      setBusyProvider(null);
     }
   }
 
@@ -53,7 +64,7 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
     try {
       await post(`${base}/disconnect`);
       setConfirming(false);
-      router.replace(`/account/clubs/${organizationId}/card-payments`);
+      router.replace(`/account/clubs/${organizationId}/card-payments${page.provider === "PAYPAL" ? "?result=paypal-disconnected" : ""}`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be done.");
@@ -64,39 +75,58 @@ export function ClubCardPayments({ organizationId, page, result }: { organizatio
 
   return (
     <div className={styles.card}>
-      {page.testMode && page.squareConfigured && <p className="inline-notice">This site is connected to Square&apos;s test mode. No real money moves.</p>}
+      {providers.filter((provider) => provider.configured && provider.testMode && (!page.provider || page.provider === provider.key)).map((provider) => (
+        <p className="inline-notice" key={provider.key}>{`This site is connected to ${clubPaymentProviderLabels[provider.key]}'s test mode. No real money moves.`}</p>
+      ))}
       <p className={styles.state}>{copy.heading}</p>
       <p className={styles.body}>{copy.body}</p>
-      {page.businessName && <p className={styles.meta}>{`Square account: ${page.businessName}`}</p>}
+      {page.businessName && <p className={styles.meta}>{`${connectedLabel} account: ${page.businessName}`}</p>}
       {page.connectedAt && <p className={styles.meta}>{`Connected ${conferenceDateFormat({ dateStyle: "long" }).format(new Date(page.connectedAt))}`}</p>}
-      {!page.featureOn && <p className="inline-notice error">Card payments is switched off for your club, so no card payments can be taken. You can still disconnect Square here.</p>}
-      {page.state === "NOT_CONNECTED" && page.featureOn && !page.squareConfigured && (
+      {!page.featureOn && <p className="inline-notice error">Card payments is switched off for your club, so no card payments can be taken. You can still disconnect {connectedLabel} here.</p>}
+      {page.state === "NOT_CONNECTED" && page.featureOn && !anyConfigured && (
         <p className="inline-notice error">{connectResultCopy["not-configured"].message}</p>
       )}
       <div className={styles.actions}>
         {page.state === "NOT_CONNECTED" ? (
-          !page.featureOn ? null : (
-          <SubmitButton disabled={!page.squareConfigured} icon={<CreditCard aria-hidden="true" size={16} />} label="Connect Square" onClick={() => void connect()} submitting={busy} submittingLabel="Opening Square…" />
-          )
+          !page.featureOn ? null : providers.filter((provider) => provider.configured).map((provider) => (
+            <SubmitButton
+              icon={<CreditCard aria-hidden="true" size={16} />}
+              key={provider.key}
+              label={`Connect ${clubPaymentProviderLabels[provider.key]}`}
+              onClick={() => void connect(provider.key)}
+              submitting={busy && busyProvider === provider.key}
+              submittingLabel={`Opening ${clubPaymentProviderLabels[provider.key]}…`}
+            />
+          ))
         ) : (
           <button className="secondary-button" disabled={busy} onClick={() => setConfirming(true)} type="button">
-            <Unplug aria-hidden="true" size={16} /> Disconnect Square
+            <Unplug aria-hidden="true" size={16} /> {`Disconnect ${connectedLabel}`}
           </button>
         )}
       </div>
       {shown && <FormMessage message={shown.message} tone={shown.tone} />}
+      {page.featureOn && page.state !== "NOT_CONNECTED" && (
+        <p className={styles.meta}><a href={`/account/clubs/${organizationId}/card-payments/charges`}>Open charges</a></p>
+      )}
       <ConfirmDialog
         busy={busy}
         busyLabel="Disconnecting…"
-        confirmLabel="Disconnect Square"
+        confirmLabel={`Disconnect ${connectedLabel}`}
         destructive
         error={error}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void disconnect()}
         open={confirming}
-        title="Disconnect Square?"
+        title={`Disconnect ${connectedLabel}?`}
       >
-        <p>Your club will stop being able to take card payments right away, and Square will be asked to end the connection. The change is recorded. You can connect again later, and the conference will need to approve it again.</p>
+        {page.provider === "PAYPAL" ? (
+          <>
+            <p>Your club will stop being able to take card payments right away. This site cannot end the permission it was given in PayPal. The change is recorded here. You can connect again later, and the conference will need to approve it again.</p>
+            <p>Next step: have the church sign in to its PayPal account and remove the app under Account settings, Data sharing.</p>
+          </>
+        ) : (
+          <p>{`Your club will stop being able to take card payments right away, and ${connectedLabel} will be asked to end the connection. The change is recorded. You can connect again later, and the conference will need to approve it again.`}</p>
+        )}
       </ConfirmDialog>
     </div>
   );
@@ -132,7 +162,7 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
     try {
       await post(`/api/admin/club-payment-connections/${encodeURIComponent(row.id)}`, { action });
       setConfirm(null);
-      setDone(`${staffDoneWords[action]} ${row.clubName}.`);
+      setDone(`${staffDoneWords[action]} ${row.clubName}.${action === "disconnect" && row.provider === "PAYPAL" ? " PayPal still shows the permission until the church removes the app in its PayPal account (Account settings, Data sharing)." : ""}`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be done.");
@@ -189,7 +219,14 @@ export function StaffClubCardPayments({ active, disconnected }: { active: StaffC
         open={confirm !== null}
         title={confirm ? `Disconnect ${confirm.clubName}?` : "Disconnect?"}
       >
-        <p>The club stops being able to take card payments right away, its stored access is deleted, and the payment company is asked to revoke it. The club would have to connect again and be approved again. The change is recorded.</p>
+        {confirm?.provider === "PAYPAL" ? (
+          <>
+            <p>The club stops being able to take card payments right away and its stored connection marker is deleted. This site cannot end the permission it was given in PayPal. The club would have to connect again and be approved again. The change is recorded.</p>
+            <p>Next step: ask the church to sign in to its PayPal account and remove the app under Account settings, Data sharing.</p>
+          </>
+        ) : (
+          <p>The club stops being able to take card payments right away, its stored access is deleted, and the payment company is asked to revoke it. The club would have to connect again and be approved again. The change is recorded.</p>
+        )}
       </ConfirmDialog>
     </>
   );

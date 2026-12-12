@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getAutoEventInfoCards: vi.fn(),
 }));
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/modules/events/public-repository", () => ({ getPublicEventLanding: mocks.getPublicEventLanding }));
 vi.mock("@/modules/event-info-cards/repository", () => ({ getAutoEventInfoCards: mocks.getAutoEventInfoCards }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }));

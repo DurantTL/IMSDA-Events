@@ -23,6 +23,7 @@ vi.mock("@/modules/club-forms/links", () => ({ listClubFormLinks: mocks.listLink
 vi.mock("@/modules/club-forms/outings", () => ({ listOutings: async () => [], getOutingSlipAvailability: async () => ({ enabled: true }) }));
 vi.mock("@/modules/club-made-forms/access", () => ({ madeFormsViewerFromAccess: () => ({ viewer: { kind: "CLUB_LEADER", organizationId: "club-a", actor: { kind: "ATTENDEE", accountId: "acct-1" } } }) }));
 vi.mock("@/modules/club-made-forms/repository", () => ({ listMadeForms: async () => [] }));
+vi.mock("@/modules/club-made-forms/year-state", () => ({ hasUnmovedMadeForms: async () => false }));
 vi.mock("@/modules/club-forms/year-start", () => ({ getClubFormsYearState: async () => ({ startedClubYear: null, yearStarted: false, hasEarlierYears: false }) }));
 
 import ClubFormsPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/forms/page";

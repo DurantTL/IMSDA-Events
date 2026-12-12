@@ -1,0 +1,16 @@
+/* Club card payments setup guide (#2149): numbered steps with picture placeholders, readable at 390px. */
+.guide { display: grid; gap: 12px; }
+.title { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.125rem); font-weight: 700; }
+.intro { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); color: var(--ink); }
+.steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: guide-step; }
+.step { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); counter-increment: guide-step; }
+.stepTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.stepTitle::before { content: counter(guide-step) ". "; }
+.stepBody { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); color: var(--ink); }
+/* The picture placeholder is a plain box with its label in it; replace the whole <figure> with the real screenshot. */
+.placeholder { display: grid; place-items: center; min-height: 120px; margin: 0; padding: 12px; border: 2px dashed var(--line); border-radius: var(--radius-sm); background: var(--card); color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.help { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.helpTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.contact { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); color: var(--ink); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions > a { display: inline-flex; align-items: center; min-height: 44px; }

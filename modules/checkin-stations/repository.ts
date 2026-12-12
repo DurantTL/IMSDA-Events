@@ -120,6 +120,7 @@ export type StationResolution =
 export async function resolveStationToken(
   token: string | undefined,
   now = new Date(),
+  options: { touch?: boolean } = {},
 ): Promise<StationResolution> {
   if (!token) return { ok: false, reason: "UNKNOWN" };
   const tokenHash = hashOpaqueToken(token);
@@ -174,7 +175,8 @@ export async function resolveStationToken(
   const reason = stationInvalidReason(record, permissions, now);
   if (reason || !permissions) return { ok: false, reason: reason ?? "PERMISSION_LOST" };
 
-  if (shouldTouchStation(row.lastSeenAt, now)) {
+  // A background status poll passes touch: false, so it does not make an idle station look in use.
+  if (options.touch !== false && shouldTouchStation(row.lastSeenAt, now)) {
     await getPrisma().checkInStation.updateMany({
       where: { id: row.id, revokedAt: null, stoppedAt: null, lastSeenAt: row.lastSeenAt },
       data: { lastSeenAt: now },
@@ -193,9 +195,9 @@ export async function resolveStationToken(
 }
 
 /** The station for this request's cookie, or null. */
-export async function resolveStation(now = new Date()): Promise<ResolvedStation | null> {
+export async function resolveStation(now = new Date(), options: { touch?: boolean } = {}): Promise<ResolvedStation | null> {
   const token = (await cookies()).get(CHECK_IN_STATION_COOKIE_NAME)?.value;
-  const result = await resolveStationToken(token, now);
+  const result = await resolveStationToken(token, now, options);
   return result.ok ? result.resolved : null;
 }
 

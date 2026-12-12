@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { managementRateLimited, passkeyApiError, readChangeProof, requireOwnStaffSession } from "@/modules/access/passkey-api";
 import { removePasskey, renamePasskey } from "@/modules/access/passkeys";
@@ -14,7 +15,7 @@ async function patchHandler(request: Request, { params }: { params: Promise<{ pa
     const limited = await managementRateLimited(request, account.id);
     if (limited) return limited;
     const { passkeyId } = await params;
-    const { name } = renameSchema.parse(await request.json());
+    const { name } = renameSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
     return Response.json({ passkeys: await renamePasskey(account, passkeyId, name) });
   } catch (error) {
     return passkeyApiError(error, "Renaming a passkey");

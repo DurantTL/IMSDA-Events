@@ -24,11 +24,10 @@ const privateRegistrationHeaders = [
   { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
 ];
 
-// The staff session cookie under its plain and its production `__Host-` name
-// (#1402). A redirect with several `missing` entries applies only when all are absent.
+// The staff session cookie name this environment reads (#1402): the `__Host-`
+// name in production, the plain name otherwise.
 const SESSION_COOKIE_MISSING = [
-  { type: "cookie" as const, key: "imsda_session" },
-  { type: "cookie" as const, key: "__Host-imsda_session" },
+  { type: "cookie" as const, key: process.env.NODE_ENV === "production" ? "__Host-imsda_session" : "imsda_session" },
 ];
 
 const nextConfig: NextConfig = {
@@ -148,6 +147,24 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/api/public/club-forms/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        // A church's private constituency session link (#2047): never cached, never indexed, no referrer.
+        source: "/constituency/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/constituency/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        // A club charge's private pay link (#2094): never cached, never indexed, no referrer.
+        source: "/pay/club/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/club-charges/:path*",
         headers: privateRegistrationHeaders,
       },
       {

@@ -17,7 +17,7 @@ const apiBase = (organizationId: string, formId: string) => `/api/attendee/clubs
 
 async function post(url: string, body?: Record<string, unknown>) {
   const response = await fetch(url, { method: "POST", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
-  const result = await response.json().catch(() => ({})) as { message?: string; sent?: number; results?: SendResult[] };
+  const result = await response.json().catch(() => ({})) as { message?: string; sent?: number; results?: SendResult[]; reopened?: boolean };
   return { ok: response.ok, result };
 }
 
@@ -192,6 +192,46 @@ export function RevokeMadeFormLinkButton({ organizationId, formId, linkId, name 
   );
 }
 
+/** Deletes one family's answer and their link, so the form can be sent to them again. The server refuses an answer paid by card. */
+export function DeleteMadeFormReplyButton({ organizationId, formId, replyId, name, markedPaid = false }: { organizationId: string; formId: string; replyId: string; name: string; markedPaid?: boolean }) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
+
+  async function remove() {
+    if (!(await askConfirm({
+      title: `Delete the answer from ${name}`,
+      body: <p>This deletes their answers and their link. You can send the form to them again afterwards.{markedPaid && " It is ticked Paid: that mark is deleted with the answer, so keep your own record of the payment."} This can&apos;t be undone.</p>,
+      confirmLabel: "Delete answer",
+      destructive: true,
+    }))) return;
+    setSaving(true);
+    setError("");
+    try {
+      const { ok, result } = await post(`${apiBase(organizationId, formId)}/replies/${encodeURIComponent(replyId)}/delete`);
+      if (!ok) {
+        setError(result.message ?? "The answer could not be deleted.");
+        return;
+      }
+      announceClubForms("Answer deleted.");
+      router.refresh();
+    } catch {
+      setError("The answer could not be deleted. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      {confirmDialog}
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete"}<span className="sr-only"> the answer from {name}</span></button>
+      {error && <small className="club-report-problem" role="alert">{error}</small>}
+    </>
+  );
+}
+
 /** Closes the form: links still open stop working and nothing more can be sent. Answers already in stay. */
 export function CloseMadeFormButton({ organizationId, formId, waitingCount }: { organizationId: string; formId: string; waitingCount: number }) {
   const router = useRouter();
@@ -233,19 +273,28 @@ export function CloseMadeFormButton({ organizationId, formId, waitingCount }: { 
 }
 
 /** The director's own Paid tick for one reply. It records what the director collected by hand; no money moves here. */
-export function PaidTick({ organizationId, formId, replyId, paid, name }: { organizationId: string; formId: string; replyId: string; paid: boolean; name: string }) {
+export function PaidTick({ organizationId, formId, replyId, paid, name, closesCardCharge = false }: { organizationId: string; formId: string; replyId: string; paid: boolean; name: string; closesCardCharge?: boolean }) {
   const router = useRouter();
+  const { confirm: askConfirm, confirmDialog } = useConfirm();
   // Moves at once, is held while saving and goes back if the save fails.
   const [checked, setChecked] = useState(paid);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [reopened, setReopened] = useState(false);
 
   async function change(next: boolean) {
     if (saving) return;
+    // Ticking Paid on a reply with an open card payment closes that card payment link, so it is asked first.
+    if (next && closesCardCharge && !(await askConfirm({
+      title: `Mark ${name} as paid`,
+      body: <p>This closes the card payment link for this family. If you clear the tick later, the card payment opens again and you can make a new link from Charges.</p>,
+      confirmLabel: "Mark paid and close the link",
+    }))) return;
     const before = checked;
     setChecked(next);
     setSaving(true);
     setError("");
+    setReopened(false);
     try {
       const { ok, result } = await post(`${apiBase(organizationId, formId)}/replies/${encodeURIComponent(replyId)}/paid`, { paid: next });
       if (!ok) {
@@ -253,6 +302,7 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
         setError(result.message ?? "Paid could not be saved.");
         return;
       }
+      if (result.reopened === true) setReopened(true);
       announceClubForms(savedMessage());
       router.refresh();
     } catch {
@@ -265,27 +315,35 @@ export function PaidTick({ organizationId, formId, replyId, paid, name }: { orga
 
   return (
     <>
+      {confirmDialog}
       <label className="checkbox-label">
         <input checked={checked} disabled={saving} onChange={(event) => void change(event.target.checked)} type="checkbox" />
         Paid<span className="sr-only"> by {name}</span>
       </label>
       {error && <small className="club-report-problem" role="alert">{error}</small>}
+      {reopened && <small className="field-help" role="status">The card payment is open again. Make a new pay link from Charges.</small>}
     </>
   );
 }
 
-/** Deletes a draft that was never sent. The server refuses once it has been sent. */
-export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }: { organizationId: string; formId: string; formsHref: string }) {
+/**
+ * Deletes a form nobody has answered (#2146): a draft, or a sent form with no replies. The server refuses once someone
+ * has answered: a form with replies can only be closed.
+ */
+export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref, sent = false }: { organizationId: string; formId: string; formsHref: string; sent?: boolean }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const { confirm: askConfirm, confirmDialog } = useConfirm();
+  const noun = sent ? "form" : "draft";
 
   async function remove() {
     if (!(await askConfirm({
-      title: "Delete this draft",
-      body: <p>The draft and its questions will be deleted. This can&apos;t be undone.</p>,
-      confirmLabel: "Delete draft",
+      title: `Delete this ${noun}`,
+      body: sent
+        ? <p>Nobody has answered this form yet. The form and its questions will be deleted, and the links already sent will stop working. This can&apos;t be undone.</p>
+        : <p>The draft and its questions will be deleted. This can&apos;t be undone.</p>,
+      confirmLabel: `Delete ${noun}`,
       destructive: true,
     }))) return;
     setSaving(true);
@@ -294,12 +352,12 @@ export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }:
       const response = await fetch(apiBase(organizationId, formId), { method: "DELETE" });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };
-        setError(result.message ?? "The draft could not be deleted.");
+        setError(result.message ?? `The ${noun} could not be deleted.`);
         return;
       }
-      router.push(`${formsHref}?draftDeleted=1`);
+      router.push(sent ? `${formsHref}?deleted=form` : `${formsHref}?draftDeleted=1`);
     } catch {
-      setError("The draft could not be deleted. Check your connection and try again.");
+      setError(`The ${noun} could not be deleted. Check your connection and try again.`);
     } finally {
       setSaving(false);
     }
@@ -308,7 +366,7 @@ export function DeleteMadeFormDraftButton({ organizationId, formId, formsHref }:
   return (
     <>
       {confirmDialog}
-      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : "Delete draft"}</button>
+      <button className="secondary-button" disabled={saving} onClick={remove} type="button">{saving ? "Deleting…" : `Delete ${noun}`}</button>
       {error && <small className="club-report-problem" role="alert">{error}</small>}
     </>
   );

@@ -166,13 +166,16 @@ export function typedProblemMessage(type: FieldValueType, label: string, problem
   return problemMessage(label, problem);
 }
 
+/** The message for a decimal in a priced or credited quantity (#2187). */
+export const WHOLE_NUMBER_MESSAGE = "Enter a whole number.";
+
 /**
  * A message for a list (an error summary) where the field is not beside it (#1451): the one shared phone or email
- * message is prefixed with the field's label, "Cell phone: Enter a 10-digit US number...". Any other message already
+ * message, and the whole-number message (#2187), are prefixed with the field's label, "Cell phone: Enter a 10-digit US number...". Any other message already
  * names what it is about and is returned as it is.
  */
 export function labelledFieldMessage(label: string, message: string) {
-  return (message === PHONE_FIELD_MESSAGE || message === EMAIL_FIELD_MESSAGE) && label.trim() ? `${label.trim()}: ${message}` : message;
+  return (message === PHONE_FIELD_MESSAGE || message === EMAIL_FIELD_MESSAGE || message === WHOLE_NUMBER_MESSAGE) && label.trim() ? `${label.trim()}: ${message}` : message;
 }
 
 /** A phone with its formatting taken away, for comparing an old unusable value with its re-typed self. */

@@ -256,6 +256,12 @@ export function ClubFormRosterAdd({ review, formHref, clubKind }: { review: Rost
                   {Object.entries(clubChurchMemberLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
+              {prefill.directContact && (
+                // Shown, not editable: it is the family's own answer on the form, and only the family changes it later.
+                <p className="field-help club-form-field-wide" id="roster-direct-contact-note" style={{ margin: "4px 0 0" }}>
+                  Youth director contact: the family {prefill.directContact === "AGREED" ? "agreed to" : "declined"} direct contact from the conference youth director. It is saved with the member as the form says, whether you add them or link the form to an existing youth member.
+                </p>
+              )}
             </>
           )}
           <label>

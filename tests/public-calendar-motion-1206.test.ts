@@ -25,6 +25,7 @@ const items = [
   make("camp", "2026-03-10", "2026-03-10", { title: "Day Camp" }),
 ];
 
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/components/public-header-session-links", () => ({ PublicHeaderSessionLinks: () => null }));
 vi.mock("@/modules/calendar/repository", () => ({

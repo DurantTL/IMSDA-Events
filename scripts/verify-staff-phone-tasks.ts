@@ -33,6 +33,7 @@
  *   STAFF_PHONE_ONLY      run only the tasks whose name contains this text
  *   DATABASE_URL          the local database the app uses (read from .env when not exported)
  */
+import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -113,7 +114,7 @@ async function sessionCookie(prisma: PrismaClient, account: StaffAccount) {
   if (!user) throw new Error(`The seeded account ${emails[account]} is missing. Run \`npm run db:seed\` first.`);
   const session = await createDatabaseSession(user.id, null);
   mintedTokens.push(session.token);
-  return { name: staffSessionCookie.legacyName, value: session.token, url: baseUrl, httpOnly: true, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(staffSessionCookie), value: session.token, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }
 
 async function openPage(context: Context, width: number, height = 844) {
@@ -295,8 +296,8 @@ const tasks: Task[] = [
         bar: Array.from(document.querySelectorAll("nav.mobile-nav a.active")).map((link) => link.textContent?.trim()),
       }));
       check(isPhone(width) ? place.bar.length === 1 && /More/.test(place.bar[0] ?? "") : place.rail === 1, "the parent area is lit (People, so More on the phone bar)");
-      check(place.tab, "the parent tab (People and access) is marked");
-      const back = page.locator('main.workspace a:has-text("Back to People")').first();
+      check(place.tab, "the parent tab (Staff and access) is marked");
+      const back = page.locator('main.workspace a:has-text("Back to Staff and access")').first();
       await back.waitFor({ state: "visible", timeout: 5000 });
       await back.click();
       await page.waitForURL(/\/admin\/people(\?|$)/, { timeout: 15000 });

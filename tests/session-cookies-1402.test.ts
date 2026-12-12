@@ -44,11 +44,11 @@ describe("session cookie names (#1402)", () => {
     expect(staffSessionCookie.read(reader({ "__Host-imsda_session": "b" }))).toBeUndefined();
   });
 
-  it("reads the new name first, then the legacy name, in production", () => {
+  it("reads only the __Host- name in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(staffSessionCookie.read(reader({ "__Host-imsda_session": "new", imsda_session: "old" }))).toBe("new");
-    expect(staffSessionCookie.read(reader({ imsda_session: "old" }))).toBe("old");
-    expect(attendeeSessionCookie.read(reader({ imsda_attendee_session: "old" }))).toBe("old");
+    expect(staffSessionCookie.read(reader({ imsda_session: "old" }))).toBeUndefined();
+    expect(attendeeSessionCookie.read(reader({ imsda_attendee_session: "old" }))).toBeUndefined();
     expect(staffSessionCookie.read(reader({}))).toBeUndefined();
   });
 
@@ -85,5 +85,22 @@ describe("proxy legacy cookie migration (#1402)", () => {
     expect(setCookies(run("imsda_session=legacy-token"))).toEqual([]);
     vi.stubEnv("NODE_ENV", "production");
     expect(setCookies(run("__Host-imsda_session=new"))).toEqual([]);
+  });
+});
+
+describe("Google sign-in handoff cookie", () => {
+  it("uses the __Host- name with Path=/ in production, and no Domain", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { oauthHandoffCookie } = await import("@/modules/security/oauth-handoff-cookie");
+    const cookie = oauthHandoffCookie();
+    expect(cookie.name).toBe("__Host-imsda_attendee_oauth");
+    expect(cookie.options).toMatchObject({ secure: true, path: "/", httpOnly: true, sameSite: "lax" });
+    expect(cookie.options).not.toHaveProperty("domain");
+  });
+
+  it("keeps the plain name and narrow path outside production", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const { oauthHandoffCookie } = await import("@/modules/security/oauth-handoff-cookie");
+    expect(oauthHandoffCookie()).toMatchObject({ name: "imsda_attendee_oauth", options: { secure: false, path: "/api/attendee/oauth" } });
   });
 });

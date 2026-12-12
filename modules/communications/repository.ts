@@ -1,6 +1,8 @@
+import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { announcementAttachmentIds, assertAnnouncementFits, describeFilesForAudit, listAnnouncementFiles, setAnnouncementFiles } from "@/modules/communications/message-files";
 import type { MessageFileRecord } from "@/modules/communications/message-file-rules";
+import { parseAnnouncementSections, resolveAnnouncementContent } from "@/modules/communications/announcement-sections";
 
 type AnnouncementRow = Awaited<ReturnType<ReturnType<typeof getPrisma>["announcement"]["findMany"]>>[number];
 
@@ -10,6 +12,8 @@ function toAnnouncementRecord(row: AnnouncementRow, attachments: MessageFileReco
     id: row.id,
     title: row.title,
     body: row.body,
+    // The sections the body was compiled from (#837); null for a message written as plain Markdown.
+    sections: parseAnnouncementSections(row.sections),
     preheader: row.preheader,
     status: row.status,
     priority: row.priority,
@@ -36,15 +40,18 @@ export async function listAnnouncements(eventId: string) {
 export async function createAnnouncement(
   eventId: string,
   createdByUserId: string,
-  input: { title: string; body: string; preheader?: string | null; priority: "NORMAL" | "IMPORTANT" | "URGENT"; attachmentFileIds?: string[] },
+  input: { title: string; body: string; sections?: unknown; preheader?: string | null; priority: "NORMAL" | "IMPORTANT" | "URGENT"; attachmentFileIds?: string[] },
 ) {
+  // With sections, the message is compiled from them here; without, it is the typed body, as before (#837).
+  const content = resolveAnnouncementContent(input);
   return getPrisma().$transaction(async (tx) => {
     const announcement = await tx.announcement.create({
       data: {
         eventId,
         createdByUserId,
         title: input.title,
-        body: input.body,
+        body: content.body,
+        ...(content.sections ? { sections: content.sections } : {}),
         preheader: input.preheader ?? null,
         priority: input.priority,
         audience: { type: "ALL_ATTENDEES" },
@@ -52,7 +59,7 @@ export async function createAnnouncement(
         status: "DRAFT",
       },
     });
-    await assertAnnouncementFits(tx, eventId, { body: input.body, fileIds: input.attachmentFileIds ?? [] });
+    await assertAnnouncementFits(tx, eventId, { body: content.body, fileIds: input.attachmentFileIds ?? [] });
     const fileIds = await setAnnouncementFiles(tx, eventId, announcement.id, input.attachmentFileIds ?? []);
     await tx.auditLog.create({
       data: {
@@ -114,19 +121,23 @@ export async function updateAnnouncementDraft(
   eventId: string,
   announcementId: string,
   actorUserId: string,
-  input: { title: string; body: string; preheader?: string | null; priority: "NORMAL" | "IMPORTANT" | "URGENT"; attachmentFileIds?: string[] },
+  input: { title: string; body: string; sections?: unknown; preheader?: string | null; priority: "NORMAL" | "IMPORTANT" | "URGENT"; attachmentFileIds?: string[] },
 ) {
+  const content = resolveAnnouncementContent(input);
   return getPrisma().$transaction(async (tx) => {
     const existing = await tx.announcement.findFirst({
       where: { id: announcementId, eventId, status: "DRAFT" },
-      select: { id: true, title: true },
+      select: { id: true, title: true, sections: true },
     });
     if (!existing) return null;
     const updated = await tx.announcement.updateMany({
       where: { id: existing.id, eventId, status: "DRAFT" },
       data: {
         title: input.title,
-        body: input.body,
+        body: content.body,
+        // The sections, or cleared when a draft that had them is saved as a plain message (#837). A plain message that
+        // never had sections writes exactly what it always did.
+        ...(content.sections ? { sections: content.sections } : existing.sections !== null && existing.sections !== undefined ? { sections: Prisma.DbNull } : {}),
         priority: input.priority,
         // Left alone when the request does not mention it; blank clears it.
         ...(input.preheader !== undefined ? { preheader: input.preheader } : {}),
@@ -138,8 +149,8 @@ export async function updateAnnouncementDraft(
     // Only a draft's attachments change; a published announcement's files are what was reviewed and sent.
     // The body may now carry pictures, or the files may have changed: the whole message must still fit.
     await assertAnnouncementFits(tx, eventId, {
-      body: input.body,
-      fileIds: input.attachmentFileIds ?? (/msgfile:/.test(input.body) ? await announcementAttachmentIds(tx, existing.id) : []),
+      body: content.body,
+      fileIds: input.attachmentFileIds ?? (/msgfile:/.test(content.body) ? await announcementAttachmentIds(tx, existing.id) : []),
     });
     if (input.attachmentFileIds) await setAnnouncementFiles(tx, eventId, existing.id, input.attachmentFileIds);
     await tx.auditLog.create({

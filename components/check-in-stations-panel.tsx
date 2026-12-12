@@ -138,7 +138,7 @@ export function CheckInStationsPanel({
       </form>
       <div className={styles.cisPanelGate}>
         <p id="cis-gate-help" className={styles.cisPanelHelp}>
-          <strong>Gate mode:</strong> lets a station look up people arriving at the gate. Off by default.
+          <strong>Gate mode:</strong> checks passes and names at an entrance without checking anyone in. A station can look up a person and note that they arrived at the gate. Off by default.
         </p>
         <button
           type="button"

@@ -69,6 +69,8 @@ export function validateRosterResponses(input: {
   ignoredFieldKeys?: readonly string[];
   /** Answers already stored per attendee clientId (#855). */
   previousResponses?: Record<string, Record<string, unknown>>;
+  /** The once-asked answers already stored on the registration, so a saved registration-level answer left alone is not re-blocked (#2187). */
+  previousRegistrationResponses?: Record<string, unknown>;
 }): RosterValidationIssue[] {
   const { definition, roster, registrationResponses, attendees, ignoredFieldKeys } = input;
   const nextIssues: RosterValidationIssue[] = [];
@@ -86,7 +88,7 @@ export function validateRosterResponses(input: {
     registrationResponses,
     projectedUsage,
     "REGISTRATION",
-    { ignoredFieldKeys },
+    { ignoredFieldKeys, previousResponses: input.previousRegistrationResponses },
   );
   nextIssues.push(...registrationValidation.issues.map((issue) => ({
     ...issue,

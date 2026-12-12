@@ -1,5 +1,6 @@
 import { withRequestContext } from "@/lib/request-context";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { clubFormApiError } from "@/modules/club-forms/api-errors";
 import { resolveOpenApplication, submitOpenApplication } from "@/modules/club-forms/open-applications";
@@ -61,8 +62,8 @@ async function postHandler(request: Request, context: RouteContext) {
     if (Number(request.headers.get("content-length") ?? 0) > maximumBodyBytes) {
       return json({ error: "REQUEST_TOO_LARGE", message: "The form is too large." }, { status: 413 }, rateLimit);
     }
-    const body = await request.text();
-    if (Buffer.byteLength(body, "utf8") > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return json({ error: "REQUEST_TOO_LARGE", message: "The form is too large." }, { status: 413 }, rateLimit);
     }
     let parsed: unknown;

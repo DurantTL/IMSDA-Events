@@ -35,7 +35,7 @@ import { staffWorkspaceOptions } from "@/modules/access/workspace-contexts";
 import { adminRoleLanding, type AdminRole, type AdminRoleCounts } from "@/modules/access/admin-roles-domain";
 import {
   eventsAdminHomeItem,
-  helpPageTitle,
+  helpHeaderLabel,
   staffShellPageTitle,
   withCurrentEvent,
 } from "@/components/staff-navigation";
@@ -119,6 +119,8 @@ export function AppShell({
   // The staff-only profile page (#623) lives inside the shell but is no nav item.
   const isProfileRoute = pathname === "/profile" || pathname.startsWith("/profile/");
   // Help & learning (#1077) is open to every staff member and is no nav item: it lights its own link only.
+  // Search belongs to no Home tab, so the Home tabs are not drawn above it.
+  const isSearchRoute = pathname === "/search" || pathname.startsWith("/search/");
   const isHelpRoute = pathname === "/help" || pathname.startsWith("/help/");
   const isSystemRoute = isSystemWorkspacePath(pathname);
   // The header names the page the staff member is on (#685): a `/more/*` page that isn't a nav item names itself instead of reading "More".
@@ -326,8 +328,8 @@ export function AppShell({
         <BrandLink guarded className={styles.brand} section={{ text: "Events", productFirst: true, className: styles.brandText }} />
         <StaffHeaderSearch destinations={searchDestinations} inputId={destinationSearchInputId} />
         <div className={styles.topActions}>
-          <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpPageTitle} aria-current={isHelpRoute ? "page" : undefined}>
-            <LifeBuoy aria-hidden="true" size={18} /><span>{helpPageTitle}</span>
+          <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpHeaderLabel} aria-current={isHelpRoute ? "page" : undefined}>
+            <LifeBuoy aria-hidden="true" size={18} /><span>{helpHeaderLabel}</span>
           </GuardedLink>
           <StaffCreateMenu isSystemAdmin={isSystemAdmin} clubFormsAccess={isSystemAdmin || held.includes("CLUBS_ADMIN")} canManageForms={selectedPermissions.has("MANAGE_FORMS")} eventId={place.inEvent ? selectedEventId : ""} />
           {isSystemAdmin && <AdminAttentionBell />}
@@ -357,7 +359,7 @@ export function AppShell({
             label={place.inEvent ? (selectedEvent?.name ?? "Event") : staffAreaMeta[place.area].label}
             menuLabel={place.inEvent ? "Event menu" : staffAreaMeta[place.area].menuLabel}
             title={place.inEvent ? "Event menu" : staffAreaMeta[place.area].menuLabel}
-            tabs={rowTabs}
+            tabs={isSearchRoute ? [] : rowTabs}
             trailing={showsClubYearSelector(place) ? <ClubsYearSelector /> : place.area === "clubs" && !place.inEvent ? null : openPicker}
           />
           {currentTab?.views && currentTab.views.length > 1 && <StaffViewStrip shell label={`${currentTab.label} views`} views={currentTab.views} />}

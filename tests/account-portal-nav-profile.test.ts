@@ -23,6 +23,7 @@ vi.mock("@/components/account-portal-tabs", () => ({
   },
 }));
 vi.mock("@/components/act-as-banner", () => ({ ActAsBanner: () => null }));
+vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("@/modules/communications/account-banner", () => ({ listAccountBannerAnnouncements: async () => [] }));
 vi.mock("@/components/attendee-sign-in-form", () => ({ AttendeeAuthReturn: () => null }));
 vi.mock("@/components/attendee-sign-out-button", () => ({ AttendeeSignOutButton: () => null }));

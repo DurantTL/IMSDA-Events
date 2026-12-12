@@ -72,8 +72,10 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/clubs/transfers", "System", "System management", "Clubs", "Club member transfers"],
   ["/admin/clubs/awards", "System", "System management", "Clubs", "Club awards"],
   ["/admin/clubs/card-payments", "System", "System management", "Clubs", "Club card payments"],
+  ["/admin/clubs/message-builder", "System", "System management", "Clubs", "Message builder"],
+  ["/admin/clubs/master-guide", "System", "System management", "Clubs", "Master Guide investiture"],
   ["/admin/youth", "System", "System management", "Clubs", "Youth directory"],
-  ["/admin/people", "System", "System management", "People", "People & access"],
+  ["/admin/people", "System", "System management", "People", "Staff and access"],
   ["/admin/health-access", "System", "System management", "People", "Break-glass and legal holds"],
   ["/admin/forms", "System", "System management", "Forms", "All forms"],
   ["/admin/club-forms", "System", "System management", "Forms", "Club forms"],
@@ -107,7 +109,7 @@ const menuRoutes: readonly Menu[] = [
   ["/more/reports", "Event", "Event sidebar", "Reports", "Operational reports"],
   ["/more/health", "Event", "Event sidebar", "Reports", "Operational health"],
   // Event pages that are not sidebar items (More directory and parent links)
-  ["/people/attendees", "Event", "More directory", "People & clubs", "Attendee list"],
+  ["/people/attendees", "Event", "More directory", "People & clubs", "Attendees"],
   ["/imports", "Event", "More directory", "People & clubs", "Imports"],
   ["/staff", "Event", "More directory", "People & clubs", "Team"],
   ["/more/promo-codes", "Event", "More directory", "Sales & content", "Promo codes"],
@@ -134,6 +136,7 @@ const menuRoutes: readonly Menu[] = [
   ["/more/baptism-follow-up", "Event", "More directory", "People & clubs", "Baptism follow-up"],
   ["/more/event-staffing", "Event", "More directory", "People & clubs", "Event staffing"],
   ["/more/recognitions", "Event", "More directory", "People & clubs", "Recognitions"],
+  ["/more/constituency-session", "Event", "More directory", "People & clubs", "Constituency session"],
   ["/more/event-patches", "Event", "More directory", "Event tools", "Event patches"],
   ["/more/emergency-plan", "Event", "More directory", "Event tools", "Emergency plan"],
   ["/more/club-forms", "Event", "More directory", "People & clubs", "Club forms"],
@@ -150,7 +153,7 @@ const aliasRoutes: readonly (readonly [route: string, destinationPath: string])[
   ["/admin/clubs/awards/print", "/admin/clubs/awards"],
   ["/admin/notifications", "/admin/email"],
   ["/admin/background-checks", "/admin/organizations/background-checks"],
-  // Team and Accounts became People & access (#1275); both old addresses redirect to it.
+  // Team and Accounts became Staff and access (#1275); both old addresses redirect to it.
   ["/admin/team", "/admin/people"],
   ["/admin/accounts", "/admin/people"],
 ];
@@ -158,8 +161,11 @@ const aliasRoutes: readonly (readonly [route: string, destinationPath: string])[
 /** Sub-pages reached from a parent page: [route, parent route, source file that links to it]. */
 const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn: string])[] = [
   ["/admin/people/invite-lookup", "/admin/people", "modules/system-admin/people-invite-href.ts"],
+  ["/home/shared-forms", "/home", "components/club-made-form-shared-notice.tsx"],
   ["/admin/site-content/preview", "/admin/site-content", "components/site-content-workspace.tsx"],
   ["/admin/club-forms/public-page/preview", "/admin/club-forms/public-page", "components/public-club-forms-settings.tsx"],
+  ["/admin/club-forms/made-form-samples", "/admin/club-forms", "app/(workspace)/admin/club-forms/page.tsx"],
+  ["/admin/club-forms/made-form-samples/new", "/admin/club-forms/made-form-samples", "app/(workspace)/admin/club-forms/made-form-samples/page.tsx"],
   ["/admin/clubs/health-import", "/admin/clubs/summary", "components/staff-areas.ts"],
   ["/admin/clubs/import", "/admin/clubs/summary", "components/staff-areas.ts"],
   ["/admin/organizations/import", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
@@ -170,7 +176,7 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/check-in/assets", "/check-in", "components/check-in-workspace.tsx"],
   ["/check-in/badges", "/check-in", "components/check-in-workspace.tsx"],
   ["/check-in/passes", "/check-in", "components/check-in-workspace.tsx"],
-  ["/communications/scheduled", "/communications", "components/staff-event-tabs.ts"],
+  ["/communications/scheduled", "/communications", "components/communications-tabs.tsx"],
   ["/admin/event-templates/from-event", "/admin/event-templates", "components/event-template-list.tsx"],
   ["/event-setup/from-template", "/event-setup", "components/event-start-choices.tsx"],
   ["/finance/attendance-reconciliation", "/finance", "components/finance-workspace.tsx"],
@@ -188,6 +194,11 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/more/clubs/reports", "/more/clubs", "modules/club-rosters/event-clubs-views-model.ts"],
   ["/more/emergency-plan/print", "/more/emergency-plan", "components/emergency-plan-workspace.tsx"],
   ["/more/ledger-health", "/finance", "components/finance-workspace.tsx"],
+  ["/more/constituency-session/check-in", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/quorum", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/churches", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/submissions", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
+  ["/more/constituency-session/badges", "/more/constituency-session", "app/(workspace)/more/constituency-session/page.tsx"],
   ["/more/honors/instructors", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/rosters", "/more/honors", "modules/honors/honors-views-model.ts"],
   ["/more/honors/schedule", "/more/honors", "modules/honors/honors-views-model.ts"],
@@ -223,7 +234,7 @@ export function buildRouteMapping(): RouteMappingRow[] {
     rows.push({ route, kind: "reached", oldPlace: "Page link", scope: "Event", destinationPath: parent, label: `Reached from ${parent}`, group: parent, reachedFrom: { parent, linkedIn } });
   }
   rows.push({ route: "/admin", kind: "shell", oldPlace: "System management", scope: "System", destinationPath: "/admin", label: "System administration home", group: "System", note: "Opened from the sidebar's System administration link and the phone System menu bar." });
-  rows.push({ route: "/admin/problem-reports", kind: "reached", oldPlace: "System management", scope: "System", destinationPath: "/admin", label: "Problem reports", group: "/admin", reachedFrom: { parent: "/admin", linkedIn: "app/(workspace)/admin/page.tsx" }, note: "System administrators only. Problems people sent from the Forms help popup, with the technical details they allowed; mark each resolved." });
+  rows.push({ route: "/admin/problem-reports", kind: "reached", oldPlace: "System management", scope: "System", destinationPath: "/admin", label: "Problem reports", group: "/admin", reachedFrom: { parent: "/admin", linkedIn: "app/(workspace)/admin/page.tsx" }, note: "System administrators only. Problems people sent from the Help popup, with the technical details they allowed; mark each resolved." });
   rows.push({ route: "/admin/feature-requests", kind: "reached", oldPlace: "System management", scope: "System", destinationPath: "/admin", label: "Feature requests", group: "/admin", reachedFrom: { parent: "/admin", linkedIn: "app/(workspace)/admin/page.tsx" }, note: "System administrators only. Approve or decline event feature requests; the System home only counts them." });
   for (const hub of Object.values(adminHubs)) {
     rows.push({ route: hub.href, kind: "shell", oldPlace: "Page link", scope: "System", destinationPath: hub.href, label: `${hub.label} hub`, group: "Admin hubs", note: "New in #1569. Opened from its Admin tab (the Admin area's tab row); a card there opens each destination of the group the person can reach." });
@@ -235,6 +246,7 @@ export function buildRouteMapping(): RouteMappingRow[] {
   rows.push({ route: "/more/reports/printouts", kind: "shell", oldPlace: "Page link", scope: "Event", destinationPath: "/more/reports/printouts", label: "Printouts", group: "Reports", note: "New in #1583. Opened from the Reports tab's Printouts view; a card opens each packet, book or form the person can print for this event." });
   rows.push({ route: "/help", kind: "shell", oldPlace: "Page link", scope: "Help", destinationPath: "/help", label: "Help & learning", group: "Help", note: "New in #1077. Opened from the sidebar's pinned Help & learning link and from search; every staff member, including staff with no event." });
   rows.push({ route: "/help/glossary", kind: "reached", oldPlace: "Page link", scope: "Help", destinationPath: "/help", label: "Glossary", group: "/help", reachedFrom: { parent: "/help", linkedIn: "app/(workspace)/help/page.tsx" } });
+  rows.push({ route: "/search", kind: "reached", oldPlace: "Page link", scope: "Help", destinationPath: "/home", label: "Search", group: "/home", reachedFrom: { parent: "/home", linkedIn: "modules/staff-search/domain.ts" }, note: "New in #2109. The full results page behind the header search: opened from a group's See all results link, with filter chips and paging. Any signed-in staff member; it lists only the groups that account may search." });
   rows.push({ route: "/events-admin", kind: "shell", oldPlace: "Page link", scope: "Event", destinationPath: "/events-admin", label: "Events Administrator dashboard", group: "Event administration", note: "The Events Administrator's home, opened from the role switcher. Only people with an active EVENT_ADMIN membership see it, and only for those events." });
   rows.push({ route: "/admin/clubs", kind: "shell", oldPlace: "Page link", scope: "System", destinationPath: "/admin/clubs", label: "Clubs Administrator dashboard", group: "Club administration", note: "The Clubs Administrator's home, opened from the role switcher and the Clubs sidebar. Clubs Administrators and system administrators only." });
   rows.push({
@@ -247,13 +259,20 @@ export function buildRouteMapping(): RouteMappingRow[] {
     reachedFrom: { parent: "/people", linkedIn: "app/(workspace)/people/page.tsx" },
     note: "New in #1512. System administrators only, from the People page's Actions menu; not in the sidebar. Lists attendee profile changes and takes staff corrections of name, phone and shirt size.",
   });
+  rows.push({
+    route: "/people/anonymize", kind: "reached", oldPlace: "Page link", scope: "System", destinationPath: "/people", label: "Anonymize a person", group: "/people",
+    reachedFrom: { parent: "/people", linkedIn: "app/(workspace)/people/page.tsx" },
+    note: "New in #1519. System administrators only, from the People page's Actions menu; not in the sidebar. Carries out an approved deletion request: a reason and a typed confirmation, no second approver, and it cannot be undone from the screen.",
+  });
   return rows;
 }
 
 /** Dynamic detail pages: each is opened from a list or parent page, so none is a row above. A new dynamic page fails the page test until it is listed here with its reason. */
 export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/admin/club-forms/[templateKey]": "Club form builder, opened from Club forms.",
+  "/admin/club-forms/made-form-samples/[sampleId]": "Edit one sample form for clubs, opened from Sample forms for clubs.",
   "/admin/honors/[honorId]": "One honor's requirements, opened from the Honor catalog.",
+  "/admin/clubs/message-builder/[draftId]": "One saved email draft in the builder, opened from Message builder.",
   "/admin/clubs/reports/[organizationId]/[month]": "One club's Monthly Record, opened from Review monthly records.",
   "/admin/clubs/reports/year-end/[organizationId]/[year]": "One club's Year-End Report, read only, opened from the Year-End Reports list.",
   "/admin/event-templates/[templateId]": "Edit one event template, opened from Event templates.",
@@ -268,7 +287,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/admin/organizations/[organizationId]/location": "A church location, from Clubs and churches.",
   "/admin/organizations/[organizationId]/pastor": "A pastor contact, from Clubs and churches.",
   "/admin/organizations/[organizationId]/profile": "A club profile, from Clubs and churches.",
-  "/admin/people/[kind]/[id]": "One person's access, opened from People & access.",
+  "/admin/people/[kind]/[id]": "One person's access, opened from Staff and access.",
   "/finance/invoices/[invoiceId]": "One invoice, opened from Invoices.",
   "/finance/invoices/[invoiceId]/send": "Send one invoice, from the invoice.",
   "/finance/invoices/statements/[partyId]": "One party's statement, from Statements.",
@@ -276,6 +295,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/people/staff-drafts/[draftId]/finish": "Finish one phone, paper or walk-in registration for the registrant, from Phone and paper registrations.",
   "/more/clubs/[organizationId]": "One club's roster, from This event's clubs.",
   "/more/clubs/reports/[organizationId]/[month]": "One Monthly Record, from the event's club reports.",
+  "/home/shared-forms/[formId]": "One club-made form a club shared with this staff member, read only, opened from Shared with you; needs a live grant naming that person.",
   "/help/[guideId]": "One Help & learning guide, opened from the Help hub and from search; only for a viewer who may see it.",
   "/more/health-records/[organizationId]/[memberId]": "One member's health record, opened from the club roster; protected data, so no menu entry.",
   "/more/program-assignments/[runId]": "One assignment run, from Seminar assignments.",

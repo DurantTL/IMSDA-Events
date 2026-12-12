@@ -4,6 +4,7 @@ import {
   remainingEventCapacity,
   type EventRegistrationPhase,
 } from "@/modules/events/lifecycle";
+import { announcementDisplaySource } from "@/modules/communications/announcement-sections";
 import { websiteHost } from "@/modules/system-admin/branding-domain";
 import { closesRegistration, effectiveLifecycleState, type EventLifecycleStateName } from "@/modules/events/lifecycle-state";
 import { publicStatusLine, resolvePublicCapacityStatus, resolvePublicRegistrationStatus } from "@/modules/events/public-registration-status";
@@ -49,6 +50,8 @@ export type PublicAnnouncementPriority = "NORMAL" | "IMPORTANT" | "URGENT";
 export type PublicAnnouncementCandidate = {
   title: string;
   body: string;
+  /** The sections the body was compiled from (#837); shown as plain text. Absent for a plain message. */
+  sections?: unknown;
   audience: unknown;
   placement: string;
   status: string;
@@ -143,7 +146,7 @@ export function buildPublicEventAnnouncementFeed(
       const publishedAt = candidate.publishedAt!;
       return {
         title: candidate.title.trim(),
-        body: candidate.body.trim(),
+        body: announcementDisplaySource(candidate).trim(),
         placement: candidate.placement,
         placementLabel: publicAnnouncementPlacementLabel(candidate.placement),
         priority: candidate.priority,
@@ -374,6 +377,17 @@ export function formatPublicEventSchedule(
 
   // One day: "Saturday, 9:00 AM \u2013 5:00 PM CST". Several days: "Fri 9:00 AM \u2013 Sun 12:00 PM CST", so the days
   // always agree with the date range beside it and the zone is stated once (#1205).
+  // An event saved with no times stores noon UTC for both ends (see event-times.ts); showing that as a clock
+  // time reads as a real "6:00 AM – 6:00 AM", so only the day is shown.
+  const hasNoTime = (date: Date) => date.getUTCHours() === 12 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0;
+  if (hasNoTime(startsAt) && hasNoTime(endsAt)) {
+    return {
+      dateLabel: dates.formatRange(startsAt, endsAt),
+      timeLabel: dayKey.format(startsAt) === dayKey.format(endsAt)
+        ? weekday(startsAt, "long")
+        : `${weekday(startsAt, "short")} \u2013 ${weekday(endsAt, "short")}`,
+    };
+  }
   const startZone = zoneOf(startsAt);
   const endZone = zoneOf(endsAt);
   const zones = startZone === endZone ? ` ${endZone}` : "";

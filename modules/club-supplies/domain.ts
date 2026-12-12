@@ -1,4 +1,4 @@
-import { type HonorCategory, honorCategoryLabels, normalizeHonorCategoryText } from "@/modules/honors/domain";
+import { type HonorCategory, honorCategoryLabels, normalizeHonorCategoryText, stripZeroWidth } from "@/modules/honors/domain";
 
 /**
  * Club supply catalog (#531): AdventSource items (insignia, event patches,
@@ -58,7 +58,7 @@ const GC_SUFFIX = /\s*\(gc\)$/;
  * dropped, and "X - Advanced" read the same as "X, Advanced".
  */
 export function normalizeClubSupplyName(value: string) {
-  let name = value
+  let name = stripZeroWidth(value)
     .normalize("NFKC")
     .replace(/&/g, " and ")
     .replace(/\s+/g, " ")

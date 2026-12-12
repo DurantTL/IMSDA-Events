@@ -96,9 +96,12 @@ function BannerItem({
 export function AccountAnnouncementBanner({
   accountId,
   announcements,
+  className,
 }: {
   accountId: string;
   announcements: AccountBannerAnnouncement[];
+  /** Extra class on the section, for the account shell's thin strip. */
+  className?: string;
 }) {
   const key = storageKeyFor(accountId);
   const getSnapshot = useCallback(() => snapshot(key), [key]);
@@ -121,7 +124,7 @@ export function AccountAnnouncementBanner({
   }
 
   return (
-    <section className="account-announcements" aria-label="Announcements">
+    <section className={className ? `account-announcements ${className}` : "account-announcements"} aria-label="Announcements">
       {shown.map((item) => <BannerItem announcement={item} key={item.id} onDismiss={dismiss} />)}
       {collapsed.length > 0 && (
         <>

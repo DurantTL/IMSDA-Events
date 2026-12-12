@@ -9,6 +9,7 @@ import {
 } from "@/modules/access/mfa-service";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { SESSION_LIFETIME_SECONDS } from "@/modules/access/session-store";
 import { cookies } from "next/headers";
@@ -90,7 +91,7 @@ async function postHandler(request: Request) {
       ), rateLimit);
     }
 
-    const input = challengeSchema.parse(await request.json());
+    const input = challengeSchema.parse(await readJsonWithLimit(request, 16 * 1024));
 
     if (input.action === "describe") {
       const described = await describeMfaChallenge(input.challengeToken);

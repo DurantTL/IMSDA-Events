@@ -65,13 +65,13 @@ describe("Registrations header (#1574)", () => {
     expect(pageOwnsHeader("/people")).toBe(true);
     // The "/people" entry matches that page only: a sub-page without its own header still gets the shell's title.
     expect(pageOwnsHeader("/people/review-queues")).toBe(false);
-    // The Attendee list draws its own header too (#1574, second PR).
+    // Attendees draws its own header too (#1574, second PR).
     expect(pageOwnsHeader("/people/attendees")).toBe(true);
   });
 
-  it("says what a registration is and links to the Attendee list for the event", () => {
+  it("says what a registration is and links to Attendees for the event", () => {
     expect(header).toContain("A registration is one sign-up with everyone it covers.");
-    expect(header).toContain("href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendee list</a>");
+    expect(header).toContain("href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>Attendees</a>");
   });
 
   it("shows Start registration only to someone who can manage registrations, in a new tab, and keeps the Actions gates", () => {

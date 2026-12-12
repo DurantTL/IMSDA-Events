@@ -53,7 +53,7 @@ export function ModuleRequestForm({ eventId, moduleKey, title }: { eventId: stri
         rows={3}
       />
       <small>{reason.length} of {MODULE_REQUEST_REASON_MAX}</small>
-      <button className="primary-button" type="submit" disabled={busy || reason.trim() === ""} aria-label={`Request ${title}`}>
+      <button className="secondary-button" type="submit" disabled={busy || reason.trim() === ""} aria-label={`Request ${title}`}>
         {busy ? "Sending…" : "Request"}
       </button>
       {error && <p className="form-error" role="alert">{error}</p>}

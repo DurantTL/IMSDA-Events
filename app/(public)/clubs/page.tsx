@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BrandLink } from "@/components/brand-link";
-import { PublicExploreNav } from "@/components/public-explore-nav";
-import { PublicHeaderSessionLinks } from "@/components/public-header-session-links";
+import { PublicSiteBar } from "@/components/public-site-bar";
 import { StartAClubCallout } from "@/components/start-a-club-callout";
 import { PublicClubDirectory } from "@/components/public-club-directory";
 import { listPublicClubs } from "@/modules/organizations/public-club-directory";
@@ -39,13 +37,7 @@ export default async function PublicClubsPage({ searchParams }: { searchParams?:
 
   return (
     <main className={`public-registration-page public-calendar-page public-home-page ${homeStyles.page} ${styles.page}`}>
-      <header className="public-registration-header">
-        <div className="public-registration-header-inner">
-          <BrandLink className="public-registration-brand public-event-brand-link" destination="home" wordmark />
-          <PublicExploreNav current="clubs" />
-          <div className="public-header-links"><PublicHeaderSessionLinks navLinks={[]} /></div>
-        </div>
-      </header>
+      <PublicSiteBar current="clubs" />
       <section className={`public-registration-hero calendar-hero public-home-banner ${styles.hero}`}>
         <div>
           <p className="public-registration-eyebrow">{branding.shortName}</p>
