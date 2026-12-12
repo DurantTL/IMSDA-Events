@@ -17,8 +17,11 @@ export type BadgeRow = {
   delegateType: DelegateType;
 };
 
-/** A cap on one sheet, so one request cannot build an unbounded file. A real list is a few hundred. */
-export const MAX_BADGES_PER_SHEET = 3_000;
+/** A cap on one sheet. A bigger PDF takes many seconds and a lot of memory to build, so a long list is printed in parts. */
+export const MAX_BADGES_PER_SHEET = 500;
+
+/** Said by the page and the PDF route when a choice is over the cap. */
+export const BADGES_OVER_CAP_MESSAGE = `That is more than ${MAX_BADGES_PER_SHEET} badges, which is too many for one file. Filter by delegate type or by church and print the sheets one at a time.`;
 
 export function parseBadgeFilters(params: Record<string, string | string[] | undefined>): BadgeFilters {
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value) ?? "";

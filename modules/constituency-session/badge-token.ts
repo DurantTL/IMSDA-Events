@@ -6,9 +6,9 @@ import { BADGE_TOKEN_MAX_LENGTH, DELEGATE_BADGE_PREFIX } from "@/modules/constit
 
 /**
  * A delegate's badge QR (#2047, slice 3). The same kind of signed token as an attendee pass or a club pass, with its own prefix,
- * its own HMAC namespace and its own `t` field, so one kind can never be replayed as another even though all are checked against
- * the one signing secret (no new secret to set or rotate). It carries ids only: the event and the delegate. No name, church,
- * email or clicker number is in it. It opens nothing by itself: only the check-in station, behind a system administrator's
+ * its own HMAC namespace and its own `t` field, so one kind does not verify as another even though all are checked against
+ * the one signing secret (no new secret to set or rotate). It carries ids only: the event and the delegate, with no name, church,
+ * email or clicker number. It opens nothing by itself: only the check-in station, behind a system administrator's
  * sign-in, turns it into a delegate. It has no expiry, because a badge is printed ahead of the session and reprinted for a late
  * change; a delegate who is removed from the list simply no longer resolves.
  */

@@ -17,6 +17,8 @@ import styles from "@/components/constituency-session.module.css";
 import { submitJson } from "@/lib/submit-json";
 import { extractDelegateBadgeToken } from "@/modules/constituency-session/shared";
 
+const NOT_A_BADGE_HINT_MS = 4000;
+
 type CameraState = "idle" | "starting" | "active" | "unsupported" | "denied" | "no-camera" | "decoder-failed" | "error";
 
 const cameraMessages: Partial<Record<CameraState, string>> = {
@@ -44,6 +46,7 @@ export function ConstituencyBadgeScanner({ eventId, checkInHref }: { eventId: st
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // Bumped by every stop so a start still waiting on the camera or the decoder knows it was cancelled.
   const startIdRef = useRef(0);
+  const lastHintRef = useRef(0);
 
   function stop(updateState = true) {
     startIdRef.current += 1;
@@ -109,7 +112,8 @@ export function ConstituencyBadgeScanner({ eventId, checkInHref }: { eventId: st
         decodeFrame = async () => {
           if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null;
           const codes = await detector.detect(video);
-          return codes.map((code) => code.rawValue ?? "").find((value) => extractDelegateBadgeToken(value)) ?? null;
+          const values = codes.map((code) => code.rawValue ?? "").filter((value) => value !== "");
+          return values.find((value) => extractDelegateBadgeToken(value)) ?? values[0] ?? null;
         };
       } else {
         let jsQR: JsQrFunction;
@@ -139,8 +143,15 @@ export function ConstituencyBadgeScanner({ eventId, checkInHref }: { eventId: st
       loopRef.current = createScanLoop({
         tick: async () => {
           const raw = await decodeFrame();
-          const token = raw ? extractDelegateBadgeToken(raw) : null;
-          if (!token || startId !== startIdRef.current) return false;
+          if (!raw || startId !== startIdRef.current) return false;
+          const token = extractDelegateBadgeToken(raw);
+          if (!token) {
+            // A QR code that is not a delegate badge: say so, but at most every few seconds while it stays in view.
+            const at = Date.now();
+            if (at - lastHintRef.current >= NOT_A_BADGE_HINT_MS) { lastHintRef.current = at; setProblem("That is not a delegate badge. Scan the QR code on a delegate's badge."); }
+            return false;
+          }
+          setProblem("");
           // One badge at a time: the camera closes and the delegate opens for check-in.
           stop();
           await open(token);
@@ -171,7 +182,7 @@ export function ConstituencyBadgeScanner({ eventId, checkInHref }: { eventId: st
       ) : (
         <button className="secondary-button" disabled={busy} onClick={() => void start()} type="button"><Camera aria-hidden="true" size={18} /> Scan a badge</button>
       )}
-      <video aria-label="Camera view for scanning a badge" className={cameraOpen ? styles.video : "sr-only"} ref={videoRef} />
+      <video aria-hidden={cameraOpen ? undefined : true} aria-label="Camera view for scanning a badge" className={cameraOpen ? styles.video : "sr-only"} ref={videoRef} tabIndex={-1} />
       <p aria-live="polite" className={styles.help} role="status">
         {state === "starting" ? "Starting the camera…" : state === "active" ? "Hold the camera over the QR code on the delegate's badge." : cameraMessages[state] ?? ""}
       </p>

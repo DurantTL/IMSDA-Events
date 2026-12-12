@@ -10,6 +10,7 @@
 .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .filters label { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
 .filters input, .filters select { min-height: 44px; font: inherit; font-weight: 400; }
+.filters select { max-width: 100%; min-width: 0; }
 .searchField { flex: 1 1 240px; }
 .rowActions { white-space: nowrap; }
 .chipRow { display: flex; flex-wrap: wrap; gap: 6px; }

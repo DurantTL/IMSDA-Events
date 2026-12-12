@@ -6,7 +6,7 @@ import { AttendeePassTokenError } from "@/modules/checkin/attendee-pass-token";
 import { ConstituencyError } from "@/modules/constituency-session/access";
 import { createDelegateBadgeToken, verifyDelegateBadgeToken } from "@/modules/constituency-session/badge-token";
 import { renderBadgePdf } from "@/modules/constituency-session/badge-pdf";
-import { filterBadgeRows, MAX_BADGES_PER_SHEET, type BadgeFilters } from "@/modules/constituency-session/badges-domain";
+import { BADGES_OVER_CAP_MESSAGE, filterBadgeRows, MAX_BADGES_PER_SHEET, type BadgeFilters } from "@/modules/constituency-session/badges-domain";
 import { extractDelegateBadgeToken } from "@/modules/constituency-session/shared";
 import { listDelegates, requireEvent } from "@/modules/constituency-session/repository";
 
@@ -22,7 +22,7 @@ export async function buildBadgeSheet(eventId: string, filters: BadgeFilters, no
   await requireEvent(getPrisma(), eventId);
   const rows = filterBadgeRows(await listDelegates(eventId), filters);
   if (rows.length === 0) throw new ConstituencyError("No delegates match those filters, so there are no badges to print.", "DELEGATE_NOT_FOUND", 404);
-  if (rows.length > MAX_BADGES_PER_SHEET) throw new ConstituencyError("That is too many badges for one file. Choose a delegate type or a church.", "REQUEST_TOO_LARGE", 413);
+  if (rows.length > MAX_BADGES_PER_SHEET) throw new ConstituencyError(BADGES_OVER_CAP_MESSAGE, "REQUEST_TOO_LARGE", 413);
   const pdf = await renderBadgePdf(rows, (row) => createDelegateBadgeToken({ eventId, delegateId: row.id }), now);
   return { pdf, badgeCount: rows.length };
 }
@@ -50,7 +50,7 @@ export async function resolveBadgeScan(eventId: string, scanned: string): Promis
   try {
     delegateId = verifyDelegateBadgeToken(token, { expectedEventId: eventId }).delegateId;
   } catch (error) {
-    if (error instanceof AttendeePassTokenError) {
+    if (error instanceof AttendeePassTokenError && error.code !== "PASS_CONFIGURATION_INVALID") {
       throw new ConstituencyError(error.code === "PASS_EVENT_MISMATCH" ? "That badge is for another event." : "That badge is not valid. Find the delegate by name instead.", "BADGE_INVALID", 400);
     }
     throw error;

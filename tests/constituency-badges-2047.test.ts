@@ -19,7 +19,7 @@ import { createClubPassToken } from "@/modules/checkin/club-pass-token";
 import { renderBadgePdf, BADGES_PER_PAGE } from "@/modules/constituency-session/badge-pdf";
 import { buildBadgeSheet, resolveBadgeScan } from "@/modules/constituency-session/badge-repository";
 import { createDelegateBadgeToken, verifyDelegateBadgeToken } from "@/modules/constituency-session/badge-token";
-import { badgeFileKind, badgeQueryString, filterBadgeRows, hasBadgeFilters, parseBadgeFilters, type BadgeRow } from "@/modules/constituency-session/badges-domain";
+import { BADGES_OVER_CAP_MESSAGE, MAX_BADGES_PER_SHEET, badgeFileKind, badgeQueryString, filterBadgeRows, hasBadgeFilters, parseBadgeFilters, type BadgeRow } from "@/modules/constituency-session/badges-domain";
 import { extractDelegateBadgeToken } from "@/modules/constituency-session/shared";
 
 const secret = "synthetic-badge-secret-that-is-long-enough-0001";
@@ -123,6 +123,15 @@ describe("building a sheet and reading a scan", () => {
     expect(Buffer.from(sheet.pdf).subarray(0, 5).toString()).toBe("%PDF-");
   });
 
+  it("refuses a sheet over the cap with a plain 413, and builds one exactly at the cap", async () => {
+    const many = (count: number) => Array.from({ length: count }, (_, index) => row(String(index)));
+    mocks.listDelegates.mockResolvedValue(many(MAX_BADGES_PER_SHEET + 1));
+    await expect(buildBadgeSheet("event-1", { type: "", church: "" })).rejects.toMatchObject({ code: "REQUEST_TOO_LARGE", status: 413, message: BADGES_OVER_CAP_MESSAGE });
+    expect(BADGES_OVER_CAP_MESSAGE).toMatch(/Filter by delegate type or by church/);
+    mocks.listDelegates.mockResolvedValue(many(MAX_BADGES_PER_SHEET));
+    expect((await buildBadgeSheet("event-1", { type: "", church: "" })).badgeCount).toBe(MAX_BADGES_PER_SHEET);
+  }, 60_000);
+
   it("answers plainly when nothing matches", async () => {
     mocks.listDelegates.mockResolvedValue([row("1")]);
     await expect(buildBadgeSheet("event-1", { type: "AT_LARGE", church: "" })).rejects.toMatchObject({ code: "DELEGATE_NOT_FOUND", status: 404 });
@@ -136,6 +145,10 @@ describe("building a sheet and reading a scan", () => {
     await expect(resolveBadgeScan("event-2", token)).rejects.toMatchObject({ code: "BADGE_INVALID", message: "That badge is for another event." });
     await expect(resolveBadgeScan("event-1", "Delegate Name")).rejects.toMatchObject({ code: "BADGE_INVALID", status: 400 });
     await expect(resolveBadgeScan("event-1", `${token}x`)).rejects.toMatchObject({ code: "BADGE_INVALID" });
+    // A server set-up fault is not "badge is not valid": it is thrown so it is logged and answered as a 500.
+    vi.stubEnv("ATTENDEE_PASS_SIGNING_SECRET_PREVIOUS", "too-short");
+    await expect(resolveBadgeScan("event-1", token)).rejects.toMatchObject({ code: "PASS_CONFIGURATION_INVALID" });
+    vi.stubEnv("ATTENDEE_PASS_SIGNING_SECRET_PREVIOUS", "");
     mocks.findFirst.mockResolvedValue(null);
     await expect(resolveBadgeScan("event-1", token)).rejects.toMatchObject({ code: "DELEGATE_NOT_FOUND", status: 404 });
   });

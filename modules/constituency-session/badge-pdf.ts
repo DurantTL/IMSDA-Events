@@ -6,9 +6,9 @@ import type { BadgeRow } from "@/modules/constituency-session/badges-domain";
 /**
  * The printable badge sheet (#2047, slice 3): US Letter, six badges a page (two across, three down, 4 by 3 inches, thin cut
  * guides). Each badge has the delegate type, the name, the church and area, and a QR code of the badge token for the check-in
- * station. Pure and deterministic: the creation date is passed in, there are no random ids, and the standard Helvetica fonts are
- * used, so the same input gives the same bytes. The token is made by the caller (`tokenFor`), so this file holds no secret.
- * Text the standard font cannot draw falls back to its plain letter or "?", so a name never fails the whole sheet.
+ * station. Meant to be deterministic: the creation date is passed in, there are no random ids, and the standard Helvetica fonts are
+ * used, so the same input should give the same bytes (a test checks this). The token is made by the caller (`tokenFor`), so this file holds no secret.
+ * Text the standard font cannot draw falls back to its plain letter or "?", so an unusual name should not fail the whole sheet.
  */
 
 const PAGE = { width: 612, height: 792 } as const;

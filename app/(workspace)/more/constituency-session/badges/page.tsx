@@ -10,7 +10,7 @@ import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-
 import { staffPageTitles } from "@/components/staff-navigation";
 import { firstParam } from "@/lib/search-params";
 import { CONSTITUENCY_MODULE_KEY, DELEGATE_TYPES, delegateCounts, delegateTypeLabels, filterChoices } from "@/modules/constituency-session/domain";
-import { badgeQueryString, filterBadgeRows, hasBadgeFilters, MAX_BADGES_PER_SHEET, parseBadgeFilters } from "@/modules/constituency-session/badges-domain";
+import { BADGES_OVER_CAP_MESSAGE, badgeQueryString, filterBadgeRows, hasBadgeFilters, MAX_BADGES_PER_SHEET, parseBadgeFilters } from "@/modules/constituency-session/badges-domain";
 import { listDelegates } from "@/modules/constituency-session/repository";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -103,7 +103,7 @@ export default async function ConstituencyBadgesPage({ searchParams }: { searchP
         ) : selected.length === 0 ? (
           <p role="status">No delegates match those filters, so there are no badges to print.</p>
         ) : tooMany ? (
-          <p className="inline-notice error" role="alert">That is too many badges for one file. Choose a delegate type or a church.</p>
+          <p className="inline-notice error" role="alert">{BADGES_OVER_CAP_MESSAGE}</p>
         ) : (
           <>
             <p role="status"><strong>{selected.length}</strong> {noun} on {Math.ceil(selected.length / 6)} {Math.ceil(selected.length / 6) === 1 ? "page" : "pages"}, six to a page.</p>

@@ -74,6 +74,16 @@ describe("the badge PDF route", () => {
     expect(order).toEqual(["build", "audit"]);
   });
 
+  it("answers 413 with the filter-by-type-or-church message when the choice is over the cap", async () => {
+    const { ConstituencyError } = await import("@/modules/constituency-session/access");
+    const { BADGES_OVER_CAP_MESSAGE } = await import("@/modules/constituency-session/badges-domain");
+    mocks.buildBadgeSheet.mockRejectedValue(new ConstituencyError(BADGES_OVER_CAP_MESSAGE, "REQUEST_TOO_LARGE", 413));
+    const response = await getPdf(new Request(`${base}/badges/pdf`), context);
+    expect(response.status).toBe(413);
+    expect((await response.json()).message).toMatch(/Filter by delegate type or by church/);
+    expect(mocks.auditBadgeExport).not.toHaveBeenCalled();
+  });
+
   it("is not audited when no sheet could be made", async () => {
     const { ConstituencyError } = await import("@/modules/constituency-session/access");
     mocks.buildBadgeSheet.mockRejectedValue(new ConstituencyError("No delegates match those filters, so there are no badges to print.", "DELEGATE_NOT_FOUND", 404));
