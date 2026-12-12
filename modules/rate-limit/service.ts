@@ -1329,6 +1329,47 @@ export async function checkClubFormLinkRateLimit(
 }
 
 /**
+ * Budgets for a church's private constituency session link (#2047), per 15 minutes. `read` is opening the page, `submit` is
+ * adding, changing or removing a named delegate. A church's person types a handful of names, so these are generous for one
+ * person and tight for a guesser.
+ */
+const constituencyChurchLinkBudgets = {
+  read: { client: 60, token: 60, clientToken: 30 },
+  submit: { client: 40, token: 40, clientToken: 30 },
+} as const;
+
+export async function checkConstituencyChurchLinkRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof constituencyChurchLinkBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("constituency-church-link-token", token, configuration);
+  const budget = constituencyChurchLinkBudgets[operation];
+  return evaluate([
+    {
+      policy: `constituency-church.link.${operation}.client`,
+      limit: budget.client,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [client],
+    },
+    {
+      policy: `constituency-church.link.${operation}.token`,
+      limit: budget.token,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [tokenHash],
+    },
+    {
+      policy: `constituency-church.link.${operation}.client-token`,
+      limit: budget.clientToken,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [client, tokenHash],
+    },
+  ], configuration);
+}
+
+/**
  * Sending a club form link (#610) emails an address a director typed, so an
  * unlimited one is a way to mail a stranger repeatedly. Held per acting
  * director, per club, per client, and, tightest, per recipient address.

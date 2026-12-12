@@ -45,6 +45,7 @@ page that replaced them.
 | `/clubs/register/[token]` | The person the invitation was emailed to | Link in an invitation email | New club application from an invitation |
 | `/club-forms/[token]` | The person given the private link | Private link from the club | Fill in a club form |
 | `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
+| `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
 | `/register/[eventSlug]` | Anyone | Event address; goes to the event page when it has one | Registration entry for an event |

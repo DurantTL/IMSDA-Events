@@ -150,6 +150,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A church's private constituency session link (#2047): never cached, never indexed, no referrer.
+        source: "/constituency/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/constituency/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // A club charge's private pay link (#2094): never cached, never indexed, no referrer.
         source: "/pay/club/:path*",
         headers: privateRegistrationHeaders,

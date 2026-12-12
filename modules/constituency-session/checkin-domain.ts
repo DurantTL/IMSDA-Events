@@ -6,6 +6,8 @@ import {
   CLICKER_MAX,
   CLICKER_MIN,
   DEFAULT_QUORUM_PERCENT,
+  MAJOR_FRACTION_MAX,
+  MAJOR_FRACTION_MIN,
   QUORUM_PERCENT_MAX,
   QUORUM_PERCENT_MIN,
   RESET_CONFIRMATION,
@@ -41,6 +43,8 @@ export type SeatRow = {
 export type SessionSettings = {
   quorumPercent: number;
   virtualAllowed: boolean;
+  /** Leftover members (1 to 24 of 25) that add a delegate; null until the conference sets it (#2047, slice 4). */
+  majorFractionFrom: number | null;
   meetingOpenedAt: Date | null;
   meetingOpenedByUserId: string | null;
 };
@@ -49,6 +53,7 @@ export type SessionSettings = {
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
   quorumPercent: DEFAULT_QUORUM_PERCENT,
   virtualAllowed: false,
+  majorFractionFrom: null,
   meetingOpenedAt: null,
   meetingOpenedByUserId: null,
 };
@@ -360,6 +365,8 @@ export const checkInSchema = z.object({
 export const settingsSchema = z.object({
   quorumPercent: z.number({ message: "Enter the quorum as a whole percent." }).int("Enter the quorum as a whole percent.").min(QUORUM_PERCENT_MIN, `The quorum must be at least ${QUORUM_PERCENT_MIN} percent.`).max(QUORUM_PERCENT_MAX, `The quorum cannot be more than ${QUORUM_PERCENT_MAX} percent.`),
   virtualAllowed: z.boolean({ message: "Say whether virtual attendance counts." }),
+  /** Absent leaves the saved rule alone; null blanks it. */
+  majorFractionFrom: z.number({ message: "Enter a whole number of members, or leave it blank." }).int("Enter a whole number of members, or leave it blank.").min(MAJOR_FRACTION_MIN, `Enter ${MAJOR_FRACTION_MIN} to ${MAJOR_FRACTION_MAX}, or leave it blank.`).max(MAJOR_FRACTION_MAX, `Enter ${MAJOR_FRACTION_MIN} to ${MAJOR_FRACTION_MAX}, or leave it blank.`).nullable().optional(),
 }).strict();
 export type SessionSettingsForm = z.infer<typeof settingsSchema>;
 

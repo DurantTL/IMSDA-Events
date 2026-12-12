@@ -33,6 +33,9 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   // A club charge's private pay link (#2094): `/pay/club/<token>` and the page's own API.
   ["pay", "club"],
   ["api", "public", "club-charges"],
+  // A church's private constituency session link (#2047): `/constituency/<token>` and the page's own API.
+  ["constituency"],
+  ["api", "public", "constituency", "church"],
   // A private preview of an event page's unpublished changes (#1514).
   ["event-preview"],
   ["api", "public", "event-preview"],

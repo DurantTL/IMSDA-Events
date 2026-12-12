@@ -42,6 +42,9 @@ export const CLICKER_MAX = 9999;
 export const DEFAULT_QUORUM_PERCENT = 51;
 export const QUORUM_PERCENT_MIN = 1;
 export const QUORUM_PERCENT_MAX = 100;
+/** The leftover-members rule for the allotment: a remainder of at least this many (of 25) adds one delegate. Blank until the conference sets it. */
+export const MAJOR_FRACTION_MIN = 1;
+export const MAJOR_FRACTION_MAX = 24;
 /** The word typed to confirm the dry-run reset. */
 export const RESET_CONFIRMATION = "RESET";
 

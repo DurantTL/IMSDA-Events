@@ -120,6 +120,8 @@ const blocksEventId = `${P}_blocks_event`;
 const blocksEventSlug = `${P}-blocks-weekend`;
 // A new club application waiting for a decision, and a private link that opens the form (#817).
 const applicationLinkToken = `${P}-application-link-token-0123456789-abcdefghijklmnopqrstuv`;
+// A church's private constituency session link (#2047, slice 4).
+const constituencyChurchToken = `${P}-constituency-link-token-0123456789-abcdefghijklmnopqrstu`;
 // A class that teaches several honors, on the staff class builder (#812).
 const multiHonorSessionId = `${P}_honor_session`;
 const multiHonorIds = [1, 2, 3, 4].map((index) => `${P}_honor_${index}`);
@@ -447,6 +449,9 @@ const pages: PageSpec[] = [
   { ...staff("constituency-check-in", "/more/constituency-session/check-in", "system-admin"), expectText: /Delegate check-in/ },
   { ...staff("constituency-check-in-form", `/more/constituency-session/check-in?checkin=${P}_delegate_3`, "system-admin"), expectText: /Confirm check-in/ },
   { ...staff("constituency-quorum", "/more/constituency-session/quorum", "system-admin"), expectText: /Quorum dashboard/ },
+  { ...staff("constituency-churches", "/more/constituency-session/churches", "system-admin"), expectText: /Church setup/ },
+  { name: "public-constituency-church-link", path: `/constituency/${constituencyChurchToken}`, role: "visitor", expectText: /Name your church.s delegates/ },
+  { ...staff("constituency-submissions", "/more/constituency-session/submissions", "system-admin"), expectText: /Church submissions/ },
   // Badges (#2047, slice 3): the badge sheet page.
   { ...staff("constituency-badges", "/more/constituency-session/badges", "system-admin"), expectText: /Delegate badges/ },
   staff("issued-assets", "/more/issued-assets"),
@@ -1782,6 +1787,14 @@ async function seedConstituencyDelegates(prisma: PrismaClient) {
     const data = { ...fields, eventId, normalizedName: `${row.firstName} ${row.lastName}`.toLowerCase(), normalizedChurch: row.churchName.toLowerCase() };
     await prisma.constituencyDelegate.upsert({ where: { id }, create: { id, ...data }, update: {} });
   }
+  // One church with a private link (Maple Grove), so the public page the link opens renders for the audit.
+  const { hashOpaqueToken } = await import("../modules/access/tokens");
+  const linkFields = { linkTokenHash: hashOpaqueToken(constituencyChurchToken), linkIssuedAt: new Date(), linkExpiresAt: new Date(Date.now() + 30 * 86_400_000) };
+  await prisma.constituencyChurch.upsert({
+    where: { id: `${P}_constituency_church` },
+    create: { id: `${P}_constituency_church`, eventId, churchName: "Maple Grove", normalizedChurch: "maple grove", memberCount: 60, ...linkFields },
+    update: linkFields,
+  });
 }
 
 /**
@@ -5407,6 +5420,7 @@ async function main() {
       await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "attendee-community" } }).catch(() => undefined);
     }
     await prisma.constituencySessionSettings.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session settings: ${error.message}`));
+    await prisma.constituencyChurch.deleteMany({ where: { id: { startsWith: `${P}_constituency_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency church: ${error.message}`));
     await prisma.constituencyDelegate.deleteMany({ where: { id: { startsWith: `${P}_delegate_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic delegates: ${error.message}`));
     if (constituencyModuleCreated) {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "constituency-session" } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session module row: ${error.message}`));

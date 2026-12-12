@@ -134,6 +134,18 @@ describe("what the routes accept", () => {
     expect(mocks.checkInDelegate).not.toHaveBeenCalled();
   });
 
+  it("accepts the leftover-members rule as 1 to 24 or blank, and rejects anything else", async () => {
+    mocks.saveSessionSettings.mockResolvedValue({});
+    for (const value of [1, 13, 24, null]) {
+      expect((await patchSettings(new Request(`${base}/settings`, json({ quorumPercent: 51, virtualAllowed: false, majorFractionFrom: value }, "PATCH")), context)).status).toBe(200);
+    }
+    for (const value of [0, 25, 12.5, "13", -1]) {
+      const bad = await patchSettings(new Request(`${base}/settings`, json({ quorumPercent: 51, virtualAllowed: false, majorFractionFrom: value }, "PATCH")), context);
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toMatchObject({ error: "INVALID_REQUEST", field: "majorFractionFrom" });
+    }
+  });
+
   it("passes a reset body to the repository, which is what insists on the typed word", async () => {
     mocks.resetCheckIns.mockImplementation(async () => {
       const { ConstituencyError } = await import("@/modules/constituency-session/access");
