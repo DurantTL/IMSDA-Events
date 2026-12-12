@@ -1,0 +1,58 @@
+/* Saved people lists in the form creator (#2185). */
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.row > label {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.tableWrap {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+}
+
+.remove {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.result {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--secondary-bg);
+}
+
+.pickList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pickItem {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pickText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

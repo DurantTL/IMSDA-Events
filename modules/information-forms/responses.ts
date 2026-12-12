@@ -3,7 +3,7 @@ import "server-only";
 import { InformationFormStatus, InformationFormVersionStatus, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { fieldDisplayLabel, isFieldVisible, validateTestResponses } from "@/modules/forms/definition";
-import { parseInformationFormDefinition, parseStoredInformationFormDefinition, informationFormFields, type InformationFormDefinition } from "@/modules/information-forms/definition";
+import { isDisplayOnlyDefinition, parseInformationFormDefinition, parseStoredInformationFormDefinition, informationFormFields, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { InformationFormError } from "@/modules/information-forms/errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
@@ -261,6 +261,8 @@ export async function storeInformationFormResponse(input: {
     throw new InformationFormError("ALREADY_ANSWERED", "You have already answered this form. Thank you.");
   }
   const definition = parseInformationFormDefinition(version.definition);
+  // A display-only form (#2185) shows information and has nothing to answer, so no answer is stored whatever page sent it.
+  if (isDisplayOnlyDefinition(definition)) throw new InformationFormError("NOT_ALLOWED", "This form only shows information. It does not take answers.");
   // Only keys the version asks (and shows) are kept, so a stray key can never be stored.
   const answers: Record<string, unknown> = {};
   for (const field of informationFormFields(definition)) {

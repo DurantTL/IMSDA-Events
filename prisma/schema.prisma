@@ -981,6 +981,7 @@ model User {
   importRuns                ImportRun[]
   createdRegistrationForms  RegistrationForm[]        @relation("RegistrationFormCreatedBy")
   createdInformationForms         InformationForm[]        @relation("InformationFormCreatedBy")
+  createdFormRosters              FormRoster[]             @relation("FormRosterCreatedBy")
   createdInformationFormVersions  InformationFormVersion[] @relation("InformationFormVersionCreatedBy")
   createdFormVersions       RegistrationFormVersion[] @relation("RegistrationFormVersionCreatedBy")
   formTestSubmissions       FormTestSubmission[]      @relation("FormTestSubmissionSubmittedBy")
@@ -2326,6 +2327,7 @@ model Event {
   awardItems                          EventAwardItem[]
   registrationForms                   RegistrationForm[]
   informationForms                    InformationForm[]
+  formRosters                         FormRoster[]
   debrief                             EventDebrief?                    @relation("EventDebrief")
   debriefsCarriedHere                 EventDebrief[]                   @relation("EventDebriefCarriedFrom")
   budgetCostLines                     EventBudgetCostLine[]            @relation("EventBudgetCostLines")
@@ -5779,6 +5781,49 @@ model InformationForm {
   @@unique([eventId, purpose])
   @@index([scope, status, updatedAt])
   @@index([eventId, status, updatedAt])
+}
+
+enum FormRosterEntrySource {
+  PASTED
+  MANUAL
+  PERSON
+}
+
+/// A saved list of people (#2185) that staff build in the form creator and reuse across forms. It is personal data: only a
+/// system administrator (a general list) or staff with MANAGE_FORMS on the event (an event list) may read or change it, and
+/// every change is audited by counts only. It is a plain list: nothing here decides who may fill a form.
+model FormRoster {
+  id              String                @id @default(cuid())
+  scope           InformationFormScope
+  eventId         String?
+  scopeKey        String
+  name            String
+  createdByUserId String
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  event     Event?             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdBy User               @relation("FormRosterCreatedBy", fields: [createdByUserId], references: [id])
+  entries   FormRosterEntry[]
+
+  @@unique([scopeKey, name])
+  @@index([scope, updatedAt])
+  @@index([eventId, updatedAt])
+}
+
+/// One person on a saved list: a lower-cased email (unique within the list) and the name as given. `source` says how it was added.
+model FormRosterEntry {
+  id        String                @id @default(cuid())
+  rosterId  String
+  email     String
+  name      String                @default("")
+  source    FormRosterEntrySource
+  createdAt DateTime              @default(now())
+
+  roster FormRoster @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+
+  @@unique([rosterId, email])
+  @@index([rosterId, createdAt])
 }
 
 /// One version of an information form's definition. Once PUBLISHED the definition never changes; a later publish

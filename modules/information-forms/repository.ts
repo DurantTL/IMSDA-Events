@@ -12,7 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { loadFormTemplate } from "@/modules/forms/seeded-templates";
 import { slugCandidate, slugify } from "@/modules/forms/slug";
-import { blankInformationFormDefinition, parseInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
+import { blankDisplayOnlyFormDefinition, blankInformationFormDefinition, parseInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeKeyFor, scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { parseAlertRecipients } from "@/modules/club-forms/alert-recipients";
 import { InformationFormError } from "@/modules/information-forms/errors";
@@ -82,7 +82,7 @@ export async function getInformationForm(target: InformationFormTarget, formId: 
 export async function createInformationForm(
   target: InformationFormTarget,
   actorUserId: string,
-  input: { name: string; fillAccess?: InformationFormFillAccess; templateKey?: string; definition?: unknown },
+  input: { name: string; fillAccess?: InformationFormFillAccess; templateKey?: string; definition?: unknown; displayOnly?: boolean },
 ) {
   const prisma = getPrisma();
   let definition: InformationFormDefinition;
@@ -94,7 +94,7 @@ export async function createInformationForm(
     sourceTemplateVersionId = template.versionId ?? null;
   } else {
     definition = input.definition === undefined
-      ? blankInformationFormDefinition(input.name)
+      ? (input.displayOnly ? blankDisplayOnlyFormDefinition(input.name) : blankInformationFormDefinition(input.name))
       : parseInformationFormDefinition({ ...(input.definition as object), title: input.name });
   }
   const baseSlug = slugify(input.name);
@@ -115,7 +115,7 @@ export async function createInformationForm(
           },
           include: formInclude,
         });
-        await audit(tx, target, actorUserId, form.id, "INFORMATION_FORM_CREATED", `Created the information form ${form.name}.`, { slug, ...(input.templateKey ? { templateKey: input.templateKey } : {}) });
+        await audit(tx, target, actorUserId, form.id, "INFORMATION_FORM_CREATED", `Created the information form ${form.name}.`, { slug, ...(input.templateKey ? { templateKey: input.templateKey } : {}), ...(input.displayOnly && !input.templateKey && input.definition === undefined ? { displayOnly: true } : {}) });
         return form;
       });
     } catch (error) {

@@ -24,6 +24,8 @@ export const createInformationFormSchema = z.object({
   templateKey: z.string().trim().min(1).max(80).optional(),
   /** Start from a given definition instead of the blank starter. Ignored when `templateKey` is given. */
   definition: z.unknown().optional(),
+  /** Start a display-only form (#2185): one Information block, no questions. Ignored when `templateKey` or `definition` is given. */
+  displayOnly: z.boolean().optional(),
 }).strict();
 
 export const saveInformationFormDraftSchema = z.object({

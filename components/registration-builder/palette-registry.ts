@@ -247,7 +247,7 @@ const typeEntrySpecs: TypeEntrySpec[] = [
       { key: "working_on", label: "Working on this year", type: "TEXT", required: false },
     ],
   }) },
-  { type: "INFORMATION", label: "Information", description: "A heading, text and an optional highlighted note. Shown, never answered", group: PALETTE_GROUP_IDS.general, icon: Info, keywords: ["information", "info", "note", "notice", "text", "heading", "instructions", "explain"], informationForm: false, extra: () => ({ information: { text: INFORMATION_PLACEHOLDER_TEXT } }) },
+  { type: "INFORMATION", label: "Information", description: "A heading, text and an optional highlighted note. Shown, never answered", group: PALETTE_GROUP_IDS.general, icon: Info, keywords: ["information", "info", "note", "notice", "text", "heading", "instructions", "explain"], extra: () => ({ information: { text: INFORMATION_PLACEHOLDER_TEXT } }) },
   { type: "CALCULATED", label: "Automatic fee", description: "A fixed fee added to the total", group: PALETTE_GROUP_IDS.money, icon: Calculator, keywords: ["price", "registration fee", "cost", "charge", "payment"] },
 ];
 

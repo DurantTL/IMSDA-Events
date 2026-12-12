@@ -44,6 +44,8 @@ export function InformationFormsHome({ config, forms, templates }: { config: Inf
   const [name, setName] = useState("");
   const [fillAccess, setFillAccess] = useState<InformationFillAccess>("ANYONE_WITH_LINK");
   const [templateKey, setTemplateKey] = useState("");
+  // A form that only shows information and collects no answers (#2185).
+  const [displayOnly, setDisplayOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sorted = useTableSort(forms, FORM_SORT);
@@ -51,7 +53,7 @@ export function InformationFormsHome({ config, forms, templates }: { config: Inf
   const allowNavigation = useUnsavedChangesGuard(creating && name.trim() !== "");
 
   function closeCreating() {
-    setCreating(false); setError(""); setName(""); setFillAccess("ANYONE_WITH_LINK"); setTemplateKey("");
+    setCreating(false); setError(""); setName(""); setFillAccess("ANYONE_WITH_LINK"); setTemplateKey(""); setDisplayOnly(false);
   }
 
   async function create() {
@@ -60,7 +62,7 @@ export function InformationFormsHome({ config, forms, templates }: { config: Inf
     try {
       const response = await fetch(informationApiBase(config), {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), fillAccess, ...(templateKey ? { templateKey } : {}) }),
+        body: JSON.stringify({ name: name.trim(), fillAccess, ...(templateKey ? { templateKey } : {}), ...(displayOnly && !templateKey ? { displayOnly: true } : {}) }),
       });
       const result = await response.json().catch(() => ({})) as { form?: { id: string }; message?: unknown };
       if (!response.ok || !result.form) throw new Error(typeof result.message === "string" && result.message ? result.message : "Unable to create this form.");
@@ -95,6 +97,15 @@ export function InformationFormsHome({ config, forms, templates }: { config: Inf
                 {templates.map((template) => <option key={template.key} value={template.key}>{template.name}</option>)}
               </select>
             </label>
+            {!templateKey && (
+              <label>What it does
+                <select name="information-form-kind" value={displayOnly ? "display" : "answers"} onChange={(event) => setDisplayOnly(event.target.value === "display")}>
+                  <option value="answers">Collects answers</option>
+                  <option value="display">Shows information only (no answers)</option>
+                </select>
+              </label>
+            )}
+            {!templateKey && displayOnly && <p className="field-help">A notice, instructions or a handout. It has no questions and no Submit button, so nothing is collected. Add more information blocks in the builder.</p>}
             {templateKey && <p className="field-help">{templates.find((template) => template.key === templateKey)?.description}</p>}
             {templates.length === 0 && <p className="field-help">No information form templates yet. A system administrator can add one in Form templates by setting who it is for to &ldquo;Information&rdquo;.</p>}
             {error && <p className="form-error" role="alert">{error}</p>}
