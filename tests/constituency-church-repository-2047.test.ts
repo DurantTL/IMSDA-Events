@@ -11,6 +11,7 @@ const store = vi.hoisted(() => ({
   submissions: [] as Row[],
   delegates: [] as Row[],
   audits: [] as Array<Record<string, unknown>>,
+  majorFractionFrom: null as number | null,
   moduleOn: true,
   nextId: 1,
 }));
@@ -48,6 +49,7 @@ vi.mock("@/lib/prisma", () => {
   const tx = {
     event: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === "event-1" ? { id: "event-1" } : null) },
     organization: { findMany: async () => [] },
+    constituencySessionSettings: { findUnique: async () => ({ majorFractionFrom: store.majorFractionFrom }) },
     constituencyChurch: {
       ...table(() => store.churches, () => ({ event: { name: "Constituency Session 2027" } })),
       create: async ({ data }: { data: Record<string, unknown> }) => make(store.churches, "church", { memberCount: null, linkTokenHash: null, linkExpiresAt: null, ...data }),
@@ -94,6 +96,7 @@ async function churchWithLink(name = "Maple Grove") {
 }
 
 beforeEach(() => {
+  store.majorFractionFrom = null;
   store.churches.length = 0;
   store.submissions.length = 0;
   store.delegates.length = 0;
@@ -320,6 +323,19 @@ describe("church setup and allotment", () => {
     expect(row.allotment).toMatchObject({ allotted: 2, regular: 3, over: true });
     const review = await listReview("event-1");
     expect(review.waiting.every((entry) => entry.allotment.over)).toBe(true);
+  });
+
+  it("adds a delegate for a leftover only once the conference sets the rule", async () => {
+    await saveChurchMembers("event-1", "admin-1", { churchName: "Maple Grove", memberCount: 38 });
+    store.delegates.push(listedDelegate());
+    const token = await churchWithLink();
+    await submitForChurch(token, person({ firstName: "Casey", lastName: "Newcomer" }), NOW);
+    expect((await listChurchOverview("event-1"))[0].allotment).toMatchObject({ allotted: 2, regular: 2 });
+    expect((await resolveChurchLink(token, NOW))?.majorFractionFrom).toBeNull();
+    store.majorFractionFrom = 13;
+    expect((await listChurchOverview("event-1"))[0].allotment).toMatchObject({ allotted: 3 });
+    expect((await listReview("event-1")).waiting[0].allotment).toMatchObject({ allotted: 3 });
+    expect((await resolveChurchLink(token, NOW))?.majorFractionFrom).toBe(13);
   });
 
   it("shows a church with delegates on the list but no setup yet, with the allotment not worked out", async () => {

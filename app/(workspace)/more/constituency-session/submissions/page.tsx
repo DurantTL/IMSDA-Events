@@ -11,8 +11,8 @@ import { cardCell } from "@/components/table-card-labels";
 import { dateTimeInZone } from "@/lib/format-date-time";
 import { formatPersonName } from "@/lib/person-name";
 import { firstParam } from "@/lib/search-params";
-import { allotmentSentence } from "@/modules/constituency-session/church-domain";
-import { listReview } from "@/modules/constituency-session/church-repository";
+import { allotmentSentence, majorFractionSentence } from "@/modules/constituency-session/church-domain";
+import { getMajorFractionFrom, listReview } from "@/modules/constituency-session/church-repository";
 import { submissionStatusLabels, submittableTypeLabels } from "@/modules/constituency-session/church-shared";
 import { CONSTITUENCY_MODULE_KEY } from "@/modules/constituency-session/domain";
 import { isModuleEnabled } from "@/modules/event-modules/service";
@@ -69,7 +69,7 @@ export default async function ConstituencySubmissionsPage({ searchParams }: { se
     );
   }
 
-  const { waiting, settled } = await listReview(event.id);
+  const [{ waiting, settled }, majorFractionFrom] = await Promise.all([listReview(event.id), getMajorFractionFrom(event.id)]);
   const pageHref = `${BASE}?${eventQuery}`;
   const savedKind = firstParam(params.saved);
   const savedNote = savedKind && Object.hasOwn(savedWords, savedKind) ? savedWords[savedKind] : "";
@@ -86,6 +86,8 @@ export default async function ConstituencySubmissionsPage({ searchParams }: { se
         <Link className="secondary-button" href={`${LIST}?${eventQuery}`}>Delegate list</Link>
         <Link className="secondary-button" href={`${LIST}/churches?${eventQuery}`}>Church setup</Link>
       </nav>
+
+      <p className={styles.note}>{majorFractionSentence(majorFractionFrom)}</p>
 
       {savedNote && <ConstituencySavedNotice key={savedKind} message={savedNote} />}
 

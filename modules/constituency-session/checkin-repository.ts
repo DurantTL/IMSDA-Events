@@ -54,7 +54,7 @@ export async function listSeats(eventId: string, client: Client = getPrisma()): 
 export async function getSessionSettings(eventId: string, client: Client = getPrisma()): Promise<SessionSettings> {
   const row = await client.constituencySessionSettings.findUnique({
     where: { eventId },
-    select: { quorumPercent: true, virtualAllowed: true, meetingOpenedAt: true, meetingOpenedByUserId: true },
+    select: { quorumPercent: true, virtualAllowed: true, majorFractionFrom: true, meetingOpenedAt: true, meetingOpenedByUserId: true },
   });
   return row ?? DEFAULT_SESSION_SETTINGS;
 }
@@ -161,7 +161,7 @@ export async function undoCheckIn(eventId: string, actorUserId: string, delegate
   });
 }
 
-/** Saves the quorum percent and whether virtual attendance counts. Audited with the values, which are settings, not personal data. */
+/** Saves the quorum percent, whether virtual attendance counts and the allotment's leftover-members rule (blank when null; left alone when absent). Audited with the values, which are settings, not personal data. */
 export async function saveSessionSettings(eventId: string, actorUserId: string, form: SessionSettingsForm): Promise<SessionSettingsForm> {
   return serializable(async (tx) => {
     await requireEvent(tx, eventId);
@@ -176,10 +176,11 @@ export async function saveSessionSettings(eventId: string, actorUserId: string, 
         );
       }
     }
+    const majorFractionFrom = form.majorFractionFrom === undefined ? before.majorFractionFrom : form.majorFractionFrom;
     await tx.constituencySessionSettings.upsert({
       where: { eventId },
-      create: { eventId, quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed },
-      update: { quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed },
+      create: { eventId, quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed, majorFractionFrom },
+      update: { quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed, majorFractionFrom },
     });
     await tx.auditLog.create({
       data: {
@@ -189,11 +190,11 @@ export async function saveSessionSettings(eventId: string, actorUserId: string, 
         entityType: "ConstituencySessionSettings",
         entityId: eventId,
         correlationId: randomUUID(),
-        summary: "Changed the constituency session quorum settings.",
-        metadata: { quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed, previousQuorumPercent: before.quorumPercent, previousVirtualAllowed: before.virtualAllowed },
+        summary: "Changed the constituency session settings.",
+        metadata: { quorumPercent: form.quorumPercent, virtualAllowed: form.virtualAllowed, majorFractionFrom, previousQuorumPercent: before.quorumPercent, previousVirtualAllowed: before.virtualAllowed, previousMajorFractionFrom: before.majorFractionFrom },
       },
     });
-    return form;
+    return { ...form, majorFractionFrom };
   });
 }
 

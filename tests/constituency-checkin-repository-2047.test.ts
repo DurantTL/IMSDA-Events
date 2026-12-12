@@ -50,7 +50,7 @@ vi.mock("@/lib/prisma", async () => {
     constituencySessionSettings: {
       findUnique: async () => (store.settings ? { ...store.settings } : null),
       upsert: async ({ create, update }: { create: Record<string, unknown>; update: Record<string, unknown> }) => {
-        store.settings = store.settings ? Object.assign(store.settings, update) : { quorumPercent: 51, virtualAllowed: false, meetingOpenedAt: null, meetingOpenedByUserId: null, ...create };
+        store.settings = store.settings ? Object.assign(store.settings, update) : { quorumPercent: 51, virtualAllowed: false, majorFractionFrom: null, meetingOpenedAt: null, meetingOpenedByUserId: null, ...create };
         return store.settings;
       },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
@@ -240,6 +240,20 @@ describe("settings", () => {
     await saveSessionSettings("event-1", "admin-1", { quorumPercent: 60, virtualAllowed: true });
     expect(await getSessionSettings("event-1")).toMatchObject({ quorumPercent: 60, virtualAllowed: true });
     expect(store.audits.at(-1)).toMatchObject({ action: "CONSTITUENCY_SETTINGS_CHANGED", metadata: { quorumPercent: 60, virtualAllowed: true, previousQuorumPercent: 51, previousVirtualAllowed: false } });
+  });
+});
+
+describe("the allotment's leftover-members rule", () => {
+  it("is blank by default, saved and audited with ids and values only, blanked again, and left alone when absent", async () => {
+    expect((await getSessionSettings("event-1")).majorFractionFrom).toBeNull();
+    expect(await saveSessionSettings("event-1", "admin-1", { quorumPercent: 51, virtualAllowed: false, majorFractionFrom: 13 })).toMatchObject({ majorFractionFrom: 13 });
+    expect((await getSessionSettings("event-1")).majorFractionFrom).toBe(13);
+    expect(store.audits.at(-1)).toMatchObject({ action: "CONSTITUENCY_SETTINGS_CHANGED", actorUserId: "admin-1", metadata: { majorFractionFrom: 13, previousMajorFractionFrom: null } });
+    await saveSessionSettings("event-1", "admin-1", { quorumPercent: 55, virtualAllowed: false });
+    expect((await getSessionSettings("event-1")).majorFractionFrom).toBe(13);
+    await saveSessionSettings("event-1", "admin-1", { quorumPercent: 55, virtualAllowed: false, majorFractionFrom: null });
+    expect((await getSessionSettings("event-1")).majorFractionFrom).toBeNull();
+    expect(store.audits.at(-1)).toMatchObject({ metadata: { majorFractionFrom: null, previousMajorFractionFrom: 13 } });
   });
 });
 

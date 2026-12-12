@@ -194,7 +194,7 @@ export default async function ConstituencyQuorumPage({ searchParams }: { searchP
         <p className={styles.note}>The ten churches with the most seats still to fill.</p>
       </section>
 
-      <ConstituencySettingsForm eventId={event.id} listHref={pageHref} quorumPercent={settings.quorumPercent} virtualAllowed={settings.virtualAllowed} />
+      <ConstituencySettingsForm eventId={event.id} listHref={pageHref} quorumPercent={settings.quorumPercent} virtualAllowed={settings.virtualAllowed} majorFractionFrom={settings.majorFractionFrom} />
       <ConstituencyResetForm eventId={event.id} exportHref={`/api/events/${encodeURIComponent(event.id)}/constituency/check-in/export`} listHref={pageHref} meetingOpen={quorum.meetingDeclaredOpen} />
     </section>
   );

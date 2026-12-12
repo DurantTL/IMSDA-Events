@@ -13,8 +13,8 @@ import { dateTimeInZone } from "@/lib/format-date-time";
 import { paginate, parsePageParam } from "@/lib/pagination";
 import { makeSearchMatcher } from "@/lib/search-match";
 import { firstParam } from "@/lib/search-params";
-import { allotmentSentence } from "@/modules/constituency-session/church-domain";
-import { directoryChurchNames, listChurchOverview } from "@/modules/constituency-session/church-repository";
+import { allotmentSentence, majorFractionSentence } from "@/modules/constituency-session/church-domain";
+import { directoryChurchNames, getMajorFractionFrom, listChurchOverview } from "@/modules/constituency-session/church-repository";
 import { CONSTITUENCY_MODULE_KEY } from "@/modules/constituency-session/domain";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -58,7 +58,7 @@ export default async function ConstituencyChurchesPage({ searchParams }: { searc
   }
 
   const q = (firstParam(params.q) ?? "").trim().slice(0, 120);
-  const [all, directory] = await Promise.all([listChurchOverview(event.id), directoryChurchNames()]);
+  const [all, directory, majorFractionFrom] = await Promise.all([listChurchOverview(event.id), directoryChurchNames(), getMajorFractionFrom(event.id)]);
   const matches = makeSearchMatcher(q);
   const filtered = all.filter((row) => matches([row.churchName]));
   const slice = paginate(filtered, parsePageParam(firstParam(params.page)), PAGE_SIZE);
@@ -81,7 +81,7 @@ export default async function ConstituencyChurchesPage({ searchParams }: { searc
 
       <section aria-labelledby="church-rule-heading" className="panel page-stack">
         <h2 id="church-rule-heading">How the allotment is worked out</h2>
-        <p>A church sends 1 regular delegate, plus 1 for each 25 members or major fraction of 25 (13 or more left over counts as one more). The number of members is typed here: it is not in the delegate import. {withoutMembers > 0 ? `${withoutMembers} ${withoutMembers === 1 ? "church has" : "churches have"} no number yet, so ${withoutMembers === 1 ? "its" : "their"} allotment is not worked out.` : ""}</p>
+        <p>A church sends 1 regular delegate, plus 1 for each 25 members. {majorFractionSentence(majorFractionFrom)} A system administrator sets that rule in the session settings on the <Link href={`${LIST}/quorum?${eventQuery}`}>Quorum page</Link>; it can stay blank until the conference decides. The number of members is typed here: it is not in the delegate import. {withoutMembers > 0 ? `${withoutMembers} ${withoutMembers === 1 ? "church has" : "churches have"} no number yet, so ${withoutMembers === 1 ? "its" : "their"} allotment is not worked out.` : ""}</p>
         <p className={styles.note}>Each link works for 60 days. It is shown only once, when you make it: copy it and send it to the church&apos;s own contact yourself. Making a new link stops the old one.</p>
       </section>
 

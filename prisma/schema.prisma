@@ -13949,6 +13949,9 @@ model ConstituencySessionSettings {
   eventId           String    @id
   quorumPercent     Int       @default(51)
   virtualAllowed    Boolean   @default(false)
+  /// The fewest leftover members (1 to 24) of a church's last 25 that add one regular delegate (the Bylaws' "major fraction of 25").
+  /// Null until the conference sets it, and then a leftover never adds a delegate (#2047, slice 4).
+  majorFractionFrom Int?
   meetingOpenedAt   DateTime?
   /// The staff user who declared the meeting open. An id only.
   meetingOpenedByUserId String?

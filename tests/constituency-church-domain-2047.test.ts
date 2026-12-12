@@ -8,6 +8,7 @@ import {
   churchSubmissionSchema,
   decisionProblem,
   findListMatches,
+  majorFractionSentence,
   regularAllotment,
   regularCountForChurch,
   reviewDecisionSchema,
@@ -18,10 +19,28 @@ import {
 
 const listed = (over: Partial<ListedDelegate> & { id: string }): ListedDelegate => ({ firstName: "Avery", lastName: "Sample", churchName: "Maple Grove", delegateType: "REGULAR", email: null, ...over });
 
-describe("regularAllotment: 1 for the church, plus 1 per 25 members or major fraction", () => {
+describe("regularAllotment: 1 for the church, plus 1 per 25 members, plus 1 for a major fraction only when the rule is set", () => {
   it.each([
     [0, 1],
     [1, 1],
+    [12, 1],
+    [13, 1],
+    [24, 1],
+    [25, 2],
+    [37, 2],
+    [38, 2],
+    [50, 3],
+    [62, 3],
+    [63, 3],
+    [100, 5],
+    [300, 13],
+  ])("with the rule blank, %i members get %i regular delegates (a leftover adds none)", (members, expected) => {
+    expect(regularAllotment(members)).toBe(expected);
+    expect(regularAllotment(members, null)).toBe(expected);
+  });
+
+  it.each([
+    [0, 1],
     [12, 1],
     [13, 2],
     [24, 2],
@@ -31,16 +50,41 @@ describe("regularAllotment: 1 for the church, plus 1 per 25 members or major fra
     [50, 3],
     [62, 3],
     [63, 4],
-    [100, 5],
-    [300, 13],
-  ])("%i members get %i regular delegates", (members, expected) => {
-    expect(regularAllotment(members)).toBe(expected);
+  ])("with 13 set, %i members get %i regular delegates", (members, expected) => {
+    expect(regularAllotment(members, 13)).toBe(expected);
+  });
+
+  it("treats a remainder equal to the setting as enough, and one less as not enough", () => {
+    expect(regularAllotment(30, 5)).toBe(3);
+    expect(regularAllotment(29, 5)).toBe(2);
+    expect(regularAllotment(24, 24)).toBe(2);
+    expect(regularAllotment(23, 24)).toBe(1);
+    expect(regularAllotment(26, 1)).toBe(3);
+    expect(regularAllotment(25, 1)).toBe(2);
+  });
+
+  it("ignores a setting outside 1 to 24 instead of guessing", () => {
+    expect(regularAllotment(24, 0)).toBe(1);
+    expect(regularAllotment(24, 25)).toBe(1);
+    expect(regularAllotment(24, 12.5)).toBe(1);
+    expect(regularAllotment(24, -3)).toBe(1);
   });
 
   it("is unknown, not guessed, when the number of members is missing or not a count", () => {
     expect(regularAllotment(null)).toBeNull();
+    expect(regularAllotment(null, 13)).toBeNull();
     expect(regularAllotment(-1)).toBeNull();
     expect(regularAllotment(12.5)).toBeNull();
+  });
+});
+
+describe("majorFractionSentence", () => {
+  it("says plainly that part-groups add no delegate while the rule is blank", () => {
+    expect(majorFractionSentence(null)).toBe("Part-groups of 25 do not add a delegate yet: the conference has not set that rule.");
+  });
+
+  it("states the rule once it is set", () => {
+    expect(majorFractionSentence(13)).toBe("A part-group of 25 adds one delegate when it has 13 or more members.");
   });
 });
 
@@ -49,6 +93,11 @@ describe("the over-allotment warning", () => {
     expect(allotmentStatus(30, 2)).toEqual({ allotted: 2, regular: 2, over: false, room: 0 });
     expect(allotmentStatus(30, 3)).toEqual({ allotted: 2, regular: 3, over: true, room: 0 });
     expect(allotmentStatus(30, 1)).toEqual({ allotted: 2, regular: 1, over: false, room: 1 });
+  });
+
+  it("uses the rule when one is passed: 38 members and 3 named is within the allotment only when 13 is set", () => {
+    expect(allotmentStatus(38, 3)).toEqual({ allotted: 2, regular: 3, over: true, room: 0 });
+    expect(allotmentStatus(38, 3, 13)).toEqual({ allotted: 3, regular: 3, over: false, room: 0 });
   });
 
   it("never warns when the number of members is not on file", () => {

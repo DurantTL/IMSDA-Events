@@ -5,6 +5,8 @@ import { nameKey, normalizeDelegateEmail, normalizeKey } from "@/modules/constit
 import {
   CHURCH_MAX,
   EMAIL_MAX,
+  MAJOR_FRACTION_MAX,
+  MAJOR_FRACTION_MIN,
   NAME_MAX,
   delegateTypeLabels,
   type DelegateType,
@@ -30,19 +32,29 @@ const startsLikeFormula = (value: string) => /^[=+@\t\r]/.test(value);
 // ---------------------------------------------------------------------------------------------
 
 export const MEMBERS_PER_DELEGATE = 25;
-/** A "major fraction" of 25 is more than half of it, so a remainder of 13 or more counts as one more delegate. */
-export const MAJOR_FRACTION_FROM = 13;
+
+/** True for a usable leftover-members rule: a whole number from 1 to 24. Anything else is treated as "not set". */
+export function isMajorFractionRule(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= MAJOR_FRACTION_MIN && value <= MAJOR_FRACTION_MAX;
+}
 
 /**
- * Regular delegates a church may send (Bylaws Art. III, Sec. 1): 1 for the church, plus 1 for each 25 members or major fraction
- * of 25. A major fraction is read as more than half, so 12 leftover members add nobody and 13 add one. Null when the number of
- * members is not known, so nothing is guessed.
+ * Regular delegates a church may send (Bylaws Art. III, Sec. 1): 1 for the church, plus 1 for each 25 members, plus 1 more for a
+ * "major fraction" of 25. What counts as a major fraction is not decided yet, so it is a setting (`majorFractionFrom`: the fewest
+ * leftover members that add one delegate). While it is blank a leftover never adds a delegate. Null when the number of members is
+ * not known, so nothing is guessed.
  */
-export function regularAllotment(memberCount: number | null): number | null {
+export function regularAllotment(memberCount: number | null, majorFractionFrom: number | null = null): number | null {
   if (memberCount === null || !Number.isInteger(memberCount) || memberCount < 0) return null;
   const whole = Math.floor(memberCount / MEMBERS_PER_DELEGATE);
   const remainder = memberCount % MEMBERS_PER_DELEGATE;
-  return 1 + whole + (remainder >= MAJOR_FRACTION_FROM ? 1 : 0);
+  return 1 + whole + (isMajorFractionRule(majorFractionFrom) && remainder >= majorFractionFrom ? 1 : 0);
+}
+
+/** The plain sentence about the leftover-members rule, for the church page, Church setup and the review page. */
+export function majorFractionSentence(majorFractionFrom: number | null): string {
+  if (!isMajorFractionRule(majorFractionFrom)) return `Part-groups of ${MEMBERS_PER_DELEGATE} do not add a delegate yet: the conference has not set that rule.`;
+  return `A part-group of ${MEMBERS_PER_DELEGATE} adds one delegate when it has ${majorFractionFrom} or more members.`;
 }
 
 export type AllotmentStatus = {
@@ -54,8 +66,8 @@ export type AllotmentStatus = {
   room: number;
 };
 
-export function allotmentStatus(memberCount: number | null, regular: number): AllotmentStatus {
-  const allotted = regularAllotment(memberCount);
+export function allotmentStatus(memberCount: number | null, regular: number, majorFractionFrom: number | null = null): AllotmentStatus {
+  const allotted = regularAllotment(memberCount, majorFractionFrom);
   return {
     allotted,
     regular,

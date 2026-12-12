@@ -7,7 +7,7 @@ import { BrandLink } from "@/components/brand-link";
 import { ConstituencyChurchForm } from "@/components/constituency-church-form";
 import styles from "@/components/constituency-church.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { MEMBERS_PER_DELEGATE, allotmentSentence, allotmentStatus } from "@/modules/constituency-session/church-domain";
+import { MEMBERS_PER_DELEGATE, allotmentSentence, allotmentStatus, majorFractionSentence } from "@/modules/constituency-session/church-domain";
 import { listChurchOwnSubmissions, ownRegularCount, resolveChurchLink } from "@/modules/constituency-session/church-repository";
 import { checkConstituencyChurchLinkRateLimit } from "@/modules/rate-limit/service";
 
@@ -47,7 +47,7 @@ export default async function ConstituencyChurchPage({ params }: { params: Promi
   if (!church) notFound();
   const entries = await listChurchOwnSubmissions(church.churchId);
   const regularNamed = ownRegularCount(entries);
-  const status = allotmentStatus(church.memberCount, regularNamed);
+  const status = allotmentStatus(church.memberCount, regularNamed, church.majorFractionFrom);
 
   return (
     <main className="public-registration-page public-manage-page">
@@ -72,7 +72,7 @@ export default async function ConstituencyChurchPage({ params }: { params: Promi
         <section aria-labelledby="church-allotment-heading" className={`panel ${styles.allotment}`}>
           <h2 id="church-allotment-heading">Your church&apos;s allotment</h2>
           <p>{allotmentSentence(status)}</p>
-          <p className={styles.note}>A church sends 1 regular delegate, plus 1 for each {MEMBERS_PER_DELEGATE} members or major fraction of {MEMBERS_PER_DELEGATE}. The number of members comes from the conference secretary&apos;s office.</p>
+          <p className={styles.note}>A church sends 1 regular delegate, plus 1 for each {MEMBERS_PER_DELEGATE} members. {majorFractionSentence(church.majorFractionFrom)} The number of members comes from the conference secretary&apos;s office.</p>
         </section>
         <ConstituencyChurchForm
           allotted={status.allotted}

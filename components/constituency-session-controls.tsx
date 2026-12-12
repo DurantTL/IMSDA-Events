@@ -7,7 +7,7 @@ import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
-import { QUORUM_PERCENT_MAX, QUORUM_PERCENT_MIN, RESET_CONFIRMATION } from "@/modules/constituency-session/shared";
+import { MAJOR_FRACTION_MAX, MAJOR_FRACTION_MIN, QUORUM_PERCENT_MAX, QUORUM_PERCENT_MIN, RESET_CONFIRMATION } from "@/modules/constituency-session/shared";
 import styles from "@/components/constituency-session.module.css";
 
 function useAfterSave(listHref: string) {
@@ -19,30 +19,40 @@ function useAfterSave(listHref: string) {
 }
 
 /** The quorum percent and whether virtual attendance counts (#2047, slice 2). The server checks both again and refuses anyone who is not a system administrator. */
-export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowed, listHref }: { eventId: string; quorumPercent: number; virtualAllowed: boolean; listHref: string }) {
+export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowed, majorFractionFrom, listHref }: { eventId: string; quorumPercent: number; virtualAllowed: boolean; majorFractionFrom: number | null; listHref: string }) {
   const done = useAfterSave(listHref);
   const [percent, setPercent] = useState(String(quorumPercent));
   const [virtual, setVirtual] = useState(virtualAllowed);
+  const savedFraction = majorFractionFrom === null ? "" : String(majorFractionFrom);
+  const [fraction, setFraction] = useState(savedFraction);
+  const [fractionError, setFractionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [percentError, setPercentError] = useState("");
   const [saved, setSaved] = useState(false);
-  useUnsavedChangesGuard(!saved && !busy && (percent !== String(quorumPercent) || virtual !== virtualAllowed), "The session settings have not been saved. Leave and discard the changes?");
+  useUnsavedChangesGuard(!saved && !busy && (percent !== String(quorumPercent) || virtual !== virtualAllowed || fraction.trim() !== savedFraction), "The session settings have not been saved. Leave and discard the changes?");
 
   async function save(event: FormEvent) {
     event.preventDefault();
     setMessage("");
     setPercentError("");
+    setFractionError("");
     if (!/^\d{1,3}$/.test(percent.trim()) || Number(percent) < QUORUM_PERCENT_MIN || Number(percent) > QUORUM_PERCENT_MAX) {
       setPercentError(`Enter a whole percent from ${QUORUM_PERCENT_MIN} to ${QUORUM_PERCENT_MAX}.`);
       return;
     }
+    const fractionText = fraction.trim();
+    if (fractionText !== "" && (!/^\d{1,2}$/.test(fractionText) || Number(fractionText) < MAJOR_FRACTION_MIN || Number(fractionText) > MAJOR_FRACTION_MAX)) {
+      setFractionError(`Enter a whole number from ${MAJOR_FRACTION_MIN} to ${MAJOR_FRACTION_MAX}, or leave it blank.`);
+      return;
+    }
     setBusy(true);
-    const result = await submitJson(`/api/events/${encodeURIComponent(eventId)}/constituency/settings`, { quorumPercent: Number(percent), virtualAllowed: virtual }, { method: "PATCH", fallbackMessage: "The settings could not be saved." });
+    const result = await submitJson(`/api/events/${encodeURIComponent(eventId)}/constituency/settings`, { quorumPercent: Number(percent), virtualAllowed: virtual, majorFractionFrom: fractionText === "" ? null : Number(fractionText) }, { method: "PATCH", fallbackMessage: "The settings could not be saved." });
     setBusy(false);
     if (!result.ok) {
       const reason = String(result.body.message ?? "Try Save again.");
       if (result.body.field === "quorumPercent") setPercentError(reason);
+      else if (result.body.field === "majorFractionFrom") setFractionError(reason);
       else setMessage(notSavedMessage(reason));
       return;
     }
@@ -58,6 +68,11 @@ export function ConstituencySettingsForm({ eventId, quorumPercent, virtualAllowe
           <input aria-describedby={percentError ? "session-quorum-percent-help session-quorum-percent-error" : "session-quorum-percent-help"} aria-invalid={percentError ? true : undefined} autoComplete="off" disabled={busy} id="session-quorum-percent" inputMode="numeric" maxLength={3} onChange={(event) => { setPercent(event.target.value); setPercentError(""); }} value={percent} />
           <span className={styles.help} id="session-quorum-percent-help">The Bylaws set 51. Delegates at large never count toward it.</span>
           {percentError && <small className="field-error-message" id="session-quorum-percent-error">{percentError}</small>}
+        </label>
+        <label className={styles.field} htmlFor="session-major-fraction">Members left over that add a delegate (optional)
+          <input aria-describedby={fractionError ? "session-major-fraction-help session-major-fraction-error" : "session-major-fraction-help"} aria-invalid={fractionError ? true : undefined} autoComplete="off" disabled={busy} id="session-major-fraction" inputMode="numeric" maxLength={2} onChange={(event) => { setFraction(event.target.value); setFractionError(""); }} value={fraction} />
+          <span className={styles.help} id="session-major-fraction-help">Each church gets 1 delegate plus 1 for every 25 members. Enter how many of the last 25 count as a major fraction ({MAJOR_FRACTION_MIN} to {MAJOR_FRACTION_MAX}). Leave it blank until the conference decides: a leftover then adds no delegate.</span>
+          {fractionError && <small className="field-error-message" id="session-major-fraction-error">{fractionError}</small>}
         </label>
         <label className={styles.choice} htmlFor="session-virtual">
           <input checked={virtual} disabled={busy} id="session-virtual" onChange={(event) => setVirtual(event.target.checked)} type="checkbox" />

@@ -1,4 +1,8 @@
--- Additive: church submission for the constituency session (#2047, slice 4). Two new tables and two enums; no existing row or column changes.
+-- Additive: church submission for the constituency session (#2047, slice 4). Two new tables and two enums, plus one nullable column on the
+-- session settings (the leftover-members rule for the allotment, blank until the conference sets it). No existing row or value changes.
+
+-- AlterTable
+ALTER TABLE "ConstituencySessionSettings" ADD COLUMN "majorFractionFrom" INTEGER;
 
 -- CreateEnum
 CREATE TYPE "ConstituencySubmissionStatus" AS ENUM ('SUBMITTED', 'ACCEPTED', 'DECLINED');

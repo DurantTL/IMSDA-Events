@@ -77,13 +77,20 @@ export type ChurchOverviewRow = {
   link: { active: boolean; expiresAt: Date | null };
 };
 
+/** The event's leftover-members rule for the allotment, or null while the conference has not set it. */
+export async function getMajorFractionFrom(eventId: string, client: Client = getPrisma()): Promise<number | null> {
+  const row = await client.constituencySessionSettings.findUnique({ where: { eventId }, select: { majorFractionFrom: true } });
+  return row?.majorFractionFrom ?? null;
+}
+
 /** Churches for the setup page: every church with a saved setup, a delegate on the list or a waiting submission. */
 export async function listChurchOverview(eventId: string): Promise<ChurchOverviewRow[]> {
   const prisma = getPrisma();
-  const [setups, delegates, waiting] = await Promise.all([
+  const [setups, delegates, waiting, majorFractionFrom] = await Promise.all([
     prisma.constituencyChurch.findMany({ where: { eventId }, select: { id: true, churchName: true, normalizedChurch: true, memberCount: true, linkTokenHash: true, linkExpiresAt: true } }),
     prisma.constituencyDelegate.findMany({ where: { eventId }, select: { id: true, firstName: true, lastName: true, churchName: true, delegateType: true, email: true } }),
     prisma.constituencyChurchSubmission.findMany({ where: { eventId, status: "SUBMITTED" }, select: { firstName: true, lastName: true, delegateType: true, email: true, church: { select: { churchName: true } } } }),
+    getMajorFractionFrom(eventId, prisma),
   ]);
   const now = Date.now();
   const rows = new Map<string, ChurchOverviewRow>();
@@ -91,7 +98,7 @@ export async function listChurchOverview(eventId: string): Promise<ChurchOvervie
     const key = normalizeKey(name);
     let row = rows.get(key);
     if (!row) {
-      row = { key, churchName: name, churchId: null, memberCount: null, allotment: allotmentStatus(null, 0), listRegular: 0, waitingRegular: 0, waiting: 0, link: { active: false, expiresAt: null } };
+      row = { key, churchName: name, churchId: null, memberCount: null, allotment: allotmentStatus(null, 0, majorFractionFrom), listRegular: 0, waitingRegular: 0, waiting: 0, link: { active: false, expiresAt: null } };
       rows.set(key, row);
     }
     return row;
@@ -115,7 +122,7 @@ export async function listChurchOverview(eventId: string): Promise<ChurchOvervie
     const alreadyListed = findListMatches(person, delegates).some((match) => delegates.find((d) => d.id === match.delegateId)?.delegateType === "REGULAR");
     if (submission.delegateType === "REGULAR" && !alreadyListed) row.waitingRegular += 1;
   }
-  for (const row of rows.values()) row.allotment = allotmentStatus(row.memberCount, row.listRegular + row.waitingRegular);
+  for (const row of rows.values()) row.allotment = allotmentStatus(row.memberCount, row.listRegular + row.waitingRegular, majorFractionFrom);
   return [...rows.values()].sort((a, b) => a.churchName.localeCompare(b.churchName, "en-US", { numeric: true }));
 }
 
@@ -191,7 +198,7 @@ export async function turnOffChurchLink(eventId: string, actorUserId: string, ch
 // The church's side: its private link
 // ---------------------------------------------------------------------------------------------
 
-export type ChurchLinkContext = { churchId: string; eventId: string; churchName: string; eventName: string; memberCount: number | null; linkExpiresAt: Date };
+export type ChurchLinkContext = { churchId: string; eventId: string; churchName: string; eventName: string; memberCount: number | null; majorFractionFrom: number | null; linkExpiresAt: Date };
 
 const unavailable = () => new ChurchSubmissionError("This link is not available.", "LINK_UNAVAILABLE", 404);
 
@@ -204,7 +211,7 @@ export async function resolveChurchLink(token: string, now = new Date(), client:
   });
   if (!church?.linkExpiresAt || church.linkExpiresAt.getTime() <= now.getTime()) return null;
   if (!(await isModuleEnabled(church.eventId, CONSTITUENCY_MODULE_KEY))) return null;
-  return { churchId: church.id, eventId: church.eventId, churchName: church.churchName, eventName: church.event.name, memberCount: church.memberCount, linkExpiresAt: church.linkExpiresAt };
+  return { churchId: church.id, eventId: church.eventId, churchName: church.churchName, eventName: church.event.name, memberCount: church.memberCount, majorFractionFrom: await getMajorFractionFrom(church.eventId, client), linkExpiresAt: church.linkExpiresAt };
 }
 
 export type ChurchOwnRow = { id: string; firstName: string; lastName: string; delegateType: SubmittableType; email: string; status: SubmissionStatus };
@@ -316,7 +323,7 @@ const SETTLED_LIMIT = 100;
 /** Waiting submissions, each with the list rows that look like the same person and its church's allotment; and what was settled lately. */
 export async function listReview(eventId: string): Promise<{ waiting: ReviewRow[]; settled: SettledRow[] }> {
   const prisma = getPrisma();
-  const [submissions, delegates, churches, settled] = await Promise.all([
+  const [submissions, delegates, churches, settled, majorFractionFrom] = await Promise.all([
     prisma.constituencyChurchSubmission.findMany({
       where: { eventId, status: "SUBMITTED" },
       orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
@@ -330,6 +337,7 @@ export async function listReview(eventId: string): Promise<{ waiting: ReviewRow[
       take: SETTLED_LIMIT,
       select: { id: true, firstName: true, lastName: true, delegateType: true, status: true, reviewedAt: true, resolution: true, church: { select: { churchName: true } } },
     }),
+    getMajorFractionFrom(eventId, prisma),
   ]);
   const people = submissions.map((row) => ({ row, person: { firstName: row.firstName, lastName: row.lastName, churchName: row.church.churchName, delegateType: row.delegateType as SubmittableType, email: row.email } }));
   const withMatches = people.map(({ row, person }) => ({ row, person, matches: findListMatches(person, delegates) }));
@@ -346,7 +354,7 @@ export async function listReview(eventId: string): Promise<{ waiting: ReviewRow[
       email: row.email,
       submittedAt: row.submittedAt,
       matches,
-      allotment: allotmentStatus(members.get(normalizeKey(row.church.churchName)) ?? null, regularCountForChurch(row.church.churchName, delegates, waitingNew)),
+      allotment: allotmentStatus(members.get(normalizeKey(row.church.churchName)) ?? null, regularCountForChurch(row.church.churchName, delegates, waitingNew), majorFractionFrom),
     })),
     settled: settled.map((row) => ({ id: row.id, firstName: row.firstName, lastName: row.lastName, churchName: row.church.churchName, delegateType: row.delegateType as SubmittableType, status: row.status as SubmissionStatus, reviewedAt: row.reviewedAt, resolution: row.resolution })),
   };
