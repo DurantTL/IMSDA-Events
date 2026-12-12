@@ -113,6 +113,7 @@ import {
   unsubscribePagePath,
   type AnnouncementOptOutScope,
 } from "@/modules/communications/email-preferences";
+import { youthDirectorMessageConsentCheck } from "@/modules/youth-directory/message-consent";
 import { findAnnouncementOptOut, issueUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
 import { isScheduledEmailMetadata } from "@/modules/communications/retry-failed-domain";
 import {
@@ -141,7 +142,7 @@ type DeliveryPrisma = Pick<
   PrismaClient,
   "$transaction" | "eventMessageSettings" | "messageOutbox" | "auditLog" | "invoiceDeliveryRecipient"
 > & Pick<PrismaClient, "emailAddressSuppression">
-& Partial<Pick<PrismaClient, "emailAnnouncementOptOut" | "emailUnsubscribeToken" | "announcement" | "platformSettings" | "messageDeliveryAttempt">>;
+& Partial<Pick<PrismaClient, "clubRosterMember" | "emailAnnouncementOptOut" | "emailUnsubscribeToken" | "announcement" | "platformSettings" | "messageDeliveryAttempt">>;
 
 export type ExternalEmailDeliveryDependencies = {
   prisma?: DeliveryPrisma;
@@ -711,6 +712,41 @@ async function cancelIfClubCalendarReminderObsolete(
         entityId: message.id,
         correlationId: randomUUID(),
         summary: "Cancelled a club calendar reminder because it was no longer wanted before it was sent.",
+        metadata: { messageId: message.id, templateKey: message.templateKey },
+      },
+    });
+  }
+  return true;
+}
+
+/**
+ * A youth director message (#1685) goes only while a youth behind the address still has direct contact Agreed on an active
+ * roster, read now. A retry after consent was removed is skipped, with its own audit entry (no address, name or text).
+ */
+async function skipIfYouthConsentRemoved(prisma: DeliveryPrisma, message: ClaimedMessage, at: Date): Promise<boolean> {
+  if (message.templateKey !== YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY) return false;
+  let note: string | null;
+  try {
+    if (!prisma.clubRosterMember) throw new Error("The roster is not available to the delivery worker.");
+    note = await youthDirectorMessageConsentCheck({ clubRosterMember: prisma.clubRosterMember }, message.metadata);
+  } catch (error) {
+    logError("Unable to check whether a family still agrees to youth director messages; it will be retried.", error);
+    await finalizeFailedAttempt(prisma, message, { code: "YOUTH_DIRECTOR_CONSENT_CHECK_FAILED", message: "Could not confirm the family still agrees to direct contact, so the message was not sent.", retryable: true }, at, true);
+    return true;
+  }
+  if (note === null) return false;
+  const updated = await prisma.messageOutbox.updateMany({
+    where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
+    data: { status: "SUPPRESSED", lockedAt: null, lockToken: null, lastError: note },
+  });
+  if (updated.count === 1) {
+    await prisma.auditLog.create({
+      data: {
+        action: "YOUTH_DIRECTOR_MESSAGE_SKIPPED_NO_CONSENT",
+        entityType: "MessageOutbox",
+        entityId: message.id,
+        correlationId: randomUUID(),
+        summary: "Skipped a youth director message because the family no longer agrees to direct contact.",
         metadata: { messageId: message.id, templateKey: message.templateKey },
       },
     });
@@ -1585,6 +1621,7 @@ async function runDeliveryLoop(
     if (await cancelIfLodgingStale(prisma, message, now())) continue;
     if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
     if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+    if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
     if (await suppressIfAnnouncementOptedOut(prisma, message, announcementPolicy, now())) continue;
     // A suppressed address (hard bounce or complaint, #863) receives nothing, of any kind. Checked before the body is
     // prepared so no private link is minted for a message that will not go.
@@ -1633,6 +1670,7 @@ async function runDeliveryLoop(
       if (await cancelIfScheduledEmailObsolete(prisma, message, now(), preparedBody)) continue;
       if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
       if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+      if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
       // And the opt-out again (#838): someone may have unsubscribed while the message was being prepared. An essential
       // announcement still goes. The private link minted for the body is unused, so it is withdrawn.
       const recheck = await suppressIfAnnouncementOptedOut(prisma, message, announcementPolicy, now());
@@ -1674,7 +1712,7 @@ async function runDeliveryLoop(
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
         (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from the conference youth director, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
         { separator: !unsubscribe },

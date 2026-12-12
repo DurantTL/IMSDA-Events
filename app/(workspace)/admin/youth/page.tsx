@@ -47,7 +47,7 @@ import {
   type YouthSort,
 } from "@/modules/youth-directory/domain";
 import { listYouthDirectoryRows } from "@/modules/youth-directory/repository";
-import { messageFilterRecord, youthMessageReach } from "@/modules/youth-directory/messages-domain";
+import { YOUTH_MESSAGING_OFF_NOTE, messageFilterRecord, messageFilters, youthDirectorMessagingEnabled, youthMessageReach } from "@/modules/youth-directory/messages-domain";
 import styles from "./youth-directory.module.css";
 import { yearLabel } from "@/modules/club-rosters/home-view";
 
@@ -91,7 +91,9 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
   const pageHref = (page: number) => `/admin/youth${youthQueryString(query, page > 1 ? { page: String(page) } : {})}`;
   const exportHref = `/api/admin/youth-directory/export${youthQueryString(query)}`;
   const clubs = clubChoices(rows);
-  const reach = youthMessageReach(contactCounts);
+  // The same group the preview and send use: the page filters, without the Direct contact filter (a message never widens by it).
+  const reach = youthMessageReach(countByDirectContact(filterYouth(rows, messageFilters(query.filters))));
+  const messagingOn = youthDirectorMessagingEnabled();
   const messageGroup = [
     query.filters.grade ? (query.filters.grade === NOT_GIVEN ? "grade not given" : clubSchoolGradeLabels[query.filters.grade]) : "",
     query.filters.schoolType ? (query.filters.schoolType === NOT_GIVEN ? "school type not given" : clubSchoolTypeLabels[query.filters.schoolType]) : "",
@@ -99,6 +101,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
     query.filters.classLevel ? (query.filters.classLevel === NOT_GIVEN ? "class level not given" : clubClassLevelLabels[query.filters.classLevel]) : "",
     query.filters.club ? (clubs.find((club) => club.id === query.filters.club)?.name ?? "one club") : "",
   ].filter(Boolean).join(", ") || "every youth in the directory";
+  const messageGroupLine = query.filters.directContact ? `${messageGroup} (the Direct contact filter does not change who is reached)` : messageGroup;
   const activeSort = sorting.order.key ? sortLabels[sorting.order.key] : null;
 
   return (
@@ -260,14 +263,20 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
 
       <section className={`panel ${styles.panel}`} aria-labelledby="youth-message-heading" data-testid="youth-message">
         <h2 id="youth-message-heading">Message families</h2>
-        <p className={styles.lead} data-testid="youth-message-reach">
-          Write to the families in the group above (change the filters to change the group). A message goes only to families who agreed to direct contact: {reach.agreed} of the {reach.inGroup} youth in this group.
-          {reach.notReached > 0 ? ` The other ${reach.notReached} (declined, removed, or not asked) are never contacted.` : ""} You see how many families it reaches, and the message, before anything is sent, and nothing is sent until you press Send.
-        </p>
-        {reach.agreed === 0 ? (
-          <p className={styles.lead}>No family in this group has agreed to direct contact, so there is no one to write to. Try a different group.</p>
+        {!messagingOn ? (
+          <p className={styles.lead} data-testid="youth-message-off">{YOUTH_MESSAGING_OFF_NOTE}</p>
         ) : (
-          <YouthDirectorMessage key={youthQueryString(query)} filters={messageFilterRecord(query.filters)} groupDescription={messageGroup} />
+          <>
+            <p className={styles.lead} data-testid="youth-message-reach">
+              Write to the families in the group chosen by the filters above (change the filters to change the group; the Direct contact filter does not change who is reached). A message goes only to families who agreed to direct contact: {reach.agreed} of the {reach.inGroup} youth in this group.
+              {reach.notReached > 0 ? ` The other ${reach.notReached} (declined, removed, or not asked) are never contacted.` : ""} You see how many families it reaches, and the message, before anything is sent, and nothing is sent until you press Send.
+            </p>
+            {reach.agreed === 0 ? (
+              <p className={styles.lead}>No family in this group has agreed to direct contact, so there is no one to write to. Try a different group.</p>
+            ) : (
+              <YouthDirectorMessage key={youthQueryString(query)} filters={messageFilterRecord(query.filters)} groupDescription={messageGroupLine} />
+            )}
+          </>
         )}
       </section>
 

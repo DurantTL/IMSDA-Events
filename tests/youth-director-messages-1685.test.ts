@@ -40,10 +40,11 @@ type Member = {
 };
 type Outbox = { recipientEmail: string; templateKey: string; subjectSnapshot: string; bodyTextSnapshot: string; metadata: Record<string, unknown> };
 
-const db = vi.hoisted(() => ({ members: [] as unknown[], messages: [] as Array<Record<string, unknown>>, outbox: [] as unknown[], now: new Date() }));
+const db = vi.hoisted(() => ({ locks: [] as unknown[], members: [] as unknown[], messages: [] as Array<Record<string, unknown>>, outbox: [] as unknown[], now: new Date() }));
 
 vi.mock("@/lib/prisma", () => {
   const tx = {
+    $executeRaw: (...args: unknown[]) => { db.locks.push(args); return Promise.resolve(1); },
     clubRosterMember: { findMany: async () => db.members },
     user: { findUnique: async () => ({ displayName: "Synthetic Director" }) },
     youthAdministratorGrant: { findFirst: (args: unknown) => mocks.youthGrantFindFirst(args) },
@@ -64,7 +65,7 @@ vi.mock("@/lib/prisma", () => {
 import { POST as sendRoute } from "@/app/api/admin/youth-directory/messages/route";
 import { POST as previewRoute } from "@/app/api/admin/youth-directory/messages/preview/route";
 import { resolveYouthMessageAudience } from "@/modules/youth-directory/messages";
-import { messageFilters, youthMessageContentHash, youthMessageEmail, youthMessagePreviewSchema, youthMessageSendSchema } from "@/modules/youth-directory/messages-domain";
+import { messageFilters, youthDirectorMessagingEnabled, youthMessageContentHash, youthMessageEmail, youthMessagePreviewSchema, youthMessageSendSchema } from "@/modules/youth-directory/messages-domain";
 import { parseYouthQuery } from "@/modules/youth-directory/domain";
 
 const NOW = new Date("2026-11-12T15:00:00Z");
@@ -85,7 +86,7 @@ const people: Record<string, Who> = {
 };
 const as = (who: Who | null) => mocks.getCurrentSession.mockResolvedValue(who ? { user: { id: who.id, email: `${who.id}@example.test`, displayName: "Synthetic", globalRole: who.globalRole }, sessionId: "s-1" } : { user: null });
 const post = (route: typeof sendRoute, body: unknown) => route(new Request("https://events.imsda.test/api/admin/youth-directory/messages", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
-const sendBody = (extra: Record<string, unknown> = {}) => ({ requestId: "request-0001", filters: { grade: "GRADE_7" }, subject: "Fall camp", body: "Join us.", ...extra });
+const sendBody = (extra: Record<string, unknown> = {}) => ({ requestId: "request-0001", familyCount: 10, filters: { grade: "GRADE_7" }, subject: "Fall camp", body: "Join us.", ...extra });
 const outbox = () => db.outbox as Outbox[];
 
 beforeEach(() => {
@@ -94,6 +95,8 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   mocks.rateAllowed = true;
   mocks.crossOrigin = null;
+  vi.stubEnv("YOUTH_DIRECTOR_MESSAGING", "on");
+  db.locks = [];
   db.messages = [];
   db.outbox = [];
   db.members = [member("1"), member("2", { directContact: "DECLINED" }), member("3", { directContact: "WITHDRAWN" }), member("4", { directContact: null }), member("5", { schoolGrade: "GRADE_8" })];
@@ -136,12 +139,42 @@ describe("who may preview and send", () => {
     expect(outbox()).toHaveLength(0);
   });
 
+  it("refuses a send without the previewed family count", async () => {
+    const { familyCount, ...withoutCount } = sendBody();
+    void familyCount;
+    expect((await post(sendRoute, withoutCount)).status).toBe(400);
+    expect((await post(sendRoute, sendBody({ familyCount: -1 }))).status).toBe(400);
+    expect(outbox()).toHaveLength(0);
+  });
+
   it("refuses extra fields and unusable text", async () => {
     expect((await post(sendRoute, sendBody({ recipients: ["x@example.test"] }))).status).toBe(400);
     expect((await post(sendRoute, sendBody({ subject: "  " }))).status).toBe(400);
     expect((await post(sendRoute, sendBody({ requestId: "x" }))).status).toBe(400);
     expect((await post(sendRoute, "not json")).status).toBe(400);
     expect(outbox()).toHaveLength(0);
+  });
+});
+
+describe("the messaging switch", () => {
+  it.each([["unset", undefined], ["empty", ""], ["On", "On"], ["true", "true"], ["1", "1"], [" on", " on"]])("is off when the setting is %s: preview and send refuse and send nothing", async (_label, value) => {
+    if (value === undefined) vi.stubEnv("YOUTH_DIRECTOR_MESSAGING", ""); else vi.stubEnv("YOUTH_DIRECTOR_MESSAGING", value);
+    const preview = await post(previewRoute, { filters: {}, subject: "Hi", body: "Hello" });
+    expect(preview.status).toBe(403);
+    expect(await preview.json()).toMatchObject({ error: "MESSAGING_OFF", message: "Messaging to families is not switched on yet." });
+    const send = await post(sendRoute, sendBody({ filters: {} }));
+    expect(send.status).toBe(403);
+    expect(outbox()).toHaveLength(0);
+    expect(db.messages).toHaveLength(0);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    expect(mocks.processQueue).not.toHaveBeenCalled();
+  });
+
+  it("is on only for the exact string on", async () => {
+    expect(youthDirectorMessagingEnabled({ YOUTH_DIRECTOR_MESSAGING: "on" })).toBe(true);
+    expect(youthDirectorMessagingEnabled({ YOUTH_DIRECTOR_MESSAGING: "ON" })).toBe(false);
+    expect(youthDirectorMessagingEnabled({})).toBe(false);
+    expect((await post(previewRoute, { filters: {}, subject: "Hi", body: "Hello" })).status).toBe(200);
   });
 });
 
@@ -182,7 +215,6 @@ describe("previewing", () => {
     expect(preview).toMatchObject({ familyCount: 1, youthReached: 1, youthNotAgreed: 3, youthWithoutEmail: 0, leftOutCount: 0 });
     expect(text).not.toMatch(/example\.test|Parent \d|@/);
     expect(text).toContain("Youth director: Fall camp");
-    expect(text).toContain("agreed that the conference youth director may contact you directly");
     expect(outbox()).toHaveLength(0);
     expect(db.messages).toHaveLength(0);
   });
@@ -203,6 +235,37 @@ describe("sending", () => {
     db.members = [member("1", { directContact: "WITHDRAWN" }), member("5")];
     expect(await (await post(sendRoute, sendBody({ filters: {} }))).json()).toMatchObject({ result: { familyCount: 1 } });
     expect(outbox().map((row) => row.recipientEmail)).toEqual(["family-5@example.test"]);
+  });
+
+  it("records which roster youth each email is for, so delivery can check consent again", async () => {
+    await post(sendRoute, sendBody({ filters: {} }));
+    expect(outbox().map((row) => row.metadata.rosterMemberIds)).toEqual([["1"], ["5"]]);
+  });
+
+  it("refuses when the group grew since the preview, queueing nothing", async () => {
+    const response = await post(sendRoute, sendBody({ filters: {}, familyCount: 1 }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ message: "The group changed. Preview again." });
+    expect(outbox()).toHaveLength(0);
+    expect(db.messages).toHaveLength(0);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    expect(mocks.processQueue).not.toHaveBeenCalled();
+  });
+
+  it("sends when the group is the same size or smaller than the preview showed", async () => {
+    expect((await post(sendRoute, sendBody({ filters: {}, familyCount: 2 }))).status).toBe(201);
+    db.outbox = [];
+    db.messages = [];
+    db.members = [member("1", { directContact: "WITHDRAWN" }), member("5")];
+    const smaller = await post(sendRoute, sendBody({ filters: {}, familyCount: 2, requestId: "request-0002" }));
+    expect(smaller.status).toBe(201);
+    expect(await smaller.json()).toMatchObject({ result: { familyCount: 1 } });
+  });
+
+  it("takes the send lock before it counts the day's messages", async () => {
+    await post(sendRoute, sendBody({ filters: {} }));
+    expect(db.locks).toHaveLength(1);
+    expect(String((db.locks[0] as string[][])[0]?.join(" "))).toContain("pg_advisory_xact_lock");
   });
 
   it("sends nothing when no agreed family can be reached", async () => {
@@ -259,7 +322,10 @@ describe("the message rules", () => {
   it("closes the text with who sent it, why the family got it and how to stop", () => {
     const email = youthMessageEmail({ subject: "Hi", body: "Hello", senderName: "Synthetic Director", productName: "IMSDA Events" });
     expect(email.bodyText).toContain("Sent by Synthetic Director for the conference youth ministry through IMSDA Events.");
-    expect(email.bodyText).toContain("You can remove that choice at any time");
-    expect(email.bodyText).toContain("unsubscribe link");
+    expect(email.bodyText).toContain("stops all announcements and reminders from the conference, not only these messages");
+    expect(email.bodyText).toContain("ask your club director to remove the direct-contact choice");
+    expect(email.bodyText).not.toMatch(/account profile|any time/i);
+    // The "why you got this" sentence is the layout's line, so it is not said twice.
+    expect(email.bodyText).not.toContain("You got this because");
   });
 });

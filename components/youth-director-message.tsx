@@ -85,7 +85,7 @@ export function YouthDirectorMessage({ filters, groupDescription }: { filters: R
     if (!validate()) return;
     setBusy("send");
     try {
-      const result = await post(base, { ...payload(), requestId: requestId.current });
+      const result = await post(base, { ...payload(), familyCount: preview?.familyCount ?? 0, requestId: requestId.current });
       setDone(`Sent to ${families(result.result?.familyCount ?? 0)}.`);
       setDirty(false);
       setPreview(null);
@@ -94,7 +94,10 @@ export function YouthDirectorMessage({ filters, groupDescription }: { filters: R
       requestId.current = newRequestId();
       router.refresh();
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be sent."));
+      const message = caught instanceof Error ? caught.message : "That could not be sent.";
+      // The group grew since the preview: the old preview no longer says who is reached, so ask for a new one.
+      if (message === "The group changed. Preview again.") setPreview(null);
+      setError(notSavedMessage(message));
     } finally {
       setBusy("");
     }

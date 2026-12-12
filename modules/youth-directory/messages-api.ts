@@ -13,6 +13,8 @@ const STATUS: Record<YouthMessageError["code"], number> = {
   DAILY_LIMIT: 429,
   EMAIL_NOT_CONFIGURED: 503,
   REQUEST_CONFLICT: 409,
+  MESSAGING_OFF: 403,
+  GROUP_CHANGED: 409,
 };
 
 const noStore = { "Cache-Control": "no-store" };

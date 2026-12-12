@@ -23,6 +23,17 @@ export const YOUTH_MESSAGE_SUBJECT_MAX = CLUB_MESSAGE_SUBJECT_MAX;
 export const YOUTH_MESSAGE_BODY_MAX = CLUB_MESSAGE_BODY_MAX;
 export const YOUTH_MESSAGE_REQUEST_ID_MAX = CLUB_MESSAGE_REQUEST_ID_MAX;
 
+/**
+ * The one switch for messages to families. OFF unless `YOUTH_DIRECTOR_MESSAGING` is exactly "on" (any other value, or unset,
+ * is off). While off the page says so and the preview and send routes refuse and send nothing. Turned on only after Caleb
+ * approves the email wording (docs/SITE-RULES.md A13).
+ */
+export function youthDirectorMessagingEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.YOUTH_DIRECTOR_MESSAGING === "on";
+}
+
+export const YOUTH_MESSAGING_OFF_NOTE = "Messaging to families is not switched on yet.";
+
 /** At most this many youth director messages in any 24 hours, however many requests; the routes also rate-limit. */
 export const YOUTH_MESSAGES_PER_DAY = 5;
 
@@ -59,6 +70,8 @@ export const youthMessagePreviewSchema = z.object({
 export const youthMessageSendSchema = z.object({
   /** The browser's own id for this press of Send; a repeat of the same id returns the first result instead of sending again. */
   requestId: z.string().trim().min(8, "Reload the page and try again.").max(YOUTH_MESSAGE_REQUEST_ID_MAX, "Reload the page and try again.").regex(/^[A-Za-z0-9_-]+$/, "Reload the page and try again."),
+  /** The number of families the preview showed. A send that would reach more families than this is refused: preview again. */
+  familyCount: z.number().int("Preview again.").min(0, "Preview again.").max(1_000_000, "Preview again."),
   filters: filtersSchema,
   subject: z.string()
     .transform(normalizeClubMessageSubject)
@@ -92,15 +105,14 @@ export function youthMessageIdempotencyKey(messageId: string, email: string) {
 }
 
 /**
- * The words of one email: the sender's subject and text, then a plain footer that says who sent it and why the family is
- * getting it. The footer wording is a draft for Caleb to approve. Text only; the layout escapes it when it builds the HTML part.
+ * The words of one email: the sender's subject and text, then a plain footer that says who sent it and what the unsubscribe link does. The footer wording is a draft for Caleb to approve. Text only; the layout escapes it when it builds the HTML part.
  */
 export function youthMessageEmail(input: { subject: string; body: string; senderName: string; productName: string }) {
   const sender = input.senderName.trim();
+  // The "why you got this" sentence is the layout's line under the message (email-layout.ts), so it is not repeated here.
   const footer = [
     `Sent by ${sender || "the conference youth director"} for the conference youth ministry through ${input.productName}.`,
-    "You got this because your family agreed that the conference youth director may contact you directly. You can remove that choice at any time from your account profile.",
-    "To stop getting these messages, use the unsubscribe link at the end of this email.",
+    "The unsubscribe link at the end of this email stops all announcements and reminders from the conference, not only these messages. To stop only these messages, ask your club director to remove the direct-contact choice for your child.",
   ].join("\n");
   return {
     subject: `Youth director: ${normalizeClubMessageSubject(input.subject)}`,

@@ -19,6 +19,7 @@ const configuration = { apiKey: "re_test_only", apiUrl: "https://api.resend.test
 const now = () => new Date("2026-11-10T15:00:00.000Z");
 
 const suppressedNow = { value: false };
+const consentHeld = { value: true };
 const issueUnsubscribeToken = vi.fn(async (...args: [string, string]) => (void args, "club-token-abcdefghijklmnopqrstuvwxyz0123456789"));
 
 type Row = Record<string, unknown> & { id: string; status: string };
@@ -39,7 +40,7 @@ function store() {
     subjectSnapshot: "Youth director: Fall camp",
     bodyTextSnapshot: "We meet at 6 pm.\n\nSent by Pat Director for the conference youth ministry through IMAdventist.",
     bodyHtmlSnapshot: null,
-    metadata: { trigger: "YOUTH_DIRECTOR_MESSAGE", accountEmail: true, youthDirectorMessageId: "ydm-1" },
+    metadata: { trigger: "YOUTH_DIRECTOR_MESSAGE", accountEmail: true, youthDirectorMessageId: "ydm-1", rosterMemberIds: ["youth-1"] },
     status: "PENDING",
     attemptCount: 0,
     availableAt: new Date("2026-11-10T15:00:00.000Z"),
@@ -70,6 +71,7 @@ function store() {
     healthRecordLink: { updateMany: vi.fn(async () => ({ count: 0 })) },
   };
   const prisma = {
+    clubRosterMember: { count: vi.fn(async () => (consentHeld.value ? 1 : 0)) },
     eventMessageSettings: { findUnique: vi.fn(async () => ({ deliveryMode: "EXTERNAL_EMAIL", senderEmail: "events@imsda.org" })) },
     messageOutbox,
     emailAddressSuppression: { findFirst: vi.fn(async () => (suppressedNow.value ? { reason: "HARD_BOUNCE", suppressedAt: new Date("2026-11-01T00:00:00.000Z") } : null)) },
@@ -110,6 +112,7 @@ function run(state: ReturnType<typeof store>, options: Options = {}) {
 
 beforeEach(() => {
   suppressedNow.value = false;
+  consentHeld.value = true;
 });
 
 describe("youth director messages at delivery (#1685)", () => {
@@ -121,9 +124,10 @@ describe("youth director messages at delivery (#1685)", () => {
     expect(issueUnsubscribeToken).toHaveBeenCalledWith("parent@example.test", "");
     const sent = sendEmail.mock.calls[0]![0] as { listUnsubscribe: { url: string } | null; bodyText: string; bodyHtml: string };
     expect(sent.listUnsubscribe?.url).toMatch(/\/api\/public\/unsubscribe\/club-token-/);
-    expect(sent.bodyText).toContain("To stop getting messages from the conference youth director, or change what you get: ");
+    expect(sent.bodyText).toContain("To stop all announcements and reminders from the conference, or change what you get: ");
     expect(sent.bodyHtml).toContain("Unsubscribe or change your email preferences");
     expect(sent.bodyHtml).toContain("agreed that the conference youth director may contact you directly");
+    expect(sent.bodyHtml).toContain("any parent can ask the club director to remove it");
   });
 
   it("does not send to an address that opted out of announcements, with its own audit action", async () => {
@@ -146,8 +150,30 @@ describe("youth director messages at delivery (#1685)", () => {
     expect(state.message.status).toBe("SUPPRESSED");
   });
 
+  it("does not send when no youth behind the address still agrees (a retry after consent was removed), and says so in its own audit entry", async () => {
+    const state = store();
+    consentHeld.value = false;
+    const { sendEmail, done } = run(state);
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("SUPPRESSED");
+    expect(state.message.lastError).toContain("no longer agrees to direct contact");
+    expect(state.auditRows).toEqual([expect.objectContaining({ action: "YOUTH_DIRECTOR_MESSAGE_SKIPPED_NO_CONSENT", entityId: "message-1" })]);
+    expect(JSON.stringify(state.auditRows)).not.toContain("parent@example.test");
+  });
+
+  it("does not send a row that records no youth", async () => {
+    const state = store();
+    state.message.metadata = { trigger: "YOUTH_DIRECTOR_MESSAGE", accountEmail: true };
+    const { sendEmail, done } = run(state);
+    await done;
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(state.message.status).toBe("SUPPRESSED");
+  });
+
   it("has a header context and a why line that names the consent", () => {
     expect(EMAIL_HEADER_RULES.YOUTH_DIRECTOR_MESSAGE).toBe("club");
     expect(EMAIL_WHY_LINES.YOUTH_DIRECTOR_MESSAGE).toMatch(/agreed that the conference youth director may contact you directly/);
+    expect(EMAIL_WHY_LINES.YOUTH_DIRECTOR_MESSAGE).not.toMatch(/account profile|any time/i);
   });
 });

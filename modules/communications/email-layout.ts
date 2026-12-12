@@ -270,7 +270,7 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_DRAFT_REMINDER: "You got this because you are a director or deputy of a club with an unfinished registration for an event.",
   CLUB_CALENDAR_REMINDER: "You got this because you are the director or deputy of a club that turned on calendar reminders, and a meeting, outing or deadline on its calendar is coming up. You can turn these reminders off on the club calendar page.",
   CLUB_MESSAGE: "You got this because you are a parent or guardian, or an adult, on a club's roster, and the club's director or deputy sent a message to the club's people.",
-  YOUTH_DIRECTOR_MESSAGE: "You got this because your family agreed that the conference youth director may contact you directly, and the youth director sent a message to those families. You can remove that choice at any time from your account.",
+  YOUTH_DIRECTOR_MESSAGE: "You got this because your family agreed that the conference youth director may contact you directly. The parent who filled in the membership form can remove that choice from their account, or any parent can ask the club director to remove it.",
   CLUB_CHARGE_LINK: "You got this because a club's director or deputy typed your email address to send you a private link for paying the club by card.",
   CLUB_CHARGE_RECEIPT: "You got this because you paid a club by card online and gave this address for the receipt.",
 };

@@ -20,9 +20,11 @@ import { filterYouth, type YouthDirectoryRow, type YouthFilters } from "@/module
 import {
   YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY,
   YOUTH_MESSAGES_PER_DAY,
+  YOUTH_MESSAGING_OFF_NOTE,
   displayYouthLeftOut,
   messageFilterRecord,
   messageFilters,
+  youthDirectorMessagingEnabled,
   youthMessageContentHash,
   youthMessageEmail,
   youthMessageIdempotencyKey,
@@ -48,7 +50,7 @@ type Client = Pick<PrismaClient, "clubRosterMember" | "emailAnnouncementOptOut" 
 type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
 
 export class YouthMessageError extends Error {
-  constructor(public readonly code: "NOT_ALLOWED" | "NO_RECIPIENTS" | "DAILY_LIMIT" | "EMAIL_NOT_CONFIGURED" | "REQUEST_CONFLICT", message: string) {
+  constructor(public readonly code: "NOT_ALLOWED" | "NO_RECIPIENTS" | "DAILY_LIMIT" | "EMAIL_NOT_CONFIGURED" | "REQUEST_CONFLICT" | "MESSAGING_OFF" | "GROUP_CHANGED", message: string) {
     super(message);
     this.name = "YouthMessageError";
   }
@@ -61,7 +63,7 @@ function cleanEmail(value: string | null | undefined) {
 
 export type YouthMessageAudience = {
   /** One entry per distinct address, in a stable order. Server side only: callers return counts, never this list. */
-  recipients: Array<{ email: string; name: string }>;
+  recipients: Array<{ email: string; name: string; memberIds: string[] }>;
   /** Distinct valid addresses left out: an opt-out of announcements, or an address that cannot receive email. */
   skipped: number;
   /** Youth in the chosen group. */
@@ -109,12 +111,16 @@ export async function resolveYouthMessageAudience(client: Client, filters: Youth
   const inGroup = new Set(filterYouth(rows, messageFilters(filters)).map((row) => row.id));
   const agreed = members.filter((member) => inGroup.has(member.id) && member.directContact === "AGREED");
 
-  const found = new Map<string, string>();
+  const found = new Map<string, { name: string; memberIds: string[] }>();
   let withoutAddress = 0;
   for (const member of agreed) {
     const addresses = member.parents.map((parent) => ({ email: cleanEmail(parent.email), name: parent.name })).filter((parent): parent is { email: string; name: string } => parent.email !== null);
     if (addresses.length === 0) withoutAddress += 1;
-    for (const parent of addresses) if (!found.has(parent.email)) found.set(parent.email, parent.name.trim());
+    for (const parent of addresses) {
+      const entry = found.get(parent.email);
+      if (!entry) found.set(parent.email, { name: parent.name.trim(), memberIds: [member.id] });
+      else if (!entry.memberIds.includes(member.id)) entry.memberIds.push(member.id);
+    }
   }
   const emails = [...found.keys()].sort();
   const base = { youthInGroup: inGroup.size, youthAgreed: agreed.length, youthWithoutAddress: withoutAddress };
@@ -128,7 +134,8 @@ export async function resolveYouthMessageAudience(client: Client, filters: Youth
   const recipients: YouthMessageAudience["recipients"] = [];
   for (const email of emails) {
     if (announcementOptOutFor(optOuts, email, "", "") !== null || suppressed.has(email)) continue;
-    recipients.push({ email, name: found.get(email) ?? "" });
+    const entry = found.get(email);
+    recipients.push({ email, name: entry?.name ?? "", memberIds: entry?.memberIds ?? [] });
   }
   return { recipients, skipped: emails.length - recipients.length, ...base };
 }
@@ -159,6 +166,11 @@ async function assertStillAllowed(viewer: YouthDirectoryViewer) {
   return role;
 }
 
+/** Messages to families work only while `YOUTH_DIRECTOR_MESSAGING=on`; otherwise nothing is previewed, queued or sent. */
+function assertMessagingOn() {
+  if (!youthDirectorMessagingEnabled()) throw new YouthMessageError("MESSAGING_OFF", YOUTH_MESSAGING_OFF_NOTE);
+}
+
 /** How many families a message to this group reaches, and the words as sent. Nothing is written or sent. */
 export async function previewYouthMessage(
   viewer: YouthDirectoryViewer,
@@ -166,6 +178,7 @@ export async function previewYouthMessage(
   now = new Date(),
 ): Promise<YouthMessagePreview> {
   await assertStillAllowed(viewer);
+  assertMessagingOn();
   const prisma = getPrisma();
   const [audience, name, { productName }] = await Promise.all([
     resolveYouthMessageAudience(prisma, input.filters, now),
@@ -201,6 +214,7 @@ export async function sendYouthMessage(viewer: YouthDirectoryViewer, input: Yout
     throw new YouthMessageError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent.");
   }
   const role = await assertStillAllowed(viewer);
+  assertMessagingOn();
   const accountSender = getAccountEmailSender(await loadBranding());
   const prisma = getPrisma();
   const contentHash = youthMessageContentHash(input);
@@ -210,6 +224,8 @@ export async function sendYouthMessage(viewer: YouthDirectoryViewer, input: Yout
   };
 
   const outcome = await prisma.$transaction(async (tx) => {
+    // One send at a time across the whole site, so two presses at once cannot both pass the daily count below.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"youth-director-message-send"}, 0))`;
     const earlier = await tx.youthDirectorMessage.findUnique({
       where: { requestId: input.requestId },
       select: { id: true, recipientCount: true, skippedCount: true, contentHash: true },
@@ -223,6 +239,11 @@ export async function sendYouthMessage(viewer: YouthDirectoryViewer, input: Yout
     const audience = await resolveYouthMessageAudience(tx, input.filters, now);
     if (audience.recipients.length === 0) {
       throw new YouthMessageError("NO_RECIPIENTS", "No family in that group can get an email, so nothing was sent.");
+    }
+    // The preview showed this many families. A group that grew since (more families agreed, or an opt-out ended) is refused;
+    // a smaller one is fine, because fewer people than shown are reached.
+    if (audience.recipients.length > input.familyCount) {
+      throw new YouthMessageError("GROUP_CHANGED", "The group changed. Preview again.");
     }
     const name = await senderName(tx, viewer.user.id);
     const { productName } = await loadBranding(tx);
@@ -265,7 +286,7 @@ export async function sendYouthMessage(viewer: YouthDirectoryViewer, input: Yout
           replyToEmailSnapshot: accountSender.replyTo,
           subjectSnapshot: content.subject,
           bodyTextSnapshot: content.bodyText,
-          metadata: { trigger: YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY, accountEmail: true, realDelivery: true, youthDirectorMessageId: id } satisfies Prisma.InputJsonObject,
+          metadata: { trigger: YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY, accountEmail: true, realDelivery: true, youthDirectorMessageId: id, rosterMemberIds: recipient.memberIds } satisfies Prisma.InputJsonObject,
           idempotencyKey: youthMessageIdempotencyKey(id, recipient.email),
           correlationId,
           status: "PENDING",
