@@ -32,7 +32,7 @@ const line = (id: string, description: string, voided = false): LedgerEntryView 
 
 const view = (entries: LedgerEntryView[]): ClubLedgerPageView => ({
   year: 2026, years: [2026], openingBalanceCents: 0, summary: { incomeCents: 10_000, expenseCents: 2_500, balanceCents: 7_500 },
-  closingBalanceCents: 7_500, entries, today: "2026-11-12",
+  closingBalanceCents: 7_500, entries, today: "2026-11-12", receiptExpiry: true,
 });
 
 const element = (entries: LedgerEntryView[]) => createElement(ClubLedger, { organizationId: "club-1", view: view(entries) });

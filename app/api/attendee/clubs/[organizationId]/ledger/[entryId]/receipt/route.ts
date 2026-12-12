@@ -26,14 +26,14 @@ const noReceipt = () => Response.json({ error: "RECEIPT_NOT_FOUND", message: "Th
 async function getHandler(_request: Request, context: RouteContext) {
   try {
     const { organizationId, entryId } = await context.params;
-    await requireClubLedgerAccess(organizationId);
-    return (await clubLedgerReceiptResponse(organizationId, entryId)) ?? noReceipt();
+    const { actor } = await requireClubLedgerAccess(organizationId);
+    return (await clubLedgerReceiptResponse(organizationId, entryId, actor)) ?? noReceipt();
   } catch (error) {
     return clubLedgerApiError(error, "Opening a club ledger receipt");
   }
 }
 
-/** Attaches a photo or PDF (form field `file`) to a line that has none. The type is read from the bytes. Audited with ids only. */
+/** Attaches a photo or PDF (form field `file`) to a line that has none, or swaps it in for the current one when the form says `replace=1`. The type is read from the bytes. Audited with ids only. */
 async function postHandler(request: Request, context: RouteContext) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
@@ -53,12 +53,14 @@ async function postHandler(request: Request, context: RouteContext) {
       return Response.json({ error: "FILE_TOO_LARGE", message: clubLedgerReceiptFileMessages.FILE_TOO_LARGE }, { status: 413 });
     }
     let file: FormDataEntryValue | null = null;
+    let replace = false;
     try {
       const form = await readFormDataWithLimit(request, MAX_BODY_BYTES);
       if (!form) {
         return Response.json({ error: "FILE_TOO_LARGE", message: clubLedgerReceiptFileMessages.FILE_TOO_LARGE }, { status: 413 });
       }
       file = form.get("file");
+      replace = form.get("replace") === "1";
     } catch {
       // A body that is not a readable form is the same as no file.
     }
@@ -71,6 +73,7 @@ async function postHandler(request: Request, context: RouteContext) {
       { bytes: new Uint8Array(await file.arrayBuffer()), claimedType: file.type, fileName: file.name },
       access.capabilities,
       actor,
+      { replace },
     );
     return applyRateLimitHeaders(Response.json({ receipt }, { status: 201 }), rateLimit);
   } catch (error) {
