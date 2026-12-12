@@ -405,6 +405,8 @@ export type PublicRegistrationFormProps = {
      * still must pass. The server applies the same rule.
      */
     previousResponses?: Record<string, FormResponses>;
+    /** The once-asked answers as saved on the registration, treated the same way as `previousResponses` (#2187). */
+    previousRegistrationResponses?: FormResponses;
     submitLabel?: string;
     /** Rendered under a person's details: their location and classes, chosen here rather than on a separate step (#650). */
     renderAttendeeExtras?: (attendee: RosterAttendee, index: number) => ReactNode;
@@ -2420,7 +2422,7 @@ export function PublicRegistrationForm({
     // The same inline check as club forms (#855, #1193). A saved answer left alone that fails today's rules is flagged
     // for correcting but never blocks; a changed one shows its message once the person leaves the field. The server
     // decides on its own by comparing with what is stored; this only guides. The message never carries the value.
-    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : undefined;
+    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : club?.previousRegistrationResponses?.[field.key];
     const typed = issue ? { message: "", flagged: false, invalid: false } : typedFieldNote(field, context.values[field.key], storedAnswer, Boolean(typedTouched[id]));
     const typedNote = typed.message;
     const typedNoteId = `${id}_typed`;
@@ -3302,6 +3304,7 @@ export function PublicRegistrationForm({
         ? [definition.payment.paymentMethodFieldKey]
         : undefined,
       previousResponses: club?.previousResponses,
+      previousRegistrationResponses: club?.previousRegistrationResponses,
     });
   }
 

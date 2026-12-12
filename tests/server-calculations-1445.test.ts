@@ -10,6 +10,8 @@ import {
   processingFeeForSubtotal,
   registrationFormDefinitionSchema,
 } from "@/modules/forms/definition";
+import { validateRosterResponses } from "@/modules/forms/roster-validation";
+import { WHOLE_NUMBER_MESSAGE, labelledFieldMessage } from "@/lib/field-validation";
 import { preparePublicRegistration, publicRegistrationInputSchema } from "@/modules/forms/public-domain";
 import { applyPromoCodeToCalculation, evaluatePromoCode, type PromoCodeRule } from "@/modules/promo-codes/domain";
 import { publicPromoCodeQuoteInputSchema } from "@/modules/promo-codes/schemas";
@@ -122,7 +124,7 @@ describe("public registration, group registration, general link and club event r
     expect(negative.totalCents).toBe(5000);
     // A priced quantity takes whole numbers only (#2187): 2.5 shirts is refused, with the field's own message.
     const fractional = preparePublicRegistration(formDefinition, { versionId: "v", idempotencyKey: KEY, responses: { ...honest, shirts: 2.5 } }, OPTIONS);
-    expect(fractional.issues.some((issue) => issue.key === "shirts" && issue.message === "Enter a whole number.")).toBe(true);
+    expect(fractional.issues.some((issue) => issue.key === "shirts" && issue.message === "Shirts: Enter a whole number.")).toBe(true);
     expect(Number.isInteger(fractional.calculation.totalCents)).toBe(true);
     const whole = preparePublicRegistration(formDefinition, { versionId: "v", idempotencyKey: KEY, responses: { ...honest, shirts: 3 } }, OPTIONS);
     expect(whole.issues.filter((issue) => issue.key === "shirts")).toEqual([]);
@@ -337,6 +339,26 @@ describe("priced and credited quantities are whole numbers (#2187)", () => {
       expect(typedAnswerProblem(quantity, 2)).toBeNull();
       expect(typedAnswerProblem(quantity, "3")).toBeNull();
     }
+  });
+
+  it("names the field in the error summary and keeps the bare text beside it", () => {
+    const quantity = field({ priceCents: 1500 });
+    expect(labelledFieldMessage("Quantity", WHOLE_NUMBER_MESSAGE)).toBe("Quantity: Enter a whole number.");
+    expect(typedFieldNote(quantity, 3.5, 2.5, true).message).toBe("Enter a whole number.");
+  });
+
+  it("does not block a saved registration-level decimal that is left unchanged on a club or group edit", () => {
+    const definition = registrationFormDefinitionSchema.parse({
+      title: "Quantity", description: "", confirmationMessage: "Received.",
+      sections: [{ id: "s_q", title: "Order", description: "", fields: [{ id: "f_q", key: "credit_units", label: "Credit units", helpText: "", type: "NUMBER", scope: "REGISTRATION", required: false, options: [], creditCentsPerUnit: -500 }] }],
+    });
+    const roster = { attendeeLabel: "person", minAttendees: 0, maxAttendees: 5 } as never;
+    const run = (value: number, previousRegistrationResponses?: Record<string, unknown>) => validateRosterResponses({
+      definition, roster, registrationResponses: { credit_units: value }, attendees: [], choiceUsage: {}, previousRegistrationResponses,
+    }).filter((issue) => issue.key === "credit_units");
+    expect(run(2.5, { credit_units: 2.5 })).toEqual([]);
+    expect(run(3.5, { credit_units: 2.5 })).toHaveLength(1);
+    expect(run(2.5)).toHaveLength(1);
   });
 
   it("leaves an unpriced number field alone", () => {

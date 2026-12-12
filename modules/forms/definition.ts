@@ -3,7 +3,7 @@ import { isInformationTemplateAudience } from "@/modules/forms/information-audie
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
 import { hasAddressValue, isPlainAddressObject, validateAddressValue } from "@/modules/forms/address";
 import { evaluateVisibilityRule, fieldVisibilityRule, hasVisibilityRule, visibilityRuleProblems } from "@/modules/forms/visibility-rule";
-import { isUnchangedFromStored, labelledFieldMessage, normalizePhoneAnswer, typedProblemMessage, validateDate, validateEmail, validateNumber, validatePhone } from "@/lib/field-validation";
+import { WHOLE_NUMBER_MESSAGE, isUnchangedFromStored, labelledFieldMessage, normalizePhoneAnswer, typedProblemMessage, validateDate, validateEmail, validateNumber, validatePhone } from "@/lib/field-validation";
 import { isSensitiveFieldText } from "@/modules/forms/sensitive-fields";
 import { adventurerInformationTemplates } from "@/modules/information-forms/adventurer-templates";
 import { formatPersonName } from "@/lib/person-name";
@@ -299,8 +299,7 @@ export function hasAttendeeTypePrices(field: { attendeeTypePricesCents?: unknown
   return filled(field.attendeeTypePricesCents) || filled(field.latePricing?.attendeeTypePricesCents) || (field.pricingWindows ?? []).some((window) => filled(window.attendeeTypePricesCents));
 }
 
-/** Why the whole-number message reads this way (#2187). */
-export const WHOLE_NUMBER_MESSAGE = "Enter a whole number.";
+export { WHOLE_NUMBER_MESSAGE };
 
 /** A NUMBER field that is a quantity: charged a price each or credited per unit (#2187). It takes whole numbers only. */
 export function isWholeQuantityField(field: { type: string; priceCents?: number | undefined; creditCentsPerUnit?: number | undefined; attendeeTypePricesCents?: unknown; latePricing?: { priceCents?: number | undefined; attendeeTypePricesCents?: unknown } | undefined; pricingWindows?: ReadonlyArray<{ priceCents?: number | undefined; attendeeTypePricesCents?: unknown }> | undefined }): boolean {
