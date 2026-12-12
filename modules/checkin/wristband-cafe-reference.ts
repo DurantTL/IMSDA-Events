@@ -13,7 +13,7 @@
  *   - is reported as `configured: false`, which makes the page show a staff
  *     warning and stamp every label SAMPLE.
  *
- * When Caleb sends the format, replace `cafeReferenceFor` (and set
+ * When the owner sends the format, replace `cafeReferenceFor` (and set
  * `CAFE_REFERENCE_CONFIGURED` to true) and nothing else needs to change. A QR
  * label never establishes a meal balance by itself; amount-loading stays in
  * the cafe system.

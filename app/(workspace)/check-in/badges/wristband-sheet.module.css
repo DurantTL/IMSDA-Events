@@ -44,7 +44,7 @@
   display: block;
   overflow: hidden;
   color: var(--imsda-navy);
-  font-size: max(var(--type-staff-floor, 0px), min(11pt, calc(68cqi / (var(--name-chars) * 0.6))));
+  font-size: max(var(--type-staff-floor, 0px), 7pt, min(11pt, calc(68cqi / (var(--name-chars) * 0.6))));
   font-weight: 800;
   line-height: 1.1;
   text-overflow: ellipsis;
@@ -94,8 +94,26 @@
   outline-offset: -1px;
 }
 
+/* Shown only on paper, in place of the sheets, while the cafe value is not set. */
+.printBlocked {
+  display: none;
+}
+
 @media print {
   .label {
     outline: none;
+  }
+
+  /* Not final: Ctrl+P must not produce scannable labels. */
+  .draft {
+    display: none;
+  }
+
+  .printBlocked {
+    display: block;
+    margin: 0;
+    padding: 0.5in;
+    font-size: max(var(--type-staff-floor, 0px), 18pt);
+    font-weight: 800;
   }
 }

@@ -140,12 +140,21 @@ export default async function PrintableNameBadgesPage({
       <div className="page-intro badge-print-intro">
         <div>
           <p className="eyebrow">Check-in</p>
-          <h2>Printable attendee name badges</h2>
-          <p>
-            Print the active roster for {event.name} on the matching Avery
-            product. Use “start at label” when part of the first sheet was
-            already used, and upload artwork to print behind every name.
-          </p>
+          <h2>{isWristband ? "Printable wristband labels" : "Printable attendee name badges"}</h2>
+          {isWristband ? (
+            <p>
+              Wristband labels for {event.name} go on Avery Presta 94203, one
+              for each registered attendee under 12 on the event&rsquo;s first
+              day. Use “start at label” when part of the first sheet was
+              already used.
+            </p>
+          ) : (
+            <p>
+              Print the active roster for {event.name} on the matching Avery
+              product. Use “start at label” when part of the first sheet was
+              already used, and upload artwork to print behind every name.
+            </p>
+          )}
         </div>
         <div className="intro-actions badge-print-actions">
           <Link
@@ -178,13 +187,16 @@ export default async function PrintableNameBadgesPage({
           <strong>Staff only: the café value is not set up yet.</strong>
           {" "}These wristband QR codes are a placeholder and will not work at the café. Do
           not print these for campers. Printing is turned off until the café account or ID
-          format is configured.
+          format is configured. Ask a system administrator to set it up.
         </div>
       )}
       {wristbands && wristbands.unknownAgeCount > 0 && (
         <div className="inline-notice" role="status">
           {wristbands.unknownAgeCount} {wristbands.unknownAgeCount === 1 ? "attendee has" : "attendees have"} no
-          usable birth date or age on the registration, so no wristband is made. Check by hand.
+          usable birth date or age on the registration, so no wristband is made. Check-in staff
+          should look them up in the{" "}
+          <Link href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>attendee list</Link>
+          {" "}and make a wristband by hand if the person is under 12.
         </div>
       )}
 

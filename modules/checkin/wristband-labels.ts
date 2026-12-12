@@ -5,8 +5,8 @@ import { CAFE_REFERENCE_CONFIGURED, cafeReferenceFor } from "@/modules/checkin/w
 /** Every registered attendee younger than this on the event date gets a wristband (#683, option A). */
 export const WRISTBAND_UNDER_AGE = 12;
 
-/** Longest name printed; the page also shrinks the text, this is the last resort. */
-export const WRISTBAND_NAME_MAX_CHARS = 36;
+/** Longest name printed. The page shrinks the text to a 7pt floor, then this cuts with an ellipsis. */
+export const WRISTBAND_NAME_MAX_CHARS = 24;
 
 /**
  * One wristband. It carries only a display name and the QR payload: never a
@@ -19,7 +19,10 @@ export type WristbandLabel = {
 
 export type WristbandSet = {
   labels: WristbandLabel[];
-  /** Attendees whose age could not be worked out; they get no wristband and staff should check them. */
+  /**
+   * Attendees whose age could not be worked out and whose type is not Adult
+   * (so they could be children); they get no wristband and staff should check them.
+   */
   unknownAgeCount: number;
   /** True only when the QR payload is the cafe's real value. */
   cafeConfigured: boolean;
@@ -48,6 +51,7 @@ export function buildWristbandLabels(
     attendeeId: attendee.id,
     firstName: attendee.firstName,
     lastName: attendee.lastName,
+    attendeeType: attendee.attendeeType,
     status: minorStatusAt(
       personAgeFromAnswers((attendee.responses ?? {}) as Record<string, unknown>),
       eventDate,
@@ -69,7 +73,7 @@ export function buildWristbandLabels(
       name: wristbandDisplayName(person.firstName, person.lastName),
       qrPayload: references[index].payload,
     })),
-    unknownAgeCount: people.filter((person) => person.status === "UNKNOWN").length,
+    unknownAgeCount: people.filter((person) => person.status === "UNKNOWN" && person.attendeeType.trim().toLowerCase() !== "adult").length,
     cafeConfigured: CAFE_REFERENCE_CONFIGURED && references.every((reference) => reference.configured),
   };
 }

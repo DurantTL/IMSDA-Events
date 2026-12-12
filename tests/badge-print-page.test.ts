@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -220,6 +222,27 @@ describe("wristband labels on the badge page (#683)", () => {
     expect(markup).not.toContain("Print wristband labels");
     expect(markup).not.toContain("badge-labels-csv");
     expect(markup).toContain("1 attendee has");
+    expect(markup).toContain("Ask a system administrator");
+    expect(markup).toContain('href="/people/attendees?event=event_1"');
+  });
+
+  it("says Not printable on paper and hides the sheets in print while the cafe value is not set", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Not printable: café value not set up");
+    expect(markup).toMatch(/class="[^"]*draft[^"]*"/);
+    const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/badges/wristband-sheet.module.css"), "utf8");
+    const printBlock = css.slice(css.indexOf("@media print"));
+    expect(printBlock).toMatch(/\.draft\s*\{\s*display:\s*none/);
+    expect(printBlock).toMatch(/\.printBlocked\s*\{[^}]*display:\s*block/);
+    expect(css).toMatch(/\.printBlocked\s*\{\s*display:\s*none/);
+    expect(css).toMatch(/max\(var\(--type-staff-floor, 0px\), 7pt,/);
+  });
+
+  it("uses wristband wording, not name-badge artwork wording, in wristband mode", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Printable wristband labels");
+    expect(markup).not.toContain("Printable attendee name badges");
+    expect(markup).not.toContain("upload artwork");
   });
 
   it("never sends a birth date or age to the browser", async () => {

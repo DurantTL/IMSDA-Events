@@ -100,6 +100,10 @@ describe("wristband names", () => {
     const name = wristbandDisplayName("😀".repeat(40), "X");
     expect(Array.from(name)).toHaveLength(WRISTBAND_NAME_MAX_CHARS);
   });
+
+  it("keeps the limit low enough for the 7pt print floor", () => {
+    expect(WRISTBAND_NAME_MAX_CHARS).toBeLessThanOrEqual(24);
+  });
 });
 
 describe("wristband output carries no birth date (#683)", () => {

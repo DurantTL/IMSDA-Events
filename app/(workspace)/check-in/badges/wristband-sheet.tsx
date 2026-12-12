@@ -6,7 +6,8 @@ import styles from "./wristband-sheet.module.css";
  * Printable Avery Presta 94203 wristband sheets (#683). Each label has the QR
  * code on the left and the child's name on the right. `qrSources` maps each QR
  * payload to its rendered image. While `final` is false the café value is not
- * configured: every label and every sheet is stamped SAMPLE.
+ * configured: every label and every sheet is stamped SAMPLE, and on paper the sheets
+ * are replaced by a "not printable" line.
  */
 export function WristbandSheets({
   sheets,
@@ -19,10 +20,13 @@ export function WristbandSheets({
 }) {
   return (
     <div className="badge-sheet-stack">
+      {!final && (
+        <p className={styles.printBlocked}>Not printable: café value not set up</p>
+      )}
       {sheets.map((sheet, sheetIndex) => (
         <section
           aria-label={`Wristband sheet ${sheetIndex + 1}`}
-          className={`badge-sheet badge-sheet-avery-presta-94203 ${styles.sheet}`}
+          className={`badge-sheet badge-sheet-avery-presta-94203 ${styles.sheet}${final ? "" : ` ${styles.draft}`}`}
           key={`sheet-${sheetIndex + 1}`}
         >
           {sheet.map((label, slotIndex) => (
