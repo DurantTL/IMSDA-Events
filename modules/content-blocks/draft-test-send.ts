@@ -32,7 +32,7 @@ export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
   const draft = await getMessageDraft(draftId);
   if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   if (!isAccountEmailConfigured()) {
-    throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email sending is not set up on this site yet, so a test cannot be sent.");
+    throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email sending is not set up on this site yet, so a test cannot be sent. Ask a system administrator to set it up.");
   }
   const context = await loadBlockEmailContext({ subject: draft.subject, preheader: draft.preheader });
   const errors = checkBlockDocument(draft.document, context).filter((issue) => issue.level === "error");
@@ -40,8 +40,13 @@ export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
     throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0].message}`);
   }
   const prisma = getPrisma();
-  const recent = await prisma.auditLog.count({
-    where: { actorUserId: actor.id, action: TEST_SEND_ACTION, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+  // Counted from the outbox itself, so a test that was queued always counts, whether or not its audit entry was written.
+  const recent = await prisma.messageOutbox.count({
+    where: {
+      templateKey: "BLOCK_EMAIL_TEST",
+      metadata: { path: ["testedByUserId"], equals: actor.id },
+      createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+    },
   });
   if (recent >= TEST_SENDS_PER_HOUR) {
     throw new MessageDraftError("TEST_LIMIT", `You have sent ${TEST_SENDS_PER_HOUR} tests in the last hour. Try again later.`);

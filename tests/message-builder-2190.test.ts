@@ -9,8 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const prisma = {
     messageDraft: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-    messageOutbox: { create: vi.fn() },
-    auditLog: { count: vi.fn() },
+    messageOutbox: { create: vi.fn(), count: vi.fn() },
     platformSettings: { findUnique: vi.fn() },
   };
   return {
@@ -52,6 +51,8 @@ import { requireBlockBuilderAccess } from "@/modules/content-blocks/access";
 import { BUILDER_BLOCK_TYPES, newBlock, starterDocument } from "@/modules/content-blocks/block-catalog";
 import { checkBlockDocument } from "@/modules/content-blocks/block-send-check";
 import { draftDocumentSchema } from "@/modules/content-blocks/draft-schemas";
+import { toSendableDocument } from "@/modules/content-blocks/drafts";
+import { renderBlockEmailBody } from "@/modules/content-blocks/email-render";
 import { blockDocumentSchema } from "@/modules/content-blocks/schema";
 
 const origin = "https://events.imsda.test";
@@ -100,7 +101,7 @@ beforeEach(() => {
   mocks.prisma.messageDraft.updateMany.mockResolvedValue({ count: 1 });
   mocks.prisma.messageDraft.deleteMany.mockResolvedValue({ count: 1 });
   mocks.prisma.messageOutbox.create.mockResolvedValue({ id: "msg-1" });
-  mocks.prisma.auditLog.count.mockResolvedValue(0);
+  mocks.prisma.messageOutbox.count.mockResolvedValue(0);
 });
 
 describe("who may use the builder", () => {
@@ -157,6 +158,27 @@ describe("drafts keep their blocks valid", () => {
     expect(checkBlockDocument(parsed as never, { subject: "Hi", resolveImageUrl: () => null }).some((issue) => issue.level === "error")).toBe(true);
     const empty = draftDocumentSchema.parse({ schemaVersion: 1, blocks: [{ id: "b", type: "button", label: "Go", url: "" }] });
     expect(checkBlockDocument(empty as never, { subject: "Hi", resolveImageUrl: () => null }).some((issue) => issue.level === "error" && /no link/.test(issue.message))).toBe(true);
+  });
+
+  it("treats a cleared optional link as not set, and only the strict schema's sendable copy is sendable", () => {
+    const cleared = draftDocumentSchema.parse({ schemaVersion: 1, blocks: [
+      { id: "e", type: "eventList", items: [{ title: "Camp", dateText: "June 1", url: "" }] },
+    ] });
+    const list = cleared.blocks[0];
+    expect(list.type === "eventList" && list.items[0].url).toBeUndefined();
+    expect(toSendableDocument(cleared).blocks).toHaveLength(1);
+    const unfinished = draftDocumentSchema.parse({ schemaVersion: 1, blocks: [{ id: "b", type: "button", label: "Go", url: "not a link" }] });
+    expect(() => toSendableDocument(unfinished)).toThrow();
+  });
+
+  it("writes an event link into the plain-text part only when the link is allowed", () => {
+    const doc = draftDocumentSchema.parse({ schemaVersion: 1, blocks: [{ id: "e", type: "eventList", items: [
+      { title: "Good", dateText: "June 1", url: "https://example.org/a" },
+      { title: "Bad", dateText: "June 2", url: "javascript:alert(1)" },
+    ] }] });
+    const { bodyText } = renderBlockEmailBody(doc, { subject: "Hi", resolveImageUrl: () => null } as never);
+    expect(bodyText).toContain("https://example.org/a");
+    expect(bodyText).not.toContain("javascript:");
   });
 
   it("still refuses unknown fields, raw extras, duplicate ids and too many blocks", () => {
@@ -242,11 +264,17 @@ describe("the test send", () => {
   });
 
   it("stops after ten in an hour, and when email is not set up", async () => {
-    mocks.prisma.auditLog.count.mockResolvedValue(10);
+    mocks.prisma.messageOutbox.count.mockResolvedValue(10);
     expect((await testSendRoute(request("/api/admin/message-drafts/draft-1/test-send"), ctx("draft-1"))).status).toBe(429);
-    mocks.prisma.auditLog.count.mockResolvedValue(0);
+    // The limit counts this person's test messages in the outbox, not audit rows.
+    expect(mocks.prisma.messageOutbox.count).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ templateKey: "BLOCK_EMAIL_TEST", metadata: { path: ["testedByUserId"], equals: people.systemAdmin.id } }),
+    }));
+    mocks.prisma.messageOutbox.count.mockResolvedValue(0);
     mocks.configured.mockReturnValue(false);
-    expect((await testSendRoute(request("/api/admin/message-drafts/draft-1/test-send"), ctx("draft-1"))).status).toBe(503);
+    const unconfigured = await testSendRoute(request("/api/admin/message-drafts/draft-1/test-send"), ctx("draft-1"));
+    expect(unconfigured.status).toBe(503);
+    expect(JSON.stringify(await unconfigured.json())).toContain("Ask a system administrator");
     expect(mocks.prisma.messageOutbox.create).not.toHaveBeenCalled();
   });
 

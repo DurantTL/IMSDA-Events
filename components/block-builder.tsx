@@ -6,6 +6,9 @@ import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { BUILDER_BLOCK_TYPES, blockLabel, blockSummary, newBlock, type BuilderBlockType } from "@/modules/content-blocks/block-catalog";
 import { MAX_BLOCKS, MAX_EVENT_LIST_ITEMS, type Block, type BlockDocument } from "@/modules/content-blocks/schema";
 import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
+import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { useConfirm } from "@/components/use-confirm";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import styles from "./block-builder.module.css";
 
 type Preview = { html: string; text: string; issues: BlockCheckIssue[]; hasErrors: boolean };
@@ -29,7 +32,12 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
   const [blocks, setBlocks] = useState<Block[]>(initial.document.blocks);
   const [selectedId, setSelectedId] = useState<string | null>(initial.document.blocks[0]?.id ?? null);
   const [baseUpdatedAt, setBaseUpdatedAt] = useState(initial.updatedAt);
-  const [dirty, setDirty] = useState(false);
+  // Every edit bumps `revision`; a save marks the revision it sent as saved, so an edit made while a save is in flight stays unsaved.
+  const [revision, setRevision] = useState(0);
+  const [savedRevision, setSavedRevision] = useState(0);
+  const revisionRef = useRef(0);
+  const dirty = revision !== savedRevision;
+  const { confirm, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<null | "save" | "test" | "delete">(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -39,7 +47,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
 
   const doc = useMemo<BlockDocument>(() => ({ schemaVersion: 1, blocks }), [blocks]);
   const selected = blocks.find((block) => block.id === selectedId) ?? null;
-  const touch = useCallback(() => { setDirty(true); setNotice(null); }, []);
+  const touch = useCallback(() => { revisionRef.current += 1; setRevision(revisionRef.current); setNotice(null); }, []);
 
   // Preview and Send Check: rendered on the server from the same code a test send uses. Debounced; the last answer wins.
   useEffect(() => {
@@ -63,12 +71,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     return () => { clearTimeout(timer); controller.abort(); };
   }, [subject, preheader, doc]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  const allowNavigation = useUnsavedChangesGuard(dirty, "You have changes to this email that are not saved. Leave this page and discard them?");
 
   function setBlock(id: string, patch: Record<string, unknown>) {
     setBlocks((current) => current.map((block) => (block.id === id ? ({ ...block, ...patch } as Block) : block)));
@@ -94,7 +97,16 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     touch();
   }
 
-  function remove(id: string) {
+  async function remove(block: Block) {
+    const id = block.id;
+    const name = blockLabel(block.type);
+    const ok = await confirm({
+      title: `Remove this ${name} block`,
+      body: "It is taken out of this email. Your other blocks stay as they are. Nothing is deleted until you save the draft.",
+      confirmLabel: `Remove ${name}`,
+      destructive: true,
+    });
+    if (!ok) return;
     setBlocks((current) => current.filter((block) => block.id !== id));
     if (selectedId === id) setSelectedId(null);
     touch();
@@ -103,6 +115,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
   async function save(): Promise<boolean> {
     setBusy("save");
     setNotice(null);
+    const sentRevision = revisionRef.current;
     try {
       const response = await fetch(`/api/admin/message-drafts/${encodeURIComponent(draftId)}`, {
         method: "PUT",
@@ -111,15 +124,15 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
       });
       const body = (await response.json().catch(() => ({}))) as { updatedAt?: string; message?: string };
       if (!response.ok || !body.updatedAt) {
-        setNotice({ tone: "error", text: body.message ?? "The draft could not be saved." });
+        setNotice({ tone: "error", text: notSavedMessage(body.message ?? "the draft could not be saved.") });
         return false;
       }
       setBaseUpdatedAt(body.updatedAt);
-      setDirty(false);
-      setNotice({ tone: "ok", text: "Draft saved." });
+      setSavedRevision(sentRevision);
+      setNotice({ tone: "ok", text: savedMessage() });
       return true;
     } catch {
-      setNotice({ tone: "error", text: "The draft could not be saved. Check your connection and try again." });
+      setNotice({ tone: "error", text: notSavedMessage("check your connection and try again.") });
       return false;
     } finally {
       setBusy(null);
@@ -144,7 +157,13 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
   }
 
   async function deleteDraft() {
-    if (!window.confirm("Delete this draft? This cannot be undone.")) return;
+    const ok = await confirm({
+      title: "Delete this draft",
+      body: "The draft and everything in it is deleted for everyone. This cannot be undone.",
+      confirmLabel: "Delete draft",
+      destructive: true,
+    });
+    if (!ok) return;
     setBusy("delete");
     try {
       const response = await fetch(`/api/admin/message-drafts/${encodeURIComponent(draftId)}`, { method: "DELETE" });
@@ -154,7 +173,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
         setBusy(null);
         return;
       }
-      setDirty(false);
+      allowNavigation();
       router.push("/admin/clubs/message-builder");
     } catch {
       setNotice({ tone: "error", text: "The draft could not be deleted." });
@@ -183,16 +202,17 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
         )}
         <button className="secondary-button" disabled={busy !== null} onClick={() => void deleteDraft()} type="button">Delete draft</button>
       </div>
-      <p aria-live="polite" className={`${styles.status} ${notice?.tone === "error" ? styles.statusError : ""}`} role={notice?.tone === "error" ? "alert" : "status"}>
-        {notice?.text ?? (dirty ? "You have changes that are not saved." : "All changes saved.")}
-      </p>
+      {notice
+        ? <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />
+        : <p aria-live="polite" className={styles.status} role="status">{dirty ? "You have changes that are not saved." : savedMessage()}</p>}
+      {confirmDialog}
 
       <div className={styles.shell}>
         <section aria-labelledby="bb-add" className={styles.panel}>
           <h2 className={styles.panelTitle} id="bb-add">Add a block</h2>
           <ul className={styles.palette}>
             {BUILDER_BLOCK_TYPES.map((type) => (
-              <li key={type}><button className={styles.addButton} disabled={blocks.length >= MAX_BLOCKS} onClick={() => add(type)} type="button">{blockLabel(type)}</button></li>
+              <li key={type}><button className={`secondary-button ${styles.addButton}`} disabled={blocks.length >= MAX_BLOCKS} onClick={() => add(type)} type="button">{blockLabel(type)}</button></li>
             ))}
           </ul>
           <p className={styles.note}>Photos are added in a later step.</p>
@@ -201,14 +221,14 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
             <ol aria-labelledby="bb-list" className={styles.blocks}>
               {blocks.map((block, index) => (
                 <li className={styles.row} key={block.id}>
-                  <button aria-current={block.id === selectedId} className={styles.rowSelect} onClick={() => setSelectedId(block.id)} type="button">
+                  <button aria-current={block.id === selectedId} className={`secondary-button ${styles.rowSelect}`} onClick={() => setSelectedId(block.id)} type="button">
                     <span className={styles.rowName}>{blockLabel(block.type)}</span>
                     {blockSummary(block) && <span className={styles.rowHint}>{blockSummary(block)}</span>}
                   </button>
                   <span className={styles.rowTools}>
-                    <button aria-label={`Move ${blockLabel(block.type)} up`} className={styles.iconButton} disabled={index === 0} onClick={() => move(index, -1)} type="button"><ArrowUp aria-hidden="true" size={16} /></button>
-                    <button aria-label={`Move ${blockLabel(block.type)} down`} className={styles.iconButton} disabled={index === blocks.length - 1} onClick={() => move(index, 1)} type="button"><ArrowDown aria-hidden="true" size={16} /></button>
-                    <button aria-label={`Remove ${blockLabel(block.type)}`} className={styles.iconButton} onClick={() => remove(block.id)} type="button"><Trash2 aria-hidden="true" size={16} /></button>
+                    <button aria-label={`Move ${blockLabel(block.type)} up`} className={`secondary-button ${styles.iconButton}`} disabled={index === 0} onClick={() => move(index, -1)} type="button"><ArrowUp aria-hidden="true" size={16} /></button>
+                    <button aria-label={`Move ${blockLabel(block.type)} down`} className={`secondary-button ${styles.iconButton}`} disabled={index === blocks.length - 1} onClick={() => move(index, 1)} type="button"><ArrowDown aria-hidden="true" size={16} /></button>
+                    <button aria-label={`Remove ${blockLabel(block.type)}`} className={`secondary-button ${styles.iconButton}`} onClick={() => void remove(block)} type="button"><Trash2 aria-hidden="true" size={16} /></button>
                   </span>
                 </li>
               ))}
@@ -222,7 +242,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
             <span className={styles.spacer} />
             <div aria-label="Preview as" className={styles.tabs} role="group">
               {(["phone", "desktop", "text"] as const).map((value) => (
-                <button aria-pressed={mode === value} className={styles.tab} key={value} onClick={() => setMode(value)} type="button">
+                <button aria-pressed={mode === value} className={`secondary-button ${styles.tab}`} key={value} onClick={() => setMode(value)} type="button">
                   {value === "phone" ? "Phone" : value === "desktop" ? "Desktop" : "Plain text"}
                 </button>
               ))}
@@ -264,7 +284,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
                   <span className={styles.issueLevel}>{LEVEL_LABEL[issue.level]}</span>
                   <span>{issue.message}</span>
                   {issue.blockId && blocks.some((block) => block.id === issue.blockId) && (
-                    <button className={styles.issueButton} onClick={() => selectFromIssue(issue.blockId!)} type="button">Go to this block</button>
+                    <button className={`text-button ${styles.issueButton}`} onClick={() => selectFromIssue(issue.blockId!)} type="button">Go to this block</button>
                   )}
                 </li>
               ))}

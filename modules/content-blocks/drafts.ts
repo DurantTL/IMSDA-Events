@@ -4,10 +4,10 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
-import type { MessageDraftInput } from "@/modules/content-blocks/draft-schemas";
+import type { DraftBlockDocument, MessageDraftInput } from "@/modules/content-blocks/draft-schemas";
 import { starterDocument } from "@/modules/content-blocks/block-catalog";
 import { draftDocumentSchema } from "@/modules/content-blocks/draft-schemas";
-import type { BlockDocument } from "@/modules/content-blocks/schema";
+import { blockDocumentSchema, type BlockDocument } from "@/modules/content-blocks/schema";
 import type { BlockBuilderActor } from "@/modules/content-blocks/access";
 
 /**
@@ -21,10 +21,19 @@ export type MessageDraftRecord = {
   title: string;
   subject: string;
   preheader: string;
-  document: BlockDocument;
+  document: DraftBlockDocument;
   updatedAt: string;
   updatedByName: string | null;
 };
+
+/**
+ * The only way a draft becomes something that may be sent to real people: the strict block schema, which refuses an
+ * unfinished link. A real send (a later step) must call this and send what it returns, never `draft.document`.
+ * Throws when the document does not pass.
+ */
+export function toSendableDocument(document: DraftBlockDocument): BlockDocument {
+  return blockDocumentSchema.parse(document);
+}
 
 const select = {
   id: true, title: true, subject: true, preheader: true, document: true, updatedAt: true,
@@ -38,7 +47,7 @@ function record(row: Row): MessageDraftRecord {
   // A stored document that no longer passes the schema is never rendered or sent; it is reported, not repaired silently.
   if (!parsed.success) throw new MessageDraftError("INVALID", "This draft was saved in a form that can no longer be opened. Start a new draft.");
   return {
-    id: row.id, title: row.title, subject: row.subject, preheader: row.preheader, document: parsed.data as BlockDocument,
+    id: row.id, title: row.title, subject: row.subject, preheader: row.preheader, document: parsed.data,
     updatedAt: row.updatedAt.toISOString(), updatedByName: row.updatedBy?.displayName ?? null,
   };
 }

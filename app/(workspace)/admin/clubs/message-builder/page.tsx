@@ -5,6 +5,7 @@ import { NewBlockDraftForm } from "@/components/block-builder-drafts";
 import styles from "@/components/block-builder.module.css";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { blockBuilderActorOrNull } from "@/modules/content-blocks/access";
@@ -42,7 +43,7 @@ export default async function MessageBuilderPage() {
                 <li className={styles.card} key={draft.id}>
                   <h3 className={styles.cardTitle}>{draft.title}</h3>
                   <p className="field-help">{draft.subject ? `Subject: ${draft.subject}` : "No subject yet"}</p>
-                  <p className="field-help">Saved {new Date(draft.updatedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}{draft.updatedByName ? ` by ${draft.updatedByName}` : ""}</p>
+                  <p className="field-help">Saved {formatInConferenceTime(draft.updatedAt, { dateStyle: "medium", timeStyle: "short" })}{draft.updatedByName ? ` by ${draft.updatedByName}` : ""}</p>
                   <Link className={styles.cardLink} href={`${BASE}/${encodeURIComponent(draft.id)}`}>Open<span className="sr-only"> {draft.title}</span></Link>
                 </li>
               ))}

@@ -16,12 +16,14 @@ export const DRAFT_PREHEADER_MAX = 200;
  * link is never written into an email. Sending to real people (a later step) checks the strict schema again.
  */
 const draftLink = z.string().max(500);
+/** An optional link the person cleared is "not set", not an empty address. */
+const optionalDraftLink = z.preprocess((value) => (value === "" ? undefined : value), draftLink.optional());
 const draftBlockSchema = z.discriminatedUnion("type", [
   headerBlockSchema,
-  bannerBlockSchema.extend({ linkUrl: draftLink.optional() }),
+  bannerBlockSchema.extend({ linkUrl: optionalDraftLink }),
   messageBlockSchema, storyBlockSchema, galleryBlockSchema, scriptureBlockSchema,
   buttonBlockSchema.extend({ url: draftLink }),
-  eventListBlockSchema.extend({ items: z.array(eventListItemSchema.extend({ url: draftLink.optional() })).max(MAX_EVENT_LIST_ITEMS) }),
+  eventListBlockSchema.extend({ items: z.array(eventListItemSchema.extend({ url: optionalDraftLink })).max(MAX_EVENT_LIST_ITEMS) }),
   dividerBlockSchema, spacerBlockSchema, footerBlockSchema,
 ]);
 
@@ -59,3 +61,5 @@ export const previewInputSchema = z.object({
 }).strict();
 
 export type MessageDraftInput = z.infer<typeof messageDraftInputSchema>;
+/** A draft's document: the shared block shapes, except that a link may still be unfinished. Never sent as it is; see `toSendableDocument`. */
+export type DraftBlockDocument = z.infer<typeof draftDocumentSchema>;

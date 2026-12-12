@@ -181,7 +181,7 @@ function renderBlock(block: Block, ctx: BlockEmailContext, headerTag: "h1" | "h2
       }).join("");
       return {
         html: row(`${heading ? `<h2 class="em-head" style="margin:0 0 6px;font-family:${FONT};font-size:20px;line-height:1.3;color:${P.head};">${escapeHtml(oneLine(heading))}</h2>` : ""}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${items}</table>`),
-        text: [heading, ...block.items.map((item) => `- ${oneLine(item.title)}, ${oneLine(item.dateText)}${item.url ? ` (${item.url.trim()})` : ""}`)].filter(Boolean).join("\n"),
+        text: [heading, ...block.items.map((item) => `- ${oneLine(item.title)}, ${oneLine(item.dateText)}${item.url && isAllowedBlockLink(item.url) ? ` (${item.url.trim()})` : ""}`)].filter(Boolean).join("\n"),
       };
     }
     case "button": {
