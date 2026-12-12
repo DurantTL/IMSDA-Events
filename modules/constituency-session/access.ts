@@ -21,7 +21,8 @@ export class ConstituencyError extends Error {
       | "CHECK_IN_REFUSED"
       | "CLICKER_IN_USE"
       | "INVALID_CLICKER"
-      | "RESET_NOT_CONFIRMED",
+      | "RESET_NOT_CONFIRMED"
+      | "BADGE_INVALID",
     public readonly status: 400 | 404 | 409 | 413,
   ) {
     super(message);

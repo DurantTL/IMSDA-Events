@@ -44,3 +44,14 @@ export const QUORUM_PERCENT_MIN = 1;
 export const QUORUM_PERCENT_MAX = 100;
 /** The word typed to confirm the dry-run reset. */
 export const RESET_CONFIRMATION = "RESET";
+
+// QR badges (slice 3). Client-safe: the check-in station's scanner reads these.
+/** The start of a delegate badge's QR text. A person's attendee pass and a club pass start differently, so none is mistaken for another. */
+export const DELEGATE_BADGE_PREFIX = "imsda-delegate.v1";
+export const BADGE_TOKEN_MAX_LENGTH = 400;
+
+/** The badge token in a scanned code or typed text, or null. A delegate badge is the token itself. */
+export function extractDelegateBadgeToken(value: string): string | null {
+  const candidate = value.trim();
+  return candidate.length <= BADGE_TOKEN_MAX_LENGTH && candidate.startsWith(`${DELEGATE_BADGE_PREFIX}.`) ? candidate : null;
+}

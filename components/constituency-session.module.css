@@ -27,3 +27,6 @@
 .statValue { font-size: max(var(--type-staff-floor, 0px), 1.5rem); font-weight: 700; }
 .statLabel { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .quorumLine { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); font-weight: 600; }
+.scanner { display: grid; gap: 8px; justify-items: start; }
+.scanner button { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; gap: 8px; }
+.video { width: 100%; max-width: 420px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-card); background: var(--ink); }
