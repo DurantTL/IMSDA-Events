@@ -113,6 +113,7 @@ import {
   numberFieldBounds,
   SIGNATURE_NAME_MAX,
   typedFieldNote,
+  isWholeQuantityField,
   validateTestResponses,
   type ChoiceUsage,
   type FormCalculation,
@@ -404,6 +405,8 @@ export type PublicRegistrationFormProps = {
      * still must pass. The server applies the same rule.
      */
     previousResponses?: Record<string, FormResponses>;
+    /** The once-asked answers as saved on the registration, treated the same way as `previousResponses` (#2187). */
+    previousRegistrationResponses?: FormResponses;
     submitLabel?: string;
     /** Rendered under a person's details: their location and classes, chosen here rather than on a separate step (#650). */
     renderAttendeeExtras?: (attendee: RosterAttendee, index: number) => ReactNode;
@@ -2419,7 +2422,7 @@ export function PublicRegistrationForm({
     // The same inline check as club forms (#855, #1193). A saved answer left alone that fails today's rules is flagged
     // for correcting but never blocks; a changed one shows its message once the person leaves the field. The server
     // decides on its own by comparing with what is stored; this only guides. The message never carries the value.
-    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : undefined;
+    const storedAnswer = context.attendeeIndex !== null ? club?.previousResponses?.[attendees[context.attendeeIndex]?.clientId ?? ""]?.[field.key] : club?.previousRegistrationResponses?.[field.key];
     const typed = issue ? { message: "", flagged: false, invalid: false } : typedFieldNote(field, context.values[field.key], storedAnswer, Boolean(typedTouched[id]));
     const typedNote = typed.message;
     const typedNoteId = `${id}_typed`;
@@ -2475,6 +2478,7 @@ export function PublicRegistrationForm({
             type={field.type === "EMAIL" ? "email" : field.type === "DATE" ? "date" : field.type === "NUMBER" ? "number" : "text"}
             min={field.type === "NUMBER" ? numberFieldBounds(field)?.minimumAge ?? 0 : field.type === "DATE" ? dateFieldBounds(field).min : undefined}
             max={field.type === "NUMBER" ? numberFieldBounds(field)?.maximumAge : field.type === "DATE" ? (isBirthDateField(field) ? pricingDate : undefined) : undefined}
+            step={field.type === "NUMBER" && isWholeQuantityField(field) ? 1 : undefined}
             inputMode={field.type === "EMAIL" ? "email" : field.type === "NUMBER" ? "numeric" : undefined}
             autoComplete={autoComplete}
             required={field.required && !excused}
@@ -3300,6 +3304,7 @@ export function PublicRegistrationForm({
         ? [definition.payment.paymentMethodFieldKey]
         : undefined,
       previousResponses: club?.previousResponses,
+      previousRegistrationResponses: club?.previousRegistrationResponses,
     });
   }
 
