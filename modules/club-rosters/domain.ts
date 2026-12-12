@@ -552,3 +552,20 @@ export function rosterRowMissingFields(member: MissingFieldMember & { status?: s
   const missing = missingRosterFields(member);
   return member.status === "INACTIVE" ? missing : missing.filter((field) => field !== rosterFieldLabels.birthDate);
 }
+
+/** Who can carry the approved-driver mark (#1695): adults and staff, never youth or underage members. */
+export function canBeApprovedDriver(attendeeType: string) {
+  return attendeeType === "STAFF" || attendeeType === "ADULT";
+}
+
+/**
+ * The mark as the roster and event lists show it (#1695): "Marked Non-Driver" when the Sterling list says so (it always
+ * wins over a mark set earlier), else "Approved driver (MM/DD/YYYY)", else nothing. Only adults and staff ever show one.
+ */
+export function driverLabel(member: { attendeeType: string; approvedDriverOn?: string | null }, nonDriver: boolean | undefined) {
+  if (!canBeApprovedDriver(member.attendeeType)) return null;
+  if (nonDriver) return "Marked Non-Driver";
+  if (!member.approvedDriverOn) return null;
+  const [year, month, day] = member.approvedDriverOn.split("-");
+  return `Approved driver (${month}/${day}/${year})`;
+}

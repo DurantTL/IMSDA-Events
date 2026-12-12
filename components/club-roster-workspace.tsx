@@ -8,7 +8,7 @@ import Link from "next/link";
 import { type ComponentProps, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { focusSearchInput, SearchClearButton } from "@/components/search-clear-button";
 import { useAddressParam, useClientSearch, writeAddressParams } from "@/components/search-as-you-type";
-import { Award, ChevronDown, Eye, Pencil, Plus, Power, Save, Search, SlidersHorizontal, Trash2, UsersRound, X } from "lucide-react";
+import { Award, Car, ChevronDown, Eye, Pencil, Plus, Power, Save, Search, SlidersHorizontal, Trash2, UsersRound, X } from "lucide-react";
 import { ActionsMenu } from "@/components/actions-menu";
 import { EmptyState } from "@/components/empty-state";
 import { cardCell } from "@/components/table-card-labels";
@@ -29,7 +29,9 @@ import {
   rosterClassLevelLabels,
   rosterTltLabel,
   attendeeTypeAgeHint,
+  canBeApprovedDriver,
   clubRosterAttendeeTypeLabels,
+  driverLabel,
   clubRosterGenderLabels,
   clubRosterStatusLabels,
   clubChurchMemberLabels,
@@ -143,6 +145,8 @@ export type RosterComplianceInfo = {
   note: string | null;
   /** The note as readable reasons, for the same staff who get the note (#544); empty otherwise. */
   reasons?: string[];
+  /** The Sterling list marks the person Non-Driver (#1695): a yes or no, shown to the club's leaders as "Marked Non-Driver". */
+  nonDriver?: boolean;
 };
 
 /** "!" on the roster import is `FLAGGED`: expiring soon. Staff, who get the note, are pointed to it. */
@@ -962,6 +966,13 @@ function ClubRosterWorkspaceInner({
     if (result?.nameKept) setNotice("Removed and erased. Their name stays on items already ordered.");
   }
 
+  /** The director or deputy marks an adult or staff member as an approved driver, or takes the mark off (#1695). */
+  async function toggleDriver(member: RosterMemberRecord) {
+    const marking = !member.approvedDriverOn;
+    const result = await call(`${base}/${encodeURIComponent(member.id)}/driver`, "PUT", { approved: marking }, marking ? "Marked as an approved driver." : "Driver mark removed.");
+    rowChanged(member, result?.members, marking ? "Marked as an approved driver." : "Driver mark removed.", false);
+  }
+
   async function revealBirthDates() {
     const result = await call(birthDatesEndpoint ?? `${base}/birth-dates`, "POST", {}, "");
     if (result?.birthDates) setBirthDates(result.birthDates);
@@ -1280,7 +1291,10 @@ function ClubRosterWorkspaceInner({
                           hasHonors: showHonors,
                           hasHealthLink: Boolean(healthTab) && !healthOnFile,
                           hasHealthOnFileNote: healthOnFile,
+                          // The approved-driver mark (#1695): the director or deputy, on an active adult or staff row. A Sterling Non-Driver can't be marked, only unmarked.
+                          canSetDriver: canEditGuardians && canBeApprovedDriver(member.attendeeType) && member.status === "ACTIVE" && (Boolean(member.approvedDriverOn) || !complianceStatuses?.[member.id]?.nonDriver),
                         });
+                        const driverText = driverLabel(member, complianceStatuses?.[member.id]?.nonDriver);
                         const honorsControl = (
                           <>
                             {honorsHref && !honorsPopup && (
@@ -1327,7 +1341,7 @@ function ClubRosterWorkspaceInner({
                                   </td>
                                 );
                                 case "birthDate": return <td {...cardCell("Birth date")} className={tableStyles.cardFact} key={column} translate="no">{birthDates?.[member.id] ?? "—"}</td>;
-                                case "type": return <td {...cardCell("Type")} className={tableStyles.cardPrimary} key={column}>{clubRosterAttendeeTypeLabels[member.attendeeType]}</td>;
+                                case "type": return <td {...cardCell("Type")} className={tableStyles.cardPrimary} key={column}>{clubRosterAttendeeTypeLabels[member.attendeeType]}{driverText && <span className={`status-chip ${driverText === "Marked Non-Driver" ? "coral" : "green"}`}>{driverText}</span>}</td>;
                                 case "class": return <td {...cardCell("Current class")} className={tableStyles.cardPrimary} key={column}><>{member.classLevel ? clubClassLevelLabels[member.classLevel] : member.isTlt ? null : "—"}{member.isTlt && <span className={member.classLevel ? `status-chip ${styles.rosterTltChip}` : "status-chip"} title={rosterTltLabel}>TLT</span>}{member.isTlt && tltDetails?.[member.id] && <span className={styles.rosterTltDetail}>{tltDetailText(tltDetails[member.id]!)}</span>}</></td>;
                                 case "grade": return <td {...cardCell("Grade")} className={tableStyles.cardFact} key={column}>{member.schoolGrade ? clubSchoolGradeLabels[member.schoolGrade] : "—"}</td>;
                                 case "school": return <td {...cardCell("School")} className={tableStyles.cardFact} key={column}>{member.schoolType ? clubSchoolTypeLabels[member.schoolType] : "—"}</td>;
@@ -1404,6 +1418,18 @@ function ClubRosterWorkspaceInner({
                                           )}
                                           {tools.menu.includes("healthOnFile") && (
                                             <li className={styles.actionsMenuNote}>A health record is on file; the director or a deputy can update it.</li>
+                                          )}
+                                          {tools.menu.includes("driver") && (
+                                            <li>
+                                              <button
+                                                aria-label={`${member.approvedDriverOn ? "Remove approved-driver mark from" : "Mark as approved driver:"} ${label}`}
+                                                disabled={saving}
+                                                onClick={() => void toggleDriver(member)}
+                                                type="button"
+                                              >
+                                                <Car aria-hidden="true" size={14} /> {member.approvedDriverOn ? "Remove driver mark" : "Mark as approved driver"}
+                                              </button>
+                                            </li>
                                           )}
                                           {tools.menu.includes("remove") && (
                                             <li className="actions-menu-divider">

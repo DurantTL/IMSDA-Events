@@ -14,7 +14,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 import { activeRegistrationStatuses, calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { BackgroundCheckOperationError } from "@/modules/background-checks/errors";
 import { directorMatchKey, nameWords } from "@/modules/background-checks/director-match";
-import { describeIssues } from "@/modules/background-checks/issues";
+import { describeIssues, isMarkedNonDriver } from "@/modules/background-checks/issues";
 import {
   ageFromAnswer,
   attendeeIsAdult,
@@ -2348,7 +2348,7 @@ export async function clubRosterComplianceStatuses(
     },
   });
   const uncached = await uncachedChecksForRosterMembers(members, prisma);
-  const statuses: Record<string, { state: ClubComplianceState; note: string | null; reasons: string[] }> = {};
+  const statuses: Record<string, { state: ClubComplianceState; note: string | null; reasons: string[]; nonDriver: boolean }> = {};
   let notInCompliance = 0;
   let expiringSoon = 0;
   let missing = 0;
@@ -2364,6 +2364,8 @@ export async function clubRosterComplianceStatuses(
       state,
       note: options.includeNotes ? check?.issuesNote?.trim() || null : null,
       reasons: options.includeNotes ? describeIssues(check?.issuesNote, today) : [],
+      // Only whether the list marks the person Non-Driver (#1695), never the issues text: the roster shows "Marked Non-Driver" to the club's leaders.
+      nonDriver: isMarkedNonDriver(check?.issuesNote),
     };
   }
   return { statuses, notInCompliance, expiringSoon, missing };
@@ -2498,6 +2500,36 @@ export async function currentCheckStateForPerson(personId: string, now = new Dat
   // A roster import's "!" (expiring soon) is current everywhere else, but not for the one place a check blocks (#833).
   if (check?.complianceStatus === "FLAGGED") return "FLAGGED";
   return backgroundCheckState(check, calendarDateInEventTimeZone(now, "America/Chicago"));
+}
+
+/**
+ * Whether the Sterling list marks one person `Non-Driver` (#1695): the cached match, else the same read-time match the
+ * rosters use. A person with no match is not marked. Only a yes or no leaves here, never the issues text.
+ */
+export async function personIsMarkedNonDriver(personId: string, now = new Date(), client: PrismaLike = getPrisma()): Promise<boolean> {
+  const person = await client.person.findUnique({
+    where: { id: personId },
+    select: {
+      firstName: true,
+      lastName: true,
+      ...personEmailSelect,
+      backgroundCheckMatch: { select: { entry: { select: { expiresOn: true, complianceStatus: true, issuesNote: true } } } },
+    },
+  });
+  if (!person) return false;
+  let check: StoredCheck | null = person.backgroundCheckMatch?.entry ?? null;
+  if (!check) {
+    const found = await lookupUncachedChecks(client, [{
+      personId,
+      firstName: person.firstName,
+      lastName: person.lastName,
+      emails: personEmails(person),
+      birthDates: [],
+      sites: [],
+    }], now);
+    check = found.get(personId) ?? null;
+  }
+  return isMarkedNonDriver(check?.issuesNote);
 }
 
 /** The typed name carries the person's first and last name (a middle name or initial doesn't matter). */

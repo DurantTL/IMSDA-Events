@@ -135,6 +135,10 @@ export default async function ClubEventRegistrationPage({
   const backgroundStates = complianceStatuses
     ? Object.fromEntries(Object.entries(complianceStatuses).map(([memberId, status]) => [memberId, status.state]))
     : undefined;
+  // Who the Sterling list marks Non-Driver (#1695), for the going list's driver note: ids only, for the same director or deputy.
+  const nonDriverMemberIds = complianceStatuses
+    ? Object.entries(complianceStatuses).filter(([, status]) => status.nonDriver).map(([memberId]) => memberId)
+    : undefined;
 
   // The follow-up list (#874): this club's own registered adults and staff who aren't current, at a youth or children's
   // event only, for a director or deputy (the people who see statuses elsewhere). Status only: no contact, dates or notes.
@@ -441,6 +445,7 @@ export default async function ClubEventRegistrationPage({
           contactPrefill={contactPrefill}
           draftKey={multipleTeams ? requestedDraftKey ?? "" : ""}
           backgroundStates={backgroundStates}
+          nonDriverMemberIds={nonDriverMemberIds}
           honorsCatalog={honorsCatalog && honorsCatalog.offerings.length > 0 ? honorsCatalog : null}
           organizationId={organizationId}
           staffActingAsDirector={access.actor.kind !== "ATTENDEE"}

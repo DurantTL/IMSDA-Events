@@ -3,13 +3,15 @@ import "server-only";
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { personIsMarkedNonDriver } from "@/modules/background-checks/repository";
 import { lockClubOrders } from "@/modules/club-orders/repository";
 import { BIRTH_DATE_LOCKED_ACTION_MESSAGE, openBirthDateOrLocked, openBirthDateOrNull, sealBirthDate } from "@/modules/club-rosters/birth-dates";
 import type { ClubDirectContact } from "@/modules/club-rosters/domain";
-import { ageOn, birthDateProblem, calendarDateOf, clubYearFor, defaultRosterRole, guardianEditableYears, isDefaultYouthRole, rosterIsTltFor } from "@/modules/club-rosters/domain";
+import { ageOn, birthDateProblem, calendarDateOf, canBeApprovedDriver, clubYearFor, defaultRosterRole, guardianEditableYears, isDefaultYouthRole, rosterIsTltFor } from "@/modules/club-rosters/domain";
 import { contactProblem, guardianSetEmailProblem, guardianSetPhoneProblem } from "@/modules/club-rosters/guardians-domain";
 import { deleteGuardiansForMember, deleteMemberContact, deleteParentsForMember, replaceGuardians, replaceMemberContact, replaceParents } from "@/modules/club-rosters/guardians-repository";
 import type { RosterMemberInput, RosterMemberUpdate } from "@/modules/club-rosters/schemas";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -36,6 +38,8 @@ export type RosterErrorCode =
   | "CONTACT_POSTAL_CODE_INVALID"
   | "CARRY_FORWARD_DONE"
   | "CARRY_FORWARD_BUSY"
+  | "NOT_AN_ADULT"
+  | "MARKED_NON_DRIVER"
   | "DATA_KEY_UNAVAILABLE";
 
 export class RosterOperationError extends Error {
@@ -66,6 +70,7 @@ const memberSelect = {
   schoolType: true,
   churchMember: true,
   baptized: true,
+  approvedDriverAt: true,
   unitId: true,
   reportedAge: true,
   gender: true,
@@ -104,6 +109,8 @@ function serializeMember(member: StoredMember, today: string, includeSchoolDetai
     ...(includeSchoolDetails ? { schoolType: member.schoolType, churchMember: member.churchMember } : {}),
     /** Baptized (#1852): any member type, and shown to every viewer of the roster. */
     baptized: member.baptized,
+    /** Approved-driver mark (#1695): the calendar day (Chicago) it was set, or null. Adults and staff only; shown to everyone who sees the roster. */
+    approvedDriverOn: member.approvedDriverAt ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
     /** The member's unit (#1690): present only when the caller asked for it (the club has units on); the key is absent otherwise. */
     ...(includeUnit ? { unitId: member.unitId ?? null } : {}),
     gender: member.gender,
@@ -118,7 +125,9 @@ function serializeMember(member: StoredMember, today: string, includeSchoolDetai
 }
 
 /** `personId` is optional so records built without it (fixtures, older callers) still fit; the class history link needs it. */
-export type RosterMemberRecord = Omit<ReturnType<typeof serializeMember>, "personId" | "isTlt" | "schoolGrade" | "schoolType" | "churchMember" | "baptized" | "unitId"> & {
+export type RosterMemberRecord = Omit<ReturnType<typeof serializeMember>, "personId" | "isTlt" | "schoolGrade" | "schoolType" | "churchMember" | "baptized" | "unitId" | "approvedDriverOn"> & {
+  /** Optional on the type so older fixtures still fit (#1695); `listRoster` always sets it. */
+  approvedDriverOn?: string | null;
   /** Present only where the caller asked for units (#1690). */
   unitId?: string | null;
   personId?: string | null;
@@ -439,9 +448,12 @@ export async function updateRosterMember(
     const contactChanges: Prisma.ClubRosterMemberUncheckedUpdateInput = finalType !== "YOUTH" && typeChanged
       ? { directContact: null, directContactChangedAt: null, directContactChangedByAccountId: null, directContactChangedByUserId: null }
       : {};
+    // The approved-driver mark (#1695) belongs to adults and staff: moving someone to youth or underage clears it.
+    const driverChanges: Prisma.ClubRosterMemberUncheckedUpdateInput = typeChanged && !canBeApprovedDriver(finalType) ? { approvedDriverAt: null } : {};
     await tx.clubRosterMember.update({
       where: { id: memberId },
       data: {
+        ...driverChanges,
         ...(input.attendeeType === undefined ? {} : { attendeeType: input.attendeeType }),
         ...(role === undefined ? {} : { role }),
         ...(input.classLevel === undefined ? {} : { classLevel: input.classLevel }),
@@ -547,6 +559,7 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
       schoolType: null,
       churchMember: null,
       baptized: null,
+      approvedDriverAt: null,
       // The youth director contact answer (#1685) is erased with the rest.
       directContact: null,
       directContactChangedAt: null,
@@ -784,4 +797,35 @@ export async function revealRosterBirthDates(organizationId: string, clubYear: s
     },
   });
   return birthDates;
+}
+
+/**
+ * A director or deputy marks an adult or staff member (the director included) as an approved driver, or takes the mark
+ * off (#1695). Refused for youth and underage members, and while the Sterling list marks the person Non-Driver. The
+ * route has already checked the role; this checks the person. Audited with the club and roster row, never a name.
+ * Marking someone already marked keeps the first date. Current club year only, like every other roster edit.
+ */
+export async function setApprovedDriver(organizationId: string, memberId: string, approved: boolean, actor: Actor, now = new Date()) {
+  return getPrisma().$transaction(async (tx) => {
+    const member = await findMember(tx, organizationId, memberId);
+    if (member.clubYear !== clubYearFor(now)) {
+      throw new RosterOperationError("ROSTER_YEAR_READ_ONLY", "The approved-driver mark can only be changed on the current club year's roster.");
+    }
+    if (approved) {
+      if (!canBeApprovedDriver(member.attendeeType)) {
+        throw new RosterOperationError("NOT_AN_ADULT", "Only adults and staff can be marked as approved drivers.");
+      }
+      if (member.personId && await personIsMarkedNonDriver(member.personId, now, tx)) {
+        throw new RosterOperationError("MARKED_NON_DRIVER", "Marked Non-Driver: this person can't be approved to drive.");
+      }
+      if (member.approvedDriverAt) return { approvedDriverOn: calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") };
+      await tx.clubRosterMember.update({ where: { id: memberId }, data: { approvedDriverAt: now } });
+      await audit(tx, actor, "CLUB_ROSTER_DRIVER_APPROVED", organizationId, memberId, "Marked a person on a club roster as an approved driver.");
+      return { approvedDriverOn: calendarDateInEventTimeZone(now, "America/Chicago") };
+    }
+    if (!member.approvedDriverAt) return { approvedDriverOn: null };
+    await tx.clubRosterMember.update({ where: { id: memberId }, data: { approvedDriverAt: null } });
+    await audit(tx, actor, "CLUB_ROSTER_DRIVER_REMOVED", organizationId, memberId, "Removed the approved-driver mark from a person on a club roster.");
+    return { approvedDriverOn: null };
+  });
 }
