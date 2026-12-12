@@ -7,6 +7,8 @@ import { formatCountdownTarget, zonedLocalToDate } from "@/modules/events/conten
 import { variantWidths } from "@/modules/events/asset-variant-widths";
 import { embedSrc } from "@/modules/events/content-embeds";
 import { SafeMarkdown } from "@/components/safe-markdown";
+import { SharedBlocks } from "@/components/shared-blocks";
+import { hasVisibleContent, readSharedBlocks } from "@/modules/content-blocks/web-render";
 import {
   canPlaceOnRegistrationForm,
   contentBlocks,
@@ -33,7 +35,7 @@ export type EventBlockSection = Pick<
 /** Kinds this component renders; the info cards and older kinds have their own renderers. */
 export const eventBlockKinds: readonly EventContentKind[] = [
   "HERO", "IMAGE", "GALLERY", "FORMATTED_TEXT", "EMBED", "FAQ",
-  "CUSTOM_HTML", "SCHEDULE", "SPEAKERS", "CONTACT", "COUNTDOWN",
+  "CUSTOM_HTML", "SCHEDULE", "SPEAKERS", "CONTACT", "COUNTDOWN", "SHARED_BLOCKS",
 ];
 
 export function isEventBlockKind(kind: EventContentKind) {
@@ -331,6 +333,17 @@ export function EventContentBlocks({
               </li>
             ))}
           </ul>
+        </section>
+      );
+    }
+
+    if (section.kind === "SHARED_BLOCKS") {
+      const document = readSharedBlocks(section.data);
+      if (!document || !hasVisibleContent(document)) return null;
+      return (
+        <section className={className} aria-labelledby={headingId} key={section.id}>
+          {heading}
+          <SharedBlocks document={document} assetUrl={assetUrl} />
         </section>
       );
     }

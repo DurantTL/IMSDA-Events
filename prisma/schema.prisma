@@ -487,6 +487,8 @@ enum EventContentSectionKind {
   CONTACT
   /// Counts down to the event start or a chosen date (#816).
   COUNTDOWN
+  /// The shared block builder's document, shown on the public page beside the older blocks (#2190).
+  SHARED_BLOCKS
 }
 
 /// The look and meaning of a NOTICE card. Rendered with a text label and an

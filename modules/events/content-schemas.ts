@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isUnchangedPhone, MAX_PHONE_LENGTH, resolvePhoneChange } from "@/lib/field-validation";
+import { blockDocumentSchema, type BlockDocument } from "@/modules/content-blocks/schema";
 import { embedProviders, isValidEmbedId } from "@/modules/events/content-embeds";
 
 /**
@@ -104,6 +105,8 @@ export const eventContentKinds = [
   "SPEAKERS",
   "CONTACT",
   "COUNTDOWN",
+  // #2190: the shared block builder's document, public page only.
+  "SHARED_BLOCKS",
 ] as const;
 export const eventContentTones = ["INFO", "DEADLINE", "REQUIREMENT", "SUCCESS", "HELP"] as const;
 export const eventContentPlacements = ["PUBLIC_PAGE", "REGISTRATION_FORM", "BOTH"] as const;
@@ -343,6 +346,9 @@ export const countdownDataSchema = z.object({
   }
 });
 
+/** The shared block builder's document (#2190), stored as the section's `data`. Strict, so extra keys never reach the page. */
+export const sharedBlocksDataSchema = blockDocumentSchema;
+
 export type HeroData = z.infer<typeof heroDataSchema>;
 export type ImageData = z.infer<typeof imageDataSchema>;
 export type GalleryData = z.infer<typeof galleryDataSchema>;
@@ -363,6 +369,7 @@ export type EventBlockDataByKind = {
   SPEAKERS: SpeakersData;
   CONTACT: ContactData;
   COUNTDOWN: CountdownData;
+  SHARED_BLOCKS: BlockDocument;
 };
 export type BlockKind = keyof EventBlockDataByKind;
 
@@ -376,6 +383,7 @@ export const blockDataSchemas = {
   SPEAKERS: speakersDataSchema,
   CONTACT: contactDataSchema,
   COUNTDOWN: countdownDataSchema,
+  SHARED_BLOCKS: sharedBlocksDataSchema,
 } as const satisfies Record<BlockKind, z.ZodType>;
 
 export function hasBlockData(kind: EventContentKind): kind is BlockKind {
@@ -403,7 +411,19 @@ export function blockAssetIds(kind: EventContentKind, data: unknown): string[] {
   if (kind === "SPEAKERS") {
     for (const speaker of (parsed as SpeakersData).speakers) if (speaker.assetId) ids.push(speaker.assetId);
   }
+  if (kind === "SHARED_BLOCKS") ids.push(...sharedBlockAssetIds(parsed as BlockDocument));
   return [...new Set(ids)];
+}
+
+/** Every uploaded image a shared-block document points at, in order. */
+export function sharedBlockAssetIds(doc: BlockDocument): string[] {
+  const ids: string[] = [];
+  for (const block of doc.blocks) {
+    if (block.type === "banner") ids.push(block.assetId);
+    if (block.type === "gallery") ids.push(...block.images.map((image) => image.assetId));
+    if (block.type === "story" && block.image) ids.push(block.image.assetId);
+  }
+  return ids;
 }
 
 export const eventContentSectionInputSchema = z.object({
@@ -448,6 +468,14 @@ export const eventContentSectionInputSchema = z.object({
         context.addIssue({ code: "custom", path: ["data", ...issue.path], message: issue.message });
       }
     }
+  }
+  if (value.kind === "SHARED_BLOCKS" && Array.isArray((value.data as { blocks?: unknown } | undefined)?.blocks)
+    && (value.data as { blocks: unknown[] }).blocks.length === 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["data", "blocks"],
+      message: "Add at least one block, or the section would publish empty.",
+    });
   }
   if (value.kind === "RICH_TEXT" && !value.body) {
     context.addIssue({

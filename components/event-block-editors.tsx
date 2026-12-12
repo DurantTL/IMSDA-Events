@@ -4,6 +4,7 @@ import { useState } from "react";
 import { EventImageLibraryPicker } from "@/components/event-image-library-picker";
 import { HeaderImageGenerator } from "@/components/header-image-generator";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
+import { SharedBlocksEditor } from "@/components/shared-blocks-editor";
 import { EmailInput } from "@/components/email-input";
 import { PhoneInput } from "@/components/phone-input";
 import type { FieldValueType } from "@/lib/field-validation";
@@ -44,7 +45,7 @@ const rows = (value: unknown): Data[] => (Array.isArray(value) ? value.filter(is
 /** The new blocks, in the order the picker lists them. */
 export const newBlockKinds = [
   "HERO", "IMAGE", "GALLERY", "FORMATTED_TEXT", "EMBED", "FAQ",
-  "SCHEDULE", "SPEAKERS", "CONTACT", "COUNTDOWN", "CUSTOM_HTML",
+  "SCHEDULE", "SPEAKERS", "CONTACT", "COUNTDOWN", "SHARED_BLOCKS", "CUSTOM_HTML",
 ] as const satisfies readonly EventContentKind[];
 
 export const blockKindLabels: Record<(typeof newBlockKinds)[number], string> = {
@@ -58,6 +59,7 @@ export const blockKindLabels: Record<(typeof newBlockKinds)[number], string> = {
   SPEAKERS: "Speaker cards",
   CONTACT: "Contact card",
   COUNTDOWN: "Countdown",
+  SHARED_BLOCKS: "Shared blocks (header, text, story, button)",
   CUSTOM_HTML: "Custom HTML",
 };
 
@@ -86,6 +88,8 @@ export function defaultBlockData(kind: EventContentKind): Data | undefined {
       return { contacts: [{ name: "", role: "", email: "", phone: "" }] };
     case "COUNTDOWN":
       return { target: "EVENT_START", customAt: "", label: "" };
+    case "SHARED_BLOCKS":
+      return { schemaVersion: 1, blocks: [] };
     default:
       return undefined;
   }
@@ -617,6 +621,8 @@ export function BlockEditor({
           <p className="field-help">After the start it says “Happening now”, then “This event has ended”.</p>
         </div>
       );
+    case "SHARED_BLOCKS":
+      return <SharedBlocksEditor data={section.data} onChange={(document) => updateSection(index, { data: document })} />;
     case "CUSTOM_HTML":
       return <CustomHtmlEditor eventId={eventId} eventSlug={eventSlug} savedHtml={section.serverId ? sanitizedHtml[section.serverId] : undefined} section={section} index={index} isSystemAdmin={isSystemAdmin} updateSection={updateSection} />;
     default:
