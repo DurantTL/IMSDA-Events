@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
@@ -63,7 +64,7 @@ export async function searchPeopleForAnonymization(actorUserId: string, rawQuery
   });
   const results: AnonymizationSearchResult[] = rows.map((row) => ({
     personId: row.id,
-    name: `${row.firstName} ${row.lastName}`,
+    name: formatPersonName(row),
     email: row.normalizedEmail,
     anonymized: row.anonymizedAt !== null,
   }));
@@ -89,7 +90,7 @@ export async function openPersonForAnonymization(actorUserId: string, personId: 
   return {
     personId: row.id,
     anonymized: row.anonymizedAt !== null,
-    current: { name: `${row.firstName} ${row.lastName}`, email: row.normalizedEmail, phone: row.phone },
+    current: { name: formatPersonName(row), email: row.normalizedEmail, phone: row.phone },
     registrationCount: row._count.heldRegistrations,
   };
 }

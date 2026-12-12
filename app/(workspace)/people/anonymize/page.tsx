@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { formatPersonName } from "@/lib/person-name";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { PersonAnonymizationForm } from "@/components/person-anonymization-form";
@@ -60,7 +61,7 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
                 <div className={styles.panel}>
                   <h3 className={styles.panelTitle}>Will be replaced</h3>
                   <ul className={styles.facts}>
-                    <li>Name: <span translate="no">{preview.current.name}</span> becomes <span translate="no">{PERSON_ANONYMIZED_REPLACEMENTS.firstName} {PERSON_ANONYMIZED_REPLACEMENTS.lastName}</span></li>
+                    <li>Name: <span translate="no">{preview.current.name}</span> becomes <span translate="no">{formatPersonName(PERSON_ANONYMIZED_REPLACEMENTS)}</span></li>
                     <li>Email: <span translate="no">{preview.current.email ?? "none on file"}</span> is removed</li>
                     <li>Phone: <span translate="no">{preview.current.phone ?? "none on file"}</span> is removed</li>
                   </ul>
