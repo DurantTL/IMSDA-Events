@@ -22,13 +22,6 @@ import { createOpaqueToken, hashOpaqueToken, hashUserAgent } from "@/modules/acc
 export const ATTENDEE_PENDING_COOKIE_NAME = "imsda_attendee_pending";
 
 /**
- * The state, nonce, and PKCE verifier for a Google sign-in in flight. Scoped to
- * the OAuth path so it is not sent with every other request, and discarded as
- * soon as the callback has spent it.
- */
-export const ATTENDEE_OAUTH_COOKIE_NAME = "imsda_attendee_oauth";
-
-/**
  * A registrant signs in rarely — before an event, and again to pay a balance —
  * so the staff ceiling of eight hours would mean re-authenticating on almost
  * every visit, which buys nothing here and costs the account its point.

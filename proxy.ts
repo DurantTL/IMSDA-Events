@@ -47,12 +47,10 @@ export function proxy(request: NextRequest) {
 
 /**
  * One release of `__Host-` migration (#1402). A plain-named session cookie is
- * never promoted to the `__Host-` name: any sibling subdomain can plant a plain
- * cookie with `Domain=`, and promoting it would turn it into a real host-only
- * cookie (session fixation). Legacy-only browsers keep working through the
- * readers' fallback and pick up a `__Host-` cookie at their next sign-in. Once a
- * `__Host-` cookie is present, the plain one is expired here (server components
- * cannot set cookies). Remove with the fallback after that release.
+ * never promoted to the `__Host-` name, and production readers do not read it:
+ * a browser holding only a plain cookie signs in again and receives a `__Host-`
+ * cookie. Once a `__Host-` cookie is present, the plain one is expired here
+ * (server components cannot set cookies).
  */
 function migrateLegacySessionCookies(request: NextRequest, response: NextResponse) {
   if (process.env.NODE_ENV !== "production") return;

@@ -2,6 +2,7 @@
  * Synthetic rows for `scripts/verify-privacy-browsers.ts` (#1445). Every id starts with "pbx". Nothing here is a real
  * person, club or card. Idempotent: `seedPrivacyBrowsers` removes what an earlier run left and writes it again.
  */
+import { serverCookieName } from "./server-session-cookie";
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 
@@ -162,5 +163,5 @@ export async function directorCookie() {
   const attendeeSession = await import("../../modules/attendee-accounts/session-store");
   const { attendeeSessionCookie } = await import("../../modules/security/session-cookies");
   const session = await attendeeSession.createAttendeeSession(ids.directorAccount, null, { secondFactorVerifiedAt: new Date() });
-  return { name: attendeeSessionCookie.legacyName, value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
+  return { name: serverCookieName(attendeeSessionCookie), value: session.token, expires: Math.floor(session.expiresAt.getTime() / 1000) };
 }

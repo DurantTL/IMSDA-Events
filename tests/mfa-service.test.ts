@@ -63,6 +63,7 @@ function prismaFixture(fixture: Fixture = {}) {
     lockedUntil: fixture.enrollment?.lockedUntil ?? null,
     confirmedAt: null,
     lastVerifiedAt: null,
+    updatedAt: new Date(now.getTime() - 60_000),
     _count: { recoveryCodes: 7 },
   };
 
@@ -204,6 +205,15 @@ describe("enrolment", () => {
       status: "ACTIVE",
       lastUsedStep: BigInt(totpStep(now)),
     });
+  });
+
+  it("will not confirm a setup that was started long ago", async () => {
+    const { state } = prismaFixture({ enrollment: { status: "PENDING" } });
+    const later = new Date(now.getTime() + 16 * 60_000);
+
+    await expect(confirmMfaEnrollment("user-1", totpCode(SECRET, later), { now: later }))
+      .rejects.toMatchObject({ code: "MFA_NOT_ENROLLED" });
+    expect(state.enrollmentUpdates).toHaveLength(0);
   });
 
   it("refuses a wrong code", async () => {

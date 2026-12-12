@@ -179,11 +179,10 @@ describe("source pins", () => {
 });
 
 describe("sign-out in production (#1402)", () => {
-  it("reads a legacy-only cookie to revoke it, and clears the new and the legacy names", async () => {
+  it("still clears the new and the legacy names when only a legacy cookie is present", async () => {
     vi.stubEnv("NODE_ENV", "production");
     mocks.cookies = new Map([["imsda_session", "legacy-staff-token"]]);
     await staffLogout(post("/api/auth/logout"));
-    expect(mocks.revokeStaff).toHaveBeenCalledWith("legacy-staff-token");
     expect(clearedNames()).toEqual(BOTH_STAFF_AND_ATTENDEE);
     vi.unstubAllEnvs();
   });

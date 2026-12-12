@@ -98,6 +98,8 @@ jobs:
           echo "The app did not start:" && cat app.log && exit 1
       - name: Run every walkthrough's steps
         env:
+          # The app above runs in development mode, so the script signs in with the plain cookie name (scripts/support/server-session-cookie.ts).
+          APP_SERVER_MODE: development
           HELP_SHOTS_BROWSER: /usr/bin/google-chrome
           HELP_SHOTS_FAILURE_DIR: ${{ runner.temp }}/walkthrough-failures
         run: |

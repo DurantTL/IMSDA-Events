@@ -40,6 +40,7 @@ import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { processingFeeForSubtotal } from "@/modules/forms/definition";
 import { assertLocalDatabase, assertLocalUrl } from "./support/local-only-guard";
+import { serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
 import { BLOCK_FILTERS, PREVIEW_FAILS_INIT_SCRIPT, STRICT_STORAGE_INIT_SCRIPT, blockedBy, type BlockMode } from "./support/privacy-block-lists";
 import {
   cleanupPrivacyBrowsers,
@@ -96,50 +97,15 @@ function hostOf(url: string) {
   }
 }
 
-/**
- * WebKit (Playwright's build) refuses Secure and `__Host-` cookies on http://localhost, which is how this check runs the
- * production build. Without them nobody can sign in, in any mode, so for WebKit only the app's session cookies are
- * copied into the browser under their plain legacy name (which the app still reads). Nothing else about the response
- * changes. A real WebKit on https keeps the cookie as written.
- */
-function sessionCookiesFor(setCookieHeader: string, origin: string) {
-  const cookies: Array<{ name: string; value: string; url: string; httpOnly: boolean; expires?: number }> = [];
-  for (const line of setCookieHeader.split("\n")) {
-    if (!line.trim()) continue;
-    const [pair, ...attributes] = line.split(";").map((part: string) => part.trim());
-    const separator = pair.indexOf("=");
-    const name = pair.slice(0, separator);
-    const value = pair.slice(separator + 1);
-    if (!name.startsWith("__Host-") || value === "") continue;
-    const maxAge = attributes.find((attribute: string) => /^max-age=/i.test(attribute))?.split("=")[1];
-    const expires = attributes.find((attribute: string) => /^expires=/i.test(attribute))?.slice(8);
-    cookies.push({
-      name: name.slice("__Host-".length),
-      value,
-      url: origin,
-      httpOnly: attributes.some((attribute: string) => /^httponly$/i.test(attribute)),
-      ...(maxAge ? { expires: Math.floor(Date.now() / 1000) + Number(maxAge) } : expires ? { expires: Math.floor(new Date(expires).getTime() / 1000) } : {}),
-    });
-  }
-  return cookies;
+/** Adds cookies the journey minted. */
+function addSessionCookies(context: Context, cookies: Array<{ name: string; value: string; expires?: number }>) {
+  return context.addCookies(cookies.map((cookie) => ({ name: cookie.name, value: cookie.value, ...serverCookieScope(baseUrl), httpOnly: true, secure: serverCookieSecure(), expires: cookie.expires })));
 }
 
 async function newContext(browser: Browser, mode: BlockMode, tracker: Tracker, browserName: string, options: { allowFrameFrom?: string[] } = {}): Promise<Context> {
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, locale: "en-US" });
   context.setDefaultTimeout(timeout);
   if (mode === "strict") await context.addInitScript(STRICT_STORAGE_INIT_SCRIPT);
-  if (browserName === "webkit") {
-    context.on("response", async (response: any) => {
-      try {
-        if (!response.url().startsWith(baseUrl)) return;
-        const header: string | undefined = (await response.allHeaders())["set-cookie"];
-        const cookies = header ? sessionCookiesFor(header, new URL(response.url()).origin) : [];
-        if (cookies.length > 0) await context.addCookies(cookies);
-      } catch {
-        // The context closed while a response was still arriving.
-      }
-    });
-  }
   if (mode !== "control") {
     await context.route("**/*", async (route: any) => {
       try {
@@ -229,6 +195,8 @@ type Journey = {
   name: string;
   /** Needs the second app with Turnstile keys. */
   turnstile?: boolean;
+  /** Signed in with the production build's `__Host-` session cookie, which WebKit refuses on http://localhost. */
+  signedIn?: boolean;
   run: (ctx: { browser: Browser; mode: BlockMode; tracker: Tracker; browserName: string }) => Promise<void>;
 };
 
@@ -271,7 +239,7 @@ async function clubDirectorPages({ browser, mode, tracker, browserName }: Parame
   const context = await newContext(browser, mode, tracker, browserName);
   try {
     const cookie = await directorCookie();
-    await context.addCookies([{ name: cookie.name, value: cookie.value, url: baseUrl, httpOnly: true, expires: cookie.expires }]);
+    await addSessionCookies(context, [cookie]);
     const page: Page = await context.newPage();
     watch(page, tracker);
     await page.goto(`${baseUrl}/account/clubs`);
@@ -590,8 +558,8 @@ async function securityCheckBlocked(path: string, { browser, mode, tracker, brow
 }
 
 const journeys: Journey[] = [
-  { name: "sign-in with the emailed code", run: signInWithEmailCode },
-  { name: "club director pages and roster", run: clubDirectorPages },
+  { name: "sign-in with the emailed code", signedIn: true, run: signInWithEmailCode },
+  { name: "club director pages and roster", signedIn: true, run: clubDirectorPages },
   { name: "event page, analytics blocked", run: eventPageWithoutAnalytics },
   { name: "public registration, promo code and card", run: publicRegistration },
   { name: "public registration, price preview throws", run: publicRegistrationPreviewFails },
@@ -630,6 +598,7 @@ async function main() {
           for (const journey of journeys) {
             if (only && !journey.name.includes(only)) continue;
             if (journey.turnstile && !turnstileUrl) continue;
+            if (journey.signedIn && browserName === "webkit") continue;
             const tracker: Tracker = { pageErrors: [], blocked: new Set(), blockedUrls: [], thirdPartyFramesBlocked: 0 };
             const started = Date.now();
             try {

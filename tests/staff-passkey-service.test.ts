@@ -201,6 +201,7 @@ import {
   finishPasskeySignIn,
   removePasskey,
   renamePasskey,
+  requireRecentVerification,
   type ChangeProof,
 } from "@/modules/access/passkeys";
 import { resetStaffTwoStep } from "@/modules/system-admin/user-admin";
@@ -432,6 +433,22 @@ describe("re-authentication before adding or removing a staff passkey (#429)", (
     expect(await changeVerificationMethods("user-1")).toEqual({ code: false, passkey: true, password: false });
     enrolAuthenticator();
     expect(await changeVerificationMethods("user-1")).toEqual({ code: true, passkey: true, password: false });
+  });
+
+  it("refuses the password for an account that has a passkey, without a second try", async () => {
+    seedPasskey();
+    await expect(requireRecentVerification(account, "session-1", origin, passwordProof, now)).rejects.toMatchObject({ code: "RECENT_VERIFICATION_REQUIRED" });
+    expect(state.credential).toMatchObject({ failedAttempts: 0 });
+  });
+
+  it("does not accept a code for an authenticator that is still PENDING", async () => {
+    state.enrollment = {
+      id: "enrol-1", status: "PENDING", sealedSecret: SECRET, lastUsedStep: null, lockedUntil: null, failedAttempts: 0,
+    };
+    expect(await changeVerificationMethods("user-1")).toEqual({ code: false, passkey: false, password: true });
+    await expect(requireRecentVerification(account, "session-1", origin, { code: totpCode(SECRET, now) }, now))
+      .rejects.toMatchObject({ code: "RECENT_VERIFICATION_REQUIRED" });
+    expect(state.enrollment).toMatchObject({ status: "PENDING", lastUsedStep: null });
   });
 
   it("won't answer an existing-passkey prompt with another account's passkey", async () => {

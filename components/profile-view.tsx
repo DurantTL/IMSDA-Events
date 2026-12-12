@@ -54,7 +54,7 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
           <p className="field-help profile-readonly-note">Your name and email are managed by a system administrator, so they cannot be edited here.</p>
         </section>
         {data.profilePhoto && <ProfilePhotoCard displayName={staff.displayName} photo={data.profilePhoto} />}
-        <MfaManager initialStatus={mfaStatus} />
+        <MfaManager initialStatus={mfaStatus} hasPasskey={passkeySettings.verification.passkey} />
         <StaffPasskeyManager
           available={passkeySettings.available}
           initialPasskeys={passkeySettings.passkeys}

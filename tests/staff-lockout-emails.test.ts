@@ -210,6 +210,7 @@ describe("wrong two-step code (#456)", () => {
           status: enrollmentOverrides.status ?? "ACTIVE",
           sealedSecret: sealSecret(SECRET, "mfa-totp-secret"),
           lastUsedStep: null,
+          updatedAt: now,
           lockedUntil: enrollmentOverrides.lockedUntil ?? null,
         }),
         update: enrollment.update,

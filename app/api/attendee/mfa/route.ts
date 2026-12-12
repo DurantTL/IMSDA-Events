@@ -79,7 +79,7 @@ async function postHandler(request: Request) {
     const id = account.id;
     const input = actionSchema.parse(await request.json());
     if (input.action === "begin") {
-      return Response.json(await beginAttendeeMfaEnrollment(id));
+      return Response.json(await beginAttendeeMfaEnrollment(id, { sessionId }));
     }
     if (input.action === "confirm") {
       const confirmed = await confirmAttendeeMfaEnrollment(id, input.code);

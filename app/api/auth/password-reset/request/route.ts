@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { issuePasswordReset } from "@/modules/access/auth-service";
 import { sendAccountRecoveryEmail } from "@/modules/communications/account-email-dispatch";
@@ -55,8 +56,22 @@ async function postHandler(request: Request) {
     // development fallback still shows the link, because otherwise there is no
     // way to obtain one at all. Production cannot reach that branch: the
     // startup contract requires the sender address and the Resend key.
-    const emailed = await sendAccountRecoveryEmail(email);
-    const token = emailed.configured ? null : await issuePasswordReset(email);
+    //
+    // In production the response never waits on email delivery, so the reply
+    // does not depend on email delivery; a failure is logged. Elsewhere the call is
+    // awaited so the development fallback below can tell whether email is set up.
+    const sending = sendAccountRecoveryEmail(email);
+    let token: string | null = null;
+    if (process.env.NODE_ENV === "production") {
+      const settled = sending.then(
+        () => undefined,
+        (error: unknown) => logError("Password reset email could not be sent", error),
+      );
+      after(() => settled);
+    } else {
+      const emailed = await sending;
+      token = emailed.configured ? null : await issuePasswordReset(email);
+    }
     const resetUrl = token && process.env.NODE_ENV !== "production"
       ? `${new URL(request.url).origin}/reset-password?token=${encodeURIComponent(token)}`
       : undefined;
