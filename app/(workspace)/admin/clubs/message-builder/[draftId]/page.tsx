@@ -8,7 +8,7 @@ import { blockBuilderActorOrNull } from "@/modules/content-blocks/access";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
 import { getMessageDraft } from "@/modules/content-blocks/drafts";
 
-export const metadata: Metadata = { title: "Email builder", robots: { index: false, follow: false, nocache: true } };
+export const metadata: Metadata = { title: "Message builder", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
 /**

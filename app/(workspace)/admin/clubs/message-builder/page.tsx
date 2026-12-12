@@ -11,7 +11,7 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { blockBuilderActorOrNull } from "@/modules/content-blocks/access";
 import { listMessageDrafts } from "@/modules/content-blocks/drafts";
 
-export const metadata: Metadata = { title: "Email builder", robots: { index: false, follow: false, nocache: true } };
+export const metadata: Metadata = { title: "Message builder", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
 const BASE = "/admin/clubs/message-builder";
@@ -31,12 +31,12 @@ export default async function MessageBuilderPage() {
       <AdminPageHeader path={BASE} />
       <section className="page-stack">
         <div className="public-manage-card">
-          <PortalSectionHeading eyebrow="Email builder" title="Start a draft" />
+          <PortalSectionHeading eyebrow="Message builder" title="Start a draft" />
           <p className="field-help">Build an email from blocks, see how it looks on a phone, and send a test to your own address. Nothing here is sent to anyone else.</p>
           <NewBlockDraftForm />
         </div>
         <div className="public-manage-card">
-          <PortalSectionHeading eyebrow="Email builder" title="Saved drafts" />
+          <PortalSectionHeading eyebrow="Message builder" title="Saved drafts" />
           {drafts.length === 0 ? <p className="field-help">No drafts yet.</p> : (
             <ul className={styles.list}>
               {drafts.map((draft) => (

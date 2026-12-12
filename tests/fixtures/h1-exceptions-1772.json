@@ -15,6 +15,7 @@
     "components/public-home-page.tsx": "A public-site component the staff preview pages reuse.",
     "components/public-registration-form.tsx": "The public registration form's own page h1s (event name, confirmation). The staff finish page (#1510) renders it with staffSubmit, which skips the hero and uses an h2 for the confirmation, so the staff shell's h1 is the only one.",
     "components/team-form-sheet.tsx": "The printed team form sheet draws its own h1; it is a print layout.",
-    "modules/communications/email-layout.ts": "Builds email HTML, which has its own h1 inside the message."
+    "modules/communications/email-layout.ts": "Builds email HTML, which has its own h1 inside the message.",
+    "modules/content-blocks/email-render.ts": "Builds the HTML of an email, shown in the builder's preview frame. The h1 is the email's own heading, not a staff page heading."
   }
 }

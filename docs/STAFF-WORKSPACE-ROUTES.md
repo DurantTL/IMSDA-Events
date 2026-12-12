@@ -32,8 +32,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/clubs/invites` | System management | Clubs | Club leaders | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/invites/page.tsx` |
 | `/admin/clubs/leaders` | System management | Clubs | Club leaders | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/leaders/page.tsx` |
 | `/admin/clubs/master-guide` | System management | Clubs | Club administration | Master Guide investiture | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/master-guide/page.tsx` |
-| `/admin/clubs/message-builder` | System management | Clubs | Club administration | Email builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/page.tsx` |
-| `/admin/clubs/message-builder/[draftId]` | System management | Clubs | Club administration | Email builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/[draftId]/page.tsx` |
+| `/admin/clubs/message-builder` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/page.tsx` |
+| `/admin/clubs/message-builder/[draftId]` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/[draftId]/page.tsx` |
 | `/admin/clubs/reports` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/page.tsx` |
 | `/admin/clubs/reports/[organizationId]/[month]` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/[organizationId]/[month]/page.tsx` |
 | `/admin/clubs/reports/year-end` | Page link | Clubs | Monthly Records | Club Year-End Reports | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/year-end/page.tsx` |
