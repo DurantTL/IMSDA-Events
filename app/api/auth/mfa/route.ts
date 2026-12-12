@@ -14,6 +14,7 @@ import {
   getMfaStatus,
   regenerateRecoveryCodes,
 } from "@/modules/access/mfa-service";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { PasskeySessionError, changeProofSchema, requireOwnStaffSession } from "@/modules/access/passkey-api";
 import { PasskeyError, requireRecentVerification } from "@/modules/access/passkeys";
@@ -88,7 +89,7 @@ async function postHandler(request: Request) {
 
   try {
     const user = requireAuthenticatedUser(await getCurrentSession());
-    const input = actionSchema.parse(await request.json());
+    const input = actionSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
 
     if (input.action === "begin") {
       return Response.json(await beginMfaEnrollment(user.id));

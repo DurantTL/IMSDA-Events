@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { squarePaymentInputSchema } from "@/modules/payments/square-domain";
 import {
@@ -147,8 +148,8 @@ async function postHandler(request: Request, context: RouteContext) {
       }, { status: 413 }, rateLimit);
     }
 
-    const rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).byteLength > maximumBodyBytes) {
+    const rawBody = await readBodyWithLimit(request, maximumBodyBytes);
+    if (rawBody === null) {
       return json({
         error: "REQUEST_TOO_LARGE",
         message: "The payment request is too large.",

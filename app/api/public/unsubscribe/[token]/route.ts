@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { withRequestContext } from "@/lib/request-context";
 import {
   removeAnnouncementOptOuts,
@@ -52,7 +53,9 @@ async function postHandler(request: Request, context: Context) {
 
   let form: FormData;
   try {
-    form = await request.formData();
+    const limited = await readFormDataWithLimit(request, 16 * 1024);
+    if (!limited) throw new Error("The form is too large.");
+    form = limited;
   } catch {
     return new Response("Bad request", { status: 400, headers: { ...privateHeaders, "Content-Type": "text/plain; charset=utf-8" } });
   }

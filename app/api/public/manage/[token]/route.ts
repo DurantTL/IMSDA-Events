@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { publicContactUpdateSchema } from "@/modules/public-access/domain";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
@@ -150,8 +151,8 @@ async function patchHandler(request: Request, context: RouteContext) {
       );
     }
 
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return json(
         {
           error: "REQUEST_TOO_LARGE",

@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { withRequestContext } from "@/lib/request-context";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
@@ -53,7 +54,14 @@ async function postHandler(request: Request) {
     );
     let form: FormData;
     try {
-      form = await request.formData();
+      const limited = await readFormDataWithLimit(request, maximumBodyBytes);
+      if (!limited) {
+        return applyRateLimitHeaders(
+          Response.json({ error: "REQUEST_TOO_LARGE", message: "The application is too large. Attach a file of 10 MB or less." }, { status: 413, headers }),
+          rateLimit,
+        );
+      }
+      form = limited;
     } catch {
       // Not a multipart body (JSON, plain text, or a broken form): a bad request, not a server fault.
       return invalid();

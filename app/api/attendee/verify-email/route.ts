@@ -3,6 +3,7 @@ import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { verifyAttendeeEmail } from "@/modules/attendee-accounts/account-service";
 import {
   ATTENDEE_PENDING_COOKIE_NAME,
@@ -49,7 +50,7 @@ async function postHandler(request: Request) {
 
     const cookieStore = await cookies();
     const pendingToken = cookieStore.get(ATTENDEE_PENDING_COOKIE_NAME)?.value;
-    const input = verifySchema.parse(await request.json());
+    const input = verifySchema.parse(await readJsonWithLimit(request, 16 * 1024));
 
     // A missing cookie and a wrong code are the same event to the caller. Saying
     // "start again" for one and "wrong code" for the other would tell someone

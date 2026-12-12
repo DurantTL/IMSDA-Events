@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { squarePaymentLinkInputSchema } from "@/modules/payments/square-domain";
 import { createPublicSquarePaymentLink } from "@/modules/payments/square-hosted-repository";
@@ -85,8 +86,8 @@ async function postHandler(request: Request, context: RouteContext) {
         message: "Too many payment attempts. Try again later.",
       }, { status: 429 }, rateLimit);
     }
-    const rawBody = await request.text();
-    if (new TextEncoder().encode(rawBody).byteLength > maximumBodyBytes) {
+    const rawBody = await readBodyWithLimit(request, maximumBodyBytes);
+    if (rawBody === null) {
       return json({
         error: "REQUEST_TOO_LARGE",
         message: "The payment link request is too large.",

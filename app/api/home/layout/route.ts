@@ -4,6 +4,7 @@ import { resolveAdminRoles } from "@/modules/access/admin-roles";
 import { heldAdminRoles } from "@/modules/access/admin-roles-domain";
 import { AccessDeniedError, requireAuthenticatedUser } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { resolveHomeLayout, sanitizeHomeLayoutInput } from "@/modules/system-admin/home-layout-domain";
 import { resetHomeLayout, saveHomeLayout } from "@/modules/system-admin/home-layout-repository";
@@ -34,7 +35,7 @@ async function putHandler(request: Request) {
     const admin = await currentAdmin();
     let body: unknown = null;
     try {
-      body = await request.json();
+      body = await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES);
     } catch {
       body = null;
     }

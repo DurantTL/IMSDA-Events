@@ -1,4 +1,5 @@
 import { withRequestContext } from "@/lib/request-context";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { clubChargeApiError } from "@/modules/club-payments/charge-api-errors";
 import { payClubChargeSchema, squarePayClubChargeSchema } from "@/modules/club-payments/charge-domain";
@@ -54,8 +55,8 @@ async function postHandler(request: Request, context: RouteContext) {
     const { token } = await context.params;
     rateLimit = await checkClubChargePayRateLimit(request, token, "pay");
     if (!rateLimit.allowed) return json({ error: "RATE_LIMITED", message: "Too many tries. Try again in a few minutes." }, { status: 429 }, rateLimit);
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > maximumBodyBytes) return json({ error: "BODY_TOO_LARGE", message: "That request was too large." }, { status: 413 }, rateLimit);
+    const raw = await readBodyWithLimit(request, maximumBodyBytes);
+    if (raw === null) return json({ error: "BODY_TOO_LARGE", message: "That request was too large." }, { status: 413 }, rateLimit);
     let body: unknown;
     try {
       body = JSON.parse(raw);

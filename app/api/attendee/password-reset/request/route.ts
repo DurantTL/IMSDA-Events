@@ -5,6 +5,7 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { beginAttendeePasswordReset } from "@/modules/attendee-accounts/account-service";
 import { ATTENDEE_PENDING_REQUEST_LIFETIME_HOURS } from "@/modules/attendee-accounts/codes";
 import { ATTENDEE_PENDING_COOKIE_NAME } from "@/modules/attendee-accounts/session-store";
@@ -42,7 +43,7 @@ async function postHandler(request: Request) {
 
   let rateLimit: RateLimitOutcome | undefined;
   try {
-    const input = requestSchema.parse(await request.json());
+    const input = requestSchema.parse(await readJsonWithLimit(request, 16 * 1024));
 
     rateLimit = await checkAttendeePasswordResetRateLimit(request, input.email);
     if (!rateLimit.allowed) {

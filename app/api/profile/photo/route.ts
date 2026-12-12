@@ -1,5 +1,6 @@
 import { withRequestContext } from "@/lib/request-context";
 import { logError } from "@/lib/logger";
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { MAX_PROFILE_PHOTO_BYTES, ProfilePhotoError } from "@/modules/profile-photos/processing";
@@ -28,7 +29,10 @@ async function postHandler(request: Request) {
     if (Number(declaredLength) > MAX_UPLOAD_BODY_BYTES) {
       return Response.json({ error: "PHOTO_TOO_LARGE", message: "Photos must be 5 MB or smaller." }, { status: 413 });
     }
-    const formData = await request.formData();
+    const formData = await readFormDataWithLimit(request, MAX_UPLOAD_BODY_BYTES);
+    if (!formData) {
+      return Response.json({ error: "PHOTO_TOO_LARGE", message: "Photos must be 5 MB or smaller." }, { status: 413 });
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return Response.json({ error: "FILE_REQUIRED", message: "Choose a photo to upload." }, { status: 400 });

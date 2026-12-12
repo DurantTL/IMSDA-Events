@@ -1,5 +1,6 @@
 import { AccessDeniedError, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { CsvImportError, previewCsvImport, previewWr26BundleImport } from "@/modules/imports/repository";
 import { findActiveMembership } from "@/modules/events/repository";
@@ -15,7 +16,10 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
   try {
     const { eventId } = await context.params;
     const access = await requirePermission(await getCurrentSession(), eventId, "MANAGE_IMPORTS", findActiveMembership);
-    const formData = await request.formData();
+    const formData = await readFormDataWithLimit(request, MAX_BUNDLE_BYTES + 512 * 1024);
+    if (!formData) {
+      return Response.json({ error: "CSV_TOO_LARGE", message: "Each CSV must be 2 MB or smaller and the complete bundle must be 10 MB or smaller." }, { status: 413 });
+    }
     const bundleFiles = formData.getAll("files").filter((value): value is File => value instanceof File);
     const legacyFile = formData.get("file");
     const files = bundleFiles.length > 0

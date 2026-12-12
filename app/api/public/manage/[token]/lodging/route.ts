@@ -1,5 +1,6 @@
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
+import { readBodyWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { lodgingApiError } from "@/modules/lodging/api-errors";
 import { getRegistrantLodgingView, saveLodgingRequest } from "@/modules/lodging/preferences-service";
@@ -60,8 +61,8 @@ async function putHandler(request: Request, context: Context) {
     if (!rateLimit.allowed) {
       return json({ error: "RATE_LIMITED", message: "Too many updates for this private registration link. Try again later." }, { status: 429 }, rateLimit);
     }
-    const body = await request.text();
-    if (new TextEncoder().encode(body).byteLength > maximumBodyBytes) {
+    const body = await readBodyWithLimit(request, maximumBodyBytes);
+    if (body === null) {
       return json({ error: "REQUEST_TOO_LARGE", message: "The lodging update is too large." }, { status: 413 }, rateLimit);
     }
     const access = await authorizeRegistrationAccessToken(token);

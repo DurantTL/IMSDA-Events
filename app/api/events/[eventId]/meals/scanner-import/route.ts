@@ -1,3 +1,4 @@
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { AccessDeniedError, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { findActiveMembership } from "@/modules/events/repository";
@@ -31,7 +32,8 @@ const tooLarge = () => Response.json({ error: "FILE_TOO_LARGE", message: "The fi
 export const POST = mealRoute("VIEW_REPORTS", "Importing café scanner results", async ({ request, eventId, userId }) => {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > SCANNER_IMPORT_MAX_BYTES + 64 * 1024) return tooLarge();
-  const form = await request.formData();
+  const form = await readFormDataWithLimit(request, SCANNER_IMPORT_MAX_BYTES + 64 * 1024);
+  if (!form) return tooLarge();
   const file = form.get("file");
   if (!(file instanceof File)) throw new MealError("INVALID", "Choose a CSV file.");
   if (!file.name.toLowerCase().endsWith(".csv")) throw new MealError("INVALID", "The file must be a .csv file.");

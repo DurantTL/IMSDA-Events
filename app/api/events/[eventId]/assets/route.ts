@@ -1,11 +1,13 @@
 import { AccessDeniedError, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import {
   createEventAsset,
   EventAssetError,
   listEventAssets,
 } from "@/modules/events/asset-repository";
+import { MAX_ASSET_BYTES } from "@/modules/events/asset-storage";
 import { findActiveMembership } from "@/modules/events/repository";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
@@ -58,7 +60,13 @@ async function postHandler(request: Request, context: RouteContext) {
   try {
     const { eventId } = await context.params;
     const access = await authorize(eventId);
-    const formData = await request.formData();
+    const formData = await readFormDataWithLimit(request, MAX_ASSET_BYTES + 512 * 1024);
+    if (!formData) {
+      return Response.json(
+        { error: "ASSET_TOO_LARGE", message: "That file is too large." },
+        { status: 413 },
+      );
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return Response.json(

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { honeypotFieldSchema } from "@/modules/security/honeypot";
 import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
@@ -30,7 +31,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const input = bodySchema.parse(await request.json());
+    const input = bodySchema.parse(await readJsonWithLimit(request, 16 * 1024));
     const result = await requestSecurityCheckCode({ request, action: input.action, email: input.email });
     if (result.rateLimited) {
       return applyRateLimitHeaders(Response.json(

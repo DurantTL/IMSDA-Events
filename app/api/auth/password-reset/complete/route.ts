@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { describeAccountToken, resetPassword } from "@/modules/access/auth-service";
 import { validateChosenPassword } from "@/modules/access/passwords";
+import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
@@ -20,7 +21,7 @@ async function postHandler(request: Request) {
   if (originError) return originError;
 
   try {
-    const input = resetSchema.parse(await request.json());
+    const input = resetSchema.parse(await readJsonWithLimit(request, 16 * 1024));
 
     // The owner's name and address are part of the policy — a password that
     // contains them is guessable by anyone who has seen a staff list — so the
