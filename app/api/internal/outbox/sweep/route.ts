@@ -375,6 +375,10 @@ async function postHandler(request: Request) {
       logError("The club ledger receipt retention sweep failed after a successful outbox sweep", error);
       return null;
     });
+    if (clubLedgerReceipts && clubLedgerReceipts.failed > 0) {
+      // Some lines were skipped and are retried next run; the sweep itself still succeeded.
+      logError("The club ledger receipt retention sweep could not clear some receipts", new Error(`${clubLedgerReceipts.failed} receipt(s) failed`));
+    }
     // General registration link (#931): teams still waiting 30 days after their event ended lose their typed answers and are
     // marked EXPIRED. Safe on every sweep; it reports counts only. Its failure must not make a successful sweep look failed.
     const generalLinkRetention = await expireStalePendingTeams().catch((error) => {

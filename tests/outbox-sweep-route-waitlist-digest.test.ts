@@ -87,7 +87,7 @@ beforeEach(() => {
   mocks.sendDueHonorWatchSummaries.mockResolvedValue({ status: "RAN", due: false, watches: 0, queued: 0, noChanges: 0, failed: 0, messages: 0, delivered: 0 });
   mocks.sendDueMonthlyRecordReminders.mockResolvedValue({ status: "NOT_DUE", reportMonth: null, reminded: 0, noRecipient: 0, failed: 0, summaries: 0, delivered: 0 });
   mocks.sendDueClubDraftReminders.mockResolvedValue({ status: "RAN", events: 0, reminded: 0, noRecipient: 0, skippedEmailOff: 0, skippedQuietHours: 0, failed: 0, delivered: 0 });
-  mocks.deleteExpiredClubLedgerReceipts.mockResolvedValue({ deleted: 0 });
+  mocks.deleteExpiredClubLedgerReceipts.mockResolvedValue({ deleted: 0, failed: 0 });
   mocks.sendDueClubCalendarReminders.mockResolvedValue({ status: "RAN", clubs: 0, reminded: 0, noRecipient: 0, failed: 0, delivered: 0 });
   mocks.healthRecordsEnabled.mockReturnValue(false);
   mocks.refreshDueCalendarFeeds.mockResolvedValue({ due: 0, refreshed: 0, failed: 0 });

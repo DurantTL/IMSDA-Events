@@ -14,6 +14,7 @@ import {
   type ClubLedgerYearView,
   type LedgerRow,
 } from "@/modules/club-ledger/domain";
+import { isClubLedgerReceiptExpired, receiptExpiredMessage } from "@/modules/club-ledger/receipt-rules";
 import { CLUB_DUES_CATEGORY } from "@/modules/club-ledger/dues-domain";
 import type { ClubLedgerEntryInput, ClubLedgerVoidInput } from "@/modules/club-ledger/schemas";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
@@ -34,7 +35,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 export type ClubLedgerActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
 export type ClubLedgerErrorCode = "FEATURE_OFF" | "ENTRY_NOT_FOUND" | "NOT_ALLOWED" | "ALREADY_VOIDED" | "MEMBER_NOT_FOUND" | "DUES_LINKED" | "DUPLICATE_KEY"
-  | "RECEIPT_EXISTS" | "RECEIPT_NOT_FOUND" | "FILE_REQUIRED" | "FILE_EMPTY" | "FILE_TOO_LARGE" | "FILE_TYPE_NOT_ALLOWED";
+  | "RECEIPT_EXISTS" | "RECEIPT_NOT_FOUND" | "RECEIPT_EXPIRED" | "FILE_REQUIRED" | "FILE_EMPTY" | "FILE_TOO_LARGE" | "FILE_TYPE_NOT_ALLOWED";
 
 export class ClubLedgerError extends Error {
   constructor(public readonly code: ClubLedgerErrorCode, message: string) {
@@ -152,9 +153,13 @@ export async function updateClubLedgerEntry(
 ) {
   return getPrisma().$transaction(async (tx) => {
     await guardWrite(tx, organizationId, capabilities);
-    const current = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, kind: true, amountCents: true, voidedAt: true, duesRosterMemberId: true } });
+    const current = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, kind: true, amountCents: true, voidedAt: true, duesRosterMemberId: true, receiptStorageKey: true } });
     if (!current) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
     if (current.voidedAt) throw new ClubLedgerError("ALREADY_VOIDED", "That line was voided and can't be changed. Add a new line instead.");
+    // Moving a line with a receipt into a year whose receipts are no longer kept would have the next sweep delete it silently.
+    if (current.receiptStorageKey && isClubLedgerReceiptExpired(input.occurredOn, conferenceToday(new Date()))) {
+      throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(input.occurredOn));
+    }
     // A dues payment stays money in under Dues, so what a member has paid and the ledger can't disagree.
     if (current.duesRosterMemberId && (input.kind !== "INCOME" || input.category !== CLUB_DUES_CATEGORY)) {
       throw new ClubLedgerError("DUES_LINKED", "A dues payment stays money in under Dues. Void it and add a new line instead.");

@@ -45,4 +45,9 @@ export function isClubLedgerReceiptExpired(occurredOn: string, today: string): b
   return Number(occurredOn.slice(0, 4)) <= clubLedgerReceiptsExpiredThroughYear(today);
 }
 
+/** Why a receipt can't be attached to, or kept on, a line dated `occurredOn`: its year's receipts are past their keep time. */
+export function receiptExpiredMessage(occurredOn: string): string {
+  return `Receipts for ${occurredOn.slice(0, 4)} are no longer kept.`;
+}
+
 export const clubLedgerReceiptKeepNotice = `A receipt is kept for the year of its line, plus ${CLUB_LEDGER_RECEIPT_GRACE_DAYS} days, and then deleted. The ledger line stays.`;

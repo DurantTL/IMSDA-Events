@@ -14,7 +14,7 @@ const storageDir = mkdtempSync(join(tmpdir(), "ledger-receipts-"));
 process.env.ASSET_STORAGE_DIR = storageDir;
 
 type Line = {
-  id: string; organizationId: string; kind: string; voidedAt: Date | null;
+  id: string; organizationId: string; kind: string; occurredOn: string; voidedAt: Date | null;
   receiptStorageKey: string | null; receiptFileName: string | null; receiptContentType: string | null;
 };
 
@@ -47,6 +47,7 @@ vi.mock("@/modules/rate-limit/service", () => ({ checkClubLedgerRateLimit: mocks
 
 import { DELETE, GET, POST } from "@/app/api/attendee/clubs/[organizationId]/ledger/[entryId]/receipt/route";
 import { deleteExpiredClubLedgerReceipts, verifyReceiptUpload } from "@/modules/club-ledger/receipts";
+import { updateClubLedgerEntry } from "@/modules/club-ledger/repository";
 import { clubLedgerReceiptsExpiredThroughYear, isClubLedgerReceiptExpired } from "@/modules/club-ledger/receipt-rules";
 
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
@@ -93,8 +94,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   rmSync(join(storageDir, "club-ledger-receipts"), { recursive: true, force: true });
   mocks.lines.clear();
-  mocks.lines.set("line-1", { id: "line-1", organizationId: "club-1", kind: "EXPENSE", voidedAt: null, receiptStorageKey: null, receiptFileName: null, receiptContentType: null });
-  mocks.lines.set("line-2", { id: "line-2", organizationId: "club-2", kind: "EXPENSE", voidedAt: null, receiptStorageKey: null, receiptFileName: null, receiptContentType: null });
+  mocks.lines.set("line-1", { id: "line-1", organizationId: "club-1", kind: "EXPENSE", occurredOn: "2026-06-15", voidedAt: null, receiptStorageKey: null, receiptFileName: null, receiptContentType: null });
+  mocks.lines.set("line-2", { id: "line-2", organizationId: "club-2", kind: "EXPENSE", occurredOn: "2026-06-15", voidedAt: null, receiptStorageKey: null, receiptFileName: null, receiptContentType: null });
   mocks.rateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.prisma.$transaction.mockImplementation(async (work: (tx: typeof mocks.prisma) => unknown) => work(mocks.prisma));
   mocks.prisma.$queryRaw.mockResolvedValue([]);
@@ -354,6 +355,26 @@ describe("replacing a receipt", () => {
     expect(JSON.stringify(entry)).not.toMatch(/new\.png/);
   });
 
+  it("refuses a replacement on a voided line and keeps the old file", async () => {
+    await post(png, "image/png");
+    lineOf("line-1")!.voidedAt = new Date("2026-11-20T00:00:00Z");
+    const oldKey = lineOf("line-1")!.receiptStorageKey;
+    expect((await postReplace(jpeg, "image/jpeg")).status).toBe(409);
+    expect(lineOf("line-1")!.receiptStorageKey).toBe(oldKey);
+    expect(storedFiles()).toHaveLength(1);
+  });
+
+  it("refuses a replacement on a line whose receipts are no longer kept, and leaves no new file", async () => {
+    await post(png, "image/png");
+    const oldKey = lineOf("line-1")!.receiptStorageKey;
+    lineOf("line-1")!.occurredOn = "2025-03-01";
+    const response = await postReplace(jpeg, "image/jpeg");
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { message: string }).message).toBe("Receipts for 2025 are no longer kept.");
+    expect(lineOf("line-1")!.receiptStorageKey).toBe(oldKey);
+    expect(storedFiles()).toHaveLength(1);
+  });
+
   it("still refuses a second receipt when the request does not say replace", async () => {
     await post(png, "image/png");
     expect((await post(pdf, "application/pdf")).status).toBe(409);
@@ -383,6 +404,26 @@ describe("audited reads", () => {
   });
 });
 
+describe("a line past its keep time", () => {
+  it("refuses a new receipt with a clear 409 and writes no file", async () => {
+    lineOf("line-1")!.occurredOn = "2025-03-01";
+    const response = await post(png, "image/png");
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { message: string }).message).toBe("Receipts for 2025 are no longer kept.");
+    expect(storedFiles()).toHaveLength(0);
+    expect(lineOf("line-1")!.receiptStorageKey).toBeNull();
+  });
+
+  it("refuses a date change that moves a line with a receipt into such a year", async () => {
+    await post(png, "image/png");
+    mocks.prisma.clubLedgerEntry.updateMany.mockResolvedValue({ count: 1 });
+    const input = { kind: "EXPENSE", amountCents: 500, occurredOn: "2025-03-01", category: "Supplies", description: "Paper", counterparty: null } as never;
+    await expect(updateClubLedgerEntry("club-1", "line-1", input, { editProfile: true } as never, { accountId: "account-1" }))
+      .rejects.toMatchObject({ code: "RECEIPT_EXPIRED", message: "Receipts for 2025 are no longer kept." });
+    expect(mocks.prisma.clubLedgerEntry.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("keeping receipts for the club year, then deleting them", () => {
   it("expires a year once Dec 31 plus the grace days has passed", () => {
     expect(clubLedgerReceiptsExpiredThroughYear("2027-03-30")).toBe(2025);
@@ -404,7 +445,7 @@ describe("keeping receipts for the club year, then deleting them", () => {
     });
     mocks.writeAuditLog.mockClear();
     const result = await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"));
-    expect(result).toEqual({ deleted: 1 });
+    expect(result).toEqual({ deleted: 1, failed: 0 });
     const query = mocks.prisma.clubLedgerEntry.findMany.mock.calls[0][0] as { where: { occurredOn: { lt: string } } };
     expect(query.where.occurredOn.lt).toBe("2027-01-01");
     expect(storedFiles()).toHaveLength(0);
@@ -418,8 +459,26 @@ describe("keeping receipts for the club year, then deleting them", () => {
     await post(png, "image/png");
     mocks.prisma.clubLedgerEntry.findMany.mockResolvedValue([{ id: "line-1", organizationId: "club-1", receiptStorageKey: "club-ledger-receipts/club-1/old.png" }]);
     mocks.prisma.clubLedgerEntry.updateMany.mockResolvedValue({ count: 0 });
-    expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 0 });
+    expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 0, failed: 0 });
     expect(storedFiles()).toHaveLength(1);
+  });
+
+  it("carries on past a line that fails, counts it, and logs ids only", async () => {
+    mocks.prisma.clubLedgerEntry.findMany.mockResolvedValue([
+      { id: "bad-line", organizationId: "club-1", receiptStorageKey: "club-ledger-receipts/club-1/a.png" },
+      { id: "good-line", organizationId: "club-1", receiptStorageKey: "club-ledger-receipts/club-1/b.png" },
+    ]);
+    mocks.prisma.clubLedgerEntry.updateMany
+      .mockRejectedValueOnce(new Error("database went away"))
+      .mockResolvedValueOnce({ count: 1 });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 1, failed: 1 });
+    } finally {
+      logged.mockRestore();
+    }
+    const audited = mocks.writeAuditLog.mock.calls.map((call) => (call[0] as { entityId: string }).entityId);
+    expect(audited).toEqual(["good-line"]);
   });
 });
 

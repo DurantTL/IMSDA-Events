@@ -19,6 +19,8 @@ import {
   CLUB_LEDGER_RECEIPT_PARTITION,
   clubLedgerReceiptFileMessages,
   clubLedgerReceiptsExpiredThroughYear,
+  isClubLedgerReceiptExpired,
+  receiptExpiredMessage,
   type ClubLedgerReceiptFileCode,
 } from "@/modules/club-ledger/receipt-rules";
 import {
@@ -98,7 +100,7 @@ async function lockEntry(tx: Parameters<typeof guardWrite>[0], organizationId: s
   await tx.$queryRaw`SELECT "id" FROM "ClubLedgerEntry" WHERE "id" = ${entryId} AND "organizationId" = ${organizationId} FOR UPDATE`;
   return tx.clubLedgerEntry.findFirst({
     where: { id: entryId, organizationId },
-    select: { id: true, kind: true, voidedAt: true, receiptStorageKey: true },
+    select: { id: true, kind: true, voidedAt: true, occurredOn: true, receiptStorageKey: true },
   });
 }
 
@@ -118,8 +120,9 @@ export async function addClubLedgerReceipt(
     // The club and the line are checked before any bytes are written, so a refused request leaves no file behind.
     await getPrisma().$transaction(async (tx) => {
       await guardWrite(tx, organizationId, capabilities);
-      const line = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true } });
+      const line = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, occurredOn: true } });
       if (!line) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
+      if (isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
     });
     written = await writeStoredFile(`${CLUB_LEDGER_RECEIPT_PARTITION}/${organizationId}`, ALLOWED_ASSET_TYPES[type].extension, upload.bytes);
     const stored = written;
@@ -129,6 +132,8 @@ export async function addClubLedgerReceipt(
       const line = await lockEntry(tx, organizationId, entryId);
       if (!line) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
       if (line.voidedAt) throw new ClubLedgerError("ALREADY_VOIDED", "That line was voided. A receipt can't be added to it.");
+      // Checked again under the lock: a receipt on a line past its keep time would be deleted by the next sweep without a word.
+      if (isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
       if (line.receiptStorageKey && !options.replace) throw new ClubLedgerError("RECEIPT_EXISTS", "That line already has a receipt. Use Replace receipt to attach a different one.");
       replacedKey = line.receiptStorageKey;
       await tx.clubLedgerEntry.update({
@@ -249,7 +254,7 @@ const EXPIRY_BATCH = 200;
  * Deletes the receipts whose keep time has passed (a line's year plus the grace days), for every club, whether or not the
  * club still has the ledger switched on: switching it off never extends how long a receipt is kept. The ledger line is
  * untouched. Each one is audited (ids only) and its file deleted after the line stopped pointing at it. Returns counts
- * only. Runs a batch at a time from the scheduled sweep, so a backlog drains over a few runs.
+ * only (a line that fails is logged by id, counted in `failed` and retried next run). Runs a batch at a time from the scheduled sweep, so a backlog drains over a few runs.
  */
 export async function deleteExpiredClubLedgerReceipts(now = new Date(), batchSize = EXPIRY_BATCH) {
   const throughYear = clubLedgerReceiptsExpiredThroughYear(conferenceToday(now));
@@ -260,37 +265,44 @@ export async function deleteExpiredClubLedgerReceipts(now = new Date(), batchSiz
     select: { id: true, organizationId: true, receiptStorageKey: true },
   });
   let deleted = 0;
+  let failed = 0;
   for (const line of due) {
     const key = line.receiptStorageKey;
     if (!key) continue;
-    const cleared = await getPrisma().$transaction(async (tx) => {
-      // Only if the line still points at the file seen above, so a receipt replaced a moment ago is left alone.
-      const result = await tx.clubLedgerEntry.updateMany({
-        where: { id: line.id, receiptStorageKey: key },
-        data: {
-          receiptStorageKey: null,
-          receiptFileName: null,
-          receiptContentType: null,
-          receiptByteSize: null,
-          receiptChecksum: null,
-          receiptAddedAt: null,
-          receiptAddedByAccountId: null,
-          receiptAddedByUserId: null,
-        },
+    try {
+      const cleared = await getPrisma().$transaction(async (tx) => {
+        // Only if the line still points at the file seen above, so a receipt replaced a moment ago is left alone.
+        const result = await tx.clubLedgerEntry.updateMany({
+          where: { id: line.id, receiptStorageKey: key },
+          data: {
+            receiptStorageKey: null,
+            receiptFileName: null,
+            receiptContentType: null,
+            receiptByteSize: null,
+            receiptChecksum: null,
+            receiptAddedAt: null,
+            receiptAddedByAccountId: null,
+            receiptAddedByUserId: null,
+          },
+        });
+        if (result.count === 0) return false;
+        await writeAuditLog({
+          action: "CLUB_LEDGER_RECEIPT_EXPIRED",
+          entityType: "ClubLedgerEntry",
+          entityId: line.id,
+          summary: "Deleted a club ledger receipt past its keep time.",
+          metadata: { organizationId: line.organizationId, entryId: line.id },
+        }, tx);
+        return true;
       });
-      if (result.count === 0) return false;
-      await writeAuditLog({
-        action: "CLUB_LEDGER_RECEIPT_EXPIRED",
-        entityType: "ClubLedgerEntry",
-        entityId: line.id,
-        summary: "Deleted a club ledger receipt past its keep time.",
-        metadata: { organizationId: line.organizationId, entryId: line.id },
-      }, tx);
-      return true;
-    });
-    if (!cleared) continue;
-    await deleteQuietly(key);
-    deleted += 1;
+      if (!cleared) continue;
+      await deleteQuietly(key);
+      deleted += 1;
+    } catch (error) {
+      // One bad line must not stop the rest; the line keeps its receipt and is tried again on the next run. Ids only.
+      failed += 1;
+      logError(`Could not delete an expired club ledger receipt (entry ${line.id}, club ${line.organizationId})`, error);
+    }
   }
-  return { deleted };
+  return { deleted, failed };
 }
