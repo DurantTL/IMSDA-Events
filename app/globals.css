@@ -6670,6 +6670,21 @@ body:has(> [data-shared-top-bar] + .auth-page) > [data-shared-top-bar] {
   row-gap: var(--row-gap);
   padding: var(--sheet-pad-top) var(--sheet-pad-left);
 }
+.badge-sheet-avery-presta-94203 {
+  /* Wristband labels (#683), measured from Avery's Presta 94203 template PDF
+     (US letter): 0.3in + 4 x 1.75in + 3 x 0.3in + 0.3in = 8.5in across and
+     0.5in + 20 x 0.5in + 0.5in = 11in down. Rows touch (no row gap). Change
+     the margins and gaps here only. */
+  --sheet-pad-top: 0.5in;
+  --sheet-pad-left: 0.3in;
+  --col-gap: 0.3in;
+  --row-gap: 0in;
+  grid-template-columns: repeat(4, 1.75in);
+  grid-template-rows: repeat(20, 0.5in);
+  column-gap: var(--col-gap);
+  row-gap: var(--row-gap);
+  padding: var(--sheet-pad-top) var(--sheet-pad-left);
+}
 .badge-background-picker {
   display: grid;
   gap: 14px;

@@ -90,7 +90,7 @@ const injectWidthPx = Number(process.env.BADGE_PRINT_INJECT_WIDTH_PX ?? 0);
 const forbiddenText = ["Skip to main content", "Badge artwork", "Upload artwork", "No background selected"];
 
 /** First-label offsets and pitch, in inches, from each template's sheet layout. */
-const expectedGrid: Record<BadgeTemplateId, {
+const expectedGrid: Record<Exclude<BadgeTemplateId, "avery-presta-94203">, {
   top: number; left: number; columns: number; rows: number;
   columnPitch: number; rowPitch: number;
 }> = {
@@ -103,14 +103,15 @@ const expectedGrid: Record<BadgeTemplateId, {
 
 type Variant = {
   name: string;
-  template: BadgeTemplateId;
+  template: Exclude<BadgeTemplateId, "avery-presta-94203">;
   orientation: "portrait" | "landscape";
   query?: Record<string, string>;
   omitEvent?: boolean;
 };
 
 const variants: Variant[] = [];
-for (const template of Object.keys(badgeTemplates) as BadgeTemplateId[]) {
+// The wristband sheet (avery-presta-94203, #683) prints under-12 wristbands, not name badges, so this attendee-count check does not apply.
+for (const template of (Object.keys(badgeTemplates) as BadgeTemplateId[]).filter((id): id is Exclude<BadgeTemplateId, "avery-presta-94203"> => id !== "avery-presta-94203")) {
   for (const orientation of ["landscape", "portrait"] as const) {
     variants.push({ name: `${template}-${orientation}`, template, orientation });
   }

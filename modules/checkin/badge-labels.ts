@@ -15,6 +15,7 @@ export const badgeTemplateIds = [
   "avery-5395",
   "avery-5392",
   "avery-presta-94237",
+  "avery-presta-94203",
 ] as const;
 
 export type BadgeTemplateId = typeof badgeTemplateIds[number];
@@ -59,7 +60,22 @@ export const badgeTemplates: Record<BadgeTemplateId, {
     slotWidthIn: 3,
     slotHeightIn: 2,
   },
+  // Camp Meeting wristband labels for children under 12 (#683). Geometry from
+  // Avery's Presta 94203 template PDF: 4 x 20 labels, 0.3in side margins and
+  // column gaps, 0.5in top and bottom, no row gap.
+  "avery-presta-94203": {
+    id: "avery-presta-94203",
+    product: "Avery Presta 94203",
+    label: "Wristband labels (children under 12)",
+    dimensions: "½ × 1¾ inches",
+    perSheet: 80,
+    slotWidthIn: 1.75,
+    slotHeightIn: 0.5,
+  },
 };
+
+/** The one template that prints wristbands rather than name badges. */
+export const wristbandTemplateId: BadgeTemplateId = "avery-presta-94203";
 
 /**
  * The printed page for every badge template. Avery sheets feed through the
@@ -211,8 +227,8 @@ export function buildBadgeLabels(
     ));
 }
 
-export function paginateBadgeLabels(
-  labels: BadgeLabel[],
+export function paginateBadgeLabels<Label = BadgeLabel>(
+  labels: Label[],
   templateId: BadgeTemplateId,
   startingPosition = 1,
 ) {
@@ -221,11 +237,11 @@ export function paginateBadgeLabels(
     String(startingPosition),
     perSheet,
   );
-  const slots: Array<BadgeLabel | null> = [
+  const slots: Array<Label | null> = [
     ...Array.from<null>({ length: normalizedStart - 1 }).fill(null),
     ...labels,
   ];
-  const sheets: Array<Array<BadgeLabel | null>> = [];
+  const sheets: Array<Array<Label | null>> = [];
   for (let index = 0; index < slots.length; index += perSheet) {
     sheets.push([
       ...slots.slice(index, index + perSheet),
