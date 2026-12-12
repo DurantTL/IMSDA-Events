@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isUnchangedPhone, MAX_PHONE_LENGTH, resolvePhoneChange } from "@/lib/field-validation";
 import { blockDocumentSchema, type BlockDocument } from "@/modules/content-blocks/schema";
+import { hasVisibleContent } from "@/modules/content-blocks/web-render";
 import { embedProviders, isValidEmbedId } from "@/modules/events/content-embeds";
 
 /**
@@ -469,13 +470,16 @@ export const eventContentSectionInputSchema = z.object({
       }
     }
   }
-  if (value.kind === "SHARED_BLOCKS" && Array.isArray((value.data as { blocks?: unknown } | undefined)?.blocks)
-    && (value.data as { blocks: unknown[] }).blocks.length === 0) {
-    context.addIssue({
-      code: "custom",
-      path: ["data", "blocks"],
-      message: "Add at least one block, or the section would publish empty.",
-    });
+  if (value.kind === "SHARED_BLOCKS") {
+    const document = blockDocumentSchema.safeParse(value.data ?? {});
+    // A document that fails the schema already reported its own issues above.
+    if (document.success && !hasVisibleContent(document.data)) {
+      context.addIssue({
+        code: "custom",
+        path: ["data", "blocks"],
+        message: "Add a block with some text or a photo, or the section would publish empty.",
+      });
+    }
   }
   if (value.kind === "RICH_TEXT" && !value.body) {
     context.addIssue({

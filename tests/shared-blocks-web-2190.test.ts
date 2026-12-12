@@ -1,12 +1,15 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { newBlock } from "@/modules/content-blocks/block-catalog";
 import { EventContentBlocks } from "@/components/event-content-blocks";
 import { SharedBlocks } from "@/components/shared-blocks";
-import { readSharedBlocks, webImageSrc, webLinkHref } from "@/modules/content-blocks/web-render";
+import { hasVisibleContent, readSharedBlocks, webImageSrc, webLinkHref } from "@/modules/content-blocks/web-render";
 import {
   blockAssetIds,
   canPlaceOnRegistrationForm,
@@ -129,5 +132,56 @@ describe("shared blocks on the event web page (#2190)", () => {
       expect(blockAssetIds("SHARED_BLOCKS", doc)).toEqual(["img_1", "img_2", "img_3"]);
       expect(parseBlockData("SHARED_BLOCKS", { schemaVersion: 1, blocks: [], extra: 1 })).toBeNull();
     });
+  });
+});
+
+describe("shared blocks look and edge cases (#2190 fix round)", () => {
+  const css = readFileSync(path.join(__dirname, "../components/shared-blocks.module.css"), "utf8");
+  const globals = readFileSync(path.join(__dirname, "../app/globals.css"), "utf8");
+
+  it("keeps the button label readable: it out-ranks the page link colour and has an ink token for light and dark", () => {
+    const button = css.match(/(^|\n)([^\n{]*\.button)\s*\{([^}]*)\}/);
+    expect(button?.[2].trim()).toBe(".root .button");
+    expect(button?.[3]).toMatch(/color:\s*var\(--block-accent-ink\)/);
+    expect(button?.[3]).toMatch(/background:\s*var\(--block-accent/);
+    expect(globals.match(/--block-accent-ink:/g)).toHaveLength(3);
+    expect(globals).toMatch(/:root \{[^}]*--block-accent:\s*#003b5c;[^}]*--block-accent-ink:\s*#ffffff;/);
+    expect(globals.match(/--block-accent-ink:\s*#0b1a22;/g)).toHaveLength(2);
+  });
+
+  it("keeps the page's list padding and link colour off the gallery, events and button", () => {
+    for (const selector of [".root .gallery", ".root .events", ".root .button"]) {
+      expect(css, selector).toContain(`${selector} {`);
+    }
+    expect(css).not.toMatch(/(^|\n)\.(gallery|events|button) \{/);
+  });
+
+  it("starts a new button empty and draws nothing for an empty or label-less button", () => {
+    expect(newBlock("button", new Set())).toMatchObject({ label: "", url: "" });
+    expect(html({ schemaVersion: 1, blocks: [{ id: "b", type: "button", label: "", url: "https://example.org" }] })).not.toContain("<a");
+  });
+
+  it("decides what is visible from real text, the same way for the page and the save", () => {
+    const empty = { schemaVersion: 1 as const, blocks: [{ id: "h", type: "header" as const, title: "  " }, { id: "m", type: "message" as const, markdown: "" }, { id: "e", type: "eventList" as const, items: [{ title: "", dateText: "Oct 3" }] }] };
+    expect(hasVisibleContent(empty)).toBe(false);
+    expect(hasVisibleContent({ ...empty, blocks: [...empty.blocks, { id: "f", type: "footer" as const, text: "Hi" }] })).toBe(true);
+    expect(eventContentSectionInputSchema.safeParse({ kind: "SHARED_BLOCKS", title: "More", data: empty }).success).toBe(false);
+    expect(eventContentSectionInputSchema.safeParse({ kind: "SHARED_BLOCKS", title: "More", data: { ...empty, blocks: [...empty.blocks, { id: "f", type: "footer", text: "Hi" }] } }).success).toBe(true);
+    const section = { id: "s", kind: "SHARED_BLOCKS" as const, title: "More", body: "", placement: "PUBLIC_PAGE" as const, data: empty };
+    expect(renderToStaticMarkup(createElement(EventContentBlocks, { sections: [section], placement: "page", assetUrl }))).toBe("");
+  });
+
+  it("draws no empty strong for an untitled event", () => {
+    const out = html({ schemaVersion: 1, blocks: [{ id: "e", type: "eventList", items: [{ title: "", dateText: "Oct 3" }, { title: "Rally", dateText: "" }] }] });
+    expect(out).not.toContain("<strong></strong>");
+    expect(out).not.toContain("Oct 3");
+    expect(out.match(/<li/g)).toHaveLength(1);
+  });
+
+  it("names a linked banner that has no description", () => {
+    const out = html({ schemaVersion: 1, blocks: [{ id: "b", type: "banner", assetId: "img_1", alt: "", linkUrl: "https://example.org" }] });
+    expect(out).toContain('alt="Banner image (opens a link)"');
+    const plain = html({ schemaVersion: 1, blocks: [{ id: "b", type: "banner", assetId: "img_1", alt: "" }] });
+    expect(plain).toContain('alt=""');
   });
 });

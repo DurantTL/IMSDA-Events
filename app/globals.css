@@ -11041,6 +11041,7 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
   --block-muted: #4a5f69;
   --block-edge: #dce6ea;
   --block-accent: #003b5c;
+  --block-accent-ink: #ffffff;
   --block-soft: #e6f0f4;
 }
 @media (prefers-color-scheme: dark) {
@@ -11050,6 +11051,7 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
     --block-muted: #b4c6cf;
     --block-edge: #34505e;
     --block-accent: #9cc7de;
+    --block-accent-ink: #0b1a22;
     --block-soft: #1d3340;
   }
 }
@@ -11059,6 +11061,7 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
   --block-muted: #b4c6cf;
   --block-edge: #34505e;
   --block-accent: #9cc7de;
+  --block-accent-ink: #0b1a22;
   --block-soft: #1d3340;
 }
 

@@ -7,7 +7,7 @@
  * is an uploaded asset id that the caller turns into an address; an id with no usable address is left out.
  */
 
-import { blockDocumentSchema, isAllowedBlockLink, type BlockDocument } from "@/modules/content-blocks/schema";
+import { blockDocumentSchema, isAllowedBlockLink, type Block, type BlockDocument } from "@/modules/content-blocks/schema";
 
 /** The stored document, or null when it is missing or does not pass the schema. */
 export function readSharedBlocks(value: unknown): BlockDocument | null {
@@ -32,7 +32,28 @@ export function webImageSrc(resolveImageUrl: (assetId: string) => string, assetI
   return (url.startsWith("/") && !url.startsWith("//")) || /^https:\/\//i.test(url) ? url : null;
 }
 
-/** Whether the document has anything to draw: a document of only dividers and spacers hides its section. */
+/**
+ * Whether one block has something to draw, by the same rules the page uses: text blocks need real text, a button needs
+ * a label and an allowed link, an event list needs an item with a title, and an image block needs an asset (whether the
+ * asset has an address is only known when the page is drawn). Dividers and spacers never count.
+ */
+export function blockHasVisibleContent(block: Block): boolean {
+  switch (block.type) {
+    case "header": return block.title.trim() !== "";
+    case "message": return block.markdown.trim() !== "";
+    case "story": return block.heading.trim() !== "" || block.markdown.trim() !== "" || Boolean(block.image);
+    case "scripture": return block.text.trim() !== "";
+    case "footer": return block.text.trim() !== "";
+    case "button": return block.label.trim() !== "" && webLinkHref(block.url) !== null;
+    case "eventList": return block.items.some((item) => item.title.trim() !== "");
+    case "banner": return block.assetId !== "";
+    case "gallery": return block.images.length > 0;
+    case "divider":
+    case "spacer": return false;
+  }
+}
+
+/** Whether the document has anything to draw: a document of only dividers, spacers and empty blocks hides its section. */
 export function hasVisibleContent(doc: BlockDocument): boolean {
-  return doc.blocks.some((block) => block.type !== "spacer" && block.type !== "divider");
+  return doc.blocks.some(blockHasVisibleContent);
 }

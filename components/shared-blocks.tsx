@@ -1,7 +1,7 @@
 import { SafeMarkdown } from "@/components/safe-markdown";
 import styles from "@/components/shared-blocks.module.css";
 import type { Block, BlockDocument } from "@/modules/content-blocks/schema";
-import { opensInNewTab, webImageSrc, webLinkHref } from "@/modules/content-blocks/web-render";
+import { blockHasVisibleContent, opensInNewTab, webImageSrc, webLinkHref } from "@/modules/content-blocks/web-render";
 
 /**
  * Draws a shared block document on the event web page (#2190). Every value is plain text drawn by React, so it is
@@ -31,10 +31,13 @@ function BlockView({ block, assetUrl }: { block: Block; assetUrl: (assetId: stri
     case "banner": {
       const src = webImageSrc(assetUrl, block.assetId);
       if (!src) return null;
+      const bannerLink = webLinkHref(block.linkUrl);
+      // A linked image needs a name, or the link has none: fall back to a plain label.
+      const bannerAlt = block.alt.trim() || (bannerLink ? "Banner image (opens a link)" : "");
       return (
-        <LinkOrText href={webLinkHref(block.linkUrl)}>
+        <LinkOrText href={bannerLink}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={styles.banner} src={src} alt={block.alt} loading="lazy" decoding="async" />
+          <img className={styles.banner} src={src} alt={bannerAlt} loading="lazy" decoding="async" />
         </LinkOrText>
       );
     }
@@ -80,15 +83,15 @@ function BlockView({ block, assetUrl }: { block: Block; assetUrl: (assetId: stri
         </blockquote>
       );
     case "eventList":
-      if (block.items.length === 0) return null;
+      if (!blockHasVisibleContent(block)) return null;
       return (
         <div>
           {block.heading?.trim() && <h3>{block.heading}</h3>}
           <ul className={styles.events}>
-            {block.items.map((item, index) => (
+            {block.items.filter((item) => item.title.trim() !== "").map((item, index) => (
               <li key={index}>
                 <strong><LinkOrText href={webLinkHref(item.url)}>{item.title}</LinkOrText></strong>
-                <span className={styles.eventDate}>{item.dateText}</span>
+                {item.dateText.trim() && <span className={styles.eventDate}>{item.dateText}</span>}
               </li>
             ))}
           </ul>
