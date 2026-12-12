@@ -34,9 +34,15 @@ signed out get nothing. A club with the ledger off gets "not found".
 
 ## Records and retention
 
-Adding and removing a receipt each write an audit entry (`CLUB_LEDGER_RECEIPT_ADDED`, `CLUB_LEDGER_RECEIPT_REMOVED`) with
-club, line, size and type or nothing more, never the file name. Removing deletes the file. The file is kept as long as the
-line exists (lines are never deleted, only voided). Retention rules for uploads in general belong to #151.
+Adding and removing a receipt each write an audit entry (`CLUB_LEDGER_RECEIPT_ADDED`, `_REPLACED`, `_REMOVED`) with
+club, line, size and type or nothing more, never the file name. Opening a receipt is audited too (`CLUB_LEDGER_RECEIPT_VIEWED`,
+ids and type only); if that record can't be written the file is not sent. Removing or replacing deletes the old file.
+
+A receipt is a financial paper, not a health record. It is kept for the year of its line's date plus
+`CLUB_LEDGER_RECEIPT_GRACE_DAYS` (90 days, in `modules/club-ledger/receipt-rules.ts`; owner-chosen, change it there), then the scheduled sweep
+(`deleteExpiredClubLedgerReceipts`) deletes the file, clears the receipt fields and audits `CLUB_LEDGER_RECEIPT_EXPIRED`. The ledger line
+stays. It runs even if the club has switched the ledger off. Receipts are never in exports, the printable receipt, the year-end
+summary, emails or logs.
 
 ## What Caleb must provide on the server
 

@@ -5,7 +5,7 @@ import { ClubLedgerError } from "@/modules/club-ledger/repository";
 export function clubLedgerApiError(error: unknown, action: string) {
   if (error instanceof ClubLedgerError) {
     const status = error.code === "NOT_ALLOWED" ? 403
-      : error.code === "ALREADY_VOIDED" || error.code === "DUES_LINKED" || error.code === "DUPLICATE_KEY" || error.code === "RECEIPT_EXISTS" ? 409
+      : error.code === "ALREADY_VOIDED" || error.code === "DUES_LINKED" || error.code === "DUPLICATE_KEY" || error.code === "RECEIPT_EXISTS" || error.code === "RECEIPT_EXPIRED" ? 409
         : error.code === "FILE_TOO_LARGE" ? 413
           : error.code === "FILE_REQUIRED" || error.code === "FILE_EMPTY" || error.code === "FILE_TYPE_NOT_ALLOWED" ? 422
             : 404;
