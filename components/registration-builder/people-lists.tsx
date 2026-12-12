@@ -230,7 +230,7 @@ export function PeopleLists({ information }: { information: InformationBuilderCo
               <textarea name="builder-people-list-paste" rows={5} autoComplete="off" spellCheck={false} maxLength={200000} value={pasted} onChange={(event) => setPasted(event.target.value)} />
             </label>
             <div className={styles.row}>
-              <label>Or choose a CSV file<input className={styles.file} type="file" name="builder-people-list-file" accept=".csv,text/csv,text/plain" onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
+              <label>Or choose a CSV file<input autoComplete="off" className={styles.file} type="file" name="builder-people-list-file" accept=".csv,text/csv,text/plain" onChange={(event) => { void readFile(event.target.files?.[0]); event.target.value = ""; }} /></label>
               <button className="fb-btn outline" type="button" disabled={busy || pasted.trim() === ""} onClick={() => add("paste", { text: pasted }, () => setPasted(""))}>{working === "paste" ? "Saving…" : "Add these people"}</button>
             </div>
             {problemAt("paste")}
