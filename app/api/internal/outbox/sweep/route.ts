@@ -45,6 +45,7 @@ import {
 } from "@/modules/operations/sweep-heartbeat";
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
+import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
 import { sweepMessageFiles } from "@/modules/communications/message-file-sweep";
 import { messageFileSweepDeletes } from "@/modules/communications/message-file-config";
 
@@ -113,6 +114,12 @@ async function postHandler(request: Request) {
     // Its failure must not make a successful sweep look failed.
     const publicMetricsRetention = await prunePublicMetrics().catch((error) => {
       logError("The public analytics retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    // Form file uploads (#151): files past the end of their retention year are deleted. Counts only; its failure must
+    // not make a successful sweep look failed.
+    await deleteExpiredFormUploads().catch((error) => {
+      logError("The form upload retention sweep failed after a successful outbox sweep", error);
       return null;
     });
     // One row for the three clean-ups: succeeded only when all three did, with each one's deleted count (null for one that failed).

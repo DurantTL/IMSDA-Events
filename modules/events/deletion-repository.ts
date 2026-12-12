@@ -248,6 +248,8 @@ export async function deleteEvent(input: {
           ...(await tx.eventAsset.findMany({ where: { eventId: input.eventId }, select: { storageKey: true } })),
           // Files staff attached to messages (#824) are stored the same way and go with the event.
           ...(await tx.messageFile.findMany({ where: { eventId: input.eventId }, select: { storageKey: true } })),
+          // Files uploaded to form fields (#151) go with the event too; their rows cascade with it.
+          ...(await tx.formUpload.findMany({ where: { eventId: input.eventId }, select: { storageKey: true } })),
         ].map((asset) => asset.storageKey);
         await removeEventOwnedRows(tx, input.eventId);
 
