@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Receipt uploads on the club ledger (#1693, piece 3): who may add, open and remove a receipt, what is refused, what the
@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => ({
     $queryRaw: vi.fn(),
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn() },
-    clubLedgerEntry: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    clubLedgerEntry: { count: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   },
   writeAuditLog: vi.fn(),
 }));
@@ -48,7 +48,7 @@ vi.mock("@/modules/rate-limit/service", () => ({ checkClubLedgerRateLimit: mocks
 import { DELETE, GET, POST } from "@/app/api/attendee/clubs/[organizationId]/ledger/[entryId]/receipt/route";
 import { deleteExpiredClubLedgerReceipts, verifyReceiptUpload } from "@/modules/club-ledger/receipts";
 import { updateClubLedgerEntry } from "@/modules/club-ledger/repository";
-import { clubLedgerReceiptsExpiredThroughYear, isClubLedgerReceiptExpired } from "@/modules/club-ledger/receipt-rules";
+import { clubLedgerReceiptExpiryEnabled, clubLedgerReceiptsExpiredThroughYear, isClubLedgerReceiptExpired } from "@/modules/club-ledger/receipt-rules";
 
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
 const routeParams = (organizationId = "club-1", entryId = "line-1") => ({ params: Promise.resolve({ organizationId, entryId }) });
@@ -112,6 +112,7 @@ beforeEach(() => {
   signedInAs("DIRECTOR");
 });
 
+afterEach(() => { vi.unstubAllEnvs(); });
 afterAll(() => rmSync(storageDir, { recursive: true, force: true }));
 
 describe("who may use receipts", () => {
@@ -365,6 +366,7 @@ describe("replacing a receipt", () => {
   });
 
   it("refuses a replacement on a line whose receipts are no longer kept, and leaves no new file", async () => {
+    vi.stubEnv("CLUB_LEDGER_RECEIPT_EXPIRY", "on");
     await post(png, "image/png");
     const oldKey = lineOf("line-1")!.receiptStorageKey;
     lineOf("line-1")!.occurredOn = "2025-03-01";
@@ -404,7 +406,10 @@ describe("audited reads", () => {
   });
 });
 
-describe("a line past its keep time", () => {
+describe("a line past its keep time (expiry switched on)", () => {
+  beforeEach(() => { vi.stubEnv("CLUB_LEDGER_RECEIPT_EXPIRY", "on"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("refuses a new receipt with a clear 409 and writes no file", async () => {
     lineOf("line-1")!.occurredOn = "2025-03-01";
     const response = await post(png, "image/png");
@@ -424,7 +429,10 @@ describe("a line past its keep time", () => {
   });
 });
 
-describe("keeping receipts for the club year, then deleting them", () => {
+describe("keeping receipts for the club year, then deleting them (expiry switched on)", () => {
+  beforeEach(() => { vi.stubEnv("CLUB_LEDGER_RECEIPT_EXPIRY", "on"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it("expires a year once Dec 31 plus the grace days has passed", () => {
     expect(clubLedgerReceiptsExpiredThroughYear("2027-03-30")).toBe(2025);
     expect(clubLedgerReceiptsExpiredThroughYear("2027-04-01")).toBe(2026);
@@ -445,7 +453,7 @@ describe("keeping receipts for the club year, then deleting them", () => {
     });
     mocks.writeAuditLog.mockClear();
     const result = await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"));
-    expect(result).toEqual({ deleted: 1, failed: 0 });
+    expect(result).toEqual({ deleted: 1, failed: 0, wouldDelete: 0 });
     const query = mocks.prisma.clubLedgerEntry.findMany.mock.calls[0][0] as { where: { occurredOn: { lt: string } } };
     expect(query.where.occurredOn.lt).toBe("2027-01-01");
     expect(storedFiles()).toHaveLength(0);
@@ -459,7 +467,7 @@ describe("keeping receipts for the club year, then deleting them", () => {
     await post(png, "image/png");
     mocks.prisma.clubLedgerEntry.findMany.mockResolvedValue([{ id: "line-1", organizationId: "club-1", receiptStorageKey: "club-ledger-receipts/club-1/old.png" }]);
     mocks.prisma.clubLedgerEntry.updateMany.mockResolvedValue({ count: 0 });
-    expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 0, failed: 0 });
+    expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 0, failed: 0, wouldDelete: 0 });
     expect(storedFiles()).toHaveLength(1);
   });
 
@@ -473,12 +481,62 @@ describe("keeping receipts for the club year, then deleting them", () => {
       .mockResolvedValueOnce({ count: 1 });
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
-      expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 1, failed: 1 });
+      expect(await deleteExpiredClubLedgerReceipts(new Date("2027-06-01T12:00:00Z"))).toEqual({ deleted: 1, failed: 1, wouldDelete: 0 });
     } finally {
       logged.mockRestore();
     }
     const audited = mocks.writeAuditLog.mock.calls.map((call) => (call[0] as { entityId: string }).entityId);
     expect(audited).toEqual(["good-line"]);
+  });
+});
+
+describe("automatic expiry is off by default", () => {
+  const sweepNow = new Date("2027-06-01T12:00:00Z");
+
+  it("is on only for the exact value on", () => {
+    expect(clubLedgerReceiptExpiryEnabled({})).toBe(false);
+    expect(clubLedgerReceiptExpiryEnabled({ CLUB_LEDGER_RECEIPT_EXPIRY: "" })).toBe(false);
+    expect(clubLedgerReceiptExpiryEnabled({ CLUB_LEDGER_RECEIPT_EXPIRY: "true" })).toBe(false);
+    expect(clubLedgerReceiptExpiryEnabled({ CLUB_LEDGER_RECEIPT_EXPIRY: "1" })).toBe(false);
+    expect(clubLedgerReceiptExpiryEnabled({ CLUB_LEDGER_RECEIPT_EXPIRY: "on" })).toBe(true);
+  });
+
+  it("the sweep deletes nothing: the 2025 receipt, its file and fields stay, no audit row, and only a count comes back", async () => {
+    lineOf("line-1")!.occurredOn = "2025-03-01";
+    await post(png, "image/png");
+    const before = { ...lineOf("line-1")! };
+    expect(before.receiptStorageKey).toBeTruthy();
+    mocks.prisma.clubLedgerEntry.count.mockResolvedValue(1);
+    mocks.prisma.clubLedgerEntry.updateMany.mockClear();
+    mocks.prisma.clubLedgerEntry.findMany.mockClear();
+    mocks.writeAuditLog.mockClear();
+    const result = await deleteExpiredClubLedgerReceipts(sweepNow);
+    expect(result).toEqual({ deleted: 0, failed: 0, wouldDelete: 1 });
+    const query = mocks.prisma.clubLedgerEntry.count.mock.calls[0][0] as { where: { occurredOn: { lt: string } } };
+    expect(query.where.occurredOn.lt).toBe("2027-01-01");
+    expect(mocks.prisma.clubLedgerEntry.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.clubLedgerEntry.findMany).not.toHaveBeenCalled();
+    expect(storedFiles()).toHaveLength(1);
+    expect(lineOf("line-1")).toEqual(before);
+    expect(mocks.writeAuditLog.mock.calls.some((call) => (call[0] as { action: string }).action === "CLUB_LEDGER_RECEIPT_EXPIRED")).toBe(false);
+  });
+
+  it("a receipt on a 2025 line is still downloadable, and the open is audited", async () => {
+    lineOf("line-1")!.occurredOn = "2025-03-01";
+    await post(png, "image/png");
+    mocks.writeAuditLog.mockClear();
+    const response = await GET(request("GET"), routeParams());
+    expect(response.status).toBe(200);
+    expect(mocks.writeAuditLog.mock.calls.some((call) => (call[0] as { action: string }).action === "CLUB_LEDGER_RECEIPT_VIEWED")).toBe(true);
+  });
+
+  it("attaching to an old-year line works, and so does a date change on a line with a receipt", async () => {
+    lineOf("line-1")!.occurredOn = "2025-03-01";
+    expect((await post(png, "image/png")).status).toBe(201);
+    expect(lineOf("line-1")!.receiptStorageKey).toBeTruthy();
+    mocks.prisma.clubLedgerEntry.updateMany.mockResolvedValue({ count: 1 });
+    const input = { kind: "EXPENSE", amountCents: 500, occurredOn: "2025-04-01", category: "Supplies", description: "Paper", counterparty: null } as never;
+    await expect(updateClubLedgerEntry("club-1", "line-1", input, { editProfile: true } as never, { accountId: "account-1" })).resolves.not.toThrow();
   });
 });
 

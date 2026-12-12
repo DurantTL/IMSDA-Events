@@ -18,6 +18,7 @@ import {
   CLUB_LEDGER_RECEIPT_MAX_BYTES,
   CLUB_LEDGER_RECEIPT_PARTITION,
   clubLedgerReceiptFileMessages,
+  clubLedgerReceiptExpiryEnabled,
   clubLedgerReceiptsExpiredThroughYear,
   isClubLedgerReceiptExpired,
   receiptExpiredMessage,
@@ -42,7 +43,8 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
  * A voided line keeps its receipt: viewing and removing still work, adding to it does not. Adding, replacing, removing
  * and opening a receipt each record who and when in the audit log (ids only, never the file name). Removing or replacing
  * deletes the old file. A receipt is a financial paper, not a health record: it is kept for its line's year plus a short
- * grace period (`CLUB_LEDGER_RECEIPT_GRACE_DAYS`) and then deleted by `deleteExpiredClubLedgerReceipts`; the line stays.
+ * grace period (`CLUB_LEDGER_RECEIPT_GRACE_DAYS`) and then deleted by `deleteExpiredClubLedgerReceipts`; the line stays. That
+ * deletion is OFF unless `CLUB_LEDGER_RECEIPT_EXPIRY=on` (see `clubLedgerReceiptExpiryEnabled`).
  */
 
 export class ClubLedgerReceiptFileError extends ClubLedgerError {
@@ -122,7 +124,7 @@ export async function addClubLedgerReceipt(
       await guardWrite(tx, organizationId, capabilities);
       const line = await tx.clubLedgerEntry.findFirst({ where: { id: entryId, organizationId }, select: { id: true, occurredOn: true } });
       if (!line) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
-      if (isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
+      if (clubLedgerReceiptExpiryEnabled() && isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
     });
     written = await writeStoredFile(`${CLUB_LEDGER_RECEIPT_PARTITION}/${organizationId}`, ALLOWED_ASSET_TYPES[type].extension, upload.bytes);
     const stored = written;
@@ -133,7 +135,7 @@ export async function addClubLedgerReceipt(
       if (!line) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
       if (line.voidedAt) throw new ClubLedgerError("ALREADY_VOIDED", "That line was voided. A receipt can't be added to it.");
       // Checked again under the lock: a receipt on a line past its keep time would be deleted by the next sweep without a word.
-      if (isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
+      if (clubLedgerReceiptExpiryEnabled() && isClubLedgerReceiptExpired(line.occurredOn, conferenceToday(new Date()))) throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(line.occurredOn));
       if (line.receiptStorageKey && !options.replace) throw new ClubLedgerError("RECEIPT_EXISTS", "That line already has a receipt. Use Replace receipt to attach a different one.");
       replacedKey = line.receiptStorageKey;
       await tx.clubLedgerEntry.update({
@@ -251,13 +253,23 @@ export async function clubLedgerReceiptResponse(organizationId: string, entryId:
 const EXPIRY_BATCH = 200;
 
 /**
- * Deletes the receipts whose keep time has passed (a line's year plus the grace days), for every club, whether or not the
+ * Automatic expiry is OFF by default (`CLUB_LEDGER_RECEIPT_EXPIRY`, see `clubLedgerReceiptExpiryEnabled`). While off this
+ * deletes nothing and returns a counts-only dry run: `{ deleted: 0, failed: 0, wouldDelete: N }`, N being how many receipts
+ * would be due (no ids or names are read out or logged).
+ *
+ * When on: deletes the receipts whose keep time has passed (a line's year plus the grace days), for every club, whether or not the
  * club still has the ledger switched on: switching it off never extends how long a receipt is kept. The ledger line is
  * untouched. Each one is audited (ids only) and its file deleted after the line stopped pointing at it. Returns counts
  * only (a line that fails is logged by id, counted in `failed` and retried next run). Runs a batch at a time from the scheduled sweep, so a backlog drains over a few runs.
  */
 export async function deleteExpiredClubLedgerReceipts(now = new Date(), batchSize = EXPIRY_BATCH) {
   const throughYear = clubLedgerReceiptsExpiredThroughYear(conferenceToday(now));
+  if (!clubLedgerReceiptExpiryEnabled()) {
+    const wouldDelete = await getPrisma().clubLedgerEntry.count({
+      where: { receiptStorageKey: { not: null }, occurredOn: { lt: `${String(throughYear + 1).padStart(4, "0")}-01-01` } },
+    });
+    return { deleted: 0, failed: 0, wouldDelete };
+  }
   const due = await getPrisma().clubLedgerEntry.findMany({
     where: { receiptStorageKey: { not: null }, occurredOn: { lt: `${String(throughYear + 1).padStart(4, "0")}-01-01` } },
     orderBy: { occurredOn: "asc" },
@@ -304,5 +316,5 @@ export async function deleteExpiredClubLedgerReceipts(now = new Date(), batchSiz
       logError(`Could not delete an expired club ledger receipt (entry ${line.id}, club ${line.organizationId})`, error);
     }
   }
-  return { deleted, failed };
+  return { deleted, failed, wouldDelete: 0 };
 }

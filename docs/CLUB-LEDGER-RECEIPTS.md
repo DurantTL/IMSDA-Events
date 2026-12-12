@@ -38,11 +38,26 @@ Adding and removing a receipt each write an audit entry (`CLUB_LEDGER_RECEIPT_AD
 club, line, size and type or nothing more, never the file name. Opening a receipt is audited too (`CLUB_LEDGER_RECEIPT_VIEWED`,
 ids and type only); if that record can't be written the file is not sent. Removing or replacing deletes the old file.
 
-A receipt is a financial paper, not a health record. It is kept for the year of its line's date plus
-`CLUB_LEDGER_RECEIPT_GRACE_DAYS` (90 days, in `modules/club-ledger/receipt-rules.ts`; owner-chosen, change it there), then the scheduled sweep
-(`deleteExpiredClubLedgerReceipts`) deletes the file, clears the receipt fields and audits `CLUB_LEDGER_RECEIPT_EXPIRED`. The ledger line
-stays. It runs even if the club has switched the ledger off. Receipts are never in exports, the printable receipt, the year-end
-summary, emails or logs.
+A receipt is a financial paper, not a health record. **Automatic deletion is off by default.** It runs only when the server has
+`CLUB_LEDGER_RECEIPT_EXPIRY=on` (read in one place, `clubLedgerReceiptExpiryEnabled` in `modules/club-ledger/receipt-rules.ts`; unset,
+empty or any other value means off; see `.env.example`).
+
+While it is off (the default):
+
+- The scheduled sweep (`deleteExpiredClubLedgerReceipts`) deletes nothing. It only counts the receipts that would be due and returns
+  `{ deleted: 0, failed: 0, wouldDelete: N }` in the sweep result. No ids, names or files are listed or logged.
+- Every receipt stays stored, and stays downloadable (each open still audited as `CLUB_LEDGER_RECEIPT_VIEWED`), whatever year its
+  line is dated, and whether or not the club has the ledger switched on.
+- Attach, Replace and a date change are allowed on lines of any year (no "no longer kept" refusal), and the page shows no keep-time note.
+
+Do not switch it on until Treasury confirms where the official receipt copies are kept and approves a cutoff for existing files.
+Receipts are in no export or the year-end summary, so once deleted a file is gone.
+
+When it is on, a receipt is kept for the year of its line's date plus `CLUB_LEDGER_RECEIPT_GRACE_DAYS` (90 days, in
+`modules/club-ledger/receipt-rules.ts`; owner-chosen, change it there), then the scheduled sweep deletes the file, clears the receipt
+fields and audits `CLUB_LEDGER_RECEIPT_EXPIRED`, a batch at a time. The ledger line stays. It runs even if the club has switched the
+ledger off. Attach, Replace and a date change into an expired year are refused (`RECEIPT_EXPIRED`), Attach and Replace are hidden on
+such lines, and the page shows the keep-time note. Receipts are never in exports, the printable receipt, the year-end summary, emails or logs.
 
 ## What Caleb must provide on the server
 

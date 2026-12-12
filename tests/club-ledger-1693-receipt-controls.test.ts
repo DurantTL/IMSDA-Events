@@ -34,7 +34,7 @@ const line = (over: Partial<LedgerEntryView> & { id: string; description: string
 const withReceipt = { receiptFileName: "r.png", receiptContentType: "image/png" };
 const view = (entries: LedgerEntryView[]): ClubLedgerPageView => ({
   year: 2026, years: [2026], openingBalanceCents: 0, summary: { incomeCents: 0, expenseCents: 0, balanceCents: 0 },
-  closingBalanceCents: 0, entries, today: "2026-11-12",
+  closingBalanceCents: 0, entries, today: "2026-11-12", receiptExpiry: true,
 });
 const buttonsOf = (description: string) => {
   const item = [...document.querySelectorAll("li")].find((li) => li.querySelector("h3")?.textContent === description)!;
@@ -84,6 +84,21 @@ describe("which receipt buttons are offered", () => {
     expect(named("Old with receipt", "Replace receipt")).toBeUndefined();
     expect(named("Old with receipt", "Remove receipt")).toBeTruthy();
     expect(named("Current no receipt", "Attach receipt")).toBeTruthy();
+  });
+});
+
+describe("with automatic expiry off (the default)", () => {
+  it("still offers Attach and Replace on an old line and shows no keep-time note", async () => {
+    mounted = await mount(createElement(ClubLedger, {
+      organizationId: "club-1",
+      view: { ...view([
+        line({ id: "l-1", description: "Old no receipt", occurredOn: "2025-03-01" }),
+        line({ id: "l-2", description: "Old with receipt", occurredOn: "2025-03-02", ...withReceipt }),
+      ]), receiptExpiry: false },
+    }));
+    expect(named("Old no receipt", "Attach receipt")).toBeTruthy();
+    expect(named("Old with receipt", "Replace receipt")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("and then deleted");
   });
 });
 

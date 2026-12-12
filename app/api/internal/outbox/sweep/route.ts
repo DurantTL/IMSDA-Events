@@ -369,8 +369,9 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
-    // Club ledger receipts (#1693): a receipt is deleted once its line's year plus the grace period has passed; the line
-    // stays. Safe on every sweep; it reports a count only. Its failure must not make a successful sweep look failed.
+    // Club ledger receipts (#1693): deleting a receipt once its line's year plus the grace period has passed is OFF unless
+    // CLUB_LEDGER_RECEIPT_EXPIRY=on. While off this step deletes nothing and reports a counts-only dry run (wouldDelete).
+    // When on the line stays and only the file goes. It reports counts only. Its failure must not make a successful sweep look failed.
     const clubLedgerReceipts = await deleteExpiredClubLedgerReceipts().catch((error) => {
       logError("The club ledger receipt retention sweep failed after a successful outbox sweep", error);
       return null;

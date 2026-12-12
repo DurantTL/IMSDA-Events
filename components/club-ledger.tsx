@@ -192,7 +192,7 @@ function EntryForm({ organizationId, entry, defaultDate = "", onDone }: { organi
  * receipt" (with the shared confirm dialog). A voided line keeps its receipt, so the link and Remove stay; attaching to a
  * voided line is not offered. The file's type and size are checked again on the server.
  */
-function ReceiptControls({ organizationId, entry, onChanged }: { organizationId: string; entry: LedgerEntryView; onChanged: (text: string) => void }) {
+function ReceiptControls({ organizationId, entry, expiryOn, onChanged }: { organizationId: string; entry: LedgerEntryView; expiryOn: boolean; onChanged: (text: string) => void }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const attachRef = useRef<HTMLButtonElement>(null);
@@ -206,7 +206,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
   const what = `${clubLedgerKindLabels[entry.kind].toLowerCase()} line, ${entry.description}`;
   const receiptUrl = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/ledger/${encodeURIComponent(entry.id)}/receipt`;
   // A line in a year whose receipts are no longer kept would lose a new receipt at the next clean-up, so Attach and Replace are not offered.
-  const keepOver = isClubLedgerReceiptExpired(entry.occurredOn, conferenceToday(new Date()));
+  const keepOver = expiryOn && isClubLedgerReceiptExpired(entry.occurredOn, conferenceToday(new Date()));
   if (!hasReceipt && (entry.isVoided || keepOver)) return null;
 
   async function attach(file: File | undefined, replace = false) {
@@ -280,7 +280,7 @@ function ReceiptControls({ organizationId, entry, onChanged }: { organizationId:
           </>
         )}
       </div>
-      {hasReceipt ? <p className={`quiet-copy ${styles.receiptKeep}`}>{clubLedgerReceiptKeepNotice}</p> : null}
+      {hasReceipt && expiryOn ? <p className={`quiet-copy ${styles.receiptKeep}`}>{clubLedgerReceiptKeepNotice}</p> : null}
       {error ? <p className="inline-notice error" role="alert">{error}</p> : null}
       <ConfirmDialog
         busy={working === "remove"}
@@ -373,7 +373,7 @@ function EntryActions({ organizationId, entry, onVoided }: { organizationId: str
   );
 }
 
-function EntryRow({ organizationId, entry, onVoided, onReceipt }: { organizationId: string; entry: LedgerEntryView; onVoided: () => void; onReceipt: (text: string) => void }) {
+function EntryRow({ organizationId, entry, receiptExpiry, onVoided, onReceipt }: { organizationId: string; entry: LedgerEntryView; receiptExpiry: boolean; onVoided: () => void; onReceipt: (text: string) => void }) {
   const kind: ClubLedgerKind = entry.kind;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusAfterVoid = useRef(false);
@@ -397,7 +397,7 @@ function EntryRow({ organizationId, entry, onVoided, onReceipt }: { organization
       {entry.runningBalanceCents !== null ? <p className={styles.meta}>Balance after this line: <Money cents={entry.runningBalanceCents} /></p> : null}
       {entry.isVoided && entry.voidReason ? <p className={styles.meta}>{`Reason: ${entry.voidReason}`}</p> : null}
       {entry.isVoided ? null : <EntryActions entry={entry} onVoided={() => { focusAfterVoid.current = true; onVoided(); }} organizationId={organizationId} />}
-      <ReceiptControls entry={entry} onChanged={onReceipt} organizationId={organizationId} />
+      <ReceiptControls entry={entry} expiryOn={receiptExpiry} onChanged={onReceipt} organizationId={organizationId} />
     </li>
   );
 }
@@ -433,7 +433,7 @@ export function ClubLedger({ organizationId, view }: { organizationId: string; v
         ? <p className="inline-notice">{`Nothing recorded for ${view.year}.`} Add a line below.</p>
         : (
           <ul aria-label={`Ledger lines for ${view.year}, newest first`} className={styles.list}>
-            {view.entries.map((entry) => <EntryRow entry={entry} key={entry.id} onReceipt={announce} onVoided={() => announce(`Line voided: ${entry.description}.`)} organizationId={organizationId} />)}
+            {view.entries.map((entry) => <EntryRow entry={entry} receiptExpiry={view.receiptExpiry} key={entry.id} onReceipt={announce} onVoided={() => announce(`Line voided: ${entry.description}.`)} organizationId={organizationId} />)}
           </ul>
         )}
       <details className={`${styles.panel} ${styles.add}`}>

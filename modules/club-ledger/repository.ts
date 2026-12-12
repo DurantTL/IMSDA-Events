@@ -14,7 +14,7 @@ import {
   type ClubLedgerYearView,
   type LedgerRow,
 } from "@/modules/club-ledger/domain";
-import { isClubLedgerReceiptExpired, receiptExpiredMessage } from "@/modules/club-ledger/receipt-rules";
+import { clubLedgerReceiptExpiryEnabled, isClubLedgerReceiptExpired, receiptExpiredMessage } from "@/modules/club-ledger/receipt-rules";
 import { CLUB_DUES_CATEGORY } from "@/modules/club-ledger/dues-domain";
 import type { ClubLedgerEntryInput, ClubLedgerVoidInput } from "@/modules/club-ledger/schemas";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
@@ -45,7 +45,7 @@ export class ClubLedgerError extends Error {
 }
 
 /** The year's view plus today's conference date, which the add form starts its Date field on. */
-export type ClubLedgerPageView = ClubLedgerYearView & { today: string };
+export type ClubLedgerPageView = ClubLedgerYearView & { today: string; receiptExpiry: boolean };
 
 /** Whether this viewer and club may use the ledger: the one check the page and the route handlers share. */
 export async function clubLedgerAvailable(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<boolean> {
@@ -76,7 +76,7 @@ export async function loadClubLedger(
   // Years that only have later lines still need to be in the filter.
   const later = await getPrisma().clubLedgerEntry.findMany({ where: { organizationId, occurredOn: { gte: `${year + 1}-01-01` } }, select: { occurredOn: true } });
   const years = [...new Set([...view.years, ...later.map((row) => Number(row.occurredOn.slice(0, 4)))])].sort((a, b) => b - a);
-  return { ...view, years, today: conferenceToday(now) };
+  return { ...view, years, today: conferenceToday(now), receiptExpiry: clubLedgerReceiptExpiryEnabled() };
 }
 
 export function actorFields(actor: ClubLedgerActor) {
@@ -157,7 +157,7 @@ export async function updateClubLedgerEntry(
     if (!current) throw new ClubLedgerError("ENTRY_NOT_FOUND", "That line could not be found.");
     if (current.voidedAt) throw new ClubLedgerError("ALREADY_VOIDED", "That line was voided and can't be changed. Add a new line instead.");
     // Moving a line with a receipt into a year whose receipts are no longer kept would have the next sweep delete it silently.
-    if (current.receiptStorageKey && isClubLedgerReceiptExpired(input.occurredOn, conferenceToday(new Date()))) {
+    if (clubLedgerReceiptExpiryEnabled() && current.receiptStorageKey && isClubLedgerReceiptExpired(input.occurredOn, conferenceToday(new Date()))) {
       throw new ClubLedgerError("RECEIPT_EXPIRED", receiptExpiredMessage(input.occurredOn));
     }
     // A dues payment stays money in under Dues, so what a member has paid and the ledger can't disagree.

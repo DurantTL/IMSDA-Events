@@ -24,6 +24,16 @@ export const clubLedgerReceiptFileMessages: Record<ClubLedgerReceiptFileCode, st
 };
 
 /**
+ * The one switch for automatic receipt expiry. OFF unless `CLUB_LEDGER_RECEIPT_EXPIRY` is exactly "on" (any other value, or
+ * unset, is off). While off the sweep deletes nothing (it only counts what would be due), and the "no longer kept"
+ * refusals and the keep-time note are not applied. Receipts are in no export, so deletion stays off until Treasury confirms
+ * where the official receipt copies are kept and approves a cutoff for existing files (docs/CLUB-LEDGER-RECEIPTS.md).
+ */
+export function clubLedgerReceiptExpiryEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.CLUB_LEDGER_RECEIPT_EXPIRY === "on";
+}
+
+/**
  * How long a receipt is kept (#1693). A receipt is a financial paper for the club year its line belongs to (the year of the
  * line's date), not a health record. It is kept through that year plus this many days, so the year-end summary and the
  * church treasurer's review can use it, and is then deleted. Owner-chosen; a change applies to every receipt still held.
@@ -50,4 +60,5 @@ export function receiptExpiredMessage(occurredOn: string): string {
   return `Receipts for ${occurredOn.slice(0, 4)} are no longer kept.`;
 }
 
+/** Shown only while automatic expiry is on. */
 export const clubLedgerReceiptKeepNotice = `A receipt is kept for the year of its line, plus ${CLUB_LEDGER_RECEIPT_GRACE_DAYS} days, and then deleted. The ledger line stays.`;
