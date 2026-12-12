@@ -1876,6 +1876,60 @@ model EventAsset {
   @@index([libraryImageId])
 }
 
+/// A form field that accepts file uploads (#151). A field has no upload unless a row exists here with `enabled` true.
+/// `purpose` is one of the non-health purposes in `modules/form-uploads/policy.ts`; health purposes are refused there
+/// and never stored. `authorizedRoles` are event roles that may open the files; a system administrator always may.
+model FormUploadFieldSetting {
+  id                 String   @id @default(cuid())
+  eventId            String
+  registrationFormId String
+  fieldKey           String
+  fieldLabel         String
+  enabled            Boolean  @default(false)
+  purpose            String
+  /// Only `SAME_YEAR` exists: kept for the event's year, then deleted.
+  retentionRule      String   @default("SAME_YEAR")
+  authorizedRoles    String[] @default([])
+  allowedTypes       String[] @default([])
+  maxBytes           Int
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  event            Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationForm RegistrationForm @relation(fields: [registrationFormId], references: [id], onDelete: Cascade)
+
+  @@unique([registrationFormId, fieldKey])
+  @@index([eventId])
+}
+
+/// One file uploaded to a form field (#151). `contentType` is verified from the bytes, `storageKey` is generated and never
+/// leaves the server (no export, log line, email or public page carries it). The file and row are deleted once
+/// `expiresAt` passes, unless `heldAt` is set (a retention hold). Reads and writes are audited with ids only.
+model FormUpload {
+  id                 String    @id @default(cuid())
+  eventId            String
+  registrationFormId String
+  fieldKey           String
+  registrationId     String?
+  purpose            String
+  displayName        String
+  contentType        String
+  byteSize           Int
+  checksum           String
+  storageKey         String    @unique
+  retentionYear      Int
+  expiresAt          DateTime
+  heldAt             DateTime?
+  uploadedByUserId   String?
+  createdAt          DateTime  @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([eventId, createdAt])
+}
+
 /// A header image kept in the shared library (#1913). The library holds its own copy of the file (own `storageKey`), so
 /// deleting an event or one of its uploads never breaks it. The source event's title and start are snapshots, so searching
 /// by event name or date keeps working after the event changes. Retiring hides the image from the picker only.
@@ -2085,6 +2139,8 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  formUploadSettings FormUploadFieldSetting[]
+  formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
   constituencySessionSettings ConstituencySessionSettings?
   registrationSavedViews RegistrationSavedView[]
@@ -5619,6 +5675,7 @@ model RegistrationForm {
   programAssignmentRuns ProgramAssignmentRun[]
   notifications         RegistrationFormNotification[]
   staffRegistrationDrafts StaffRegistrationDraft[]
+  formUploadSettings    FormUploadFieldSetting[]
 
   @@unique([eventId, slug])
   @@index([eventId, status, updatedAt])
