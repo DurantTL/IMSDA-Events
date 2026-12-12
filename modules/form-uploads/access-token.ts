@@ -13,7 +13,7 @@ const localSigningSecret = "imsda-events-local-form-upload-secret-2026";
 
 function secret(source: Record<string, string | undefined> = process.env) {
   const configured = source.ATTENDEE_PASS_SIGNING_SECRET?.trim() ?? "";
-  if (source.NODE_ENV === "production" && configured.length < 32) throw new FormUploadError("ACCESS_INVALID");
+  if (source.NODE_ENV === "production" && configured.length < 32) throw new Error("ATTENDEE_PASS_SIGNING_SECRET must contain at least 32 characters in production.");
   return configured || localSigningSecret;
 }
 

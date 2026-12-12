@@ -23,6 +23,7 @@ vi.mock("@/modules/form-uploads/repository", async (importOriginal) => {
 
 import { GET as readUpload } from "@/app/api/events/[eventId]/form-uploads/[uploadId]/route";
 import { POST as issueAccess } from "@/app/api/events/[eventId]/form-uploads/[uploadId]/access/route";
+import { PUT as placeHold, DELETE as releaseHold } from "@/app/api/events/[eventId]/form-uploads/[uploadId]/hold/route";
 import { PUT as saveSettings } from "@/app/api/events/[eventId]/forms/[formId]/upload-settings/route";
 import { FormUploadError } from "@/modules/form-uploads/policy";
 
@@ -56,6 +57,17 @@ describe("form upload routes (#151)", () => {
     const response = await readUpload(new Request("https://events.imsda.test/x"), uploadParams);
     expect(response.status).toBe(403);
     expect((await response.json()).error).toBe("ACCESS_INVALID");
+  });
+
+  it("answers a signed-out or unassigned retention hold request with 401 or 403 and touches nothing", async () => {
+    const hold = (method: string) => new Request("https://events.imsda.test/x", { method });
+    expect((await placeHold(hold("PUT"), uploadParams)).status).toBe(401);
+    expect((await releaseHold(hold("DELETE"), uploadParams)).status).toBe(401);
+    deps.getCurrentSession.mockResolvedValue({ user: { id: "u", email: "a@example.test", displayName: "A" } });
+    deps.findActiveMembership.mockResolvedValue(null);
+    expect((await placeHold(hold("PUT"), uploadParams)).status).toBe(403);
+    expect((await releaseHold(hold("DELETE"), uploadParams)).status).toBe(403);
+    expect(deps.getPrisma).not.toHaveBeenCalled();
   });
 
   it("only lets staff with form access change upload settings", async () => {

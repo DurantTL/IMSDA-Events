@@ -39,6 +39,8 @@ export type EventDeletionCounts = {
   healthSnapshots: number;
   /** Of those, copies a legal hold covers (an event hold, or a hold on the person). Any one blocks the deletion. */
   heldHealthSnapshots: number;
+  /** Uploaded form files (#151) on a retention hold. Counts only; any one blocks the deletion. Files not on hold go with the event. */
+  heldFormUploads: number;
   /** Append-only acknowledgment evidence rows (#150). Counts only; any one blocks the deletion. */
   acknowledgmentEvidence: number;
   /** Append-only withdrawals of acknowledgments (#130). Counts only; any one blocks the deletion. */
@@ -94,6 +96,8 @@ export function eventDeletionBlockers(counts: EventDeletionCounts) {
   if (counts.signatureEvidence > 0) blockers.push(plural(counts.signatureEvidence, "signature record"));
   // A legal hold is never bypassed by deleting the event (#924): lift the hold first.
   if (counts.heldHealthSnapshots > 0) blockers.push(`${plural(counts.heldHealthSnapshots, "sealed health copy", "sealed health copies")} under a legal hold`);
+  // A retention hold on an uploaded form file (#151) is never bypassed by deleting the event: release the hold first.
+  if (counts.heldFormUploads > 0) blockers.push(`${plural(counts.heldFormUploads, "uploaded form file")} under a retention hold`);
   return blockers;
 }
 

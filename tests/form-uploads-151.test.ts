@@ -12,14 +12,24 @@ const db = vi.hoisted(() => ({
   uploads: [] as Row[],
   audits: [] as Row[],
   forms: [{ id: "form_1", eventId: "event_1" }] as Row[],
-  event: { startsAt: new Date("2027-06-12T15:00:00Z"), timezone: "America/Chicago" },
+  event: { startsAt: new Date("2027-06-12T15:00:00Z"), endsAt: new Date("2027-06-14T17:00:00Z"), timezone: "America/Chicago" },
+  versions: [] as Row[],
+  failCreate: false,
 }));
+
+const releaseField = { key: "signed_release", label: "Signed release form", helpText: "", type: "TEXT" };
+function formVersions(field: Row = releaseField, sectionTitle = "Paperwork", statuses: string[] = ["PUBLISHED"]) {
+  return statuses.map((status, index) => ({ status, versionNumber: index + 1, definition: { sections: [{ title: sectionTitle, fields: [field] }] } }));
+}
 
 function fakeClient() {
   const client = {
     $transaction: async (operation: (tx: unknown) => unknown) => operation(client),
     registrationForm: { findFirst: async ({ where }: { where: Row }) => db.forms.find((form) => form.id === where.id && form.eventId === where.eventId) ?? null },
     event: { findUnique: async () => db.event },
+    registrationFormVersion: {
+      findMany: async ({ where }: { where: { status: { in: string[] } } }) => db.versions.filter((version) => where.status.in.includes(version.status as string)),
+    },
     formUploadFieldSetting: {
       findUnique: async ({ where }: { where: { registrationFormId_fieldKey: Row } }) =>
         db.settings.find((row) => row.registrationFormId === where.registrationFormId_fieldKey.registrationFormId && row.fieldKey === where.registrationFormId_fieldKey.fieldKey) ?? null,
@@ -33,13 +43,19 @@ function fakeClient() {
     },
     formUpload: {
       create: async ({ data }: { data: Row }) => {
+        if (db.failCreate) throw new Error("synthetic row save failure");
         const row = { id: `upload_${db.uploads.length + 1}`, heldAt: null, ...data };
         db.uploads.push(row);
         return row;
       },
       findFirst: async ({ where }: { where: Row }) => db.uploads.find((row) => row.id === where.id && row.eventId === where.eventId) ?? null,
-      findMany: async ({ where }: { where: { expiresAt: { lte: Date }; heldAt: null } }) =>
-        db.uploads.filter((row) => (row.expiresAt as Date) <= where.expiresAt.lte && row.heldAt === null),
+      findMany: async ({ where, take, cursor }: { where: { heldAt: null; event: { endsAt: { lte: Date } } }; take: number; cursor?: { id: string } }) => {
+        if (db.event.endsAt > where.event.endsAt.lte) return [];
+        const rows = db.uploads.filter((row) => row.heldAt === null).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+        const start = cursor ? rows.findIndex((row) => row.id === cursor.id) + 1 : 0;
+        return rows.slice(start, start + take).map((row) => ({ ...row, event: { endsAt: db.event.endsAt, timezone: db.event.timezone } }));
+      },
+      update: async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(db.uploads.find((row) => row.id === where.id)!, data),
       delete: async ({ where }: { where: { id: string } }) => {
         db.uploads.splice(db.uploads.findIndex((row) => row.id === where.id), 1);
       },
@@ -61,7 +77,10 @@ import {
   FORM_UPLOAD_PURPOSES,
   FormUploadError,
   PROTECTED_FORM_UPLOAD_PURPOSES,
+  formFieldIsHealthField,
   formUploadRetention,
+  mayManageFormUploadHolds,
+  readsAsHealthDocument,
   validateFormUploadSetting,
   type FormUploadActor,
 } from "@/modules/form-uploads/policy";
@@ -69,7 +88,9 @@ import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modu
 import {
   deleteExpiredFormUploads,
   issueFormUploadAccess,
+  placeFormUploadHold,
   readFormUpload,
+  releaseFormUploadHold,
   saveFormUploadFieldSetting,
   storeFormUpload,
   verifyFormUploadBytes,
@@ -106,6 +127,10 @@ beforeEach(() => {
   db.settings.length = 0;
   db.uploads.length = 0;
   db.audits.length = 0;
+  db.versions.length = 0;
+  db.versions.push(...formVersions());
+  db.failCreate = false;
+  db.event.endsAt = new Date("2027-06-14T17:00:00Z");
   rmSync(storageDir, { recursive: true, force: true });
 });
 afterAll(() => rmSync(storageDir, { recursive: true, force: true }));
@@ -122,9 +147,64 @@ describe("protected purposes (#151)", () => {
     expect(() => validateFormUploadSetting({ ...goodSetting, fieldLabel: "Upload your child's immunization record" })).toThrow(expect.objectContaining({ code: "PURPOSE_PROTECTED" }));
   });
 
+  it("refuses a field that is not on the form, whatever key and label the client sends", async () => {
+    await expect(saveFormUploadFieldSetting({ ...goodSetting, fieldKey: "made_up_key", fieldLabel: "Signed release form", eventId: "event_1", registrationFormId: "form_1", enabled: true }, "u")).rejects.toMatchObject({ code: "FIELD_NOT_FOUND" });
+    expect(db.settings).toHaveLength(0);
+  });
+
+  it("checks the form's real label, not the client's: a health field sent with an innocent label is refused", async () => {
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ key: "doc_upload", label: "Upload your child's insurance card", helpText: "", type: "TEXT" }));
+    await expect(saveFormUploadFieldSetting({ ...goodSetting, fieldKey: "doc_upload", fieldLabel: "Signed release form", eventId: "event_1", registrationFormId: "form_1", enabled: true }, "u")).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    expect(db.settings).toHaveLength(0);
+  });
+
+  it("refuses on the real help text and section title, a sensitive flag, and the builder's health rule", async () => {
+    const attempt = async (field: Row, sectionTitle = "Paperwork", statuses?: string[]) => {
+      db.versions.length = 0;
+      db.versions.push(...formVersions(field, sectionTitle, statuses));
+      return saveFormUploadFieldSetting({ ...goodSetting, fieldKey: String(field.key), eventId: "event_1", registrationFormId: "form_1", enabled: true }, "u");
+    };
+    await expect(attempt({ key: "upload_one", label: "Upload a file", helpText: "A copy of the vaccination card, please.", type: "TEXT" })).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    await expect(attempt({ key: "upload_two", label: "Upload a file", helpText: "", type: "TEXT" }, "Medical information")).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    await expect(attempt({ key: "upload_three", label: "Upload a file", helpText: "", type: "TEXT", sensitive: true })).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    await expect(attempt({ key: "upload_four", label: "Dietary needs sheet", helpText: "", type: "TEXT" })).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    // A health reading in either the draft or the published copy refuses the field.
+    await expect(attempt({ key: "upload_five", label: "Upload a file", helpText: "Immunization record", type: "TEXT" }, "Paperwork", ["DRAFT"])).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    expect(db.settings).toHaveLength(0);
+  });
+
+  it("splits camelCase keys and catches run-together and spelled-out health document words", () => {
+    for (const key of ["insuranceCard", "proofOfInsurance", "RxCard", "immunizationRecord", "proofofinsurance", "covid-test-result", "shotRecord", "hospitalForm", "medicalRelease"]) {
+      expect(readsAsHealthDocument(key, "Upload"), key).toBe(true);
+    }
+    for (const label of ["Insurance card", "Proof of insurance", "Rx card", "Hospital form", "Shot record", "Immunization certificate", "COVID test result", "Doctor's note", "Physician statement"]) {
+      expect(readsAsHealthDocument("upload", label), label).toBe(true);
+    }
+    for (const [key, label] of [["signed_release", "Signed release form"], ["photoUpload", "Club photo"], ["travelForm", "Travel paperwork"], ["contest_results", "Contest results"]]) {
+      expect(readsAsHealthDocument(key!, label!), `${key} ${label}`).toBe(false);
+    }
+    expect(formFieldIsHealthField({ key: "k", label: "Signed release form", helpText: "", type: "TEXT" })).toBe(false);
+    expect(formFieldIsHealthField({ key: "k", label: "Signed release form", helpText: "", type: "TEXT", sensitive: true })).toBe(true);
+  });
+
   it("refuses a purpose nobody approved, and accepts every approved one", () => {
     expect(() => validateFormUploadSetting({ ...goodSetting, purpose: "ANYTHING" })).toThrow(expect.objectContaining({ code: "PURPOSE_NOT_ALLOWED" }));
     for (const purpose of Object.keys(FORM_UPLOAD_PURPOSES)) expect(validateFormUploadSetting({ ...goodSetting, purpose }).purpose).toBe(purpose);
+  });
+
+  it("refuses an upload when the published field was reworded as a health document after the setting was saved, so no file is written", async () => {
+    await enabledField();
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ ...releaseField, label: "Proof of insurance" }));
+    await expect(submit()).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ ...releaseField, sensitive: true }));
+    await expect(submit()).rejects.toMatchObject({ code: "PURPOSE_PROTECTED" });
+    db.versions.length = 0;
+    await expect(submit()).rejects.toMatchObject({ code: "FIELD_NOT_FOUND" });
+    expect(storedFiles()).toHaveLength(0);
+    expect(db.uploads).toHaveLength(0);
   });
 
   it("refuses a stored setting whose label turns out to be a health document, so no file is written", async () => {
@@ -185,15 +265,35 @@ describe("content checks", () => {
   });
 });
 
+describe("a row that cannot be saved", () => {
+  it("deletes the file it already wrote and rethrows", async () => {
+    await enabledField();
+    db.failCreate = true;
+    await expect(submit()).rejects.toThrow("synthetic row save failure");
+    expect(storedFiles()).toHaveLength(0);
+    expect(db.uploads).toHaveLength(0);
+  });
+});
+
 describe("retention year", () => {
   it("expires at the start of the next year in the event's time zone", () => {
-    const { retentionYear, expiresAt } = formUploadRetention(new Date("2027-06-12T15:00:00Z"), "America/Chicago");
+    const { retentionYear, expiresAt } = formUploadRetention(new Date("2027-06-14T15:00:00Z"), "America/Chicago");
     expect(retentionYear).toBe(2027);
     expect(expiresAt.toISOString()).toBe("2028-01-01T06:00:00.000Z");
   });
 
   it("uses the event's local year, not the UTC one", () => {
     expect(formUploadRetention(new Date("2028-01-01T03:00:00Z"), "America/Chicago").retentionYear).toBe(2027);
+  });
+
+  it("uses the year the event ENDS in: an event running over New Year is kept through the new year", async () => {
+    expect(formUploadRetention(new Date("2028-01-02T17:00:00Z"), "America/Chicago").retentionYear).toBe(2028);
+    db.event.startsAt = new Date("2027-12-30T15:00:00Z");
+    db.event.endsAt = new Date("2028-01-02T17:00:00Z");
+    await enabledField();
+    await submit();
+    expect(db.uploads[0]).toMatchObject({ retentionYear: 2028 });
+    expect((db.uploads[0]!.expiresAt as Date).toISOString()).toBe("2029-01-01T06:00:00.000Z");
   });
 });
 
@@ -240,6 +340,23 @@ describe("short-lived authorized access", () => {
     await expect(readFormUpload({ eventId: "event_1", uploadId: "upload_1", token, actor: { ...registrar, eventRole: "READ_ONLY_STAFF" }, now })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
   });
 
+  it("throws an ordinary error (a logged 500, not a quiet refusal) when production has no signing secret", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ATTENDEE_PASS_SIGNING_SECRET", "");
+    try {
+      let thrown: unknown;
+      try {
+        createFormUploadAccessToken({ uploadId: "u", userId: "p", now });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(FormUploadError);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("makes tokens that last 60 seconds and name one file and one person", () => {
     const { token, expiresAt } = createFormUploadAccessToken({ uploadId: "u", userId: "p", now });
     expect(expiresAt.getTime() - now.getTime()).toBe(60_000);
@@ -260,21 +377,81 @@ describe("short-lived authorized access", () => {
 });
 
 describe("retention deletion", () => {
-  it("deletes expired files and rows, keeps held and not-yet-expired ones, and audits each deletion", async () => {
+  const afterYear = new Date("2028-01-02T00:00:00Z");
+
+  it("deletes expired files and rows, keeps held ones, and audits each deletion", async () => {
     await enabledField();
     await submit();
     await submit();
-    await submit();
-    db.uploads[0]!.expiresAt = new Date("2028-01-01T06:00:00Z");
-    db.uploads[1]!.expiresAt = new Date("2028-01-01T06:00:00Z");
     db.uploads[1]!.heldAt = new Date("2027-12-01T00:00:00Z");
-    db.uploads[2]!.expiresAt = new Date("2029-01-01T06:00:00Z");
-    expect(storedFiles()).toHaveLength(3);
-    const before = new Date("2027-12-31T23:00:00Z");
-    expect(await deleteExpiredFormUploads(before)).toEqual({ deleted: 0, remaining: 0 });
-    expect(await deleteExpiredFormUploads(new Date("2028-01-02T00:00:00Z"))).toEqual({ deleted: 1, remaining: 0 });
-    expect(db.uploads.map((row) => row.id)).toEqual(["upload_2", "upload_3"]);
     expect(storedFiles()).toHaveLength(2);
-    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_EXPIRED_DELETED", entityId: "upload_1" });
+    expect(await deleteExpiredFormUploads(new Date("2027-12-31T23:00:00Z"))).toEqual({ deleted: 0, remaining: 0 });
+    expect(await deleteExpiredFormUploads(afterYear)).toEqual({ deleted: 1, remaining: 0 });
+    expect(db.uploads.map((row) => row.id)).toEqual(["upload_2"]);
+    expect(storedFiles()).toHaveLength(1);
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_EXPIRED_DELETED", entityId: "upload_1", metadata: { retentionYear: 2027 } });
+  });
+
+  it("works the date out from the event's current dates: a rescheduled event moves its files' deletion with it", async () => {
+    await enabledField();
+    await submit();
+    // The stored expiresAt says the end of 2027, but the event now ends in 2028: nothing is deleted at the start of 2028.
+    db.event.endsAt = new Date("2028-03-10T17:00:00Z");
+    expect(await deleteExpiredFormUploads(afterYear)).toEqual({ deleted: 0, remaining: 0 });
+    expect(db.uploads).toHaveLength(1);
+    expect(storedFiles()).toHaveLength(1);
+    // Moved earlier (a 2026 event): the file is due now even though the stored date is later.
+    db.event.endsAt = new Date("2026-06-14T17:00:00Z");
+    expect(await deleteExpiredFormUploads(new Date("2027-01-02T00:00:00Z"))).toEqual({ deleted: 1, remaining: 0 });
+    expect(db.uploads).toHaveLength(0);
+    expect(storedFiles()).toHaveLength(0);
+  });
+
+  it("leaves an event that has not ended alone and counts a file it could not delete as remaining", async () => {
+    await enabledField();
+    await submit();
+    expect(await deleteExpiredFormUploads(new Date("2027-06-01T00:00:00Z"))).toEqual({ deleted: 0, remaining: 0 });
+    db.uploads[0]!.storageKey = "form-uploads/event_1";
+    expect(await deleteExpiredFormUploads(afterYear)).toEqual({ deleted: 0, remaining: 1 });
+    expect(db.uploads).toHaveLength(1);
+  });
+});
+
+describe("retention holds", () => {
+  const eventAdmin: FormUploadActor = { userId: "user_admin_role", eventRole: "EVENT_ADMIN" };
+  const afterYear = new Date("2028-01-02T00:00:00Z");
+
+  it("lets only a system administrator or the Event Admin place or release a hold", () => {
+    expect(mayManageFormUploadHolds(admin)).toBe(true);
+    expect(mayManageFormUploadHolds(eventAdmin)).toBe(true);
+    for (const actor of [registrar, checkIn, { userId: "x", eventRole: null }]) expect(mayManageFormUploadHolds(actor)).toBe(false);
+  });
+
+  it("refuses and audits a person without permission, and changes nothing", async () => {
+    await enabledField();
+    await submit();
+    await expect(placeFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: registrar })).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+    expect(db.uploads[0]!.heldAt).toBeNull();
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_HOLD_DENIED", actorUserId: "user_reg" });
+  });
+
+  it("places a hold that keeps the file past its year, audits it with ids only, and releasing lets the sweep delete it", async () => {
+    await enabledField();
+    await submit();
+    expect(await placeFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: eventAdmin, now: new Date("2027-07-01T00:00:00Z") })).toEqual({ held: true, changed: true });
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_HOLD_PLACED", actorUserId: "user_admin_role", entityId: "upload_1" });
+    expect(JSON.stringify(db.audits.at(-1))).not.toContain("storageKey");
+    expect(await placeFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: admin })).toEqual({ held: true, changed: false });
+    expect(await deleteExpiredFormUploads(afterYear)).toEqual({ deleted: 0, remaining: 0 });
+    expect(db.uploads).toHaveLength(1);
+    expect(await releaseFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: admin })).toEqual({ held: false, changed: true });
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_HOLD_RELEASED" });
+    expect(await deleteExpiredFormUploads(afterYear)).toEqual({ deleted: 1, remaining: 0 });
+  });
+
+  it("finds nothing for another event's upload", async () => {
+    await enabledField();
+    await submit();
+    await expect(placeFormUploadHold({ eventId: "event_2", uploadId: "upload_1", actor: admin })).rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
   });
 });

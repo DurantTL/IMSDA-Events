@@ -71,6 +71,7 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     scholarshipContributions,
     healthSnapshots,
     heldHealthSnapshots,
+    heldFormUploads,
     acknowledgmentEvidence,
     acknowledgmentWithdrawals,
     signatureEvidence,
@@ -114,6 +115,8 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     // the person) blocks the deletion; the rest go with the event.
     db.healthRecordSnapshot.count({ where: inEvent }),
     countHeldHealthSnapshots(db, eventId),
+    // Uploaded form files (#151) on a retention hold: counted, never opened. Any one blocks the deletion; the rest go with the event.
+    db.formUpload.count({ where: { eventId, heldAt: { not: null } } }),
     // Append-only acknowledgment evidence (#150): counted, never opened. Any row blocks the deletion.
     db.acknowledgmentEvidence.count({ where: inEvent }),
     // Append-only withdrawals (#130): counted, never opened. Any row blocks the deletion.
@@ -143,6 +146,7 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     scholarshipContributions,
     healthSnapshots,
     heldHealthSnapshots,
+    heldFormUploads,
     acknowledgmentEvidence,
     acknowledgmentWithdrawals,
     signatureEvidence,

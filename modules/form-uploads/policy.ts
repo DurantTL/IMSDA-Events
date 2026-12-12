@@ -1,10 +1,11 @@
 import { eventRoles, type EventRole } from "@/modules/access/permissions";
 import { localDateKey, localMidnightInstant } from "@/modules/cancellation-policy/event-time";
+import { isHealthTypeField, type FlagField } from "@/modules/forms/field-flags";
 
 /**
  * Rules for permissioned form file uploads (#151). Pure: no database, no storage, no secrets.
  *
- * Caleb's decision (December 7, 2026): a non-health upload is kept for the year it was uploaded for (the event's year)
+ * Caleb's decision (December 7, 2026): a non-health upload is kept for the year of the event (the year it ends)
  * and deleted after it. A health upload (insurance cards, medical documents) follows the health-record rules and stays
  * off until those are settled (#389, #2139), so a health purpose is refused here: it is never stored as a setting and
  * never accepted as an upload. The purposes are an allow-list, so a purpose nobody has approved is refused too.
@@ -34,13 +35,54 @@ export const PROTECTED_FORM_UPLOAD_PURPOSES = [
 ] as const;
 
 /**
- * Words in a field's own key or label that mean the field asks for a health document, whatever purpose was declared.
- * Deliberately narrow (document words, not the broad sensitive-field list) so "Parent permission slip" still works.
+ * Words in a field's key, label, help text or section title that mean the field asks for a health document, whatever
+ * purpose was declared. Stems with a distinctive start carry no leading word boundary, so a run-together key such as
+ * "proofofinsurance" is still caught; short words keep theirs ("rx", "tb").
  */
-const HEALTH_DOCUMENT_PATTERN = /\b(?:medic|prescri|insur|health|immuni[sz]|vaccin|allerg|physician|doctor|diagnos|policy\s*(?:number|card)|epi\W?pen|physical\s*exam)/i;
+const HEALTH_DOCUMENT_PATTERN = new RegExp(
+  [
+    "medic", "prescri", "insur", "health", "immuni[sz]", "vaccin", "allerg", "physician", "doctor", "diagnos", "hospital",
+    "clinic", "dental", "dentist", "nurse", "surgery", "inhaler", "asthma", "diabet", "covid", "coronavirus", "tubercul",
+    "policy\\s*(?:number|card|holder)", "epi\\W?pen", "physical\\s*(?:exam|form|record)", "shot\\s*(?:record|card|history)",
+    "\\b(?:lab|test|pcr|screening)\\s*results?", "\\brx\\b", "\\btb\\b", "\\bx\\W?rays?\\b", "\\bmedi\\W?cal", "\\bcdc\\b",
+  ].join("|"),
+  "i",
+);
 
-export function readsAsHealthDocument(fieldKey: string, fieldLabel: string) {
-  return HEALTH_DOCUMENT_PATTERN.test(fieldKey.replaceAll("_", " ")) || HEALTH_DOCUMENT_PATTERN.test(fieldLabel);
+/** Splits camelCase and PascalCase, underscores, dashes and dots into words so "insuranceCard" reads as "insurance Card". */
+export function splitIntoWords(text: string) {
+  return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").replace(/[_\-.]+/g, " ");
+}
+
+/** Whether any of the given wording (key, label, help text, section title) reads as a health document. */
+export function readsAsHealthDocument(fieldKey: string, fieldLabel: string, otherWording: readonly string[] = []) {
+  return [fieldKey, fieldLabel, ...otherWording].some((text) => HEALTH_DOCUMENT_PATTERN.test(text) || HEALTH_DOCUMENT_PATTERN.test(splitIntoWords(text)));
+}
+
+/** The facts about a form field this check reads. The key and label are the form's own, never the client's. */
+export type FormUploadFieldFacts = Pick<FlagField, "key" | "label" | "helpText" | "type"> &
+  Partial<Pick<FlagField, "options" | "optionLabels" | "optionSource" | "filterable" | "sensitive">>;
+
+/**
+ * Whether a form's own field is a health field: flagged `sensitive: true`, caught by the form builder's health-type rule
+ * (`isHealthTypeField`), or worded like a health document in its key, label, help text or section title. An explicit
+ * `sensitive: false` does not clear it: a file field must be clearly non-health, so any one signal refuses it.
+ */
+export function formFieldIsHealthField(field: FormUploadFieldFacts, sectionTitle = "") {
+  if (field.sensitive === true) return true;
+  const flagField: FlagField = {
+    type: field.type,
+    key: field.key,
+    label: field.label,
+    helpText: field.helpText ?? "",
+    options: field.options ?? [],
+    optionLabels: field.optionLabels ?? {},
+    optionSource: field.optionSource,
+    filterable: field.filterable,
+    sensitive: field.sensitive,
+  } as FlagField;
+  if (isHealthTypeField(flagField, sectionTitle)) return true;
+  return readsAsHealthDocument(field.key, field.label, [field.helpText ?? "", sectionTitle]);
 }
 
 export const FORM_UPLOAD_RETENTION_RULES = ["SAME_YEAR"] as const;
@@ -156,10 +198,12 @@ export function validateFormUploadSetting(input: FormUploadSettingInput): Valida
 
 /**
  * The year an event upload is kept for, and the instant it is deleted: the start of the next calendar year in the event's
- * time zone. The year is the event's own start year.
+ * time zone. The year is the year the event ENDS in (its end date, in the event's time zone), so an event that runs over
+ * New Year keeps its files through the year it finished. Computed from the event's current dates each time the sweep
+ * runs, so a rescheduled event moves its files' deletion with it.
  */
-export function formUploadRetention(eventStartsAt: Date, timeZone: string) {
-  const retentionYear = Number(localDateKey(eventStartsAt, timeZone).slice(0, 4));
+export function formUploadRetention(eventEndsAt: Date, timeZone: string) {
+  const retentionYear = Number(localDateKey(eventEndsAt, timeZone).slice(0, 4));
   return { retentionYear, expiresAt: localMidnightInstant(`${String(retentionYear + 1).padStart(4, "0")}-01-01`, timeZone) };
 }
 
@@ -169,6 +213,11 @@ export type FormUploadActor = {
   /** The person's active role on the event, or null when they have none. */
   eventRole: EventRole | null;
 };
+
+/** Who may place or release a retention hold: a system administrator, or the event's Event Admin. */
+export function mayManageFormUploadHolds(actor: FormUploadActor) {
+  return actor.globalRole === "SYSTEM_ADMIN" || actor.eventRole === "EVENT_ADMIN";
+}
 
 /** Whether the actor may open files for a field with these authorized roles. A system administrator always may. */
 export function mayOpenFormUploads(actor: FormUploadActor, authorizedRoles: readonly string[]) {
