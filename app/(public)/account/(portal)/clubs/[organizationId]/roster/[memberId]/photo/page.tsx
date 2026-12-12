@@ -5,6 +5,7 @@ import { clubAccessClosed } from "@/components/club-access-closed";
 import { MemberPhotoCard } from "@/components/member-photo-card";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
 import { ExactValue } from "@/components/exact-value";
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { assertRosterMemberPhotoAllowed, getMemberPhotoState, MemberPhotoError } from "@/modules/profile-photos/member-photos";
@@ -27,11 +28,13 @@ export default async function ClubMemberPhotoPage({ params }: { params: Promise<
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!access.capabilities.manageTeam) notFound();
-  const member = await assertRosterMemberPhotoAllowed(organizationId, memberId).catch((error: unknown) => {
-    if (error instanceof MemberPhotoError) return null;
+  let member: Awaited<ReturnType<typeof assertRosterMemberPhotoAllowed>>;
+  try {
+    member = await assertRosterMemberPhotoAllowed(organizationId, memberId);
+  } catch (error) {
+    if (error instanceof MemberPhotoError) notFound();
     throw error;
-  });
-  if (!member) notFound();
+  }
   const [person, state] = await Promise.all([
     getPrisma().clubRosterMember.findUnique({
       where: { id: member.id },
@@ -39,7 +42,7 @@ export default async function ClubMemberPhotoPage({ params }: { params: Promise<
     }),
     getMemberPhotoState({ kind: "roster", id: member.id }),
   ]);
-  const name = `${person?.person?.firstName ?? ""} ${person?.person?.lastName ?? ""}`.trim() || "this member";
+  const name = formatPersonName({ firstName: person?.person?.firstName, lastName: person?.person?.lastName }) || "this member";
   const rosterHref = `/account/clubs/${encodeURIComponent(organizationId)}/roster`;
   return (
     <section className="page-stack club-form-page">

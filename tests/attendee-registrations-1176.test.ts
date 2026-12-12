@@ -488,6 +488,8 @@ describe("Profile verified-email meaning (#1176)", () => {
     staff: null,
     attendeeAccount: { id: "att-1", verifiedEmail: "taylor@imsda-events.test" },
     secondStepPending: false,
+    attendeePhoto: null,
+    linkedRosterPhotos: [],
     mfaStatus: null,
     passkeySettings: null,
     clubs: [],
