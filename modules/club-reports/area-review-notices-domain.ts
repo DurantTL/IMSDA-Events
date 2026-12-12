@@ -3,8 +3,8 @@ import { reportMonthLabel, type PointItemKey } from "@/modules/club-reports/doma
 
 /**
  * The two emails of Area Coordinator review (#1701), as pure text. They carry the club name, the month, the item
- * names, the coordinator's note and a link to the sign-in-protected page, and nothing else: no member, health, child or
- * contact detail. The text is plain; the delivery step renders it to HTML with every span escaped.
+ * names, the coordinator's note and a link to the sign-in-protected page, and nothing else: no member, health or contact
+ * detail is added by the app. The note is free text written by the coordinator, so the app cannot promise what it holds. The text is plain; the delivery step renders it to HTML with every span escaped.
  */
 
 /** How long a returned-items email waits, so several items returned one after another go out as one message. */

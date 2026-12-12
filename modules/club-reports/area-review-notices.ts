@@ -101,6 +101,12 @@ export async function noteItemDecision(input: { reportId: string; outcome: "OK" 
         if (email && !recipients.has(email)) recipients.set(email, grant.attendeeAccount.displayName);
       }
 
+      // A waiting email for someone who is no longer a director or deputy is stale: cancel it.
+      await tx.messageOutbox.updateMany({
+        where: { ...pendingFor(report.id, RETURN_NOTICE_TEMPLATE_KEY), recipientEmail: { notIn: [...recipients.keys()] } } as Prisma.MessageOutboxWhereInput,
+        data: { status: "CANCELLED" },
+      });
+
       let queued = 0;
       for (const [email, name] of recipients) {
         const waiting = await tx.messageOutbox.findFirst({

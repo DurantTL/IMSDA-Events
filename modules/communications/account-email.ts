@@ -201,7 +201,11 @@ export async function prepareAccountEmailBodyForDelivery(input: {
   bodyText: string;
   now: Date;
 }) {
-  if (input.templateKey.startsWith("MODULE_REQUEST_") || !input.bodyText.includes(ACCOUNT_ACTION_LINK_SENTINEL)) {
+  if (
+    input.templateKey.startsWith("MODULE_REQUEST_") ||
+    input.templateKey === "AREA_REVIEW_ITEMS_RETURNED" ||
+    input.templateKey === "AREA_REVIEW_RESUBMITTED" ||
+    !input.bodyText.includes(ACCOUNT_ACTION_LINK_SENTINEL)) {
     return { bodyText: input.bodyText };
   }
   if (!input.accountUserId) {

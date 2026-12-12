@@ -246,7 +246,7 @@ export async function saveClubReport(
       : await tx.clubMonthlyReport.create({ data: { ...data, organizationId, reportMonth }, select: reportSelect });
     // A save that leaves the record SUBMITTED needs a fresh look from the coordinator (#1701).
     // The coordinators who returned items are told after a club's own resubmission (#1701); read before superseding.
-    if (existing && input.status === "SUBMITTED" && "accountId" in actor) {
+    if (existing && input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
       resubmitted = await takeReturnedBeforeResubmit(tx, { id: existing.id, organizationId, reportMonth, clubYear });
     }
     const supersededDecisions = existing && input.status === "SUBMITTED" ? await supersedeCurrentReviews(tx, existing.id, now) : 0;
