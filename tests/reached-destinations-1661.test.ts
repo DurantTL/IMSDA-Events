@@ -63,6 +63,7 @@ describe("the registry", () => {
       "/event-setup/from-template": `${notSearchable}: setup step`,
       "/people/matches": `${notSearchable}: identity merging stays a human decision`,
       "/people/profile-updates": `${notSearchable}: system administrators only, like the identity queue`,
+      "/people/anonymize": `${notSearchable}: system administrators only, each use is a human decision (#1519)`,
       "/help/glossary": `${notSearchable}: already in search`,
       "/search": `${notSearchable}: the header search's own full results page (#2109)`,
       "/admin/clubs/health-import": inClubsMenu,

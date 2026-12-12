@@ -3,7 +3,7 @@ import { isInformationTemplateAudience } from "@/modules/forms/information-audie
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
 import { hasAddressValue, isPlainAddressObject, validateAddressValue } from "@/modules/forms/address";
 import { evaluateVisibilityRule, fieldVisibilityRule, hasVisibilityRule, visibilityRuleProblems } from "@/modules/forms/visibility-rule";
-import { isUnchangedFromStored, labelledFieldMessage, normalizePhoneAnswer, typedProblemMessage, validateDate, validateEmail, validateNumber, validatePhone } from "@/lib/field-validation";
+import { WHOLE_NUMBER_MESSAGE, isUnchangedFromStored, labelledFieldMessage, normalizePhoneAnswer, typedProblemMessage, validateDate, validateEmail, validateNumber, validatePhone } from "@/lib/field-validation";
 import { isSensitiveFieldText } from "@/modules/forms/sensitive-fields";
 import { adventurerInformationTemplates } from "@/modules/information-forms/adventurer-templates";
 import { formatPersonName } from "@/lib/person-name";
@@ -297,6 +297,14 @@ export function hasAttendeeTypePrices(field: { attendeeTypePricesCents?: unknown
   // Present, even empty: the builder keeps `{}` while "Prices by attendee type" is on and no price is entered yet.
   const filled = (map: unknown) => typeof map === "object" && map !== null;
   return filled(field.attendeeTypePricesCents) || filled(field.latePricing?.attendeeTypePricesCents) || (field.pricingWindows ?? []).some((window) => filled(window.attendeeTypePricesCents));
+}
+
+export { WHOLE_NUMBER_MESSAGE };
+
+/** A NUMBER field that is a quantity: charged a price each or credited per unit (#2187). It takes whole numbers only. */
+export function isWholeQuantityField(field: { type: string; priceCents?: number | undefined; creditCentsPerUnit?: number | undefined; attendeeTypePricesCents?: unknown; latePricing?: { priceCents?: number | undefined; attendeeTypePricesCents?: unknown } | undefined; pricingWindows?: ReadonlyArray<{ priceCents?: number | undefined; attendeeTypePricesCents?: unknown }> | undefined }): boolean {
+  if (field.type !== "NUMBER") return false;
+  return field.priceCents !== undefined || field.creditCentsPerUnit !== undefined || field.latePricing?.priceCents !== undefined || (field.pricingWindows ?? []).some((window) => window.priceCents !== undefined) || hasAttendeeTypePrices(field);
 }
 
 /** Why a field cannot take per-attendee-type prices, or undefined when it can (only the field itself; the form must also have a selector). */
@@ -2275,6 +2283,8 @@ export function typedAnswerProblem(field: RegistrationFormField, value: unknown,
   if (field.type === "NUMBER") {
     if (typeof value !== "number" && typeof value !== "string") return `${fieldDisplayLabel(field)} must be a number.`;
     if (isUnchangedFromStored(value, stored)) return null;
+    // A priced or credited quantity is a whole number (#2187); a saved decimal is flagged by `typedFieldNote`, not broken.
+    if (isWholeQuantityField(field) && validateNumber(value).ok && !Number.isInteger(Number(value))) return WHOLE_NUMBER_MESSAGE;
     const bounds = numberFieldBounds(field);
     if (bounds) {
       const check = validateNumber(value, { min: bounds.minimumAge, max: bounds.maximumAge, integer: true });

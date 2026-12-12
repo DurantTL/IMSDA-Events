@@ -7260,6 +7260,8 @@ model ClubRosterMember {
   directContactChangedAt DateTime?
   directContactChangedByAccountId String?
   directContactChangedByUserId String?
+  /// Approved-driver mark (#1695): the moment a director or deputy marked this adult or staff member as an approved driver, null when not marked. Never set for youth or underage rows; the audit log says who.
+  approvedDriverAt     DateTime?
   /// Age as a form reported it (#376), for people imported without a birth
   /// date. Shown with "birth date needed" until the director adds one.
   reportedAge          Int?
