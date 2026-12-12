@@ -154,6 +154,11 @@ export function isDisplayOnlyDefinition(definition: InformationFormDefinition) {
   return fields.length > 0 && fields.every((field) => field.type === "INFORMATION");
 }
 
+/** True while a display-only form's Information block still holds the starter text, so nothing real has been written yet. */
+export function hasStarterInformationText(definition: InformationFormDefinition) {
+  return isDisplayOnlyDefinition(definition) && informationFormFields(definition).some((field) => field.information?.text.trim() === INFORMATION_PLACEHOLDER_TEXT);
+}
+
 /** The starting definition of a display-only form: one Information block and no questions. */
 export function blankDisplayOnlyFormDefinition(title: string): InformationFormDefinition {
   return parseInformationFormDefinition({

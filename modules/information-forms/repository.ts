@@ -12,7 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { loadFormTemplate } from "@/modules/forms/seeded-templates";
 import { slugCandidate, slugify } from "@/modules/forms/slug";
-import { blankDisplayOnlyFormDefinition, blankInformationFormDefinition, parseInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
+import { blankDisplayOnlyFormDefinition, blankInformationFormDefinition, hasStarterInformationText, parseInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeKeyFor, scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { parseAlertRecipients } from "@/modules/club-forms/alert-recipients";
 import { InformationFormError } from "@/modules/information-forms/errors";
@@ -183,6 +183,9 @@ export async function publishInformationForm(target: InformationFormTarget, form
     }
     // Re-checked on publish, so a definition stored before a rule tightened can never go live.
     const definition = definitionOf(draft.definition);
+    if (hasStarterInformationText(definition)) {
+      throw new InformationFormError("INVALID_REQUEST", "Write the text people should read in the Information block before publishing. It still has the starter text.");
+    }
     await tx.informationFormVersion.updateMany({ where: { formId, status: InformationFormVersionStatus.PUBLISHED }, data: { status: InformationFormVersionStatus.SUPERSEDED } });
     const promoted = await tx.informationFormVersion.updateMany({
       where: { id: draft.id, status: InformationFormVersionStatus.DRAFT, updatedAt: draft.updatedAt },

@@ -13,7 +13,6 @@ export const ROSTER_MAX_LISTS_PER_SCOPE = 50;
 export const ROSTER_NAME_MAX = 120;
 /** The most text one paste or CSV may carry. */
 export const ROSTER_TEXT_MAX = 200_000;
-export const ROSTER_PICK_MAX = 100;
 const PERSON_NAME_MAX = 120;
 
 export const rosterNameSchema = z.string().trim().min(2, "Give the list a name of at least 2 characters.").max(ROSTER_NAME_MAX);
@@ -22,14 +21,11 @@ export const createRosterSchema = z.object({ name: rosterNameSchema }).strict();
 
 const personNameSchema = z.string().trim().max(PERSON_NAME_MAX).default("");
 
-/** One request adds people in exactly one way: pasted text or a CSV, one typed person, or people picked from the directory. */
+/** One request adds people in exactly one way: pasted text or a CSV, or one typed person. */
 export const addRosterEntriesSchema = z.union([
   z.object({ text: z.string().max(ROSTER_TEXT_MAX) }).strict(),
   z.object({ email: z.string().trim().max(254), name: personNameSchema }).strict(),
-  z.object({ people: z.array(z.object({ kind: z.enum(["staff", "account"]), id: z.string().trim().min(1).max(100) }).strict()).min(1).max(ROSTER_PICK_MAX) }).strict(),
 ]);
-
-export const peopleSearchSchema = z.object({ q: z.string().trim().max(120).default("") });
 
 export type RosterPerson = { email: string; name: string };
 export type RosterTextResult = {

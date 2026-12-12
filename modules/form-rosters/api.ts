@@ -5,15 +5,14 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import type { InformationFormAuthorization } from "@/modules/information-forms/api";
 import { FormRosterError } from "@/modules/form-rosters/errors";
-import { addRosterEntries, createRoster, deleteRoster, getRoster, listRosters, removeRosterEntry, resolvePickedPeople, searchPeopleForRoster } from "@/modules/form-rosters/repository";
-import { addRosterEntriesSchema, createRosterSchema, parseRosterPerson, parseRosterText, peopleSearchSchema, ROSTER_MAX_ENTRIES } from "@/modules/form-rosters/domain";
+import { addRosterEntries, createRoster, deleteRoster, getRoster, listRosters, removeRosterEntry } from "@/modules/form-rosters/repository";
+import { addRosterEntriesSchema, createRosterSchema, parseRosterPerson, parseRosterText, ROSTER_MAX_ENTRIES } from "@/modules/form-rosters/domain";
 import { logError } from "@/lib/logger";
 
 /**
  * The staff route handlers for saved people lists (#2185), shared by the system-admin routes (general lists) and the event routes
  * (event lists, MANAGE_FORMS). A route supplies only `authorize`, the same one the information forms use. A list is personal data:
- * nothing runs before `authorize` succeeds, every query is limited to its target, every answer is `no-store`, and picking people
- * from the directory is for system administrators only.
+ * nothing runs before `authorize` succeeds, every query is limited to its target, and every answer is `no-store`.
  */
 
 const noStore = { "Cache-Control": "private, no-store, max-age=0" };
@@ -69,7 +68,7 @@ export function formRosterHandlers<P>(authorize: (params: P) => Promise<Informat
       await deleteRoster(target, userId, params.rosterId);
       return json({ ok: true });
     }),
-    addEntries: (request: Request, params: ListParams) => write(request, params, async ({ userId, target, isSystemAdmin }, req) => {
+    addEntries: (request: Request, params: ListParams) => write(request, params, async ({ userId, target }, req) => {
       const input = addRosterEntriesSchema.parse(await readJson(req));
       let additions;
       let skipped: Array<{ line: number; reason: string }> = [];
@@ -83,9 +82,7 @@ export function formRosterHandlers<P>(authorize: (params: P) => Promise<Informat
         if (!parsed.ok) throw new FormRosterError("INVALID_REQUEST", parsed.message);
         additions = [{ ...parsed.person, source: "MANUAL" as const }];
       } else {
-        // The directory lists everyone, so only a system administrator may pick from it, whatever the list's scope.
-        if (!isSystemAdmin) throw new AccessDeniedError("Only a system administrator can add people from the directory.", 403, "PERMISSION_DENIED");
-        additions = await resolvePickedPeople(input.people);
+        throw new FormRosterError("INVALID_REQUEST", "The request is not valid.");
       }
       const result = await addRosterEntries(target, userId, params.rosterId, additions);
       return json({ ...result, skipped, roster: await getRoster(target, params.rosterId) });
@@ -93,11 +90,6 @@ export function formRosterHandlers<P>(authorize: (params: P) => Promise<Informat
     removeEntry: (request: Request, params: EntryParams) => write(request, params, async ({ userId, target }) => {
       await removeRosterEntry(target, userId, params.rosterId, params.entryId);
       return json({ roster: await getRoster(target, params.rosterId) });
-    }),
-    searchPeople: (request: Request, params: P) => read(params, async ({ isSystemAdmin }) => {
-      if (!isSystemAdmin) throw new AccessDeniedError("Only a system administrator can search the people directory.", 403, "PERMISSION_DENIED");
-      const { q } = peopleSearchSchema.parse(Object.fromEntries(new URL(request.url).searchParams));
-      return json({ people: await searchPeopleForRoster(q) });
     }),
   };
 }

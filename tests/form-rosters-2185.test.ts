@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   findActiveMembership: vi.fn(),
   findEvent: vi.fn(),
-  findPeople: vi.fn(),
   prisma: {} as Record<string, unknown>,
 }));
 
@@ -16,7 +15,6 @@ vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
-vi.mock("@/modules/system-admin/people-directory", () => ({ findPeople: mocks.findPeople }));
 vi.mock("@/modules/organizations/access", () => ({
   requireSystemAdministrator: async () => {
     const session = await mocks.getCurrentSession();
@@ -27,11 +25,9 @@ vi.mock("@/modules/organizations/access", () => ({
 
 import { parseRosterPerson, parseRosterText } from "@/modules/form-rosters/domain";
 import { GET as ADMIN_LIST, POST as ADMIN_CREATE } from "@/app/api/admin/form-rosters/route";
-import { GET as ADMIN_PEOPLE } from "@/app/api/admin/form-rosters/people/route";
 import { POST as ADMIN_ADD } from "@/app/api/admin/form-rosters/[rosterId]/entries/route";
 import { GET as EVENT_LIST } from "@/app/api/events/[eventId]/form-rosters/route";
 import { POST as EVENT_ADD } from "@/app/api/events/[eventId]/form-rosters/[rosterId]/entries/route";
-import { GET as EVENT_PEOPLE } from "@/app/api/events/[eventId]/form-rosters/people/route";
 
 const admin = { user: { id: "admin-1", email: "admin@example.test", displayName: "Admin", globalRole: "SYSTEM_ADMIN" } };
 const staff = { user: { id: "staff-1", email: "staff@example.test", displayName: "Staff", globalRole: null } };
@@ -73,8 +69,9 @@ describe("people list routes keep the list access-controlled (#2185)", () => {
   const audit = vi.fn();
   const tx = {
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     formRosterEntry: { findMany: vi.fn(), createMany: vi.fn(), count: vi.fn() },
-    formRoster: { update: vi.fn(), create: vi.fn() },
+    formRoster: { update: vi.fn(), create: vi.fn(), count: vi.fn() },
     auditLog: { create: audit },
   };
 
@@ -86,6 +83,7 @@ describe("people list routes keep the list access-controlled (#2185)", () => {
     tx.formRosterEntry.findMany.mockResolvedValue([{ email: "old@example.test" }]);
     tx.formRosterEntry.createMany.mockResolvedValue({ count: 1 });
     tx.formRoster.update.mockResolvedValue({});
+    tx.formRoster.count.mockResolvedValue(0);
     tx.formRoster.create.mockResolvedValue({ id: "roster-1", name: "Voters", updatedAt: new Date("2026-12-12T00:00:00Z") });
     mocks.prisma = {
       event: { findUnique: mocks.findEvent },
@@ -153,19 +151,20 @@ describe("people list routes keep the list access-controlled (#2185)", () => {
     expect(response.status).toBe(409);
   });
 
-  it("lets only a system administrator search or pick from the people directory", async () => {
-    mocks.findPeople.mockResolvedValue([{ key: "a", staffId: null, accountId: "acct-1", name: "Pat Sample", email: "pat@example.test" }]);
+  it("no longer takes people picked from a directory", async () => {
     mocks.getCurrentSession.mockResolvedValue(admin);
-    const searched = await ADMIN_PEOPLE(request("GET"));
-    expect(searched.status).toBe(200);
-    expect((await searched.json()).people).toEqual([{ kind: "account", id: "acct-1", name: "Pat Sample", email: "pat@example.test" }]);
-    // Event staff with MANAGE_FORMS are not enough for the directory.
-    mocks.getCurrentSession.mockResolvedValue(staff);
-    mocks.findActiveMembership.mockResolvedValue({ eventId: "event-1", userId: "staff-1", role: "EVENT_ADMIN", status: "ACTIVE", permissions: ["MANAGE_FORMS"] });
-    const denied = await EVENT_PEOPLE(request("GET"), eventParams);
-    expect(denied.status).toBe(403);
-    const picked = await EVENT_ADD(request("POST", { people: [{ kind: "account", id: "acct-1" }] }), eventParams);
-    expect(picked.status).toBe(403);
+    const picked = await ADMIN_ADD(request("POST", { people: [{ kind: "account", id: "acct-1" }] }), adminParams());
+    expect(picked.status).toBe(400);
+    expect(tx.formRosterEntry.createMany).not.toHaveBeenCalled();
+  });
+
+  it("counts the lists inside the transaction, after taking the scope lock, so the limit cannot be raced", async () => {
+    mocks.getCurrentSession.mockResolvedValue(admin);
+    tx.formRoster.count.mockResolvedValue(50);
+    const response = await ADMIN_CREATE(request("POST", { name: "One too many" }));
+    expect(response.status).toBe(409);
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(tx.formRoster.create).not.toHaveBeenCalled();
   });
 
   it("maps a duplicate list name to a plain conflict", async () => {

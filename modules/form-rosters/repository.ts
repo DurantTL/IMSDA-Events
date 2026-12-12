@@ -3,7 +3,6 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { InformationFormScope, Prisma, type FormRosterEntrySource } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { findPeople } from "@/modules/system-admin/people-directory";
 import { scopeKeyFor, scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { FormRosterError } from "@/modules/form-rosters/errors";
 import { ROSTER_MAX_ENTRIES, ROSTER_MAX_LISTS_PER_SCOPE, type RosterPerson } from "@/modules/form-rosters/domain";
@@ -50,11 +49,13 @@ export async function getRoster(target: InformationFormTarget, rosterId: string)
 
 export async function createRoster(target: InformationFormTarget, actorUserId: string, name: string) {
   const prisma = getPrisma();
-  if (await prisma.formRoster.count({ where: scopeWhere(target) }) >= ROSTER_MAX_LISTS_PER_SCOPE) {
-    throw new FormRosterError("ROSTER_FULL", `There can be at most ${ROSTER_MAX_LISTS_PER_SCOPE} people lists here. Delete one you no longer use first.`);
-  }
   try {
     return await prisma.$transaction(async (tx) => {
+      // The count and the write share a lock on this scope, so two creates at the limit cannot both pass.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('form-roster-lists'), hashtext(${scopeKeyFor(target)}))`;
+      if (await tx.formRoster.count({ where: scopeWhere(target) }) >= ROSTER_MAX_LISTS_PER_SCOPE) {
+        throw new FormRosterError("ROSTER_FULL", `There can be at most ${ROSTER_MAX_LISTS_PER_SCOPE} people lists here. Delete one you no longer use first.`);
+      }
       const roster = await tx.formRoster.create({
         data: {
           scope: target.scope === "EVENT" ? InformationFormScope.EVENT : InformationFormScope.GENERAL,
@@ -111,26 +112,4 @@ export async function removeRosterEntry(target: InformationFormTarget, actorUser
     await tx.formRoster.update({ where: { id: rosterId }, data: { updatedAt: new Date() } });
     await audit(tx, target, actorUserId, rosterId, "FORM_ROSTER_PERSON_REMOVED", "Removed a person from a people list.", {});
   });
-}
-
-/** A directory search for the "pick from people" source: ids, names and addresses; capped. Callers allow system administrators only. */
-export async function searchPeopleForRoster(query: string) {
-  const people = await findPeople(query, "full");
-  return people.slice(0, 20).flatMap((person) => {
-    const id = person.staffId ?? person.accountId;
-    if (!id || !person.email) return [];
-    return [{ kind: person.staffId ? ("staff" as const) : ("account" as const), id, name: person.name, email: person.email }];
-  });
-}
-
-/** Resolves picked people on the server, so an address on a list that claims to come from the directory really did. */
-export async function resolvePickedPeople(picks: ReadonlyArray<{ kind: "staff" | "account"; id: string }>): Promise<RosterAddition[]> {
-  const prisma = getPrisma();
-  const staffIds = picks.filter((pick) => pick.kind === "staff").map((pick) => pick.id);
-  const accountIds = picks.filter((pick) => pick.kind === "account").map((pick) => pick.id);
-  const [users, accounts] = await Promise.all([
-    staffIds.length === 0 ? [] : prisma.user.findMany({ where: { id: { in: staffIds } }, select: { email: true, displayName: true } }),
-    accountIds.length === 0 ? [] : prisma.attendeeAccount.findMany({ where: { id: { in: accountIds } }, select: { email: true, displayName: true } }),
-  ]);
-  return [...users, ...accounts].flatMap((person) => person.email ? [{ email: person.email.trim().toLowerCase(), name: (person.displayName ?? "").trim(), source: "PERSON" as const }] : []);
 }

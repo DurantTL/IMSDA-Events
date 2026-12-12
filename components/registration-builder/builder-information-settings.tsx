@@ -62,7 +62,6 @@ function SettingsFields() {
           <p className="fb-hint">It has no questions, so it collects no answers and its public page has no Submit button. Add a question in the builder to turn it into a form people answer.</p>
         </section>
       )}
-      <PeopleLists information={information} />
       <section className="panel fb-info-settings" aria-labelledby="fb-info-access-title">
         <div className="section-heading"><div><p className="eyebrow">Who can answer</p><h2 id="fb-info-access-title">Fill access and dates</h2></div></div>
         <fieldset className="fb-info-access" disabled={busy !== null}>
@@ -82,6 +81,7 @@ function SettingsFields() {
         {problem && <p className="form-error" role="alert">{problem}</p>}
         <button className="fb-btn outline" type="button" disabled={!changed || busy !== null} onClick={save}>{busy === "settings" ? "Saving…" : "Save settings"}</button>
       </section>
+      <PeopleLists information={information} />
       <section className="panel fb-info-alerts" aria-labelledby="fb-info-alerts-title">
         <div className="section-heading"><div><p className="eyebrow">Email</p><h2 id="fb-info-alerts-title">Email when a response arrives</h2></div></div>
         {!information.canEditRecipients ? (

@@ -56,3 +56,12 @@ describe("display-only information forms (#2185)", () => {
     expect(createInformationFormSchema.safeParse({ name: "Parent handout", displayOnly: "yes" }).success).toBe(false);
   });
 });
+
+describe("a display-only form still has its starter text (#2185)", () => {
+  it("is flagged until the text is written, and only for a display-only form", async () => {
+    const { hasStarterInformationText } = await import("@/modules/information-forms/definition");
+    expect(hasStarterInformationText(blankDisplayOnlyFormDefinition("Parent handout"))).toBe(true);
+    expect(hasStarterInformationText(parseInformationFormDefinition(withFields([block])))).toBe(false);
+    expect(hasStarterInformationText(blankInformationFormDefinition("Survey"))).toBe(false);
+  });
+});
