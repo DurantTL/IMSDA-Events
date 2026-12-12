@@ -94,7 +94,7 @@ export default async function ConstituencyChurchesPage({ searchParams }: { searc
         </label>
         <div className="filter-bar-actions">
           <button className="secondary-button" type="submit">Apply</button>
-          {q && <Link className="text-button" href={clearHref}>Clear search</Link>}
+          {q && <Link className="text-button" href={clearHref}>Clear filters</Link>}
         </div>
       </SearchAsYouTypeForm>
       <SearchResultStatus message={`${filtered.length} ${filtered.length === 1 ? "church" : "churches"} shown`} />
