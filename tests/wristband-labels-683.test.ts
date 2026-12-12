@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
 import {
   badgeTemplateIds,
   badgeTemplates,
@@ -41,8 +42,11 @@ function registration(
 }
 
 const names = (registrations: RegistrationRecord[]) => (
-  buildWristbandLabels(registrations, EVENT_DATE).labels.map((label) => label.name)
+  buildWristbandLabels(registrations, EVENT_DATE, ageStatus).labels.map((label) => label.name)
 );
+
+const ageStatus = (answers: Record<string, unknown>, eventDate: string, underAge: number) =>
+  minorStatusAt(personAgeFromAnswers(answers), eventDate, underAge).status;
 
 describe("wristband age cutoff on the event date (#683)", () => {
   it("includes a child who turns 12 the day after the event date and excludes one who turned 12 on it", () => {
@@ -61,7 +65,7 @@ describe("wristband age cutoff on the event date (#683)", () => {
       { id: "b2", first: "Bad", last: "Date", responses: { birth_date: "not a date" } },
       { id: "b3", first: "No", last: "Answer", responses: {} },
       { id: "b4", first: "Adult", last: "Sample", responses: { birth_date: "1980-03-04" } },
-    ])], EVENT_DATE);
+    ])], EVENT_DATE, ageStatus);
     expect(set.labels.map((label) => label.name)).toEqual(["Baby Sample"]);
     expect(set.unknownAgeCount).toBe(2);
   });
@@ -110,7 +114,7 @@ describe("wristband output carries no birth date (#683)", () => {
   it("returns only a name and a QR payload for each label", () => {
     const set = buildWristbandLabels([registration([
       { id: "secret-attendee-id", first: "Quinn", last: "Sample", responses: { birth_date: "2016-05-06", attendee_age: "10" } },
-    ], "REG-SECRET")], EVENT_DATE);
+    ], "REG-SECRET")], EVENT_DATE, ageStatus);
     expect(Object.keys(set.labels[0]).sort()).toEqual(["name", "qrPayload"]);
     const json = JSON.stringify(set);
     expect(json).not.toContain("2016");
@@ -136,7 +140,7 @@ describe("cafe QR payload placeholder (#683)", () => {
   it("marks the whole set as not configured so the sheet cannot be final", () => {
     const set = buildWristbandLabels([registration([
       { id: "e1", first: "Kid", last: "One", responses: { birth_date: "2018-01-01" } },
-    ])], EVENT_DATE);
+    ])], EVENT_DATE, ageStatus);
     expect(set.cafeConfigured).toBe(false);
     expect(set.labels[0].qrPayload).toBe(CAFE_PLACEHOLDER_PAYLOAD);
   });

@@ -37,6 +37,7 @@ import { eventCollectsShirtSizes } from "@/modules/merchandise/legacy-shirt-size
 import { EmptyState } from "@/components/empty-state";
 import { eventStartDate } from "@/modules/guardian-authority/domain";
 import { buildWristbandLabels } from "@/modules/checkin/wristband-labels";
+import { minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
 import { renderWristbandQrDataUri } from "@/modules/checkin/wristband-qr";
 import { WristbandSheets } from "./wristband-sheet";
 
@@ -56,6 +57,11 @@ const sizeLabels = {
   115: "Large",
   130: "Extra large",
 } as const;
+
+/** Who is under the wristband age on the event date, worked out on the server from the form answers. */
+function wristbandAgeStatus(answers: Record<string, unknown>, eventDate: string, underAge: number) {
+  return minorStatusAt(personAgeFromAnswers(answers), eventDate, underAge).status;
+}
 
 export default async function PrintableNameBadgesPage({
   searchParams,
@@ -112,7 +118,7 @@ export default async function PrintableNameBadgesPage({
   const isWristband = templateId === wristbandTemplateId;
   // Wristbands (#683): everyone under 12 on the event's first day. The age is worked out here; no birth date reaches the page.
   const wristbands = isWristband
-    ? buildWristbandLabels(registrations, eventStartDate(event.startsAt, event.timezone))
+    ? buildWristbandLabels(registrations, eventStartDate(event.startsAt, event.timezone), wristbandAgeStatus)
     : null;
   const wristbandSheets = wristbands
     ? paginateBadgeLabels(wristbands.labels, templateId, startingPosition)
