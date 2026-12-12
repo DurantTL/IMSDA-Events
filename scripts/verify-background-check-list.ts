@@ -45,7 +45,7 @@ import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import { PrismaClient } from "@prisma/client";
 import { clubComplianceState, matchableName, parseRosterBackgroundCsv, parseSterlingCsv, rosterRowToListRow, sterlingRowToListRow } from "../modules/background-checks/domain";
-import { describeIssues } from "../modules/background-checks/issues";
+import { describeIssues, isMarkedNonDriver } from "../modules/background-checks/issues";
 import { clubYearChoices, clubYearFor } from "../modules/club-rosters/domain";
 import { calendarDateInEventTimeZone } from "../modules/events/lifecycle";
 
@@ -192,6 +192,7 @@ function statesBefore527(today: string) {
     state: clubComplianceState(person.check ? { expiresOn: person.check.expiresOn ?? null, complianceStatus: person.check.complianceStatus ?? null } : null, today),
     note: person.check?.issuesNote ?? null,
     reasons: describeIssues(person.check?.issuesNote, today),
+    nonDriver: isMarkedNonDriver(person.check?.issuesNote),
   }]));
 }
 

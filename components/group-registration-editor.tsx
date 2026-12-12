@@ -188,6 +188,7 @@ export function GroupRegistrationEditor({ token, workspace }: { token: string; w
   const club = useMemo(() => ({
     initialAttendees,
     previousResponses,
+    previousRegistrationResponses: workspace.registration.registrationResponses as FormResponses,
     lockedAttendeeFieldKeys: workspace.lockedAttendeeFieldKeys,
     submitUrl: "",
     onDraftChange,
@@ -202,7 +203,7 @@ export function GroupRegistrationEditor({ token, workspace }: { token: string; w
       setAddDirty(false);
       router.refresh();
     },
-  }), [initialAttendees, previousResponses, workspace.lockedAttendeeFieldKeys, onDraftChange, submitEdit, router]);
+  }), [initialAttendees, previousResponses, workspace.registration.registrationResponses, workspace.lockedAttendeeFieldKeys, onDraftChange, submitEdit, router]);
 
   if (!workspace.event.edit.open) {
     return <p className="field-help" role="status">{workspace.event.edit.message}</p>;

@@ -30,6 +30,7 @@ import {
   isFieldVisible,
   todayDateValue,
   typedAnswerProblem,
+  isWholeQuantityField,
   type RegistrationFormDefinition,
   type RegistrationFormField,
 } from "@/modules/forms/definition";
@@ -640,7 +641,7 @@ export function FieldInput({
     case "NUMBER":
       return (
         <label className={className}>{label}
-          <input {...controlProps} inputMode="decimal" onBlur={onBlur} required={required} step="any" type="number" value={typeof value === "number" || typeof value === "string" ? String(value) : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />
+          <input {...controlProps} inputMode={isWholeQuantityField(field) ? "numeric" : "decimal"} onBlur={onBlur} required={required} step={isWholeQuantityField(field) ? 1 : "any"} type="number" value={typeof value === "number" || typeof value === "string" ? String(value) : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />
           {help}
         </label>
       );

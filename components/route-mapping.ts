@@ -256,6 +256,11 @@ export function buildRouteMapping(): RouteMappingRow[] {
     reachedFrom: { parent: "/people", linkedIn: "app/(workspace)/people/page.tsx" },
     note: "New in #1512. System administrators only, from the People page's Actions menu; not in the sidebar. Lists attendee profile changes and takes staff corrections of name, phone and shirt size.",
   });
+  rows.push({
+    route: "/people/anonymize", kind: "reached", oldPlace: "Page link", scope: "System", destinationPath: "/people", label: "Anonymize a person", group: "/people",
+    reachedFrom: { parent: "/people", linkedIn: "app/(workspace)/people/page.tsx" },
+    note: "New in #1519. System administrators only, from the People page's Actions menu; not in the sidebar. Carries out an approved deletion request: a reason and a typed confirmation, no second approver, and it cannot be undone from the screen.",
+  });
   return rows;
 }
 

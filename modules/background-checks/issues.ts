@@ -95,3 +95,8 @@ export function formatIssueDate(date: string) {
   const [year, month, day] = date.split("-");
   return `${month}/${day}/${year}`;
 }
+
+/** Whether the issues text carries a `Non-Driver` item (#1695): the person may serve but may not drive. */
+export function isMarkedNonDriver(text: string | null | undefined) {
+  return parseIssues(text).items.some((item) => item.kind === "NON_DRIVER");
+}

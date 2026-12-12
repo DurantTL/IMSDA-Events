@@ -58,9 +58,13 @@ A new money path is safe when: its input schema is strict and has no amount; the
 and sees the server's. If a route must accept a number a person typed (a refund by staff, a payment by staff), it is
 permission gated, bounded and audited, and it is listed above as staff-entered.
 
-## Decision for Caleb: fractional quantities
+## Decision: fractional quantities (settled, #2187)
 
-A priced NUMBER field charges quantity x price. The form accepts a fractional quantity such as 2.5 shirts and the server
-prices it (rounded to a whole cent). It is the server's number, not a tampered one, but 2.5 shirts is probably never
-meant. Options: refuse non-whole quantities on priced NUMBER fields (a small validation change), or leave it. No test
-locks the current behaviour in; the guard test only asserts the amount is a whole number of cents.
+A priced NUMBER field charges quantity x price, and a credit NUMBER field subtracts units x credit. Both take whole
+numbers only (decision by the repository owner, December 9, 2026). `typedAnswerProblem` in `modules/forms/definition.ts`
+refuses 2.5 with "Enter a whole number." on the server (the error summary reads "<Field label>: Enter a whole number."),
+and the form's number box steps by 1. A saved decimal answer that is left unchanged still passes and is shown as "This
+saved answer needs correcting." (it is flagged, not broken). This holds for a once-asked (registration-level) answer as
+well as an attendee's: the club and group editors pass both the saved attendee answers and the saved registration answers.
+The amount stays the server's, a whole number of cents. `tests/server-calculations-1445.test.ts` posts 2.5 and sees it
+refused.
