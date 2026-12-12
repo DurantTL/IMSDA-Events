@@ -3,7 +3,7 @@ import "server-only";
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { personIsMarkedNonDriver } from "@/modules/background-checks/repository";
+import { personIsMarkedNonDriver, rosterMemberIdsMarkedNonDriver } from "@/modules/background-checks/repository";
 import { lockClubOrders } from "@/modules/club-orders/repository";
 import { BIRTH_DATE_LOCKED_ACTION_MESSAGE, openBirthDateOrLocked, openBirthDateOrNull, sealBirthDate } from "@/modules/club-rosters/birth-dates";
 import type { ClubDirectContact } from "@/modules/club-rosters/domain";
@@ -40,6 +40,7 @@ export type RosterErrorCode =
   | "CARRY_FORWARD_BUSY"
   | "NOT_AN_ADULT"
   | "MARKED_NON_DRIVER"
+  | "MEMBER_NOT_ACTIVE"
   | "DATA_KEY_UNAVAILABLE";
 
 export class RosterOperationError extends Error {
@@ -92,7 +93,7 @@ export function ageFrom(member: Pick<StoredMember, "sealedBirthDate">, onDate: s
 }
 
 /** `includeSchoolDetails` (#1668, #1758): school type and church membership go only to the club's leaders, system administrators, Clubs Administrators and Area Coordinators (the last two view only), never event managers. Left out, the keys are absent, not null. */
-function serializeMember(member: StoredMember, today: string, includeSchoolDetails = false, includeUnit = false) {
+function serializeMember(member: StoredMember, today: string, includeSchoolDetails = false, includeUnit = false, nonDriver = false) {
   return {
     id: member.id,
     /** Links a row to the member's class history (#791). */
@@ -109,8 +110,8 @@ function serializeMember(member: StoredMember, today: string, includeSchoolDetai
     ...(includeSchoolDetails ? { schoolType: member.schoolType, churchMember: member.churchMember } : {}),
     /** Baptized (#1852): any member type, and shown to every viewer of the roster. */
     baptized: member.baptized,
-    /** Approved-driver mark (#1695): the calendar day (Chicago) it was set, or null. Adults and staff only; shown to everyone who sees the roster. */
-    approvedDriverOn: member.approvedDriverAt ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
+    /** Approved-driver mark (#1695): the calendar day (Chicago) it was set, or null. Adults and staff only; shown to everyone who sees the roster, except that a person the Sterling list marks Non-Driver shows no mark to any viewer (only directors learn why). */
+    approvedDriverOn: member.approvedDriverAt && !nonDriver ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
     /** The member's unit (#1690): present only when the caller asked for it (the club has units on); the key is absent otherwise. */
     ...(includeUnit ? { unitId: member.unitId ?? null } : {}),
     gender: member.gender,
@@ -176,8 +177,10 @@ export async function listRoster(organizationId: string, clubYear: string, now =
     select: memberSelect,
   });
   const today = calendarDateOf(now);
+  // A mark on someone the Sterling list now marks Non-Driver is hidden from every viewer, the reason never sent.
+  const nonDrivers = await rosterMemberIdsMarkedNonDriver(organizationId, members.filter((member) => member.approvedDriverAt), now);
   return members
-    .map((member) => serializeMember(member, today, options.includeSchoolDetails === true, options.includeUnits === true))
+    .map((member) => serializeMember(member, today, options.includeSchoolDetails === true, options.includeUnits === true, nonDrivers.has(member.id)))
     .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
 }
 
@@ -812,10 +815,13 @@ export async function setApprovedDriver(organizationId: string, memberId: string
       throw new RosterOperationError("ROSTER_YEAR_READ_ONLY", "The approved-driver mark can only be changed on the current club year's roster.");
     }
     if (approved) {
+      if (member.status !== "ACTIVE") {
+        throw new RosterOperationError("MEMBER_NOT_ACTIVE", "Only an active member can be marked as an approved driver.");
+      }
       if (!canBeApprovedDriver(member.attendeeType)) {
         throw new RosterOperationError("NOT_AN_ADULT", "Only adults and staff can be marked as approved drivers.");
       }
-      if (member.personId && await personIsMarkedNonDriver(member.personId, now, tx)) {
+      if (member.personId && await personIsMarkedNonDriver(member.personId, now, tx, { sealedBirthDate: member.sealedBirthDate, organizationId })) {
         throw new RosterOperationError("MARKED_NON_DRIVER", "Marked Non-Driver: this person can't be approved to drive.");
       }
       if (member.approvedDriverAt) return { approvedDriverOn: calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") };

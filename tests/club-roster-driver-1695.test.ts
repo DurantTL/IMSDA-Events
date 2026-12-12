@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   getPrisma: vi.fn(),
   writeAuditLog: vi.fn(),
   personIsMarkedNonDriver: vi.fn(),
+  acting: vi.fn(),
+  findClub: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -29,14 +31,23 @@ vi.mock("@/lib/prisma", () => ({
     platformSettings: { findUnique: mocks.findSettings },
     areaCoordinatorGrant: { findUnique: mocks.findAreaGrant },
     honorInstructor: { count: async () => 0 },
+    organization: { findUnique: mocks.findClub },
   }),
 }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
-vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => null }));
+vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => mocks.acting() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
-vi.mock("@/modules/background-checks/repository", () => ({ personIsMarkedNonDriver: mocks.personIsMarkedNonDriver }));
+vi.mock("@/modules/background-checks/repository", () => ({
+  personIsMarkedNonDriver: mocks.personIsMarkedNonDriver,
+  // The real helper asks `personIsMarkedNonDriver` per row; the stand-in does the same.
+  rosterMemberIdsMarkedNonDriver: async (_club: string, members: Array<{ id: string; personId: string | null }>) => {
+    const marked = new Set<string>();
+    for (const member of members) if (member.personId && await mocks.personIsMarkedNonDriver(member.personId)) marked.add(member.id);
+    return marked;
+  },
+}));
 
 describe("approved-driver route permissions (#1695)", () => {
   beforeEach(() => {
@@ -51,21 +62,27 @@ describe("approved-driver route permissions (#1695)", () => {
     mocks.rejectCrossOriginRequest.mockReturnValue(null);
     mocks.setApprovedDriver.mockResolvedValue({ approvedDriverOn: "2026-10-01" });
     mocks.listRoster.mockResolvedValue([]);
+    mocks.acting.mockReturnValue(null);
+    mocks.findClub.mockResolvedValue({ type: "CLUB", isActive: true, name: "Synthetic Club", clubKind: "PATHFINDER", parentOrganization: null });
   });
 
-  async function put(role: "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER" | null, body: unknown = { approved: true }) {
+  /** `role` is the caller's role in club-1; `otherClubRole` is a role in a different club (club-2) only. */
+  async function put(role: "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER" | null, body: unknown = { approved: true }, otherClubRole: "DIRECTOR" | null = null, memberId = "member-1") {
     vi.resetModules();
     vi.doMock("@/modules/club-rosters/repository", async () => {
       const actual = await vi.importActual<typeof import("@/modules/club-rosters/repository")>("@/modules/club-rosters/repository");
       return { ...actual, setApprovedDriver: mocks.setApprovedDriver, listRoster: mocks.listRoster };
     });
-    mocks.listDirectedClubs.mockResolvedValue(role ? [{ organizationId: "club-1", name: "Synthetic Club", role, sponsoringChurch: null }] : []);
+    mocks.listDirectedClubs.mockResolvedValue([
+      ...(role ? [{ organizationId: "club-1", name: "Synthetic Club", role, sponsoringChurch: null }] : []),
+      ...(otherClubRole ? [{ organizationId: "club-2", name: "Other Club", role: otherClubRole, sponsoringChurch: null }] : []),
+    ]);
     const { PUT } = await import("@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/driver/route");
-    return PUT(new Request("https://events.imsda.test/api/attendee/clubs/club-1/roster/member-1/driver", {
+    return PUT(new Request(`https://events.imsda.test/api/attendee/clubs/club-1/roster/${memberId}/driver`, {
       method: "PUT",
       headers: { origin: "https://events.imsda.test", "content-type": "application/json" },
       body: JSON.stringify(body),
-    }), { params: Promise.resolve({ organizationId: "club-1", memberId: "member-1" }) });
+    }), { params: Promise.resolve({ organizationId: "club-1", memberId }) });
   }
 
   it.each(["DIRECTOR", "DEPUTY"] as const)("lets a club %s mark and unmark", async (role) => {
@@ -82,12 +99,37 @@ describe("approved-driver route permissions (#1695)", () => {
     expect(mocks.setApprovedDriver).not.toHaveBeenCalled();
   });
 
-  it("answers not found for another club's director, an Area Coordinator and conference staff (none directs this club)", async () => {
-    // Another club's director, an Area Coordinator and signed-in conference staff all direct no roster in club-1.
-    expect((await put(null)).status).toBe(404);
+  it("answers not found for another club's director and for an Area Coordinator who directs no roster here", async () => {
+    // Club-2's director directs a different club; the Area Coordinator holds a grant but no club role at all.
+    expect((await put(null, { approved: true }, "DIRECTOR")).status).toBe(404);
     mocks.findAreaGrant.mockResolvedValue({ id: "grant-1" });
     expect((await put(null)).status).toBe(404);
     expect(mocks.setApprovedDriver).not.toHaveBeenCalled();
+  });
+
+  it("answers not found when staff act as the director of a different club", async () => {
+    mocks.acting.mockReturnValue({ role: "CLUB_DIRECTOR", organizationId: "club-2", userId: "user-1", staffSessionId: "staff-1", actAsId: "act-1" });
+    expect((await put(null)).status).toBe(404);
+    expect(mocks.setApprovedDriver).not.toHaveBeenCalled();
+  });
+
+  it("lets staff acting as this club's director mark, attributed to the act-as and not an account", async () => {
+    mocks.acting.mockReturnValue({ role: "CLUB_DIRECTOR", organizationId: "club-1", userId: "user-1", staffSessionId: "staff-1", actAsId: "act-1" });
+    expect((await put(null)).status).toBe(200);
+    expect(mocks.setApprovedDriver).toHaveBeenCalledWith("club-1", "member-1", true, { userId: "user-1", actAsId: "act-1" });
+  });
+
+  it("never lets club B's director reach club A's member: the repository answers member not found", async () => {
+    // The route always scopes the member to the club in the URL; a member id from another club is not found there.
+    mocks.setApprovedDriver.mockImplementation(async () => {
+      // Loaded after the route's modules, so it is the same error class the route's error mapper checks.
+      const { RosterOperationError } = await import("@/modules/club-rosters/repository");
+      throw new RosterOperationError("MEMBER_NOT_FOUND", "That person isn't on this roster.");
+    });
+    const response = await put("DIRECTOR", { approved: true }, null, "member-of-club-a");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: "MEMBER_NOT_FOUND" });
+    expect(mocks.setApprovedDriver).toHaveBeenCalledWith("club-1", "member-of-club-a", true, { accountId: "account-1" });
   });
 
   it("asks a signed-out visitor to sign in", async () => {
@@ -171,6 +213,14 @@ describe("setApprovedDriver (#1695)", () => {
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_ROSTER_DRIVER_REMOVED" });
   });
 
+  it("refuses to mark a member who is not active", async () => {
+    const { updates } = fakeClient({ id: "member-1", attendeeType: "STAFF", status: "INACTIVE" });
+    const { setApprovedDriver } = await load();
+    await expect(setApprovedDriver("club-1", "member-1", true, actor, now)).rejects.toMatchObject({ code: "MEMBER_NOT_ACTIVE" });
+    expect(updates).toEqual([]);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
   it("keeps the first date when marked again, and writes nothing", async () => {
     const { updates } = fakeClient({ id: "member-1", attendeeType: "STAFF", approvedDriverAt: new Date("2026-09-01T12:00:00Z") });
     const { setApprovedDriver } = await load();
@@ -185,5 +235,32 @@ describe("setApprovedDriver (#1695)", () => {
     fakeClient(null);
     ({ setApprovedDriver } = await load());
     await expect(setApprovedDriver("club-1", "member-9", true, actor, now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+  });
+});
+
+describe("the mark for a Non-Driver is hidden from every viewer (#1695)", () => {
+  const now = new Date("2026-10-01T15:00:00Z");
+  const marked = new Date("2026-09-01T12:00:00Z");
+
+  function rosterRow(id: string, personId: string) {
+    return {
+      id, organizationId: "club-1", clubYear: clubYearFor(now), personId, attendeeType: "STAFF", role: "Staff", classLevel: null, isTlt: false,
+      schoolGrade: null, schoolType: null, churchMember: null, baptized: null, approvedDriverAt: marked, unitId: null, reportedAge: null,
+      gender: null, sealedBirthDate: null, status: "ACTIVE", source: "DIRECTOR", sourceRegistrationId: null, updatedAt: now,
+      person: { firstName: "Test", lastName: id },
+    };
+  }
+
+  it("sends no mark for a Non-Driver, in the list a registrar or any other viewer receives", async () => {
+    mocks.personIsMarkedNonDriver.mockImplementation(async (personId: string) => personId === "person-blocked");
+    mocks.getPrisma.mockReturnValue({ clubRosterMember: { findMany: async () => [rosterRow("member-blocked", "person-blocked"), rosterRow("member-ok", "person-ok")] } });
+    vi.resetModules();
+    vi.doUnmock("@/modules/club-rosters/repository");
+    const { listRoster } = await import("@/modules/club-rosters/repository");
+    const members = await listRoster("club-1", clubYearFor(now), now);
+    const byId = Object.fromEntries(members.map((member) => [member.id, member.approvedDriverOn]));
+    expect(byId["member-blocked"]).toBeNull();
+    expect(byId["member-ok"]).toBe("2026-09-01");
+    expect(JSON.stringify(members)).not.toMatch(/non-?driver/i);
   });
 });

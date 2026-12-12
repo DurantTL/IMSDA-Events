@@ -116,6 +116,7 @@ import {
   type ChurchAmountOwedRow,
 } from "@/modules/club-registrations/church-owed";
 import { formatPersonName } from "@/lib/person-name";
+import { rosterMemberIdsMarkedNonDriver } from "@/modules/background-checks/repository";
 
 /**
  * Club registration (#358): a director picks who's going from the roster and
@@ -868,6 +869,8 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
       ...(clubRegistration ? { excludeRegistrationId: clubRegistration.registrationId } : {}),
     })
     : new Set<string>();
+  // A mark on someone the Sterling list now marks Non-Driver is hidden from every viewer, the reason never sent (#1695).
+  const nonDriverMemberIds = await rosterMemberIdsMarkedNonDriver(organizationId, members.filter((member) => member.approvedDriverAt && canBeApprovedDriver(member.attendeeType)), now);
   const roster = members
     .map((member) => {
       const person = rosterPerson(member, ageDate);
@@ -885,7 +888,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         classLevel: member.classLevel,
         isTlt: member.isTlt,
         /** The approved-driver mark (#1695), shown beside adults and staff on the going list. */
-        approvedDriverOn: member.approvedDriverAt && canBeApprovedDriver(member.attendeeType) ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
+        approvedDriverOn: member.approvedDriverAt && canBeApprovedDriver(member.attendeeType) && !nonDriverMemberIds.has(member.id) ? calendarDateInEventTimeZone(member.approvedDriverAt, "America/Chicago") : null,
         role: member.role,
         ownedResponses: experience ? rosterOwnedResponses(experience.form.definition, person) : {},
         prefillResponses: experience

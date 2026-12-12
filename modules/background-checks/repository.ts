@@ -2506,7 +2506,13 @@ export async function currentCheckStateForPerson(personId: string, now = new Dat
  * Whether the Sterling list marks one person `Non-Driver` (#1695): the cached match, else the same read-time match the
  * rosters use. A person with no match is not marked. Only a yes or no leaves here, never the issues text.
  */
-export async function personIsMarkedNonDriver(personId: string, now = new Date(), client: PrismaLike = getPrisma()): Promise<boolean> {
+export async function personIsMarkedNonDriver(
+  personId: string,
+  now = new Date(),
+  client: PrismaLike = getPrisma(),
+  /** The roster row's birth date and club, so the read-time match uses the same evidence as the roster's status column. */
+  evidence: { sealedBirthDate?: string | null; organizationId?: string | null } = {},
+): Promise<boolean> {
   const person = await client.person.findUnique({
     where: { id: personId },
     select: {
@@ -2519,17 +2525,38 @@ export async function personIsMarkedNonDriver(personId: string, now = new Date()
   if (!person) return false;
   let check: StoredCheck | null = person.backgroundCheckMatch?.entry ?? null;
   if (!check) {
+    const club = evidence.organizationId
+      ? await client.organization.findUnique({ where: { id: evidence.organizationId }, ...clubSelect })
+      : null;
+    const birthDate = openEntryBirthDate(evidence.sealedBirthDate ?? null);
     const found = await lookupUncachedChecks(client, [{
       personId,
       firstName: person.firstName,
       lastName: person.lastName,
       emails: personEmails(person),
-      birthDates: [],
-      sites: [],
+      birthDates: birthDate ? [birthDate] : [],
+      sites: [club?.name, club?.parentOrganization?.name],
     }], now);
     check = found.get(personId) ?? null;
   }
   return isMarkedNonDriver(check?.issuesNote);
+}
+
+/**
+ * The ids of the roster rows (of one club) whose person the Sterling list marks Non-Driver (#1695). Only rows that carry
+ * an approved-driver mark need asking, so the caller passes just those. Yes or no only, never the issues text.
+ */
+export async function rosterMemberIdsMarkedNonDriver(
+  organizationId: string,
+  members: Array<{ id: string; personId: string | null; sealedBirthDate?: string | null }>,
+  now = new Date(),
+  client: PrismaLike = getPrisma(),
+) {
+  const marked = new Set<string>();
+  for (const member of members) {
+    if (member.personId && await personIsMarkedNonDriver(member.personId, now, client, { sealedBirthDate: member.sealedBirthDate ?? null, organizationId })) marked.add(member.id);
+  }
+  return marked;
 }
 
 /** The typed name carries the person's first and last name (a middle name or initial doesn't matter). */
