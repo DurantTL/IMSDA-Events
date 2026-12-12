@@ -14,6 +14,7 @@ import { listAccountBannerAnnouncements } from "@/modules/communications/account
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import type { MfaStatus } from "@/components/mfa-manager";
 import { getProfilePhotoState } from "@/modules/profile-photos/repository";
+import { getMemberPhotoState } from "@/modules/profile-photos/member-photos";
 import { staffSessionCookie } from "@/modules/security/session-cookies";
 
 /**
@@ -91,11 +92,22 @@ export async function loadProfileData(sessions: ProfileSessions, twoStep: string
   const profilePhoto = photoState && staff
     ? { userId: staff.id, version: photoState.version, removedByStaffAt: photoState.removedByStaffAt?.toISOString() ?? null }
     : null;
+  // The registration account's own photo (#1640), adults only: the account holder adds, changes or removes it.
+  const attendeePhotoState = attendeeAccount && !secondStepPending ? await getMemberPhotoState({ kind: "account", id: attendeeAccount.id }) : null;
+  const attendeePhoto = attendeePhotoState && attendeeAccount
+    ? {
+      accountId: attendeeAccount.id,
+      name: attendeeAccount.displayName,
+      version: attendeePhotoState.version,
+      addedByName: attendeePhotoState.addedByName,
+      removedByStaffAt: attendeePhotoState.removedByStaffAt?.toISOString() ?? null,
+    }
+    : null;
   const clubs = attendeeAccount && !secondStepPending ? await listDirectedClubs(attendeeAccount.id) : [];
   const bannerAnnouncements = attendeeAccount && !secondStepPending
     ? await listAccountBannerAnnouncements(attendeeAccount, clubs)
     : [];
-  return { staff, attendeeAccount, sessionId, linkedAttendee, staffSessions, profilePhoto, sessionIdleTimeoutSeconds: SESSION_IDLE_TIMEOUT_SECONDS, secondStepPending, mfaStatus, passkeySettings, showTwoStepOn, clubs, bannerAnnouncements };
+  return { staff, attendeeAccount, sessionId, linkedAttendee, staffSessions, profilePhoto, attendeePhoto, sessionIdleTimeoutSeconds: SESSION_IDLE_TIMEOUT_SECONDS, secondStepPending, mfaStatus, passkeySettings, showTwoStepOn, clubs, bannerAnnouncements };
 }
 
 export type ProfileData = Awaited<ReturnType<typeof loadProfileData>>;

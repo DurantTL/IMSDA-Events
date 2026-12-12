@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { personIsMarkedNonDriver, rosterMemberIdsMarkedNonDriver } from "@/modules/background-checks/repository";
 import { lockClubOrders } from "@/modules/club-orders/repository";
@@ -630,6 +631,13 @@ async function blankTransferText(tx: Prisma.TransactionClient, personId: string,
  * See ADR 0005 Addendum B for exactly what stays.
  */
 export async function removeRosterMember(organizationId: string, memberId: string, actor: Actor, now = new Date()): Promise<{ personId: string | null; nameKept: boolean }> {
+  const result = await removeRosterMemberRow(organizationId, memberId, actor, now);
+  // A photo a director added for this member is deleted with them (#1640), after the removal commits. Never throws.
+  await removeRosterMemberPhotoQuietly(memberId, "removed from the roster");
+  return result;
+}
+
+async function removeRosterMemberRow(organizationId: string, memberId: string, actor: Actor, now: Date): Promise<{ personId: string | null; nameKept: boolean }> {
   return getPrisma().$transaction(async (tx) => {
     // The club's order lock serializes this with placing, receiving or
     // awarding an order and with the order-need sync, so a need can't appear

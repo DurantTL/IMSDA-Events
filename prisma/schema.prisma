@@ -1044,6 +1044,7 @@ model User {
   /// The staff account's own profile photo (#1640), and the photos a system administrator removed.
   profilePhoto                      ProfilePhoto?                @relation("ProfilePhotoOwner")
   removedProfilePhotos              ProfilePhoto[]               @relation("ProfilePhotoRemovedBy")
+  removedMemberProfilePhotos        MemberProfilePhoto[]         @relation("MemberProfilePhotoRemovedBy")
   actorOnUserPersonLinks             UserPersonLink[]             @relation("UserPersonLinkActor")
   actorOnAttendeeAccountPersonLinks  AttendeeAccountPersonLink[]  @relation("AttendeeAccountPersonLinkActorUser")
   staffActAs                         StaffActAs[]                 @relation("StaffActAsUser")
@@ -1328,6 +1329,8 @@ model AttendeeAccount {
   recognitionsUndone AttendeeTagAssignment[] @relation("AttendeeTagRemovedByAccount")
   /// The staff `User` linked to this account (#554), if any. See `User.attendeeAccountId`.
   linkedUser         User?                 @relation("UserAttendeeLink")
+  /// The account's own profile photo (#1640).
+  memberProfilePhoto MemberProfilePhoto?   @relation("MemberProfilePhotoAccount")
   informationFormResponses InformationFormResponse[]
   email              String                @unique
   displayName        String
@@ -2056,6 +2059,11 @@ model PlatformSettings {
   leaderDirectoryEnabled     Boolean            @default(false)
   leaderDirectorySetAt       DateTime?
   leaderDirectorySetByUserId String?
+  /// Whether a club director may add a profile photo for an adult club member who has no account (#1640). OFF by default
+  /// and kept off until the conference approves the consent wording. Each change is audited.
+  clubMemberPhotosEnabled    Boolean            @default(false)
+  clubMemberPhotosSetAt      DateTime?
+  clubMemberPhotosSetByUserId String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
   /// (purpose `discord-alert-webhook`), never read back to a browser, and never written to a log or an audit row.
   /// `discordWebhookLast4` is the last 4 characters of the address, the only part ever shown.
@@ -3470,6 +3478,39 @@ model ProfilePhoto {
 
   user      User  @relation("ProfilePhotoOwner", fields: [userId], references: [id], onDelete: Cascade)
   removedBy User? @relation("ProfilePhotoRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([removedByUserId])
+}
+
+/// A profile photo of an adult who has no staff account (#1640): either an attendee account's own photo or a photo a club
+/// director added for an adult club member with no account. Exactly one of `attendeeAccountId` and `rosterMemberId` is set
+/// (a database check enforces it). Adults only: the server refuses a youth or underage roster row. Both storage keys NULL
+/// means no photo; `removedByStaffAt` set while the keys are NULL is a tombstone, as on `ProfilePhoto`.
+model MemberProfilePhoto {
+  id                String    @id @default(cuid())
+  attendeeAccountId String?   @unique
+  rosterMemberId    String?   @unique
+  /// The 512 px square, stored as WebP with all camera metadata dropped.
+  storageKey        String?   @unique
+  /// The 128 px square used in lists.
+  thumbStorageKey   String?   @unique
+  byteSize          Int?
+  checksum          String?
+  uploadedAt        DateTime?
+  /// A director-added photo only: the director's name as shown ("Added by ..."), and which account or staff user added it.
+  addedByName       String?
+  addedByAccountId  String?
+  addedByUserId     String?
+  /// Which version of the consent wording was on screen when a director added the photo.
+  consentTextVersion String?
+  removedByStaffAt  DateTime?
+  removedByUserId   String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  attendeeAccount AttendeeAccount?  @relation("MemberProfilePhotoAccount", fields: [attendeeAccountId], references: [id], onDelete: Cascade)
+  rosterMember    ClubRosterMember? @relation("MemberProfilePhotoRosterMember", fields: [rosterMemberId], references: [id], onDelete: Cascade)
+  removedBy       User?             @relation("MemberProfilePhotoRemovedBy", fields: [removedByUserId], references: [id], onDelete: SetNull)
 
   @@index([removedByUserId])
 }
@@ -7242,6 +7283,8 @@ model HonorOfferingHonor {
 /// stored in plain text (ADR 0005 Addendum A).
 model ClubRosterMember {
   id                   String                 @id @default(cuid())
+  /// A photo a club director added for an adult member with no account (#1640).
+  memberProfilePhoto   MemberProfilePhoto?    @relation("MemberProfilePhotoRosterMember")
   eventTeacherRows     ClubEventTeacher[]
   healthRecord        HealthRecord?
   healthRecordLinks   HealthRecordLink[]

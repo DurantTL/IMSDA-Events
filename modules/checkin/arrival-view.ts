@@ -21,6 +21,8 @@ export type CheckInArrival = {
   balanceCents: number;
   /** Attendees on the same registration, for the payment-due prompt. */
   partySize: number;
+  /** The person's profile photo thumbnail (#1640), only for an adult with a photo; a signed-in route, never a public URL. */
+  photoUrl?: string | null;
 };
 
 type ArrivalSource = {
@@ -41,7 +43,7 @@ type ArrivalSource = {
 
 export function projectCheckInArrivals(
   registrations: readonly ArrivalSource[],
-  options: { showBalances: boolean },
+  options: { showBalances: boolean; photoUrls?: ReadonlyMap<string, string> },
 ): CheckInArrival[] {
   return registrations.flatMap((registration) => {
     const balanceCents = options.showBalances ? attendeeBalanceCents(registration) : 0;
@@ -56,6 +58,7 @@ export function projectCheckInArrivals(
       confirmationCode: registration.confirmationCode,
       balanceCents,
       partySize: attendees.length,
+      ...(options.photoUrls?.has(attendee.id) ? { photoUrl: options.photoUrls.get(attendee.id) } : {}),
     }));
   });
 }

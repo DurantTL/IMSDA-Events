@@ -49,3 +49,28 @@ them on the Staff page). Anyone else gets "not found", the same as a person with
 - Attendee `/account/profile` photos, club-director-added photos, Registrations and check-in station photos, People &
   access list avatars.
 - A sweep for stored files that have no row (for example after a crash between writing files and saving the row).
+
+## Second slice: attendee accounts and director-added photos (#1640, Dec 12 decision)
+
+- Table `MemberProfilePhoto` (one row per attendee account, or per roster member; a database check allows exactly one
+  owner). Same processing and storage as staff photos (`modules/profile-photos/member-photos.ts`); two WebP files in the
+  `profile-photos` partition.
+- Attendee accounts add, change and remove their own photo on `/account/profile` (`/api/attendee/profile/photo`).
+- A club director or deputy adds a photo for an adult or staff roster member with no account, from Roster, Actions,
+  "Profile photo". Behind the Platform settings switch "Photos added by club directors" (`PlatformSettings.clubMemberPhotosEnabled`,
+  OFF by default; stays off until the consent wording in `docs/decisions/0019-director-added-member-photos.md` is approved).
+  The consent text is one constant (`member-photo-domain.ts`); each stored photo keeps the wording version.
+- Adults only, on the server: a youth or underage roster row (or a row with a reported age under 18) is refused on write and
+  never served on read. A person with an account cannot have a photo added by a director.
+- Reads: `GET /api/member-photos/[account|roster]/[id]`, signed in. Allowed for the person, a system administrator, staff with
+  check-in or registration permission on an event where the person is registered, and (roster photos) the club's director
+  or deputy. Everyone else gets "not found". A system administrator can remove a photo (`DELETE`, audited).
+- Shown on `/account/profile`, the director screen and the check-in desk row. Never public, in emails, exports or badges.
+- Audit actions: `MEMBER_PHOTO_ADDED`, `MEMBER_PHOTO_REMOVED`, `CLUB_MEMBER_PHOTOS_SWITCHED` (no names, images or paths).
+- Deleted when the roster member is removed (`removeRosterMember`) and when the person is anonymized. A roster row erased by
+  a transfer no longer serves its photo (reads need an active row), but its files stay until a sweep for files with no row.
+
+## Still left
+
+- A sweep for stored files with no row; deleting the photo files when an attendee account is deleted (#1519 has no flow yet:
+  call `removeAccountPhotoQuietly`); photo on the Registrations list and People & access attendee pages; children (separate decision).

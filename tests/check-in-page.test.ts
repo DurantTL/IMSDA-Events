@@ -17,6 +17,8 @@ const dependencies = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ registrationAttendee: { findMany: async () => [] } }) }));
+vi.mock("@/modules/profile-photos/member-photo-viewing", () => ({ memberPhotoThumbUrlsByPerson: async () => new Map() }));
 vi.mock("next/navigation", () => ({
   redirect: dependencies.redirect,
 }));

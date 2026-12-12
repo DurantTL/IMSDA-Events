@@ -26,6 +26,8 @@ import { AiImageSettingsPanel } from "@/components/ai-image-settings-panel";
 import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
+import { ClubMemberPhotosSwitch, type ClubMemberPhotosSwitchState } from "@/components/club-member-photos-switch";
+import { consentTextIsPlaceholder } from "@/modules/profile-photos/member-photo-domain";
 import { EnvironmentStatusPanel } from "@/components/environment-status-panel";
 import { classifySettingsSaveFailure, settingsSaveState } from "@/components/settings-save-state";
 import { HomepageMinistriesEditor } from "@/components/homepage-ministries-editor";
@@ -127,6 +129,7 @@ const errorId = (key: PlatformSettingsField) => `platform-setting-${key}-error`;
 export function PlatformSettingsWorkspace({
   initialSettings,
   initialLeaderDirectory,
+  initialClubMemberPhotos,
   initialDiscordAlerts,
   initialAiImages,
   initialMinistries,
@@ -135,6 +138,7 @@ export function PlatformSettingsWorkspace({
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
+  initialClubMemberPhotos: ClubMemberPhotosSwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
   initialAiImages?: AiImageSettingsView;
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
@@ -398,6 +402,8 @@ export function PlatformSettingsWorkspace({
       />
 
       <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+
+      <div><ClubMemberPhotosSwitch initial={initialClubMemberPhotos} consentIsPlaceholder={consentTextIsPlaceholder()} /></div>
 
       <div><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
 
