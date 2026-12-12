@@ -75,6 +75,8 @@ describe("the registry", () => {
       "/admin/club-forms/made-form-samples": `${notSearchable}: system administrators only, reached from Club forms (#2099)`,
       "/more/constituency-session/check-in": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/more/constituency-session/quorum": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/churches": `${notSearchable}: opened from the Constituency session page, which search already lists`,
+      "/more/constituency-session/submissions": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/admin/club-forms/made-form-samples/new": `${notSearchable}: setup step from the sample forms list (#2099)`,
     };
     const reachedRows = buildRouteMapping().filter((row) => row.kind === "reached").map((row) => row.route);

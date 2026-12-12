@@ -2147,6 +2147,8 @@ model Event {
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
   constituencySessionSettings ConstituencySessionSettings?
+  constituencyChurches ConstituencyChurch[]
+  constituencySubmissions ConstituencyChurchSubmission[]
   registrationSavedViews RegistrationSavedView[]
   baptismFollowUpSetting BaptismFollowUpSetting?
   id                   String             @id @default(cuid())
@@ -3501,6 +3503,7 @@ model UserPersonLink {
  */
 model Organization {
   constituencyDelegates ConstituencyDelegate[]
+  constituencyChurches ConstituencyChurch[]
   requirementProgress RequirementProgress[]
   announcementOptOuts EmailAnnouncementOptOut[]
   unsubscribeTokens EmailUnsubscribeToken[]
@@ -13923,6 +13926,7 @@ model ConstituencyDelegate {
   alternates   ConstituencyDelegate[] @relation("ConstituencyAlternate")
   standsInFor  ConstituencyDelegate?  @relation("ConstituencyStandsIn", fields: [standsInForId], references: [id], onDelete: SetNull)
   stoodInBy    ConstituencyDelegate?  @relation("ConstituencyStandsIn")
+  churchSubmissions ConstituencyChurchSubmission[]
 
   @@unique([eventId, email])
   @@unique([eventId, clickerNumber])
@@ -13951,6 +13955,80 @@ model ConstituencySessionSettings {
   updatedAt         DateTime  @updatedAt
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+enum ConstituencySubmissionStatus {
+  SUBMITTED
+  ACCEPTED
+  DECLINED
+}
+
+/// How the secretary settled a church submission that matched someone already on the list (#2047, slice 4). Never a silent merge:
+/// each is a button the secretary pressed. ADDED is also used for a submission that matched no one.
+enum ConstituencySubmissionResolution {
+  ADDED
+  KEPT_LIST_ROW
+  UPDATED_LIST_ROW
+}
+
+/// One church's setup for one event's constituency session (#2047, slice 4): the membership number the allotment is worked out
+/// from, typed by the secretary's office, and the private link the church's person uses to name its delegates. Only a hash of the
+/// link's token is stored; the link itself is shown once, to the system administrator who made it. No delegate data lives here.
+model ConstituencyChurch {
+  id                 String    @id @default(cuid())
+  eventId            String
+  churchName         String
+  /// Lower-cased church name with single spaces, as on the delegate list, so the two line up.
+  normalizedChurch   String
+  organizationId     String?
+  /// Members on the church's books. Null until the secretary's office enters it: the allotment is then not worked out.
+  memberCount        Int?
+  linkTokenHash      String?   @unique
+  linkIssuedAt       DateTime?
+  linkExpiresAt      DateTime?
+  /// The staff user who made the current link. An id only.
+  linkIssuedByUserId String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  event        Event                          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization?                  @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  submissions  ConstituencyChurchSubmission[]
+
+  @@unique([eventId, normalizedChurch])
+  @@index([organizationId])
+}
+
+/// A delegate or alternate a church named through its private link (#2047, slice 4), waiting for the secretary's office. It is NOT
+/// on the delegate list, so it is not counted for check-in or quorum, until the secretary accepts it. Staff-only personal data: the
+/// church sees only its own rows through its link, and audit entries carry ids and counts, never names.
+model ConstituencyChurchSubmission {
+  id               String                            @id @default(cuid())
+  eventId          String
+  churchId         String
+  firstName        String
+  lastName         String
+  normalizedName   String
+  /// REGULAR or ALTERNATE only; the form offers nothing else.
+  delegateType     ConstituencyDelegateType
+  email            String?
+  status           ConstituencySubmissionStatus      @default(SUBMITTED)
+  resolution       ConstituencySubmissionResolution?
+  /// The delegate this submission became, or the list row it was matched with. Null while waiting or declined.
+  delegateId       String?
+  submittedAt      DateTime                          @default(now())
+  reviewedAt       DateTime?
+  /// The staff user who settled it. An id only.
+  reviewedByUserId String?
+  updatedAt        DateTime                          @updatedAt
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  church   ConstituencyChurch    @relation(fields: [churchId], references: [id], onDelete: Cascade)
+  delegate ConstituencyDelegate? @relation(fields: [delegateId], references: [id], onDelete: SetNull)
+
+  @@index([eventId, status])
+  @@index([churchId, status])
+  @@index([delegateId])
 }
 
 /// A saved block-builder email draft (#2190). The body is a versioned block document (`modules/content-blocks`), checked

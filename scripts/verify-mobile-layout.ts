@@ -447,6 +447,8 @@ const pages: PageSpec[] = [
   { ...staff("constituency-check-in", "/more/constituency-session/check-in", "system-admin"), expectText: /Delegate check-in/ },
   { ...staff("constituency-check-in-form", `/more/constituency-session/check-in?checkin=${P}_delegate_3`, "system-admin"), expectText: /Confirm check-in/ },
   { ...staff("constituency-quorum", "/more/constituency-session/quorum", "system-admin"), expectText: /Quorum dashboard/ },
+  { ...staff("constituency-churches", "/more/constituency-session/churches", "system-admin"), expectText: /Church setup/ },
+  { ...staff("constituency-submissions", "/more/constituency-session/submissions", "system-admin"), expectText: /Church submissions/ },
   staff("issued-assets", "/more/issued-assets"),
   staff("issued-assets-desk", "/check-in/assets"),
   // Check-out for a person with keys out, a held cash deposit, a lost key and a charge (#214), and the closeout.

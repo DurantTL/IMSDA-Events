@@ -1,0 +1,27 @@
+.stack { display: grid; gap: 16px; }
+.formGrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.field { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.field input, .field select { min-height: 44px; font: inherit; font-weight: 400; }
+.help { margin: 4px 0 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.row button, .row a { min-height: 44px; }
+.note { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.allotment { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.allotment p { margin: 0; }
+.entryList { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.entry { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.entryName { margin: 0; font-weight: 700; }
+.entryMeta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.status { font-weight: 600; }
+.linkBox { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.linkValue { overflow-wrap: anywhere; font-family: var(--font-mono, monospace); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.memberField { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.memberField input { min-height: 44px; width: 8em; font: inherit; font-weight: 400; }
+.rowActions { display: grid; gap: 8px; }
+.matchBox { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.matchBox p { margin: 0; }
+.matchTag { font-weight: 700; }
+.reviewCard { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.reviewCard h3 { margin: 0; }
+.savedNotice:focus { outline: 2px solid var(--imsda-navy); outline-offset: 2px; }
+.sortScope :global(.table-sort-button) { min-height: 44px; }
