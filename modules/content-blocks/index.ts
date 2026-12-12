@@ -1,5 +1,5 @@
 export * from "@/modules/content-blocks/schema";
-export { renderBlockEmail, resolveEmailImageUrl, type BlockEmailContext, type BlockEmailOutput } from "@/modules/content-blocks/email-render";
+export { renderBlockEmail, renderBlockEmailBody, resolveEmailImageUrl, type BlockEmailContext, type BlockEmailOutput } from "@/modules/content-blocks/email-render";
 export {
   checkBlockDocument,
   BLOCK_HTML_WARNING_BYTES,
