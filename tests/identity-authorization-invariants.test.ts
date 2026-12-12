@@ -109,8 +109,8 @@ describe("invariant 1 and 5: staff authority comes only from event membership or
     expect(text).not.toMatch(/PersonLink|account-links|householdMember|personMerge|modules\/people/i);
   });
 
-  it("no identity module imports staff authorization except the two named gates", () => {
-    const allowed = new Set(["modules/people/duplicate-match-access.ts", "modules/people/person-merge-access.ts", "modules/people/duplicate-match-api-errors.ts"]);
+  it("no identity module imports staff authorization except the named gates", () => {
+    const allowed = new Set(["modules/people/duplicate-match-access.ts", "modules/people/person-merge-access.ts", "modules/people/duplicate-match-api-errors.ts", "modules/people/anonymization-access.ts"]);
     const offenders = sourceFiles("modules/people").filter((file) => !allowed.has(file) && /from ["']@\/modules\/access\/(authorization|current-session)/.test(source(file)));
     expect(offenders).toEqual([]);
   });
@@ -131,6 +131,7 @@ describe("the identity routes refuse staff without identity permission and retur
       dismiss: (await import("@/app/api/people/matches/[candidateId]/dismiss/route")).POST,
       defer: (await import("@/app/api/people/matches/[candidateId]/defer/route")).POST,
       unmerge: (await import("@/app/api/people/merges/[mergeId]/unmerge/route")).POST,
+      anonymize: (await import("@/app/api/people/[personId]/anonymize/route")).POST,
     };
   }
 
@@ -147,6 +148,7 @@ describe("the identity routes refuse staff without identity permission and retur
       h.dismiss(post({ reason: "different people" }), candidate),
       h.defer(post(), candidate),
       h.unmerge(post({ reason: "mistake made" }), mergeCtx),
+      h.anonymize(post({ reason: "Request 2026-14", confirmation: "ANONYMIZE" }), { params: Promise.resolve({ personId: "p1" }) }),
     ]);
     for (const response of responses) {
       expect(response.status).toBe(403);
@@ -163,6 +165,8 @@ describe("the identity routes refuse staff without identity permission and retur
     // Guard the surface: a new route under app/api/people must be added to this list on purpose.
     const routes = sourceFiles("app/api/people").map((file) => file.replace(/^app\/api\/people\//, "")).sort();
     expect(routes).toEqual([
+      // Anonymize one person after an approved deletion request (#1519): system administrators only, refused below.
+      "[personId]/anonymize/route.ts",
       "matches/[candidateId]/defer/route.ts",
       "matches/[candidateId]/dismiss/route.ts",
       "matches/[candidateId]/merge/route.ts",

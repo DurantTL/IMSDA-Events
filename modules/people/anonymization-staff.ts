@@ -1,0 +1,108 @@
+import "server-only";
+
+import { getPrisma } from "@/lib/prisma";
+import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
+import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
+
+/**
+ * The system administrator screen for an approved anonymization request (#1519). The caller has already passed
+ * `requirePersonAnonymizationPermission`; nothing here decides who may call. The replacement itself is
+ * `anonymizePerson` (unchanged): this file only finds the person, shows what will change, and checks the typed
+ * confirmation and the reason before calling it.
+ */
+
+export const ANONYMIZATION_CONFIRMATION_WORD = "ANONYMIZE";
+export const ANONYMIZATION_SEARCH_MIN_LENGTH = 3;
+export const ANONYMIZATION_SEARCH_MAX_LENGTH = 100;
+export const ANONYMIZATION_SEARCH_LIMIT = 20;
+
+export type AnonymizationSearchResult = { personId: string; name: string; email: string | null; anonymized: boolean };
+
+export type AnonymizationPreview = {
+  personId: string;
+  anonymized: boolean;
+  current: { name: string; email: string | null; phone: string | null };
+  /** Registrations attached to this person; they stay. */
+  registrationCount: number;
+};
+
+export class AnonymizationScreenError extends Error {
+  constructor(readonly code: "QUERY_TOO_SHORT" | "NOT_FOUND" | "CONFIRMATION_MISMATCH" | "INVALID_REASON", message: string) {
+    super(message);
+    this.name = "AnonymizationScreenError";
+  }
+}
+
+export function normalizeAnonymizationQuery(raw: string) {
+  return raw.trim().replace(/\s+/g, " ").slice(0, ANONYMIZATION_SEARCH_MAX_LENGTH);
+}
+
+/** Finds people by name or email. Every search is written to the identity read audit (ids and query length only). */
+export async function searchPeopleForAnonymization(actorUserId: string, rawQuery: string) {
+  const query = normalizeAnonymizationQuery(rawQuery);
+  if (query.length < ANONYMIZATION_SEARCH_MIN_LENGTH) {
+    throw new AnonymizationScreenError("QUERY_TOO_SHORT", `Type at least ${ANONYMIZATION_SEARCH_MIN_LENGTH} characters of a name or email.`);
+  }
+  const contains = { contains: query, mode: "insensitive" as const };
+  const rows = await getPrisma().person.findMany({
+    where: { OR: [{ firstName: contains }, { lastName: contains }, { normalizedEmail: contains }] },
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+    take: ANONYMIZATION_SEARCH_LIMIT,
+    select: { id: true, firstName: true, lastName: true, normalizedEmail: true, anonymizedAt: true },
+  });
+  await auditCrossEventIdentityRead({
+    actorUserId,
+    surface: "ANONYMIZATION_PERSON_SEARCH",
+    resultIds: rows.map((row) => row.id),
+    extra: { queryLength: query.length },
+  });
+  const results: AnonymizationSearchResult[] = rows.map((row) => ({
+    personId: row.id,
+    name: `${row.firstName} ${row.lastName}`,
+    email: row.normalizedEmail,
+    anonymized: row.anonymizedAt !== null,
+  }));
+  return { results, limit: ANONYMIZATION_SEARCH_LIMIT };
+}
+
+/** One person's name, email and phone and how many registrations stay attached, audited before they are returned. */
+export async function openPersonForAnonymization(actorUserId: string, personId: string): Promise<AnonymizationPreview> {
+  const row = await getPrisma().person.findUnique({
+    where: { id: personId },
+    select: {
+      id: true, firstName: true, lastName: true, normalizedEmail: true, phone: true, anonymizedAt: true,
+      _count: { select: { heldRegistrations: true } },
+    },
+  });
+  if (!row) throw new AnonymizationScreenError("NOT_FOUND", "That person was not found.");
+  await auditCrossEventIdentityRead({
+    actorUserId,
+    surface: "ANONYMIZATION_PERSON_OPENED",
+    entityId: row.id,
+    resultIds: [row.id],
+  });
+  return {
+    personId: row.id,
+    anonymized: row.anonymizedAt !== null,
+    current: { name: `${row.firstName} ${row.lastName}`, email: row.normalizedEmail, phone: row.phone },
+    registrationCount: row._count.heldRegistrations,
+  };
+}
+
+/**
+ * Carries out the request. The reason is required and kept with the anonymization record (it is the service's
+ * approval reference and is never put in the audit log); the typed word must match exactly. The service writes the
+ * audit entry and the record in one transaction, and checks the system administrator again.
+ */
+export async function anonymizePersonFromScreen(input: { actorUserId: string; personId: string; reason: string; confirmation: string }) {
+  const reason = input.reason.trim();
+  if (reason.length < ANONYMIZATION_REFERENCE_MIN_LENGTH) {
+    throw new AnonymizationScreenError("INVALID_REASON", `A reason of at least ${ANONYMIZATION_REFERENCE_MIN_LENGTH} characters is required.`);
+  }
+  if (input.confirmation.trim() !== ANONYMIZATION_CONFIRMATION_WORD) {
+    throw new AnonymizationScreenError("CONFIRMATION_MISMATCH", `Type ${ANONYMIZATION_CONFIRMATION_WORD} exactly to confirm.`);
+  }
+  return anonymizePerson({ personId: input.personId, approvedByUserId: input.actorUserId, approvalReference: reason });
+}
+
+export { PersonAnonymizationError };

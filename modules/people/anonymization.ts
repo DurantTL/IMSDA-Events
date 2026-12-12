@@ -13,9 +13,9 @@ import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/dis
  * attached to the (now anonymous) person.
  *
  * This is deliberately a separate file and is not imported by the merge
- * module, and nothing in a merge function or route calls it. There is no
- * route or screen for it yet; it is a service function for an approved,
- * human-run request. The field list below is the single declared place that
+ * module, and nothing in a merge function or route calls it. Its only caller
+ * is the system administrator screen (`anonymization-staff.ts`, #1519), for
+ * an approved, human-run request. The field list below is the single declared place that
  * says what counts as personal on `Person` (the ADR's list can change it here).
  */
 export const PERSON_ANONYMIZED_FIELDS = ["firstName", "lastName", "normalizedEmail", "phone"] as const;
