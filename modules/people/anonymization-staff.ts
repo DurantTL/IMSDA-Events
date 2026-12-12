@@ -12,7 +12,6 @@ import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizatio
  */
 
 export const ANONYMIZATION_CONFIRMATION_WORD = "ANONYMIZE";
-export const ANONYMIZATION_SEARCH_MIN_LENGTH = 3;
 export const ANONYMIZATION_SEARCH_MAX_LENGTH = 100;
 export const ANONYMIZATION_SEARCH_LIMIT = 20;
 
@@ -27,7 +26,7 @@ export type AnonymizationPreview = {
 };
 
 export class AnonymizationScreenError extends Error {
-  constructor(readonly code: "QUERY_TOO_SHORT" | "NOT_FOUND" | "CONFIRMATION_MISMATCH" | "INVALID_REASON", message: string) {
+  constructor(readonly code: "NOT_FOUND" | "CONFIRMATION_MISMATCH" | "INVALID_REASON", message: string) {
     super(message);
     this.name = "AnonymizationScreenError";
   }
@@ -37,15 +36,21 @@ export function normalizeAnonymizationQuery(raw: string) {
   return raw.trim().replace(/\s+/g, " ").slice(0, ANONYMIZATION_SEARCH_MAX_LENGTH);
 }
 
-/** Finds people by name or email. Every search is written to the identity read audit (ids and query length only). */
+/**
+ * Finds people by name or email, as you type (docs/SITE-RULES.md S1, S2, S4). An empty search lists the first people in
+ * name order; each space-separated word must match the first name, last name or email, so "First Last" finds one
+ * person. Every search is written to the identity read audit (ids and query length only, never the words).
+ */
 export async function searchPeopleForAnonymization(actorUserId: string, rawQuery: string) {
   const query = normalizeAnonymizationQuery(rawQuery);
-  if (query.length < ANONYMIZATION_SEARCH_MIN_LENGTH) {
-    throw new AnonymizationScreenError("QUERY_TOO_SHORT", `Type at least ${ANONYMIZATION_SEARCH_MIN_LENGTH} characters of a name or email.`);
-  }
-  const contains = { contains: query, mode: "insensitive" as const };
+  const words = query.split(" ").filter((word) => word !== "");
   const rows = await getPrisma().person.findMany({
-    where: { OR: [{ firstName: contains }, { lastName: contains }, { normalizedEmail: contains }] },
+    where: {
+      AND: words.map((word) => {
+        const contains = { contains: word, mode: "insensitive" as const };
+        return { OR: [{ firstName: contains }, { lastName: contains }, { normalizedEmail: contains }] };
+      }),
+    },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
     take: ANONYMIZATION_SEARCH_LIMIT,
     select: { id: true, firstName: true, lastName: true, normalizedEmail: true, anonymizedAt: true },

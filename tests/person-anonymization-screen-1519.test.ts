@@ -18,6 +18,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/profile-photos/repository", () => ({ removeProfilePhotosForPerson: mocks.removeProfilePhotosForPerson }));
 
 import { POST as anonymizeRoute } from "@/app/api/people/[personId]/anonymize/route";
+import { GET as searchRoute } from "@/app/api/people/anonymization-search/route";
 import { PERSON_ANONYMIZED_REPLACEMENTS } from "@/modules/people/anonymization";
 import {
   ANONYMIZATION_CONFIRMATION_WORD,
@@ -37,6 +38,8 @@ const post = (body: unknown, personId = "person-1") =>
     new Request(`https://events.imsda.test/api/people/${personId}/anonymize`, { method: "POST", body: JSON.stringify(body) }),
     { params: Promise.resolve({ personId }) },
   );
+const search = (query: string) =>
+  (searchRoute as unknown as (request: Request) => Promise<Response>)(new Request(`https://events.imsda.test/api/people/anonymization-search?q=${encodeURIComponent(query)}`));
 const session = (globalRole: string | null) => mocks.getCurrentSession.mockResolvedValue({
   user: { id: "usr-admin", email: "admin@example.test", displayName: "Admin Person", globalRole },
 });
@@ -65,6 +68,18 @@ describe("POST anonymize a person (#1519)", () => {
     expect(mocks.getPrisma).not.toHaveBeenCalled();
     expect(person.updateMany).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("answers malformed or missing JSON with 400 INVALID_REQUEST, not 500", async () => {
+    for (const body of ["{not json", ""]) {
+      const response = await (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
+        new Request("https://events.imsda.test/api/people/person-1/anonymize", { method: "POST", body }),
+        { params: Promise.resolve({ personId: "person-1" }) },
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("INVALID_REQUEST");
+    }
+    expect(person.updateMany).not.toHaveBeenCalled();
   });
 
   it("requires a reason of at least five characters and the exact typed word, changing nothing otherwise", async () => {
@@ -128,10 +143,23 @@ describe("POST anonymize a person (#1519)", () => {
 });
 
 describe("finding and opening a person (#1519)", () => {
-  it("refuses a short query without reading or auditing", async () => {
-    await expect(searchPeopleForAnonymization("usr-admin", " ab ")).rejects.toMatchObject({ code: "QUERY_TOO_SHORT" });
-    expect(person.findMany).not.toHaveBeenCalled();
-    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  it("lists the first people for an empty search and audits it with a query length of zero", async () => {
+    person.findMany.mockResolvedValue([]);
+    const { results } = await searchPeopleForAnonymization("usr-admin", "   ");
+    expect(results).toEqual([]);
+    expect(person.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [] }, take: 20 }));
+    expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ surface: "ANONYMIZATION_PERSON_SEARCH", queryLength: 0 });
+  });
+
+  it("matches a full name by requiring every word in the first name, last name or email", async () => {
+    person.findMany.mockResolvedValue([]);
+    await searchPeopleForAnonymization("usr-admin", "  Avery   Sample ");
+    const word = (text: string) => {
+      const contains = { contains: text, mode: "insensitive" };
+      return { OR: [{ firstName: contains }, { lastName: contains }, { normalizedEmail: contains }] };
+    };
+    expect(person.findMany.mock.calls[0][0].where).toEqual({ AND: [word("Avery"), word("Sample")] });
+    expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ queryLength: 12 });
   });
 
   it("audits a search by ids and query length only, never the query", async () => {
@@ -158,6 +186,27 @@ describe("finding and opening a person (#1519)", () => {
   });
 });
 
+describe("GET the people search route (#1519)", () => {
+  it("is 401 without a session and 403 for everyone who is not a system administrator, reading nothing", async () => {
+    mocks.getCurrentSession.mockResolvedValue({ user: null });
+    expect((await search("avery")).status).toBe(401);
+    for (const role of [null, "CLUBS_ADMIN", "EVENTS_ADMIN"]) {
+      session(role);
+      expect((await search("avery")).status).toBe(403);
+    }
+    expect(person.findMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("returns the matches, never cached, for a system administrator", async () => {
+    person.findMany.mockResolvedValue([{ id: "person-1", firstName: "Avery", lastName: "Sample", normalizedEmail: "avery@example.test", anonymizedAt: null }]);
+    const response = await search("avery");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toEqual({ results: [{ personId: "person-1", name: "Avery Sample", email: "avery@example.test", anonymized: false }], limit: 20 });
+  });
+});
+
 describe("the screen (#1519)", () => {
   const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
 
@@ -177,5 +226,33 @@ describe("the screen (#1519)", () => {
     for (const text of ["Will be replaced", "Stays as it is", "Registrations", "Payments", "Consent and acknowledgment evidence", "The audit history", "cannot be undone"]) {
       expect(page).toContain(text);
     }
+  });
+});
+
+describe("the screen's search and result message (#1519)", () => {
+  const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
+
+  it("searches by fetch as you type and never puts the words in the page address", () => {
+    const page = read("app/(workspace)/people/anonymize/page.tsx");
+    expect(page).not.toMatch(/<form|method="get"|params\.q|searchPeopleForAnonymization/);
+    const box = read("components/person-anonymization-search.tsx");
+    expect(box).toContain("useClientSearch");
+    expect(box).toContain("/api/people/anonymization-search?q=");
+    expect(box).not.toMatch(/addressParam|writeAddressParams|router\.|history\./);
+    expect(box).not.toMatch(/<label[^>]*>[^]*<button[^]*<\/label>/);
+  });
+
+  it("hides the replaced and stays panels once anonymized, and says copied registration details are untouched", () => {
+    const page = read("app/(workspace)/people/anonymize/page.tsx");
+    expect(page).toMatch(/preview\.anonymized \? null : \(\s*<div className=\{styles\.panels\}>/);
+    expect(page).toContain("Names and contact details already copied into a registration are not changed by this.");
+  });
+
+  it("announces Anonymized. in a live region that is mounted first and takes focus", () => {
+    const form = read("components/person-anonymization-form.tsx");
+    expect(form).toContain('text: "Anonymized."');
+    expect(form).toMatch(/role="status" aria-live="polite"/);
+    expect(form).toContain("messageRef.current?.focus()");
+    expect(form).toContain("Done. The name, email and phone were replaced.");
   });
 });

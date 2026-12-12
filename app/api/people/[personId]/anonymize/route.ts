@@ -24,7 +24,9 @@ async function postHandler(request: Request, context: { params: Promise<{ person
   try {
     const actor = await requirePersonAnonymizationPermission();
     const { personId } = await context.params;
-    const input = inputSchema.parse(await request.json());
+    const body: unknown = await request.json().catch(() => undefined);
+    if (body === undefined) return json({ error: "INVALID_REQUEST", message: "Review the request and try again." }, { status: 400 });
+    const input = inputSchema.parse(body);
     const result = await anonymizePersonFromScreen({ actorUserId: actor.id, personId, ...input });
     return json({ personId: result.personId, alreadyAnonymized: result.alreadyAnonymized });
   } catch (error) {

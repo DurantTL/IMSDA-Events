@@ -167,6 +167,8 @@ describe("the identity routes refuse staff without identity permission and retur
     expect(routes).toEqual([
       // Anonymize one person after an approved deletion request (#1519): system administrators only, refused below.
       "[personId]/anonymize/route.ts",
+      // The audited people search that finds that person (#1519): system administrators only, tested in person-anonymization-screen-1519.
+      "anonymization-search/route.ts",
       "matches/[candidateId]/defer/route.ts",
       "matches/[candidateId]/dismiss/route.ts",
       "matches/[candidateId]/merge/route.ts",
