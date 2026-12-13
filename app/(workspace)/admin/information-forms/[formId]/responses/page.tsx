@@ -5,6 +5,7 @@ import { InformationFormResponsesView } from "@/components/information-form-resp
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { loadInformationFormResponsesPage } from "@/modules/information-forms/responses-page";
+import { parseResponseFilters, parseResponsesView, responsesHref } from "@/modules/information-forms/response-filters";
 import { informationFormPageViews } from "@/components/form-page-views";
 import { generalInformationConfig } from "@/components/registration-builder/information-mode";
 import { parseFormsHubReturn } from "@/modules/forms-hub/return";
@@ -16,30 +17,43 @@ export const dynamic = "force-dynamic";
 /** The responses of a general information form (#1150): system administrators only, like the general form APIs. */
 export default async function GeneralInformationFormResponsesPage({ params, searchParams }: {
   params: Promise<{ formId: string }>;
-  searchParams: Promise<{ response?: string; cursor?: string; returnTo?: string }>;
+  searchParams: Promise<{ response?: string; cursor?: string; returnTo?: string; q?: string; from?: string; to?: string; view?: string }>;
 }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
   if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   const { formId } = await params;
-  const { response, cursor, returnTo } = await searchParams;
+  const { response, cursor, returnTo, q, from, to, view: viewParam } = await searchParams;
+  const filters = parseResponseFilters({ q, from, to });
+  const view = parseResponsesView(viewParam);
   // "Back to All forms" only when the address came from the All forms list; it grants nothing (#1571).
   const hubBack = parseFormsHubReturn(returnTo);
   const keep = hubBack ? `returnTo=${encodeURIComponent(hubBack.href)}` : "";
-  const data = await loadInformationFormResponsesPage({ scope: "GENERAL" }, formId, { responseId: response, cursor });
+  const data = await loadInformationFormResponsesPage({ scope: "GENERAL" }, formId, { responseId: response, cursor, filters, view });
   if (!data) notFound();
   const base = `/admin/information-forms/${encodeURIComponent(formId)}/responses`;
+  const withKeep = keep ? `${base}?${keep}` : base;
   return (
     <>
     <AdminSectionHeaderFor back={hubBack ?? undefined} path={`/admin/information-forms/${formId}/responses`} section="system" />
     <InformationFormResponsesView
       views={informationFormPageViews(generalInformationConfig(), formId, "responses")}
-      closeHref={keep ? `${base}?${keep}` : base}
+      closeHref={responsesHref(withKeep, filters, { view })}
+      clearHref={responsesHref(withKeep, { q: "", from: "", to: "" }, { view })}
+      filters={filters}
+      view={view}
+      summary={data.summary}
+      allTotal={data.allTotal}
+      formAction={base}
+      hiddenParams={hubBack ? { returnTo: hubBack.href } : {}}
+      viewHref={(next) => responsesHref(withKeep, filters, { view: next })}
+      previousHref={data.selected?.previousId ? responsesHref(withKeep, filters, { view, response: data.selected.previousId }) : null}
+      followingHref={data.selected?.nextId ? responsesHref(withKeep, filters, { view, response: data.selected.nextId }) : null}
       exportHref={`/api/admin/information-forms/${encodeURIComponent(formId)}/responses/export`}
       membersExportHref={data.hasMemberList ? `/api/admin/information-forms/${encodeURIComponent(formId)}/responses/export?format=members` : undefined}
       formName={data.name}
-      nextHref={data.nextCursor ? `${base}?cursor=${encodeURIComponent(data.nextCursor)}${keep ? `&${keep}` : ""}` : null}
-      rowHref={(id) => `${base}?response=${encodeURIComponent(id)}${keep ? `&${keep}` : ""}`}
+      nextHref={data.nextCursor ? responsesHref(withKeep, filters, { view, cursor: data.nextCursor }) : null}
+      rowHref={(id) => responsesHref(withKeep, filters, { view, response: id })}
       rows={data.rows}
       selected={data.selected}
       total={data.total}

@@ -10,15 +10,18 @@ import { InformationFormResponsesView } from "@/components/information-form-resp
 import { resolveEventContext } from "@/modules/events/selection";
 import { parseFormsHubReturn } from "@/modules/forms-hub/return";
 import { loadInformationFormResponsesPage } from "@/modules/information-forms/responses-page";
+import { parseResponseFilters, parseResponsesView, responsesHref } from "@/modules/information-forms/response-filters";
 
 export const metadata: Metadata = { title: staffPageTitles.formResponses };
 export const dynamic = "force-dynamic";
 
 /** The responses of an event's information form (#1150): MANAGE_FORMS on the event, like the event form APIs. */
 export default async function EventInformationFormResponsesPage({ searchParams }: {
-  searchParams: Promise<{ event?: string; form?: string; response?: string; cursor?: string; returnTo?: string }>;
+  searchParams: Promise<{ event?: string; form?: string; response?: string; cursor?: string; returnTo?: string; q?: string; from?: string; to?: string; view?: string }>;
 }) {
-  const { event: requested, form: formId, response, cursor, returnTo } = await searchParams;
+  const { event: requested, form: formId, response, cursor, returnTo, q, from, to, view: viewParam } = await searchParams;
+  const filters = parseResponseFilters({ q, from, to });
+  const view = parseResponsesView(viewParam);
   const { event, permissions } = await resolveEventContext(requested);
   if (!permissions.includes("MANAGE_FORMS")) {
     // The page draws its own title (#1572), so the restricted state keeps the page's one h1 too.
@@ -30,7 +33,7 @@ export default async function EventInformationFormResponsesPage({ searchParams }
     );
   }
   if (!formId) notFound();
-  const data = await loadInformationFormResponsesPage({ scope: "EVENT", eventId: event.id }, formId, { responseId: response, cursor });
+  const data = await loadInformationFormResponsesPage({ scope: "EVENT", eventId: event.id }, formId, { responseId: response, cursor, filters, view });
   if (!data) notFound();
   const { user } = await getCurrentSession();
   const config = eventInformationConfig(event, user?.globalRole === "SYSTEM_ADMIN");
@@ -42,12 +45,22 @@ export default async function EventInformationFormResponsesPage({ searchParams }
     <InformationFormResponsesView
       views={informationFormPageViews(config, formId, "responses")}
       back={hubBack ?? { href: informationListHref(config), label: "Back to information forms" }}
-      closeHref={base}
+      closeHref={responsesHref(base, filters, { view })}
+      clearHref={responsesHref(base, { q: "", from: "", to: "" }, { view })}
+      filters={filters}
+      view={view}
+      summary={data.summary}
+      allTotal={data.allTotal}
+      formAction="/information-forms/responses"
+      hiddenParams={{ event: event.id, form: formId, ...(hubBack ? { returnTo: hubBack.href } : {}) }}
+      viewHref={(next) => responsesHref(base, filters, { view: next })}
+      previousHref={data.selected?.previousId ? responsesHref(base, filters, { view, response: data.selected.previousId }) : null}
+      followingHref={data.selected?.nextId ? responsesHref(base, filters, { view, response: data.selected.nextId }) : null}
       exportHref={`/api/events/${encodeURIComponent(event.id)}/information-forms/${encodeURIComponent(formId)}/responses/export`}
       membersExportHref={data.hasMemberList ? `/api/events/${encodeURIComponent(event.id)}/information-forms/${encodeURIComponent(formId)}/responses/export?format=members` : undefined}
       formName={data.name}
-      nextHref={data.nextCursor ? `${base}&cursor=${encodeURIComponent(data.nextCursor)}` : null}
-      rowHref={(id) => `${base}&response=${encodeURIComponent(id)}`}
+      nextHref={data.nextCursor ? responsesHref(base, filters, { view, cursor: data.nextCursor }) : null}
+      rowHref={(id) => responsesHref(base, filters, { view, response: id })}
       rows={data.rows}
       selected={data.selected}
       total={data.total}

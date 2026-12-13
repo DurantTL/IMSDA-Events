@@ -1,0 +1,23 @@
+/* The staff responses page (#2219): the search and dates, the summary and the step-through links. */
+.filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: end; margin: 0 0 16px; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field input[type="date"] { min-height: var(--touch-target, 44px); width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field .searchBox input { min-height: var(--touch-target, 44px); border: 0; padding: 0; background: transparent; width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.views { margin: 0 0 16px; }
+.empty { margin: 0 0 12px; }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.steps a, .steps span { display: inline-flex; align-items: center; min-height: var(--touch-target, 44px); }
+.note { margin: 0 0 12px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--muted); }
+.questions { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.question { display: grid; gap: 8px; min-width: 0; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.questionTitle { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; color: var(--imsda-navy); overflow-wrap: anywhere; }
+.answered { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--muted); }
+.choices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.choiceLine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.choiceName { min-width: 0; overflow-wrap: anywhere; }
+.choiceCount { font-weight: 700; white-space: nowrap; }
+.track { height: 8px; margin-top: 4px; border-radius: var(--radius-element); background: var(--line); overflow: hidden; }
+.bar { display: block; height: 100%; background: var(--imsda-navy); }
+.recent { display: grid; gap: 6px; margin: 0; padding: 0 0 0 18px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.recent li { overflow-wrap: anywhere; white-space: pre-wrap; }
