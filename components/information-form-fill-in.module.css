@@ -1,0 +1,5 @@
+/* An Information block inside the public information form (#2185): it spans the whole row of the form grid. */
+.informationRow {
+  grid-column: 1 / -1;
+  min-width: 0;
+}

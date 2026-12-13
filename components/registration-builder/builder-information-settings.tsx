@@ -6,6 +6,8 @@ import Link from "next/link";
 import { ExternalLink, Lock, LockOpen } from "lucide-react";
 import { useLoadedBuilder } from "./builder-context";
 import { informationPublicPath, informationResponsesHref, isoToLocalInput, localInputToIso, type InformationFillAccess } from "./information-mode";
+import { isDisplayOnlyDefinition } from "@/modules/information-forms/definition";
+import { PeopleLists } from "./people-lists";
 import { useHydrated } from "./use-editor-layout";
 import { parseAlertRecipients } from "@/modules/club-forms/alert-recipients";
 import { INFORMATION_FORM_ALERT_MAX_RECIPIENTS } from "@/modules/information-forms/domain";
@@ -22,7 +24,7 @@ function statusText(status: "DRAFT" | "OPEN" | "CLOSED", hasPublished: boolean) 
 }
 
 function SettingsFields() {
-  const { selectedForm, publishedVersion, information, busy, saveInformationSettings, setInformationStatus } = useLoadedBuilder();
+  const { selectedForm, definition, publishedVersion, information, busy, saveInformationSettings, setInformationStatus } = useLoadedBuilder();
   const current = selectedForm.information;
   const [fillAccess, setFillAccess] = useState<InformationFillAccess>(current?.fillAccess ?? "ANYONE_WITH_LINK");
   const [opens, setOpens] = useState(isoToLocalInput(current?.opensAt ?? null));
@@ -54,6 +56,12 @@ function SettingsFields() {
 
   return (
     <>
+      {isDisplayOnlyDefinition(definition) && (
+        <section className="panel fb-info-display-only" aria-labelledby="fb-info-display-only-title">
+          <div className="section-heading"><div><p className="eyebrow">Display only</p><h2 id="fb-info-display-only-title">This form only shows information</h2></div></div>
+          <p className="fb-hint">It has no questions, so it collects no answers and its public page has no Submit button. Add a question in the builder to turn it into a form people answer.</p>
+        </section>
+      )}
       <section className="panel fb-info-settings" aria-labelledby="fb-info-access-title">
         <div className="section-heading"><div><p className="eyebrow">Who can answer</p><h2 id="fb-info-access-title">Fill access and dates</h2></div></div>
         <fieldset className="fb-info-access" disabled={busy !== null}>
@@ -73,6 +81,7 @@ function SettingsFields() {
         {problem && <p className="form-error" role="alert">{problem}</p>}
         <button className="fb-btn outline" type="button" disabled={!changed || busy !== null} onClick={save}>{busy === "settings" ? "Saving…" : "Save settings"}</button>
       </section>
+      <PeopleLists information={information} />
       <section className="panel fb-info-alerts" aria-labelledby="fb-info-alerts-title">
         <div className="section-heading"><div><p className="eyebrow">Email</p><h2 id="fb-info-alerts-title">Email when a response arrives</h2></div></div>
         {!information.canEditRecipients ? (

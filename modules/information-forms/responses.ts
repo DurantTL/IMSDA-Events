@@ -2,8 +2,8 @@ import "server-only";
 
 import { InformationFormStatus, InformationFormVersionStatus, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { fieldDisplayLabel, isFieldVisible, validateTestResponses } from "@/modules/forms/definition";
-import { parseInformationFormDefinition, parseStoredInformationFormDefinition, informationFormFields, type InformationFormDefinition } from "@/modules/information-forms/definition";
+import { fieldDisplayLabel, isFieldVisible, isInformationField, validateTestResponses } from "@/modules/forms/definition";
+import { isDisplayOnlyDefinition, parseInformationFormDefinition, parseStoredInformationFormDefinition, informationFormFields, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { InformationFormError } from "@/modules/information-forms/errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
@@ -34,6 +34,7 @@ export const MAX_EXPORT_ROWS = 20_000;
  */
 export function labelAnswers(definition: InformationFormDefinition, answers: Record<string, unknown>): LabelledAnswer[] {
   return informationFormFields(definition).flatMap((field) => {
+    if (isInformationField(field)) return [];
     const value = answers[field.key];
     if (value === undefined || value === null || value === "") return [];
     return [{ key: field.key, label: fieldDisplayLabel(field), type: field.type, value }];
@@ -134,6 +135,7 @@ export async function buildInformationFormResponsesCsv(target: InformationFormTa
   const columns = new Map<string, string>();
   for (const version of versions) {
     for (const field of informationFormFields(parseStoredInformationFormDefinition(version.definition))) {
+      if (isInformationField(field)) continue;
       if (!columns.has(field.key)) columns.set(field.key, fieldDisplayLabel(field));
     }
   }
@@ -261,13 +263,17 @@ export async function storeInformationFormResponse(input: {
     throw new InformationFormError("ALREADY_ANSWERED", "You have already answered this form. Thank you.");
   }
   const definition = parseInformationFormDefinition(version.definition);
+  // A display-only form (#2185) shows information and has nothing to answer, so no answer is stored whatever page sent it.
+  if (isDisplayOnlyDefinition(definition)) throw new InformationFormError("NOT_ALLOWED", "This form only shows information. It does not take answers.");
   // Only keys the version asks (and shows) are kept, so a stray key can never be stored.
   const answers: Record<string, unknown> = {};
   for (const field of informationFormFields(definition)) {
+    if (isInformationField(field)) continue;
     if (isFieldVisible(field, input.answers) && input.answers[field.key] !== undefined) answers[field.key] = input.answers[field.key];
   }
   // A member list's rows are tidied (trimmed text, a typed age) so the stored answer and its export read the same everywhere.
   for (const field of informationFormFields(definition)) {
+    if (isInformationField(field)) continue;
     const rows = answers[field.key];
     if (field.type === "MEMBER_LIST" && Array.isArray(rows)) answers[field.key] = rows.map(normalizeMemberRow);
   }

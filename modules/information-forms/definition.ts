@@ -1,4 +1,4 @@
-import { formTemplateDefinitionSchema, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
+import { INFORMATION_PLACEHOLDER_TEXT, formTemplateDefinitionSchema, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { isSensitiveField, isSensitiveFieldText } from "@/modules/forms/sensitive-fields";
 import { isVerbatimAllowedText } from "@/modules/information-forms/verbatim-texts";
 
@@ -68,7 +68,6 @@ function fieldRefusals(field: RegistrationFormField): string[] {
   if (field.latePricing || field.pricingWindows || field.basePricingLabel) reasons.push("information forms cannot carry late pricing");
   if (field.creditCentsPerUnit !== undefined || field.capUnitsAtAttendeeCount) reasons.push("information forms cannot carry credits");
   if (field.type === "SIGNATURE") reasons.push("information forms cannot carry typed signatures");
-  if (field.type === "INFORMATION") reasons.push("information forms cannot carry information blocks");
   if (field.type === "CALCULATED") reasons.push("information forms cannot carry calculated (priced) fields");
   if (field.scope === "ATTENDEE") reasons.push("information forms have no attendee roster, so every field applies to the whole response");
   if (field.optionSource === "ATTENDEE_TYPES") reasons.push("information forms cannot ask for an attendee type");
@@ -144,6 +143,39 @@ export function parseInformationFormDefinition(input: unknown): InformationFormD
 /** Every field of a definition in order. */
 export function informationFormFields(definition: InformationFormDefinition) {
   return definition.sections.flatMap((section) => section.fields);
+}
+
+/**
+ * A display-only form (#2185): every field is an Information block, so it shows a notice, instructions or a handout and
+ * collects no answers. It is derived from the definition, not stored, so there is no second setting to fall out of step.
+ */
+export function isDisplayOnlyDefinition(definition: InformationFormDefinition) {
+  const fields = informationFormFields(definition);
+  return fields.length > 0 && fields.every((field) => field.type === "INFORMATION");
+}
+
+/** True while a display-only form's Information block still holds the starter text, so nothing real has been written yet. */
+export function hasStarterInformationText(definition: InformationFormDefinition) {
+  return isDisplayOnlyDefinition(definition) && informationFormFields(definition).some((field) => field.information?.text.trim() === INFORMATION_PLACEHOLDER_TEXT);
+}
+
+/** The starting definition of a display-only form: one Information block and no questions. */
+export function blankDisplayOnlyFormDefinition(title: string): InformationFormDefinition {
+  return parseInformationFormDefinition({
+    title,
+    description: "",
+    // Never shown (nothing is sent), but the shared definition needs one.
+    confirmationMessage: "Thank you.",
+    sections: [{
+      id: "section_information",
+      title: "Information",
+      description: "",
+      fields: [{
+        id: "field_information", key: "information", label: "Notice", helpText: "", type: "INFORMATION", scope: "REGISTRATION", required: false, options: [],
+        information: { text: INFORMATION_PLACEHOLDER_TEXT },
+      }],
+    }],
+  });
 }
 
 /** A small, safe starting definition for a form made without a template. */

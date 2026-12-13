@@ -8,9 +8,12 @@ import { DraftRestoredNotice } from "@/components/draft-restored-notice";
 import { useAnswerDraft } from "@/components/use-answer-draft";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { SubmitButton } from "@/components/submit-button";
+import { InformationBlock } from "@/components/information-block";
 import { FieldInput } from "@/components/club-form-fill-in";
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { InformationMemberListInput, withoutBlankMemberRows } from "@/components/information-member-list-input";
+import { isDisplayOnlyDefinition } from "@/modules/information-forms/definition";
+import styles from "./information-form-fill-in.module.css";
 import { fieldRuns, isFieldVisible, memberListProblems, typedAnswerProblem, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 
 type Issue = { key?: string; message: string };
@@ -118,6 +121,25 @@ export function InformationFormFillIn({ definition, slug, eventSlug, disableDraf
     );
   }
 
+  if (isDisplayOnlyDefinition(definition)) {
+    // A display-only form (#2185): the blocks and nothing to answer, so no Submit, honeypot or security check.
+    return (
+      <div className="club-form-fill information-form-fill information-form-display">
+        {definition.sections.map((section) => {
+          const blocks = section.fields.filter((field) => isFieldVisible(field, {}));
+          if (blocks.length === 0) return null;
+          return (
+            <section className="public-manage-card form-stack" key={section.id}>
+              <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
+              {section.description && <p className="field-help">{section.description}</p>}
+              {blocks.map((field) => <InformationBlock field={field} key={field.id} />)}
+            </section>
+          );
+        })}
+      </div>
+    );
+  }
+
   return (
     <form className="club-form-fill information-form-fill" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {answerDraft.notice && (
@@ -135,7 +157,10 @@ export function InformationFormFillIn({ definition, slug, eventSlug, disableDraf
             <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
             {section.description && <p className="field-help">{section.description}</p>}
             {fieldRuns(fields).map((run, runIndex) => {
-              const inputs = run.fields.map((field) => field.type === "MEMBER_LIST" ? (
+              const inputs = run.fields.map((field) => field.type === "INFORMATION" ? (
+                // Shown, never answered (#2185): the block spans the whole row.
+                <div className={styles.informationRow} key={field.id}><InformationBlock field={field} /></div>
+              ) : field.type === "MEMBER_LIST" ? (
                 <InformationMemberListInput
                   field={field}
                   key={field.id}

@@ -75,6 +75,11 @@ export function informationApiBase(config: InformationBuilderConfig) {
   return config.scope === "EVENT" ? `/api/events/${encodeURIComponent(config.eventId ?? "")}/information-forms` : "/api/admin/information-forms";
 }
 
+/** The saved people lists (#2185) of the same scope as the forms: general lists, or the event's. */
+export function rosterApiBase(config: InformationBuilderConfig) {
+  return config.scope === "EVENT" ? `/api/events/${encodeURIComponent(config.eventId ?? "")}/form-rosters` : "/api/admin/form-rosters";
+}
+
 export function informationFormApiPath(config: InformationBuilderConfig, formId: string, suffix = "") {
   return `${informationApiBase(config)}/${encodeURIComponent(formId)}${suffix}`;
 }

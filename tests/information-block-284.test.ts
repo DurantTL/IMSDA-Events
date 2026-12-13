@@ -78,14 +78,15 @@ describe("the Information block field (#284)", () => {
     expect(formFieldSchema.safeParse(info({ options: ["A", "B"] })).success).toBe(false);
   });
 
-  it("is added from the builder palette as a valid block and hidden in information mode", () => {
+  it("is added from the builder palette as a valid block and offered in information mode (#2185)", () => {
     const entry = paletteRegistry.getSnapshot().entries.find((candidate) => candidate.id === "type:INFORMATION");
     expect(entry).toBeTruthy();
     const added = entry!.add({ existingFields: [], newId: () => "new_id" }).fields[0]!;
     expect(added).toMatchObject({ type: "INFORMATION", required: false, scope: "REGISTRATION", information: { text: INFORMATION_PLACEHOLDER_TEXT } });
     expect(formFieldSchema.safeParse(added).success).toBe(true);
-    expect(informationEntryAllowed(entry!)).toBe(false);
-    expect(informationFormDefinitionIssues(definition([info()], false) as never).length).toBeGreaterThan(0);
+    // #2185: an information form may carry blocks (a display-only form is made of them).
+    expect(informationEntryAllowed(entry!)).toBe(true);
+    expect(informationFormDefinitionIssues(definition([info()], false) as never).filter((issue) => issue.fieldKey === "info_one")).toEqual([]);
   });
 
   it("starts with text when a field becomes one, and drops it when it stops", () => {

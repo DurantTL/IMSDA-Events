@@ -1,0 +1,61 @@
+/* Saved people lists in the form creator (#2185). */
+.panel {
+  display: grid;
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.row > label,
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.row > label {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.row input,
+.field select,
+.field textarea {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.file {
+  padding-block: 8px;
+}
+
+.tableWrap {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+}
+
+.remove {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.result {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  background: var(--secondary-bg);
+}
