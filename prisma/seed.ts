@@ -111,6 +111,9 @@ async function main() {
     },
   });
 
+  // Health record retention periods (#2139): the defaults the code has always used; a system administrator edits them.
+  await prisma.healthRetentionSettings.upsert({ where: { id: "health-retention" }, update: {}, create: { id: "health-retention" } });
+
   const admin = await prisma.user.upsert({
     where: { email: "admin@imsda-events.test" },
     update: { displayName: "Morgan Event Admin" },

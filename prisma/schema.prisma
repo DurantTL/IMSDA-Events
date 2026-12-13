@@ -9893,6 +9893,22 @@ enum HealthSnapshotHoldScope {
   EVENT
 }
 
+/// The one conference-wide record of health record retention periods (#2139). Read through
+/// `modules/health-records/retention-settings.ts`, with the constants in `snapshot-retention.ts` as the fallback when the
+/// row is missing. Sealing reads the first three; the rest are recorded for later and nothing reads them yet. The values
+/// are proposed guidance, not verified requirements. Every change is audited (old value, new value, who, reason).
+model HealthRetentionSettings {
+  id                               String   @id @default("health-retention")
+  minorKeepUntilAge                Int      @default(26)
+  adultYearsAfterEvent             Int      @default(5)
+  graceDays                        Int      @default(90)
+  campStaffYearsAfterLeaving       Int      @default(7)
+  incidentMinorKeepUntilAge        Int      @default(31)
+  settledClaimYearsAfterSettlement Int      @default(7)
+  updatedAt                        DateTime @default(now()) @updatedAt
+  updatedByUserId                  String?
+}
+
 /// A sealed, immutable copy of one person's health record and consent as it stood
 /// for one event (#924, ADR 0005 Addendum B). One per person per event. Every
 /// field is a `HealthRecordSnapshotField` row sealed with `lib/secret-box.ts` under

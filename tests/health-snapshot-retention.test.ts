@@ -4,7 +4,11 @@ import {
   HEALTH_SNAPSHOT_GRACE_DAYS,
   HEALTH_SNAPSHOT_RETENTION,
   addYearsToCalendarDate,
+  DEFAULT_HEALTH_RETENTION_PERIODS,
+  HEALTH_RETENTION_BOUNDS,
   computeSnapshotExpiry,
+  invalidRetentionPeriods,
+  loweredRetentionPeriods,
   reportedAgeAtEvent,
   snapshotDeleteFrom,
   snapshotExpired,
@@ -140,5 +144,50 @@ describe("reportedAgeAtEvent", () => {
   it("skips a row with no age and returns null when none has one", () => {
     expect(reportedAgeAtEvent([{ clubYear: "2026-27", reportedAge: null }, { clubYear: "2027-28", reportedAge: 14 }], "2026-27")).toBe(13);
     expect(reportedAgeAtEvent([{ clubYear: "2026-27", reportedAge: null }], "2026-27")).toBeNull();
+  });
+});
+
+describe("editable retention periods (#2139)", () => {
+  it("defaults to today's constants", () => {
+    expect(DEFAULT_HEALTH_RETENTION_PERIODS).toEqual({
+      minorKeepUntilAge: 26, adultYearsAfterEvent: 5, graceDays: HEALTH_SNAPSHOT_GRACE_DAYS,
+      campStaffYearsAfterLeaving: 7, incidentMinorKeepUntilAge: 31, settledClaimYearsAfterSettlement: 7,
+    });
+    const input = { ...event, birthDate: "2012-08-20", reportedAge: null, attendeeType: "YOUTH" };
+    expect(computeSnapshotExpiry(input, DEFAULT_HEALTH_RETENTION_PERIODS)).toEqual(computeSnapshotExpiry(input));
+  });
+
+  it("uses a changed minor age", () => {
+    const result = computeSnapshotExpiry({ ...event, birthDate: "2012-08-20", reportedAge: null, attendeeType: "YOUTH" }, { ...DEFAULT_HEALTH_RETENTION_PERIODS, minorKeepUntilAge: 21 });
+    expect(result).toMatchObject({ ageBasis: "MINOR", expiresOn: "2033-08-20" });
+    // The unknown-age reading follows the same age: reported 12, born 2015-03-12 at the latest, 21 in 2036.
+    expect(computeSnapshotExpiry({ ...event, birthDate: null, reportedAge: 12, attendeeType: "YOUTH" }, { ...DEFAULT_HEALTH_RETENTION_PERIODS, minorKeepUntilAge: 21 }).expiresOn).toBe("2036-03-12");
+  });
+
+  it("uses changed adult years", () => {
+    const result = computeSnapshotExpiry({ ...event, birthDate: "1985-01-02", reportedAge: null, attendeeType: "STAFF" }, { ...DEFAULT_HEALTH_RETENTION_PERIODS, adultYearsAfterEvent: 7 });
+    expect(result.expiresOn).toBe("2034-03-14");
+  });
+
+  it("uses changed grace days in the stored delete-from instant", () => {
+    const base = computeSnapshotExpiry({ ...event, birthDate: "2012-08-20", reportedAge: null, attendeeType: "YOUTH" });
+    const none = computeSnapshotExpiry({ ...event, birthDate: "2012-08-20", reportedAge: null, attendeeType: "YOUTH" }, { ...DEFAULT_HEALTH_RETENTION_PERIODS, graceDays: 0 });
+    expect(none.expiresAt.toISOString()).toBe("2038-08-21T05:00:00.000Z");
+    expect(none.expiresAt.getTime()).toBeLessThan(base.expiresAt.getTime());
+    expect(snapshotDeleteFrom("2038-08-20", 0).toISOString()).toBe("2038-08-21T05:00:00.000Z");
+    expect(snapshotDeleteFrom("2038-08-20")).toEqual(base.expiresAt);
+  });
+
+  it("checks bounds: whole numbers only", () => {
+    expect(invalidRetentionPeriods(DEFAULT_HEALTH_RETENTION_PERIODS)).toEqual([]);
+    const bad = { ...DEFAULT_HEALTH_RETENTION_PERIODS, minorKeepUntilAge: 17, adultYearsAfterEvent: 0, graceDays: 366, campStaffYearsAfterLeaving: 7.5, incidentMinorKeepUntilAge: 41, settledClaimYearsAfterSettlement: 51 };
+    expect(invalidRetentionPeriods(bad)).toHaveLength(6);
+    expect(invalidRetentionPeriods({ ...DEFAULT_HEALTH_RETENTION_PERIODS, minorKeepUntilAge: HEALTH_RETENTION_BOUNDS.minorKeepUntilAge.max, graceDays: 0 })).toEqual([]);
+    expect(invalidRetentionPeriods({ ...DEFAULT_HEALTH_RETENTION_PERIODS, graceDays: Number.NaN })).toEqual(["graceDays"]);
+  });
+
+  it("finds which values were lowered", () => {
+    expect(loweredRetentionPeriods(DEFAULT_HEALTH_RETENTION_PERIODS, { ...DEFAULT_HEALTH_RETENTION_PERIODS, minorKeepUntilAge: 21, graceDays: 120 })).toEqual(["minorKeepUntilAge"]);
+    expect(loweredRetentionPeriods(DEFAULT_HEALTH_RETENTION_PERIODS, { ...DEFAULT_HEALTH_RETENTION_PERIODS, graceDays: 120 })).toEqual([]);
   });
 });
