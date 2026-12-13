@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import styles from "./block-builder.module.css";
 
-/** Starts a block email draft (#2190): a name, then the builder opens. Nothing is sent. */
-export function NewBlockDraftForm() {
+/** Starts a block email draft (#2190), for staff or for one club: a name, then the builder opens. Nothing is sent. */
+export function NewBlockDraftForm({ apiBase = "/api/admin/message-drafts", openBase = "/admin/clubs/message-builder", nameHelp = "Only staff see this name. It is never put in an email." }: { apiBase?: string; openBase?: string; nameHelp?: string } = {}) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -17,7 +17,7 @@ export function NewBlockDraftForm() {
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/admin/message-drafts", {
+      const response = await fetch(apiBase, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title }),
@@ -28,7 +28,7 @@ export function NewBlockDraftForm() {
         setBusy(false);
         return;
       }
-      router.push(`/admin/clubs/message-builder/${encodeURIComponent(body.id)}`);
+      router.push(`${openBase}/${encodeURIComponent(body.id)}`);
     } catch {
       setError("The draft could not be started. Check your connection and try again.");
       setBusy(false);
@@ -40,7 +40,7 @@ export function NewBlockDraftForm() {
       <label className={styles.field}>
         Name for the draft
         <input maxLength={120} name="title" onChange={(event) => setTitle(event.target.value)} placeholder="Winter Camporee reminder" required value={title} />
-        <span className={styles.help}>Only staff see this name. It is never put in an email.</span>
+        <span className={styles.help}>{nameHelp}</span>
       </label>
       <div>
         <button className="primary-button" disabled={busy || title.trim().length === 0} type="submit">{busy ? "Starting…" : "Start a draft"}</button>

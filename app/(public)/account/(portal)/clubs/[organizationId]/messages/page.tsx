@@ -42,6 +42,9 @@ export default async function ClubMessagesPage({ params }: { params: Promise<{ o
           People who opted out of announcements, or whose address can&apos;t receive email, are left out. Replies come to you.
           {" "}You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; the history is kept.
         </p>
+        <p className="quiet-copy">
+          New: <a href={`${base}/messages/drafts`}>build an email from blocks</a>. You can save drafts, preview them and send a test to yourself. Sending a block email to your club comes next.
+        </p>
         {undeliveredCount > 0 ? (
           <p className="inline-notice error" role="status">
             {undeliveredCount === 1 ? "1 email from your recent messages did not arrive." : `${undeliveredCount} emails from your recent messages did not arrive.`}

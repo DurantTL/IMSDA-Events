@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isClubBlockType } from "@/modules/content-blocks/block-catalog";
 import {
   MAX_BLOCKS, MAX_EVENT_LIST_ITEMS, BLOCK_DOCUMENT_SCHEMA_VERSION,
   bannerBlockSchema, buttonBlockSchema, eventListBlockSchema, eventListItemSchema, headerBlockSchema, messageBlockSchema,
@@ -38,6 +39,20 @@ export const draftDocumentSchema = z.object({
   });
 });
 
+/**
+ * A club's document (#2190): the same shared shapes, limited to the club block set, and a story with no photo (a club has
+ * no image picker). Everything else about a document is unchanged, so a club draft is never more than a staff draft.
+ */
+export const clubDraftDocumentSchema = draftDocumentSchema.superRefine((doc, ctx) => {
+  doc.blocks.forEach((block, index) => {
+    if (!isClubBlockType(block.type)) {
+      ctx.addIssue({ code: "custom", path: ["blocks", index, "type"], message: "That kind of block is not available for club emails." });
+    } else if (block.type === "story" && block.image) {
+      ctx.addIssue({ code: "custom", path: ["blocks", index, "image"], message: "Photos are not available for club emails yet." });
+    }
+  });
+});
+
 const oneLine = (max: number) => z.string().max(max).refine((value) => !/[\r\n\u0000-\u001f\u007f]/.test(value), "Use one line of plain text.");
 
 /** What a save carries. The document is checked here and again by the repository before it is written. */
@@ -59,6 +74,11 @@ export const previewInputSchema = z.object({
   preheader: oneLine(DRAFT_PREHEADER_MAX),
   document: draftDocumentSchema,
 }).strict();
+
+/** The same save, preview and create shapes for a club's draft: only the document differs. */
+export const clubMessageDraftInputSchema = messageDraftInputSchema.extend({ document: clubDraftDocumentSchema }).strict();
+export const clubMessageDraftUpdateSchema = clubMessageDraftInputSchema.extend({ baseUpdatedAt: z.string().datetime() }).strict();
+export const clubPreviewInputSchema = previewInputSchema.extend({ document: clubDraftDocumentSchema }).strict();
 
 export type MessageDraftInput = z.infer<typeof messageDraftInputSchema>;
 /** A draft's document: the shared block shapes, except that a link may still be unfinished. Never sent as it is; see `toSendableDocument`. */

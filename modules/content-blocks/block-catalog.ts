@@ -9,6 +9,17 @@ import type { Block, BlockType } from "@/modules/content-blocks/schema";
 export const BUILDER_BLOCK_TYPES = ["header", "message", "story", "scripture", "eventList", "button", "divider", "spacer", "footer"] as const satisfies readonly BlockType[];
 export type BuilderBlockType = (typeof BUILDER_BLOCK_TYPES)[number];
 
+/**
+ * The smaller set a club's director may use (#2190): plain words, a verse, a button, spacing. No photo blocks and no
+ * event list (the event list is for staff pointing at conference events). The server holds clubs to this list when a
+ * draft is saved, previewed or opened, so hiding a button on the screen is never the only guard.
+ */
+export const CLUB_BLOCK_TYPES = ["header", "message", "story", "scripture", "button", "divider", "spacer", "footer"] as const satisfies readonly BuilderBlockType[];
+
+export function isClubBlockType(type: string): type is (typeof CLUB_BLOCK_TYPES)[number] {
+  return (CLUB_BLOCK_TYPES as readonly string[]).includes(type);
+}
+
 const LABELS: Record<BlockType, string> = {
   header: "Header",
   banner: "Banner photo",
