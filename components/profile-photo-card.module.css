@@ -7,3 +7,5 @@
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions button { min-height: 44px; }
 .help { margin: 0; }
+.consentRow { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.consentRow input { width: 20px; height: 20px; flex: none; margin: 0; }

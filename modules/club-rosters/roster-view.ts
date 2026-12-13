@@ -86,7 +86,7 @@ export function rosterColumns(options: { birthDatesShown: boolean; showGender: b
   ];
 }
 
-export type RosterMenuItem = "honors" | "health" | "healthOnFile" | "driver" | "remove";
+export type RosterMenuItem = "honors" | "health" | "healthOnFile" | "driver" | "photo" | "remove";
 
 export type RosterRowTools = {
   /** The one visible, labelled task: Edit, or Emergency contacts on a read-only next-year row, or none. */
@@ -109,6 +109,8 @@ export function rosterRowTools(options: {
   hasHealthOnFileNote: boolean;
   /** The approved-driver toggle (#1695): the club's director or deputy, on an adult or staff row. */
   canSetDriver?: boolean;
+  /** The photo link (#1640): a director or deputy, only when the switch is on and the row is an adult with no account. */
+  canAddPhoto?: boolean;
 }): RosterRowTools {
   if (options.readOnly) {
     return { primary: options.canEditContacts ? "contacts" : null, honorsButton: options.hasHonors, menu: [] };
@@ -118,6 +120,7 @@ export function rosterRowTools(options: {
   if (options.hasHealthLink) menu.push("health");
   if (options.hasHealthOnFileNote) menu.push("healthOnFile");
   if (options.canSetDriver) menu.push("driver");
+  if (options.canAddPhoto) menu.push("photo");
   menu.push("remove");
   return { primary: "edit", honorsButton: false, menu };
 }

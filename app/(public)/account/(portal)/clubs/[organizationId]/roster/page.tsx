@@ -27,6 +27,8 @@ import { HealthRecordError } from "@/modules/health-records/errors";
 import { healthEntryStatusesForMembers, healthRecordFlagsForRoster, healthSummariesForMembers } from "@/modules/health-records/repository";
 import { clubTltDetailsVisible, listClubTltDetails } from "@/modules/tlt-directory/club-view";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { clubMemberPhotosEnabled } from "@/modules/profile-photos/member-photos";
+import { rosterRowsOfferingPhoto } from "@/modules/profile-photos/member-photo-viewing";
 
 export const metadata: Metadata = { title: "Roster" };
 export const dynamic = "force-dynamic";
@@ -95,6 +97,10 @@ export default async function ClubRosterPage({
   // Anyone who can see these rows, with no health access, still sees a neutral
   // "Has a health record" marker: one boolean saying a record exists, no text (#611).
   const healthRecordFlags = readOnly ? undefined : await healthRecordFlagsForRoster(organizationId, members.map((member) => member.id)).catch(() => undefined);
+  // Photos a director adds for adult members with no account (#1640): the link shows only while the switch is on.
+  const photoMemberIds = access.capabilities.manageTeam && !readOnly
+    ? await rosterRowsOfferingPhoto(members, await clubMemberPhotosEnabled())
+    : [];
   // Each TLT's year and help-area tags, read-only, for this club's own director and deputy only (#1686).
   const tltDetails = clubTltDetailsVisible(access, readOnly)
     ? await listClubTltDetails(organizationId, members.filter((member) => member.isTlt).map((member) => member.id))
@@ -161,6 +167,7 @@ export default async function ClubRosterPage({
         guardiansOnly={readOnly && contactsEditable}
         healthRecordFlags={healthRecordFlags}
         healthTab={healthTab}
+        photoMemberIds={photoMemberIds}
         healthEntryOnly={healthEntryOnly}
         honorsPopup={{ canRecord: !readOnly }}
         initialMembers={linkableMembers}

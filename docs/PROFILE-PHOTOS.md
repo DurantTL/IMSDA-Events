@@ -49,3 +49,44 @@ them on the Staff page). Anyone else gets "not found", the same as a person with
 - Attendee `/account/profile` photos, club-director-added photos, Registrations and check-in station photos, People &
   access list avatars.
 - A sweep for stored files that have no row (for example after a crash between writing files and saving the row).
+
+## Second slice: attendee accounts and director-added photos (#1640, Dec 12 decision)
+
+- Table `MemberProfilePhoto` (one row per attendee account, or per roster member; a database check allows exactly one
+  owner). Same processing and storage as staff photos (`modules/profile-photos/member-photos.ts`); two WebP files in the
+  `profile-photos` partition.
+- Attendee accounts add, change and remove their own photo on `/account/profile` (`/api/attendee/profile/photo`).
+- A club director or deputy adds a photo for an adult or staff roster member with no account, from Roster, Actions,
+  "Profile photo". Behind the Platform settings switch "Photos added by club directors" (`PlatformSettings.clubMemberPhotosEnabled`,
+  OFF by default; stays off until the consent wording in `docs/decisions/0019-director-added-member-photos.md` is approved).
+  The consent text is one constant (`member-photo-domain.ts`); each stored photo keeps the wording version.
+- Adults only, on the server: a youth or underage roster row (or a row with a reported age under 18) is refused on write and
+  never served on read. A person with an account cannot have a photo added by a director.
+- Reads: `GET /api/member-photos/[account|roster]/[id]`, signed in. Allowed for the person, a system administrator, staff with
+  check-in or registration permission on an event where the person is registered, and (roster photos) the club's director
+  or deputy. Everyone else gets "not found". A system administrator can remove a photo (`DELETE`, audited).
+- Shown on `/account/profile`, the director screen and the check-in desk row. Never public, in emails, exports or badges.
+- Audit actions: `MEMBER_PHOTO_ADDED`, `MEMBER_PHOTO_REMOVED`, `CLUB_MEMBER_PHOTOS_SWITCHED` (no names, images or paths).
+- Deleted when the roster member is removed (`removeRosterMember`), when the person is anonymized, when a transfer erases
+  the sending row, when a club (organization) is deleted, and when an edit makes the row not an adult row (type changed to
+  youth or underage, or a reported age or birth date under 18).
+- Review fixes (Dec 12):
+  - Reads load the roster row for every viewer, system administrators included, and need an active adult row. A director
+    reads only while the roster's second-step unlock is open (`getRosterAccessState` is `OPEN`) and the role can manage the
+    team; a staff member acting as that club's director (Clubs Administrator or system administrator) may view the photo
+    they upload. The person's own linked account may view it.
+  - Accounts hold no birth date. ASSUMPTION (Caleb to confirm): an account's own photo is refused, hidden from the
+    check-in desk and not offered on `/account/profile` while a person linked to it has an active YOUTH or under-18 roster
+    row; and the check-in desk shows a photo only when the arrival's attendee type is an adult type
+    (`classifyAttendeeType` is `ADULT`; an unknown or youth type never shows one).
+  - A person who later gets an account sees a director-added photo on `/account/profile`, labelled "Added by ...", and can
+    remove it (`DELETE /api/attendee/profile/member-photos/[memberId]`, checked on the server against the account's linked
+    person). The director's own removal keeps working after the person has an account.
+  - The switch cannot be turned on while the consent wording is still a placeholder (refused on the server, 409). Turning it
+    off hides director-added photos from every view and from the check-in desk; the photos are kept, not deleted, and show
+    again if the switch is turned back on. Nobody can add one while it is off.
+
+## Still left
+
+- A sweep for stored files with no row; deleting the photo files when an attendee account is deleted (#1519 has no flow yet:
+  call `removeAccountPhotoQuietly`); photo on the Registrations list and People & access attendee pages; children (separate decision).

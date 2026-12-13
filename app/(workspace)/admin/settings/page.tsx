@@ -7,6 +7,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-ministries";
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
+import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
 import { getMonthUsed } from "@/modules/image-generation/header-images";
@@ -31,6 +32,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialSettings={await getPlatformSettings()}
         initialMinistries={await getHomepageMinistriesForAdmin()}
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
+        initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         environmentStatus={getEnvironmentStatusForViewer(user)}

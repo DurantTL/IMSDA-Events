@@ -15,6 +15,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured, getAccountEmailSender } from "@/modules/communications/account-email";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { eraseRosterRow } from "@/modules/club-rosters/repository";
+import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import type { StaffTransferActor, TransferActor } from "@/modules/club-transfers/access";
 import { transferActorAttribution } from "@/modules/club-transfers/access";
 import {
@@ -711,7 +712,7 @@ async function completeTransfer(
     options.notifyCompleted,
   );
 
-  return { transferId: transfer.id, rosterMemberId: receiving.id, registrationMovesQueued: moves };
+  return { transferId: transfer.id, rosterMemberId: receiving.id, sendingRowId: sending.id, registrationMovesQueued: moves };
 }
 
 const SUPERSEDED_NOTE = "Skipped automatically: a later transfer for this member completed.";
@@ -798,11 +799,21 @@ async function queueRegistrationMoves(
   return attendees.length;
 }
 
+/**
+ * The completion committed: the stored photo of the erased sending row is deleted too (#1640), since a person's photo
+ * does not move with a transfer. Best effort, never thrown, so a file problem cannot undo or fail the transfer.
+ */
+async function afterCompletion<T extends { sendingRowId: string }>(completion: Promise<T>): Promise<T> {
+  const completed = await completion;
+  await removeRosterMemberPhotoQuietly(completed.sendingRowId, "member transferred");
+  return completed;
+}
+
 /** The sending club accepts a pending request (#489). Never self-acknowledgment (N6). */
 export async function acceptTransfer(fromOrganizationId: string, transferId: string, actor: TransferActor, now = new Date()) {
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
-  return getPrisma().$transaction(async (tx) => {
+  return afterCompletion(getPrisma().$transaction(async (tx) => {
     const transfer = await loadTransfer(tx, transferId);
     assertSendingClub(transfer, fromOrganizationId);
     if (transfer.status !== "PENDING") throw new MemberTransferError("NOT_PENDING", "This transfer is no longer waiting on your club.");
@@ -826,7 +837,7 @@ export async function acceptTransfer(fromOrganizationId: string, transferId: str
       now,
       notifyCompleted,
     });
-  });
+  }));
 }
 
 /** The sending club declines (#489): the request goes to conference staff, still open. */
@@ -898,7 +909,7 @@ export async function cancelTransferByClub(organizationId: string, transferId: s
 export async function staffFinishTransfer(transferId: string, note: string, actor: StaffTransferActor, now = new Date()) {
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
-  return getPrisma().$transaction(async (tx) => {
+  return afterCompletion(getPrisma().$transaction(async (tx) => {
     const transfer = await loadTransfer(tx, transferId);
     if (transfer.status !== "PENDING") throw new MemberTransferError("NOT_PENDING", "Only a request still waiting on the sending club can be finished. Use override instead.");
     if (!isOverdueForStaffQueue(transfer, now)) {
@@ -913,7 +924,7 @@ export async function staffFinishTransfer(transferId: string, note: string, acto
       now,
       notifyCompleted,
     });
-  });
+  }));
 }
 
 /**
@@ -931,7 +942,7 @@ export async function staffOverrideTransfer(
   if (!input.note.trim()) throw new MemberTransferError("REASON_REQUIRED", "Enter a note explaining the override.");
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
-  return getPrisma().$transaction(async (tx) => {
+  return afterCompletion(getPrisma().$transaction(async (tx) => {
     const transfer = await loadTransfer(tx, transferId);
     if (!isOpenTransfer(transfer.status)) throw new MemberTransferError("ALREADY_RESOLVED", "This transfer was already resolved.");
     if (transfer.status === "UNMATCHED" && !input.fromRosterMemberId) {
@@ -947,7 +958,7 @@ export async function staffOverrideTransfer(
       fromRosterMemberId: transfer.status === "UNMATCHED" ? input.fromRosterMemberId : undefined,
       notifyCompleted,
     });
-  });
+  }));
 }
 
 /** Conference staff close an open request without moving anyone (for example, an unmatched name). */

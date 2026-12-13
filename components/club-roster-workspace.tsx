@@ -8,7 +8,7 @@ import Link from "next/link";
 import { type ComponentProps, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { focusSearchInput, SearchClearButton } from "@/components/search-clear-button";
 import { useAddressParam, useClientSearch, writeAddressParams } from "@/components/search-as-you-type";
-import { Award, Car, ChevronDown, Eye, Pencil, Plus, Power, Save, Search, SlidersHorizontal, Trash2, UsersRound, X } from "lucide-react";
+import { Award, Camera, Car, ChevronDown, Eye, Pencil, Plus, Power, Save, Search, SlidersHorizontal, Trash2, UsersRound, X } from "lucide-react";
 import { ActionsMenu } from "@/components/actions-menu";
 import { EmptyState } from "@/components/empty-state";
 import { cardCell } from "@/components/table-card-labels";
@@ -232,6 +232,7 @@ function ClubRosterWorkspaceInner({
   detailsNeededFirst = false,
   headingActions,
   healthTab,
+  photoMemberIds,
   healthEntryOnly,
   healthRecordFlags,
   guardians: initialGuardians,
@@ -305,6 +306,8 @@ function ClubRosterWorkspaceInner({
    * deputy; omitted everywhere else, so nothing about health is rendered.
    */
   healthTab?: Record<string, { status: "NONE" | "CURRENT" | "NEEDS_UPDATE" | "LOCKED"; hasHealthNote: boolean }>;
+  /** Members whose row offers "Profile photo" (#1640): adults with no account, only while the director-added photos switch is on. */
+  photoMemberIds?: readonly string[];
   /** A Registrar (#923) can enter a health record only when none exists yet: with one on file, the row shows its status and no link. */
   healthEntryOnly?: boolean;
   /** A neutral "Has a health record" marker (#611): a record exists, nothing more. Ids only, never text. */
@@ -1292,6 +1295,7 @@ function ClubRosterWorkspaceInner({
                           hasHealthLink: Boolean(healthTab) && !healthOnFile,
                           hasHealthOnFileNote: healthOnFile,
                           // The approved-driver mark (#1695): the director or deputy, on an active adult or staff row. A Sterling Non-Driver can't be marked, only unmarked.
+                          canAddPhoto: Boolean(photoMemberIds?.includes(member.id)) && member.status === "ACTIVE",
                           canSetDriver: canEditGuardians && canBeApprovedDriver(member.attendeeType) && member.status === "ACTIVE" && (Boolean(member.approvedDriverOn) || !complianceStatuses?.[member.id]?.nonDriver),
                         });
                         const driverText = driverLabel(member, complianceStatuses?.[member.id]?.nonDriver);
@@ -1429,6 +1433,16 @@ function ClubRosterWorkspaceInner({
                                               >
                                                 <Car aria-hidden="true" size={14} /> {member.approvedDriverOn ? "Remove driver mark" : "Mark as approved driver"}
                                               </button>
+                                            </li>
+                                          )}
+                                          {tools.menu.includes("photo") && (
+                                            <li>
+                                              <a
+                                                aria-label={`Profile photo, ${label}`}
+                                                href={`/account/clubs/${encodeURIComponent(organizationId)}/roster/${encodeURIComponent(member.id)}/photo`}
+                                              >
+                                                <Camera aria-hidden="true" size={14} /> Profile photo
+                                              </a>
                                             </li>
                                           )}
                                           {tools.menu.includes("remove") && (

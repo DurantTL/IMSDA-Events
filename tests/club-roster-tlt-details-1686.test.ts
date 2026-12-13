@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/profile-photos/member-photos", () => ({ clubMemberPhotosEnabled: async () => false }));
+vi.mock("@/modules/profile-photos/member-photo-viewing", () => ({ rosterRowsOfferingPhoto: async () => [] }));
 vi.mock("@/modules/club-roster-charts/repository", () => ({ rosterChartsAvailable: async () => false }));
 vi.mock("@/modules/club-units/repository", () => ({ rosterUnitOptions: async () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));

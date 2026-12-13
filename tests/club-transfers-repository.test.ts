@@ -22,6 +22,8 @@ vi.mock("@/modules/notifications/settings", () => ({ isNotificationEnabled: mock
 // Where a shared coach counts (#2080) is settled by its own module (shared-coach-seats-2080.test.ts); here only how a move calls it.
 const sharedCoachMocks = vi.hoisted(() => ({ reconcileSharedCoachSeats: vi.fn(async () => ({ changes: [], repriced: [] })) }));
 vi.mock("@/modules/club-teams/shared-coach-seats", () => sharedCoachMocks);
+const photoMocks = vi.hoisted(() => ({ removeRosterMemberPhotoQuietly: vi.fn(async () => undefined) }));
+vi.mock("@/modules/profile-photos/member-photos", () => photoMocks);
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
@@ -294,6 +296,16 @@ describe("the transfer notices' switches (#1016)", () => {
     db.memberTransferRegistrationMove.findMany.mockResolvedValue([]);
     db.clubDirectorGrant.findMany.mockResolvedValue([leaderGrant("account-x", "x@example.test"), leaderGrant("account-c", "c@example.test")]);
   };
+
+  it("deletes the sending row's stored photo after the transfer commits (#1640), and not when the completion is refused", async () => {
+    completeSetup();
+    await acceptTransfer("club-a", "transfer-1", directorA, now);
+    expect(photoMocks.removeRosterMemberPhotoQuietly).toHaveBeenCalledWith(expect.any(String), "member transferred");
+    photoMocks.removeRosterMemberPhotoQuietly.mockClear();
+    mocks.getPrisma.mockReturnValue({ $transaction: async () => { throw new Error("rolled back"); } });
+    await expect(acceptTransfer("club-a", "transfer-1", directorA, now)).rejects.toThrow("rolled back");
+    expect(photoMocks.removeRosterMemberPhotoQuietly).not.toHaveBeenCalled();
+  });
 
   it("queues the completion notice while the COMPLETED switch is on", async () => {
     completeSetup();

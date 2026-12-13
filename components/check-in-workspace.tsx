@@ -892,7 +892,10 @@ export function CheckInWorkspace({
               key={arrival.id}
             >
               <span className={`person-avatar ${arrival.checkedIn ? "green" : "purple"}`}>
-                {arrival.firstName[0]}{arrival.lastName[0]}
+                {arrival.photoUrl
+                  // eslint-disable-next-line @next/next/no-img-element -- a signed-in route, not a static asset
+                  ? <img alt="" className="person-avatar-photo" height={38} loading="lazy" src={arrival.photoUrl} width={38} />
+                  : <>{arrival.firstName[0]}{arrival.lastName[0]}</>}
               </span>
               <span className="meta-stack">
                 <strong translate="no">{arrival.firstName} {arrival.lastName}</strong>
