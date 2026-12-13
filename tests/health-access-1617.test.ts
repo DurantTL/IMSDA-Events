@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   listHolds: vi.fn(),
   requireViewer: vi.fn(),
   viewRetention: vi.fn(),
+  viewAnswerReport: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
 }));
 
@@ -28,6 +29,7 @@ vi.mock("@/modules/health-records/snapshot-access-repository", () => ({
   listSnapshotHolds: mocks.listHolds,
   requireSnapshotAdminViewer: mocks.requireViewer,
   viewRetentionSettings: mocks.viewRetention,
+  viewAnswerRetentionReport: mocks.viewAnswerReport,
 }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
 
@@ -62,6 +64,18 @@ beforeEach(() => {
   mocks.listGrants.mockReset().mockResolvedValue([grant("g1", "2026-11-10T20:00:00Z"), grant("g2", "2026-11-09T20:00:00Z")]);
   mocks.listHolds.mockReset().mockResolvedValue([hold("h1", null), hold("h2", new Date("2026-11-05T12:00:00Z"))]);
   mocks.viewRetention.mockReset().mockResolvedValue({ minorKeepUntilAge: 26, adultYearsAfterEvent: 5, graceDays: 90, campStaffYearsAfterLeaving: 7, incidentMinorKeepUntilAge: 31, settledClaimYearsAfterSettlement: 7 });
+  mocks.viewAnswerReport.mockReset().mockResolvedValue({
+    liveRequested: false,
+    report: {
+      ranAt: new Date("2026-12-12T11:00:00Z"),
+      periods: { minorKeepUntilAge: 26, adultYearsAfterEvent: 5, graceDays: 90 },
+      total: { checked: 3, dueNow: 1, skippedHeld: 1, unknownAge: 1 },
+      registrations: { checked: 2, dueNow: 1, skippedHeld: 0, unknownAge: 1 },
+      clubForms: { checked: 1, dueNow: 0, skippedHeld: 1, unknownAge: 0 },
+      byEvent: [{ eventId: "event-1", checked: 2, dueNow: 1, skippedHeld: 0, unknownAge: 1 }],
+      byEventTruncated: false,
+    },
+  });
   mocks.redirect.mockClear();
   mocks.requireViewer.mockReset().mockResolvedValue({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
 });
@@ -72,6 +86,11 @@ describe("who sees the page", () => {
     expect(html).toContain("Break-glass grants");
     expect(html).toContain("Legal holds");
     expect(html).toContain("Retention periods");
+    // The dry-run report (#2140): counts and event ids only, and it says nothing is cleared.
+    expect(html).toContain("Health answer retention (dry run)");
+    expect(html).toContain("nothing is cleared or deleted");
+    expect(html).toContain("event-1");
+    expect(mocks.viewAnswerReport).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
     expect(mocks.viewRetention).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
     expect(mocks.listGrants).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });
     expect(mocks.listHolds).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" });

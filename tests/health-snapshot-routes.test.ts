@@ -78,7 +78,7 @@ describe("with the health records switch off", () => {
     state.repo.listSnapshotBreakGlassGrants.mockResolvedValue([]);
     expect((await holdsRoute.POST(post({ scope: "PERSON", personId: "person-1", reason: REASON }))).status).toBe(200);
     expect((await holdsRoute.GET(get())).status).toBe(200);
-    expect((await liftRoute.POST(post({ reason: REASON }), ctx)).status).toBe(200);
+    expect((await liftRoute.POST(post({ reason: REASON, approvedBy: "Synthetic Approver" }), ctx)).status).toBe(200);
     expect((await grantsRoute.GET(get())).status).toBe(200);
     for (const call of state.repo.requireSnapshotAdminViewer.mock.calls) expect(call[2]).toMatchObject({ flagOptional: true });
   });
@@ -116,7 +116,7 @@ describe("who is asked before the body is read", () => {
   it("names the attempt and its target to the resolver, so the refusal can be audited", async () => {
     await personRoute.GET(get(), ctx);
     expect(state.repo.requireSnapshotAdminViewer).toHaveBeenLastCalledWith("VIEW_SEALED_COPIES", "person-1", { allowClubsAdministrator: true });
-    await liftRoute.POST(post({ reason: REASON }), ctx);
+    await liftRoute.POST(post({ reason: REASON, approvedBy: "Synthetic Approver" }), ctx);
     expect(state.repo.requireSnapshotAdminViewer).toHaveBeenLastCalledWith("LIFT_HOLD", "hold-1", { flagOptional: true });
   });
 });
@@ -173,11 +173,16 @@ describe("holds", () => {
     expect((await holdsRoute.POST(post({ scope: "EVENT", eventId: "event-1", personId: "person-1", reason: REASON }))).status).toBe(400);
   });
 
+  it("refuses a lift with no approver name before it reaches the repository (#2140)", async () => {
+    expect((await liftRoute.POST(post({ reason: REASON }), ctx)).status).toBe(400);
+    expect(state.repo.liftSnapshotHold).not.toHaveBeenCalled();
+  });
+
   it("lifts a hold with a reason and lists holds", async () => {
     state.repo.liftSnapshotHold.mockResolvedValue({ holdId: "hold-1" });
     state.repo.listSnapshotHolds.mockResolvedValue([]);
-    expect((await liftRoute.POST(post({ reason: REASON }), ctx)).status).toBe(200);
-    expect(state.repo.liftSnapshotHold).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, "hold-1", REASON);
+    expect((await liftRoute.POST(post({ reason: REASON, approvedBy: "Synthetic Approver" }), ctx)).status).toBe(200);
+    expect(state.repo.liftSnapshotHold).toHaveBeenCalledWith({ kind: "SYSTEM_ADMIN", userId: "admin-1" }, "hold-1", REASON, "Synthetic Approver");
     const listed = await holdsRoute.GET(get());
     expect(await listed.json()).toEqual({ holds: [] });
   });

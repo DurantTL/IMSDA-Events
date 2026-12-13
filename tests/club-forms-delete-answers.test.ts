@@ -33,6 +33,7 @@ const client = {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ SECRET_ENCRYPTION_KEY: "a-synthetic-encryption-key-for-club-form-tests", APP_BASE_URL: "https://events.imsda.test" }) }));
+vi.mock("@/modules/legal-holds/answers-under-hold", () => ({ clubFormAnswersUnderHold: async () => false }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: mocks.reconcile }));
 vi.mock("@/modules/communications/account-email", () => ({ isAccountEmailConfigured: () => true, getAccountEmailSender: () => ({ name: "IMAdventist", address: "events@example.test", replyTo: null }) }));

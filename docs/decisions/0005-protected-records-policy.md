@@ -911,10 +911,23 @@ completions, and the removal's audit entry counts them (`masterGuideCandidatesEr
 **Incident reports for a minor** are kept until the person turns **31**. This is
 a conservative internal choice for serious incident records, not a general legal
 requirement. RSMo 537.046 covers claims of child sexual abuse only (age 31, or 3
-years after discovery) and does not set a period for incident reports in
+years after discovery, whichever is later) and does not set a period for incident reports in
 general. The age is awaiting legal confirmation. Incident records do not exist
 yet; the rule is recorded here and as a constant
 (`incidentReportMinorKeepUntilAge`, not used by any code today) for when they do.
+
+**Legal holds cover form answers; dry-run report (#2140).** A hold on a person or an event is also
+honoured for the health-type answers on registrations and club forms: the dry-run report counts them as skipped under a hold,
+and a club form whose health-type answers are under a hold is not deleted until the hold is lifted. Removing an attendee from
+a registration is not yet blocked by a hold (follow-up). Lifting any hold asks for the name of the person who gave legal
+approval (free text typed at lift time, stored on the hold and audited with the lift), because no standing approver is named
+yet. A daily dry-run report (at most once in 20 hours, in the outbox sweep) works out each registration's and each club
+form's keep-until day with the same rules and periods as sealed copies and counts what a retention job would clear: due
+now, skipped under a hold, unknown age, by event. It writes counts and event ids only, never an answer, name or address,
+and shows the latest run on the system administrator health page. The live mode switch (`HEALTH_ANSWER_RETENTION_LIVE`)
+is off by default; only the dry run exists, so switching it on makes the report step refuse to start. **Nothing is
+cleared or deleted by this.** A club form has no event, so the day it was filled in stands in for the event's first and
+last day. Counsel is to confirm the periods before any live mode is built.
 
 **Backups.** 30 nightly copies, rolling. The sealed copies cover the long-term
 legal need, so the backups do not have to. (The Compose default

@@ -13,6 +13,8 @@ import { openSnapshotField } from "@/modules/health-records/crypto";
 import { healthAuditActor, isHealthFieldKey, type HealthViewer } from "@/modules/health-records/domain";
 import { HEALTH_NOT_FOUND_MESSAGE, HealthRecordError } from "@/modules/health-records/errors";
 import { healthRecordsEnabled, requireHealthRecordsEnabled } from "@/modules/health-records/flag";
+import { ANSWER_RETENTION_REPORT_ACTION, healthAnswerRetentionLiveRequested, type AnswerCounts, type AnswerRetentionReportView } from "@/modules/health-records/answer-retention-rules";
+import { HOLD_APPROVER_NAME_MAX, HOLD_APPROVER_NAME_MIN } from "@/modules/health-records/hold-approver";
 import { HEALTH_RETENTION_SETTINGS_ID, loadHealthRetentionPeriods } from "@/modules/health-records/retention-settings";
 import {
   HEALTH_RETENTION_BOUNDS,
@@ -53,6 +55,18 @@ export function parseSnapshotReason(raw: unknown) {
     throw new HealthRecordError("VALIDATION_FAILED", `Keep the reason to ${HEALTH_SNAPSHOT_REASON_MAX} characters or fewer.`, [{ field: "reason", message: "The reason is too long." }]);
   }
   return reason;
+}
+
+/** The name of the person who gave legal approval to lift a hold (#2140): free text, trimmed, control characters removed, bounded. */
+export function parseHoldApproverName(raw: unknown) {
+  const name = typeof raw === "string" ? raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim() : "";
+  if (name.length < HOLD_APPROVER_NAME_MIN) {
+    throw new HealthRecordError("VALIDATION_FAILED", "Type the name of the person who gave legal approval to lift this hold.", [{ field: "approvedBy", message: "The approver's name is required." }]);
+  }
+  if (name.length > HOLD_APPROVER_NAME_MAX) {
+    throw new HealthRecordError("VALIDATION_FAILED", `Keep the name to ${HOLD_APPROVER_NAME_MAX} characters or fewer.`, [{ field: "approvedBy", message: "The name is too long." }]);
+  }
+  return name;
 }
 
 type SystemAdmin = Extract<HealthViewer, { kind: "SYSTEM_ADMIN" }>;
@@ -300,14 +314,19 @@ export async function placeSnapshotHold(viewer: HealthViewer, target: SnapshotHo
   }
 }
 
-/** Lifts a hold, with a reason. Audited. A hold already lifted is not found. */
-export async function liftSnapshotHold(viewer: HealthViewer, holdId: string, rawReason: unknown, now = new Date()) {
+/**
+ * Lifts a hold, with a reason and the name of the person who gave legal approval (typed here, since the conference has
+ * not named a standing approver). Both are stored on the hold and audited. A hold already lifted is not found. A hold
+ * covers sealed copies and health-type form answers alike; lifting it only stops protecting them. It deletes nothing.
+ */
+export async function liftSnapshotHold(viewer: HealthViewer, holdId: string, rawReason: unknown, rawApprover: unknown, now = new Date()) {
   const admin = await requireSystemAdmin(viewer, "LIFT_HOLD", holdId, { flagOptional: true });
   const reason = parseSnapshotReason(rawReason);
+  const approvedBy = parseHoldApproverName(rawApprover);
   return getPrisma().$transaction(async (tx) => {
     const claimed = await tx.healthSnapshotHold.updateMany({
       where: { id: holdId, liftedAt: null },
-      data: { liftedAt: now, liftedByUserId: admin.userId, liftReason: reason },
+      data: { liftedAt: now, liftedByUserId: admin.userId, liftReason: reason, liftApprovedBy: approvedBy },
     });
     if (claimed.count !== 1) throw new HealthRecordError("NOT_FOUND", "That hold could not be found, or it was already lifted.");
     const hold = await tx.healthSnapshotHold.findUniqueOrThrow({ where: { id: holdId }, select: { scope: true, personId: true, eventId: true } });
@@ -317,7 +336,7 @@ export async function liftSnapshotHold(viewer: HealthViewer, holdId: string, raw
       entityType: "HealthSnapshotHold",
       entityId: holdId,
       summary: "Lifted a legal hold on sealed health copies.",
-      metadata: { ...healthAuditActor(admin).metadata, scope: hold.scope, personId: hold.personId, eventId: hold.eventId, reason },
+      metadata: { ...healthAuditActor(admin).metadata, scope: hold.scope, personId: hold.personId, eventId: hold.eventId, reason, approvedBy },
     }, tx);
     return { holdId };
   });
@@ -340,6 +359,7 @@ export async function listSnapshotHolds(viewer: HealthViewer) {
       placedAt: hold.placedAt,
       liftedAt: hold.liftedAt,
       liftReason: hold.liftReason,
+      liftApprovedBy: hold.liftApprovedBy,
       snapshotsCovered: covered,
     });
   }
@@ -455,4 +475,51 @@ export async function updateRetentionSettings(viewer: HealthViewer, input: { per
     }, tx);
     return { changed: true as const, periods: next };
   });
+}
+
+// ---------------------------------------------------------------------------
+// The dry-run retention report for health-type form answers (#2140).
+
+type AnswerRetentionCounts = AnswerCounts;
+
+const asRecord = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const asCount = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
+function asCounts(value: unknown): AnswerRetentionCounts {
+  const record = asRecord(value);
+  return { checked: asCount(record.checked), dueNow: asCount(record.dueNow), skippedHeld: asCount(record.skippedHeld), unknownAge: asCount(record.unknownAge) };
+}
+
+/**
+ * The latest dry-run report, read from its audit row: counts and event ids only. System administrators only; available
+ * with the health records switch off. Null when no report has run yet. `liveRequested` says the live-mode switch is on
+ * (it is refused: only the dry run exists).
+ */
+export async function viewAnswerRetentionReport(viewer: HealthViewer): Promise<{ report: AnswerRetentionReportView | null; liveRequested: boolean }> {
+  await requireSystemAdmin(viewer, "VIEW_ANSWER_RETENTION_REPORT", null, { flagOptional: true });
+  const row = await getPrisma().auditLog.findFirst({
+    where: { action: ANSWER_RETENTION_REPORT_ACTION },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true, metadata: true },
+  });
+  const liveRequested = healthAnswerRetentionLiveRequested();
+  if (!row) return { report: null, liveRequested };
+  const metadata = asRecord(row.metadata);
+  const periods = asRecord(metadata.periods);
+  return {
+    liveRequested,
+    report: {
+      ranAt: row.createdAt,
+      periods: Object.keys(periods).length === 0 ? null : { minorKeepUntilAge: asCount(periods.minorKeepUntilAge), adultYearsAfterEvent: asCount(periods.adultYearsAfterEvent), graceDays: asCount(periods.graceDays) },
+      total: asCounts(metadata.total),
+      registrations: asCounts(metadata.registrations),
+      clubForms: asCounts(metadata.clubForms),
+      byEvent: Array.isArray(metadata.byEvent)
+        ? metadata.byEvent.flatMap((entry) => {
+          const record = asRecord(entry);
+          return typeof record.eventId === "string" ? [{ eventId: record.eventId, ...asCounts(record) }] : [];
+        })
+        : [],
+      byEventTruncated: metadata.byEventTruncated === true,
+    },
+  };
 }

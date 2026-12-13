@@ -9955,7 +9955,7 @@ model HealthRecordSnapshotField {
   @@unique([snapshotId, fieldKey])
 }
 
-/// A legal hold (#924): while one is active nothing it covers is deleted. Placed and
+/// A legal hold (#924, #2140): while one is active nothing it covers is deleted, including health-type form answers. Placed and
 /// lifted by a system administrator with a reason; both are audited. Exactly one of
 /// `personId` and `eventId`, matching `scope`. Holds are kept after they are lifted.
 model HealthSnapshotHold {
@@ -9969,6 +9969,8 @@ model HealthSnapshotHold {
   liftedAt       DateTime?
   liftedByUserId String?
   liftReason     String?
+  /// The name of the person who gave legal approval to lift the hold (#2140), typed by the administrator at lift time.
+  liftApprovedBy String?
 
   person   Person? @relation(fields: [personId], references: [id], onDelete: Cascade)
   event    Event?  @relation(fields: [eventId], references: [id], onDelete: Cascade)

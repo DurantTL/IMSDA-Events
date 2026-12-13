@@ -21,6 +21,7 @@ import {
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
 import { ClubFormError } from "@/modules/club-forms/errors";
+import { clubFormAnswersUnderHold } from "@/modules/legal-holds/answers-under-hold";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { CLUB_FORM_LINK_TEMPLATE_KEY, clubFormLinkEmailContent } from "@/modules/club-forms/link-email";
 import { prepareFillerAnswers, sealFillerAnswers } from "@/modules/club-forms/public-fill";
@@ -327,6 +328,10 @@ export async function lockSubmissionForDelete(tx: Prisma.TransactionClient, subm
 
 /** Deletes the submission, then the private link it came from (cancelling an email still waiting to go out). The caller audits first. */
 export async function removeSubmissionAndLink(tx: Prisma.TransactionClient, submission: { id: string; linkId: string | null; link: { messageId: string | null } | null }) {
+  // A form whose health-type answers are under a legal hold (#2140) is never deleted: the hold must be lifted first.
+  if (await clubFormAnswersUnderHold(tx, submission.id)) {
+    throw new ClubFormError("UNDER_LEGAL_HOLD", "A legal hold covers this form, so it can't be deleted until the hold is lifted.");
+  }
   // A deletion request still waiting for this form has nothing left to decide: close it, so none is left without a form.
   await tx.clubFormDeletionRequest.updateMany({ where: { submissionId: submission.id, status: "REQUESTED" }, data: { status: "CANCELLED", decidedAt: new Date(), decisionNote: "The form was deleted." } });
   await tx.clubFormSubmission.delete({ where: { id: submission.id } });

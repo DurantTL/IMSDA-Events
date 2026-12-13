@@ -19,7 +19,7 @@ afterEach(async () => {
   refresh.mockClear();
 });
 
-const active: HoldRow = { id: "hold-1", scope: "PERSON", personId: "person-9", eventId: null, reason: "Synthetic hold reason", placedAt: "2026-11-01T12:00:00.000Z", liftedAt: null, liftReason: null, snapshotsCovered: 2 };
+const active: HoldRow = { id: "hold-1", scope: "PERSON", personId: "person-9", eventId: null, reason: "Synthetic hold reason", placedAt: "2026-11-01T12:00:00.000Z", liftedAt: null, liftReason: null, liftApprovedBy: null, snapshotsCovered: 2 };
 
 function stubFetch() {
   const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
@@ -44,16 +44,20 @@ describe("the holds client", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it("lifts an active hold with a typed reason, through the lift route", async () => {
+  it("asks for the legal approver's name, then a reason, and lifts through the lift route (#2140)", async () => {
     const fetchMock = stubFetch();
     mounted = await mount(createElement(HealthAccessHolds, { holds: [active] }));
     await click(buttonByText(mounted.container, "Lift hold"));
+    await typeInto(mounted.container.querySelector("[role=dialog] input")!, "Synthetic Approver");
+    await click(buttonByText(mounted.container.querySelector<HTMLElement>("[role=dialog]")!, "Continue"));
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
     await typeInto(mounted.container.querySelector("[role=dialog] textarea")!, "Synthetic reason for lifting");
     await click(buttonByText(mounted.container.querySelector<HTMLElement>("[role=dialog]")!, "Lift hold"));
     await flush();
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/staff/health-snapshots/holds/hold-1/lift");
-    expect(JSON.parse(String(init.body))).toEqual({ reason: "Synthetic reason for lifting" });
+    expect(JSON.parse(String(init.body))).toEqual({ reason: "Synthetic reason for lifting", approvedBy: "Synthetic Approver" });
     expect(refresh).toHaveBeenCalled();
   });
 

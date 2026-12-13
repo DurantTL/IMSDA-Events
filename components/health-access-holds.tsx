@@ -9,6 +9,7 @@ import { HEALTH_ACCESS_LIST_CAP } from "@/components/health-access-grants";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { HEALTH_SNAPSHOT_REASON_MAX, HEALTH_SNAPSHOT_REASON_MIN } from "@/modules/health-records/snapshot-retention";
+import { HOLD_APPROVER_NAME_MAX, HOLD_APPROVER_NAME_MIN } from "@/modules/health-records/hold-approver";
 import styles from "@/components/health-access.module.css";
 
 export type HoldRow = {
@@ -20,6 +21,7 @@ export type HoldRow = {
   placedAt: string;
   liftedAt: string | null;
   liftReason: string | null;
+  liftApprovedBy: string | null;
   snapshotsCovered: number;
 };
 
@@ -55,7 +57,7 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
     if (!ready) return;
     const ok = await confirm({
       title: `Place a hold on this ${noun}`,
-      body: <p>Sealed health copies for the {noun} with id {target.trim()} will be kept and not deleted until the hold is lifted. This is recorded with your reason.</p>,
+      body: <p>Sealed health copies and health-type form answers for the {noun} with id {target.trim()} will be kept and not deleted until the hold is lifted. This is recorded with your reason.</p>,
       confirmLabel: "Place hold",
     });
     if (!ok) return;
@@ -78,9 +80,16 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
   }
 
   async function lift(hold: HoldRow) {
+    const approvedBy = await ask({
+      title: "Who gave legal approval?",
+      body: <p>Type the name of the person who gave legal approval to lift this hold. It is recorded with the lift.</p>,
+      confirmLabel: "Continue",
+      input: { label: "Name of the legal approver", required: true, minLength: HOLD_APPROVER_NAME_MIN, maxLength: HOLD_APPROVER_NAME_MAX, hint: `${HOLD_APPROVER_NAME_MIN} to ${HOLD_APPROVER_NAME_MAX} characters.` },
+    });
+    if (approvedBy === null) return;
     const liftReason = await ask({
       title: "Lift this hold",
-      body: <p>Sealed health copies covered by this hold can be deleted again by the retention rules. This is recorded with your reason.</p>,
+      body: <p>Sealed health copies and health-type form answers covered by this hold are no longer protected by it. This is recorded with your reason and the approver&apos;s name.</p>,
       confirmLabel: "Lift hold",
       destructive: true,
       input: { label: "Reason for lifting the hold", required: true, multiline: true, minLength: HEALTH_SNAPSHOT_REASON_MIN, maxLength: HEALTH_SNAPSHOT_REASON_MAX, hint: `${HEALTH_SNAPSHOT_REASON_MIN} to ${HEALTH_SNAPSHOT_REASON_MAX} characters.` },
@@ -89,7 +98,7 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
     clearSummary();
     setDone("");
     setLiftingId(hold.id);
-    const result = await postJson(`/api/staff/health-snapshots/holds/${encodeURIComponent(hold.id)}/lift`, { reason: liftReason }, "The hold could not be lifted.");
+    const result = await postJson(`/api/staff/health-snapshots/holds/${encodeURIComponent(hold.id)}/lift`, { reason: liftReason, approvedBy }, "The hold could not be lifted.");
     setLiftingId(null);
     if (!result.ok) {
       showSummary([{ targetId: `${id}-lift-${hold.id}`, message: failure(result.body, "The hold could not be lifted.") }]);
@@ -102,7 +111,7 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
   return (
     <section aria-labelledby="legal-holds" className={styles.card}>
       <div className="section-heading"><h2 id="legal-holds">Legal holds</h2></div>
-      <p className={styles.copy}>A hold keeps a person&apos;s or an event&apos;s sealed health copies from being deleted. Placing and lifting a hold work even when health records are switched off.</p>
+      <p className={styles.copy}>A hold keeps a person&apos;s or an event&apos;s sealed health copies from being deleted. It is also counted as kept in the health answer retention report and stops club form answers being deleted. Removing an attendee from a registration is not yet blocked by a hold. Placing and lifting a hold work even when health records are switched off.</p>
       {summaryItems.length > 0 && <FormErrorSummary action="placing or lifting a hold" items={summaryItems} ref={summaryRef} />}
       <form className="form-stack" onSubmit={(event) => void place(event)}>
         <div className={styles.row}>
@@ -158,6 +167,12 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
                     <dd>{when(hold.liftedAt)}</dd>
                     <dt>Lift reason</dt>
                     <dd>{hold.liftReason}</dd>
+                    {hold.liftApprovedBy && (
+                      <>
+                        <dt>Legal approval by</dt>
+                        <dd>{hold.liftApprovedBy}</dd>
+                      </>
+                    )}
                   </>
                 )}
               </dl>

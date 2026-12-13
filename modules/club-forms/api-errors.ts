@@ -54,6 +54,7 @@ const statusByCode: Record<ClubFormError["code"], number> = {
   DELETION_REQUEST_NOT_FOUND: 404,
   DELETION_REQUEST_EXISTS: 409,
   DELETION_REQUEST_CLOSED: 409,
+  UNDER_LEGAL_HOLD: 409,
 };
 
 /**
