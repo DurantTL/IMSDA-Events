@@ -1,15 +1,14 @@
 import { ExportLink } from "@/components/export-link";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { cardCell } from "@/components/table-card-labels";
 import { DetailPage } from "@/components/page-templates/detail-page";
 import { staffPageTitles } from "@/components/staff-navigation";
-import { Search } from "lucide-react";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import type { RowView } from "@/components/staff-tab-row-model";
 import type { LabelledAnswer } from "@/modules/information-forms/responses";
-import { answerText, hasResponseFilters, NO_RESPONSE_FILTERS, responsesHref, type QuestionSummary, type ResponseFilters, type ResponsesView } from "@/modules/information-forms/response-filters";
+import { answerText, hasResponseFilters, RESPONSE_READ_LIMIT, NO_RESPONSE_FILTERS, responsesHref, type QuestionSummary, type ResponseFilters, type ResponsesView } from "@/modules/information-forms/response-filters";
 import styles from "./information-form-responses.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
@@ -39,7 +38,7 @@ export function responseColumns(rows: ResponseRowView[]) {
  * event page (MANAGE_FORMS). The caller has already authorized the viewer and loaded the data through the module's
  * target-scoped queries; nothing here reads data itself.
  */
-export function InformationFormResponsesView({ views, back, formName, total, allTotal, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref, filters = NO_RESPONSE_FILTERS, view = "table", summary = null, formAction, hiddenParams = {}, clearHref, viewHref, previousHref = null, followingHref = null }: {
+export function InformationFormResponsesView({ views, back, formName, total, allTotal, searchCapped = false, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref, filters = NO_RESPONSE_FILTERS, view = "table", summary = null, formAction, hiddenParams = {}, clearHref, viewHref, previousHref = null, followingHref = null }: {
   /** The form's pages (#1572), with Responses current; the page builds them from its scope. */
   views: readonly RowView[];
   /** The one back link. The admin page passes none: its section header draws it. */
@@ -58,6 +57,8 @@ export function InformationFormResponsesView({ views, back, formName, total, all
   filters?: ResponseFilters;
   /** What the form has in all, so a filtered count can say "3 of 40". */
   allTotal?: number;
+  /** True when a search read only the newest responses in range, so older matches may be missing. */
+  searchCapped?: boolean;
   view?: ResponsesView;
   summary?: ResponsesSummaryData | null;
   /** The page's own path and the params its search form must keep (event, form, view). Without it there is no search form. */
@@ -110,6 +111,7 @@ export function InformationFormResponsesView({ views, back, formName, total, all
             <SearchResultStatus message={`${total} ${total === 1 ? "response" : "responses"} found`} />
           </>
         )}
+        {searchCapped && <p className={styles.note} role="note">{`Searched the newest ${RESPONSE_READ_LIMIT.toLocaleString("en-US")} responses in this date range; narrow the dates to search older ones.`}</p>}
         {viewHref && everything > 0 && (
           <div className={styles.views}>
             <StaffViewStrip label="Show responses as" choice views={[
@@ -137,8 +139,8 @@ export function InformationFormResponsesView({ views, back, formName, total, all
                 </dl>
               )}
             <div className={styles.steps}>
-              {previousHref ? <Link className="secondary-button" href={previousHref} rel="prev">Previous response (newer)</Link> : null}
-              {followingHref ? <Link className="secondary-button" href={followingHref} rel="next">Next response (older)</Link> : null}
+              {previousHref ? <Link className="secondary-button" href={previousHref}>Previous response (newer)</Link> : null}
+              {followingHref ? <Link className="secondary-button" href={followingHref}>Next response (older)</Link> : null}
               <Link className="secondary-button" href={closeHref}>Back to all responses</Link>
             </div>
           </article>

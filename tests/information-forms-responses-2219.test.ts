@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/information-forms/respo
 import { InformationFormResponsesView } from "@/components/information-form-responses-view";
 import { parseInformationFormDefinition } from "@/modules/information-forms/definition";
 import { answersMatchSearch, parseResponseFilters, responseDateBounds, responsesHref, summarizeResponses } from "@/modules/information-forms/response-filters";
-import { MAX_EXPORT_ROWS, buildInformationFormResponsesCsv, getInformationFormResponse, listInformationFormResponses, summarizeInformationFormResponses } from "@/modules/information-forms/responses";
+import { MAX_EXPORT_ROWS, buildInformationFormMembersCsv, buildInformationFormResponsesCsv, getInformationFormResponse, listInformationFormResponses, resolveResponseSelection, summarizeInformationFormResponses } from "@/modules/information-forms/responses";
 
 const target = { scope: "EVENT", eventId: "event-1" } as const;
 
@@ -54,6 +54,10 @@ describe("response filters (#2219)", () => {
     expect(answersMatchSearch({ address: { city: "Sampletown" } }, "sample")).toBe(true);
     expect(answersMatchSearch({ comment: "fine" }, "comment")).toBe(false);
     expect(answersMatchSearch({ comment: "fine" }, "")).toBe(true);
+    // Every word must be found, in any order and in any answer.
+    expect(answersMatchSearch({ comment: "Parking was hard", tags: ["Food"] }, "hard   parking")).toBe(true);
+    expect(answersMatchSearch({ comment: "Parking was hard", tags: ["Food"] }, "parking food")).toBe(true);
+    expect(answersMatchSearch({ comment: "Parking was hard" }, "parking easy")).toBe(false);
   });
 
   it("builds addresses that keep the filters, view and response", () => {
@@ -111,13 +115,58 @@ describe("filtered queries (#2219)", () => {
     expect((state.prisma.informationForm as { findFirst: ReturnType<typeof vi.fn> }).findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "form-1", scope: "EVENT", eventId: "event-1" } }));
   });
 
-  it("narrows by search to the matching ids and reads at most the export limit to do it", async () => {
+  const commentDefinition = () => (state.prisma.informationFormVersion as { findMany: ReturnType<typeof vi.fn> }).findMany.mockResolvedValue([{ id: "v1", definition: definition([comment]) }]);
+
+  it("narrows by search to the matching ids, on the answers the page shows, and reads at most the export limit to do it", async () => {
     const response = installPrisma();
-    response.findMany.mockResolvedValueOnce([{ id: "r1", answers: { comment: "Parking was hard" } }, { id: "r2", answers: { comment: "Great food" } }]).mockResolvedValue([]);
+    commentDefinition();
+    response.findMany.mockResolvedValueOnce([
+      { id: "r1", versionId: "v1", answers: { comment: "Parking was hard" } },
+      { id: "r2", versionId: "v1", answers: { comment: "Great food" } },
+      // An answer to a key the version never asked is not shown, so it is not searched.
+      { id: "r3", versionId: "v1", answers: { stray: "parking" } },
+    ]).mockResolvedValue([]);
     const page = await listInformationFormResponses(target, "form-1", { limit: 50, filters: { q: "parking", from: "", to: "" } });
-    expect(response.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { formId: "form-1" }, take: MAX_EXPORT_ROWS }));
+    expect(response.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { formId: "form-1" }, take: MAX_EXPORT_ROWS + 1 }));
     expect(response.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { formId: "form-1", id: { in: ["r1"] } } }));
+    expect(page.searchCapped).toBe(false);
     expect(page.allTotal).toBe(0);
+  });
+
+  it("matches every word of a multi-word search", async () => {
+    const response = installPrisma();
+    commentDefinition();
+    response.findMany.mockResolvedValueOnce([
+      { id: "r1", versionId: "v1", answers: { comment: "Parking was hard" } },
+      { id: "r2", versionId: "v1", answers: { comment: "Parking was easy" } },
+    ]).mockResolvedValue([]);
+    await listInformationFormResponses(target, "form-1", { limit: 50, filters: { q: "hard parking", from: "", to: "" } });
+    expect(response.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ where: { formId: "form-1", id: { in: ["r1"] } } }));
+  });
+
+  it("says when a search stopped at the read limit, and runs the search once when a selection is passed on", async () => {
+    const response = installPrisma();
+    commentDefinition();
+    const rows = Array.from({ length: MAX_EXPORT_ROWS + 1 }, (_, index) => ({ id: `r${index}`, versionId: "v1", answers: { comment: index === 0 ? "parking" : "other" } }));
+    response.findMany.mockResolvedValueOnce(rows).mockResolvedValue([]);
+    const selection = await resolveResponseSelection("form-1", { q: "parking", from: "", to: "" });
+    expect(selection.searchCapped).toBe(true);
+    expect(selection.where).toEqual({ formId: "form-1", id: { in: ["r0"] } });
+    const page = await listInformationFormResponses(target, "form-1", { limit: 50, filters: { q: "parking", from: "", to: "" }, selection });
+    expect(page.searchCapped).toBe(true);
+    // One read of candidates (the selection), then the page itself: the search did not run again.
+    expect(response.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses both CSV exports when a search was capped, telling staff to narrow the dates", async () => {
+    const response = installPrisma();
+    commentDefinition();
+    response.count.mockResolvedValue(1);
+    response.findMany.mockResolvedValueOnce(Array.from({ length: MAX_EXPORT_ROWS + 1 }, (_, index) => ({ id: `r${index}`, versionId: "v1", answers: { comment: "parking" } })));
+    await expect(buildInformationFormResponsesCsv(target, "form-1", "user-1", { q: "parking", from: "", to: "" })).rejects.toMatchObject({ code: "EXPORT_TOO_LARGE", message: expect.stringContaining("Narrow the dates") });
+    response.findMany.mockResolvedValueOnce(Array.from({ length: MAX_EXPORT_ROWS + 1 }, (_, index) => ({ id: `r${index}`, versionId: "v1", answers: { comment: "parking" } })));
+    await expect(buildInformationFormMembersCsv(target, "form-1", "user-1", { q: "parking", from: "", to: "" })).rejects.toMatchObject({ code: "EXPORT_TOO_LARGE" });
+    expect(state.audit).not.toHaveBeenCalled();
   });
 
   it("finds the neighbours in the filtered order and never leaves the form", async () => {
@@ -207,6 +256,13 @@ describe("responses view with filters (#2219)", () => {
     expect(html).toContain("Great weekend");
     expect(html).not.toContain("<table");
     expect(html).not.toContain("Counted the newest");
+  });
+
+  it("notes that a search was capped, without calling it a count of what is shown", () => {
+    const html = render({ searchCapped: true });
+    expect(html).toContain("Searched the newest 20,000 responses in this date range; narrow the dates to search older ones.");
+    expect(html).not.toContain("Showing");
+    expect(render()).not.toContain("Searched the newest");
   });
 
   it("says when the summary was capped", () => {

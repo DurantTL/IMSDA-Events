@@ -51,6 +51,7 @@ export default async function EventInformationFormResponsesPage({ searchParams }
       view={view}
       summary={data.summary}
       allTotal={data.allTotal}
+      searchCapped={data.searchCapped}
       formAction="/information-forms/responses"
       hiddenParams={{ event: event.id, form: formId, ...(hubBack ? { returnTo: hubBack.href } : {}) }}
       viewHref={(next) => responsesHref(base, filters, { view: next })}

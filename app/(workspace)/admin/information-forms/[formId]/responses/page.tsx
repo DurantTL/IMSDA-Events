@@ -44,6 +44,7 @@ export default async function GeneralInformationFormResponsesPage({ params, sear
       view={view}
       summary={data.summary}
       allTotal={data.allTotal}
+      searchCapped={data.searchCapped}
       formAction={base}
       hiddenParams={hubBack ? { returnTo: hubBack.href } : {}}
       viewHref={(next) => responsesHref(withKeep, filters, { view: next })}

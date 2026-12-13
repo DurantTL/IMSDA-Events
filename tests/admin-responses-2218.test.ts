@@ -64,6 +64,23 @@ describe("Responses page", () => {
     expect(html).not.toContain("Membership");
   });
 
+  it("sorts by Form, Responses and Last response, keeping the most recent first by default", async () => {
+    mocks.getCurrentSession.mockResolvedValue({ user: { globalRole: "SYSTEM_ADMIN" } });
+    mocks.load.mockResolvedValue([
+      row({ id: "a", name: "Alpha", responseCount: 9, lastResponseAt: "2026-01-02T10:00:00.000Z" }),
+      row({ id: "b", name: "Bravo", responseCount: 2, lastResponseAt: "2026-06-02T10:00:00.000Z" }),
+      row({ id: "c", name: "Charlie" }),
+    ]);
+    const order = (html: string) => [...html.matchAll(/href="\/admin\/information-forms\/(\w)\/responses"/g)].map((match) => match[1]);
+    const render = async (params: Record<string, string>) => renderToStaticMarkup(await AdminResponsesPage({ searchParams: Promise.resolve(params) }));
+    const byDefault = await render({});
+    expect(order(byDefault)).toEqual(["b", "a", "c"]);
+    for (const column of ["form", "responses", "last"]) expect(byDefault).toContain(`sort=${column}`);
+    expect(byDefault).toContain("View responses</span>");
+    expect(order(await render({ sort: "form", dir: "desc" }))).toEqual(["c", "b", "a"]);
+    expect(order(await render({ sort: "responses", dir: "desc" }))).toEqual(["a", "b", "c"]);
+  });
+
   it("says so when there are no general forms", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { globalRole: "SYSTEM_ADMIN" } });
     mocks.load.mockResolvedValue([]);

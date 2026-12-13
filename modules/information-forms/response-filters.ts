@@ -10,6 +10,8 @@ export type ResponseFilters = { q: string; from: string; to: string };
 
 export const NO_RESPONSE_FILTERS: ResponseFilters = { q: "", from: "", to: "" };
 export const RESPONSE_SEARCH_MAX_LENGTH = 80;
+/** The most responses a search, a summary or an export reads at once. */
+export const RESPONSE_READ_LIMIT = 20_000;
 
 function single(value: string | string[] | null | undefined) {
   return Array.isArray(value) ? value[0] : value ?? undefined;
@@ -48,11 +50,15 @@ export function answerText(value: unknown): string {
   return value === undefined || value === null ? "" : String(value);
 }
 
-/** Whether any stored answer contains the words typed (case does not matter). An empty search matches everything. */
+/**
+ * Whether the answers contain every word typed, each word anywhere in some answer's text (case does not matter), as the
+ * other staff searches match. An empty search matches everything.
+ */
 export function answersMatchSearch(answers: Record<string, unknown>, search: string): boolean {
-  const needle = search.trim().toLowerCase();
-  if (needle === "") return true;
-  return Object.values(answers).some((value) => answerText(value).toLowerCase().includes(needle));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const texts = Object.values(answers).map((value) => answerText(value).toLowerCase());
+  return words.every((word) => texts.some((text) => text.includes(word)));
 }
 
 /** The address of a responses page for these filters, view, response and page. `base` may already carry a query. */
