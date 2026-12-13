@@ -27,6 +27,7 @@ import {
   normalizeBadgeStartingPosition,
   normalizeBadgeTemplate,
   paginateBadgeLabels,
+  wristbandTemplateId,
 } from "@/modules/checkin/badge-labels";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -34,6 +35,11 @@ import { listRegistrations } from "@/modules/registrations/repository";
 import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { eventCollectsShirtSizes } from "@/modules/merchandise/legacy-shirt-size-compat";
 import { EmptyState } from "@/components/empty-state";
+import { eventStartDate } from "@/modules/guardian-authority/domain";
+import { buildWristbandLabels } from "@/modules/checkin/wristband-labels";
+import { minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
+import { renderWristbandQrDataUri } from "@/modules/checkin/wristband-qr";
+import { WristbandSheets } from "./wristband-sheet";
 
 export const metadata: Metadata = {
   title: "Printable name badges",
@@ -51,6 +57,11 @@ const sizeLabels = {
   115: "Large",
   130: "Extra large",
 } as const;
+
+/** Who is under the wristband age on the event date, worked out on the server from the form answers. */
+function wristbandAgeStatus(answers: Record<string, unknown>, eventDate: string, underAge: number) {
+  return minorStatusAt(personAgeFromAnswers(answers), eventDate, underAge).status;
+}
 
 export default async function PrintableNameBadgesPage({
   searchParams,
@@ -104,7 +115,26 @@ export default async function PrintableNameBadgesPage({
   if (positionField) csvParams.set("positionField", positionField);
   if (!showAttendeeType) csvParams.set("type", "0");
   const csvHref = `/api/events/${encodeURIComponent(event.id)}/exports/badge-labels-csv${csvParams.size > 0 ? `?${csvParams}` : ""}`;
-  const sheets = paginateBadgeLabels(labels, templateId, startingPosition);
+  const isWristband = templateId === wristbandTemplateId;
+  // Wristbands (#683): everyone under 12 on the event's first day. The age is worked out here; no birth date reaches the page.
+  const wristbands = isWristband
+    ? buildWristbandLabels(registrations, eventStartDate(event.startsAt, event.timezone), wristbandAgeStatus)
+    : null;
+  const wristbandSheets = wristbands
+    ? paginateBadgeLabels(wristbands.labels, templateId, startingPosition)
+    : [];
+  const wristbandQrSources: Record<string, string> = {};
+  if (wristbands) {
+    for (const payload of new Set(wristbands.labels.map((label) => label.qrPayload))) {
+      wristbandQrSources[payload] = await renderWristbandQrDataUri(payload);
+    }
+  }
+  const sheets = isWristband
+    ? []
+    : paginateBadgeLabels(labels, templateId, startingPosition);
+  const sheetCount = isWristband ? wristbandSheets.length : sheets.length;
+  const printableCount = wristbands ? wristbands.labels.length : labels.length;
+  const showPrintButton = printableCount > 0 && (!wristbands || wristbands.cafeConfigured);
   const collectsShirtSizes = eventCollectsShirtSizes(event);
   const missingShirtSizes = collectsShirtSizes
     ? labels.filter((label) => !label.shirtSize).length
@@ -116,12 +146,21 @@ export default async function PrintableNameBadgesPage({
       <div className="page-intro badge-print-intro">
         <div>
           <p className="eyebrow">Check-in</p>
-          <h2>Printable attendee name badges</h2>
-          <p>
-            Print the active roster for {event.name} on the matching Avery
-            product. Use “start at label” when part of the first sheet was
-            already used, and upload artwork to print behind every name.
-          </p>
+          <h2>{isWristband ? "Printable wristband labels" : "Printable attendee name badges"}</h2>
+          {isWristband ? (
+            <p>
+              Wristband labels for {event.name} go on Avery Presta 94203, one
+              for each registered attendee under 12 on the event&rsquo;s first
+              day. Use “start at label” when part of the first sheet was
+              already used.
+            </p>
+          ) : (
+            <p>
+              Print the active roster for {event.name} on the matching Avery
+              product. Use “start at label” when part of the first sheet was
+              already used, and upload artwork to print behind every name.
+            </p>
+          )}
         </div>
         <div className="intro-actions badge-print-actions">
           <Link
@@ -130,7 +169,7 @@ export default async function PrintableNameBadgesPage({
           >
             Back to check-in
           </Link>
-          {labels.length > 0 && (
+          {!isWristband && labels.length > 0 && (
             <ExportLink
               className="secondary-button"
               href={csvHref}
@@ -138,8 +177,8 @@ export default async function PrintableNameBadgesPage({
               Download CSV for Avery Design &amp; Print
             </ExportLink>
           )}
-          {labels.length > 0 && (
-            <PrintReportButton label="Print name badges" />
+          {showPrintButton && (
+            <PrintReportButton label={isWristband ? "Print wristband labels" : "Print name badges"} />
           )}
         </div>
         <p className="badge-print-tip">
@@ -148,6 +187,24 @@ export default async function PrintableNameBadgesPage({
           footers.
         </p>
       </div>
+
+      {wristbands && !wristbands.cafeConfigured && (
+        <div className="inline-notice error" role="alert">
+          <strong>Staff only: the café value is not set up yet.</strong>
+          {" "}These wristband QR codes are a placeholder and will not work at the café. Do
+          not print these for campers. Printing is turned off until the café account or ID
+          format is configured. Ask a system administrator to set it up.
+        </div>
+      )}
+      {wristbands && wristbands.unknownAgeCount > 0 && (
+        <div className="inline-notice" role="status">
+          {wristbands.unknownAgeCount} {wristbands.unknownAgeCount === 1 ? "attendee has" : "attendees have"} no
+          usable birth date or age on the registration, so no wristband is made. Check-in staff
+          should look them up in the{" "}
+          <Link href={`/people/attendees?event=${encodeURIComponent(event.id)}`}>attendee list</Link>
+          {" "}and make a wristband by hand if the person is under 12.
+        </div>
+      )}
 
       <form className="panel badge-print-controls" method="get">
         <input name="event" type="hidden" value={event.id} />
@@ -172,6 +229,8 @@ export default async function PrintableNameBadgesPage({
               ))}
           </select>
         </label>
+        {!isWristband && (
+          <>
         <label>
           <span>Badge orientation</span>
           <select defaultValue={orientation} name="orientation">
@@ -211,12 +270,14 @@ export default async function PrintableNameBadgesPage({
           <input defaultChecked={showAttendeeType} name="type" type="checkbox" value="1" />
           <span>Show attendee type</span>
         </label>
+          </>
+        )}
         <button className="primary-button" type="submit">
           Apply layout
         </button>
       </form>
 
-      {canConfigure && (
+      {canConfigure && !isWristband && (
         <BadgeBackgroundPicker
           eventId={event.id}
           initialBackground={background
@@ -227,9 +288,9 @@ export default async function PrintableNameBadgesPage({
       )}
 
       <div className="badge-print-summary">
-        <span><ContactRound aria-hidden="true" size={18} /><strong>{labels.length}</strong> badges</span>
-        <span><Tags aria-hidden="true" size={18} /><strong>{sheets.length}</strong> sheets</span>
-        {collectsShirtSizes && (
+        <span><ContactRound aria-hidden="true" size={18} /><strong>{printableCount}</strong> {isWristband ? "wristbands (under 12)" : "badges"}</span>
+        <span><Tags aria-hidden="true" size={18} /><strong>{sheetCount}</strong> sheets</span>
+        {collectsShirtSizes && !isWristband && (
           <span className={missingShirtSizes > 0 ? "is-warning" : ""}>
             <Shirt aria-hidden="true" size={18} />
             <strong>{missingShirtSizes}</strong> missing shirt sizes
@@ -240,11 +301,17 @@ export default async function PrintableNameBadgesPage({
         </small>
       </div>
 
-      {labels.length === 0 ? (
+      {printableCount === 0 ? (
         <>
-          <EmptyState className="empty-state panel" headingLevel={3} hint="Badges appear here automatically once someone registers." icon={<ContactRound aria-hidden="true" size={26} />} title="No badges to print yet">Each registered attendee gets a badge. None have registered for this event yet.</EmptyState>
+          <EmptyState className="empty-state panel" headingLevel={3} hint={isWristband ? "Wristbands appear here for registered attendees under 12 on the event's first day." : "Badges appear here automatically once someone registers."} icon={<ContactRound aria-hidden="true" size={26} />} title={isWristband ? "No wristbands to print yet" : "No badges to print yet"}>{isWristband ? "No registered attendee is under 12 on the event's first day." : "Each registered attendee gets a badge. None have registered for this event yet."}</EmptyState>
           <EventSetupHelp eventId={event.id} context="badges" id="badges-none" />
         </>
+      ) : isWristband ? (
+        <WristbandSheets
+          final={Boolean(wristbands?.cafeConfigured)}
+          qrSources={wristbandQrSources}
+          sheets={wristbandSheets}
+        />
       ) : (
         <div className="badge-sheet-stack">
           {sheets.map((sheet, sheetIndex) => (
