@@ -174,6 +174,22 @@ describe("auditing birthday views", () => {
   });
 });
 
+describe("the roster report section (#1704)", () => {
+  it.each(["DIRECTOR", "DEPUTY"] as const)("is shown to a club %s", async (role) => {
+    signedInAs(role);
+    const page = await html();
+    expect(page).toContain("Roster report");
+    expect(page).toContain("Download CSV");
+    expect(page).toContain("Birthday (month and day)");
+    expect(page).not.toMatch(/Emergency|Member email|Member phone|Birth date</);
+  });
+
+  it("is not shown to a registrar", async () => {
+    signedInAs("REGISTRAR");
+    expect(await html()).not.toContain("Roster report");
+  });
+});
+
 describe("the charts page", () => {
   it("is named Roster charts", () => {
     expect(metadata.title).toBe("Roster charts");
