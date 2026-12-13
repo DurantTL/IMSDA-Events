@@ -55,6 +55,7 @@ async function resolve(organizationId: string, access: Extract<ClubRoleAccess, {
     };
   }
   const user = requireAuthenticatedUser(await getCurrentSession());
+  if (user.id !== access.actor.userId) throw new RosterAccessError("SIGN_IN_REQUIRED", 401, "Sign in to open your club.");
   return {
     scope, clubName: access.club.name,
     author: { userId: user.id },

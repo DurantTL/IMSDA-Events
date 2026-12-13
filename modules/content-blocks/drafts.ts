@@ -67,8 +67,8 @@ function record(row: Row, scope: DraftScope): MessageDraftRecord {
 }
 
 const authorFields = (author: DraftAuthor) => "userId" in author
-  ? { created: { createdByUserId: author.userId }, updated: { updatedByUserId: author.userId } }
-  : { created: { createdByAccountId: author.accountId }, updated: { updatedByAccountId: author.accountId } };
+  ? { created: { createdByUserId: author.userId }, updated: { updatedByUserId: author.userId, updatedByAccountId: null } }
+  : { created: { createdByAccountId: author.accountId }, updated: { updatedByAccountId: author.accountId, updatedByUserId: null } };
 
 export async function listDrafts(scope: DraftScope): Promise<MessageDraftSummary[]> {
   const rows = await getPrisma().messageDraft.findMany({
