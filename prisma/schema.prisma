@@ -1332,6 +1332,8 @@ model AttendeeAccount {
   leaderDirectoryPreference LeaderDirectoryPreference?
   teamPermissionDecisions ClubTeamMemberPermission[] @relation("ClubTeamPermissionDecidedByAccount")
   baptismFollowUpsMarked BaptismFollowUp[] @relation("BaptismFollowUpFollowedUpByAccount")
+  clubMessageDraftsCreated MessageDraft[] @relation("MessageDraftCreatedByAccount")
+  clubMessageDraftsUpdated MessageDraft[] @relation("MessageDraftUpdatedByAccount")
   recognitionsMarked AttendeeTagAssignment[] @relation("AttendeeTagAppliedByAccount")
   recognitionsUndone AttendeeTagAssignment[] @relation("AttendeeTagRemovedByAccount")
   /// The staff `User` linked to this account (#554), if any. See `User.attendeeAccountId`.
@@ -3553,6 +3555,7 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  clubMessageDrafts MessageDraft[] @relation("MessageDraftClub")
   constituencyDelegates ConstituencyDelegate[]
   constituencyChurches ConstituencyChurch[]
   requirementProgress RequirementProgress[]
@@ -14183,11 +14186,20 @@ model MessageDraft {
   document        Json
   createdByUserId String?
   updatedByUserId String?
+  /// The club a club director's draft belongs to (#2190). Null for a staff draft. Every read and write of a draft names
+  /// this, so a club's draft is never reached from another club or from the staff builder.
+  organizationId  String?
+  createdByAccountId String?
+  updatedByAccountId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   createdBy User? @relation("MessageDraftCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   updatedBy User? @relation("MessageDraftUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  organization Organization? @relation("MessageDraftClub", fields: [organizationId], references: [id], onDelete: Cascade)
+  createdByAccount AttendeeAccount? @relation("MessageDraftCreatedByAccount", fields: [createdByAccountId], references: [id], onDelete: SetNull)
+  updatedByAccount AttendeeAccount? @relation("MessageDraftUpdatedByAccount", fields: [updatedByAccountId], references: [id], onDelete: SetNull)
 
   @@index([updatedAt])
+  @@index([organizationId, updatedAt])
 }

@@ -17,6 +17,16 @@ type Notice = { tone: "ok" | "error"; text: string } | null;
 
 export type BlockBuilderProps = {
   draftId: string;
+  /** The draft routes this screen talks to: the staff routes by default, or one club's (#2190). */
+  apiBase?: string;
+  /** Where "delete" goes back to. */
+  listHref?: string;
+  /** The block types offered in "Add a block". The server holds a club to its own set whatever this says. */
+  blockTypes?: readonly BuilderBlockType[];
+  /** Who sees the draft's name, in the label of the name box. */
+  nameLabel?: string;
+  /** What the screen says about sending to real people. */
+  sendNote?: { text: string; href?: string; linkText?: string };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -24,7 +34,13 @@ export type BlockBuilderProps = {
 
 const LEVEL_LABEL = { error: "Fix before sending", warning: "Check", suggestion: "Suggestion" } as const;
 
-export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: BlockBuilderProps) {
+const STAFF_SEND_NOTE = { text: "Sending to real people is not part of this screen. It will always need a confirm step that shows how many people will get it." };
+
+export function BlockBuilder({
+  draftId, initial, canTestSend, ownAddress,
+  apiBase = "/api/admin/message-drafts", listHref = "/admin/clubs/message-builder", blockTypes = BUILDER_BLOCK_TYPES,
+  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE,
+}: BlockBuilderProps) {
   const router = useRouter();
   const [title, setTitle] = useState(initial.title);
   const [subject, setSubject] = useState(initial.subject);
@@ -54,7 +70,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch("/api/admin/message-drafts/preview", {
+        const response = await fetch(`${apiBase}/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ subject, preheader, document: doc }),
@@ -69,7 +85,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
       }
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [subject, preheader, doc]);
+  }, [apiBase, subject, preheader, doc]);
 
   const allowNavigation = useUnsavedChangesGuard(dirty, "You have changes to this email that are not saved. Leave this page and discard them?");
 
@@ -117,7 +133,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     setNotice(null);
     const sentRevision = revisionRef.current;
     try {
-      const response = await fetch(`/api/admin/message-drafts/${encodeURIComponent(draftId)}`, {
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, subject, preheader, document: doc, baseUpdatedAt }),
@@ -144,7 +160,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     setBusy("test");
     setNotice(null);
     try {
-      const response = await fetch(`/api/admin/message-drafts/${encodeURIComponent(draftId)}/test-send`, { method: "POST" });
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/test-send`, { method: "POST" });
       const body = (await response.json().catch(() => ({}))) as { message?: string };
       setNotice(response.ok
         ? { tone: "ok", text: `A test was sent to ${ownAddress}. It can take a minute to arrive.` }
@@ -166,7 +182,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     if (!ok) return;
     setBusy("delete");
     try {
-      const response = await fetch(`/api/admin/message-drafts/${encodeURIComponent(draftId)}`, { method: "DELETE" });
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}`, { method: "DELETE" });
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         setNotice({ tone: "error", text: body.message ?? "The draft could not be deleted." });
@@ -174,7 +190,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
         return;
       }
       allowNavigation();
-      router.push("/admin/clubs/message-builder");
+      router.push(listHref);
     } catch {
       setNotice({ tone: "error", text: "The draft could not be deleted." });
       setBusy(null);
@@ -192,7 +208,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
     <div className="page-stack">
       <div className={styles.topBar}>
         <label className={styles.field}>
-          Draft name (staff only)
+          {nameLabel}
           <input maxLength={120} onChange={(event) => { setTitle(event.target.value); touch(); }} value={title} />
         </label>
         <span className={styles.spacer} />
@@ -211,7 +227,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
         <section aria-labelledby="bb-add" className={styles.panel}>
           <h2 className={styles.panelTitle} id="bb-add">Add a block</h2>
           <ul className={styles.palette}>
-            {BUILDER_BLOCK_TYPES.map((type) => (
+            {blockTypes.map((type) => (
               <li key={type}><button className={`secondary-button ${styles.addButton}`} disabled={blocks.length >= MAX_BLOCKS} onClick={() => add(type)} type="button">{blockLabel(type)}</button></li>
             ))}
           </ul>
@@ -291,7 +307,7 @@ export function BlockBuilder({ draftId, initial, canTestSend, ownAddress }: Bloc
             </ul>
           )}
           {errorCount > 0 && <p className={styles.note}>A test cannot be sent until the items marked &ldquo;Fix before sending&rdquo; are fixed.</p>}
-          <p className={styles.note}>Sending to real people is not part of this screen. It will always need a confirm step that shows how many people will get it.</p>
+          <p className={styles.note}>{sendNote.text}{sendNote.href && sendNote.linkText ? <>{" "}<a href={sendNote.href}>{sendNote.linkText}</a></> : null}</p>
         </section>
       </div>
     </div>

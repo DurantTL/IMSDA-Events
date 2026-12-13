@@ -13,7 +13,7 @@ import type { BlockBuilderActor } from "@/modules/content-blocks/access";
 import { checkBlockDocument } from "@/modules/content-blocks/block-send-check";
 import { loadBlockEmailContext } from "@/modules/content-blocks/draft-preview";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
-import { getMessageDraft } from "@/modules/content-blocks/drafts";
+import { getDraft, STAFF_DRAFT_SCOPE, type DraftScope } from "@/modules/content-blocks/drafts";
 import { renderBlockEmailBody } from "@/modules/content-blocks/email-render";
 
 export const TEST_SEND_ACTION = "MESSAGE_DRAFT_TEST_SENT";
@@ -29,7 +29,18 @@ const TEST_NOTE = "This is a test of a saved email draft, sent to you only. When
  * is not sent. A draft with Send Check errors is not sent. The subject starts with "[Test]".
  */
 export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
-  const draft = await getMessageDraft(draftId);
+  return sendScopedDraftTest(STAFF_DRAFT_SCOPE, { kind: "user", id: actor.id, email: actor.email, displayName: actor.displayName }, draftId);
+}
+
+/** Who a test goes to: the signed-in person's own address, taken from their account, never from a request. */
+export type DraftTester = { kind: "user" | "account"; id: string; email: string; displayName: string };
+
+/**
+ * The same test send for any scope (#2190). The draft is looked up inside the scope, so a club's leader can test only
+ * their own club's drafts and staff only staff drafts. The hourly limit counts this person's tests whichever scope.
+ */
+export async function sendScopedDraftTest(scope: DraftScope, actor: DraftTester, draftId: string) {
+  const draft = await getDraft(scope, draftId);
   if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   if (!isAccountEmailConfigured()) {
     throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email sending is not set up on this site yet, so a test cannot be sent. Ask a system administrator to set it up.");
@@ -44,7 +55,7 @@ export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
   const recent = await prisma.messageOutbox.count({
     where: {
       templateKey: "BLOCK_EMAIL_TEST",
-      metadata: { path: ["testedByUserId"], equals: actor.id },
+      metadata: { path: [actor.kind === "user" ? "testedByUserId" : "testedByAccountId"], equals: actor.id },
       createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
     },
   });
@@ -75,7 +86,11 @@ export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
       bodyTextSnapshot: text,
       bodyHtmlSnapshot: `${note}${bodyHtml}${footer}`,
       preheaderSnapshot: draft.preheader.trim() || null,
-      metadata: { trigger: "BLOCK_EMAIL_TEST", draftId, testedByUserId: actor.id, realDelivery: true },
+      metadata: {
+        trigger: "BLOCK_EMAIL_TEST", draftId, realDelivery: true,
+        ...(actor.kind === "user" ? { testedByUserId: actor.id } : { testedByAccountId: actor.id }),
+        ...(scope.organizationId ? { organizationId: scope.organizationId } : {}),
+      },
       idempotencyKey: `block-test:${randomUUID()}`,
       correlationId: randomUUID(),
       status: "PENDING",
@@ -83,9 +98,13 @@ export async function sendDraftTest(actor: BlockBuilderActor, draftId: string) {
     select: { id: true },
   });
   await writeAuditLog({
-    actorUserId: actor.id, action: TEST_SEND_ACTION, entityType: "MessageDraft", entityId: draftId,
-    summary: "Sent a test of a block email draft to the staff member's own address.",
-    metadata: { messageId: message.id, blocks: draft.document.blocks.length },
+    ...(actor.kind === "user" ? { actorUserId: actor.id } : {}), action: TEST_SEND_ACTION, entityType: "MessageDraft", entityId: draftId,
+    summary: "Sent a test of a block email draft to the sender's own address.",
+    metadata: {
+      messageId: message.id, blocks: draft.document.blocks.length,
+      ...(actor.kind === "account" ? { actorAttendeeAccountId: actor.id } : {}),
+      ...(scope.organizationId ? { organizationId: scope.organizationId } : {}),
+    },
   });
   try {
     await processAccountEmailQueue({ messageIds: [message.id], limit: 1 });

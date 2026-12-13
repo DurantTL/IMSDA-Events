@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const prisma = {
-    messageDraft: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
+    messageDraft: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
     messageOutbox: { create: vi.fn(), count: vi.fn() },
     platformSettings: { findUnique: vi.fn() },
   };
@@ -96,7 +96,7 @@ beforeEach(() => {
   mocks.configured.mockReturnValue(true);
   mocks.processQueue.mockResolvedValue(undefined);
   mocks.prisma.platformSettings.findUnique.mockResolvedValue(null);
-  mocks.prisma.messageDraft.findUnique.mockResolvedValue(storedRow());
+  mocks.prisma.messageDraft.findFirst.mockResolvedValue(storedRow());
   mocks.prisma.messageDraft.create.mockResolvedValue({ id: "draft-new" });
   mocks.prisma.messageDraft.updateMany.mockResolvedValue({ count: 1 });
   mocks.prisma.messageDraft.deleteMany.mockResolvedValue({ count: 1 });
@@ -192,7 +192,7 @@ describe("drafts keep their blocks valid", () => {
     const body = { title: "Reminder", subject: "Hello", preheader: "", document: goodDocument, baseUpdatedAt: updatedAt.toISOString() };
     const response = await saveRoute(request("/api/admin/message-drafts/draft-1", body, "PUT"), ctx("draft-1"));
     expect(response.status).toBe(200);
-    expect(mocks.prisma.messageDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "draft-1", updatedAt } }));
+    expect(mocks.prisma.messageDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "draft-1", organizationId: null, updatedAt } }));
     const audit = mocks.writeAuditLog.mock.calls[0][0];
     expect(audit).toMatchObject({ action: "MESSAGE_DRAFT_UPDATED", actorUserId: people.systemAdmin.id, entityId: "draft-1" });
     expect(JSON.stringify(audit)).not.toContain("Registration opens");
@@ -250,7 +250,7 @@ describe("the test send", () => {
   });
 
   it("is not sent while the Send Check has an error", async () => {
-    mocks.prisma.messageDraft.findUnique.mockResolvedValue(storedRow({ subject: "" }));
+    mocks.prisma.messageDraft.findFirst.mockResolvedValue(storedRow({ subject: "" }));
     const response = await testSendRoute(request("/api/admin/message-drafts/draft-1/test-send"), ctx("draft-1"));
     expect(response.status).toBe(422);
     expect(mocks.prisma.messageOutbox.create).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe("the test send", () => {
 
   it("is not sent with an unfinished button link", async () => {
     const document = { schemaVersion: 1, blocks: [{ id: "button-1", type: "button", label: "Go", url: "https://" }] };
-    mocks.prisma.messageDraft.findUnique.mockResolvedValue(storedRow({ document }));
+    mocks.prisma.messageDraft.findFirst.mockResolvedValue(storedRow({ document }));
     expect((await testSendRoute(request("/api/admin/message-drafts/draft-1/test-send"), ctx("draft-1"))).status).toBe(422);
     expect(mocks.prisma.messageOutbox.create).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe("the test send", () => {
   });
 
   it("answers 404 for a draft that does not exist", async () => {
-    mocks.prisma.messageDraft.findUnique.mockResolvedValue(null);
+    mocks.prisma.messageDraft.findFirst.mockResolvedValue(null);
     expect((await testSendRoute(request("/api/admin/message-drafts/nope/test-send"), ctx("nope"))).status).toBe(404);
   });
 });
