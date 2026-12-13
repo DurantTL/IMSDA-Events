@@ -14,12 +14,12 @@ const state = vi.hoisted(() => {
     clubRosterMember: { findMany: vi.fn(async () => [] as unknown[]) },
     clubFormSubmission: { findMany: vi.fn(async () => [] as unknown[]), update: noDelete("clubFormSubmission.update"), updateMany: noDelete("clubFormSubmission.updateMany"), deleteMany: noDelete("clubFormSubmission.deleteMany") },
   };
-  return { prisma, audit: vi.fn(async (...args: unknown[]) => { void args; return {}; }), logError: vi.fn() };
+  return { prisma, audit: vi.fn(async (...args: unknown[]) => { void args; return {}; }), logError: vi.fn(), logWarn: vi.fn() };
 });
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => state.prisma }));
-vi.mock("@/lib/logger", () => ({ logError: state.logError, logWarn: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logError: state.logError, logWarn: state.logWarn }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: state.audit }));
 vi.mock("@/modules/club-rosters/birth-dates", () => ({ openBirthDateOrLocked: (sealed: string) => ({ locked: false, birthDate: sealed.replace("sealed:", "") }) }));
 vi.mock("@/modules/health-records/flag", () => ({ healthRecordsEnabled: () => true }));
@@ -197,7 +197,8 @@ describe("what it never does", () => {
     register({ registrations: [registration("reg-1", "p-1", { allergies: SENTINEL })] });
     await expect(runHealthAnswerRetentionReport(NOW)).resolves.toEqual({ ran: false, reason: "LIVE_MODE_REFUSED" });
     await expect(runHealthAnswerRetentionDryRun(NOW)).resolves.toEqual({ ran: false, reason: "LIVE_MODE_REFUSED" });
-    expect(state.logError).toHaveBeenCalledTimes(1);
+    expect(state.logWarn).toHaveBeenCalledTimes(1);
+    expect(state.logError).not.toHaveBeenCalled();
     expect(state.prisma.event.findMany).not.toHaveBeenCalled();
     expect(state.audit).not.toHaveBeenCalled();
   });

@@ -1,7 +1,20 @@
+"use client";
+
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import type { AnswerCounts, AnswerRetentionReportView } from "@/modules/health-records/answer-retention-rules";
+import { useTableSort, type ColumnSpec } from "@/components/use-table-sort";
 import { cardCell } from "@/components/table-card-labels";
 import styles from "@/components/health-access.module.css";
+
+type EventRow = AnswerRetentionReportView["byEvent"][number];
+
+const EVENT_SORT: Record<"event" | "checked" | "dueNow" | "skippedHeld" | "unknownAge", ColumnSpec<EventRow>> = {
+  event: { label: "Event id", value: (row) => row.eventId },
+  checked: { label: "Checked", kind: "number", value: (row) => row.checked },
+  dueNow: { label: "Due now", kind: "number", value: (row) => row.dueNow },
+  skippedHeld: { label: "Skipped under a hold", kind: "number", value: (row) => row.skippedHeld },
+  unknownAge: { label: "Unknown age", kind: "number", value: (row) => row.unknownAge },
+};
 
 /**
  * The latest dry-run report on health-type form answers (#2140), for system administrators. Counts and event ids only:
@@ -15,6 +28,7 @@ export function HealthAnswerRetentionReport({ report, liveRequested }: { report:
       { label: "All", counts: report.total },
     ]
     : [];
+  const eventSort = useTableSort(report?.byEvent ?? [], EVENT_SORT, "events");
   return (
     <section aria-labelledby="answer-retention-report" className={styles.card}>
       <div className="section-heading"><h2 id="answer-retention-report">Health answer retention (dry run)</h2></div>
@@ -50,13 +64,14 @@ export function HealthAnswerRetentionReport({ report, liveRequested }: { report:
           </div>
           {report.byEvent.length > 0 && (
             <div className="report-table-wrap">
+              {eventSort.note}
               <table className="report-table table-cards" role="table">
                 <caption className="sr-only">Health-type answers by event</caption>
                 <thead role="rowgroup">
-                  <tr role="row"><th role="columnheader" scope="col">Event id</th><th role="columnheader" scope="col">Checked</th><th role="columnheader" scope="col">Due now</th><th role="columnheader" scope="col">Skipped under a hold</th><th role="columnheader" scope="col">Unknown age</th></tr>
+                  <tr role="row">{eventSort.header("event", "Event id")}{eventSort.header("checked", "Checked")}{eventSort.header("dueNow", "Due now")}{eventSort.header("skippedHeld", "Skipped under a hold")}{eventSort.header("unknownAge", "Unknown age")}</tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {report.byEvent.map((row) => (
+                  {eventSort.rows.map((row) => (
                     <tr key={row.eventId} role="row">
                       <th role="rowheader" scope="row">{row.eventId}</th>
                       <td {...cardCell("Checked")}>{row.checked}</td>
@@ -69,7 +84,7 @@ export function HealthAnswerRetentionReport({ report, liveRequested }: { report:
               </table>
             </div>
           )}
-          {report.byEventTruncated && <p className={styles.copy}>Showing the events with the most records due. The totals above cover every event.</p>}
+          {report.byEventTruncated && <p className={styles.copy}>Only the events with the most records due are listed here. The totals above cover every event.</p>}
         </>
       )}
     </section>

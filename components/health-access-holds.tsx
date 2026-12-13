@@ -111,7 +111,7 @@ export function HealthAccessHolds({ holds }: { holds: readonly HoldRow[] }) {
   return (
     <section aria-labelledby="legal-holds" className={styles.card}>
       <div className="section-heading"><h2 id="legal-holds">Legal holds</h2></div>
-      <p className={styles.copy}>A hold keeps a person&apos;s or an event&apos;s sealed health copies, and health-type answers on registrations and club forms, from being deleted. Placing and lifting a hold work even when health records are switched off.</p>
+      <p className={styles.copy}>A hold keeps a person&apos;s or an event&apos;s sealed health copies from being deleted. It is also counted as kept in the health answer retention report and stops club form answers being deleted. Removing an attendee from a registration is not yet blocked by a hold. Placing and lifting a hold work even when health records are switched off.</p>
       {summaryItems.length > 0 && <FormErrorSummary action="placing or lifting a hold" items={summaryItems} ref={summaryRef} />}
       <form className="form-stack" onSubmit={(event) => void place(event)}>
         <div className={styles.row}>

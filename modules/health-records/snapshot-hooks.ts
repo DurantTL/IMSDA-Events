@@ -74,7 +74,7 @@ export async function runHealthAnswerRetentionDryRun(now = new Date()) {
   if (healthAnswerRetentionLiveRequested()) {
     const action = "Starting the health answer retention dry run";
     const error = new Error("Live mode is not built, so the report refused to start");
-    logError(`${action} failed`, error);
+    logWarn(`${action} was refused: ${error.message}`);
     return { ran: false as const, reason: "LIVE_MODE_REFUSED" as const };
   }
   try {
