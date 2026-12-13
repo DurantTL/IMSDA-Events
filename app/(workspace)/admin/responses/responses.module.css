@@ -1,0 +1,2 @@
+/* The Responses page (#2218): the link to a form's responses sits at least 44px tall. */
+.open { min-height: var(--touch-target, 44px); display: inline-flex; align-items: center; justify-content: center; }

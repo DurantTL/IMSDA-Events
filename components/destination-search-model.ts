@@ -122,6 +122,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/people": ["people", "people and access", "people & access", "invite staff", "add staff", "staff access", "permissions", "roles", "who can", "sign in", "login", "password", "user accounts", "team", "accounts"],
   "/admin/health-access": ["break glass", "legal hold", "hold", "health access", "grants", "monthly review", "medical"],
   "/admin/forms": ["questions", "survey"],
+  "/admin/responses": ["answers", "submissions", "survey responses"],
   "/admin/club-forms": ["membership", "permission slip"],
   "/admin/form-templates": ["registration form", "form template"],
   "/admin/question-library": ["saved questions", "reusable questions"],

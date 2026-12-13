@@ -377,6 +377,7 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/system-report")) return place("reports", "system-report");
 
   if (under(pathname, "/admin/forms")) return place("admin", "hub-forms", "/admin/forms");
+  if (under(pathname, "/admin/responses")) return place("admin", "hub-forms", "/admin/responses");
   if (under(pathname, "/admin/club-forms/public-page")) return place("admin", "hub-forms", "/admin/club-forms/public-page");
   if (under(pathname, "/admin/club-forms")) return place("admin", "hub-forms", "/admin/club-forms");
   if (under(pathname, "/admin/form-templates")) return place("admin", "hub-forms", "/admin/form-templates");
