@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { postJson } from "@/lib/post-json";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { savedMessage } from "@/components/form-message";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
@@ -144,7 +146,7 @@ export function HealthRetentionSettings({ periods }: { periods: HealthRetentionP
     setAttempted(false);
     setServerWantsReason(false);
     setReason("");
-    setDone("Retention periods saved.");
+    setDone(savedMessage("Retention periods updated."));
     router.refresh();
   }
 
@@ -152,6 +154,12 @@ export function HealthRetentionSettings({ periods }: { periods: HealthRetentionP
     setValues((current) => ({ ...current, [key]: value }));
     setServerErrors((current) => (key in current ? Object.fromEntries(Object.entries(current).filter(([name]) => name !== key)) : current));
     clearField(`${id}-${key}`);
+    // The reason is only needed while a value is being lowered; drop its summary line once nothing is lowered.
+    const stillLowering = FIELDS.some((field) => {
+      const text = field.key === key ? value : values[field.key];
+      return (text.trim() === "" ? Number.NaN : Number(text)) < loaded[field.key];
+    });
+    if (!stillLowering) clearField(`${id}-reason`);
   }
 
   return (
@@ -167,8 +175,7 @@ export function HealthRetentionSettings({ periods }: { periods: HealthRetentionP
             <div className={styles.field} key={field.key}>
               <label htmlFor={`${id}-${field.key}`}>{field.label} ({field.unit})</label>
               <input
-                aria-describedby={`${id}-${field.key}-help${error ? ` ${id}-${field.key}-error` : ""}`}
-                aria-invalid={error ? true : undefined}
+                {...fieldErrorProps(`${id}-${field.key}-error`, error, `${id}-${field.key}-help`)}
                 id={`${id}-${field.key}`}
                 inputMode="numeric"
                 max={bounds.max}
@@ -180,15 +187,14 @@ export function HealthRetentionSettings({ periods }: { periods: HealthRetentionP
                 value={values[field.key]}
               />
               <p className={styles.hint} id={`${id}-${field.key}-help`}>{field.meaning} {field.usedBy} Whole number from {bounds.min} to {bounds.max}.</p>
-              {error && <small className="field-error" id={`${id}-${field.key}-error`}>{error}</small>}
+              <FieldError id={`${id}-${field.key}-error`}>{error}</FieldError>
             </div>
           );
         })}
         <label className={styles.field} htmlFor={`${id}-reason`}>
           {reasonRequired ? "Reason for lowering a value (required)" : "Reason (only needed when lowering a value)"}
           <textarea
-            aria-describedby={`${id}-reason-hint${reasonError ? ` ${id}-reason-error` : ""}`}
-            aria-invalid={reasonError ? true : undefined}
+            {...fieldErrorProps(`${id}-reason-error`, reasonError, `${id}-reason-hint`)}
             aria-required={reasonRequired}
             id={`${id}-reason`}
             maxLength={HEALTH_SNAPSHOT_REASON_MAX}
@@ -198,7 +204,7 @@ export function HealthRetentionSettings({ periods }: { periods: HealthRetentionP
           />
         </label>
         <p className={styles.hint} id={`${id}-reason-hint`}>{HEALTH_SNAPSHOT_REASON_MIN} to {HEALTH_SNAPSHOT_REASON_MAX} characters.</p>
-        {reasonError && <small className="field-error" id={`${id}-reason-error`}>{reasonError}</small>}
+        <FieldError id={`${id}-reason-error`}>{reasonError}</FieldError>
         <div className={styles.actions}>
           <button aria-busy={busy} className="primary-button" disabled={!changed || busy} type="submit">{busy ? "Saving…" : "Save retention periods"}</button>
         </div>
