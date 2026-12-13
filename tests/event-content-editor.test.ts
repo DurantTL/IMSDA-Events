@@ -36,13 +36,13 @@ function render(isSystemAdmin: boolean, sections: unknown[], sanitized: Record<s
 }
 
 describe("content block editor (#816)", () => {
-  it("offers all eleven kinds in the Add block picker", () => {
+  it("offers all twelve kinds in the Add block picker", () => {
     const markup = render(true, []);
-    for (const label of ["Header banner", "Photo with text", "Photo gallery", "Formatted text", "Video or map", "Questions and answers", "Schedule", "Speaker cards", "Contact card", "Countdown", "Custom HTML"]) {
+    for (const label of ["Header banner", "Photo with text", "Photo gallery", "Formatted text", "Video or map", "Questions and answers", "Schedule", "Speaker cards", "Contact card", "Countdown", "Shared blocks", "Custom HTML"]) {
       expect(markup).toContain(label);
     }
     expect(markup).toContain("Add block");
-    expect(newBlockKinds).toHaveLength(11);
+    expect(newBlockKinds).toHaveLength(12);
   });
 
   it("starts every new block's data in a shape the form can edit", () => {

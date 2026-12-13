@@ -57,7 +57,7 @@ export function newBlock(type: BuilderBlockType, existingIds: ReadonlySet<string
     case "story": return { id, type, heading: "", markdown: "" };
     case "scripture": return { id, type, text: "", reference: "" };
     case "eventList": return { id, type, items: [{ title: "", dateText: "" }] };
-    case "button": return { id, type, label: "", url: "https://" };
+    case "button": return { id, type, label: "", url: "" };
     case "divider": return { id, type };
     case "spacer": return { id, type, size: "medium" };
     case "footer": return { id, type, text: "" };
