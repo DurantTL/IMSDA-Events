@@ -1,0 +1,119 @@
+/* Avery Presta 94203 wristband labels (#683). The sheet grid itself is
+   .badge-sheet-avery-presta-94203 in app/globals.css; this file styles what
+   is inside each 1.75in x 0.5in label. Rows touch, so everything keeps a
+   0.04in inner padding and nothing prints across a cut line. */
+.sheet {
+  position: relative;
+}
+
+.label {
+  display: grid;
+  grid-template-columns: 0.4in minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.05in;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.04in;
+  container-type: inline-size;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.empty {
+  visibility: hidden;
+}
+
+.qr {
+  display: block;
+  width: 0.4in;
+  height: 0.4in;
+  image-rendering: pixelated;
+}
+
+.text {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+}
+
+/* The name shrinks to the space beside the code (about 1.2in, cqi of the
+   label) instead of being cut off; the server also trims absurdly long
+   names. 0.6em is a generous average bold character width. */
+.name {
+  display: block;
+  overflow: hidden;
+  color: var(--imsda-navy);
+  font-size: max(var(--type-staff-floor, 0px), 7pt, min(11pt, calc(68cqi / (var(--name-chars) * 0.6))));
+  font-weight: 800;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sample {
+  color: var(--coral);
+  font-size: max(var(--type-staff-floor, 0px), 5pt);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+/* Lies across the whole sheet so a sample printed before the cafe value is
+   configured can never pass for a final one. */
+.watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--coral);
+  font-size: max(var(--type-staff-floor, 0px), 34pt);
+  font-weight: 800;
+  opacity: 0.22;
+  text-align: center;
+  text-transform: uppercase;
+  transform: rotate(-35deg);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.warning {
+  display: grid;
+  gap: 4px;
+}
+
+.warning p {
+  margin: 0;
+}
+
+/* A faint cut outline on screen only; the paper never prints it. */
+.label {
+  outline: 1px dashed var(--line);
+  outline-offset: -1px;
+}
+
+/* Shown only on paper, in place of the sheets, while the cafe value is not set. */
+.printBlocked {
+  display: none;
+}
+
+@media print {
+  .label {
+    outline: none;
+  }
+
+  /* Not final: Ctrl+P must not produce scannable labels. */
+  .draft {
+    display: none;
+  }
+
+  .printBlocked {
+    display: block;
+    margin: 0;
+    padding: 0.5in;
+    font-size: max(var(--type-staff-floor, 0px), 18pt);
+    font-weight: 800;
+  }
+}

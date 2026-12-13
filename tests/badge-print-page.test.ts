@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -167,5 +169,93 @@ describe("printable name badge attendee-type line", () => {
     expect(markup).not.toContain("<footer>");
     expect(markup).not.toContain(">Teen<");
     expect(markup).not.toMatch(/<input[^>]*name="type"[^>]*checked=""/);
+  });
+});
+
+describe("wristband labels on the badge page (#683)", () => {
+  const kid = (id: string, first: string, birthDate: string | null) => ({
+    id,
+    attendeeType: "Child",
+    firstName: first,
+    lastName: "Sample",
+    responses: birthDate ? { birth_date: birthDate } : {},
+  });
+
+  beforeEach(() => {
+    dependencies.resolveEventContext.mockResolvedValue({
+      event: {
+        id: "event_1",
+        name: "Synthetic Camp Meeting",
+        startsAt: new Date("2026-07-20T15:00:00.000Z"),
+        timezone: "America/Chicago",
+      },
+      permissions: ["MANAGE_CHECK_IN"],
+    });
+    dependencies.listRegistrations.mockResolvedValue([{
+      id: "registration_1",
+      confirmationCode: "REG-1",
+      attendees: [
+        kid("k1", "Younger", "2018-03-04"),
+        kid("k2", "Twelve", "2014-07-20"),
+        kid("k3", "Unknown", null),
+        { ...kid("k4", "Grownup", "1980-01-01"), attendeeType: "Adult" },
+      ],
+    }]);
+  });
+
+  it("lists the 94203 template and prints only children under 12 on a 4 x 20 sheet", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Avery Presta 94203");
+    expect(markup).toContain("badge-sheet-avery-presta-94203");
+    expect(markup).toContain("Younger Sample");
+    expect(markup).not.toContain("Twelve Sample");
+    expect(markup).not.toContain("Grownup Sample");
+    expect(markup).not.toContain("Unknown Sample");
+    expect(markup).toContain("<strong>1</strong> wristbands (under 12)");
+  });
+
+  it("shows the staff-only warning, stamps SAMPLE, and offers no print button while the cafe value is not set", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Staff only: the café value is not set up yet.");
+    expect(markup).toContain("SAMPLE");
+    expect(markup).toContain("Sample · not final");
+    expect(markup).not.toContain("Print wristband labels");
+    expect(markup).not.toContain("badge-labels-csv");
+    expect(markup).toContain("1 attendee has");
+    expect(markup).toContain("Ask a system administrator");
+    expect(markup).toContain('href="/people/attendees?event=event_1"');
+  });
+
+  it("says Not printable on paper and hides the sheets in print while the cafe value is not set", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Not printable: café value not set up");
+    expect(markup).toMatch(/class="[^"]*draft[^"]*"/);
+    const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/badges/wristband-sheet.module.css"), "utf8");
+    const printBlock = css.slice(css.indexOf("@media print"));
+    expect(printBlock).toMatch(/\.draft\s*\{\s*display:\s*none/);
+    expect(printBlock).toMatch(/\.printBlocked\s*\{[^}]*display:\s*block/);
+    expect(css).toMatch(/\.printBlocked\s*\{\s*display:\s*none/);
+    expect(css).toMatch(/max\(var\(--type-staff-floor, 0px\), 7pt,/);
+  });
+
+  it("uses wristband wording, not name-badge artwork wording, in wristband mode", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).toContain("Printable wristband labels");
+    expect(markup).not.toContain("Printable attendee name badges");
+    expect(markup).not.toContain("upload artwork");
+  });
+
+  it("never sends a birth date or age to the browser", async () => {
+    const markup = await render({ template: "avery-presta-94203" });
+    expect(markup).not.toContain("2018-03-04");
+    expect(markup).not.toContain("2014-07-20");
+    expect(markup).not.toContain("1980-01-01");
+  });
+
+  it("honours the start-at-label option", async () => {
+    const markup = await render({ template: "avery-presta-94203", start: "80" });
+    expect(markup).toContain("Wristband sheet 1");
+    expect(markup).not.toContain("Wristband sheet 2");
+    expect(markup.match(/aria-hidden="true" class="[^"]*empty/g)).toHaveLength(79);
   });
 });

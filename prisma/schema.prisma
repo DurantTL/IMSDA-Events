@@ -487,6 +487,8 @@ enum EventContentSectionKind {
   CONTACT
   /// Counts down to the event start or a chosen date (#816).
   COUNTDOWN
+  /// The shared block builder's document, shown on the public page beside the older blocks (#2190).
+  SHARED_BLOCKS
 }
 
 /// The look and meaning of a NOTICE card. Rendered with a text label and an
@@ -742,6 +744,10 @@ enum MessageTemplateKey {
   MONTHLY_RECORD_REMINDER
   /// The counts-only summary of those reminders to Area Coordinators (#1895). Numbers only. No event.
   MONTHLY_RECORD_REMINDER_SUMMARY
+  /// To a club's director and deputy when an Area Coordinator returns Monthly Record items (#1701): club, month, item names, the coordinator's note and a sign-in link. No event.
+  AREA_REVIEW_ITEMS_RETURNED
+  /// To the Area Coordinator who returned items when the club resubmits the record (#1701): club, month, item names and a sign-in link. No event.
+  AREA_REVIEW_RESUBMITTED
   /// The reminder (#164) to a club's director and deputy that a club registration for an event is started but not submitted. Names the club and the event and links to the sign-in-protected registration page; never carries an answer. Event-scoped.
   CLUB_DRAFT_REMINDER
   /// The one email that hands a staff-started registration to its registrant (#1510): a private link, no answers. No event slice, like club form links.

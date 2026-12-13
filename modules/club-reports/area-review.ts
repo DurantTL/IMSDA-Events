@@ -197,7 +197,7 @@ export async function reviewReportItem(
       select: { id: true, outcome: true, note: true },
     });
     if (current && current.outcome === decision.outcome && current.note === decision.note) {
-      return { changed: false, itemKey: decision.itemKey, outcome: decision.outcome };
+      return { changed: false, reportId: report.id, itemKey: decision.itemKey, outcome: decision.outcome };
     }
     if (current) await tx.clubMonthlyReportItemReview.update({ where: { id: current.id }, data: { supersededAt: now } });
     const created = await tx.clubMonthlyReportItemReview.create({
@@ -220,7 +220,7 @@ export async function reviewReportItem(
         actorAttendeeAccountId: actor.accountId,
       },
     }, tx);
-    return { changed: true, itemKey: decision.itemKey, outcome: decision.outcome };
+    return { changed: true, reportId: report.id, itemKey: decision.itemKey, outcome: decision.outcome };
     });
   }
 }

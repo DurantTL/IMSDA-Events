@@ -134,6 +134,7 @@ const kindLabels: Record<SectionDraft["kind"], string> = {
   SPEAKERS: "Speaker cards",
   CONTACT: "Contact card",
   COUNTDOWN: "Countdown",
+  SHARED_BLOCKS: "Shared blocks",
 };
 
 type UpdateSection = (index: number, patch: Partial<SectionDraft>) => void;

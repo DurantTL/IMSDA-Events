@@ -222,6 +222,19 @@ describe("minting the link at delivery", () => {
     });
   });
 
+  it("never rewrites free-text area review emails", async () => {
+    for (const templateKey of ["AREA_REVIEW_ITEMS_RETURNED", "AREA_REVIEW_RESUBMITTED"]) {
+      const prepared = await prepareAccountEmailBodyForDelivery({
+        messageId: "message-1",
+        accountUserId: null,
+        templateKey,
+        bodyText: `A note ${ACCOUNT_ACTION_LINK_SENTINEL}`,
+        now: new Date("2026-12-12T12:00:00Z"),
+      });
+      expect(prepared.bodyText).toContain(ACCOUNT_ACTION_LINK_SENTINEL);
+    }
+  });
+
   it("retires the token when the attempt fails definitively", async () => {
     dependencies.issueAccountTokenForUser.mockResolvedValue({
       token: "raw-token-value",

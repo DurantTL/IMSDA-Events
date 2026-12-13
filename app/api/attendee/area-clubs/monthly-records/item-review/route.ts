@@ -2,6 +2,7 @@ import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { AreaReviewError } from "@/modules/club-reports/area-review-domain";
 import { itemReviewSchema } from "@/modules/club-reports/area-review-schemas";
 import { reviewReportItem } from "@/modules/club-reports/area-review";
+import { noteItemDecision } from "@/modules/club-reports/area-review-notices";
 import { readRosterJson } from "@/modules/club-rosters/api-errors";
 import { requireAreaCoordinatorApprover } from "@/modules/master-guide/access";
 import { masterGuideApiError } from "@/modules/master-guide/api-errors";
@@ -26,6 +27,8 @@ async function postHandler(request: Request) {
     }
     const input = itemReviewSchema.parse(await readRosterJson(request));
     const result = await reviewReportItem(input, actor);
+    // The director's email is queued after the decision is saved; it never throws, so it cannot block the review.
+    if (result.changed) await noteItemDecision({ reportId: result.reportId, outcome: result.outcome });
     return Response.json({ ok: true, changed: result.changed }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof AreaReviewError) {
