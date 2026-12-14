@@ -45,7 +45,8 @@ async function honorCompletionsForClub(organizationId: string, now: Date) {
   const personIds = [...new Set(members.map((member) => member.personId!))];
   if (personIds.length === 0) return { candidates: [], withdrawnSourceIds: [] };
   const entries = await getPrisma().memberHonorEntry.findMany({
-    where: { personId: { in: personIds } },
+    // Regional and custom honors have no patch the conference can order, so they never become needs.
+    where: { personId: { in: personIds }, honor: { kind: "STANDARD" } },
     orderBy: { seq: "desc" },
     select: {
       personId: true, honorId: true, status: true, completionDate: true,

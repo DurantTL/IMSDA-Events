@@ -846,9 +846,10 @@ export async function setOrderHonorLineQuantity(organizationId: string, honorId:
     } else {
       const honor = await tx.honor.findUnique({
         where: { id: honorId },
-        select: { isActive: true, clubSupplyItems: { take: 1, select: { id: true } } },
+        select: { isActive: true, kind: true, clubSupplyItems: { take: 1, select: { id: true } } },
       });
       if (!honor) throw new ClubOrderError("HONOR_NOT_FOUND", "That honor could not be found.");
+      if (honor.kind !== "STANDARD") throw new ClubOrderError("HONOR_NOT_ORDERABLE", "The conference can't order patches for regional or custom honors.");
       if (!honor.isActive) throw new ClubOrderError("HONOR_NOT_ORDERABLE", "That honor is not available to add.");
       if (honor.clubSupplyItems.length > 0) {
         throw new ClubOrderError("HONOR_HAS_CATALOG_ITEM", "That honor has a catalog item now. Add the catalog item to the list instead.");
@@ -879,7 +880,7 @@ export type OrderableHonor = { honorId: string; name: string };
  */
 export async function listOrderableUnlinkedHonors(): Promise<OrderableHonor[]> {
   const honors = await getPrisma().honor.findMany({
-    where: { isActive: true, clubSupplyItems: { none: {} } },
+    where: { isActive: true, kind: "STANDARD", clubSupplyItems: { none: {} } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true },
   });

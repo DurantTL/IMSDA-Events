@@ -6,6 +6,7 @@ import { normalizeHonorText } from "@/modules/honors/domain";
 import {
   type HonorSyncPlan,
   planHonorSync,
+  planRegionalSync,
   planRequirementSync,
   type RequirementSyncPlan,
   type SyncExistingHonor,
@@ -28,12 +29,16 @@ export type HonorSyncFiles = {
   facts: string | null;
   /** `prisma/seed-data/honors/honor-requirements.csv`, or null when absent. */
   requirements: string | null;
+  /** `prisma/seed-data/honors/regional-honors.csv`; absent or null adds no regional honors. */
+  regional?: string | null;
 };
 
 export type HonorSyncResult = {
   honorsCreated: number;
   honorsFilled: number;
   honorsUnchanged: number;
+  /** Regional honors added by this run (they are also counted in nothing else). */
+  regionalCreated: number;
   requirementSetsCreated: number;
   requirementSetsKept: number;
   requirementSetsUnmatched: number;
@@ -44,7 +49,7 @@ export type HonorSyncResult = {
 
 const honorSelect = {
   id: true, code: true, name: true, catalogNumber: true, category: true,
-  skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true,
+  skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true, kind: true,
 } satisfies Prisma.HonorSelect;
 
 async function listHonors(prisma: PrismaClient): Promise<SyncExistingHonor[]> {
@@ -129,18 +134,35 @@ export async function syncHonors(prisma: PrismaClient, files: HonorSyncFiles): P
   const honorPlan = planHonorSync(files.catalog, files.facts, await listHonors(prisma));
   const honorsCreated = await applyHonors(prisma, honorPlan);
 
+  // Regional honors come after the catalog, so a standard honor of the same name or code is never duplicated.
+  const regionalPlan = planRegionalSync(files.regional ?? null, await listHonors(prisma));
+  let regionalCreated = 0;
+  if (regionalPlan.creates.length > 0) {
+    regionalCreated = (await prisma.honor.createMany({
+      data: regionalPlan.creates.map((create) => ({
+        code: create.code,
+        name: create.name,
+        normalizedName: normalizeHonorText(create.name),
+        approvalAuthority: create.approvalAuthority,
+        sourceUrl: create.sourceUrl,
+        kind: "REGIONAL" as const,
+      })),
+      skipDuplicates: true,
+    })).count;
+  }
+
   // Read again so honors created just now (with their ids) can take their requirement text.
   const honors = await listHonors(prisma);
   const requirementPlan = planRequirementSync(files.requirements, honors, await listCurrentSets(prisma));
   const { created, raced } = await applyRequirementSets(prisma, requirementPlan);
 
-  if (honorsCreated > 0 || honorPlan.fills.length > 0 || created > 0) {
+  if (honorsCreated > 0 || regionalCreated > 0 || honorPlan.fills.length > 0 || created > 0) {
     // A system entry (no acting user, shown as "System"): counts only, never the text.
     await writeAuditLog({
       action: "HONORS_SYNCED",
       entityType: "Honor",
-      summary: `Deploy sync: ${honorsCreated} honors created, ${honorPlan.fills.length} filled, ${created} requirement sets added.`,
-      metadata: { honorsCreated, honorsFilled: honorPlan.fills.length, requirementSetsCreated: created, invalid: honorPlan.problems.length + requirementPlan.problems.length },
+      summary: `Deploy sync: ${honorsCreated} honors created, ${regionalCreated} regional honors created, ${honorPlan.fills.length} filled, ${created} requirement sets added.`,
+      metadata: { honorsCreated, regionalCreated, honorsFilled: honorPlan.fills.length, requirementSetsCreated: created, invalid: honorPlan.problems.length + regionalPlan.problems.length + requirementPlan.problems.length },
     }, prisma);
   }
 
@@ -148,10 +170,11 @@ export async function syncHonors(prisma: PrismaClient, files: HonorSyncFiles): P
     honorsCreated,
     honorsFilled: honorPlan.fills.length,
     honorsUnchanged: honorPlan.unchanged,
+    regionalCreated,
     requirementSetsCreated: created,
     requirementSetsKept: requirementPlan.kept + raced,
     requirementSetsUnmatched: requirementPlan.unmatched,
-    invalid: [...honorPlan.problems, ...requirementPlan.problems],
+    invalid: [...honorPlan.problems, ...regionalPlan.problems, ...requirementPlan.problems],
     raced,
   };
 }

@@ -13,6 +13,7 @@ import {
   classSlotConflict,
   normalizeHonorCode,
   normalizeHonorText,
+  stripZeroWidth,
 } from "@/modules/honors/domain";
 import {
   compareOfferingRows,
@@ -24,6 +25,7 @@ import {
   summarizeOfferingHonors,
 } from "@/modules/honors/offering-honors";
 import type {
+  CustomHonorInput,
   HonorInput,
   HonorOfferingInput,
   HonorOfferingUpdate,
@@ -114,6 +116,8 @@ const honorSelect = {
   yearIntroduced: true,
   approvalAuthority: true,
   answerKeyUrl: true,
+  kind: true,
+  sourceUrl: true,
   updatedAt: true,
   // Classes that teach this honor, as one of several or alone (#812).
   _count: { select: { offeringHonors: true } },
@@ -137,6 +141,8 @@ function serializeHonor(honor: Prisma.HonorGetPayload<{ select: typeof honorSele
     yearIntroduced: honor.yearIntroduced,
     approvalAuthority: honor.approvalAuthority,
     answerKeyUrl: honor.answerKeyUrl,
+    kind: honor.kind,
+    sourceUrl: honor.sourceUrl,
     offeringCount: honor._count.offeringHonors,
     requirementCount: honor.requirementSets[0]?._count.requirements ?? 0,
     updatedAt: honor.updatedAt.toISOString(),
@@ -168,6 +174,7 @@ export async function createHonor(input: HonorInput, actorUserId: string) {
           normalizedName: normalizeHonorText(input.name),
           description: input.description,
           isActive: input.isActive,
+          kind: input.kind,
         },
       });
       await writeAuditLog({
@@ -183,6 +190,51 @@ export async function createHonor(input: HonorInput, actorUserId: string) {
     throw error;
   }
   return listHonors();
+}
+
+/** The code for a custom honor: CUSTOM- and the name in capitals with dashes. Never the same as a standard code. */
+export function customHonorCode(name: string) {
+  const slug = normalizeHonorText(name).toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+  return `CUSTOM-${slug || "HONOR"}`;
+}
+
+/**
+ * Adds one CUSTOM honor, for an Area Coordinator (their own account only; staff add honors in the catalog). It is on the club honor
+ * lists at once, can be recorded and put on certificates, and never on a patch order. A name another honor already
+ * uses (compared the way the catalog compares names) is refused, so a custom honor can't copy a standard one.
+ * Audited with the account that added it.
+ */
+export async function createCustomHonor(input: CustomHonorInput, actor: { userId: string } | { accountId: string }) {
+  const code = customHonorCode(input.name);
+  try {
+    return await getPrisma().$transaction(async (tx) => {
+      const sameName = await tx.honor.findFirst({ where: { normalizedName: normalizeHonorText(stripZeroWidth(input.name)) }, select: { id: true } });
+      if (sameName) throw new HonorConfigurationError("HONOR_CODE_CONFLICT", "An honor with that name is already in the catalog.");
+      const honor = await tx.honor.create({
+        data: {
+          code,
+          name: input.name,
+          normalizedName: normalizeHonorText(stripZeroWidth(input.name)),
+          description: input.description,
+          isActive: true,
+          kind: "CUSTOM",
+        },
+        select: { id: true, code: true, name: true },
+      });
+      await writeAuditLog({
+        ...("userId" in actor ? { actorUserId: actor.userId } : {}),
+        action: "HONOR_CREATED",
+        entityType: "Honor",
+        entityId: honor.id,
+        summary: `Added the custom honor ${honor.name} (${honor.code}).`,
+        metadata: "accountId" in actor ? { actorAttendeeAccountId: actor.accountId, kind: "CUSTOM" } : { kind: "CUSTOM" },
+      }, tx);
+      return { id: honor.id, code: honor.code, name: honor.name };
+    });
+  } catch (error) {
+    if (isUniqueConstraint(error)) throw new HonorConfigurationError("HONOR_CODE_CONFLICT", "An honor with a very similar name is already in the catalog.");
+    throw error;
+  }
 }
 
 export async function updateHonor(honorId: string, input: HonorUpdate, actorUserId: string) {

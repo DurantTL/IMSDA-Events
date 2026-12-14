@@ -68,6 +68,8 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "master-guide/approve/route.ts": { gate: "requireAreaCoordinatorApprover", actingStaff: "refused" },
   // Monthly Record item review (#1701): the coordinator's own account only.
   "monthly-records/item-review/route.ts": { gate: "requireAreaCoordinatorApprover", actingStaff: "refused" },
+  // Custom honors (Caleb, 2026-12-14): the coordinator's own account only; acting staff add honors in the Honor catalog.
+  "honors/route.ts": { gate: "currentAreaCoordinator", actingStaff: "refused" },
   "tlt-directory/suggestion/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   "tlt-directory/move-up/route.ts": { gate: "tltDirectorRequest", actingStaff: "refused" },
   // TLT staffing (#1678): the TLT director's own account only.

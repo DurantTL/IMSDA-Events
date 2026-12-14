@@ -17,6 +17,7 @@ const allowlist: Record<string, string> = {
   "app/(workspace)/admin/system-report/email-tester-card.tsx": "one field",
   "app/(workspace)/check-in/badges/page.tsx": "search or filter",
   "app/(workspace)/more/reports/clubs/check-in-book/page.tsx": "search or filter",
+  "components/area-custom-honor-form.tsx": "one short name, cleared on success",
   "components/attendee-pass-grid.tsx": "action button only, no typed fields",
   "components/attendee-password-reset-form.tsx": "sign-in",
   "components/attendee-sign-up-form.tsx": "sign-in",

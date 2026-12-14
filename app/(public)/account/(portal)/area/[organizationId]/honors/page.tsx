@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AreaCustomHonorForm } from "@/components/area-custom-honor-form";
 import { ClubHonorsWorkspace } from "@/components/club-honors-workspace";
 import { getPrisma } from "@/lib/prisma";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { listActiveHonorOptions, listClubHonorsPage } from "@/modules/honors/member-honor-repository";
-import { currentAreaCoordinatorMaySeeClub } from "@/modules/organizations/area-coordinators";
+import { currentAreaCoordinator, currentAreaCoordinatorMaySeeClub } from "@/modules/organizations/area-coordinators";
 
 export const metadata: Metadata = { title: "Club honors", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -25,6 +26,8 @@ export default async function AreaClubHonorsPage({ params }: { params: Promise<{
   ]);
   return (
     <>
+      {/* Only the coordinator's own account adds honors; staff acting as one add them in the Honor catalog (#1788). */}
+      {(await currentAreaCoordinator()) ? <AreaCustomHonorForm /> : null}
       <ClubHonorsWorkspace
         clubYear={clubYear}
         honorOptions={honors}
