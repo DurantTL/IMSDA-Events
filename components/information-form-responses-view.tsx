@@ -1,12 +1,15 @@
 import { ExportLink } from "@/components/export-link";
 import Link from "next/link";
-import { Download } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { cardCell } from "@/components/table-card-labels";
 import { DetailPage } from "@/components/page-templates/detail-page";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { StaffViewStrip } from "@/components/staff-view-strip";
+import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import type { RowView } from "@/components/staff-tab-row-model";
 import type { LabelledAnswer } from "@/modules/information-forms/responses";
+import { answerText, hasResponseFilters, RESPONSE_READ_LIMIT, NO_RESPONSE_FILTERS, responsesHref, type QuestionSummary, type ResponseFilters, type ResponsesView } from "@/modules/information-forms/response-filters";
+import styles from "./information-form-responses.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 export type ResponseRowView = {
@@ -17,15 +20,7 @@ export type ResponseRowView = {
   answers: LabelledAnswer[];
 };
 
-/** One answer as readable text: lists joined, yes/no for a checkbox, an address on one line. */
-export function answerText(value: unknown): string {
-  // A member list (#1222): one member per line of text, "name, age, level, working on".
-  if (Array.isArray(value) && value.some((item) => item && typeof item === "object")) return value.map((item) => answerText(item)).join("; ");
-  if (Array.isArray(value)) return value.map((item) => String(item)).join(", ");
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (value && typeof value === "object") return Object.values(value as Record<string, unknown>).filter((part) => part !== "" && part !== null && part !== undefined).map(String).join(", ");
-  return value === undefined || value === null ? "" : String(value);
-}
+export { answerText };
 
 function clip(text: string, length = 140) {
   return text.length > length ? `${text.slice(0, length - 1)}…` : text;
@@ -43,7 +38,7 @@ export function responseColumns(rows: ResponseRowView[]) {
  * event page (MANAGE_FORMS). The caller has already authorized the viewer and loaded the data through the module's
  * target-scoped queries; nothing here reads data itself.
  */
-export function InformationFormResponsesView({ views, back, formName, total, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref }: {
+export function InformationFormResponsesView({ views, back, formName, total, allTotal, searchCapped = false, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref, filters = NO_RESPONSE_FILTERS, view = "table", summary = null, formAction, hiddenParams = {}, clearHref, viewHref, previousHref = null, followingHref = null }: {
   /** The form's pages (#1572), with Responses current; the page builds them from its scope. */
   views: readonly RowView[];
   /** The one back link. The admin page passes none: its section header draws it. */
@@ -58,7 +53,25 @@ export function InformationFormResponsesView({ views, back, formName, total, row
   rowHref: (id: string) => string;
   closeHref: string;
   nextHref: string | null;
+  /** The search and dates in the address (#2219); they narrow the table, the summary, the count and the CSV. */
+  filters?: ResponseFilters;
+  /** What the form has in all, so a filtered count can say "3 of 40". */
+  allTotal?: number;
+  /** True when a search read only the newest responses in range, so older matches may be missing. */
+  searchCapped?: boolean;
+  view?: ResponsesView;
+  summary?: ResponsesSummaryData | null;
+  /** The page's own path and the params its search form must keep (event, form, view). Without it there is no search form. */
+  formAction?: string;
+  hiddenParams?: Record<string, string>;
+  clearHref?: string;
+  viewHref?: (view: ResponsesView) => string;
+  /** The response just before and after the open one, in the filtered order. */
+  previousHref?: string | null;
+  followingHref?: string | null;
 }) {
+  const filtered = hasResponseFilters(filters);
+  const everything = allTotal ?? total;
   const columns = responseColumns(rows);
   return (
     <DetailPage
@@ -66,13 +79,47 @@ export function InformationFormResponsesView({ views, back, formName, total, row
         title: staffPageTitles.formResponses,
         description: `${formName}: answers sent through the form's public link.`,
         ...(back ? { back } : {}),
-        ...(total > 0 ? { primary: <ExportLink className="secondary-button information-form-download" href={exportHref}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink> } : {}),
-        ...(total > 0 && membersExportHref ? { secondary: <ExportLink className="secondary-button information-form-download" href={membersExportHref}><Download aria-hidden="true" size={16} /> Download members CSV</ExportLink> } : {}),
+        ...(total > 0 ? { primary: <ExportLink className="secondary-button information-form-download" href={responsesHref(exportHref, filters)}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink> } : {}),
+        ...(total > 0 && membersExportHref ? { secondary: <ExportLink className="secondary-button information-form-download" href={responsesHref(membersExportHref, filters)}><Download aria-hidden="true" size={16} /> Download members CSV</ExportLink> } : {}),
         below: <StaffViewStrip label="Form pages" views={views} />,
       }}
     >
       <section className="panel">
-        <h2 className="information-form-count">{total.toLocaleString("en-US")} {total === 1 ? "response" : "responses"}</h2>
+        <h2 className="information-form-count">{filtered ? `${total.toLocaleString("en-US")} of ${everything.toLocaleString("en-US")} responses` : `${total.toLocaleString("en-US")} ${total === 1 ? "response" : "responses"}`}</h2>
+        {formAction && everything > 0 && (
+          <>
+            <SearchAsYouTypeForm action={formAction} className={styles.filters} resetParams={["cursor", "response"]} role="search">
+              {Object.entries(hiddenParams).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
+              {view === "summary" && <input type="hidden" name="view" value="summary" />}
+              <label className={styles.field}>Search answers
+                <span className={`search-field ${styles.searchBox}`}>
+                  <Search aria-hidden="true" size={16} />
+                  <input autoComplete="off" defaultValue={filters.q} maxLength={80} name="q" type="search" />
+                </span>
+              </label>
+              <label className={styles.field}>From
+                <input defaultValue={filters.from} name="from" type="date" />
+              </label>
+              <label className={styles.field}>To
+                <input defaultValue={filters.to} name="to" type="date" />
+              </label>
+              <div className={styles.actions}>
+                <button className="primary-button" type="submit">Apply</button>
+                {filtered && clearHref ? <Link className="secondary-button" href={clearHref} scroll={false}>Clear filters</Link> : null}
+              </div>
+            </SearchAsYouTypeForm>
+            <SearchResultStatus message={`${total} ${total === 1 ? "response" : "responses"} found`} />
+          </>
+        )}
+        {searchCapped && <p className={styles.note} role="note">{`Searched the newest ${RESPONSE_READ_LIMIT.toLocaleString("en-US")} responses in this date range; narrow the dates to search older ones.`}</p>}
+        {viewHref && everything > 0 && (
+          <div className={styles.views}>
+            <StaffViewStrip label="Show responses as" choice views={[
+              { key: "table", label: "Answers", href: viewHref("table"), current: view === "table" },
+              { key: "summary", label: "Summary", href: viewHref("summary"), current: view === "summary" },
+            ]} />
+          </div>
+        )}
         {selected && (
           <article className="information-form-response-detail" aria-label="One response">
             <header>
@@ -91,12 +138,18 @@ export function InformationFormResponsesView({ views, back, formName, total, row
                   ))}
                 </dl>
               )}
-            <Link className="secondary-button" href={closeHref}>Back to all responses</Link>
+            <div className={styles.steps}>
+              {previousHref ? <Link className="secondary-button" href={previousHref}>Previous response (newer)</Link> : null}
+              {followingHref ? <Link className="secondary-button" href={followingHref}>Next response (older)</Link> : null}
+              <Link className="secondary-button" href={closeHref}>Back to all responses</Link>
+            </div>
           </article>
         )}
         {total === 0
-          ? <p className="quiet-copy">No one has answered yet.</p>
-          : (
+          ? <p className={`quiet-copy ${styles.empty}`}>{filtered ? "No responses match these filters." : "No one has answered yet."}</p>
+          : view === "summary" && summary
+            ? <ResponsesSummary summary={summary} />
+            : (
             <div className="report-table-wrap">
               <table role="table" className="report-table table-cards information-form-table">
                 <caption className="sr-only">{`Responses to ${formName}, newest first`}</caption>
@@ -120,8 +173,53 @@ export function InformationFormResponsesView({ views, back, formName, total, row
               </table>
             </div>
           )}
-        {nextHref && <p><Link className="secondary-button" href={nextHref}>Older responses</Link></p>}
+        {nextHref && view === "table" && <p><Link className="secondary-button" href={nextHref}>Older responses</Link></p>}
       </section>
     </DetailPage>
+  );
+}
+
+export type ResponsesSummaryData = { total: number; read: number; capped: boolean; limit: number; questions: QuestionSummary[] };
+
+/** Per question: how many answered, a bar and a count for each choice (text and percent, never color alone), or the latest answers. */
+function ResponsesSummary({ summary }: { summary: ResponsesSummaryData }) {
+  return (
+    <section aria-label="Summary of answers">
+      {summary.capped && <p className={styles.note} role="note">{`Counted the newest ${summary.read.toLocaleString("en-US")} of ${summary.total.toLocaleString("en-US")} responses. Narrow the dates to count the rest.`}</p>}
+      {summary.questions.length === 0
+        ? <p className="quiet-copy">No questions were answered.</p>
+        : (
+          <ul className={styles.questions}>
+            {summary.questions.map((question) => (
+              <li className={styles.question} key={question.key}>
+                <h3 className={styles.questionTitle}>{question.label}</h3>
+                <p className={styles.answered}>{`${question.answered.toLocaleString("en-US")} of ${summary.read.toLocaleString("en-US")} answered`}</p>
+                {question.kind === "choice" && (
+                  <>
+                    <ul className={styles.choices}>
+                      {question.choices.map((choice) => (
+                        <li key={choice.value}>
+                          <div className={styles.choiceLine}>
+                            <span className={styles.choiceName}>{choice.value}</span>
+                            <span className={styles.choiceCount}>{`${choice.count.toLocaleString("en-US")} (${choice.percent}%)`}</span>
+                          </div>
+                          <div className={styles.track} aria-hidden="true"><span className={styles.bar} style={{ width: `${choice.percent}%` }} /></div>
+                        </li>
+                      ))}
+                    </ul>
+                    {question.multiple && <p className={styles.answered}>People could pick more than one, so the percents can add to more than 100.</p>}
+                  </>
+                )}
+                {question.kind === "text" && question.recent.length > 0 && (
+                  <>
+                    <p className={styles.answered}>{`Latest ${question.recent.length === 1 ? "answer" : `${question.recent.length} answers`}`}</p>
+                    <ul className={styles.recent}>{question.recent.map((text, index) => <li key={`${index}-${text}`}>{text}</li>)}</ul>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
   );
 }

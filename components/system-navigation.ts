@@ -10,6 +10,7 @@ import {
   Church,
   GraduationCap,
   ClipboardList,
+  MessageSquareText,
   ClipboardPen,
   CloudCog,
   Copy,
@@ -121,6 +122,7 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
     collapsedByDefault: false,
     items: [
       { href: "/admin/forms", label: "All forms", description: "Club, general information and event information forms in one list. Registration forms are built inside each event.", icon: ListChecks },
+      { href: "/admin/responses", label: "Responses", description: "The answers to each general information form, the most recently answered first.", icon: MessageSquareText },
       { href: "/admin/club-forms", label: "Club forms", description: "The forms clubs fill in for events.", icon: ClipboardList },
       { href: "/admin/club-forms/public-page", label: "Public club forms page", description: "Which forms visitors see on the public Club forms page, with preview and publish.", icon: Megaphone },
       { href: "/admin/form-templates", label: "Form templates", description: "The registration forms event staff start from.", icon: FileStack },
@@ -256,6 +258,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/message-builder(\/|$)/, "Message builder"],
   [/^\/admin\/youth(\/|$)/, "Youth directory"],
   [/^\/admin\/forms(\/|$)/, "All forms"],
+  [/^\/admin\/responses(\/|$)/, "Responses"],
   [/^\/admin\/form-templates\/[^/]+(\/|$)/, "Form template"],
   [/^\/admin\/form-templates(\/|$)/, "Form templates"],
   [/^\/admin\/question-library(\/|$)/, "Question library"],

@@ -82,6 +82,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/problem-reports` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/problem-reports/page.tsx` |
 | `/admin/question-library` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/question-library/page.tsx` |
 | `/admin/readiness` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/readiness/page.tsx` |
+| `/admin/responses` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/responses/page.tsx` |
 | `/admin/settings` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/settings/page.tsx` |
 | `/admin/site-content` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/site-content/page.tsx` |
 | `/admin/site-content/preview` | Page link | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/site-content/preview/page.tsx` |
@@ -211,7 +212,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-202 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+203 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 

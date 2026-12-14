@@ -80,3 +80,17 @@ export function sortFormsHubRows(rows: readonly FormsHubRow[]): FormsHubRow[] {
     || a.id.localeCompare(b.id)
   ));
 }
+
+/**
+ * The Responses page (#2218): general information forms only (no club or event forms), the form that was answered most
+ * recently first. A form with no responses sorts last, by name.
+ */
+export function generalResponsesRows(rows: readonly FormsHubRow[]): FormsHubRow[] {
+  return rows
+    .filter((row) => row.kind === "GENERAL")
+    .sort((a, b) => {
+      if (a.lastResponseAt && b.lastResponseAt && a.lastResponseAt !== b.lastResponseAt) return a.lastResponseAt < b.lastResponseAt ? 1 : -1;
+      if (Boolean(a.lastResponseAt) !== Boolean(b.lastResponseAt)) return a.lastResponseAt ? -1 : 1;
+      return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    });
+}

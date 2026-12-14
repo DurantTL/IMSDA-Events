@@ -22,6 +22,7 @@ import {
   setInformationFormStatus,
   updateInformationFormSettings,
 } from "@/modules/information-forms/repository";
+import { parseResponseFilters } from "@/modules/information-forms/response-filters";
 import { buildInformationFormMembersCsv, buildInformationFormResponsesCsv, getInformationFormResponse, listInformationFormResponses } from "@/modules/information-forms/responses";
 import { logError } from "@/lib/logger";
 import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-response";
@@ -118,8 +119,11 @@ export function informationFormHandlers<P>(authorize: (params: P) => Promise<Inf
     getResponse: (request: Request, params: ResponseParams) => read(params, async ({ target }) => json({ response: await getInformationFormResponse(target, params.formId, params.responseId) })),
     exportResponses: (request: Request, params: FormParams) => read(params, async ({ userId, target }) => {
       // `?format=members` is one row per member of a form's member list (#1222); otherwise one row per response.
-      const members = new URL(request.url).searchParams.get("format") === "members";
-      const file = members ? await buildInformationFormMembersCsv(target, params.formId, userId) : await buildInformationFormResponsesCsv(target, params.formId, userId);
+      const search = new URL(request.url).searchParams;
+      const members = search.get("format") === "members";
+      // The page's search and dates (#2219) narrow the file too, so it holds what the page showed.
+      const filters = parseResponseFilters({ q: search.get("q"), from: search.get("from"), to: search.get("to") });
+      const file = members ? await buildInformationFormMembersCsv(target, params.formId, userId, filters) : await buildInformationFormResponsesCsv(target, params.formId, userId, filters);
       return csvDownloadResponse(file.csv, exportFileName({ scope: "information-forms", kind: file.filename.replace(/\.csv$/, "") }), { headers: noStore });
     }),
   };

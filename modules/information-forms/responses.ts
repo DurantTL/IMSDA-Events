@@ -11,6 +11,7 @@ import { sendInformationFormSubmittedAlert } from "@/modules/information-forms/s
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { debriefFormAccess, hasAnsweredDebrief } from "@/modules/event-debriefs/access";
 import { toCsv } from "@/modules/reporting/csv";
+import { answersMatchSearch, hasResponseFilters, NO_RESPONSE_FILTERS, RESPONSE_READ_LIMIT, responseDateBounds, summarizeResponses, type ResponseFilters } from "@/modules/information-forms/response-filters";
 
 /** One member row with its text trimmed and a typed-in age as a number; anything unexpected is left for the validator to refuse. */
 export function normalizeMemberRow(row: unknown): unknown {
@@ -26,7 +27,7 @@ export function normalizeMemberRow(row: unknown): unknown {
 export type LabelledAnswer = { key: string; label: string; type: string; value: unknown };
 
 /** Past this many responses an export is refused rather than silently cut short. */
-export const MAX_EXPORT_ROWS = 20_000;
+export const MAX_EXPORT_ROWS = RESPONSE_READ_LIMIT;
 
 /**
  * The answers of one response, labelled by the definition of the version they were answered on (#1148). A field a later
@@ -90,42 +91,134 @@ const responseSelect = {
   version: { select: { versionNumber: true, definition: true } },
 } satisfies Prisma.InformationFormResponseSelect;
 
-/** Newest first, a page at a time; `nextCursor` is the id to pass for the next page. */
-export async function listInformationFormResponses(target: InformationFormTarget, formId: string, options: { limit: number; cursor?: string }) {
+const newestFirst = [{ submittedAt: "desc" }, { id: "desc" }] satisfies Prisma.InformationFormResponseOrderByWithRelationInput[];
+
+/** The rows a search and date range select, and whether a search stopped at the read limit (so older matches were not looked at). */
+export type ResponseSelection = { where: Prisma.InformationFormResponseWhereInput; searchCapped: boolean };
+
+/**
+ * The rows a search and date range select, for this form only (#2219). With no filters it is just the form's responses.
+ * A search reads at most `MAX_EXPORT_ROWS` of the newest responses in the range and keeps those whose shown answers (the
+ * ones `labelAnswers` lists) contain every word typed, so paging, the total, the summary and an export all see the same set.
+ * `searchCapped` is true when more responses than that were in range, so a match among the older ones may be missing.
+ * Compute it once per request and pass it on rather than searching again.
+ */
+export async function resolveResponseSelection(formId: string, filters: ResponseFilters): Promise<ResponseSelection> {
+  const bounds = responseDateBounds(filters);
+  const base: Prisma.InformationFormResponseWhereInput = { formId, ...(bounds.gte || bounds.lt ? { submittedAt: bounds } : {}) };
+  if (!filters.q) return { where: base, searchCapped: false };
+  const prisma = getPrisma();
+  const [read, versions] = await Promise.all([
+    prisma.informationFormResponse.findMany({ where: base, orderBy: newestFirst, take: MAX_EXPORT_ROWS + 1, select: { id: true, versionId: true, answers: true } }),
+    prisma.informationFormVersion.findMany({ where: { formId }, select: { id: true, definition: true } }),
+  ]);
+  const definitions = new Map(versions.map((version) => [version.id, parseStoredInformationFormDefinition(version.definition)]));
+  const searchCapped = read.length > MAX_EXPORT_ROWS;
+  const matches = read.slice(0, MAX_EXPORT_ROWS).filter((row) => {
+    const definition = definitions.get(row.versionId);
+    if (!definition) return false;
+    const shown = Object.fromEntries(labelAnswers(definition, answersOf(row.answers)).map((answer) => [answer.key, answer.value]));
+    return answersMatchSearch(shown, filters.q);
+  });
+  return { where: { ...base, id: { in: matches.map((row) => row.id) } }, searchCapped };
+}
+
+/** The message of an export that cannot be complete: too many responses, or a search that did not reach them all. */
+function exportTooLarge(total: number, searchCapped: boolean) {
+  if (searchCapped) return new InformationFormError("EXPORT_TOO_LARGE", `The search looked at only the newest ${MAX_EXPORT_ROWS.toLocaleString("en-US")} responses in this date range, so this export could miss older matches. Narrow the dates and try again.`);
+  return new InformationFormError("EXPORT_TOO_LARGE", `This selection has ${total.toLocaleString("en-US")} responses, more than the ${MAX_EXPORT_ROWS.toLocaleString("en-US")} one export can hold. Narrow the dates, or ask a developer for a bulk export.`);
+}
+
+/** Newest first, a page at a time; `nextCursor` is the id to pass for the next page. `total` counts the responses the filters select. */
+export async function listInformationFormResponses(target: InformationFormTarget, formId: string, options: { limit: number; cursor?: string; filters?: ResponseFilters; selection?: ResponseSelection }) {
   await assertFormInTarget(target, formId);
+  const filters = options.filters ?? NO_RESPONSE_FILTERS;
+  const { where, searchCapped } = options.selection ?? await resolveResponseSelection(formId, filters);
   const rows = await getPrisma().informationFormResponse.findMany({
-    where: { formId },
-    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+    where,
+    orderBy: newestFirst,
     take: options.limit + 1,
     ...(options.cursor ? { cursor: { id: options.cursor }, skip: 1 } : {}),
     select: responseSelect,
   });
   const page = rows.slice(0, options.limit);
+  const total = await getPrisma().informationFormResponse.count({ where });
   return {
     responses: page.map(present),
     nextCursor: rows.length > options.limit ? page[page.length - 1]!.id : null,
-    total: await getPrisma().informationFormResponse.count({ where: { formId } }),
+    total,
+    searchCapped,
+    // What the form has in all, so a page can say "3 of 40" while filtered.
+    allTotal: hasResponseFilters(filters) ? await getPrisma().informationFormResponse.count({ where: { formId } }) : total,
   };
 }
 
-export async function getInformationFormResponse(target: InformationFormTarget, formId: string, responseId: string) {
+/**
+ * One response of this form. With `neighbours`, also the ids of the response just before it (newer) and just after it
+ * (older) in the order the filters give, so staff can step through the same list they came from (#2219).
+ */
+export async function getInformationFormResponse(target: InformationFormTarget, formId: string, responseId: string, options: { filters?: ResponseFilters; neighbours?: boolean; selection?: ResponseSelection } = {}): Promise<ReturnType<typeof present> & { previousId?: string | null; nextId?: string | null }> {
   await assertFormInTarget(target, formId);
   const row = await getPrisma().informationFormResponse.findFirst({ where: { id: responseId, formId }, select: responseSelect });
   if (!row) throw new InformationFormError("RESPONSE_NOT_FOUND", "That response was not found.");
-  return present(row);
+  if (!options.neighbours) return present(row);
+  const { where } = options.selection ?? await resolveResponseSelection(formId, options.filters ?? NO_RESPONSE_FILTERS);
+  const prisma = getPrisma();
+  const [newer, older] = await Promise.all([
+    prisma.informationFormResponse.findFirst({
+      where: { AND: [where, { OR: [{ submittedAt: { gt: row.submittedAt } }, { submittedAt: row.submittedAt, id: { gt: row.id } }] }] },
+      orderBy: [{ submittedAt: "asc" }, { id: "asc" }], select: { id: true },
+    }),
+    prisma.informationFormResponse.findFirst({
+      where: { AND: [where, { OR: [{ submittedAt: { lt: row.submittedAt } }, { submittedAt: row.submittedAt, id: { lt: row.id } }] }] },
+      orderBy: newestFirst, select: { id: true },
+    }),
+  ]);
+  return { ...present(row), previousId: newer?.id ?? null, nextId: older?.id ?? null };
+}
+
+/**
+ * The summary of the responses the filters select (#2219): per question, how many answered, the count per choice and the
+ * latest text answers. It reads at most `MAX_EXPORT_ROWS` of the newest responses and says so when it stopped there
+ * (`capped`), so a number is never presented as complete when it is not.
+ */
+export async function summarizeInformationFormResponses(target: InformationFormTarget, formId: string, filters: ResponseFilters = NO_RESPONSE_FILTERS, selection?: ResponseSelection) {
+  await assertFormInTarget(target, formId);
+  const prisma = getPrisma();
+  const { where } = selection ?? await resolveResponseSelection(formId, filters);
+  const total = await prisma.informationFormResponse.count({ where });
+  const [rows, versions] = await Promise.all([
+    prisma.informationFormResponse.findMany({ where, orderBy: newestFirst, take: MAX_EXPORT_ROWS, select: { versionId: true, answers: true, submittedAt: true } }),
+    prisma.informationFormVersion.findMany({ where: { formId, status: { not: InformationFormVersionStatus.DRAFT } }, orderBy: { versionNumber: "desc" }, select: { id: true, definition: true } }),
+  ]);
+  const definitions = new Map<string, InformationFormDefinition>();
+  // Newest version first, so its choices (and order) win for a question that changed.
+  const optionsByKey = new Map<string, string[]>();
+  for (const version of versions) {
+    const definition = parseStoredInformationFormDefinition(version.definition);
+    definitions.set(version.id, definition);
+    for (const field of informationFormFields(definition)) {
+      if (isInformationField(field) || optionsByKey.has(field.key) || field.options.length === 0) continue;
+      optionsByKey.set(field.key, field.options);
+    }
+  }
+  const questions = summarizeResponses(rows.map((row) => {
+    const definition = definitions.get(row.versionId);
+    return { submittedAt: row.submittedAt, answers: definition ? labelAnswers(definition, answersOf(row.answers)) : [] };
+  }), optionsByKey);
+  return { total, read: rows.length, capped: total > rows.length, limit: MAX_EXPORT_ROWS, questions };
 }
 
 /**
  * Every response as CSV. Columns cover every version of the form: a field a later version dropped keeps its column,
  * headed by the label of the newest version that still had it. Cells go through the formula-safe escaper.
  */
-export async function buildInformationFormResponsesCsv(target: InformationFormTarget, formId: string, actorUserId: string) {
+export async function buildInformationFormResponsesCsv(target: InformationFormTarget, formId: string, actorUserId: string, filters: ResponseFilters = NO_RESPONSE_FILTERS) {
   const form = await assertFormInTarget(target, formId);
   const prisma = getPrisma();
-  const total = await prisma.informationFormResponse.count({ where: { formId } });
-  if (total > MAX_EXPORT_ROWS) {
-    throw new InformationFormError("EXPORT_TOO_LARGE", `This form has ${total.toLocaleString("en-US")} responses, more than the ${MAX_EXPORT_ROWS.toLocaleString("en-US")} one export can hold. Ask a developer for a bulk export.`);
-  }
+  const { where, searchCapped } = await resolveResponseSelection(formId, filters);
+  const total = await prisma.informationFormResponse.count({ where });
+  if (searchCapped || total > MAX_EXPORT_ROWS) throw exportTooLarge(total, searchCapped);
   const versions = await prisma.informationFormVersion.findMany({
     where: { formId, status: { not: InformationFormVersionStatus.DRAFT } },
     orderBy: { versionNumber: "desc" },
@@ -140,7 +233,7 @@ export async function buildInformationFormResponsesCsv(target: InformationFormTa
     }
   }
   const rows = await prisma.informationFormResponse.findMany({
-    where: { formId }, orderBy: [{ submittedAt: "asc" }, { id: "asc" }], take: MAX_EXPORT_ROWS,
+    where, orderBy: [{ submittedAt: "asc" }, { id: "asc" }], take: MAX_EXPORT_ROWS,
     select: { answers: true, attendeeAccountId: true, submittedAt: true, version: { select: { versionNumber: true } } },
   });
   const keys = [...columns.keys()];
@@ -156,7 +249,7 @@ export async function buildInformationFormResponsesCsv(target: InformationFormTa
     ...(target.scope === "EVENT" ? { eventId: target.eventId } : {}),
     actorUserId, action: "INFORMATION_FORM_RESPONSES_EXPORTED", entityType: "InformationForm", entityId: formId,
     summary: `Exported ${rows.length} response${rows.length === 1 ? "" : "s"} of ${form.name}.`,
-    metadata: { formId, scope: target.scope, rowCount: rows.length, productionWrite: false },
+    metadata: { formId, scope: target.scope, rowCount: rows.length, ...(hasResponseFilters(filters) ? { filtered: true } : {}), productionWrite: false },
   });
   return { csv, filename: `${form.slug}-responses.csv`, rowCount: rows.length };
 }
@@ -171,13 +264,12 @@ export function memberListFieldKeys(definition: InformationFormDefinition): stri
  * imported into Adventurer rosters later (#840). The club is the response's `club_name` answer. A response with no members
  * adds no row. Cells go through the same formula-safe escaper as the response export.
  */
-export async function buildInformationFormMembersCsv(target: InformationFormTarget, formId: string, actorUserId: string) {
+export async function buildInformationFormMembersCsv(target: InformationFormTarget, formId: string, actorUserId: string, filters: ResponseFilters = NO_RESPONSE_FILTERS) {
   const form = await assertFormInTarget(target, formId);
   const prisma = getPrisma();
-  const total = await prisma.informationFormResponse.count({ where: { formId } });
-  if (total > MAX_EXPORT_ROWS) {
-    throw new InformationFormError("EXPORT_TOO_LARGE", `This form has ${total.toLocaleString("en-US")} responses, more than the ${MAX_EXPORT_ROWS.toLocaleString("en-US")} one export can hold. Ask a developer for a bulk export.`);
-  }
+  const { where, searchCapped } = await resolveResponseSelection(formId, filters);
+  const total = await prisma.informationFormResponse.count({ where });
+  if (searchCapped || total > MAX_EXPORT_ROWS) throw exportTooLarge(total, searchCapped);
   const versions = await prisma.informationFormVersion.findMany({
     where: { formId, status: { not: InformationFormVersionStatus.DRAFT } },
     select: { definition: true },
@@ -185,7 +277,7 @@ export async function buildInformationFormMembersCsv(target: InformationFormTarg
   const memberKeys = new Set(versions.flatMap((version) => memberListFieldKeys(parseStoredInformationFormDefinition(version.definition))));
   if (memberKeys.size === 0) throw new InformationFormError("INVALID_REQUEST", "This form has no member list to export.");
   const responses = await prisma.informationFormResponse.findMany({
-    where: { formId }, orderBy: [{ submittedAt: "asc" }, { id: "asc" }], take: MAX_EXPORT_ROWS,
+    where, orderBy: [{ submittedAt: "asc" }, { id: "asc" }], take: MAX_EXPORT_ROWS,
     select: { answers: true },
   });
   const rows: Array<Array<string | number>> = [];
@@ -208,7 +300,7 @@ export async function buildInformationFormMembersCsv(target: InformationFormTarg
     ...(target.scope === "EVENT" ? { eventId: target.eventId } : {}),
     actorUserId, action: "INFORMATION_FORM_RESPONSES_EXPORTED", entityType: "InformationForm", entityId: formId,
     summary: `Exported ${rows.length} member row${rows.length === 1 ? "" : "s"} from ${responses.length} response${responses.length === 1 ? "" : "s"} of ${form.name}.`,
-    metadata: { formId, scope: target.scope, rowCount: rows.length, format: "members", productionWrite: false },
+    metadata: { formId, scope: target.scope, rowCount: rows.length, format: "members", ...(hasResponseFilters(filters) ? { filtered: true } : {}), productionWrite: false },
   });
   return { csv, filename: `${form.slug}-members.csv`, rowCount: rows.length };
 }

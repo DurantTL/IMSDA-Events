@@ -295,6 +295,7 @@ const hubDefs: Record<HubKey, HubDef> = {
         title: "All forms",
         cards: [
           { href: "/admin/forms", gate: hubGates.system, metrics: ["formsTotal"], status: (read) => count(read("formsTotal")!, "draft", "form", "forms") },
+          { href: "/admin/responses", gate: hubGates.system },
           { href: "/admin/information-forms", gate: hubGates.system, metrics: ["informationFormsOpen"], status: (read) => count(read("informationFormsOpen")!, "ok", "form open", "forms open") },
         ],
       },
