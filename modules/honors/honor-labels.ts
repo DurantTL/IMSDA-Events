@@ -45,8 +45,8 @@ export const OPTIONAL_PATCH_NOTE = "Optional, no AdventSource patch";
 /** Where an honor came from. Only a STANDARD honor can be on a patch order. */
 export type HonorKindValue = "STANDARD" | "REGIONAL" | "CUSTOM";
 
-export const REGIONAL_HONOR_NOTE = "Regional honor. The conference can't order this patch, so clubs find it themselves.";
-export const CUSTOM_HONOR_NOTE = "Custom honor. The conference can't order this patch, so clubs find it themselves.";
+export const REGIONAL_HONOR_NOTE = "The conference can't order this patch, so clubs find it themselves.";
+export const CUSTOM_HONOR_NOTE = "The conference can't order this patch, so clubs find it themselves.";
 
 /** The short label and the sentence for a REGIONAL or CUSTOM honor; null for a standard one or one whose kind was not loaded. */
 export function honorKindLabel(kind: HonorKindValue | null | undefined): { short: string; note: string } | null {

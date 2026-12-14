@@ -58,9 +58,9 @@ async function main() {
     }
     if (result.invalid.length > 50) console.log(`... and ${result.invalid.length - 50} more skipped rows.`);
     console.log(
-      `Honors: ${result.honorsCreated} created, ${result.honorsFilled} filled, ${result.honorsUnchanged} unchanged, ${result.regionalCreated} regional added. `
+      `Honors: ${result.honorsCreated} created, ${result.honorsFilled} filled, ${result.honorsUnchanged} unchanged. `
       + `Requirement sets: ${result.requirementSetsCreated} created, ${result.requirementSetsKept} kept (already have current text), ${result.requirementSetsUnmatched} for an honor not in the catalog. `
-      + `${result.invalid.length} invalid.`,
+      + `${result.invalid.length} invalid. Regional honors added: ${result.regionalCreated}.`,
     );
     console.log(`Honors are in sync (${((Date.now() - startedAt) / 1000).toFixed(1)}s).`);
   } finally {

@@ -49,7 +49,7 @@ export type HonorSyncResult = {
 
 const honorSelect = {
   id: true, code: true, name: true, catalogNumber: true, category: true,
-  skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true,
+  skillLevel: true, yearIntroduced: true, approvalAuthority: true, answerKeyUrl: true, kind: true,
 } satisfies Prisma.HonorSelect;
 
 async function listHonors(prisma: PrismaClient): Promise<SyncExistingHonor[]> {

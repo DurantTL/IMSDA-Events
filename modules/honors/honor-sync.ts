@@ -40,6 +40,8 @@ export type SyncExistingHonor = {
   yearIntroduced: number | null;
   approvalAuthority: string | null;
   answerKeyUrl: string | null;
+  /** Left out by older callers; only STANDARD honors take catalog numbers and facts from the sync. */
+  kind?: "STANDARD" | "REGIONAL" | "CUSTOM";
 };
 
 export type HonorFactFields = Pick<HonorCsvRow, "skillLevel" | "yearIntroduced" | "approvalAuthority" | "answerKeyUrl">;
@@ -184,6 +186,12 @@ export function planHonorSync(
     seenNames.add(name);
     const wantedFacts = factsFor(row.code, row.name, row);
     const honor = matcher.find(row.code, row.name);
+    if (honor && honor.kind && honor.kind !== "STANDARD") {
+      // A custom or regional honor with this code or name: never given a patch number or turned standard by the sync. Staff decide.
+      problems.push({ file: "honors.csv", line: row.line, label: row.code, message: `A ${honor.kind.toLowerCase()} honor already uses this name or code, so it was left as it is. Staff can decide whether it should become a standard honor.` });
+      unchanged += 1;
+      continue;
+    }
     if (honor) {
       if (!fill(honor, { catalogNumber: row.catalogNumber, category: row.category, ...wantedFacts })) unchanged += 1;
       continue;
@@ -207,7 +215,7 @@ export function planHonorSync(
   for (const row of facts) {
     if (!hasFact(row)) continue;
     const honor = matcher.find(row.code, row.name);
-    if (!honor || honor.id.startsWith("new:")) continue;
+    if (!honor || honor.id.startsWith("new:") || (honor.kind && honor.kind !== "STANDARD")) continue;
     fill(honor, { ...factsOf(row) });
   }
 
@@ -302,6 +310,11 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
     if (cells.every((cell) => !cell.trim())) return;
     const code = normalizeHonorCode(cells[codeAt] ?? "");
     const name = stripZeroWidth(cells[nameAt] ?? "").trim();
+    const authority = authorityAt >= 0 ? (cells[authorityAt] ?? "").trim() : "";
+    if (/\[\[|\]\]|<|>/.test(authority) || /\[\[|\]\]|<|>/.test(name)) {
+      problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name, message: "A name or approval authority still has wiki markup in it." });
+      return;
+    }
     if (!code || !name) {
       problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name || `line ${index + 2}`, message: "A regional honor needs a code and a name." });
       return;

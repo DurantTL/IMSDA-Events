@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HonorLabels } from "@/components/honor-labels";
 import { parseHonorCsv } from "@/modules/honors/catalog-csv";
 import { honorKindLabel, REGIONAL_HONOR_NOTE } from "@/modules/honors/honor-labels";
-import { planRegionalSync } from "@/modules/honors/honor-sync";
+import { planHonorSync, planRegionalSync } from "@/modules/honors/honor-sync";
 import { customHonorInputSchema, honorInputSchema } from "@/modules/honors/schemas";
 
 /** Regional and custom honors (Caleb, 2026-12-14). Synthetic data only. */
@@ -74,14 +74,32 @@ describe("planRegionalSync", () => {
     expect(planRegionalSync(null, [])).toEqual({ creates: [], unchanged: 0, problems: [] });
   });
 
+  it("refuses a row with wiki markup left in it", () => {
+    const plan = planRegionalSync(HEADER + row("R-1", "Marked", "Some Conference [[File:|200px]]") + row("R-2", "Clean"), []);
+    expect(plan.creates.map((create) => create.code)).toEqual(["R-2"]);
+    expect(plan.problems).toHaveLength(1);
+  });
+
   it("loads the shipped file: 36 regional honors, unique, all with a wiki page, none repeating a catalog honor", () => {
     const plan = planRegionalSync(read("prisma/seed-data/honors/regional-honors.csv"), []);
     expect(plan.problems).toEqual([]);
     expect(plan.creates).toHaveLength(36);
     expect(new Set(plan.creates.map((create) => create.code)).size).toBe(36);
+    expect(plan.creates.some((create) => /\[\[|\]\]/.test(create.approvalAuthority ?? ""))).toBe(false);
     expect(plan.creates.every((create) => create.code.startsWith("REGIONAL-") && create.approvalAuthority && create.sourceUrl?.startsWith("https://wiki.pathfindersonline.org/w/AY_Honors/"))).toBe(true);
     const catalogNames = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.name.toLowerCase()));
     expect(plan.creates.filter((create) => catalogNames.has(create.name.toLowerCase()))).toEqual([]);
+  });
+});
+
+describe("the catalog sync leaves custom and regional honors alone", () => {
+  it("never gives a custom honor a patch number or standard status when a catalog row has its name", () => {
+    const stored = { id: "h1", code: "CUSTOM-SAMPLE-CRAFT", name: "Sample Craft", catalogNumber: null, category: null, skillLevel: null, yearIntroduced: null, approvalAuthority: null, answerKeyUrl: null, kind: "CUSTOM" as const };
+    const csv = '"Code","Name","Description","Active","Catalog Number","Category"\n"SAMPLE-CRAFT","Sample Craft","","","005001","Nature"\n';
+    const plan = planHonorSync(csv, null, [stored]);
+    expect(plan.creates).toEqual([]);
+    expect(plan.fills).toEqual([]);
+    expect(plan.problems).toHaveLength(1);
   });
 });
 

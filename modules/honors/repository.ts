@@ -13,6 +13,7 @@ import {
   classSlotConflict,
   normalizeHonorCode,
   normalizeHonorText,
+  stripZeroWidth,
 } from "@/modules/honors/domain";
 import {
   compareOfferingRows,
@@ -198,7 +199,7 @@ export function customHonorCode(name: string) {
 }
 
 /**
- * Adds one CUSTOM honor, for an Area Coordinator (their own account, or staff acting as one). It is on the club honor
+ * Adds one CUSTOM honor, for an Area Coordinator (their own account only; staff add honors in the catalog). It is on the club honor
  * lists at once, can be recorded and put on certificates, and never on a patch order. A name another honor already
  * uses (compared the way the catalog compares names) is refused, so a custom honor can't copy a standard one.
  * Audited with the account that added it.
@@ -207,13 +208,13 @@ export async function createCustomHonor(input: CustomHonorInput, actor: { userId
   const code = customHonorCode(input.name);
   try {
     return await getPrisma().$transaction(async (tx) => {
-      const sameName = await tx.honor.findFirst({ where: { normalizedName: normalizeHonorText(input.name) }, select: { id: true } });
+      const sameName = await tx.honor.findFirst({ where: { normalizedName: normalizeHonorText(stripZeroWidth(input.name)) }, select: { id: true } });
       if (sameName) throw new HonorConfigurationError("HONOR_CODE_CONFLICT", "An honor with that name is already in the catalog.");
       const honor = await tx.honor.create({
         data: {
           code,
           name: input.name,
-          normalizedName: normalizeHonorText(input.name),
+          normalizedName: normalizeHonorText(stripZeroWidth(input.name)),
           description: input.description,
           isActive: true,
           kind: "CUSTOM",
@@ -231,7 +232,7 @@ export async function createCustomHonor(input: CustomHonorInput, actor: { userId
       return { id: honor.id, code: honor.code, name: honor.name };
     });
   } catch (error) {
-    if (isUniqueConstraint(error)) throw codeConflict();
+    if (isUniqueConstraint(error)) throw new HonorConfigurationError("HONOR_CODE_CONFLICT", "An honor with a very similar name is already in the catalog.");
     throw error;
   }
 }
