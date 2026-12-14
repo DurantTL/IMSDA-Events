@@ -263,7 +263,7 @@ describe("the sign-up link a club invite's email carries (#434)", () => {
       "six-digit code",
       "added to the club automatically",
       "two-step sign-in",
-      "Set up an authenticator",
+      "takes you straight to this step",
       "Google Authenticator",
       "This phone or computer",
       "Send a new code",

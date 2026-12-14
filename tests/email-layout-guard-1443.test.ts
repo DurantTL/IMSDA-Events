@@ -303,6 +303,24 @@ describe("club invoices and every scope get the layout (#1443)", () => {
   });
 });
 
+describe("a club invite's designed body (club invite email)", () => {
+  it("sends the stored HTML body inside the layout, with the text part beside it", async () => {
+    vi.stubEnv("ACCOUNT_EMAIL_SENDER_ADDRESS", "no-reply@imsda.org");
+    resetServerEnvCache();
+    const html = '<p data-test="designed-invite">Welcome</p>';
+    const store = multiStore(
+      [{ id: "c1", eventId: null, templateKey: "CLUB_INVITE", bodyHtmlSnapshot: html, bodyTextSnapshot: "Hello Jane,\n\nCreate your account: https://example.test/account/sign-up" }],
+      SETTINGS_ROW,
+    );
+    const sent: Array<{ html: string | null | undefined; text: string }> = [];
+    await processAccountEmailQueue({ dependencies: deps(store, sent) });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].html).toContain(html);
+    expect(sent[0].html).toMatch(/class="em-bar-name"[^>]*>IMSDA Club Ministry</);
+    expect(sent[0].text).toContain("Create your account: https://example.test/account/sign-up");
+  });
+});
+
 describe("the staff preview picks the header delivery sends (#1443)", () => {
   it("agrees for a club-registration confirmation and a club-director invoice, and for their general twins", async () => {
     const settings = { ...SEEDED_EMAIL_LAYOUT_SETTINGS, headerName: "IMAdventist", clubHeaderName: "IMSDA Club Ministry", helpEmail: "help@example.org", helpPhone: null };

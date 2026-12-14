@@ -5,13 +5,15 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
+import { isSerializationFailure } from "@/lib/prisma-errors";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
-import { conferenceRef, withArticle } from "@/modules/communications/branding-copy";
+import { conferenceRef } from "@/modules/communications/branding-copy";
+import { buildClubInviteEmail, type ClubInviteContacts } from "@/modules/club-imports/invite-email";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 import {
@@ -142,7 +144,7 @@ export function clubInviteSignUpUrl(email: string, invite: SignUpInviteKind | nu
 export function queueClubInviteMessage(
   tx: Prisma.TransactionClient,
   invite: { id: string; email: string; name: string },
-  content: { subject: string; bodyText: string },
+  content: { subject: string; bodyText: string; bodyHtml?: string },
   correlationId?: string,
 ) {
   return queueAccountInviteMessage(tx, {
@@ -172,6 +174,8 @@ export function clubInviteEmailContent(rawInput: {
   source: ClubInviteSource;
   /** The organization's names (#2026); the neutral defaults when a caller has none. */
   branding?: Branding;
+  /** The questions addresses from Platform settings; none means the email names the youth department instead. */
+  contacts?: ClubInviteContacts;
 }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
   const product = branding.productName;
@@ -180,8 +184,6 @@ export function clubInviteEmailContent(rawInput: {
   const input = rawInput.source === "APPLICATION" || rawInput.source === "PEOPLE"
     ? { ...rawInput, name: neutralizePlaceholders(rawInput.name), clubName: neutralizePlaceholders(rawInput.clubName) }
     : rawInput;
-  const signUpUrl = clubInviteSignUpUrl(input.email, "club");
-  const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   const role = clubDirectorRoleLabels[input.role].toLocaleLowerCase("en-US");
   const invitedBy = input.source === "CLUB"
     ? `A director or deputy of ${input.clubName} has invited you to be ${role} for the club on ${product}.`
@@ -202,43 +204,44 @@ export function clubInviteEmailContent(rawInput: {
         ]
         : ["- Open Roster to check your members, and Club events to register for events."];
   // Club-created (#425) and application (#817) invites expire; a staff import invite (reusing this flow, #376) never did.
-  const expiryLine = input.source !== "IMPORT" ? [`This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`, ""] : [];
-  return {
-    subject: `You're invited to help run ${input.clubName} on ${product}`,
-    bodyText: [
-      `Hello ${input.name.trim() || "there"},`,
-      "",
-      invitedBy,
-      `${product} is where your club keeps its roster and registers for conference events.`,
-      "",
-      "Setting up takes about 10 minutes. Keep this email open and your phone nearby.",
-      "",
-      "To accept:",
-      `1. Create your account: ${signUpUrl}`,
-      `   Use this email address: ${input.email}. Your invite is tied to it.`,
-      "   Your password needs at least 14 characters. A short sentence works well.",
-      "2. Type in the six-digit code we email you. It works for 20 minutes, in the same browser where you signed up.",
-      "3. Once your email is confirmed, you're added to the club automatically with your role.",
-      "4. Turn on two-step sign-in. Club pages hold young people's records, so it's required.",
-      "   On your account page choose \"Set up an authenticator\", then pick one of these:",
-      "   - \"This phone or computer\" (recommended): you confirm it's you with your fingerprint, face or PIN.",
-      "   - An authenticator app such as Google Authenticator or Microsoft Authenticator: install it on your phone, add the setup key shown on the screen, then type the six-digit code the app shows.",
-      "",
-      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do step 4.`,
-      "If you're asked for an emailed code, choose Send a new code.",
-      "",
-      "What to do first:",
-      ...firstSteps,
-      "- Help guides with pictures are under Help on your account page.",
-      "",
-      ...expiryLine,
-      `Questions? Ask your Area Coordinator, or contact ${conferenceRef(branding)} youth department.`,
-      "",
-      "If you weren't expecting this, you can ignore it. Nothing happens unless you create an account with this email address.",
-      "",
-      product,
-    ].join("\n"),
-  };
+  return buildClubInviteEmail({
+    product,
+    name: input.name,
+    clubName: input.clubName,
+    email: input.email,
+    invitedBy,
+    role: input.role,
+    signUpUrl: clubInviteSignUpUrl(input.email, "club"),
+    signInUrl: new URL("/sign-in", getServerEnv().APP_BASE_URL).toString(),
+    firstSteps,
+    expiryDays: input.source !== "IMPORT" ? CLUB_INVITE_LIFETIME_DAYS : null,
+    contacts: input.contacts ?? { youthEmail: null, helpEmail: null },
+    youthDepartmentLabel: `${conferenceRef(branding)} youth department`,
+  });
+}
+
+const CONTACT_ADDRESS = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
+
+/**
+ * The addresses the invite email gives for questions, from Platform settings: the club help address for questions about
+ * the club or role, and the email help address for trouble signing in. A blank or malformed value is left out, and with
+ * none set the email names the youth department instead.
+ */
+export async function loadInviteContacts(db: { platformSettings?: Pick<Prisma.TransactionClient["platformSettings"], "findUnique"> }): Promise<ClubInviteContacts> {
+  const none = { youthEmail: null, helpEmail: null };
+  if (!db.platformSettings) return none;
+  try {
+    const row = await db.platformSettings.findUnique({ where: { id: "platform" }, select: { clubHelpEmail: true, emailHelpEmail: true } });
+    const clean = (value: string | null | undefined) => {
+      const trimmed = value?.trim() ?? "";
+      return CONTACT_ADDRESS.test(trimmed) ? trimmed : null;
+    };
+    return { youthEmail: clean(row?.clubHelpEmail), helpEmail: clean(row?.emailHelpEmail) };
+  } catch (error) {
+    // A write conflict ends the caller's transaction, so it goes on to the caller's retry like the branding read does.
+    if (isSerializationFailure(error)) throw error;
+    return none;
+  }
 }
 
 /**
@@ -267,9 +270,11 @@ export async function sendClubInvites(
   const correlationId = randomUUID();
   const messageIds: string[] = [];
   const branding = await loadBranding(prisma);
+  const contacts = await loadInviteContacts(prisma);
   for (const invite of invites) {
     const content = clubInviteEmailContent({
       branding,
+      contacts,
       name: invite.name,
       email: invite.email,
       clubName: invite.organization.name,
@@ -406,7 +411,7 @@ export async function createClubTeamInvite(
   if (open) throw new ClubInviteError("INVITE_ALREADY_OPEN", "There's already a pending invite for that email.");
 
   const name = input.name?.trim() ?? "";
-  const content = clubInviteEmailContent({ name, email, clubName: club.name, role: input.role, source: "CLUB", branding: await loadBranding(prisma) });
+  const content = clubInviteEmailContent({ name, email, clubName: club.name, role: input.role, source: "CLUB", branding: await loadBranding(prisma), contacts: await loadInviteContacts(prisma) });
   const correlationId = randomUUID();
 
   return prisma.$transaction(async (tx) => {
@@ -469,7 +474,7 @@ export async function createApplicationDirectorInvite(
     select: { id: true },
   });
   if (!canSend) return { inviteId: invite.id, messageId: null as string | null };
-  const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: "DIRECTOR", source: "APPLICATION", branding: await loadBranding(tx) });
+  const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: "DIRECTOR", source: "APPLICATION", branding: await loadBranding(tx), contacts: await loadInviteContacts(tx) });
   const messageId = await queueClubInviteMessage(tx, { id: invite.id, email, name }, content);
   await tx.clubInvite.update({ where: { id: invite.id }, data: { lastMessageId: messageId } });
   return { inviteId: invite.id, messageId: messageId as string | null };
@@ -520,7 +525,7 @@ export async function createPeopleClubInvite(
   });
   let messageId: string | null = null;
   if (canSend) {
-    const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: input.role, source: "PEOPLE", branding: await loadBranding(tx) });
+    const content = clubInviteEmailContent({ name, email, clubName: input.clubName, role: input.role, source: "PEOPLE", branding: await loadBranding(tx), contacts: await loadInviteContacts(tx) });
     messageId = await queueClubInviteMessage(tx, { id: invite.id, email, name }, content);
     await tx.clubInvite.update({ where: { id: invite.id }, data: { lastMessageId: messageId } });
   }
@@ -572,7 +577,7 @@ export async function resendClubTeamInvite(organizationId: string, inviteId: str
       throw new ClubInviteError("INVITE_RESEND_TOO_SOON", `Wait at least ${CLUB_INVITE_RESEND_COOLDOWN_MINUTES} minutes between resends.`);
     }
 
-    const content = clubInviteEmailContent({ name: invite.name, email: invite.email, clubName: invite.organization.name, role: invite.role, source: "CLUB", branding: await loadBranding(tx) });
+    const content = clubInviteEmailContent({ name: invite.name, email: invite.email, clubName: invite.organization.name, role: invite.role, source: "CLUB", branding: await loadBranding(tx), contacts: await loadInviteContacts(tx) });
 
     const guarded = await tx.clubInvite.updateMany({
       where: { id: invite.id, status: { in: [...OPEN_INVITE_STATUSES] } },
