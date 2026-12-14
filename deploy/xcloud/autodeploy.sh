@@ -77,7 +77,7 @@ fi
 echo "[autodeploy] Deploying $SHA (live was ${LIVE:-unknown})"
 # Not exec: the result is reported after the deploy, then its exit code is passed on unchanged.
 DEPLOY_RC=0
-"$DEPLOY" || DEPLOY_RC=$?
+IMSDA_NO_PULL=1 "$DEPLOY" || DEPLOY_RC=$?
 if [ "$DEPLOY_RC" -eq 0 ]; then
   # The short version id lets the Discord message say which version went live, once.
   heartbeat server-autodeploy SUCCEEDED result=deployed "version=$(printf '%s' "$SHA" | cut -c1-7)"

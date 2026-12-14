@@ -66,8 +66,8 @@ function setup(tools: Record<string, string>) {
   return { dir, bin, compose, log: path.join(dir, "log") };
 }
 
-function runDeploy(env: Record<string, string>) {
-  const ctx = setup({ docker: fakeDocker, curl: fakeCurl, git: fakeGit, sleep: fakeSleep });
+function runDeploy(env: Record<string, string>, git = fakeGit) {
+  const ctx = setup({ docker: fakeDocker, curl: fakeCurl, git, sleep: fakeSleep });
   writeFileSync(ctx.log, "");
   const backupEnv = path.join(ctx.dir, ".env.backup");
   writeFileSync(backupEnv, "PGHOST=db\n");
@@ -93,6 +93,40 @@ function runDeploy(env: Record<string, string>) {
   const failed = existsSync(failedFile) ? readFileSync(failedFile, "utf8").trim() : null;
   return { ...result, failed, calls: readFileSync(ctx.log, "utf8").trim().split("\n") };
 }
+
+// git logs every call; fetch and merge exit with FAKE_GIT_FAIL when it is set; rev-parse answers the SHA.
+const loggingGit = `#!/bin/sh
+echo "git $*" >> "$FAKE_LOG"
+case "$*" in
+  *fetch*|*merge*) [ -n "$FAKE_GIT_FAIL" ] && exit 1; exit 0 ;;
+esac
+echo "${sha}"
+`;
+
+describe("deploy.sh pulls the newest main first", () => {
+  it("fetches and fast-forwards the checkout before it reads which commit to deploy", () => {
+    const { status, calls } = runDeploy({ FAKE_SHA_8101: sha, FAKE_SHA_8100: sha }, loggingGit);
+    expect(status).toBe(0);
+    const fetchAt = calls.findIndex((line) => line.includes("fetch --quiet origin main"));
+    const mergeAt = calls.findIndex((line) => line.includes("merge --ff-only --quiet origin/main"));
+    const revParseAt = calls.findIndex((line) => line.includes("rev-parse HEAD"));
+    expect(fetchAt).toBeGreaterThanOrEqual(0);
+    expect(mergeAt).toBeGreaterThan(fetchAt);
+    expect(revParseAt).toBeGreaterThan(mergeAt);
+  });
+
+  it("leaves the checkout alone when IMSDA_NO_PULL is set (what autodeploy does)", () => {
+    const { status, calls } = runDeploy({ IMSDA_NO_PULL: "1", FAKE_SHA_8101: sha, FAKE_SHA_8100: sha }, loggingGit);
+    expect(status).toBe(0);
+    expect(calls.some((line) => line.includes("fetch") || line.includes("merge"))).toBe(false);
+  });
+
+  it("says so and deploys the checkout as it is when the pull fails", () => {
+    const { status, stderr } = runDeploy({ FAKE_GIT_FAIL: "1", FAKE_SHA_8101: sha, FAKE_SHA_8100: sha }, loggingGit);
+    expect(status).toBe(0);
+    expect(stderr).toContain("deploying the checkout as it is");
+  });
+});
 
 describe("deploy.sh zero-downtime switch", () => {
   it("prepares the database and proves the new version on 8101 before touching the live app", () => {
@@ -320,6 +354,17 @@ echo "$FAKE_HOUR"
     writeFileSync(path.join(dir, "failed-sha"), `${sha}\n`);
     const { calls } = runAutodeploy({ FAKE_HOUR: "02", IMSDA_FAILED_SHA_FILE: path.join(dir, "failed-sha") });
     expect(calls).not.toContain("imsda-deploy");
+  });
+
+  it("tells imsda-deploy not to pull, so it deploys the commit that was checked", () => {
+    const ctx = setup({ git: autoGit, docker: autoDocker, date: fakeDate, "imsda-deploy": "#!/bin/sh\necho \"no_pull=$IMSDA_NO_PULL\" >> \"$FAKE_LOG\"\n" });
+    writeFileSync(ctx.log, "");
+    writeFileSync(`${ctx.log}.tz`, "");
+    spawnSync("sh", [autodeployScript], {
+      encoding: "utf8",
+      env: { NODE_ENV: "test", PATH: `${ctx.bin}:/usr/bin:/bin`, XCLOUD_SITE_PATH: ctx.dir, IMSDA_DEPLOY: path.join(ctx.bin, "imsda-deploy"), FAKE_LOG: ctx.log, FAKE_ORIGIN: sha, FAKE_LIVE: "c".repeat(40), FAKE_HOUR: "02", IMSDA_FAILED_SHA_FILE: path.join(ctx.dir, "failed-sha") },
+    });
+    expect(readFileSync(ctx.log, "utf8")).toContain("no_pull=1");
   });
 
   it("does nothing when origin/main is already live", () => {
