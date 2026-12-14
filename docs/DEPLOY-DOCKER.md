@@ -615,7 +615,10 @@ the next night window. Additive database
 migrations can be run as soon as their PR merges: the old code ignores new
 tables and columns until the night deploy. Watch it with
 `journalctl -u imsda-autodeploy.service -f`. To deploy by hand, run
-`imsda-deploy` as `root`.
+`imsda-deploy` as `root`. Run by hand, it first fast-forwards the checkout to the newest `main` (as the checkout's owner), then
+waits for that commit's image, so no separate `git pull` is needed. If the pull fails it says so and deploys the checkout as it is.
+`IMSDA_NO_PULL=1 imsda-deploy` deploys the checkout without pulling; the timer sets that itself, because it has already moved the checkout to the commit it checked.
+The installed `/usr/local/bin/imsda-deploy` is a copy, so install the new script once (commands under "Before merging #1400") for this to apply.
 
 ### Before merging #1400 (health answer trimmed)
 

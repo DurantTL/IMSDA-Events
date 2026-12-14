@@ -18,6 +18,25 @@ fi
 
 SITE="${XCLOUD_SITE_PATH:-/var/www/events.imsda.org}"
 COMPOSE="${XCLOUD_COMPOSE_FILE:-/home/u_events/239298/docker-compose.yml}"
+# Run by hand, this deploys the newest main: it fast-forwards the checkout first (as the checkout's owner, so root
+# never owns files in it), then waits below for that commit's image. If the fetch or fast-forward fails (offline, local
+# changes), it says so and deploys what the checkout already has. imsda-autodeploy sets IMSDA_NO_PULL=1: it has already
+# moved the checkout to the commit it checked, and must not be moved past it. Set IMSDA_NO_PULL=1 to deploy the checkout as it is.
+if [ -z "${IMSDA_NO_PULL:-}" ]; then
+  BRANCH="${IMSDA_DEPLOY_BRANCH:-main}"
+  OWNER="$(stat -c %U "$SITE" 2>/dev/null || echo UNKNOWN)"
+  as_owner() {
+    if [ "$(id -un)" = "$OWNER" ]; then "$@"; else runuser -u "$OWNER" -- "$@"; fi
+  }
+  if [ "$OWNER" = "UNKNOWN" ] || ! id -u "$OWNER" >/dev/null 2>&1; then
+    echo "[deploy] $SITE has no known owner; deploying the checkout as it is." >&2
+  elif as_owner git -C "$SITE" fetch --quiet origin "$BRANCH" && as_owner git -C "$SITE" merge --ff-only --quiet "origin/$BRANCH"; then
+    echo "[deploy] Checkout is on the newest $BRANCH."
+  else
+    echo "[deploy] Could not move $SITE to the newest $BRANCH (offline, or local changes); deploying the checkout as it is." >&2
+  fi
+fi
+
 # The checkout belongs to u_events; root (systemd) needs it marked safe.
 SHA="$(git -c safe.directory="$SITE" -C "$SITE" rev-parse HEAD)"
 IMAGE="${IMSDA_IMAGE_REPO:-ghcr.io/duranttl/imsda-events}:$SHA"
