@@ -26,7 +26,7 @@ describe("club invite email, designed body", () => {
   it("says the same things in the text and the HTML", () => {
     const { bodyText, bodyHtml } = buildClubInviteEmail(base);
     for (const phrase of [
-      "Welcome to IMAdventist".replace("Welcome to ", ""),
+      "IMAdventist",
       "Sample Pathfinder Club",
       "jane@example.test",
       "https://events.imsda.test/account/sign-up?invite=club#email=jane%40example.test",
@@ -97,6 +97,12 @@ describe("club invite email, designed body", () => {
     expect(onlyYouth.bodyText).not.toContain("Trouble signing in");
   });
 
+  it("carries its own dark-mode colors so no text is lost on a dark card", () => {
+    const { bodyHtml } = buildClubInviteEmail(base);
+    for (const rule of [".ci-title{color:#ffffff!important", ".ci-pill{background:#0f2a3a!important", ".ci-fc,.ci-note{background:#1d2e38!important"]) expect(bodyHtml).toContain(rule);
+    expect(bodyHtml).not.toMatch(/<td[^>]*bgcolor="#(e6f0f9|fff5d7|e5f3ed|f1eaf7|fff1e0)"/);
+  });
+
   it("leaves out the expiry line for an invite that never expires", () => {
     const { bodyText, bodyHtml } = buildClubInviteEmail({ ...base, expiryDays: null });
     expect(bodyText).not.toMatch(/expires/i);
@@ -117,6 +123,8 @@ describe("club invite email, designed body", () => {
     const db = (row: object | null) => ({ platformSettings: { findUnique: vi.fn().mockResolvedValue(row) } }) as never;
     expect(await loadInviteContacts(db({ clubHelpEmail: " youth@example.test ", emailHelpEmail: "it@example.test" }))).toEqual({ youthEmail: "youth@example.test", helpEmail: "it@example.test" });
     expect(await loadInviteContacts(db({ clubHelpEmail: "not an address", emailHelpEmail: "" }))).toEqual({ youthEmail: null, helpEmail: null });
+    expect(await loadInviteContacts({} as never)).toEqual({ youthEmail: null, helpEmail: null });
+    expect(await loadInviteContacts({ platformSettings: { findUnique: vi.fn().mockRejectedValue(new Error("down")) } } as never)).toEqual({ youthEmail: null, helpEmail: null });
     expect(await loadInviteContacts(db(null))).toEqual({ youthEmail: null, helpEmail: null });
   });
 });

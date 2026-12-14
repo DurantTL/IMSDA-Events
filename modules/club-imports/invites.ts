@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
+import { isSerializationFailure } from "@/lib/prisma-errors";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
@@ -226,13 +227,21 @@ const CONTACT_ADDRESS = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
  * the club or role, and the email help address for trouble signing in. A blank or malformed value is left out, and with
  * none set the email names the youth department instead.
  */
-export async function loadInviteContacts(db: Pick<Prisma.TransactionClient, "platformSettings">): Promise<ClubInviteContacts> {
-  const row = await db.platformSettings.findUnique({ where: { id: "platform" }, select: { clubHelpEmail: true, emailHelpEmail: true } }).catch(() => null);
-  const clean = (value: string | null | undefined) => {
-    const trimmed = value?.trim() ?? "";
-    return CONTACT_ADDRESS.test(trimmed) ? trimmed : null;
-  };
-  return { youthEmail: clean(row?.clubHelpEmail), helpEmail: clean(row?.emailHelpEmail) };
+export async function loadInviteContacts(db: { platformSettings?: Pick<Prisma.TransactionClient["platformSettings"], "findUnique"> }): Promise<ClubInviteContacts> {
+  const none = { youthEmail: null, helpEmail: null };
+  if (!db.platformSettings) return none;
+  try {
+    const row = await db.platformSettings.findUnique({ where: { id: "platform" }, select: { clubHelpEmail: true, emailHelpEmail: true } });
+    const clean = (value: string | null | undefined) => {
+      const trimmed = value?.trim() ?? "";
+      return CONTACT_ADDRESS.test(trimmed) ? trimmed : null;
+    };
+    return { youthEmail: clean(row?.clubHelpEmail), helpEmail: clean(row?.emailHelpEmail) };
+  } catch (error) {
+    // A write conflict ends the caller's transaction, so it goes on to the caller's retry like the branding read does.
+    if (isSerializationFailure(error)) throw error;
+    return none;
+  }
 }
 
 /**

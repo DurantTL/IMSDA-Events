@@ -85,13 +85,13 @@ const STEPS: Array<{ title: string; text: string }> = [
   },
 ];
 
-/** "Questions" lines. With no address set anywhere, the old wording that names the youth department is used. */
-function contactLines(model: ClubInviteEmailModel): string[] {
+/** "Questions" lines as a label and an address. With no address set anywhere, the old wording naming the youth department is used. */
+function contactLines(model: ClubInviteEmailModel): Array<{ label: string; address: string | null }> {
   const { youthEmail, helpEmail } = model.contacts;
-  const lines: string[] = [];
-  if (youthEmail) lines.push(`Questions about your club or your role: ${youthEmail}`);
-  if (helpEmail) lines.push(`Trouble signing in or setting up two-step sign-in: ${helpEmail}`);
-  if (lines.length === 0) lines.push(`Questions? Contact ${model.youthDepartmentLabel}.`);
+  const lines: Array<{ label: string; address: string | null }> = [];
+  if (youthEmail) lines.push({ label: "Questions about your club or your role: ", address: youthEmail });
+  if (helpEmail) lines.push({ label: "Trouble signing in or setting up two-step sign-in: ", address: helpEmail });
+  if (lines.length === 0) lines.push({ label: `Questions? Contact ${model.youthDepartmentLabel}.`, address: null });
   return lines;
 }
 
@@ -139,7 +139,7 @@ export function renderClubInviteText(model: ClubInviteEmailModel): string {
     "- Help guides with pictures are under Help on your account page.",
     "",
     ...expiry,
-    ...contactLines(model),
+    ...contactLines(model).map((line) => `${line.label}${line.address ?? ""}`),
     "",
     "If you weren't expecting this, you can ignore it. Nothing happens unless you create an account with this email address.",
     "",
@@ -173,7 +173,7 @@ function step(index: number, title: string, text: string) {
     `<td width="44" valign="top"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`,
     `<td width="34" height="34" align="center" valign="middle" bgcolor="${NAVY}" style="width:34px;height:34px;border-radius:17px;background:${NAVY};font-family:${FONT};font-size:16px;font-weight:700;color:#ffffff;">${index}</td>`,
     `</tr></table></td>`,
-    `<td valign="top" style="font-family:${FONT};font-size:15px;line-height:1.5;color:${INK};"><b style="color:${NAVY_DEEP};">${escapeHtml(title)}</b><br /><span style="color:${MUTED};">${escapeHtml(text)}</span></td>`,
+    `<td valign="top" style="font-family:${FONT};font-size:15px;line-height:1.5;color:${INK};"><b class="ci-title" style="color:${NAVY_DEEP};">${escapeHtml(title)}</b><br /><span class="ci-muted" style="color:${MUTED};">${escapeHtml(text)}</span></td>`,
     `</tr></table>`,
   ].join("");
 }
@@ -183,9 +183,9 @@ function featureGrid(features: Feature[]) {
   const cells = features.map((feature) => [
     `<td class="ci-card" width="50%" valign="top" style="padding:0 6px 12px 0;">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`,
-    `<td bgcolor="${feature.tint}" style="background:${feature.tint};border-radius:12px;padding:14px;font-family:${FONT};font-size:14px;line-height:1.45;color:#1f3039;">`,
+    `<td class="ci-fc" style="background:${feature.tint};border-radius:12px;padding:14px;font-family:${FONT};font-size:14px;line-height:1.45;color:#1f3039;">`,
     `<div style="font-size:22px;line-height:26px;">${feature.mark}</div>`,
-    `<b style="font-size:15px;color:${NAVY_DEEP};">${escapeHtml(feature.title)}</b><br />${escapeHtml(feature.text)}`,
+    `<b class="ci-title" style="font-size:15px;color:${NAVY_DEEP};">${escapeHtml(feature.title)}</b><br /><span class="ci-fc-text" style="color:#1f3039;">${escapeHtml(feature.text)}</span>`,
     `</td></tr></table></td>`,
   ].join(""));
   const rows: string[] = [];
@@ -197,7 +197,7 @@ function featureGrid(features: Feature[]) {
 }
 
 function pills(tools: Array<[string, string]>) {
-  return tools.map(([title]) => `<span style="display:inline-block;background:#e6f0f4;color:${NAVY};border-radius:999px;padding:5px 11px;margin:0 4px 6px 0;font-family:${FONT};font-size:13px;line-height:18px;">${escapeHtml(title)}</span>`).join("");
+  return tools.map(([title]) => `<span class="ci-pill" style="display:inline-block;background:#e6f0f4;color:${NAVY};border-radius:999px;padding:5px 11px;margin:0 4px 6px 0;font-family:${FONT};font-size:13px;line-height:18px;">${escapeHtml(title)}</span>`).join("");
 }
 
 const paragraph = (html: string, extra = "") => `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};${extra}">${html}</p>`;
@@ -205,15 +205,14 @@ const paragraph = (html: string, extra = "") => `<p style="margin:0 0 14px;font-
 export function renderClubInviteHtml(model: ClubInviteEmailModel): string {
   const features = featuresFor(model.role);
   const product = escapeHtml(model.product);
-  const contactHtml = contactLines(model).map((line) => {
-    const address = line.includes(": ") ? line.slice(line.lastIndexOf(": ") + 2) : null;
-    if (!address) return escapeHtml(line);
-    const label = escapeHtml(line.slice(0, line.lastIndexOf(": ") + 2));
-    return `${label}<a href="mailto:${escapeHtml(address)}" style="color:${NAVY};font-weight:700;">${escapeHtml(address)}</a>`;
-  }).join("<br />");
+  const contactHtml = contactLines(model).map((line) => (
+    line.address
+      ? `${escapeHtml(line.label)}<a href="mailto:${escapeHtml(line.address)}" style="color:${NAVY};font-weight:700;">${escapeHtml(line.address)}</a>`
+      : escapeHtml(line.label)
+  )).join("<br />");
   return [
     // On a phone the feature cards stack. Clients that ignore this rule keep two columns, which still fits.
-    `<style>@media only screen and (max-width:480px){.ci-card{display:block!important;width:100%!important;padding-right:0!important;}.ci-hero{padding:20px!important;}}</style>`,
+    `<style>@media only screen and (max-width:480px){.ci-card{display:block!important;width:100%!important;padding-right:0!important;}.ci-hero{padding:20px!important;}}@media (prefers-color-scheme: dark){.ci-title{color:#ffffff!important;}.ci-muted{color:#a3b4bc!important;}.ci-fc,.ci-note{background:#1d2e38!important;}.ci-fc-text,.ci-note-text{color:#e3eaed!important;}.ci-pill{background:#0f2a3a!important;color:#e3eaed!important;}}</style>`,
     // Hero
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr>`,
     `<td class="ci-hero" bgcolor="${NAVY}" style="background:${NAVY};background-image:linear-gradient(135deg,${NAVY_DEEP},${NAVY});border-radius:12px;border-bottom:5px solid ${GOLD};padding:28px;">`,
@@ -243,8 +242,8 @@ export function renderClubInviteHtml(model: ClubInviteEmailModel): string {
     // What to do first
     `<div style="height:10px;line-height:10px;font-size:0;">&nbsp;</div>`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 14px;"><tr>`,
-    `<td bgcolor="${GOLD_SOFT}" style="background:${GOLD_SOFT};border-radius:12px;padding:14px 16px;font-family:${FONT};font-size:14px;line-height:1.5;color:${INK};">`,
-    `<b style="color:${NAVY_DEEP};">What to do first</b><br />${model.firstSteps.map((line) => escapeHtml(line.replace(/^-\s*/, ""))).join("<br />")}<br />Help guides with pictures are under Help on your account page.`,
+    `<td class="ci-note" style="background:${GOLD_SOFT};border-radius:12px;padding:14px 16px;font-family:${FONT};font-size:14px;line-height:1.5;color:${INK};">`,
+    `<b class="ci-title" style="color:${NAVY_DEEP};">What to do first</b><br /><span class="ci-note-text" style="color:${INK};">${model.firstSteps.map((line) => escapeHtml(line.replace(/^-\s*/, ""))).join("<br />")}<br />Help guides with pictures are under Help on your account page.</span>`,
     `</td></tr></table>`,
     ...(model.expiryDays === null ? [] : [paragraph(`This invite expires in ${model.expiryDays} days.`, `font-size:14px;color:${MUTED};`)]),
     paragraph(contactHtml, "font-size:14px;"),
