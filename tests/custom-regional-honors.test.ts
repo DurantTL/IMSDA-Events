@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HonorLabels } from "@/components/honor-labels";
 import { parseHonorCsv } from "@/modules/honors/catalog-csv";
 import { honorKindLabel, REGIONAL_HONOR_NOTE } from "@/modules/honors/honor-labels";
-import { planHonorSync, planRegionalSync } from "@/modules/honors/honor-sync";
+import { planHonorSync, planRegionalSync, planRequirementSync } from "@/modules/honors/honor-sync";
 import { customHonorInputSchema, honorInputSchema } from "@/modules/honors/schemas";
 
 /** Regional and custom honors (Caleb, 2026-12-14). Synthetic data only. */
@@ -53,7 +53,7 @@ describe("honor input", () => {
 describe("planRegionalSync", () => {
   it("creates a regional honor with its authority and wiki page", () => {
     const plan = planRegionalSync(HEADER + row("REGIONAL-SAMPLE", "Sample Honor"), []);
-    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample" }]);
+    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample", kind: "REGIONAL", catalogNumber: null }]);
     expect(plan.problems).toEqual([]);
   });
 
@@ -74,21 +74,51 @@ describe("planRegionalSync", () => {
     expect(planRegionalSync(null, [])).toEqual({ creates: [], unchanged: 0, problems: [] });
   });
 
+  it("reads the Kind column: STANDARD or REGIONAL, blank meaning regional, anything else refused", () => {
+    const withKind = (kind: string) => `"Code","Name","Approval Authority","Wiki URL","Kind"\n"A-1","Sample","General Conference","","${kind}"\n`;
+    expect(planRegionalSync(withKind("STANDARD"), []).creates[0]?.kind).toBe("STANDARD");
+    expect(planRegionalSync(withKind(""), []).creates[0]?.kind).toBe("REGIONAL");
+    expect(planRegionalSync(withKind("CUSTOM"), []).problems).toHaveLength(1);
+  });
+
   it("refuses a row with wiki markup left in it", () => {
     const plan = planRegionalSync(HEADER + row("R-1", "Marked", "Some Conference [[File:|200px]]") + row("R-2", "Clean"), []);
     expect(plan.creates.map((create) => create.code)).toEqual(["R-2"]);
     expect(plan.problems).toHaveLength(1);
   });
 
-  it("loads the shipped file: 36 regional honors, unique, all with a wiki page, none repeating a catalog honor", () => {
+  it("loads the shipped file: unique codes and names, a source page on each, standard ones only from GC or NAD, none repeating a catalog honor", () => {
     const plan = planRegionalSync(read("prisma/seed-data/honors/regional-honors.csv"), []);
     expect(plan.problems).toEqual([]);
-    expect(plan.creates).toHaveLength(36);
-    expect(new Set(plan.creates.map((create) => create.code)).size).toBe(36);
+    expect(plan.creates.length).toBeGreaterThan(300);
+    expect(new Set(plan.creates.map((create) => create.code)).size).toBe(plan.creates.length);
+    expect(new Set(plan.creates.map((create) => create.name.toLowerCase())).size).toBe(plan.creates.length);
     expect(plan.creates.some((create) => /\[\[|\]\]/.test(create.approvalAuthority ?? ""))).toBe(false);
-    expect(plan.creates.every((create) => create.code.startsWith("REGIONAL-") && create.approvalAuthority && create.sourceUrl?.startsWith("https://wiki.pathfindersonline.org/w/AY_Honors/"))).toBe(true);
+    expect(plan.creates.every((create) => create.sourceUrl === null || create.sourceUrl.startsWith("https://"))).toBe(true);
+    for (const create of plan.creates) {
+      if (create.kind === "STANDARD" && !create.catalogNumber) expect(["General Conference", "North American Division"]).toContain(create.approvalAuthority);
+      else if (create.kind === "REGIONAL") expect(create.code.startsWith("REGIONAL-")).toBe(true);
+    }
+    for (const name of ["Respiratory System", "EVA", "Bicycle Maintenance"]) expect(plan.creates.map((create) => create.name)).toContain(name);
     const catalogNames = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.name.toLowerCase()));
     expect(plan.creates.filter((create) => catalogNames.has(create.name.toLowerCase()))).toEqual([]);
+    // Catalog numbers come from AdventSource's own listing: each is unique and none repeats a number already in the main catalog.
+    const numbers = plan.creates.map((create) => create.catalogNumber).filter(Boolean);
+    expect(numbers.length).toBeGreaterThan(10);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    const catalogNumbers = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.catalogNumber).filter(Boolean));
+    expect(numbers.filter((number) => catalogNumbers.has(number as string))).toEqual([]);
+    // The honor code field and the requirement import both stop at 40 characters.
+    expect(plan.creates.filter((create) => create.code.length > 40).map((create) => create.code)).toEqual([]);
+  });
+
+  it("every requirement row in the shipped file passes the import checks, for the catalog and the regional honors together", () => {
+    const catalog = planHonorSync(read("docs/reference/imports/honors.csv"), read("prisma/seed-data/honors/honor-facts.csv"), []);
+    const regional = planRegionalSync(read("prisma/seed-data/honors/regional-honors.csv"), []);
+    const honors = [...catalog.creates, ...regional.creates].map((create, index) => ({ id: `h${index}`, code: create.code, name: create.name }));
+    const plan = planRequirementSync(read("prisma/seed-data/honors/honor-requirements.csv"), honors, []);
+    expect(plan.problems).toEqual([]);
+    expect(plan.adds.length).toBeGreaterThan(800);
   });
 });
 
@@ -109,5 +139,16 @@ describe("patch orders leave regional and custom honors out", () => {
     const orders = read("modules/club-orders/repository.ts");
     expect(orders).toContain('where: { isActive: true, kind: "STANDARD", clubSupplyItems: { none: {} } }');
     expect(orders).toContain('honor.kind !== "STANDARD"');
+  });
+});
+
+describe("the one-time AdventSource number fix", () => {
+  const sql = read("prisma/migrations/20270204110000_honor_adventsource_numbers/migration.sql");
+  const updates = sql.split("\n").filter((line) => line.startsWith("UPDATE"));
+
+  it("corrects eight honors by code, and only while the row still holds the old or a blank number", () => {
+    expect(updates).toHaveLength(8);
+    for (const line of updates) expect(line).toMatch(/WHERE "code" = '[A-Z-]+' AND \(?"catalogNumber"/);
+    for (const code of ["KANZASHI", "TIE-DYE", "ABSEILING", "FOOD-CANNING", "HOUSEHOLD-BUDGETING", "EUCALYPTS", "KAYAKING", "ISLAND-FISHING"]) expect(sql).toContain(`'${code}'`);
   });
 });

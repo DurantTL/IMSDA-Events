@@ -283,11 +283,13 @@ export function planRequirementSync(
 }
 
 
-export type RegionalHonorCreate = { code: string; name: string; approvalAuthority: string | null; sourceUrl: string | null };
+export type RegionalHonorCreate = { code: string; name: string; approvalAuthority: string | null; sourceUrl: string | null; kind: "STANDARD" | "REGIONAL"; catalogNumber: string | null };
 
 /**
- * Plans the regional honors part of the sync: `regional-honors.csv` (Code, Name, Approval Authority, Wiki URL), names
- * and facts only, each checked against the Pathfinder Wiki's regional index. Add-only like the rest: a regional honor is
+ * Plans the extra honors part of the sync: `regional-honors.csv` (Code, Name, Approval Authority, Wiki URL, Kind, Catalog Number), names
+ * and facts only. Kind is REGIONAL (a union, conference or division honor the conference can't order) or STANDARD (a General
+ * Conference or North American Division honor with no AdventSource patch in our catalog); blank means REGIONAL. Each was
+ * found on the Pathfinder Wiki or the Pathfinder Strong honor list. Add-only like the rest: a regional honor is
  * created only when no honor has its code or its name, so a standard honor of the same name is never replaced, and an
  * honor already stored (whoever added it) is never changed. Rows missing a code or name are reported and skipped.
  */
@@ -299,7 +301,7 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
   const matrix = parseCsvMatrix(cleanSyncFileText(text).replace(/^\uFEFF/, ""));
   const header = (matrix[0] ?? []).map((cell) => cell.trim().toLowerCase());
   const at = (name: string) => header.indexOf(name);
-  const [codeAt, nameAt, authorityAt, urlAt] = [at("code"), at("name"), at("approval authority"), at("wiki url")];
+  const [codeAt, nameAt, authorityAt, urlAt, kindAt, numberAt] = [at("code"), at("name"), at("approval authority"), at("wiki url"), at("kind"), at("catalog number")];
   if (codeAt < 0 || nameAt < 0) {
     problems.push({ file: "regional-honors.csv", line: 1, label: "header", message: "The file needs Code and Name columns." });
     return { creates, unchanged, problems };
@@ -315,6 +317,11 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
       problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name, message: "A name or approval authority still has wiki markup in it." });
       return;
     }
+    const kindText = kindAt >= 0 ? (cells[kindAt] ?? "").trim().toUpperCase() : "";
+    if (kindText && kindText !== "REGIONAL" && kindText !== "STANDARD") {
+      problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name, message: "Kind must be REGIONAL or STANDARD." });
+      return;
+    }
     if (!code || !name) {
       problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name || `line ${index + 2}`, message: "A regional honor needs a code and a name." });
       return;
@@ -328,6 +335,8 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
       name,
       approvalAuthority: authorityAt >= 0 ? (cells[authorityAt] ?? "").trim() || null : null,
       sourceUrl: urlAt >= 0 ? (cells[urlAt] ?? "").trim() || null : null,
+      kind: kindText === "STANDARD" ? "STANDARD" : "REGIONAL",
+      catalogNumber: numberAt >= 0 && /^[A-Za-z0-9-]{1,40}$/.test((cells[numberAt] ?? "").trim()) ? (cells[numberAt] ?? "").trim() : null,
     });
   });
   return { creates, unchanged, problems };
