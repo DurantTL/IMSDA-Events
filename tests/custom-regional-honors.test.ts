@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HonorLabels } from "@/components/honor-labels";
 import { parseHonorCsv } from "@/modules/honors/catalog-csv";
 import { honorKindLabel, REGIONAL_HONOR_NOTE } from "@/modules/honors/honor-labels";
-import { planHonorSync, planRegionalSync } from "@/modules/honors/honor-sync";
+import { planHonorSync, planRegionalSync, planRequirementSync } from "@/modules/honors/honor-sync";
 import { customHonorInputSchema, honorInputSchema } from "@/modules/honors/schemas";
 
 /** Regional and custom honors (Caleb, 2026-12-14). Synthetic data only. */
@@ -102,6 +102,17 @@ describe("planRegionalSync", () => {
     for (const name of ["Respiratory System", "EVA", "Bicycle Maintenance"]) expect(plan.creates.map((create) => create.name)).toContain(name);
     const catalogNames = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.name.toLowerCase()));
     expect(plan.creates.filter((create) => catalogNames.has(create.name.toLowerCase()))).toEqual([]);
+    // The honor code field and the requirement import both stop at 40 characters.
+    expect(plan.creates.filter((create) => create.code.length > 40).map((create) => create.code)).toEqual([]);
+  });
+
+  it("every requirement row in the shipped file passes the import checks, for the catalog and the regional honors together", () => {
+    const catalog = planHonorSync(read("docs/reference/imports/honors.csv"), read("prisma/seed-data/honors/honor-facts.csv"), []);
+    const regional = planRegionalSync(read("prisma/seed-data/honors/regional-honors.csv"), []);
+    const honors = [...catalog.creates, ...regional.creates].map((create, index) => ({ id: `h${index}`, code: create.code, name: create.name }));
+    const plan = planRequirementSync(read("prisma/seed-data/honors/honor-requirements.csv"), honors, []);
+    expect(plan.problems).toEqual([]);
+    expect(plan.adds.length).toBeGreaterThan(800);
   });
 });
 
