@@ -15,7 +15,7 @@ export async function queueAccountInviteMessage(
   tx: Prisma.TransactionClient,
   input: {
     recipient: { email: string; name: string };
-    content: { subject: string; bodyText: string };
+    content: { subject: string; bodyText: string; /** A designed HTML body for the platform frame; omitted for a plain-text invite. */ bodyHtml?: string };
     /** Metadata `trigger`, for example "CLUB_INVITE_SENT". */
     trigger: string;
     /** Extra metadata that points at the invite row, for example `{ clubInviteId }`. */
@@ -38,6 +38,7 @@ export async function queueAccountInviteMessage(
       replyToEmailSnapshot: sender.replyTo,
       subjectSnapshot: input.content.subject,
       bodyTextSnapshot: input.content.bodyText,
+      bodyHtmlSnapshot: input.content.bodyHtml ?? null,
       metadata: { trigger: input.trigger, accountEmail: true, realDelivery: true, ...input.reference },
       idempotencyKey: `${input.idempotencyPrefix}:${input.entityId}:${randomUUID()}`,
       correlationId: input.correlationId ?? randomUUID(),

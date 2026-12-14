@@ -2036,6 +2036,10 @@ async function prepareAccountEmailBody(
       now: input.now,
     });
   }
+  // Club role invites carry a designed HTML body beside their text; neither holds a sentinel, so both go out as written.
+  if (input.templateKey === "CLUB_INVITE") {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
+  }
   return prepareAccountEmailBodyForDelivery({
     messageId: input.messageId,
     accountUserId: input.accountUserId ?? null,
