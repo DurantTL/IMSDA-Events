@@ -141,3 +141,14 @@ describe("patch orders leave regional and custom honors out", () => {
     expect(orders).toContain('honor.kind !== "STANDARD"');
   });
 });
+
+describe("the one-time AdventSource number fix", () => {
+  const sql = read("prisma/migrations/20270204110000_honor_adventsource_numbers/migration.sql");
+  const updates = sql.split("\n").filter((line) => line.startsWith("UPDATE"));
+
+  it("corrects eight honors by code, and only while the row still holds the old or a blank number", () => {
+    expect(updates).toHaveLength(8);
+    for (const line of updates) expect(line).toMatch(/WHERE "code" = '[A-Z-]+' AND \(?"catalogNumber"/);
+    for (const code of ["KANZASHI", "TIE-DYE", "ABSEILING", "FOOD-CANNING", "HOUSEHOLD-BUDGETING", "EUCALYPTS", "KAYAKING", "ISLAND-FISHING"]) expect(sql).toContain(`'${code}'`);
+  });
+});
