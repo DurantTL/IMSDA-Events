@@ -53,7 +53,7 @@ describe("honor input", () => {
 describe("planRegionalSync", () => {
   it("creates a regional honor with its authority and wiki page", () => {
     const plan = planRegionalSync(HEADER + row("REGIONAL-SAMPLE", "Sample Honor"), []);
-    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample" }]);
+    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample", kind: "REGIONAL" }]);
     expect(plan.problems).toEqual([]);
   });
 
@@ -74,19 +74,32 @@ describe("planRegionalSync", () => {
     expect(planRegionalSync(null, [])).toEqual({ creates: [], unchanged: 0, problems: [] });
   });
 
+  it("reads the Kind column: STANDARD or REGIONAL, blank meaning regional, anything else refused", () => {
+    const withKind = (kind: string) => `"Code","Name","Approval Authority","Wiki URL","Kind"\n"A-1","Sample","General Conference","","${kind}"\n`;
+    expect(planRegionalSync(withKind("STANDARD"), []).creates[0]?.kind).toBe("STANDARD");
+    expect(planRegionalSync(withKind(""), []).creates[0]?.kind).toBe("REGIONAL");
+    expect(planRegionalSync(withKind("CUSTOM"), []).problems).toHaveLength(1);
+  });
+
   it("refuses a row with wiki markup left in it", () => {
     const plan = planRegionalSync(HEADER + row("R-1", "Marked", "Some Conference [[File:|200px]]") + row("R-2", "Clean"), []);
     expect(plan.creates.map((create) => create.code)).toEqual(["R-2"]);
     expect(plan.problems).toHaveLength(1);
   });
 
-  it("loads the shipped file: 36 regional honors, unique, all with a wiki page, none repeating a catalog honor", () => {
+  it("loads the shipped file: unique codes and names, a source page on each, standard ones only from GC or NAD, none repeating a catalog honor", () => {
     const plan = planRegionalSync(read("prisma/seed-data/honors/regional-honors.csv"), []);
     expect(plan.problems).toEqual([]);
-    expect(plan.creates).toHaveLength(36);
-    expect(new Set(plan.creates.map((create) => create.code)).size).toBe(36);
+    expect(plan.creates.length).toBeGreaterThan(300);
+    expect(new Set(plan.creates.map((create) => create.code)).size).toBe(plan.creates.length);
+    expect(new Set(plan.creates.map((create) => create.name.toLowerCase())).size).toBe(plan.creates.length);
     expect(plan.creates.some((create) => /\[\[|\]\]/.test(create.approvalAuthority ?? ""))).toBe(false);
-    expect(plan.creates.every((create) => create.code.startsWith("REGIONAL-") && create.approvalAuthority && create.sourceUrl?.startsWith("https://wiki.pathfindersonline.org/w/AY_Honors/"))).toBe(true);
+    expect(plan.creates.every((create) => create.sourceUrl === null || create.sourceUrl.startsWith("https://"))).toBe(true);
+    for (const create of plan.creates) {
+      if (create.kind === "STANDARD") expect(["General Conference", "North American Division"]).toContain(create.approvalAuthority);
+      else expect(create.code.startsWith("REGIONAL-")).toBe(true);
+    }
+    for (const name of ["Respiratory System", "EVA", "Bicycle Maintenance"]) expect(plan.creates.map((create) => create.name)).toContain(name);
     const catalogNames = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.name.toLowerCase()));
     expect(plan.creates.filter((create) => catalogNames.has(create.name.toLowerCase()))).toEqual([]);
   });

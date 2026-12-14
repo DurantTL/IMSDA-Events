@@ -145,7 +145,7 @@ export async function syncHonors(prisma: PrismaClient, files: HonorSyncFiles): P
         normalizedName: normalizeHonorText(create.name),
         approvalAuthority: create.approvalAuthority,
         sourceUrl: create.sourceUrl,
-        kind: "REGIONAL" as const,
+        kind: create.kind,
       })),
       skipDuplicates: true,
     })).count;
