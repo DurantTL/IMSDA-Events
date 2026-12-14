@@ -146,6 +146,7 @@ export async function syncHonors(prisma: PrismaClient, files: HonorSyncFiles): P
         approvalAuthority: create.approvalAuthority,
         sourceUrl: create.sourceUrl,
         kind: create.kind,
+        catalogNumber: create.catalogNumber,
       })),
       skipDuplicates: true,
     })).count;

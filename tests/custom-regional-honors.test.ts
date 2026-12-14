@@ -53,7 +53,7 @@ describe("honor input", () => {
 describe("planRegionalSync", () => {
   it("creates a regional honor with its authority and wiki page", () => {
     const plan = planRegionalSync(HEADER + row("REGIONAL-SAMPLE", "Sample Honor"), []);
-    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample", kind: "REGIONAL" }]);
+    expect(plan.creates).toEqual([{ code: "REGIONAL-SAMPLE", name: "Sample Honor", approvalAuthority: "Sample Conference", sourceUrl: "https://wiki.pathfindersonline.org/w/AY_Honors/Sample", kind: "REGIONAL", catalogNumber: null }]);
     expect(plan.problems).toEqual([]);
   });
 
@@ -96,12 +96,18 @@ describe("planRegionalSync", () => {
     expect(plan.creates.some((create) => /\[\[|\]\]/.test(create.approvalAuthority ?? ""))).toBe(false);
     expect(plan.creates.every((create) => create.sourceUrl === null || create.sourceUrl.startsWith("https://"))).toBe(true);
     for (const create of plan.creates) {
-      if (create.kind === "STANDARD") expect(["General Conference", "North American Division"]).toContain(create.approvalAuthority);
-      else expect(create.code.startsWith("REGIONAL-")).toBe(true);
+      if (create.kind === "STANDARD" && !create.catalogNumber) expect(["General Conference", "North American Division"]).toContain(create.approvalAuthority);
+      else if (create.kind === "REGIONAL") expect(create.code.startsWith("REGIONAL-")).toBe(true);
     }
     for (const name of ["Respiratory System", "EVA", "Bicycle Maintenance"]) expect(plan.creates.map((create) => create.name)).toContain(name);
     const catalogNames = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.name.toLowerCase()));
     expect(plan.creates.filter((create) => catalogNames.has(create.name.toLowerCase()))).toEqual([]);
+    // Catalog numbers come from AdventSource's own listing: each is unique and none repeats a number already in the main catalog.
+    const numbers = plan.creates.map((create) => create.catalogNumber).filter(Boolean);
+    expect(numbers.length).toBeGreaterThan(10);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    const catalogNumbers = new Set(parseHonorCsv(read("docs/reference/imports/honors.csv")).map((honor) => honor.catalogNumber).filter(Boolean));
+    expect(numbers.filter((number) => catalogNumbers.has(number as string))).toEqual([]);
     // The honor code field and the requirement import both stop at 40 characters.
     expect(plan.creates.filter((create) => create.code.length > 40).map((create) => create.code)).toEqual([]);
   });

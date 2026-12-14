@@ -283,10 +283,10 @@ export function planRequirementSync(
 }
 
 
-export type RegionalHonorCreate = { code: string; name: string; approvalAuthority: string | null; sourceUrl: string | null; kind: "STANDARD" | "REGIONAL" };
+export type RegionalHonorCreate = { code: string; name: string; approvalAuthority: string | null; sourceUrl: string | null; kind: "STANDARD" | "REGIONAL"; catalogNumber: string | null };
 
 /**
- * Plans the extra honors part of the sync: `regional-honors.csv` (Code, Name, Approval Authority, Wiki URL, Kind), names
+ * Plans the extra honors part of the sync: `regional-honors.csv` (Code, Name, Approval Authority, Wiki URL, Kind, Catalog Number), names
  * and facts only. Kind is REGIONAL (a union, conference or division honor the conference can't order) or STANDARD (a General
  * Conference or North American Division honor with no AdventSource patch in our catalog); blank means REGIONAL. Each was
  * found on the Pathfinder Wiki or the Pathfinder Strong honor list. Add-only like the rest: a regional honor is
@@ -301,7 +301,7 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
   const matrix = parseCsvMatrix(cleanSyncFileText(text).replace(/^\uFEFF/, ""));
   const header = (matrix[0] ?? []).map((cell) => cell.trim().toLowerCase());
   const at = (name: string) => header.indexOf(name);
-  const [codeAt, nameAt, authorityAt, urlAt, kindAt] = [at("code"), at("name"), at("approval authority"), at("wiki url"), at("kind")];
+  const [codeAt, nameAt, authorityAt, urlAt, kindAt, numberAt] = [at("code"), at("name"), at("approval authority"), at("wiki url"), at("kind"), at("catalog number")];
   if (codeAt < 0 || nameAt < 0) {
     problems.push({ file: "regional-honors.csv", line: 1, label: "header", message: "The file needs Code and Name columns." });
     return { creates, unchanged, problems };
@@ -336,6 +336,7 @@ export function planRegionalSync(text: string | null, existing: readonly Pick<Sy
       approvalAuthority: authorityAt >= 0 ? (cells[authorityAt] ?? "").trim() || null : null,
       sourceUrl: urlAt >= 0 ? (cells[urlAt] ?? "").trim() || null : null,
       kind: kindText === "STANDARD" ? "STANDARD" : "REGIONAL",
+      catalogNumber: numberAt >= 0 && /^[A-Za-z0-9-]{1,40}$/.test((cells[numberAt] ?? "").trim()) ? (cells[numberAt] ?? "").trim() : null,
     });
   });
   return { creates, unchanged, problems };
