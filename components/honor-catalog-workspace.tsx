@@ -110,6 +110,8 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
             name: String(form.get("name") ?? ""),
             description: String(form.get("description") ?? ""),
             isActive: form.get("isActive") === "on",
+            // Only a new honor chooses its kind; an existing honor keeps the one it has.
+            ...(editing ? {} : { kind: String(form.get("kind") ?? "STANDARD") }),
           }),
         },
       );
@@ -262,7 +264,7 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                         <th role="rowheader" scope="row">
                           <strong className={styles.name}><Link href={`/admin/honors/${encodeURIComponent(honor.id)}`}>{honor.name}</Link></strong>
                           {honor.description && <small className={styles.detail}>{honor.description}</small>}
-                          <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} />
+                          <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} kind={honor.kind} />
                         </th>
                         <td {...cardCell("Category")}>
                           {honor.category ? <HonorCategoryLabel category={honor.category} /> : "Not set"}
@@ -336,6 +338,16 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                   <input defaultValue={editing?.name ?? ""} maxLength={120} name="name" required />
                 </label>
               </div>
+              {editing ? null : (
+                <label>
+                  Kind
+                  <select defaultValue="STANDARD" name="kind">
+                    <option value="STANDARD">Standard (the conference can order its patch)</option>
+                    <option value="REGIONAL">Regional (the conference can&apos;t order its patch)</option>
+                    <option value="CUSTOM">Custom (the conference can&apos;t order its patch)</option>
+                  </select>
+                </label>
+              )}
               <label>
                 Description (optional)
                 <textarea defaultValue={editing?.description ?? ""} maxLength={2000} name="description" rows={3} />

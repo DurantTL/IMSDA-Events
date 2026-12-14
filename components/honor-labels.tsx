@@ -1,5 +1,5 @@
 import styles from "@/components/honor-labels.module.css";
-import { approvalLabel, hasPatch, OPTIONAL_PATCH_NOTE } from "@/modules/honors/honor-labels";
+import { approvalLabel, hasPatch, honorKindLabel, OPTIONAL_PATCH_NOTE, type HonorKindValue } from "@/modules/honors/honor-labels";
 
 /** "GC" or "NAD" (the division's short name for another), spelled out for a screen reader. Nothing when unset (#2134). */
 export function HonorApprovalLabel({ approvalAuthority }: { approvalAuthority: string | null | undefined }) {
@@ -19,13 +19,29 @@ export function HonorPatchNote({ catalogNumber }: { catalogNumber: string | null
   return <span className={styles.note} data-honor-optional=""><span className="sr-only">, </span>{OPTIONAL_PATCH_NOTE}</span>;
 }
 
-/** Both labels together, for a catalog row, a picker option or an honor page. Nothing at all when neither applies. */
-export function HonorLabels({ approvalAuthority, catalogNumber }: { approvalAuthority?: string | null; catalogNumber?: string | null }) {
-  if (!approvalLabel(approvalAuthority) && hasPatch(catalogNumber) !== false) return null;
+/** "Regional" or "Custom" and the line saying the conference can't order its patch. Nothing for a standard honor. */
+export function HonorKindNote({ kind }: { kind: HonorKindValue | null | undefined }) {
+  const label = honorKindLabel(kind);
+  if (!label) return null;
+  return (
+    <span className={styles.tags} data-honor-kind={kind}>
+      <span className={styles.authority}>{label.short}</span>
+      <span className={styles.note}><span className="sr-only">, </span>{label.note}</span>
+    </span>
+  );
+}
+
+/**
+ * Every label together, for a catalog row, a picker option or an honor page. Nothing at all when none applies. A regional
+ * or custom honor shows its own note in place of "Optional, no AdventSource patch", since it never has a patch to order.
+ */
+export function HonorLabels({ approvalAuthority, catalogNumber, kind }: { approvalAuthority?: string | null; catalogNumber?: string | null; kind?: HonorKindValue | null }) {
+  const own = honorKindLabel(kind);
+  if (!approvalLabel(approvalAuthority) && !own && hasPatch(catalogNumber) !== false) return null;
   return (
     <span className={styles.tags}>
       <HonorApprovalLabel approvalAuthority={approvalAuthority} />
-      <HonorPatchNote catalogNumber={catalogNumber} />
+      {own ? <HonorKindNote kind={kind} /> : <HonorPatchNote catalogNumber={catalogNumber} />}
     </span>
   );
 }

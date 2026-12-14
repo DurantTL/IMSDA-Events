@@ -1,3 +1,4 @@
+import { parseCsvMatrix } from "@/modules/imports/csv-parser";
 import { parseHonorCsv, type HonorCsvRow } from "@/modules/honors/catalog-csv";
 import { normalizeHonorCode, normalizeHonorText, stripZeroWidth } from "@/modules/honors/domain";
 import {
@@ -271,4 +272,50 @@ export function planRequirementSync(
     else problems.push({ file: "honor-requirements.csv", line: step.line, label: step.name, message: step.message });
   }
   return { adds, kept, unmatched, problems };
+}
+
+
+export type RegionalHonorCreate = { code: string; name: string; approvalAuthority: string | null; sourceUrl: string | null };
+
+/**
+ * Plans the regional honors part of the sync: `regional-honors.csv` (Code, Name, Approval Authority, Wiki URL), names
+ * and facts only, each checked against the Pathfinder Wiki's regional index. Add-only like the rest: a regional honor is
+ * created only when no honor has its code or its name, so a standard honor of the same name is never replaced, and an
+ * honor already stored (whoever added it) is never changed. Rows missing a code or name are reported and skipped.
+ */
+export function planRegionalSync(text: string | null, existing: readonly Pick<SyncExistingHonor, "code" | "name">[]) {
+  const creates: RegionalHonorCreate[] = [];
+  const problems: SyncProblem[] = [];
+  let unchanged = 0;
+  if (text === null) return { creates, unchanged, problems };
+  const matrix = parseCsvMatrix(cleanSyncFileText(text).replace(/^\uFEFF/, ""));
+  const header = (matrix[0] ?? []).map((cell) => cell.trim().toLowerCase());
+  const at = (name: string) => header.indexOf(name);
+  const [codeAt, nameAt, authorityAt, urlAt] = [at("code"), at("name"), at("approval authority"), at("wiki url")];
+  if (codeAt < 0 || nameAt < 0) {
+    problems.push({ file: "regional-honors.csv", line: 1, label: "header", message: "The file needs Code and Name columns." });
+    return { creates, unchanged, problems };
+  }
+  const codes = new Set(existing.map((honor) => normalizeHonorCode(honor.code)));
+  const names = new Set(existing.map((honor) => normalizeHonorText(stripZeroWidth(honor.name))));
+  matrix.slice(1).forEach((cells, index) => {
+    if (cells.every((cell) => !cell.trim())) return;
+    const code = normalizeHonorCode(cells[codeAt] ?? "");
+    const name = stripZeroWidth(cells[nameAt] ?? "").trim();
+    if (!code || !name) {
+      problems.push({ file: "regional-honors.csv", line: index + 2, label: code || name || `line ${index + 2}`, message: "A regional honor needs a code and a name." });
+      return;
+    }
+    const key = normalizeHonorText(name);
+    if (codes.has(code) || names.has(key)) { unchanged += 1; return; }
+    codes.add(code);
+    names.add(key);
+    creates.push({
+      code,
+      name,
+      approvalAuthority: authorityAt >= 0 ? (cells[authorityAt] ?? "").trim() || null : null,
+      sourceUrl: urlAt >= 0 ? (cells[urlAt] ?? "").trim() || null : null,
+    });
+  });
+  return { creates, unchanged, problems };
 }

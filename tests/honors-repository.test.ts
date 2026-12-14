@@ -277,9 +277,9 @@ beforeEach(() => {
 
 describe("honor catalog", () => {
   it("stores codes upper-cased and reports a duplicate code clearly", async () => {
-    await createHonor({ code: " pa-001 ", name: "Camping Skills I", description: "", isActive: true }, "admin-1");
+    await createHonor({ code: " pa-001 ", name: "Camping Skills I", description: "", isActive: true, kind: "STANDARD" }, "admin-1");
     expect(fake.db.honors.at(-1)).toMatchObject({ code: "PA-001", normalizedName: "camping skills i" });
-    await expect(createHonor({ code: "PA-001", name: "Other", description: "", isActive: true }, "admin-1"))
+    await expect(createHonor({ code: "PA-001", name: "Other", description: "", isActive: true, kind: "STANDARD" }, "admin-1"))
       .rejects.toMatchObject({ code: "HONOR_CODE_CONFLICT" });
     expect(mocks.writeAuditLog.mock.calls[0][0]).toMatchObject({ action: "HONOR_CREATED" });
   });

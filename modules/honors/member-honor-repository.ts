@@ -680,7 +680,7 @@ export async function listActiveHonorOptions() {
   const honors = await getPrisma().honor.findMany({
     where: { isActive: true },
     orderBy: { name: "asc" },
-    select: { id: true, code: true, name: true, catalogNumber: true, approvalAuthority: true },
+    select: { id: true, code: true, name: true, catalogNumber: true, approvalAuthority: true, kind: true },
   });
   return honors;
 }

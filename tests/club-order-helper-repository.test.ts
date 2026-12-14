@@ -51,7 +51,7 @@ beforeEach(() => {
   mocks.lineFindMany.mockResolvedValue([]);
   mocks.itemFindMany.mockResolvedValue([]);
   mocks.honorLineFindMany.mockResolvedValue([]);
-  mocks.honorFindUnique.mockResolvedValue({ isActive: true, clubSupplyItems: [] });
+  mocks.honorFindUnique.mockResolvedValue({ isActive: true, kind: "STANDARD", clubSupplyItems: [] });
 });
 
 describe("setOrderListQuantity (#654)", () => {
@@ -180,10 +180,14 @@ describe("setOrderHonorLineQuantity (#1330)", () => {
   it("refuses an unknown honor, an inactive honor, and an honor that has a catalog item now, writing nothing", async () => {
     mocks.honorFindUnique.mockResolvedValue(null);
     await expect(setOrderHonorLineQuantity("club-1", "nope", 1, actor)).rejects.toMatchObject({ code: "HONOR_NOT_FOUND" });
-    mocks.honorFindUnique.mockResolvedValue({ isActive: false, clubSupplyItems: [] });
+    mocks.honorFindUnique.mockResolvedValue({ isActive: false, kind: "STANDARD", clubSupplyItems: [] });
     await expect(setOrderHonorLineQuantity("club-1", "old", 1, actor)).rejects.toMatchObject({ code: "HONOR_NOT_ORDERABLE" });
-    mocks.honorFindUnique.mockResolvedValue({ isActive: true, clubSupplyItems: [{ id: "knots" }] });
+    mocks.honorFindUnique.mockResolvedValue({ isActive: true, kind: "STANDARD", clubSupplyItems: [{ id: "knots" }] });
     await expect(setOrderHonorLineQuantity("club-1", "linked", 1, actor)).rejects.toMatchObject({ code: "HONOR_HAS_CATALOG_ITEM" });
+    mocks.honorFindUnique.mockResolvedValue({ isActive: true, kind: "REGIONAL", clubSupplyItems: [] });
+    await expect(setOrderHonorLineQuantity("club-1", "regional", 1, actor)).rejects.toMatchObject({ code: "HONOR_NOT_ORDERABLE" });
+    mocks.honorFindUnique.mockResolvedValue({ isActive: true, kind: "CUSTOM", clubSupplyItems: [] });
+    await expect(setOrderHonorLineQuantity("club-1", "custom", 1, actor)).rejects.toMatchObject({ code: "HONOR_NOT_ORDERABLE" });
     expect(mocks.honorLineUpsert).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
@@ -234,7 +238,7 @@ describe("listOrderableUnlinkedHonors (#1330)", () => {
   it("asks only for active honors with no linked catalog item and returns names and ids only", async () => {
     mocks.honorFindMany.mockResolvedValue([{ id: "h1", name: "Archery" }]);
     await expect(listOrderableUnlinkedHonors()).resolves.toEqual([{ honorId: "h1", name: "Archery" }]);
-    expect(mocks.honorFindMany.mock.calls[0][0].where).toEqual({ isActive: true, clubSupplyItems: { none: {} } });
+    expect(mocks.honorFindMany.mock.calls[0][0].where).toEqual({ isActive: true, kind: "STANDARD", clubSupplyItems: { none: {} } });
   });
 });
 

@@ -10,6 +10,14 @@ export const honorInputSchema = z.object({
   name: text(120).min(1, "Enter the honor name."),
   description: text(2000).default(""),
   isActive: z.boolean().default(true),
+  /** Staff may add a standard, regional or custom honor; a standard honor is the default, as before. */
+  kind: z.enum(["STANDARD", "REGIONAL", "CUSTOM"]).default("STANDARD"),
+}).strict();
+
+/** An Area Coordinator adds a custom honor by name; the code is made from the name and it is always CUSTOM. */
+export const customHonorInputSchema = z.object({
+  name: text(120).min(1, "Enter the honor name."),
+  description: text(2000).default(""),
 }).strict();
 
 /**
@@ -154,6 +162,7 @@ export const honorCopyInputSchema = z.object({
 }).strict();
 
 export type HonorInput = z.infer<typeof honorInputSchema>;
+export type CustomHonorInput = z.infer<typeof customHonorInputSchema>;
 export type HonorUpdate = z.infer<typeof honorUpdateSchema>;
 export type HonorSessionInput = z.infer<typeof honorSessionInputSchema>;
 export type HonorSessionUpdate = z.infer<typeof honorSessionUpdateSchema>;

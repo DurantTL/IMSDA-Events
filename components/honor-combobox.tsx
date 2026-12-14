@@ -7,7 +7,7 @@ import { visibleBottomBarTop } from "@/components/fixed-bottom-bars";
 import styles from "@/components/honor-combobox.module.css";
 import { comboboxKeyResult, comboboxPopoverPlacement, searchHonors, type ComboboxPlacement } from "@/modules/honors/honor-search";
 import { HonorLabels } from "@/components/honor-labels";
-import { approvalGroup, hasPatch, parseAuthorityWords } from "@/modules/honors/honor-labels";
+import { approvalGroup, hasPatch, honorKindLabel, parseAuthorityWords, type HonorKindValue } from "@/modules/honors/honor-labels";
 import { requirementSearchWords, type HonorRequirementMatch } from "@/modules/requirements/search";
 
 export type HonorComboboxOption = {
@@ -24,6 +24,7 @@ export type HonorComboboxOption = {
   code?: string | null;
   /** Empty (null) means AdventSource has no patch; left out means not loaded (#2134). */
   catalogNumber?: string | null;
+  kind?: HonorKindValue | null;
   /** Who approved the honor, shown as a quiet "GC" or "NAD" tag; "GC" or "NAD" typed as a word filters by it (#2134). */
   approvalAuthority?: string | null;
 };
@@ -264,7 +265,7 @@ export function HonorCombobox({
   function renderChoice(choice: Choice, index: number) {
     const unavailable = isUnavailable(choice);
     const note = choice.unavailableReason ?? choice.detail;
-    const tagged = Boolean(choice.id) && (approvalGroup(choice.approvalAuthority) !== "NONE" || hasPatch(choice.catalogNumber) === false);
+    const tagged = Boolean(choice.id) && (approvalGroup(choice.approvalAuthority) !== "NONE" || hasPatch(choice.catalogNumber) === false || honorKindLabel(choice.kind) !== null);
     return (
       <li
         aria-disabled={unavailable ? "true" : undefined}
@@ -281,7 +282,7 @@ export function HonorCombobox({
           <span className={styles.label}>
             {choice.name}
             {note && <span className={styles.detail}>{" "}({note})</span>}
-            {tagged && <>{" "}<HonorLabels approvalAuthority={choice.approvalAuthority} catalogNumber={choice.catalogNumber} /></>}
+            {tagged && <>{" "}<HonorLabels approvalAuthority={choice.approvalAuthority} catalogNumber={choice.catalogNumber} kind={choice.kind} /></>}
             {choice.similar && <><span className="sr-only">, similar name</span><span aria-hidden="true" className={styles.detail}>{" "}Similar name</span></>}
             {choice.snippet && <><span className="sr-only">, requirements: </span><span className={styles.snippet}>{choice.snippet}</span></>}
           </span>

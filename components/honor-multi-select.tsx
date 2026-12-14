@@ -5,10 +5,11 @@ import { Search } from "lucide-react";
 import { ListPager } from "@/components/list-pager";
 import { paginate } from "@/lib/pagination";
 import { HonorLabels } from "@/components/honor-labels";
+import type { HonorKindValue } from "@/modules/honors/honor-labels";
 import { searchHonors } from "@/modules/honors/honor-search";
 
 /** `catalogNumber` and `approvalAuthority` (#2134) are optional: left out, the honor shows no label and keeps its place. */
-export type HonorMultiSelectOption = { id: string; name: string; code: string; catalogNumber?: string | null; approvalAuthority?: string | null };
+export type HonorMultiSelectOption = { id: string; name: string; code: string; catalogNumber?: string | null; approvalAuthority?: string | null; kind?: HonorKindValue | null };
 
 /** Matches drawn per page; the catalog can hold hundreds, so the list is paged and typing narrows it. */
 const PAGE_SIZE = 80;
@@ -93,7 +94,7 @@ export function HonorMultiSelect({
                   <strong translate="no">{honor.name}</strong>
                   <small translate="no">{honor.code}</small>
                   {similarIds.has(honor.id) && <small>Similar name</small>}
-                  <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} />
+                  <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} kind={honor.kind} />
                 </span>
               </label>
             </li>

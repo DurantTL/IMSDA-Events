@@ -5,6 +5,7 @@
  *
  *   - docs/reference/imports/honors.csv                  the honor catalog
  *   - prisma/seed-data/honors/honor-facts.csv            skill level, year, approval authority, answer key page
+ *   - prisma/seed-data/honors/regional-honors.csv        regional honors (names and approval authority, each on the wiki's regional index)
  *   - prisma/seed-data/honors/honor-requirements.csv     requirement text, with its source and license
  *     (prisma/seed-data/honors/NOTICE.md says where the text comes from)
  *
@@ -44,9 +45,11 @@ async function main() {
       catalog: readFile("docs/reference/imports/honors.csv"),
       facts: readFile("prisma/seed-data/honors/honor-facts.csv"),
       requirements: readFile("prisma/seed-data/honors/honor-requirements.csv"),
+      regional: readFile("prisma/seed-data/honors/regional-honors.csv"),
     };
     if (files.catalog === null) console.log("Honor catalog file not found (docs/reference/imports/honors.csv); no honors added.");
     if (files.facts === null) console.log("Honor facts file not found (prisma/seed-data/honors/honor-facts.csv); no facts filled.");
+    if (files.regional === null) console.log("Regional honors file not found (prisma/seed-data/honors/regional-honors.csv); no regional honors added.");
     if (files.requirements === null) console.log("Honor requirements file not found (prisma/seed-data/honors/honor-requirements.csv); no requirement text added.");
 
     const result = await syncHonors(prisma, files);
@@ -55,7 +58,7 @@ async function main() {
     }
     if (result.invalid.length > 50) console.log(`... and ${result.invalid.length - 50} more skipped rows.`);
     console.log(
-      `Honors: ${result.honorsCreated} created, ${result.honorsFilled} filled, ${result.honorsUnchanged} unchanged. `
+      `Honors: ${result.honorsCreated} created, ${result.honorsFilled} filled, ${result.honorsUnchanged} unchanged, ${result.regionalCreated} regional added. `
       + `Requirement sets: ${result.requirementSetsCreated} created, ${result.requirementSetsKept} kept (already have current text), ${result.requirementSetsUnmatched} for an honor not in the catalog. `
       + `${result.invalid.length} invalid.`,
     );

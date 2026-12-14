@@ -6716,6 +6716,10 @@ model Honor {
   yearIntroduced    Int?
   approvalAuthority String?
   answerKeyUrl      String?
+  /// Where the honor came from. STANDARD is the main catalog; REGIONAL is a union or conference honor the conference can't order patches for; CUSTOM was added by conference staff or an Area Coordinator. REGIONAL and CUSTOM never appear in patch orders.
+  kind           HonorKind      @default(STANDARD)
+  /// A link to where a REGIONAL honor is described (the Pathfinder Wiki page). Blank for the others.
+  sourceUrl      String?
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
 
@@ -6735,6 +6739,13 @@ model Honor {
   @@index([isActive, name])
   @@index([normalizedName])
   @@index([category])
+  @@index([kind])
+}
+
+enum HonorKind {
+  STANDARD
+  REGIONAL
+  CUSTOM
 }
 
 /// The General Conference honor categories (#531), plus Master Awards.
