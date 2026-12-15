@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { listMadeFormUsage } from "@/modules/club-made-forms/usage";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
 import { ALL_CLUB_KINDS, areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { windowStart, type AnalyticsClub, type ClubItem, type ClubSignal, type RecordFact } from "@/modules/club-analytics/domain";
@@ -24,12 +25,11 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
   const organizationId = { in: clubs.map((club) => club.id) };
   const recent = { gte: since };
 
-  const [roster, reports, forms, madeForms, madeReplies, orders, messages, charges, health, drafts, registrations, recordRows] = await Promise.all([
+  const [roster, reports, forms, madeUsage, orders, messages, charges, health, drafts, registrations, recordRows] = await Promise.all([
     prisma.clubRosterMember.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     prisma.clubMonthlyReport.findMany({ where: { organizationId, OR: [{ createdAt: recent }, { firstSubmittedAt: recent }, { submittedAt: recent }] }, select: { organizationId: true, createdAt: true, firstSubmittedAt: true, submittedAt: true } }),
     prisma.clubFormSubmission.findMany({ where: { organizationId, status: "SUBMITTED", submittedAt: recent }, select: { organizationId: true, submittedAt: true } }),
-    prisma.clubMadeForm.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
-    prisma.clubMadeFormReply.findMany({ where: { organizationId, submittedAt: recent }, select: { organizationId: true, submittedAt: true } }),
+    listMadeFormUsage(clubs.map((club) => club.id), since),
     prisma.clubSupplyOrderBatch.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     prisma.clubMessage.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     // A charge counts as use of Club money when a person made it (manual or dues); the amount is never selected.
@@ -45,7 +45,7 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
   for (const row of roster) add(row.organizationId, "roster", row.createdAt);
   for (const row of reports) { add(row.organizationId, "monthlyRecords", row.createdAt); add(row.organizationId, "monthlyRecords", row.firstSubmittedAt); add(row.organizationId, "monthlyRecords", row.submittedAt); }
   for (const row of forms) add(row.organizationId!, "forms", row.submittedAt);
-  for (const row of madeForms) add(row.organizationId, "forms", row.createdAt);
+  for (const row of madeUsage.forms) add(row.organizationId, "forms", row.createdAt);
   for (const row of orders) add(row.organizationId, "orders", row.createdAt);
   for (const row of messages) add(row.organizationId, "messages", row.createdAt);
   for (const row of charges) add(row.organizationId, "money", row.createdAt);
@@ -55,7 +55,7 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
 
   const items: ClubItem[] = [
     ...forms.flatMap((row) => (row.submittedAt && row.organizationId ? [{ clubId: row.organizationId, kind: "formSubmitted" as const, at: row.submittedAt }] : [])),
-    ...madeReplies.map((row) => ({ clubId: row.organizationId, kind: "madeFormReply" as const, at: row.submittedAt })),
+    ...madeUsage.replies.map((row) => ({ clubId: row.organizationId, kind: "madeFormReply" as const, at: row.submittedAt })),
     ...orders.map((row) => ({ clubId: row.organizationId, kind: "orderPlaced" as const, at: row.createdAt })),
   ];
   const records: RecordFact[] = recordRows.map((row) => ({ clubId: row.organizationId, clubYear: row.clubYear, reportMonth: row.reportMonth, status: row.status, firstSubmittedAt: row.firstSubmittedAt, onTimePoints: row.onTimePoints }));

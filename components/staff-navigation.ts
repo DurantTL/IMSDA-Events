@@ -416,7 +416,7 @@ export const clubsAdminNavigation: readonly NavigationItem[] = [
 ];
 
 /** The Clubs pages that read `?year=`; their sidebar links carry the year the viewer picked. */
-export const clubsAdminYearPaths: readonly string[] = ["/admin/clubs", "/admin/clubs/summary", "/admin/clubs/reports", "/admin/clubs/reports/year-end"];
+export const clubsAdminYearPaths: readonly string[] = ["/admin/clubs", "/admin/clubs/summary", "/admin/clubs/reports", "/admin/clubs/reports/year-end", "/admin/analytics/clubs"];
 
 /** A Clubs sidebar href with `?year=` (before any `#`) when the page reads it and a year is chosen. */
 export function clubsAdminHrefForYear(href: string, year: string | null): string {
