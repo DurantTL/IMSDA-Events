@@ -81,14 +81,14 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
         setNotice({ tone: "ok", text: `Sent to ${people(body.result.recipientCount)}. Delivery can take a few minutes.` });
         setPreview(null);
         setConfirmed(false);
-        onSent(new Date().toLocaleString());
+        onSent(new Date().toISOString());
         return;
       }
       setConfirmed(false);
       if (body.error === "ALREADY_SENT") {
         // Another press or tab already sent it: show the sent state instead of offering a second send.
         setPreview(null);
-        onSent(new Date().toLocaleString());
+        onSent(new Date().toISOString());
         return;
       }
       if (body.error === "RECIPIENTS_CHANGED") {
