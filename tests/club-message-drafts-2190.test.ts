@@ -141,6 +141,14 @@ describe("who may keep a club's drafts", () => {
     expect(db.drafts.find((row) => row.id === "draft-1")).toBeUndefined();
   });
 
+  it("refuses to delete a draft that was already sent, so its send record is kept", async () => {
+    db.drafts.splice(0, db.drafts.length, draftRow({ send: { sentAt: new Date("2026-12-10T10:00:00.000Z") } }));
+    const response = await deleteRoute(request(undefined, "DELETE"), ctx("club-1", "draft-1"));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("ALREADY_SENT");
+    expect(db.drafts.find((row) => row.id === "draft-1")).toBeDefined();
+  });
+
   it.each(["REGISTRAR", "REPORTER"] as const)("refuses a club %s on every route and touches nothing", async (role) => {
     asLeader(role);
     const responses = await Promise.all([

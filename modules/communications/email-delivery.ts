@@ -2046,6 +2046,11 @@ async function prepareAccountEmailBody(
       now: input.now,
     });
   }
+  // A club's block email (#2190, step 5) carries the HTML the block renderer made beside its plain text. Neither holds a
+  // sentinel, so both go out as written. An ordinary club message has no HTML snapshot and falls through to the text path.
+  if (input.templateKey === CLUB_MESSAGE_TEMPLATE_KEY && input.bodyHtml) {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml };
+  }
   // Club role invites carry a designed HTML body beside their text; neither holds a sentinel, so both go out as written.
   if (input.templateKey === "CLUB_INVITE") {
     return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };

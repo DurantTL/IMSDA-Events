@@ -220,7 +220,7 @@ export function BlockBuilder({
         {canTestSend && (
           <button className="secondary-button" disabled={busy !== null || title.trim().length === 0} onClick={() => void sendTest()} type="button">{busy === "test" ? "Sending…" : "Send test to me"}</button>
         )}
-        <button className="secondary-button" disabled={busy !== null} onClick={() => void deleteDraft()} type="button">Delete draft</button>
+        {sentAt === null && <button className="secondary-button" disabled={busy !== null} onClick={() => void deleteDraft()} type="button">Delete draft</button>}
       </div>
       {notice
         ? <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />

@@ -143,8 +143,14 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
 }
 
 export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: string) {
-  const result = await getPrisma().messageDraft.deleteMany({ where: { id, organizationId: scope.organizationId } });
-  if (result.count === 0) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  const prisma = getPrisma();
+  // A sent draft is the record of what went out: deleting it would cascade its send record away and let it look unsent.
+  const result = await prisma.messageDraft.deleteMany({ where: { id, organizationId: scope.organizationId, send: { is: null } } });
+  if (result.count === 0) {
+    const sent = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true } });
+    if (sent) throw new MessageDraftError("ALREADY_SENT", "This draft has been sent, so it cannot be deleted.");
+    throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  }
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_DELETED", entityType: "MessageDraft", entityId: id,
     summary: "Deleted a block email draft.", ...(scope.organizationId ? { metadata: { organizationId: scope.organizationId, ...accountMeta(author) } } : {}),

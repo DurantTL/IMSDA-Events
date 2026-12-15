@@ -32,6 +32,13 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
   const requestId = useRef<string | null>(null);
   const sending = useRef(false);
 
+  // An edit after a count makes that count stale: drop it and the confirmation, and ask for a fresh check (adjusting state while rendering).
+  const [wasDirty, setWasDirty] = useState(dirty);
+  if (dirty !== wasDirty) {
+    setWasDirty(dirty);
+    if (dirty && (preview !== null || confirmed)) { setPreview(null); setConfirmed(false); }
+  }
+
   const audience = () => ({ parents, staff, classLevels: parents ? classLevels : [], staffTypes: [], unitIds: [] });
   const changed = () => { setPreview(null); setConfirmed(false); setNotice(null); };
 
@@ -59,7 +66,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
   }
 
   async function send() {
-    if (!preview || !confirmed || sending.current) return;
+    if (!preview || !confirmed || dirty || sending.current) return;
     sending.current = true;
     requestId.current ??= crypto.randomUUID();
     setBusy("send");
@@ -78,6 +85,12 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
         return;
       }
       setConfirmed(false);
+      if (body.error === "ALREADY_SENT") {
+        // Another press or tab already sent it: show the sent state instead of offering a second send.
+        setPreview(null);
+        onSent(new Date().toLocaleString());
+        return;
+      }
       if (body.error === "RECIPIENTS_CHANGED") {
         // Nothing was sent. Count again so the screen shows the new number and the person confirms it afresh.
         setNotice({ tone: "error", text: body.message ?? "The number of people changed, so nothing was sent. Check the new number and confirm again." });
@@ -88,6 +101,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
       setNotice({ tone: "error", text: body.message ?? "The email could not be sent. Nothing was sent." });
     } catch {
       setNotice({ tone: "error", text: "We could not tell whether the email was sent. Check your connection, then reload this page before trying again." });
+      sending.current = false;
       return;
     } finally {
       setBusy(null);
@@ -139,10 +153,11 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
             I have read the email and the Send Check, and I want it sent to these {people(preview.recipientCount)}.
           </label>
           <div>
-            <button className="primary-button" disabled={!confirmed || busy !== null || disabled} onClick={() => void send()} type="button">{busy === "send" ? "Sending…" : `Send to ${people(preview.recipientCount)}`}</button>
+            <button className="primary-button" disabled={!confirmed || dirty || busy !== null || disabled} onClick={() => void send()} type="button">{busy === "send" ? "Sending…" : `Send to ${people(preview.recipientCount)}`}</button>
           </div>
         </div>
       )}
+      {dirty && <p className={styles.note} role="status">You changed the email after the last check. Save and check again before sending.</p>}
       {preview && none && <p className={styles.note} role="status">No one in that choice can get an email, so there is nothing to send.</p>}
       {blocked && <p className={styles.note} role="alert">Fix the items marked &ldquo;Fix before sending&rdquo; in the Send Check first. Nothing can be sent until they are fixed.</p>}
       {notice && <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />}
