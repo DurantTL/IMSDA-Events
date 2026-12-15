@@ -124,8 +124,11 @@ import {
 import { registrationRecoveryAccessExpiry } from "@/modules/public-access/domain";
 import { EMAIL_DELIVERY_BATCH_SIZE, EMAIL_DELIVERY_LOCK_TIMEOUT_MS } from "@/modules/communications/delivery-timing";
 
-/** Templates whose stored HTML is a designed body: their text part is already plain text and is never read as Markdown. */
-const DESIGNED_BODY_TEMPLATE_KEYS: ReadonlySet<string> = new Set(["CLUB_INVITE", "ACCOUNT_ACTIVATION", NEW_CLUB_APPLICATION_INVITE_TEMPLATE_KEY, VISITING_CLUB_INVITE_TEMPLATE_KEY]);
+/**
+ * Templates whose stored HTML is a designed body: their text part is already plain text and is never read as Markdown.
+ * The two club keys are written out because their modules import this one, so their constants are not ready when this line runs.
+ */
+const DESIGNED_BODY_TEMPLATE_KEYS: ReadonlySet<string> = new Set(["CLUB_INVITE", "ACCOUNT_ACTIVATION", "NEW_CLUB_APPLICATION_INVITE", "VISITING_CLUB_INVITE"]);
 
 export const MAX_EMAIL_DELIVERY_ATTEMPTS = 5;
 export { EMAIL_DELIVERY_BATCH_SIZE, EMAIL_DELIVERY_LOCK_TIMEOUT_MS };
