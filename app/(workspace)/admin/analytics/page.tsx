@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
+import { NavigationLink as Link } from "@/components/navigation-link";
 import { PageHeader } from "@/components/page-header";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { ColumnHeader } from "@/components/column-header";
@@ -159,6 +160,11 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
             Daily counts only. Nothing here identifies a person, a device or a private event. The only text kept is the referring site&apos;s name, campaign tags and searches that found nothing, each shown only once it reaches {minimumShownCount} uses.
             Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and the staff workspace is never measured. Rows older than 400 days are deleted.
           </p>
+        </section>
+
+        <section aria-labelledby="analytics-clubs" className="panel">
+          <div className="section-heading"><div><h2 id="analytics-clubs">Club portal usage</h2></div></div>
+          <p className={`field-help ${styles.help}`}>Counts of what clubs do in the club portal, by month and club year. <Link href="/admin/analytics/clubs">Open Club portal usage</Link>.</p>
         </section>
 
         <section aria-labelledby="analytics-glance" className="panel">
