@@ -91,6 +91,7 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/email", "System", "System management", "Catalogs and settings", "Email"],
   ["/admin/site-content", "System", "System management", "Catalogs and settings", "Homepage & site content"],
   ["/admin/analytics", "System", "System management", "Catalogs and settings", "Public analytics"],
+  ["/admin/analytics/community", "System", "System management", "Catalogs and settings", "Community health"],
   ["/admin/settings", "System", "System management", "Catalogs and settings", "Platform settings"],
   ["/admin/readiness", "System", "System management", "Catalogs and settings", "System readiness"],
   ["/admin/system-report", "System", "System management", "Catalogs and settings", "System report"],

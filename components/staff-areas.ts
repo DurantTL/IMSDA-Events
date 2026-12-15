@@ -206,7 +206,7 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
   // Clubs -> Monthly records.
   reports: [
     { key: "system-report", destination: "/admin/system-report", visible: sys },
-    { key: "analytics", destination: "/admin/analytics", visible: sys },
+    { key: "analytics", destination: "/admin/analytics", visible: sys, views: [{ href: "/admin/analytics", label: "Public site", visible: sys }, { href: "/admin/analytics/community", label: "Community health", visible: sys }] },
   ],
   admin: [
     { key: "system-administration", destination: "/admin", visible: sys },
@@ -373,6 +373,7 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/people") || under(pathname, "/admin/team") || under(pathname, "/admin/accounts")) return place("people", "people-access");
   if (under(pathname, "/admin/health-access")) return place("people", "break-glass");
 
+  if (under(pathname, "/admin/analytics/community")) return place("reports", "analytics", "/admin/analytics/community");
   if (under(pathname, "/admin/analytics")) return place("reports", "analytics");
   if (under(pathname, "/admin/system-report")) return place("reports", "system-report");
 

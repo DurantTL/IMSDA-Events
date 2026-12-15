@@ -133,6 +133,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/organizations/background-checks": ["sterling", "screening", "volunteer screening", "clearance"],
   "/admin/email": ["mail", "sender", "notification", "paused events", "staff alerts", "email health"],
   "/admin/site-content": ["homepage", "home page", "public site", "notices", "announcements", "banner", "footer", "navigation links", "featured events", "emergency notice"],
+  "/admin/analytics/community": ["community health", "club participation", "retention", "year over year", "clubs registered", "roster totals", "trends"],
   "/admin/analytics": ["analytics", "statistics", "page views", "traffic", "funnel", "sign-in rate", "broken links", "web vitals"],
   "/admin/settings": ["platform", "configuration", "preferences", "options", "sign-in settings", "payment settings"],
   "/admin/readiness": ["ready", "checklist", "go live", "launch"],
