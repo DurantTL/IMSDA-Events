@@ -85,6 +85,25 @@ describe("designed invite and account emails", () => {
     expect(email.bodyHtml).toContain("&lt;b&gt;x&lt;/b&gt;");
   });
 
+  it("the unreplaced-placeholder guard matches only the real link placeholders", () => {
+    for (const sentinel of ["{{account_action_link}}", "{{new_club_application_link}}", "{{visiting_club_link}}"]) {
+      expect(UNREPLACED_SENTINEL.test(`<a href="${sentinel}">x</a>`)).toBe(true);
+    }
+    expect(UNREPLACED_SENTINEL.test("A club called {{x_link}}")).toBe(false);
+    expect(UNREPLACED_SENTINEL.test("<a href=\"https://events.imsda.test/x\">x</a>")).toBe(false);
+  });
+
+  it("escapes an event name typed by staff in the hero and the text, in the instructor and visiting emails", () => {
+    const eventName = "<i>Camp</i> & Co";
+    const instructor = instructorDesigned({ ...common, email: "a@example.test", eventName, classNames: ["<u>Knots</u>"], invitedBy: "x", signUpUrl: "https://events.imsda.test/u", signInUrl: "https://events.imsda.test/i" });
+    const visiting = visitingClubDesigned({ ...common, eventName, invitedBy: "x", linkSentinel: "{{visiting_club_link}}", days: 14 });
+    for (const email of [instructor, visiting]) {
+      expect(email.bodyHtml).not.toContain("<i>Camp</i>");
+      expect(email.bodyHtml).toContain("&lt;i&gt;Camp&lt;/i&gt; &amp; Co");
+    }
+    expect(instructor.bodyHtml).not.toContain("<u>Knots</u>");
+  });
+
   it("names the department when no address is set, and only the help address for staff", () => {
     expect(designedContactLines({ youthEmail: null, helpEmail: null }, "club", "the conference youth department")).toEqual([{ label: "Questions? Contact the conference youth department.", address: null }]);
     expect(designedContactLines(contacts, "support", "x")).toEqual([{ label: "Questions or trouble signing in: ", address: "support@example.test" }]);

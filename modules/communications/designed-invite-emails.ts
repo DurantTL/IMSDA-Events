@@ -156,7 +156,7 @@ const STAFF_CARDS: Feature[] = [
   { title: "Home", text: "\"Needs you\" and \"Coming up\" show what is waiting and what is next.", tint: "#e6f0f9", mark: "&#127968;" },
   { title: "Events", text: "Event setup, all registrations, balances due, refunds, money, name badges, attendee passes, arrivals and check-in, keys and items, announcements and reminders, and event reports.", tint: "#e5f3ed", mark: "&#128197;" },
   { title: "Clubs", text: "Club overview and all clubs, new club applications, club leaders and invites, Monthly Records review, points, and awards.", tint: "#fff5d7", mark: "&#127942;" },
-  { title: "People", text: "Staff and access, and accounts.", tint: "#f1eaf7", mark: "&#128101;" },
+  { title: "People", text: "Staff and access: who has an account and what each person can do.", tint: "#f1eaf7", mark: "&#128101;" },
   { title: "Reports", text: "Public analytics and the system report.", tint: "#e6f0f9", mark: "&#128202;" },
   { title: "Admin", text: "System administration, forms, and catalogs and settings.", tint: "#fff1e0", mark: "&#9881;" },
 ];

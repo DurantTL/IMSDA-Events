@@ -25,7 +25,7 @@ describe("module request email delivery", () => {
   it.each(["MODULE_REQUEST_SUBMITTED", "MODULE_REQUEST_DECIDED"])("leaves a %s body untouched and mints no token", async (templateKey) => {
     const bodyText = `Why: please ${ACCOUNT_ACTION_LINK_SENTINEL} now`;
     await expect(prepareAccountEmailBodyForDelivery({ messageId: "m1", accountUserId: null, templateKey, bodyText, now: new Date() }))
-      .resolves.toEqual({ bodyText });
+      .resolves.toEqual({ bodyText, bodyHtml: null });
     expect(mocks.issueAccountTokenForUser).not.toHaveBeenCalled();
   });
 

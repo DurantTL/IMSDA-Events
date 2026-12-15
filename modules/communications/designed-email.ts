@@ -130,8 +130,12 @@ export function designedEmailHtml(model: DesignedEmailModel): string {
   ].join("\n");
 }
 
-/** Delivery must never send a sentinel it did not replace: a stored link placeholder left in the HTML is a failure. */
-export const UNREPLACED_SENTINEL = /\{\{[a-z_]+_link\}\}/;
+/**
+ * Delivery must never send a one-time-link placeholder it did not replace. These are the exact placeholders the designed
+ * emails store (account action, new club application, visiting club); a typed value that merely looks like a placeholder
+ * is not one, so it is not matched.
+ */
+export const UNREPLACED_SENTINEL = /\{\{(?:account_action_link|new_club_application_link|visiting_club_link)\}\}/;
 
 export type DesignedContacts = { youthEmail: string | null; helpEmail: string | null };
 

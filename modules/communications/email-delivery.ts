@@ -1653,7 +1653,7 @@ async function runDeliveryLoop(
         bodyHtml: message.bodyHtmlSnapshot,
         now: message.startedAt,
       });
-      // A link placeholder that was not replaced must never reach a recipient, in either part.
+      // A one-time-link placeholder left in the formatted part must never reach a recipient.
       if (DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && preparedBody.bodyHtml && UNREPLACED_SENTINEL.test(preparedBody.bodyHtml)) {
         throw new Error("The message's formatted part still holds a link placeholder, so it was not sent.");
       }
