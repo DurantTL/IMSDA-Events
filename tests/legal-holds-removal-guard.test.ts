@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { attendeesUnderRetentionHold, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
+import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { RegistrationAmendmentError } from "@/modules/registrations/amendments-repository";
-import { directorAmendmentMessage } from "@/modules/club-registrations/api-errors";
-import { groupAmendmentMessage } from "@/modules/group-registrations/api-errors";
+import { clubRegistrationApiError, directorAmendmentMessage } from "@/modules/club-registrations/api-errors";
+import { groupAmendmentMessage, groupRegistrationApiError } from "@/modules/group-registrations/api-errors";
 
 /** The shared removal guard: a hold on the person or the event refuses removal. Synthetic ids only. */
 
@@ -31,13 +31,17 @@ describe("attendeesUnderRetentionHold", () => {
     expect(tx.healthSnapshotHold.findMany).toHaveBeenCalledWith({ where: { liftedAt: null }, select: { scope: true, personId: true, eventId: true } });
   });
 
-  it("reads nothing for an empty list, and locks the hold table only when asked", async () => {
+  it("reads nothing for an empty list, and never locks by itself", async () => {
     const tx = makeTx([]);
     expect(await attendeesUnderRetentionHold(tx as never, { eventId: "e-1", attendees: [] })).toEqual([]);
     expect(tx.healthSnapshotHold.findMany).not.toHaveBeenCalled();
     await attendeesUnderRetentionHold(tx as never, { eventId: "e-1", attendees: people });
     expect(tx.$executeRaw).not.toHaveBeenCalled();
-    await attendeesUnderRetentionHold(tx as never, { eventId: "e-1", attendees: people, lock: true });
+  });
+
+  it("takes the share lock on the hold table when asked", async () => {
+    const tx = makeTx([]);
+    await lockRetentionHoldsForRemoval(tx as never);
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
   });
 });
@@ -45,10 +49,20 @@ describe("attendeesUnderRetentionHold", () => {
 describe("what each audience reads", () => {
   const error = new RegistrationAmendmentError("ATTENDEE_UNDER_HOLD", RETENTION_HOLD_REMOVAL_MESSAGE, [], { attendeeName: "Riley Sample" });
 
-  it("keeps the Clubs Administrator wording for staff only", () => {
-    expect(error.message).toContain("Ask the Clubs Administrator to lift the hold first.");
+  it("keeps the system administrator wording for staff only", () => {
+    expect(error.message).toContain("Ask a system administrator to lift the hold first.");
     expect(groupAmendmentMessage(error)).not.toMatch(/hold|Administrator/i);
     expect(directorAmendmentMessage(error)).not.toMatch(/hold|Administrator/i);
     expect(directorAmendmentMessage(error)).toContain("Riley Sample");
+  });
+
+  it("sends directors and group contacts a neutral error code, never the hold one", async () => {
+    const club = clubRegistrationApiError(error, "amend");
+    const group = groupRegistrationApiError(error, "amend");
+    for (const response of [club, group]) {
+      const body = await response!.json();
+      expect(body.error).toBe("ATTENDEE_CANNOT_BE_REMOVED");
+      expect(JSON.stringify(body)).not.toMatch(/hold|Administrator/i);
+    }
   });
 });

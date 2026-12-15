@@ -828,7 +828,7 @@ describe("registration amendments repository", () => {
       tx.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "PERSON", personId: "person-attendee-2", eventId: null }]);
       await expect(previewRegistrationAmendment("event-1", "registration-1", withSecondAttendee(registration))).rejects.toMatchObject({
         code: "ATTENDEE_UNDER_HOLD",
-        message: "This person is under a retention hold, so they cannot be removed from this registration. Ask the Clubs Administrator to lift the hold first.",
+        message: "This person is under a retention hold, so they cannot be removed from this registration. Ask a system administrator to lift the hold first.",
         details: { attendeeId: "attendee-2", attendeeName: "Riley Sample" },
       });
     });

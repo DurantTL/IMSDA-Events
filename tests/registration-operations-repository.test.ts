@@ -185,6 +185,8 @@ function fixture() {
   const createdOperations: Array<Record<string, unknown>> = [];
   const audits: Array<Record<string, unknown>> = [];
   const tx = {
+    $executeRaw: vi.fn(async () => 0),
+    healthSnapshotHold: { findMany: vi.fn(async () => [] as Array<{ scope: string; personId: string | null; eventId: string | null }>) },
     // Not a team registration (#809): the substitution has no team rules to keep.
     clubEventRegistration: { findUnique: vi.fn().mockResolvedValue(null) },
     registrationOperation: {
@@ -409,6 +411,33 @@ describe("attendee substitution repository", () => {
     });
     expect(store.tx.registrationAttendee.update).not.toHaveBeenCalled();
     expect(store.tx.registrationOperation.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses to swap out a person under a hold, after taking the hold lock, changing nothing", async () => {
+    const store = fixture();
+    store.tx.healthSnapshotHold.findMany.mockResolvedValueOnce([{ scope: "PERSON", personId: "person-attendee-1", eventId: null }]);
+
+    await expect(substituteRegistrationAttendee(
+      "event-1",
+      "registration-1",
+      "attendee-1",
+      { ...transferInput, email: "replacement@example.test" },
+      actor,
+      now,
+    )).rejects.toMatchObject({
+      code: "ATTENDEE_UNDER_HOLD",
+      message: expect.stringContaining("Ask a system administrator to lift the hold first."),
+    });
+    expect(store.tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(store.tx.registrationAttendee.update).not.toHaveBeenCalled();
+    expect(store.tx.registrationOperation.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses the swap while a hold covers the whole event", async () => {
+    const store = fixture();
+    store.tx.healthSnapshotHold.findMany.mockResolvedValueOnce([{ scope: "EVENT", personId: null, eventId: "event-1" }]);
+    await expect(substituteRegistrationAttendee("event-1", "registration-1", "attendee-1", { ...transferInput, email: "replacement@example.test" }, actor, now))
+      .rejects.toMatchObject({ code: "ATTENDEE_UNDER_HOLD" });
   });
 
   it("rejects a replacement person already in the same party", async () => {

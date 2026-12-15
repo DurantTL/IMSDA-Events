@@ -66,7 +66,7 @@ import { holdAcknowledgmentAnswers } from "@/modules/acknowledgments/domain";
 import { holdSignatureAnswers } from "@/modules/signatures/domain";
 import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas";
 import { formatPersonName } from "@/lib/person-name";
-import { attendeesUnderRetentionHold, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
+import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 
 /** The role answer that maps to a team member (#1050). */
@@ -1302,7 +1302,6 @@ async function prepareAmendment(
   const heldRemovals = await attendeesUnderRetentionHold(tx, {
     eventId,
     attendees: removedAttendees.map((attendee) => ({ id: attendee.id, personId: attendee.personId })),
-    lock: lockLocation,
   });
   if (heldRemovals.length > 0) {
     const held = removedAttendees.find((attendee) => attendee.id === heldRemovals[0]!.id)!;
@@ -1777,7 +1776,10 @@ async function amendRegistrationInner(
         heldMessageIds.length = 0;
         meaningfulChange = false;
         replayedRequest = false;
-        // The registration's lodging lock is the FIRST statement, before any read, so an amendment and a staff lodging edit take
+        // The hold-table share lock comes before everything, even the lodging lock: a hold committed while this runs is then
+        // either seen by the removal check or waits for this commit (#2140). Share locks do not block each other.
+        await lockRetentionHoldsForRemoval(tx);
+        // The registration's lodging lock is the next statement, before any read, so an amendment and a staff lodging edit take
         // their locks in one order: lodging lock, then units, then the redemption row FOR UPDATE (#813).
         await lockRegistrationLodging(tx, registrationId);
         const existing = await tx.registrationOperation.findUnique({

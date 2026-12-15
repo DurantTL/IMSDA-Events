@@ -9,6 +9,7 @@ import { ClubRegistrationError } from "@/modules/club-registrations/repository";
 import { ClubTeamError, clubTeamErrorStatus } from "@/modules/club-teams/errors";
 import { PublicRegistrationError } from "@/modules/forms/public-repository";
 import { ClassSelectionError } from "@/modules/honors/enrollment-repository";
+import { publicRemovalErrorCode } from "@/modules/legal-holds/removal-guard";
 import { RegistrationAmendmentError } from "@/modules/registrations/amendments-repository";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -69,7 +70,7 @@ export function clubRegistrationApiError(error: unknown, action: string) {
     // message written for them and, for field problems, only which answer
     // of which person needs attention.
     return Response.json(
-      { error: error.code, message: directorAmendmentMessage(error), issues: directorSafeIssues(error.issues) },
+      { error: publicRemovalErrorCode(error.code), message: directorAmendmentMessage(error), issues: directorSafeIssues(error.issues) },
       { status, headers: noStore },
     );
   }

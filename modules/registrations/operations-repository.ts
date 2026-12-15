@@ -26,6 +26,7 @@ import type {
 } from "@/modules/registrations/schemas";
 import { isLooseEmail } from "@/lib/field-validation";
 import { formatPersonName } from "@/lib/person-name";
+import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 
 type RegistrationOperationKind = "TRANSFER" | "ATTENDEE_SUBSTITUTION";
 
@@ -33,6 +34,7 @@ export type RegistrationOperationErrorCode =
   | "REGISTRATION_NOT_FOUND"
   | "ATTENDEE_NOT_FOUND"
   | "ATTENDEE_CHECKED_IN"
+  | "ATTENDEE_UNDER_HOLD"
   | "ATTENDEE_ALREADY_IN_PARTY"
   | "ATTENDEE_SAME_PERSON"
   | "TRANSFER_SAME_DESTINATION"
@@ -713,6 +715,8 @@ export async function substituteRegistrationAttendee(
   const result = await runSerializableOperation(async (tx) => {
     // Each attempt starts clean, so a retried transaction never delivers the ids of one that rolled back.
     permissionMessageIds = [];
+    // First statement: the hold-table share lock, so a hold committed meanwhile is seen or waits for this commit (#2140).
+    await lockRetentionHoldsForRemoval(tx);
     const existingOperation = await tx.registrationOperation.findUnique({
       where: {
         eventId_clientRequestId: {
@@ -763,6 +767,15 @@ export async function substituteRegistrationAttendee(
         "A checked-in attendee cannot be substituted. Undo the check-in first if the check-in was recorded by mistake.",
         { checkedInAt: attendee.checkIns[0]?.checkedInAt.toISOString() ?? null },
       );
+    }
+
+    // Swapping the person keeps the answers on the row, so a hold on the outgoing person (or the event) refuses it.
+    const held = await attendeesUnderRetentionHold(tx, {
+      eventId,
+      attendees: [{ id: attendee.id, personId: attendee.personId }],
+    });
+    if (held.length > 0) {
+      throw new RegistrationOperationError("ATTENDEE_UNDER_HOLD", RETENTION_HOLD_REMOVAL_MESSAGE, { attendeeId: attendee.id });
     }
 
     const prior = attendeeIdentity(attendee);
