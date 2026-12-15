@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   countPasskeys: vi.fn(),
   findSettings: vi.fn(),
   findAreaGrant: vi.fn(),
+  findClubsAdminGrant: vi.fn(),
   findOrganization: vi.fn(),
   getCurrentSession: vi.fn(),
   findMembership: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("@/lib/prisma", () => ({
     attendeePasskey: { count: mocks.countPasskeys },
     platformSettings: { findUnique: mocks.findSettings },
     areaCoordinatorGrant: { findUnique: mocks.findAreaGrant },
+    clubsAdministratorGrant: { findFirst: mocks.findClubsAdminGrant },
     organization: {
       findUnique: mocks.findOrganization,
       // The coordinator scope lookup (#843): an active club only; the double stands in for the database's ministry filter.
@@ -279,7 +281,16 @@ describe("Master Award rule routes are staff-only (#532)", () => {
     expect(mocks.updateMasterAwardRule).toHaveBeenCalledWith("rule-1", { status: "ACTIVE", needsManualCheck: false }, "admin-1");
   });
 
+  it("an active Clubs Administrator can preview an import and edit a rule (Caleb, 2026-12-15)", async () => {
+    mocks.findClubsAdminGrant.mockResolvedValue({ id: "grant-1" });
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "clubs-1", globalRole: null } });
+    expect((await RULES_IMPORT(postRequest({ json: file }))).status).toBe(200);
+    expect((await RULE_PATCH(postRequest({ status: "ACTIVE", needsManualCheck: false }, "PATCH"), ruleCtx)).status).toBe(200);
+    expect(mocks.updateMasterAwardRule).toHaveBeenCalledWith("rule-1", { status: "ACTIVE", needsManualCheck: false }, "clubs-1");
+  });
+
   it("an event administrator, a club director, and a signed-out visitor can't import or change a rule", async () => {
+    mocks.findClubsAdminGrant.mockResolvedValue(null);
     for (const session of [{ user: { id: "staff-1", globalRole: null } }, { user: null }]) {
       mocks.getCurrentSession.mockResolvedValue(session);
       const importResponse = await RULES_IMPORT(postRequest({ json: file, confirm: true, fingerprint: "f".repeat(64) }));

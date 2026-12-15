@@ -1,4 +1,4 @@
-import { requireClubsAdministration } from "@/modules/organizations/access";
+import { requireSystemAdministrator } from "@/modules/organizations/access";
 import { backgroundCheckApiError } from "@/modules/background-checks/api-errors";
 import { listUnmatchedBackgroundCheckEntries } from "@/modules/background-checks/repository";
 import { withRequestContext } from "@/lib/request-context";
@@ -11,7 +11,7 @@ import { formatPersonName } from "@/lib/person-name";
  */
 async function getHandler() {
   try {
-    await requireClubsAdministration();
+    await requireSystemAdministrator("System administrator access is required for Sterling Volunteers.");
     const entries = await listUnmatchedBackgroundCheckEntries();
     return Response.json({
       entries: entries.map((entry) => ({

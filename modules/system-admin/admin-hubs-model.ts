@@ -140,7 +140,7 @@ const clubCards = {
   records: { href: clubsAdminRecordsHref, gate: hubGates.clubs, metrics: ["lateRecords"], status: lateStatus },
   applications: { href: "/admin/clubs/applications", gate: hubGates.clubs, metrics: ["applicationsWaiting"], status: (read) => waiting(read("applicationsWaiting")!, "waiting", "None waiting") },
   transfers: { href: "/admin/clubs/transfers", gate: hubGates.clubs, metrics: ["openTransfers"], status: (read) => waiting(read("openTransfers")!, "open", "None open") },
-  sterling: { href: "/admin/organizations/background-checks", gate: hubGates.clubs },
+  sterling: { href: "/admin/organizations/background-checks", gate: hubGates.system },
   honors: { href: "/admin/honors", gate: hubGates.clubs, metrics: ["honors"], status: (read) => count(read("honors")!, "draft", "honor", "honors") },
   supplies: { href: "/admin/club-supplies", gate: hubGates.clubs },
   // The page checks `hasClubsAdministration` (system administrator or an active Clubs Administrator): the same people as `hubGates.clubs`.
@@ -394,7 +394,7 @@ const hubDefs: Record<HubKey, HubDef> = {
           clubCards.honors,
           clubCards.supplies,
           clubCards.conferenceOrders,
-          { href: "/admin/master-award-rules", gate: hubGates.system },
+          { href: "/admin/master-award-rules", gate: hubGates.clubs },
           clubCards.sterling,
         ],
       },

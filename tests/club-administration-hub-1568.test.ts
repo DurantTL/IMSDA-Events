@@ -52,7 +52,7 @@ describe("Club administration uses the hub pattern (#1568)", () => {
   });
 
   it("drops what a Clubs Administrator cannot open, and Import health records while the feature is off", () => {
-    expect(titles(clubsAdmin)[0]).toEqual(["Clubs", ["Club summary", "New club applications", "Club member transfers", "Sterling Volunteers"]]);
+    expect(titles(clubsAdmin)[0]).toEqual(["Clubs", ["Club summary", "New club applications", "Club member transfers"]]);
     const hrefs = (viewer: HubViewer) => view(viewer).groups.flatMap((group) => group.cards.map((card) => card.href));
     expect(hrefs(clubsAdmin)).not.toContain("/admin/organizations");
     expect(hrefs(clubsAdmin)).toContain("/admin/clubs/health-import");

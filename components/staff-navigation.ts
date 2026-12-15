@@ -362,7 +362,6 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
       { href: "/admin/clubs/card-payments", label: "Club card payments", icon: CreditCard },
       { href: "/admin/clubs/master-guide", label: "Master Guide investiture", icon: Award },
       { href: "/admin/clubs/message-builder", label: "Message builder", icon: Mail },
-      { href: "/admin/organizations/background-checks", label: "Sterling Volunteers", icon: ShieldCheck },
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },
       { href: "/admin/clubs/import", label: "Import clubs", icon: FileUp },
