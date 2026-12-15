@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import { ArrowRight, CalendarDays } from "lucide-react";
 import type { ClubEventSummary } from "@/modules/club-registrations/repository";
+import { ClubRegisterByLines } from "@/components/club-register-by-lines";
 import { clubRegistrationWord } from "@/modules/registrations/status-words";
 
 function formatDate(value: string, timeZone: string) {
@@ -59,6 +60,7 @@ export function ClubEventList({ events, organizationId }: { events: ClubEventSum
                     {event.registeredLocation ? ` · ${event.registeredLocation.name}` : event.location ? ` · ${event.location}` : ""}
                     {event.hasLocations && !event.registeredLocation && !event.registration ? " · Choose a location when you register" : ""}
                   </small>
+                  {!event.registration && event.teams.length === 0 && <ClubRegisterByLines event={event} />}
                   <span className={`status-chip ${status.tone}`}>{status.label}</span>
                 </span>
                 {(event.registration || event.teams.length > 0 || (event.available && event.phase === "OPEN")) && (

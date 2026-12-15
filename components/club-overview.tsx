@@ -4,7 +4,9 @@ import { CalendarDays, CheckCircle2, FileText, UserCog } from "lucide-react";
 import { ClubRosterWorkspace } from "@/components/club-roster-workspace";
 import { ClubYearHomeCard, ClubYearTiles } from "@/components/club-year-tiles";
 import { clubComplianceReminderCounts, clubRosterComplianceStatuses } from "@/modules/background-checks/repository";
+import { ClubRegisterByLines } from "@/components/club-register-by-lines";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
+import { sharedRegisterByDate } from "@/modules/club-registrations/register-by";
 import { clubRegistrationWord } from "@/modules/registrations/status-words";
 import { listClubEvents } from "@/modules/club-registrations/repository";
 import { monthlyReportProgress, reportMonthLabel, reportableMonths, yearToDate } from "@/modules/club-reports/domain";
@@ -222,8 +224,9 @@ export async function ClubOverview({
                       ? `${clubRegistrationWord(event.registration.status)} · ${event.registration.attendeeCount} going · ${event.registration.confirmationCode}`
                       : event.draft
                         ? `Started, not submitted · ${event.draft.selectedCount} picked`
-                        : `Not registered${event.registrationClosesOn ? ` · closes ${formatCalendarDate(event.registrationClosesOn)}` : ""}`}
+                        : `Not registered${sharedRegisterByDate(event) ? ` · closes ${formatCalendarDate(sharedRegisterByDate(event)!)}` : ""}`}
                   </small>
+                  {!event.registration && !event.draft && !(event.multipleTeams && event.teams.length > 0) && <ClubRegisterByLines event={event} />}
                 </span>
               </li>
             ))}

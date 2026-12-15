@@ -1,5 +1,6 @@
 import "server-only";
 
+import { sharedRegisterByDate, type LocationRegisterBy } from "@/modules/club-registrations/register-by";
 import { CLUB_EVENT_GATE, clubMayUseEvent } from "@/modules/club-registrations/event-gate";
 import { Prisma, RegistrationFormStatus } from "@prisma/client";
 import { closesRegistration, effectiveLifecycleState } from "@/modules/events/lifecycle-state";
@@ -265,6 +266,17 @@ export function clubLocationView(event: ClubEvent, location: ClubLocation, occup
   };
 }
 
+/** Each pickable location's own closing date for display before a club picks one; a closed location, or one with no date at all, is left out. */
+export function locationRegisterByDates(event: ClubEvent, locations: readonly ClubLocation[], now: Date): LocationRegisterBy[] {
+  return [...locations]
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+    .filter((location) => location.isActive && evaluateLocationPhase(event, location, now) !== "CLOSED")
+    .flatMap((location) => {
+      const closesOn = quotedClosingDate(event, location);
+      return closesOn ? [{ name: location.name, closesOn }] : [];
+    });
+}
+
 function pickDays(event: ClubEvent, location: LocationDateSource) {
   const { firstDay, lastDay } = effectiveLocationDates(event, location);
   return { firstDay, lastDay };
@@ -345,6 +357,8 @@ export async function listClubEvents(organizationId: string, now = new Date()) {
       billingMode: event.billingMode,
       phase: clubPhase(event, event.locations, registeredLocation, now),
       registrationClosesOn: quotedClosingDate(event, registeredLocation),
+      // Before a location is picked, each location's own register-by date (the event's when it has none). Display only.
+      locationRegisterBy: registeredLocation ? [] : locationRegisterByDates(event, event.locations, now),
       // The location this club registered at (#413), with its own dates.
       registeredLocation: registeredLocation
         ? { id: registeredLocation.id, name: registeredLocation.name, address: registeredLocation.address, ...pickDays(event, registeredLocation) }
@@ -395,7 +409,7 @@ export function clubEventRegistrationSteps(events: ClubEventSummary[], base: str
     .filter((event) => !event.registration && event.available && event.phase === "OPEN")
     .map((event) => ({
       key: event.id,
-      text: `${event.draft ? "Finish registering" : "Register"} for ${event.name}${event.registrationClosesOn ? ` by ${formatCalendarDate(event.registrationClosesOn)}` : ""}.`,
+      text: `${event.draft ? "Finish registering" : "Register"} for ${event.name}${sharedRegisterByDate(event) ? ` by ${formatCalendarDate(sharedRegisterByDate(event)!)}` : ""}.`,
       href: `${base}/events/${event.id}`,
       action: event.draft ? "Continue" : "Register",
     }));

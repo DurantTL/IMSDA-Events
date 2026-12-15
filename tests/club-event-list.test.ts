@@ -26,6 +26,7 @@ function event(overrides: Partial<ClubEventSummary> & { id: string }): ClubEvent
     draft: null,
     registeredLocation: null,
     hasLocations: false,
+    locationRegisterBy: [],
     multipleTeams: false,
     teams: [],
     drafts: [],
