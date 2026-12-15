@@ -9,6 +9,9 @@ vi.mock("@/lib/prisma", () => ({
     event: { findFirst: vi.fn(), findMany: mocks.eventFindMany },
     $executeRaw: mocks.executeRaw,
     publicMetricDaily: { groupBy: mocks.groupBy, deleteMany: mocks.deleteMany },
+    // Page and error rows (#1560) are pruned in the same run; this file has none.
+    publicPageDaily: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    publicErrorDaily: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   }),
 }));
 vi.mock("@/lib/logger", () => ({ logWarn: vi.fn(), logError: vi.fn(), logInfo: vi.fn() }));

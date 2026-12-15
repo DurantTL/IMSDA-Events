@@ -3933,6 +3933,43 @@ model PublicMetricDaily {
   @@index([metric, day])
 }
 
+/// Public site page analytics (#1560): one row per day, route pattern (like /events/[slug], never a raw address) and
+/// bot flag. Counts only. No person, device, address, user agent or identifier is stored. Kept 25 months.
+model PublicPageDaily {
+  day            DateTime  @db.Date
+  route          String
+  bot            Boolean   @default(false)
+  views          Int       @default(0)
+  /// First page of a page load (a visit is a full page load, not a person).
+  visits         Int       @default(0)
+  notFound       Int       @default(0)
+  serverErrors   Int       @default(0)
+  timed          Int       @default(0)
+  under200       Int       @default(0)
+  under500       Int       @default(0)
+  under1000      Int       @default(0)
+  under2000      Int       @default(0)
+  over2000       Int       @default(0)
+  lastNotFoundAt DateTime?
+  lastErrorAt    DateTime?
+
+  @@id([day, route, bot])
+  @@index([day])
+}
+
+/// Server errors on public pages (#1560): the route pattern and a redacted one-line message (type and first line, no
+/// addresses, ids, numbers or quoted values), counted per day. Capped per day. Kept 25 months.
+model PublicErrorDaily {
+  day        DateTime @db.Date
+  route      String
+  message    String
+  count      Int      @default(0)
+  lastSeenAt DateTime
+
+  @@id([day, route, message])
+  @@index([day])
+}
+
 model ClubInvite {
   id                String           @id @default(cuid())
   organizationId    String
