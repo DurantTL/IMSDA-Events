@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { PageHeader } from "@/components/page-header";
@@ -159,6 +160,7 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
             Daily counts only. Nothing here identifies a person, a device or a private event. The only text kept is the referring site&apos;s name, campaign tags and searches that found nothing, each shown only once it reaches {minimumShownCount} uses.
             Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and the staff workspace is never measured. Rows older than 400 days are deleted.
           </p>
+          <p><Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link></p>
         </section>
 
         <section aria-labelledby="analytics-glance" className="panel">

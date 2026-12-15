@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useReportWebVitals } from "next/web-vitals";
 import { campaignDimension, firstPathSegment, isStaffWorkspacePath, vitalNames, type BeaconMetric } from "@/modules/public-metrics/domain";
@@ -56,11 +56,18 @@ export function pageLoadTtfb(): number | undefined {
 }
 
 let pageLoadCounted = false;
+/** The path the missing-page notice was shown for: its view is not sent, so a missing page counts once (as not found). */
+let notFoundPath: string | null = null;
 /** Test hook: forget that this page load was counted. */
-export function resetPageHitsForTests() { pageLoadCounted = false; }
+export function resetPageHitsForTests() { pageLoadCounted = false; notFoundPath = null; }
 
 export function PublicMetricsBeacon({ hits = [], notFound = false }: { hits?: BeaconHit[]; notFound?: boolean }) {
   const hitKey = JSON.stringify(hits);
+
+  // A layout effect runs before every ordinary effect of the same render, so the view count in the root layout sees this flag.
+  useLayoutEffect(() => {
+    if (notFound) notFoundPath = window.location.pathname;
+  }, [notFound]);
 
   useEffect(() => {
     for (const hit of JSON.parse(hitKey) as BeaconHit[]) sendHit(hit);
@@ -117,6 +124,7 @@ export function reportVital(metric: { name: string; rating?: string }) {
 export function resetVitalsForTests() {
   sourcesSent = false;
   pageLoadCounted = false;
+  notFoundPath = null;
   landingPath = null;
   reportedVitals.clear();
 }
@@ -161,6 +169,8 @@ export function PublicWebVitals() {
     pageLoadCounted = true;
     const navigation = first ? (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined) : undefined;
     const repeat = navigation?.type === "reload" || navigation?.type === "back_forward";
+    if (notFoundPath !== null && notFoundPath === window.location.pathname) return;
+    notFoundPath = null;
     sendPageHit({ landing: first && !repeat, ttfbMs: first ? pageLoadTtfb() : undefined });
   }, [pathname]);
   return null;

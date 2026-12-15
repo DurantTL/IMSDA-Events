@@ -46,8 +46,8 @@ describe("page count beacon", () => {
     await mount("/events", { gpc: true });
     expect(await pageHits()).toEqual([]);
   });
-  it("marks a missing page", async () => {
+  it("counts a missing page once: as not found, with no view or visit", async () => {
     await mount("/old-page", { notFound: true });
-    expect(await pageHits()).toContainEqual({ path: "/old-page", notFound: true });
+    expect(await pageHits()).toEqual([{ path: "/old-page", notFound: true }]);
   });
 });

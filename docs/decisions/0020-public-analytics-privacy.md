@@ -16,9 +16,12 @@ Staff can see how the public site is used and where it breaks, as aggregate coun
   address and browser), and that is a stored identifier built from personal data. Visits give the same trend without it.
 - **Bots counted apart.** A simple rule (no user agent, a known crawler or tool word, or the browser's automation flag)
   puts a hit in a separate bot column. The user agent is read once to apply the rule and is not kept.
-- **Missing pages and server errors.** Counted per route pattern with the last time seen. A server error keeps a one-line
-  message: the error type and first line, with email addresses, links, ids, numbers and quoted values replaced. An address
-  that matches no page is kept as its first word only when that word is plain letters, and is shown only from 5 hits.
+- **Missing pages and server errors.** Counted per route pattern with the last time seen. A server error keeps only the
+  error type, plus a short code from a small allowlist when there is one (a Prisma code such as P2002, or an operating-system
+  code such as ECONNRESET). The message text is never kept, because free text cannot be reliably cleaned of names or ids.
+  A missing page counts once, as not found, with no view. An address that matches no page is kept as its first word only
+  when that word is plain letters, and is shown only from 5 hits; such a word seen fewer than 5 times in total is deleted
+  after 30 days.
 - **Slow pages.** The browser reports the time to first byte of the first page in a visit. It is counted into five time
   buckets per route pattern. Only the bucket is kept, not the time.
 - **Searches with no results, referring sites and the registration funnel** already existed (#111, #1560) and are unchanged.
@@ -33,7 +36,7 @@ Global Privacy Control or Do Not Track signal is not counted.
 
 A hit is added to a small in-memory tally and the request returns at once. The tally is written to the database in one
 statement every few seconds. If a server stops first, the last few seconds of counts are lost; trends are not affected.
-The number of different routes and error messages per day is capped.
+The known pages are always counted. Only the free-form word routes and the error labels have a per-day budget, applied both in memory and when written, and at most one write waits behind the running one.
 
 ## Retention
 

@@ -121,7 +121,7 @@ describe("recording", () => {
 describe("pruning", () => {
   it("also deletes rare free-text rows older than 30 days", async () => {
     mocks.deleteMany.mockResolvedValue({ count: 3 });
-    mocks.executeRaw.mockResolvedValue(2);
+    mocks.executeRaw.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
     expect(await prunePublicMetrics(new Date("2026-11-12T15:00:00Z"))).toBe(5);
     expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { day: { lt: new Date("2025-10-08T00:00:00Z") } } });
     const query = mocks.executeRaw.mock.calls[0][0];

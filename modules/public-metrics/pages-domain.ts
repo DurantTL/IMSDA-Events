@@ -9,12 +9,14 @@ import { firstPathSegment, isStaffWorkspacePath, publicSections } from "@/module
 
 /** Counts are kept 25 months (760 days), longer than the older event counters. */
 export const pageRetentionDays = 760;
-/** At most this many different routes and error messages per day; a new one beyond it is dropped. */
-export const routeDailyCap = 150;
+/**
+ * Abuse caps per day. The known pages (the fixed list below, the signed-in area bucket and "other") are never capped.
+ * Only the free-form "/word/…" routes have their own budget; a new word beyond it is dropped. Error labels are capped too.
+ */
+export const wordRouteDailyCap = 100;
 export const errorMessageDailyCap = 100;
 /** An unmatched first segment is listed only once it reaches this many hits in the period; the rest are a count only. */
 export const minimumUnmatchedCount = 5;
-export const maxErrorMessageLength = 120;
 
 /** Signed-in club portal pages are counted as one bucket, never page by page. */
 export const portalRoute = "/account/[signed-in area]";
@@ -101,12 +103,16 @@ export function normalizeRoutePattern(routePath: unknown): string | null {
   return normalizePublicRoute(concrete || "/");
 }
 
+/** Whether a route is a free-form "/word/…" guess (the only routes with a daily budget). */
+export const isWordRoute = (routePattern: string) => routePattern.endsWith("/…");
+
 /** Whether a route is a first-word guess rather than a known page. */
 export const isUnmatchedRoute = (routePattern: string) => routePattern.endsWith("/…") || routePattern === otherRoute;
 
 /* ------------------------------------------------------------------ Bots */
 
-const botWords = /bot\b|bot[/;)\s]|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|monitor|uptime|curl\/|wget|python|java\/|go-http|axios|node-fetch|okhttp|httpclient|scrapy|facebookexternalhit|whatsapp|telegram|discord|slack|archive\.org/i;
+/** "bot" at the end of a word (Googlebot, bingbot), but not the CUBOT phone brand. */
+const botWords = /\b(?!cubot\b)[a-z]*bot\b|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|monitor|uptime|curl\/|wget|python|java\/|go-http|axios|node-fetch|okhttp|httpclient|scrapy|facebookexternalhit|whatsapp|telegram|discord|slack|archive\.org/i;
 
 /** A simple rule, nothing cleverer: no user agent, a known crawler or tool word, or an automation flag from the browser. The agent is read once and never kept. */
 export function looksLikeBot(userAgent: string | null | undefined, automated = false): boolean {
@@ -138,28 +144,22 @@ export function slowShare(counts: Record<SpeedBucketKey, number>): number | null
   return timed === 0 ? null : (counts.under2000 + counts.over2000) / timed;
 }
 
-/* ------------------------------------------------------------------ Error messages */
+/* ------------------------------------------------------------------ Error labels */
+
+const safeErrorName = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
+/** Only these detail codes are kept: a Prisma code such as P2002, or an operating-system code such as ECONNRESET. */
+const safeErrorCode = /^(P\d{4}|E[A-Z]{3,15})$/;
 
 /**
- * A server error's message made safe to keep: the error's type and the first line only, with anything that could hold
- * personal data removed (addresses, links, ids, numbers, quoted values), whitespace collapsed, 120 characters at most.
+ * A server error made safe to keep: the error's type name plus, only when present, a short code from a small allowlist
+ * (for example "PrismaClientKnownRequestError (P2002)"). The message text is never kept, so a name, address or id inside
+ * it cannot be stored.
  */
-export function redactErrorMessage(error: unknown): string {
-  const name = error instanceof Error ? error.name : "Error";
-  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const firstLine = raw.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0) ?? "";
-  const cleaned = firstLine
-    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
-    .replace(/https?:\/\/\S+/gi, "[link]")
-    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "[id]")
-    .replace(/\b[a-z0-9_-]{24,}\b/gi, "[id]")
-    .replace(/(["'`])(?:(?!\1).)*\1/g, "[value]")
-    .replace(/\+?\d[\d\s().-]{5,}\d/g, "[number]")
-    .replace(/\d{3,}/g, "[number]")
-    .replace(/\s+/g, " ")
-    .trim();
-  const text = cleaned ? `${name}: ${cleaned}` : name;
-  return text.length > maxErrorMessageLength ? `${text.slice(0, maxErrorMessageLength - 1)}…` : text;
+export function safeErrorLabel(error: unknown): string {
+  const rawName = error instanceof Error ? error.name : "Error";
+  const name = safeErrorName.test(rawName) ? rawName : "Error";
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  return typeof code === "string" && safeErrorCode.test(code) ? `${name} (${code})` : name;
 }
 
 /* ------------------------------------------------------------------ Series */

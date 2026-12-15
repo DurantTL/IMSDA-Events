@@ -4,10 +4,10 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
 import { addDays, calendarDateIn } from "@/modules/calendar/domain";
-import { applyMinimumCount, type AnalyticsPeriod, type MinimumCounted } from "@/modules/public-metrics/domain";
+import { applyMinimumCount, minimumShownCount, rareFreeTextRetentionDays, type AnalyticsPeriod, type MinimumCounted } from "@/modules/public-metrics/domain";
 import {
-  bucketPageDays, errorMessageDailyCap, fillPageDays, isUnmatchedRoute, looksLikeBot, minimumUnmatchedCount, normalizePublicRoute, normalizeRoutePattern,
-  pageRetentionDays, redactErrorMessage, routeDailyCap, speedBucketFor, speedBuckets, slowShare, type DailyPageCounts, type PageTrendBucket, type SpeedBucketKey,
+  bucketPageDays, errorMessageDailyCap, fillPageDays, isUnmatchedRoute, isWordRoute, looksLikeBot, minimumUnmatchedCount, normalizePublicRoute, normalizeRoutePattern,
+  pageRetentionDays, safeErrorLabel, wordRouteDailyCap, speedBucketFor, speedBuckets, slowShare, type DailyPageCounts, type PageTrendBucket, type SpeedBucketKey,
 } from "@/modules/public-metrics/pages-domain";
 
 /**
@@ -26,7 +26,12 @@ type ErrorTally = { day: string; route: string; message: string; count: number; 
 const pageTallies = new Map<string, PageTally>();
 const errorTallies = new Map<string, ErrorTally>();
 let timer: ReturnType<typeof setTimeout> | null = null;
-let flushing: Promise<void> = Promise.resolve();
+/** The write now running, and the one write waiting behind it (never more than one: later hits just join the next write). */
+let running: Promise<void> | null = null;
+let queued: Promise<void> | null = null;
+/** Distinct "/word/…" routes and error labels held in memory for each day, so the tally itself stays bounded. */
+const wordRoutesHeld = new Map<string, Set<string>>();
+const errorKeysHeld = new Map<string, number>();
 export const flushDelayMs = 5_000;
 const flushSize = 200;
 
@@ -38,6 +43,17 @@ function pageTally(day: string, route: string, bot: boolean): PageTally {
     pageTallies.set(key, tally);
   }
   return tally;
+}
+
+/** Whether a hit under this route may be added now: known pages always, a new "/word/…" only while the day's budget has room. */
+function roomForRoute(day: string, route: string): boolean {
+  if (!isWordRoute(route)) return true;
+  let held = wordRoutesHeld.get(day);
+  if (!held) { held = new Set(); wordRoutesHeld.set(day, held); }
+  if (held.has(route)) return true;
+  if (held.size >= wordRouteDailyCap) return false;
+  held.add(route);
+  return true;
 }
 
 function schedule() {
@@ -54,7 +70,9 @@ export function recordPageHit(hit: PageHit, now = new Date()): boolean {
   try {
     const route = normalizePublicRoute(hit.path);
     if (!route) return false;
-    const tally = pageTally(calendarDateIn(now), route, looksLikeBot(hit.userAgent, hit.automated === true));
+    const day = calendarDateIn(now);
+    if (!roomForRoute(day, route)) return false;
+    const tally = pageTally(day, route, looksLikeBot(hit.userAgent, hit.automated === true));
     if (hit.notFound) {
       tally.notFound += 1;
       tally.lastNotFoundAt = now;
@@ -78,14 +96,18 @@ export function recordServerError(input: { routePath: unknown; error: unknown; u
     const route = normalizeRoutePattern(input.routePath);
     if (!route) return false;
     const day = calendarDateIn(now);
-    const bot = looksLikeBot(input.userAgent);
-    const tally = pageTally(day, route, bot);
-    tally.serverErrors += 1;
-    tally.lastErrorAt = now;
-    const message = redactErrorMessage(input.error);
+    if (!roomForRoute(day, route)) return false;
+    const message = safeErrorLabel(input.error);
     const key = `${day}|${route}|${message}`;
     const existing = errorTallies.get(key);
-    if (existing) { existing.count += 1; existing.lastSeenAt = now; } else errorTallies.set(key, { day, route, message, count: 1, lastSeenAt: now });
+    if (!existing && (errorKeysHeld.get(day) ?? 0) >= errorMessageDailyCap) return false;
+    const tally = pageTally(day, route, looksLikeBot(input.userAgent));
+    tally.serverErrors += 1;
+    tally.lastErrorAt = now;
+    if (existing) { existing.count += 1; existing.lastSeenAt = now; } else {
+      errorTallies.set(key, { day, route, message, count: 1, lastSeenAt: now });
+      errorKeysHeld.set(day, (errorKeysHeld.get(day) ?? 0) + 1);
+    }
     schedule();
     return true;
   } catch (error) {
@@ -98,27 +120,46 @@ const dayDate = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /** Writes and clears the tally: one statement for pages, one for error messages. A failure drops that batch with a warning that holds no request data. */
 export function flushPageTallies(): Promise<void> {
-  flushing = flushing.then(async () => {
+  if (!running) {
+    running = writeTallies().finally(() => { running = null; });
+    return running;
+  }
+  // A write is already running: one more waits behind it and takes everything tallied by then.
+  queued ??= running.then(() => {
+    queued = null;
+    running = writeTallies().finally(() => { running = null; });
+    return running;
+  });
+  return queued;
+}
+
+async function writeTallies(): Promise<void> {
+  {
     if (timer) { clearTimeout(timer); timer = null; }
     const pages = [...pageTallies.values()];
     const errors = [...errorTallies.values()];
     pageTallies.clear();
     errorTallies.clear();
+    wordRoutesHeld.clear();
+    errorKeysHeld.clear();
     try {
       const prisma = getPrisma();
       const days = [...new Set([...pages, ...errors].map((tally) => tally.day))];
       for (const day of days) {
         const dayPages = pages.filter((tally) => tally.day === day);
         const dayErrors = errors.filter((tally) => tally.day === day);
-        let allowedRoutes: Set<string> | null = null;
         if (dayPages.length > 0) {
-          // Abuse cap on distinct routes per day: a route already stored still counts up; a new one beyond the cap is dropped.
-          const known = await prisma.publicPageDaily.findMany({ where: { day: dayDate(day) }, distinct: ["route"], select: { route: true } });
-          const knownRoutes = new Set(known.map((row) => row.route));
-          const room = Math.max(0, routeDailyCap - knownRoutes.size);
-          const fresh = [...new Set(dayPages.map((tally) => tally.route))].filter((route) => !knownRoutes.has(route)).slice(0, room);
-          allowedRoutes = new Set([...knownRoutes, ...fresh]);
-          const kept = dayPages.filter((tally) => allowedRoutes!.has(tally.route));
+          // Budget for free-form "/word/…" routes only: a stored one still counts up, a new one beyond the budget is dropped.
+          // Known pages, the signed-in area bucket and "other" are never dropped.
+          let allowedWords: Set<string> | null = null;
+          if (dayPages.some((tally) => isWordRoute(tally.route))) {
+            const known = await prisma.publicPageDaily.findMany({ where: { day: dayDate(day), route: { endsWith: "/…" } }, distinct: ["route"], select: { route: true } });
+            const knownWords = new Set(known.map((row) => row.route));
+            const room = Math.max(0, wordRouteDailyCap - knownWords.size);
+            const fresh = [...new Set(dayPages.map((tally) => tally.route))].filter((route) => isWordRoute(route) && !knownWords.has(route)).slice(0, room);
+            allowedWords = new Set([...knownWords, ...fresh]);
+          }
+          const kept = dayPages.filter((tally) => !isWordRoute(tally.route) || allowedWords!.has(tally.route));
           if (kept.length > 0) {
             const values = Prisma.join(kept.map((t) => Prisma.sql`(${dayDate(day)}::date, ${t.route}, ${t.bot}, ${t.views}, ${t.visits}, ${t.notFound}, ${t.serverErrors}, ${t.timed}, ${t.speed.under200}, ${t.speed.under500}, ${t.speed.under1000}, ${t.speed.under2000}, ${t.speed.over2000}, ${t.lastNotFoundAt}::timestamp, ${t.lastErrorAt}::timestamp)`));
             await prisma.$executeRaw(Prisma.sql`
@@ -162,16 +203,26 @@ export function flushPageTallies(): Promise<void> {
     } catch (error) {
       logWarn("Page counts could not be saved", { reason: error instanceof Error ? error.name : "unknown" });
     }
-  });
-  return flushing;
+  }
 }
 
-/** Deletes page and error rows older than 25 months. Returns how many went. */
+/**
+ * Deletes page and error rows older than 25 months, and "/word/…" rows older than 30 days whose route was seen fewer than 5
+ * times in total (views, missing pages and errors, added up over every stored day). Returns how many went.
+ */
 export async function prunePageMetrics(now = new Date()): Promise<number> {
-  const cutoff = dayDate(addDays(calendarDateIn(now), -pageRetentionDays));
+  const today = calendarDateIn(now);
+  const cutoff = dayDate(addDays(today, -pageRetentionDays));
+  const rareCutoff = dayDate(addDays(today, -rareFreeTextRetentionDays));
   const pages = await getPrisma().publicPageDaily.deleteMany({ where: { day: { lt: cutoff } } });
   const errors = await getPrisma().publicErrorDaily.deleteMany({ where: { day: { lt: cutoff } } });
-  return pages.count + errors.count;
+  const rare = await getPrisma().$executeRaw(Prisma.sql`
+    WITH totals AS (
+      SELECT "route", SUM("views" + "notFound" + "serverErrors") AS total FROM "PublicPageDaily" WHERE "route" LIKE '%/…' GROUP BY "route"
+    )
+    DELETE FROM "PublicPageDaily" AS d USING totals AS t
+    WHERE d."route" = t."route" AND t.total < ${minimumShownCount} AND d."day" < ${rareCutoff}::date`);
+  return pages.count + errors.count + rare;
 }
 
 export type PageRow = {

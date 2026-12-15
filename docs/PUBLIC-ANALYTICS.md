@@ -71,9 +71,11 @@ The Events table, "Which event pages lead to registrations" (#1560), has one row
 A second pair of tables holds page-level counts; see `docs/decisions/0020-public-analytics-privacy.md` for the reasoning. Page: `/admin/analytics/site` (system administrators, same 30 days, 90 days or 12 months choice).
 
 - `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a page load), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
-- `PublicErrorDaily`: one row per day, route pattern and redacted one-line message, with a count and the last time seen.
+- `PublicErrorDaily`: one row per day, route pattern and error label, with a count and the last time seen.
 - **Recorded by:** the page beacon (`/api/public-metrics/page`, sent from the root layout on each page shown; path only) and Next's `onRequestError` hook in `instrumentation.ts` (server errors). Both skip the staff workspace and API, and visitors who send Global Privacy Control or Do Not Track.
 - **Route patterns:** `normalizePublicRoute` in `modules/public-metrics/pages-domain.ts`. An unmatched path becomes `/word/…` (plain letters only) or `other`; the signed-in club area is one bucket.
 - **Bots:** `looksLikeBot`, a simple user-agent rule applied once and never stored.
-- **Batching:** counts are tallied in memory and written together every 5 seconds (or at 200 pending rows); the request never waits on the database. At most 150 routes and 100 error messages per day.
-- **Retention:** 25 months, deleted in `prunePublicMetrics`.
+- **Batching:** counts are tallied in memory and written together every 5 seconds (or at 200 pending rows); the request never waits on the database. The known pages, the signed-in area bucket and "other" are always counted. Only the free-form `/word/…` routes have a budget (100 a day), and at most 100 error labels a day; a new one beyond its budget is dropped, both in memory and when written. At most one write waits behind the running one.
+- **Error labels:** only the error type (for example `TypeError`) plus, when present, a code from a small allowlist (a Prisma code such as `P2002`, or an operating-system code such as `ECONNRESET`). The message text is never stored.
+- **Missing pages:** counted once, as not found; the view is not sent for them.
+- **Retention:** 25 months, deleted in `prunePublicMetrics`. A `/word/…` route seen fewer than 5 times in total is deleted once its row is older than 30 days.
