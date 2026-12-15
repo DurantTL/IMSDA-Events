@@ -9,13 +9,13 @@ import { clubYearMonths, isLockedForClub, isOnTime, reportMonthBeforeJoined, rep
 
 /** The parts of the club portal counted as "used", in the order the page lists them. */
 export const CLUB_MODULES = [
-  { key: "roster", label: "Roster", means: "A person was added to the roster or a roster entry was changed." },
+  { key: "roster", label: "Roster", means: "A person was added to the roster." },
   { key: "monthlyRecords", label: "Monthly Records", means: "A Monthly Record was started or submitted." },
   { key: "forms", label: "Forms", means: "A club form was submitted, or the club made a form of its own." },
   { key: "orders", label: "Orders", means: "A supply order was placed." },
   { key: "messages", label: "Messages to families", means: "The club sent a message to its families or staff." },
   { key: "money", label: "Club money", means: "A charge was added or a dues charge was created." },
-  { key: "health", label: "Health records", means: "A health record was saved or confirmed. Only the fact of a save is counted, never what it holds." },
+  { key: "health", label: "Health records", means: "A director saved or confirmed a health record. Only the fact of a save is counted, never what it holds. A record filled in through a family link is not counted." },
   { key: "registration", label: "Event registration", means: "An event registration was started (a draft) or submitted." },
 ] as const;
 
@@ -132,7 +132,11 @@ export type ClubActivityRow = { id: string; name: string; lastActivityOn: string
 export function clubActivityRows(clubs: readonly AnalyticsClub[], signals: readonly ClubSignal[], now: Date): ClubActivityRow[] {
   const cutoff = now.getTime() - ACTIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
   const byClub = new Map<string, ClubSignal[]>();
-  for (const signal of signals) byClub.set(signal.clubId, [...(byClub.get(signal.clubId) ?? []), signal]);
+  for (const signal of signals) {
+    const list = byClub.get(signal.clubId);
+    if (list) list.push(signal);
+    else byClub.set(signal.clubId, [signal]);
+  }
   return clubs.map((club) => {
     const mine = (byClub.get(club.id) ?? []).filter((signal) => signal.at.getTime() <= now.getTime());
     const latest = mine.reduce<Date | null>((best, signal) => (best === null || signal.at > best ? signal.at : best), null);

@@ -18,6 +18,8 @@ vi.mock("@/modules/club-analytics/repository", () => ({ loadClubUsage: mocks.loa
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, usePathname: () => "/admin/analytics/clubs", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/components/admin-page-header", () => ({ AdminPageHeader: () => null }));
 
+import { staffPlaceFor } from "@/components/staff-areas";
+import { buildClubAnalytics } from "@/modules/club-analytics/page-model";
 import ClubPortalUsagePage from "@/app/(workspace)/admin/analytics/clubs/page";
 import {
   activeClubsByMonth,
@@ -242,5 +244,32 @@ describe("the page", () => {
     const html = await render({ clubsSort: "c0", clubsDir: "desc" });
     expect(html.indexOf("Synthetic Hawks")).toBeLessThan(html.indexOf("Synthetic Eagles"));
     expect(html).toContain("clubsSort=c1");
+  });
+});
+
+describe("the active tile and the club table agree", () => {
+  it("counts a club active in the last 90 days by the same rule as its row", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const exactlyNinetyDaysAgo = new Date(NOW.getTime() - 90 * 24 * 60 * 60 * 1000);
+    mocks.loadClubUsage.mockResolvedValue({
+      clubs,
+      signals: [
+        { clubId: "a", module: "roster", at: at("2026-12-10T15:00:00Z") },
+        { clubId: "b", module: "orders", at: exactlyNinetyDaysAgo },
+      ] as ClubSignal[],
+      items: [] as ClubItem[],
+      records: [] as RecordFact[],
+    });
+    const result = await buildClubAnalytics(NOW, "2026-27");
+    expect(result.totals.activeLast90).toBe(result.clubs.filter((club) => club.modulesLast90.length > 0).length);
+    expect(result.totals.activeLast90).toBe(1);
+    expect(result.totals.inactive12).toBe(1);
+  });
+});
+
+describe("where the page sits in the staff menus", () => {
+  it("lights the Monthly records tab and its Club portal usage view", () => {
+    expect(staffPlaceFor("/admin/analytics/clubs")).toMatchObject({ area: "clubs", tab: "monthly-records", view: "/admin/analytics/clubs" });
   });
 });

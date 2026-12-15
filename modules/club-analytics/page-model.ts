@@ -1,6 +1,5 @@
 import "server-only";
 
-import { calendarDateIn } from "@/modules/calendar/domain";
 import {
   activeClubsByMonth,
   clubActivityRows,
@@ -10,7 +9,6 @@ import {
   moduleUsage,
   recordsByClubYear,
   recordsByMonth,
-  ACTIVE_WINDOW_DAYS,
 } from "@/modules/club-analytics/domain";
 import { loadClubUsage } from "@/modules/club-analytics/repository";
 import { resolveAreaClubYear } from "@/modules/club-reports/area-export";
@@ -24,12 +22,11 @@ export async function buildClubAnalytics(now: Date, clubYear: string) {
   const months = lastTwelveMonths(now);
   const clubIds = new Set(data.clubs.map((club) => club.id));
   const activity = clubActivityRows(data.clubs, data.signals.filter((signal) => clubIds.has(signal.clubId)), now);
-  const cutoff = calendarDateIn(new Date(now.getTime() - ACTIVE_WINDOW_DAYS * 24 * 60 * 60 * 1000));
   return {
     clubYear,
     totals: {
       clubs: data.clubs.length,
-      activeLast90: activity.filter((club) => club.lastActivityOn !== null && club.lastActivityOn > cutoff).length,
+      activeLast90: activity.filter((club) => club.modulesLast90.length > 0).length,
       inactive12: activity.filter((club) => club.lastActivityOn === null).length,
     },
     activeByMonth: activeClubsByMonth(data.signals, months, clubIds),

@@ -11,7 +11,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin` | System management | Admin | System administration | - | More, Areas | Admin menu | - | `app/(workspace)/admin/page.tsx` |
 | `/admin/accounts` | System management | People | Staff and access | - | More, Areas | People menu | - | `app/(workspace)/admin/accounts/page.tsx` |
 | `/admin/analytics` | System management | Reports | Public analytics | - | More, Areas | Reports menu | - | `app/(workspace)/admin/analytics/page.tsx` |
-| `/admin/analytics/clubs` | System management | Clubs | Club administration | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/analytics/clubs/page.tsx` |
+| `/admin/analytics/clubs` | System management | Clubs | Monthly records | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/analytics/clubs/page.tsx` |
 | `/admin/background-checks` | System management | Clubs | Club administration | Sterling Volunteers | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/background-checks/page.tsx` |
 | `/admin/calendar` | System management | Events | Conference calendar | - | bar: Events | Events menu | - | `app/(workspace)/admin/calendar/page.tsx` |
 | `/admin/club-forms` | System management | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/admin/club-forms/page.tsx` |

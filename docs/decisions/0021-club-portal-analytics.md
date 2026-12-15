@@ -5,7 +5,7 @@ Status: Built. Approved by Caleb, Dec 15, 2026 (section 2 of the analytics quest
 ## What is decided
 
 - A staff page, Club portal usage (`/admin/analytics/clubs`), shows counts of what clubs do in the club portal.
-  System administrators and Clubs Administrators may open it. It sits under Clubs, Club administration, and is linked
+  System administrators and Clubs Administrators may open it. It sits under Clubs, Monthly records, and is linked
   from Public analytics.
 - Everything is counted from records the portal already keeps. No new table, no new column, no cookie, no outside
   tool, and no watching of individual clicks or sign-ins.
@@ -15,9 +15,9 @@ Status: Built. Approved by Caleb, Dec 15, 2026 (section 2 of the analytics quest
 ## What is counted
 
 - **Active club:** a club that did at least one counted action in a month (conference Central calendar month). The
-  counted actions are: a roster entry added or changed; a Monthly Record started or submitted; a club form submitted or
+  counted actions are: a person added to the roster; a Monthly Record started or submitted; a club form submitted or
   a club-made form created; a supply order placed; a message sent to families or staff; a manual or dues charge added; a
-  health record saved or confirmed (the fact only); an event registration draft saved or a registration submitted.
+  health record a director saved or confirmed (the fact only; a record filled in through a family link is not counted); an event registration draft saved or a registration submitted.
 - **Monthly Records:** for each month of a club year, clubs that owed a record (a club that joined later owes none for
   earlier months unless it filed one), records submitted, on time and late. On time follows the existing rule: first
   submitted by the 10th of the next month, from `firstSubmittedAt` and the stored on-time points. Missing means owed,
@@ -32,7 +32,7 @@ Status: Built. Approved by Caleb, Dec 15, 2026 (section 2 of the analytics quest
 - Sign-ins are not counted per club. The portal keeps no such record, and adding one would mean tracking people.
 - The staff Message builder is not club use; it is a conference tool.
 - Months older than 12 are not read, so a club with no activity in that time shows no last activity date.
-- Roster changes made by conference staff or an import also count as roster activity.
+- Roster edits to an existing entry are not counted, only people added. People added by conference staff or an import count as roster activity.
 
 ## My club view
 

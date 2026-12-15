@@ -131,7 +131,7 @@ export default async function ClubPortalUsagePage({ searchParams }: { searchPara
             {CLUB_MODULES.map((module) => <li key={module.key}><strong>{module.label}:</strong> {module.means}</li>)}
           </ul>
           <p className={`field-help ${styles.help}`}>
-            Signing in is not counted: the portal keeps no per-club sign-in record, and adding one would mean tracking people. Roster changes made by conference staff or an import count too.
+            Signing in is not counted: the portal keeps no per-club sign-in record, and adding one would mean tracking people. People added to a roster by conference staff or an import count too; edits to an existing entry do not.
             Only the last 12 months are read, so a club with no activity in that time shows no last activity date. Clubs are the conference&apos;s active clubs of every ministry.
           </p>
           <StatTiles label="Club portal headline numbers" tiles={tiles} />

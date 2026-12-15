@@ -154,8 +154,6 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
         { href: "/admin/clubs/master-guide", visible: clubs },
         // The block email builder (#2190): saved drafts and a test send to the signed-in person only.
         { href: "/admin/clubs/message-builder", visible: clubs },
-        // Club portal usage (#1560): counts of what clubs do in the portal, for Clubs Administrators and system administrators.
-        { href: "/admin/analytics/clubs", visible: clubs },
       ],
     },
     {
@@ -197,6 +195,8 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
         { href: clubYearEndHref, visible: clubs },
         { href: reviewMonthlyRecordsHref, label: "Review monthly records", visible: clubs },
         { href: clubPointsHref, label: "Points", visible: clubs },
+        // Club portal usage (#1560): counts of what clubs do in the portal, with Monthly Records on time against due.
+        { href: "/admin/analytics/clubs", visible: clubs },
       ],
     },
   ],
@@ -365,7 +365,7 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/clubs/awards")) return place("clubs", "club-awards");
   if (under(pathname, "/admin/clubs/card-payments")) return place("clubs", "club-administration", "/admin/clubs/card-payments");
   if (under(pathname, "/admin/clubs/message-builder")) return place("clubs", "club-administration", "/admin/clubs/message-builder");
-  if (under(pathname, "/admin/analytics/clubs")) return place("clubs", "club-administration", "/admin/analytics/clubs");
+  if (under(pathname, "/admin/analytics/clubs")) return place("clubs", "monthly-records", "/admin/analytics/clubs");
   if (under(pathname, "/admin/clubs/master-guide")) return place("clubs", "club-administration", "/admin/clubs/master-guide");
   if (under(pathname, "/admin/youth")) return place("clubs", "youth-directory");
   if (under(pathname, "/admin/clubs/import")) return place("clubs", "club-summary", "/admin/clubs/import");

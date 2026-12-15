@@ -25,7 +25,7 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
   const recent = { gte: since };
 
   const [roster, reports, forms, madeForms, madeReplies, orders, messages, charges, health, drafts, registrations, recordRows] = await Promise.all([
-    prisma.clubRosterMember.findMany({ where: { organizationId, OR: [{ createdAt: recent }, { updatedAt: recent }] }, select: { organizationId: true, createdAt: true, updatedAt: true } }),
+    prisma.clubRosterMember.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     prisma.clubMonthlyReport.findMany({ where: { organizationId, OR: [{ createdAt: recent }, { firstSubmittedAt: recent }, { submittedAt: recent }] }, select: { organizationId: true, createdAt: true, firstSubmittedAt: true, submittedAt: true } }),
     prisma.clubFormSubmission.findMany({ where: { organizationId, status: "SUBMITTED", submittedAt: recent }, select: { organizationId: true, submittedAt: true } }),
     prisma.clubMadeForm.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
@@ -34,7 +34,7 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
     prisma.clubMessage.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     // A charge counts as use of Club money when a person made it (manual or dues); the amount is never selected.
     prisma.clubCharge.findMany({ where: { organizationId, sourceKind: { in: ["MANUAL", "DUES"] }, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
-    prisma.healthRecord.findMany({ where: { organizationId, lastConfirmedAt: recent }, select: { organizationId: true, lastConfirmedAt: true } }),
+    prisma.healthRecord.findMany({ where: { organizationId, lastEnteredVia: "DIRECTOR", lastConfirmedAt: recent }, select: { organizationId: true, lastConfirmedAt: true } }),
     prisma.clubRegistrationDraft.findMany({ where: { organizationId, updatedAt: recent }, select: { organizationId: true, updatedAt: true } }),
     prisma.clubEventRegistration.findMany({ where: { organizationId, createdAt: recent }, select: { organizationId: true, createdAt: true } }),
     prisma.clubMonthlyReport.findMany({ where: { organizationId, clubYear: { in: [...clubYears] } }, select: { organizationId: true, clubYear: true, reportMonth: true, status: true, firstSubmittedAt: true, onTimePoints: true } }),
@@ -42,7 +42,7 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
 
   const signals: ClubSignal[] = [];
   const add = (clubId: string, module: ClubSignal["module"], at: Date | null) => { if (at) signals.push({ clubId, module, at }); };
-  for (const row of roster) { add(row.organizationId, "roster", row.createdAt); add(row.organizationId, "roster", row.updatedAt); }
+  for (const row of roster) add(row.organizationId, "roster", row.createdAt);
   for (const row of reports) { add(row.organizationId, "monthlyRecords", row.createdAt); add(row.organizationId, "monthlyRecords", row.firstSubmittedAt); add(row.organizationId, "monthlyRecords", row.submittedAt); }
   for (const row of forms) add(row.organizationId!, "forms", row.submittedAt);
   for (const row of madeForms) add(row.organizationId, "forms", row.createdAt);
