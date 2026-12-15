@@ -177,6 +177,16 @@ describe("getAreaAnalytics scopes everything to the coordinator's ministries", (
     for (const hidden of ["Birch Adventurers", "Visiting Pathfinders", "Closed Pathfinders"]) expect(text).not.toContain(hidden);
   });
 
+  it("takes the club year from the Central date, not the UTC date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect((await getAreaAnalytics(["PATHFINDER"], new Date("2026-09-01T03:00:00Z"))).clubYear).toBe("2025-26"); // still Aug 31 in Central
+      expect((await getAreaAnalytics(["PATHFINDER"], new Date("2026-09-01T06:00:00Z"))).clubYear).toBe("2026-27");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never lets another ministry's answers into the times", async () => {
     const data = await getAreaAnalytics(["PATHFINDER"], now);
     // Aspen's two answers: 10 days (answered in October) and 2 days (answered in November). The Adventurer club's 30 days is absent.

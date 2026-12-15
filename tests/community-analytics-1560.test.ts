@@ -52,6 +52,7 @@ const client = {
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logWarn: vi.fn(), logError: vi.fn(), logInfo: vi.fn() }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: async () => "/login" }));
@@ -229,6 +230,20 @@ describe("getCommunityData", () => {
     expect(before.eventRegistrations).toEqual([{ organizationId: "pf" }]);
   });
 
+  it("draws the club year from Central midnight on September 1, not UTC midnight", async () => {
+    db.events.length = 0;
+    db.regs.length = 0;
+    db.events.push(
+      { id: "late-aug", isPublished: true, audience: "CLUB", startsAt: new Date("2026-09-01T03:00:00Z") }, // Aug 31, 10 PM Central: still 2025-26
+      { id: "early-sep", isPublished: true, audience: "CLUB", startsAt: new Date("2026-09-01T06:00:00Z") }, // Sept 1, 1 AM Central: 2026-27
+      { id: "next-aug", isPublished: true, audience: "CLUB", startsAt: new Date("2027-09-01T04:00:00Z") }, // Aug 31, 11 PM Central: still 2026-27
+    );
+    for (const eventId of ["late-aug", "early-sep", "next-aug"]) db.regs.push({ eventId, organizationId: "pf", status: "CONFIRMED" });
+    const { selected, previous: before } = await getCommunityData("2026-27");
+    expect(selected.eventRegistrations).toHaveLength(2);
+    expect(before.eventRegistrations).toHaveLength(1);
+  });
+
   it("carries districts and kinds, and nothing about a person", async () => {
     const { selected } = await getCommunityData("2026-27");
     expect(selected.clubs[0]).toEqual({ id: "pf", kind: "PATHFINDER", district: "North", joinedOn: null });
@@ -268,6 +283,21 @@ describe("the Community health page", () => {
     expect(html).not.toContain("Aspen Pathfinders");
     expect(html).toContain("Same as 2025-26 (1).");
     expect(html).toContain("2026–27");
+  });
+
+  it("shows the youth and adults-and-staff split of roster members", async () => {
+    db.roster.push({ organizationId: "pf", clubYear: "2026-27", attendeeType: "ADULT", status: "ACTIVE" }, { organizationId: "pf", clubYear: "2026-27", attendeeType: "STAFF", status: "ACTIVE" });
+    const html = await render();
+    expect(html).toContain("Youth");
+    expect(html).toContain("Adults and staff");
+  });
+
+  it("takes the current club year from the Central date, not the UTC date", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-01T03:00:00Z")); // still Aug 31 in Central
+    const html = renderToStaticMarkup(createElement("div", null, await CommunityHealthPage({ searchParams: Promise.resolve({}) })));
+    vi.useRealTimers();
+    expect(html).toContain("Club year 2025–26");
   });
 
   it("shows another club year when asked, and the current one for a value that is not a club year", async () => {

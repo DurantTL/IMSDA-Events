@@ -10,7 +10,8 @@ import { logError } from "@/lib/logger";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { clubYearFor, clubYearOptions } from "@/modules/club-rosters/domain";
+import { areaReviewSwitchClubYear } from "@/modules/club-reports/area-review";
+import { clubYearOptions } from "@/modules/club-rosters/domain";
 import { yearLabel } from "@/modules/club-rosters/home-view";
 import {
   REGISTERED_DEFINITION,
@@ -70,7 +71,7 @@ export default async function CommunityHealthPage({ searchParams }: { searchPara
   if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   const search = await searchParams;
   const now = new Date();
-  const currentYear = clubYearFor(now);
+  const currentYear = areaReviewSwitchClubYear(now);
   const clubYear = parseCommunityYear(search.year) ?? currentYear;
   const previousYear = previousClubYear(clubYear);
   const data = await getCommunityData(clubYear).catch((error: unknown) => {
@@ -119,10 +120,10 @@ export default async function CommunityHealthPage({ searchParams }: { searchPara
   const ministrySorting = analyticsSorting(PATH, search, "ministry", ministry.head.length);
   const districtSorting = analyticsSorting(PATH, search, "district", district.head.length);
   const yearTable: AnalyticsRow[] = rows.map((row) => ({
-    cells: [yearLabel(row.clubYear), String(row.figures.clubs), number(row.figures.members), number(row.figures.eventRegistrations), percentText(submissionRate(row.figures)), percentText(onTimeRate(row.figures)), row.retention && row.retention.previous > 0 ? percentText(row.retention.rate) : "No data"],
-    values: [row.clubYear, row.figures.clubs, row.figures.members, row.figures.eventRegistrations, submissionRate(row.figures), onTimeRate(row.figures), row.retention?.rate ?? null],
+    cells: [yearLabel(row.clubYear), String(row.figures.clubs), number(row.figures.members), number(row.figures.youth), number(row.figures.adultsAndStaff), number(row.figures.eventRegistrations), percentText(submissionRate(row.figures)), percentText(onTimeRate(row.figures)), row.retention && row.retention.previous > 0 ? percentText(row.retention.rate) : "No data"],
+    values: [row.clubYear, row.figures.clubs, row.figures.members, row.figures.youth, row.figures.adultsAndStaff, row.figures.eventRegistrations, submissionRate(row.figures), onTimeRate(row.figures), row.retention?.rate ?? null],
   }));
-  const yearSorting = analyticsSorting(PATH, search, "years", 7);
+  const yearSorting = analyticsSorting(PATH, search, "years", 9);
   const kindTable: AnalyticsRow[] = kindRows.map((row) => ({
     cells: [row.label, number(row.registrations), String(row.clubs), String(row.clubsRegistered)],
     values: [row.label, row.registrations, row.clubs, row.clubsRegistered],
@@ -164,7 +165,7 @@ export default async function CommunityHealthPage({ searchParams }: { searchPara
           <div className="section-heading"><div><h2 id="community-years">Year over year</h2></div></div>
           <AnalyticsTable
             caption="Club participation in each of the last four club years"
-            head={["Club year", "Clubs", "Members on rosters", "Event registrations", "Monthly Records submitted", "Submitted on time", "Clubs that returned"]}
+            head={["Club year", "Clubs", "Members on rosters", "Youth", "Adults and staff", "Event registrations", "Monthly Records submitted", "Submitted on time", "Clubs that returned"]}
             rows={sortAnalyticsRows(yearTable, yearSorting)}
             sorting={yearSorting}
           />

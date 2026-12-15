@@ -130,7 +130,7 @@ export function AreaAnalyticsBody({ data, page, search }: {
       </section>
 
       <AnswerTimesSection
-        answeredWhen="at your first decision on any item of the record"
+        answeredWhen="at the first decision on any item of the record"
         data={data.recordReview}
         id="area-record-review"
         search={search}

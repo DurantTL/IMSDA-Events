@@ -2,9 +2,9 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { calendarDateIn } from "@/modules/calendar/domain";
+import { areaReviewSwitchClubYear } from "@/modules/club-reports/area-review";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import { clubJoinSelect, clubJoinedOn, monthlyReportProgress } from "@/modules/club-reports/domain";
-import { clubYearFor } from "@/modules/club-rosters/domain";
 import { MASTER_GUIDE_FEATURE_KEY } from "@/modules/master-guide/domain";
 import { areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
@@ -38,7 +38,7 @@ export type AreaAnalytics = {
 };
 
 export async function getAreaAnalytics(kinds: readonly ClubKindValue[], now = new Date()): Promise<AreaAnalytics> {
-  const clubYear = clubYearFor(now);
+  const clubYear = areaReviewSwitchClubYear(now);
   const months = lastMonths(now, ANSWER_MONTHS);
   const empty = { overall: answerTimes([]), byMonth: answerTimesByMonth([], months) };
   if (kinds.length === 0) {

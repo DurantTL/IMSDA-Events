@@ -3,6 +3,8 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
 import { normalizeClubKind } from "@/modules/organizations/club-kind";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { zonedLocalToDate } from "@/modules/events/content-countdown";
 import { previousClubYear, type CommunityClub, type YearInput } from "@/modules/community-analytics/domain";
 
 /**
@@ -19,8 +21,9 @@ const CONFERENCE_CLUBS = { type: "CLUB", guestEventId: null } as const;
 
 async function loadYear(clubYear: string): Promise<YearInput> {
   const prisma = getPrisma();
-  const yearStart = new Date(`${clubYear.slice(0, 4)}-09-01T00:00:00Z`);
-  const yearEnd = new Date(`${Number(clubYear.slice(0, 4)) + 1}-09-01T00:00:00Z`);
+  // September 1 to August 31 is the conference's own calendar: the year runs from Central midnight to Central midnight.
+  const yearStart = zonedLocalToDate(`${clubYear.slice(0, 4)}-09-01T00:00`, CONFERENCE_TIME_ZONE)!;
+  const yearEnd = zonedLocalToDate(`${Number(clubYear.slice(0, 4)) + 1}-09-01T00:00`, CONFERENCE_TIME_ZONE)!;
   const roster = await prisma.clubRosterMember.groupBy({
     by: ["organizationId", "attendeeType"],
     where: { clubYear, status: "ACTIVE", organization: CONFERENCE_CLUBS },
