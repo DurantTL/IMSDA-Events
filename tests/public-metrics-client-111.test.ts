@@ -13,7 +13,8 @@ import { PublicMetricsBeacon, PublicWebVitals, reportVital, resetVitalsForTests 
 
 const sendBeacon = vi.fn<(url: string, data: Blob) => boolean>(() => true);
 const readBlob = (blob: Blob) => new Promise<string>((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.readAsText(blob); });
-const sent = async () => Promise.all(sendBeacon.mock.calls.map(async ([, blob]) => JSON.parse(await readBlob(blob as unknown as Blob))));
+// The page-count beacon (#1560, /api/public-metrics/page) has its own test; these cases are about the metric beacon.
+const sent = async () => Promise.all(sendBeacon.mock.calls.filter(([url]) => url === "/api/public-metrics").map(async ([, blob]) => JSON.parse(await readBlob(blob as unknown as Blob))));
 
 function setPath(path: string) {
   window.history.pushState({}, "", path);
