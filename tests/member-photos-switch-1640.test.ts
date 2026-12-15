@@ -10,7 +10,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.audit }));
 
-import { ClubMemberPhotosSwitchError, setClubMemberPhotosEnabled } from "@/modules/profile-photos/switch";
+import { setClubMemberPhotosEnabled } from "@/modules/profile-photos/switch";
 
 beforeEach(() => {
   vi.clearAllMocks();
