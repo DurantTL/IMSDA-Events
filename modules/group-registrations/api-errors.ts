@@ -14,6 +14,8 @@ export function groupAmendmentMessage(error: RegistrationAmendmentError) {
   switch (error.code) {
     case "ATTENDEE_HAS_HISTORY":
       return "That person has already checked in, so they can't be removed here. Keep them, or ask the event team.";
+    case "ATTENDEE_UNDER_HOLD":
+      return "That person can't be removed from this registration right now. Keep them, or ask the event team.";
     case "ATTENDEE_IDENTITY_CHANGED":
       return "A person's name can't be changed here. Remove them and add the right person, or ask the event team.";
     case "PAYMENT_ADJUSTMENT_REQUIRED":

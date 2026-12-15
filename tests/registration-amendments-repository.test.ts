@@ -252,6 +252,8 @@ function repositoryFixture() {
   };
   const tx = {
     $executeRaw: vi.fn(async () => 0),
+    // No retention hold is active, so a removal goes ahead.
+    healthSnapshotHold: { findMany: vi.fn(async () => [] as Array<{ scope: string; personId: string | null; eventId: string | null }>) },
     // Not a team registration (#809): the team-rule guard has nothing to check.
     clubEventRegistration: { findUnique: vi.fn().mockResolvedValue(null) },
     // The instructor class change log (#1098) reads a removed attendee's picks; there are none.
@@ -800,6 +802,83 @@ describe("registration amendments repository", () => {
       attendees: [{ attendeeId: "attendee-1", clientId: "attendee-row-1", responses: { ...attendeeResponses } }],
       previewOnly: true as const,
     })).rejects.toMatchObject({ code: "ATTENDEE_HAS_HISTORY", message: expect.stringContaining("Cancel the registration instead") });
+  });
+
+  describe("removing a person while a retention hold covers them", () => {
+    function withSecondAttendee(registration: ReturnType<typeof repositoryFixture>["registration"]) {
+      const kept = registration.attendees[0]!;
+      registration.attendees.push({
+        ...structuredClone(kept),
+        id: "attendee-2",
+        personId: "person-attendee-2",
+        person: { ...kept.person, id: "person-attendee-2", firstName: "Riley", lastName: "Sample" },
+      } as typeof kept);
+      return {
+        clientRequestId: "7f3b9c40-5d6e-4f80-8b12-c3d4e5f60718",
+        expectedUpdatedAt: registration.updatedAt.toISOString(),
+        reason: "",
+        responses: { ...registrationResponses },
+        attendees: [{ attendeeId: "attendee-1", clientId: "attendee-row-1", responses: { ...attendeeResponses } }],
+        previewOnly: true as const,
+      };
+    }
+
+    it("refuses while a hold on that person is active, with the plain message", async () => {
+      const { registration, tx } = repositoryFixture();
+      tx.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "PERSON", personId: "person-attendee-2", eventId: null }]);
+      await expect(previewRegistrationAmendment("event-1", "registration-1", withSecondAttendee(registration))).rejects.toMatchObject({
+        code: "ATTENDEE_UNDER_HOLD",
+        message: "This person is under a retention hold, so they cannot be removed from this registration. Ask the Clubs Administrator to lift the hold first.",
+        details: { attendeeId: "attendee-2", attendeeName: "Riley Sample" },
+      });
+    });
+
+    it("refuses while a hold on the whole event is active", async () => {
+      const { registration, tx } = repositoryFixture();
+      tx.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "EVENT", personId: null, eventId: "event-1" }]);
+      await expect(previewRegistrationAmendment("event-1", "registration-1", withSecondAttendee(registration))).rejects.toMatchObject({ code: "ATTENDEE_UNDER_HOLD" });
+    });
+
+    it("allows the removal when the hold is on someone else, or on another event", async () => {
+      const { registration, tx } = repositoryFixture();
+      tx.healthSnapshotHold.findMany.mockResolvedValue([
+        { scope: "PERSON", personId: "person-attendee", eventId: null },
+        { scope: "EVENT", personId: null, eventId: "event-2" },
+      ]);
+      await expect(previewRegistrationAmendment("event-1", "registration-1", withSecondAttendee(registration))).resolves.toBeDefined();
+    });
+
+    it("does not read holds when nobody is removed", async () => {
+      const { registration, tx } = repositoryFixture();
+      tx.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "EVENT", personId: null, eventId: "event-1" }]);
+      await previewRegistrationAmendment("event-1", "registration-1", {
+        clientRequestId: "7f3b9c40-5d6e-4f80-8b12-c3d4e5f60719",
+        expectedUpdatedAt: registration.updatedAt.toISOString(),
+        reason: "",
+        responses: { ...registrationResponses },
+        attendees: [{ attendeeId: "attendee-1", clientId: "attendee-row-1", responses: { ...attendeeResponses } }],
+        previewOnly: true as const,
+      });
+      expect(tx.healthSnapshotHold.findMany).not.toHaveBeenCalled();
+    });
+
+    it("on a real change takes the hold-table lock, deletes nothing and audits the refusal with ids only", async () => {
+      const { registration, tx } = repositoryFixture();
+      tx.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "PERSON", personId: "person-attendee-2", eventId: null }]);
+      const auditCreate = vi.fn(async () => ({}));
+      Object.assign(dependencies.getPrisma(), { auditLog: { create: auditCreate } });
+      const input = withSecondAttendee(registration);
+      const preview = { ...input, previewOnly: false as const, quoteFingerprint: "any" };
+      await expect(amendRegistration("event-1", "registration-1", preview, { kind: "STAFF", id: "user-1", displayName: "Staff" }, new Date("2026-08-02T12:00:00.000Z")))
+        .rejects.toMatchObject({ code: "ATTENDEE_UNDER_HOLD" });
+      expect(tx.$executeRaw).toHaveBeenCalled();
+      expect(tx.registrationAttendee.deleteMany).not.toHaveBeenCalled();
+      expect(auditCreate).toHaveBeenCalledTimes(1);
+      const data = (auditCreate.mock.calls[0] as unknown as [{ data: { action: string; metadata: Record<string, unknown>; summary: string } }])[0].data;
+      expect(data.action).toBe("REGISTRATION_REMOVAL_REFUSED_HOLD");
+      expect(data.metadata).toMatchObject({ attendeeId: "attendee-2", heldCount: 1, actorKind: "STAFF" });
+      expect(JSON.stringify(data)).not.toContain("Riley");
+    });
   });
 
   describe("removing an attendee who has meal selections (#210)", () => {

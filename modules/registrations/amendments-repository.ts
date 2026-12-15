@@ -66,6 +66,8 @@ import { holdAcknowledgmentAnswers } from "@/modules/acknowledgments/domain";
 import { holdSignatureAnswers } from "@/modules/signatures/domain";
 import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas";
 import { formatPersonName } from "@/lib/person-name";
+import { attendeesUnderRetentionHold, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
+import { writeAuditLog } from "@/modules/audit/audit-service";
 
 /** The role answer that maps to a team member (#1050). */
 const MEMBER_ROLE_ANSWER = "Pathfinder";
@@ -243,6 +245,7 @@ export type RegistrationAmendmentErrorCode =
   | "ATTENDEE_NOT_FOUND"
   | "ATTENDEE_IDENTITY_CHANGED"
   | "ATTENDEE_HAS_HISTORY"
+  | "ATTENDEE_UNDER_HOLD"
   | "EVENT_CAPACITY_UNAVAILABLE"
   | "LOCATION_CAPACITY_UNAVAILABLE"
   | "LOCATION_HAS_CLASS_PICKS"
@@ -1295,6 +1298,21 @@ async function prepareAmendment(
       },
     );
   }
+  // A retention or legal hold on the person (or the event) keeps their health answers: they cannot be removed until it is lifted.
+  const heldRemovals = await attendeesUnderRetentionHold(tx, {
+    eventId,
+    attendees: removedAttendees.map((attendee) => ({ id: attendee.id, personId: attendee.personId })),
+    lock: lockLocation,
+  });
+  if (heldRemovals.length > 0) {
+    const held = removedAttendees.find((attendee) => attendee.id === heldRemovals[0]!.id)!;
+    throw new RegistrationAmendmentError("ATTENDEE_UNDER_HOLD", RETENTION_HOLD_REMOVAL_MESSAGE, [], {
+      attendeeId: held.id,
+      attendeeName: formatPersonName(held.person),
+      heldCount: heldRemovals.length,
+      registrationId,
+    });
+  }
 
   const otherReservations = await tx.registrationCapacityReservation.findMany({
     where: {
@@ -1688,6 +1706,34 @@ export async function previewRegistrationAmendment(
   return getPrisma().$transaction(async (tx) => (
     amendmentPreview(await prepareAmendment(tx, eventId, registrationId, input, serverOptions))
   ));
+}
+
+/** The refused removal is recorded after the transaction rolled back (ids and a count only, never a name or an answer). */
+async function auditRefusedHeldRemoval(
+  eventId: string,
+  registrationId: string,
+  actor: AmendmentActor,
+  clientRequestId: string,
+  error: RegistrationAmendmentError,
+) {
+  try {
+    await writeAuditLog({
+      eventId,
+      actorUserId: amendmentActorUserId(actor) ?? undefined,
+      action: "REGISTRATION_REMOVAL_REFUSED_HOLD",
+      entityType: "Registration",
+      entityId: registrationId,
+      correlationId: clientRequestId,
+      summary: "Refused to remove a person from a registration because a retention hold covers them.",
+      metadata: {
+        attendeeId: typeof error.details.attendeeId === "string" ? error.details.attendeeId : null,
+        heldCount: typeof error.details.heldCount === "number" ? error.details.heldCount : 1,
+        actorKind: actor.kind,
+      },
+    });
+  } catch {
+    // The refusal still stands if the note cannot be written.
+  }
 }
 
 const maxRetryAttempts = 6;
@@ -2264,6 +2310,9 @@ async function amendRegistrationInner(
       await deliverPermissionMessages(permissionMessageIds);
       return amended;
     } catch (error) {
+      if (error instanceof RegistrationAmendmentError && error.code === "ATTENDEE_UNDER_HOLD") {
+        await auditRefusedHeldRemoval(eventId, registrationId, actor, input.clientRequestId, error);
+      }
       if (!retryable(error)) throw error;
       if (attempt < maxRetryAttempts - 1) await pauseBeforeRetry(attempt);
     }
