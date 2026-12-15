@@ -12,7 +12,7 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const db = vi.hoisted(() => ({ drafts: [] as Array<Record<string, any>>, outbox: [] as Array<Record<string, any>>, seq: 0 })); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const mocks = vi.hoisted(() => {
-  const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) => (value instanceof Date ? row[key]?.getTime() === value.getTime() : row[key] === value));
+  const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) => (value instanceof Date ? row[key]?.getTime() === value.getTime() : key === "send" ? !row.send : row[key] === value));
   const prisma = {
     messageDraft: {
       findMany: vi.fn(async ({ where }: { where: Row }) => db.drafts.filter((row) => matches(row, where)).map((row) => ({ ...row, updatedBy: null, updatedByAccount: row.updatedByAccountId ? { displayName: "Synthetic Director" } : null }))),

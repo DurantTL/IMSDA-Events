@@ -1,0 +1,151 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { CLUB_MESSAGE_CLASS_LEVELS, clubMessageClassLabels, type ClubMessageClassLevel } from "@/modules/club-messages/labels";
+import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
+import { FormMessage } from "@/components/form-message";
+import styles from "./block-builder.module.css";
+
+type SendPreview = { recipientCount: number; groups: { parents: number; staff: number }; leftOutCount: number; issues: BlockCheckIssue[]; hasErrors: boolean; alreadySent: boolean };
+type Notice = { tone: "ok" | "error"; text: string } | null;
+
+const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}`;
+
+/**
+ * The send step of a club's block email draft (#2190, step 5). Pick who it is for, see the exact number of people and how
+ * they split into groups (never a list of names or addresses), tick a confirmation, then send. The server counts again
+ * when it sends and refuses if the number changed; the press is locked while it works and carries one request id, so a
+ * double press cannot send twice.
+ */
+export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt, onSent, disabled }: {
+  apiBase: string; draftId: string; clubName: string; dirty: boolean; save: () => Promise<boolean>;
+  sentAt: string | null; onSent: (sentAtLabel: string) => void; disabled: boolean;
+}) {
+  const [parents, setParents] = useState(true);
+  const [staff, setStaff] = useState(false);
+  const [classLevels, setClassLevels] = useState<ClubMessageClassLevel[]>([]);
+  const [preview, setPreview] = useState<SendPreview | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState<null | "check" | "send">(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  // One id for this screen's sends, made on the first press and kept, so a retry of the same press is recognised.
+  const requestId = useRef<string | null>(null);
+  const sending = useRef(false);
+
+  const audience = () => ({ parents, staff, classLevels: parents ? classLevels : [], staffTypes: [], unitIds: [] });
+  const changed = () => { setPreview(null); setConfirmed(false); setNotice(null); };
+
+  async function check(): Promise<SendPreview | null> {
+    setBusy("check");
+    setNotice(null);
+    setConfirmed(false);
+    try {
+      if (dirty && !(await save())) return null;
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/send-preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audience: audience() }) });
+      const body = (await response.json().catch(() => ({}))) as { preview?: SendPreview; message?: string };
+      if (!response.ok || !body.preview) {
+        setPreview(null);
+        setNotice({ tone: "error", text: body.message ?? "We could not count who would get this email. Try again." });
+        return null;
+      }
+      setPreview(body.preview);
+      return body.preview;
+    } catch {
+      setNotice({ tone: "error", text: "We could not count who would get this email. Check your connection and try again." });
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function send() {
+    if (!preview || !confirmed || sending.current) return;
+    sending.current = true;
+    requestId.current ??= crypto.randomUUID();
+    setBusy("send");
+    setNotice(null);
+    try {
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/send`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId: requestId.current, audience: audience(), expectedRecipientCount: preview.recipientCount, confirm: true }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { result?: { recipientCount: number }; error?: string; message?: string; recipientCount?: number };
+      if (response.ok && body.result) {
+        setNotice({ tone: "ok", text: `Sent to ${people(body.result.recipientCount)}. Delivery can take a few minutes.` });
+        setPreview(null);
+        setConfirmed(false);
+        onSent(new Date().toLocaleString());
+        return;
+      }
+      setConfirmed(false);
+      if (body.error === "RECIPIENTS_CHANGED") {
+        // Nothing was sent. Count again so the screen shows the new number and the person confirms it afresh.
+        setNotice({ tone: "error", text: body.message ?? "The number of people changed, so nothing was sent. Check the new number and confirm again." });
+        sending.current = false;
+        await check();
+        return;
+      }
+      setNotice({ tone: "error", text: body.message ?? "The email could not be sent. Nothing was sent." });
+    } catch {
+      setNotice({ tone: "error", text: "We could not tell whether the email was sent. Check your connection, then reload this page before trying again." });
+      return;
+    } finally {
+      setBusy(null);
+    }
+    sending.current = false;
+  }
+
+  if (sentAt) {
+    return <p className={styles.sentNote} role="status">This draft has been sent, so it can no longer be changed or sent again. Start a new draft to send another email.</p>;
+  }
+  const blocked = preview?.hasErrors ?? false;
+  const none = preview !== null && preview.recipientCount === 0;
+  return (
+    <div className={styles.sendPanel}>
+      <fieldset className={styles.group}>
+        <legend className={styles.legend}>Who gets this email</legend>
+        <div className={styles.checks}>
+          <label className={styles.check}><input checked={parents} onChange={(event) => { setParents(event.target.checked); changed(); }} type="checkbox" /> Parents or guardians</label>
+          <label className={styles.check}><input checked={staff} onChange={(event) => { setStaff(event.target.checked); changed(); }} type="checkbox" /> Club staff and other adults</label>
+        </div>
+      </fieldset>
+      {parents && (
+        <fieldset className={styles.group}>
+          <legend className={styles.legend}>Only parents of these classes (optional)</legend>
+          <div className={styles.checks}>
+            {CLUB_MESSAGE_CLASS_LEVELS.map((level) => (
+              <label className={styles.check} key={level}>
+                <input checked={classLevels.includes(level)} onChange={(event) => { setClassLevels((current) => event.target.checked ? [...current, level] : current.filter((item) => item !== level)); changed(); }} type="checkbox" />
+                {clubMessageClassLabels[level]}
+              </label>
+            ))}
+          </div>
+          <p className={styles.help}>Leave all unticked for the parents of everyone on {clubName}&rsquo;s roster.</p>
+        </fieldset>
+      )}
+      <div>
+        <button className="secondary-button" disabled={disabled || busy !== null || (!parents && !staff)} onClick={() => void check()} type="button">{busy === "check" ? "Counting…" : "Check who will get this"}</button>
+      </div>
+      {preview && !none && !blocked && (
+        <div className={styles.confirmBox}>
+          <p className={styles.confirmCount}>This email will go to {people(preview.recipientCount)}.</p>
+          <p className={styles.help}>
+            {[preview.groups.parents > 0 ? `${preview.groups.parents} parent${preview.groups.parents === 1 ? "" : "s"} or guardian${preview.groups.parents === 1 ? "" : "s"}` : "", preview.groups.staff > 0 ? `${preview.groups.staff} club staff or other adult${preview.groups.staff === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}.
+            {preview.leftOutCount > 0 ? ` ${people(preview.leftOutCount)} on the roster are left out because they unsubscribed or their address cannot get email.` : ""}
+            {" "}Each person gets their own unsubscribe link.
+          </p>
+          <label className={styles.check}>
+            <input checked={confirmed} disabled={busy !== null} onChange={(event) => setConfirmed(event.target.checked)} type="checkbox" />
+            I have read the email and the Send Check, and I want it sent to these {people(preview.recipientCount)}.
+          </label>
+          <div>
+            <button className="primary-button" disabled={!confirmed || busy !== null || disabled} onClick={() => void send()} type="button">{busy === "send" ? "Sending…" : `Send to ${people(preview.recipientCount)}`}</button>
+          </div>
+        </div>
+      )}
+      {preview && none && <p className={styles.note} role="status">No one in that choice can get an email, so there is nothing to send.</p>}
+      {blocked && <p className={styles.note} role="alert">Fix the items marked &ldquo;Fix before sending&rdquo; in the Send Check first. Nothing can be sent until they are fixed.</p>}
+      {notice && <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />}
+    </div>
+  );
+}

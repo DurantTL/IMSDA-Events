@@ -7,6 +7,7 @@ import { BUILDER_BLOCK_TYPES, blockLabel, blockSummary, newBlock, type BuilderBl
 import { MAX_BLOCKS, MAX_EVENT_LIST_ITEMS, type Block, type BlockDocument } from "@/modules/content-blocks/schema";
 import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { BlockDraftSend } from "@/components/block-draft-send";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import styles from "./block-builder.module.css";
@@ -27,6 +28,8 @@ export type BlockBuilderProps = {
   nameLabel?: string;
   /** What the screen says about sending to real people. */
   sendNote?: { text: string; href?: string; linkText?: string };
+  /** Sending this draft to the club's people (#2190, step 5). Absent for the staff builder, which does not send to real people. */
+  clubSend?: { clubName: string; sentAt: string | null };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -39,7 +42,7 @@ const STAFF_SEND_NOTE = { text: "Sending to real people is not part of this scre
 export function BlockBuilder({
   draftId, initial, canTestSend, ownAddress,
   apiBase = "/api/admin/message-drafts", listHref = "/admin/clubs/message-builder", blockTypes = BUILDER_BLOCK_TYPES,
-  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE,
+  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE, clubSend,
 }: BlockBuilderProps) {
   const router = useRouter();
   const [title, setTitle] = useState(initial.title);
@@ -56,6 +59,7 @@ export function BlockBuilder({
   const { confirm, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<null | "save" | "test" | "delete">(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [sentAt, setSentAt] = useState<string | null>(clubSend?.sentAt ?? null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("phone");
@@ -212,7 +216,7 @@ export function BlockBuilder({
           <input maxLength={120} onChange={(event) => { setTitle(event.target.value); touch(); }} value={title} />
         </label>
         <span className={styles.spacer} />
-        <button className="secondary-button" disabled={busy !== null || !dirty} onClick={() => void save()} type="button">{busy === "save" ? "Saving…" : "Save draft"}</button>
+        <button className="secondary-button" disabled={busy !== null || !dirty || sentAt !== null} onClick={() => void save()} type="button">{busy === "save" ? "Saving…" : "Save draft"}</button>
         {canTestSend && (
           <button className="secondary-button" disabled={busy !== null || title.trim().length === 0} onClick={() => void sendTest()} type="button">{busy === "test" ? "Sending…" : "Send test to me"}</button>
         )}
@@ -307,7 +311,14 @@ export function BlockBuilder({
             </ul>
           )}
           {errorCount > 0 && <p className={styles.note}>A test cannot be sent until the items marked &ldquo;Fix before sending&rdquo; are fixed.</p>}
-          <p className={styles.note}>{sendNote.text}{sendNote.href && sendNote.linkText ? <>{" "}<a href={sendNote.href}>{sendNote.linkText}</a></> : null}</p>
+          {clubSend ? (
+            <>
+              <h2 className={styles.panelTitle} id="bb-send">Send to your club</h2>
+              <BlockDraftSend apiBase={apiBase} clubName={clubSend.clubName} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
+            </>
+          ) : (
+            <p className={styles.note}>{sendNote.text}{sendNote.href && sendNote.linkText ? <>{" "}<a href={sendNote.href}>{sendNote.linkText}</a></> : null}</p>
+          )}
         </section>
       </div>
     </div>

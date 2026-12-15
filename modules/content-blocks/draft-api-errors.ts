@@ -23,8 +23,8 @@ export function draftApiError(error: unknown, action: string) {
   }
   if (error instanceof DraftBodyError) return Response.json({ error: "INVALID_JSON_BODY", message: error.message }, { status: 400, headers });
   if (error instanceof MessageDraftError) {
-    const status = error.code === "NOT_FOUND" ? 404 : error.code === "STALE" ? 409 : error.code === "TEST_LIMIT" ? 429 : error.code === "EMAIL_NOT_CONFIGURED" ? 503 : 422;
-    return Response.json({ error: error.code, message: error.message }, { status, headers });
+    const status = error.code === "NOT_FOUND" ? 404 : error.code === "STALE" || error.code === "ALREADY_SENT" || error.code === "RECIPIENTS_CHANGED" || error.code === "REQUEST_CONFLICT" ? 409 : error.code === "TEST_LIMIT" ? 429 : error.code === "EMAIL_NOT_CONFIGURED" ? 503 : 422;
+    return Response.json({ error: error.code, message: error.message, ...(error.recipientCount !== undefined ? { recipientCount: error.recipientCount } : {}) }, { status, headers });
   }
   logError(`${action} failed.`, error);
   return Response.json({ error: "INTERNAL_ERROR", message: `${action} did not work. Try again.` }, { status: 500, headers });

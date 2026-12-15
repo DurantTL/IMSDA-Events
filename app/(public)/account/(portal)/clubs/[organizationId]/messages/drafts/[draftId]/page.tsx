@@ -14,8 +14,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * One of the club's block email drafts in the builder (#2190), with the club block set. A draft of another club, or a
- * staff draft, is "not found" here. The screen says sending comes next and has no send button; a test goes to the
- * signed-in person's own address.
+ * staff draft, is "not found" here. A test goes to the signed-in person's own address; sending to the club's people
+ * is the screen's confirm step, which shows the exact count first and is checked again by the server.
  */
 export default async function ClubMessageDraftPage({ params }: { params: Promise<{ organizationId: string; draftId: string }> }) {
   const { organizationId, draftId } = await params;
@@ -51,7 +51,7 @@ export default async function ClubMessageDraftPage({ params }: { params: Promise
         listHref={`${base}/drafts`}
         nameLabel="Draft name (only club leaders see it)"
         ownAddress={access.tester.email}
-        sendNote={{ text: "Sending this draft to your club comes next, so there is no send button yet. It will always show how many people will get it before it goes. To send to your club today, use the", href: base, linkText: "plain message form." }}
+        clubSend={{ clubName: access.clubName, sentAt: draft.sentAt }}
       />
     </>
   );
