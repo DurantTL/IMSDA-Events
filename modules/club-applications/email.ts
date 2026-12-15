@@ -9,6 +9,9 @@ import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
 import { conferenceRef } from "@/modules/communications/branding-copy";
+import { newClubApplicationDesigned } from "@/modules/communications/designed-invite-emails";
+import { escapeHtml } from "@/modules/communications/email-html";
+import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -191,6 +194,15 @@ export async function queueInviteLinkEmail(
   const from = sender(branding);
   if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
+  const designed = newClubApplicationDesigned({
+    product: branding.productName,
+    name,
+    invitedBy: `${conferenceRef(branding, { capital: true })} has invited you to apply to start a new Pathfinder club.`,
+    linkSentinel: NEW_CLUB_APPLICATION_LINK_SENTINEL,
+    days: input.days,
+    contacts: await loadInviteContacts(client),
+    departmentLabel: `${conferenceRef(branding)} youth department`,
+  });
   const message = await client.messageOutbox.create({
     data: {
       eventId: null,
@@ -202,19 +214,8 @@ export async function queueInviteLinkEmail(
       senderEmailSnapshot: from.address,
       replyToEmailSnapshot: from.replyTo,
       subjectSnapshot: `Apply to start a new club on ${branding.productName}`,
-      bodyTextSnapshot: [
-        `Hello ${name},`,
-        "",
-        `${conferenceRef(branding, { capital: true })} has invited you to apply to start a new Pathfinder club. Open your private link to fill in the application:`,
-        "",
-        NEW_CLUB_APPLICATION_LINK_SENTINEL,
-        "",
-        `The link works once and expires in ${input.days} days. After you submit the application, it stops working.`,
-        "",
-        "Please don't forward this email: anyone who has the link can submit the application. If you weren't expecting it, you can ignore it. Nothing happens unless you fill the application in.",
-        "",
-        branding.productName,
-      ].join("\n"),
+      bodyTextSnapshot: designed.bodyText,
+      bodyHtmlSnapshot: designed.bodyHtml,
       metadata: { trigger: "NEW_CLUB_APPLICATION_INVITE", inviteId: input.inviteId, accountEmail: false, realDelivery: true },
       idempotencyKey: `new-club-application-invite:${input.inviteId}:${randomUUID()}`,
       correlationId: randomUUID(),
@@ -230,8 +231,8 @@ export async function queueInviteLinkEmail(
  * only its hash (replacing any earlier attempt's), and swaps the sentinel for
  * the link. Refuses when the invite was cancelled, used or has expired.
  */
-export async function prepareNewClubInviteBodyForDelivery(input: { messageId: string; bodyText: string; now: Date }) {
-  if (!input.bodyText.includes(NEW_CLUB_APPLICATION_LINK_SENTINEL)) return { bodyText: input.bodyText };
+export async function prepareNewClubInviteBodyForDelivery(input: { messageId: string; bodyText: string; bodyHtml?: string | null; now: Date }) {
+  if (!input.bodyText.includes(NEW_CLUB_APPLICATION_LINK_SENTINEL)) return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
   const prisma = getPrisma();
   const invite = await prisma.newClubApplicationInvite.findUnique({
     where: { messageId: input.messageId },
@@ -249,6 +250,7 @@ export async function prepareNewClubInviteBodyForDelivery(input: { messageId: st
   const url = new URL(newClubApplicationInvitePath(token), getServerEnv().APP_BASE_URL).toString();
   return {
     bodyText: input.bodyText.replaceAll(NEW_CLUB_APPLICATION_LINK_SENTINEL, url),
+    bodyHtml: input.bodyHtml ? input.bodyHtml.replaceAll(NEW_CLUB_APPLICATION_LINK_SENTINEL, escapeHtml(url)) : null,
     revokeOnDefinitiveFailure: async () => {
       await prisma.newClubApplicationInvite.updateMany({
         where: { id: invite.id, usedAt: null },

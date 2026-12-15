@@ -20,6 +20,7 @@ import {
   type EmailDeliveryResult,
   type EmailProviderName,
 } from "@/integrations/email/types";
+import { UNREPLACED_SENTINEL } from "@/modules/communications/designed-email";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import {
@@ -122,6 +123,9 @@ import {
 } from "@/modules/public-access/repository";
 import { registrationRecoveryAccessExpiry } from "@/modules/public-access/domain";
 import { EMAIL_DELIVERY_BATCH_SIZE, EMAIL_DELIVERY_LOCK_TIMEOUT_MS } from "@/modules/communications/delivery-timing";
+
+/** Templates whose stored HTML is a designed body: their text part is already plain text and is never read as Markdown. */
+const DESIGNED_BODY_TEMPLATE_KEYS: ReadonlySet<string> = new Set(["CLUB_INVITE", "ACCOUNT_ACTIVATION", NEW_CLUB_APPLICATION_INVITE_TEMPLATE_KEY, VISITING_CLUB_INVITE_TEMPLATE_KEY]);
 
 export const MAX_EMAIL_DELIVERY_ATTEMPTS = 5;
 export { EMAIL_DELIVERY_BATCH_SIZE, EMAIL_DELIVERY_LOCK_TIMEOUT_MS };
@@ -1649,6 +1653,10 @@ async function runDeliveryLoop(
         bodyHtml: message.bodyHtmlSnapshot,
         now: message.startedAt,
       });
+      // A link placeholder that was not replaced must never reach a recipient, in either part.
+      if (DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && preparedBody.bodyHtml && UNREPLACED_SENTINEL.test(preparedBody.bodyHtml)) {
+        throw new Error("The message's formatted part still holds a link placeholder, so it was not sent.");
+      }
       // A stored attachment must still be the file that was recorded; a mismatch is a definitive failure, never a send.
       if (message.attachment && createHash("sha256").update(message.attachment.content).digest("hex") !== message.attachment.sha256) {
         throw new Error("The attachment no longer matches its recorded hash, so the message was not sent.");
@@ -1711,7 +1719,7 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && message.templateKey !== "CLUB_INVITE" ? markdownToPlainText : (text: string) => text)(unsubscribe
+        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && !DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) ? markdownToPlainText : (text: string) => text)(unsubscribe
           ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
@@ -1965,6 +1973,7 @@ async function prepareAccountEmailBody(
     return prepareNewClubInviteBodyForDelivery({
       messageId: input.messageId,
       bodyText: input.bodyText,
+      bodyHtml: input.bodyHtml,
       now: input.now,
     });
   }
@@ -1973,6 +1982,7 @@ async function prepareAccountEmailBody(
     return prepareVisitingInviteBodyForDelivery({
       messageId: input.messageId,
       bodyText: input.bodyText,
+      bodyHtml: input.bodyHtml,
       now: input.now,
     });
   }
@@ -2045,6 +2055,7 @@ async function prepareAccountEmailBody(
     accountUserId: input.accountUserId ?? null,
     templateKey: input.templateKey ?? "",
     bodyText: input.bodyText,
+    bodyHtml: input.bodyHtml,
     now: input.now,
   });
 }

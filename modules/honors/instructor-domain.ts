@@ -11,6 +11,8 @@
  */
 
 import { conferenceRef } from "@/modules/communications/branding-copy";
+import { instructorDesigned } from "@/modules/communications/designed-invite-emails";
+import type { InviteContacts } from "@/modules/communications/invite-contacts";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
 /** Marks may change until this many days after the event ends. */
@@ -155,6 +157,8 @@ export type InstructorInviteInput = {
   signInUrl: string;
   /** The organization's names (#2026); the neutral defaults when absent. */
   branding?: Branding;
+  /** The questions addresses from Platform settings. */
+  contacts?: InviteContacts;
 };
 
 /**
@@ -167,24 +171,18 @@ export function instructorInviteEmail(input: InstructorInviteInput) {
   const product = branding.productName;
   return {
     subject: `You're invited to teach at ${input.eventName} on ${product}`,
-    bodyText: [
-      `Hello ${input.name.trim() || "there"},`,
-      "",
-      `${conferenceRef(branding, { capital: true })} has invited you to teach at ${input.eventName}:`,
-      ...input.classNames.map((name) => `- ${name}`),
-      "",
-      "To accept:",
-      `1. New to ${product}? Create your account at ${input.signUpUrl}`,
-      `   Already have one? Sign in at ${input.signInUrl}`,
-      `2. Use this email address: ${input.email}`,
-      "3. On your account page, choose Accept next to the instructor invite.",
-      "",
-      "Once you accept, you'll see only your own classes. If your Sterling Volunteers check isn't current on file you'll see a reminder to contact the conference office; you can still see your roster and mark attendance.",
-      "",
-      "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
-      "",
+    ...instructorDesigned({
       product,
-    ].join("\n"),
+      name: input.name,
+      email: input.email,
+      eventName: input.eventName,
+      classNames: input.classNames,
+      invitedBy: `${conferenceRef(branding, { capital: true })} has invited you to teach at ${input.eventName}.`,
+      signUpUrl: input.signUpUrl,
+      signInUrl: input.signInUrl,
+      contacts: input.contacts,
+      departmentLabel: `${conferenceRef(branding)} youth department`,
+    }),
   };
 }
 

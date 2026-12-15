@@ -37,7 +37,7 @@ export type ClubInviteEmailModel = {
   youthDepartmentLabel: string;
 };
 
-type Feature = { title: string; text: string; tint: string; mark: string };
+export type Feature = { title: string; text: string; tint: string; mark: string };
 
 /**
  * What a role can do once it is in. Only pages that exist for that role and are on without a switch. Directors and
@@ -147,18 +147,21 @@ export function renderClubInviteText(model: ClubInviteEmailModel): string {
   ].join("\n");
 }
 
-const NAVY = "#003b5c";
-const NAVY_DEEP = "#002c45";
-const GOLD = "#f0b323";
-const GOLD_SOFT = "#fff5d7";
-const INK = "#243640";
-const MUTED = "#536872";
-const PURPLE = "#582c83";
-const FONT = "'Noto Sans','Segoe UI',Arial,Helvetica,sans-serif";
+export const NAVY = "#003b5c";
+export const NAVY_DEEP = "#002c45";
+export const GOLD = "#f0b323";
+export const GOLD_SOFT = "#fff5d7";
+export const INK = "#243640";
+export const MUTED = "#536872";
+export const PURPLE = "#582c83";
+/** Phone stacking and dark-mode colors for the designed invite emails; the platform frame's own dark rules do not reach these classes. */
+export const INVITE_STYLE_BLOCK = `<style>@media only screen and (max-width:480px){.ci-card{display:block!important;width:100%!important;padding-right:0!important;}.ci-hero{padding:20px!important;}}@media (prefers-color-scheme: dark){.ci-title{color:#ffffff!important;}.ci-muted{color:#a3b4bc!important;}.ci-fc,.ci-note{background:#1d2e38!important;}.ci-fc-text,.ci-note-text{color:#e3eaed!important;}.ci-pill{background:#0f2a3a!important;color:#e3eaed!important;}}</style>`;
 
-const eyebrow = (text: string, color = PURPLE) => `<p style="margin:0 0 10px;font-family:${FONT};font-size:12px;line-height:16px;letter-spacing:1.5px;font-weight:700;color:${color};">${escapeHtml(text.toUpperCase())}</p>`;
+export const FONT = "'Noto Sans','Segoe UI',Arial,Helvetica,sans-serif";
 
-function button(label: string, href: string) {
+export const eyebrow = (text: string, color = PURPLE) => `<p style="margin:0 0 10px;font-family:${FONT};font-size:12px;line-height:16px;letter-spacing:1.5px;font-weight:700;color:${color};">${escapeHtml(text.toUpperCase())}</p>`;
+
+export function button(label: string, href: string) {
   return [
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0;"><tr>`,
     `<td align="center" bgcolor="${NAVY}" style="background:${NAVY};border-radius:10px;mso-padding-alt:14px 28px;">`,
@@ -167,7 +170,7 @@ function button(label: string, href: string) {
   ].join("");
 }
 
-function step(index: number, title: string, text: string) {
+export function step(index: number, title: string, text: string) {
   return [
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;"><tr>`,
     `<td width="44" valign="top"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>`,
@@ -179,7 +182,7 @@ function step(index: number, title: string, text: string) {
 }
 
 /** Cards two across on a computer; a phone stacks them because each cell is a block under the media rule in `<style>`. */
-function featureGrid(features: Feature[]) {
+export function featureGrid(features: Feature[]) {
   const cells = features.map((feature) => [
     `<td class="ci-card" width="50%" valign="top" style="padding:0 6px 12px 0;">`,
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>`,
@@ -196,11 +199,11 @@ function featureGrid(features: Feature[]) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows.join("")}</table>`;
 }
 
-function pills(tools: Array<[string, string]>) {
+export function pills(tools: Array<[string, string]>) {
   return tools.map(([title]) => `<span class="ci-pill" style="display:inline-block;background:#e6f0f4;color:${NAVY};border-radius:999px;padding:5px 11px;margin:0 4px 6px 0;font-family:${FONT};font-size:13px;line-height:18px;">${escapeHtml(title)}</span>`).join("");
 }
 
-const paragraph = (html: string, extra = "") => `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};${extra}">${html}</p>`;
+export const paragraph = (html: string, extra = "") => `<p style="margin:0 0 14px;font-family:${FONT};font-size:15px;line-height:1.6;color:${INK};${extra}">${html}</p>`;
 
 export function renderClubInviteHtml(model: ClubInviteEmailModel): string {
   const features = featuresFor(model.role);
@@ -212,7 +215,7 @@ export function renderClubInviteHtml(model: ClubInviteEmailModel): string {
   )).join("<br />");
   return [
     // On a phone the feature cards stack. Clients that ignore this rule keep two columns, which still fits.
-    `<style>@media only screen and (max-width:480px){.ci-card{display:block!important;width:100%!important;padding-right:0!important;}.ci-hero{padding:20px!important;}}@media (prefers-color-scheme: dark){.ci-title{color:#ffffff!important;}.ci-muted{color:#a3b4bc!important;}.ci-fc,.ci-note{background:#1d2e38!important;}.ci-fc-text,.ci-note-text{color:#e3eaed!important;}.ci-pill{background:#0f2a3a!important;color:#e3eaed!important;}}</style>`,
+    INVITE_STYLE_BLOCK,
     // Hero
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;"><tr>`,
     `<td class="ci-hero" bgcolor="${NAVY}" style="background:${NAVY};background-image:linear-gradient(135deg,${NAVY_DEEP},${NAVY});border-radius:12px;border-bottom:5px solid ${GOLD};padding:28px;">`,

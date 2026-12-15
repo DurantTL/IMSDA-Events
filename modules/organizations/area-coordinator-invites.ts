@@ -1,6 +1,6 @@
 import "server-only";
 import { logError } from "@/lib/logger";
-import { conferenceModifier, conferenceRef, withArticle } from "@/modules/communications/branding-copy";
+import { conferenceModifier, conferenceRef } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
@@ -12,6 +12,8 @@ import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
+import { areaCoordinatorDesigned } from "@/modules/communications/designed-invite-emails";
+import { loadInviteContacts, type InviteContacts } from "@/modules/communications/invite-contacts";
 import {
   CLUB_INVITE_LIFETIME_DAYS,
   CLUB_INVITE_RESEND_COOLDOWN_MINUTES,
@@ -59,53 +61,30 @@ export function inviteMinistries(values: readonly string[] | undefined): ClubKin
   return parsed;
 }
 
-export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string; branding?: Branding }) {
+export function areaCoordinatorInviteEmailContent(rawInput: { name: string; email: string; branding?: Branding; contacts?: InviteContacts }) {
   const branding = rawInput.branding ?? DEFAULT_BRANDING;
   const product = branding.productName;
   const name = neutralizePlaceholders(rawInput.name.trim());
-  const signUpUrl = clubInviteSignUpUrl(rawInput.email, "area");
-  const signInUrl = new URL("/sign-in", getServerEnv().APP_BASE_URL).toString();
   return {
     subject: `You're invited to be an Area Coordinator on ${product}`,
-    bodyText: [
-      `Hello ${name || "there"},`,
-      "",
-      `${conferenceRef(branding, { capital: true })} has invited you as an Area Coordinator on ${product}, where clubs keep their rosters and register for conference events.`,
-      "",
-      "Setting up takes about 10 minutes. Keep this email open and your phone nearby.",
-      "",
-      "To accept:",
-      `1. Create your account: ${signUpUrl}`,
-      `   Use this email address: ${rawInput.email}. Your invite is tied to it.`,
-      "   Your password needs at least 14 characters. A short sentence works well.",
-      "2. Type in the six-digit code we email you. It works for 20 minutes, in the same browser where you signed up.",
-      "3. On your account page, find \"You're invited to be an Area Coordinator\" and choose Accept.",
-      "4. Turn on two-step sign-in when asked. Club pages hold young people's records, so it's required.",
-      "   We recommend \"This phone or computer\": you confirm it's you with your fingerprint, face or PIN instead of typing a code.",
-      "",
-      `Already have ${withArticle(product)} account? Sign in at ${signInUrl} with this email address, then do steps 3 and 4.`,
-      "If you're asked for an emailed code, choose Send a new code.",
-      "",
-      "What you'll see:",
-      "- Club coordination: the clubs of your ministry, view only, with ages but not birth dates.",
-      "- Each club's Monthly Records, points and club event registrations, all in one place.",
-      "- Help guides with pictures are under Help on your account page.",
-      "",
-      `This invite expires in ${CLUB_INVITE_LIFETIME_DAYS} days.`,
-      "",
-      `Questions? Contact ${conferenceModifier(branding)} youth department.`,
-      "",
-      "If you weren't expecting this, you can ignore it. Nothing happens unless you accept.",
-      "",
+    ...areaCoordinatorDesigned({
       product,
-    ].join("\n"),
+      name,
+      email: rawInput.email,
+      invitedBy: `${conferenceRef(branding, { capital: true })} has invited you as an Area Coordinator on ${product}, where clubs keep their rosters and register for conference events.`,
+      signUpUrl: clubInviteSignUpUrl(rawInput.email, "area"),
+      signInUrl: new URL("/sign-in", getServerEnv().APP_BASE_URL).toString(),
+      expiryDays: CLUB_INVITE_LIFETIME_DAYS,
+      contacts: rawInput.contacts,
+      departmentLabel: `${conferenceModifier(branding)} youth department`,
+    }),
   };
 }
 
 async function queueMessage(tx: Prisma.TransactionClient, invite: { id: string; email: string; name: string }, correlationId?: string) {
   return queueAccountInviteMessage(tx, {
     recipient: { email: invite.email, name: invite.name },
-    content: areaCoordinatorInviteEmailContent({ name: invite.name, email: invite.email, branding: await loadBranding(tx) }),
+    content: areaCoordinatorInviteEmailContent({ name: invite.name, email: invite.email, branding: await loadBranding(tx), contacts: await loadInviteContacts(tx) }),
     trigger: "AREA_COORDINATOR_INVITE_SENT",
     reference: { areaCoordinatorInviteId: invite.id },
     idempotencyPrefix: "area-coordinator-invite",
