@@ -5,7 +5,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ getServerEnv: dependencies.getServerEnv }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
 
-import { locationRegisterByLines, registerByPhrase, sharedRegisterByDate } from "@/modules/club-registrations/register-by";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ClubRegisterByLines } from "@/components/club-register-by-lines";
+import { closesSuffix, locationRegisterByLines, registerByPhrase, sharedRegisterByDate } from "@/modules/club-registrations/register-by";
 import { clubEventRegistrationSteps, locationRegisterByDates, type ClubEvent, type ClubEventSummary } from "@/modules/club-registrations/repository";
 
 beforeEach(() => {
@@ -48,6 +51,28 @@ describe("per-location register-by (display only)", () => {
   it("lists every location for the compact phrase when dates differ", () => {
     expect(registerByPhrase({ registrationClosesOn: null, locationRegisterBy: [{ name: "A", closesOn: "2027-03-01" }, { name: "B", closesOn: "2027-03-08" }] }))
       .toBe("A: register by March 1, 2027 · B: register by March 8, 2027");
+  });
+
+  it("keeps per-location lines when any pickable location has no date", () => {
+    const rows = locationRegisterByDates(clubEvent(null), [loc("Camp A", "2027-03-01", { sortOrder: 1 }), loc("Camp B", null, { sortOrder: 2 })] as never, new Date());
+    expect(rows).toEqual([{ name: "Camp A", closesOn: "2027-03-01" }, { name: "Camp B", closesOn: null }]);
+    const event = { registrationClosesOn: null, locationRegisterBy: rows };
+    expect(sharedRegisterByDate(event)).toBeNull();
+    expect(locationRegisterByLines(event)).toEqual(["Camp A: register by March 1, 2027", "Camp B: no deadline set"]);
+    expect(closesSuffix(event)).toBe("");
+  });
+
+  it("renders the lines only when dates differ", () => {
+    const differing = { registrationClosesOn: null, locationRegisterBy: [{ name: "A", closesOn: "2027-03-01" }, { name: "B", closesOn: "2027-03-08" }] };
+    const html = renderToStaticMarkup(createElement(ClubRegisterByLines, { event: differing }));
+    expect(html).toContain("A: register by March 1, 2027");
+    expect(html).toContain("B: register by March 8, 2027");
+    expect(renderToStaticMarkup(createElement(ClubRegisterByLines, { event: { registrationClosesOn: "2027-03-01", locationRegisterBy: [] } }))).toBe("");
+  });
+
+  it("gives the overview a closes-on tail only for one shared date", () => {
+    expect(closesSuffix({ registrationClosesOn: "2027-03-15", locationRegisterBy: [] })).toBe(" · closes March 15, 2027");
+    expect(closesSuffix({ registrationClosesOn: null, locationRegisterBy: [] })).toBe("");
   });
 
   it("drops the single date from the next-step text when locations differ", () => {

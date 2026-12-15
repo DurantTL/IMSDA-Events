@@ -266,15 +266,12 @@ export function clubLocationView(event: ClubEvent, location: ClubLocation, occup
   };
 }
 
-/** Each pickable location's own closing date for display before a club picks one; a closed location, or one with no date at all, is left out. */
+/** Each pickable location's own closing date for display before a club picks one; a closed location is left out, and one with no date at all has a null date. */
 export function locationRegisterByDates(event: ClubEvent, locations: readonly ClubLocation[], now: Date): LocationRegisterBy[] {
   return [...locations]
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
     .filter((location) => location.isActive && evaluateLocationPhase(event, location, now) !== "CLOSED")
-    .flatMap((location) => {
-      const closesOn = quotedClosingDate(event, location);
-      return closesOn ? [{ name: location.name, closesOn }] : [];
-    });
+    .map((location) => ({ name: location.name, closesOn: quotedClosingDate(event, location) ?? null }));
 }
 
 function pickDays(event: ClubEvent, location: LocationDateSource) {
@@ -407,12 +404,15 @@ export type ClubEventRegistrationStep = { key: string; text: string; href: strin
 export function clubEventRegistrationSteps(events: ClubEventSummary[], base: string): ClubEventRegistrationStep[] {
   return events
     .filter((event) => !event.registration && event.available && event.phase === "OPEN")
-    .map((event) => ({
-      key: event.id,
-      text: `${event.draft ? "Finish registering" : "Register"} for ${event.name}${sharedRegisterByDate(event) ? ` by ${formatCalendarDate(sharedRegisterByDate(event)!)}` : ""}.`,
-      href: `${base}/events/${event.id}`,
-      action: event.draft ? "Continue" : "Register",
-    }));
+    .map((event) => {
+      const sharedDate = sharedRegisterByDate(event);
+      return {
+        key: event.id,
+        text: `${event.draft ? "Finish registering" : "Register"} for ${event.name}${sharedDate ? ` by ${formatCalendarDate(sharedDate)}` : ""}.`,
+        href: `${base}/events/${event.id}`,
+        action: event.draft ? "Continue" : "Register",
+      };
+    });
 }
 
 /**
