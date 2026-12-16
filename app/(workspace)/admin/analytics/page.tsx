@@ -161,6 +161,7 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
             Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and the staff workspace is never measured. Rows older than 400 days are deleted.
           </p>
           <p><Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link></p>
+          <p className={`field-help ${styles.help}`}>Looking for club numbers? <Link className="text-button" href="/admin/analytics/community">Open Community health</Link> for club participation year over year.</p>
         </section>
 
         <section aria-labelledby="analytics-clubs" className="panel">

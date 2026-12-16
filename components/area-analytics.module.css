@@ -1,0 +1,23 @@
+/* Area Coordinator numbers (#1560). Text is 0.875rem or larger. */
+.stack { display: grid; gap: 20px; }
+.section { display: grid; gap: 12px; min-width: 0; }
+.section h3 { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.definitions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.definitions li { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-container); }
+.definitions strong { display: block; }
+.help { margin: 4px 0 0; }
+.charts { display: grid; gap: 20px; }
+.numbersLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 10px 13px;
+  border-radius: var(--radius-container);
+  background: var(--imsda-purple-soft);
+  color: var(--imsda-purple);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 600;
+}
+.numbersLink svg { flex: none; }

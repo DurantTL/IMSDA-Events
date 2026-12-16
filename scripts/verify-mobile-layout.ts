@@ -376,6 +376,8 @@ const pages: PageSpec[] = [
   { ...area("budget", `/account/area-clubs/events/${clubEventId}/budget`), expectText: /Budget sheet/ },
   // Master Guide approvals (#1698): the coordinator's list of candidates the club approved.
   { ...area("master-guide", "/account/area-clubs/master-guide"), expectText: /Master Guide approvals/ },
+  // Area numbers (#1560): follow-ups outstanding in the coordinator's own area and how quickly they are answered.
+  { ...area("area-numbers", "/account/area-clubs/analytics"), expectText: /Area numbers/ },
   // The optional Recognitions tool (#1683): the name list with its mark buttons, the add form, the totals and the hand-out list (switched on in seedRecognitions).
   { ...staff("recognitions", `/more/recognitions?event=${clubEventId}`, "system-admin"), expectText: /Recognitions/ },
   // The optional Event staffing sheet (#1678): the coordinator's switch, the activities, the gaps and the people (switched on in seedEventStaffing).
@@ -659,6 +661,7 @@ const pages: PageSpec[] = [
   { ...staff("public-club-forms-preview", "/admin/club-forms/public-page/preview", "system-admin"), expectText: /Preview: not published/ },
   staff("analytics", "/admin/analytics", "system-admin"),
   staff("analytics-site", "/admin/analytics/site", "system-admin"),
+  { ...staff("community-health", "/admin/analytics/community", "system-admin"), expectText: /Community health/ },
   staff("system-email", "/admin/email", "system-admin"),
   staff("system-readiness", "/admin/readiness", "system-admin"),
   staff("system-report", "/admin/system-report", "system-admin"),

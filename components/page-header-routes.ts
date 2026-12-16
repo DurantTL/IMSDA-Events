@@ -51,6 +51,7 @@ export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/admin/site-content" },
   { pattern: "/admin/analytics" },
   { pattern: "/admin/analytics/site" },
+  { pattern: "/admin/analytics/community" },
   { pattern: "/admin/organizations" },
   { pattern: "/admin/organizations/directory" },
   { pattern: "/admin/organizations/import" },
