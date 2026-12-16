@@ -52,15 +52,14 @@ describe("the Clubs sidebar", () => {
     expect([...clubsAdminNavigation.map((item) => item.href)].sort()).toEqual([
       "/admin/club-forms", "/admin/club-forms/public-page", "/admin/club-supplies", "/admin/clubs", "/admin/clubs/applications", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/clubs/health-import",
       "/admin/clubs/import", "/admin/clubs/leaders", "/admin/clubs/master-guide", "/admin/clubs/message-builder", "/admin/clubs/reports/year-end", "/admin/clubs/summary",
-      "/admin/clubs/transfers", "/admin/honors", "/admin/organizations/background-checks", "/admin/people",
+      "/admin/clubs/transfers", "/admin/honors", "/admin/people",
     ]);
     // Never a page a Clubs Administrator cannot open.
     for (const href of clubsAdminNavigation.map((item) => item.href)) {
       expect(href).not.toMatch(/^\/admin\/(accounts|team|settings|email|organizations$|master-award-rules)/);
     }
-    expect(clubsAdminNavigation.find((item) => item.href === "/admin/organizations/background-checks")?.label).toBe("Sterling Volunteers");
+    expect(clubsAdminNavigation.find((item) => item.href === "/admin/organizations/background-checks")).toBeUndefined();
     expect(clubsAdminActiveHref("/admin/clubs/invites")).toBe("/admin/clubs/leaders");
-    expect(clubsAdminActiveHref("/admin/organizations/background-checks")).toBe("/admin/organizations/background-checks");
     expect(clubsAdminActiveHref("/admin/clubs/reports/year-end")).toBe("/admin/clubs/reports/year-end");
     expect(clubsAdminActiveHref("/admin/clubs/reports/club-1/2026-10")).toBe("/admin/clubs/summary?view=records#monthly-records");
     expect(clubsAdminActiveHref("/admin/club-forms/some_form")).toBe("/admin/club-forms");

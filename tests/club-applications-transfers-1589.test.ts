@@ -381,7 +381,7 @@ describe("transfer queue views", () => {
     expect(staffQueueHref("unmatched")).toBe("/admin/clubs/transfers?view=unmatched");
   });
 
-  it("the page reads the view on the server and passes it in, and keeps the move approvals for system administrators", async () => {
+  it("the page reads the view on the server and passes it in, and shows the move approvals to a Clubs Administrator too", async () => {
     const element = await TransfersPage({ searchParams: Promise.resolve({ view: "overdue" }) }) as { props: { children: Array<{ type: unknown; props: { filter?: string } } | false> } };
     const queue = element.props.children.find((child) => child && (child as { type: unknown }).type === ClubTransferQueue) as { props: { filter: string } };
     expect(queue.props.filter).toBe("overdue");
@@ -390,7 +390,7 @@ describe("transfer queue views", () => {
     expect(element.props.children[2]).toBeTruthy();
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "u2", globalRole: null } });
     const clubsAdmin = await TransfersPage({ searchParams: Promise.resolve({}) }) as typeof element;
-    expect(clubsAdmin.props.children[2]).toBe(false);
+    expect(clubsAdmin.props.children[2]).toBeTruthy();
   });
 
   it("gives each card a stable id and a name heading, and sets Close apart from Finish and Override", () => {

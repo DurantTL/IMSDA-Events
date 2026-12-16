@@ -14,6 +14,7 @@ import {
 } from "@/components/club-home";
 import { ClubHomeRosterHealth } from "@/components/club-home-roster-health";
 import { SetupChecklistPanel } from "@/components/setup-checklist-panel";
+import { registerByPhrase } from "@/modules/club-registrations/register-by";
 import { UpcomingDeadlines } from "@/components/upcoming-deadlines";
 import { clubPortalComplianceReminderCounts } from "@/modules/background-checks/repository";
 import { complianceReminders } from "@/modules/background-checks/domain";
@@ -37,7 +38,6 @@ import {
 import { clubJumpLinks, clubPortalNavItems } from "@/modules/club-rosters/portal-nav";
 import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import { listRoster } from "@/modules/club-rosters/repository";
-import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import { clubEventRegistrationSteps, listClubEvents } from "@/modules/club-registrations/repository";
 import { listUpcomingDeadlines } from "@/modules/calendar/deadline-list";
 import { getClubReportYear } from "@/modules/club-reports/repository";
@@ -209,7 +209,8 @@ export default async function ClubHomePage({
     else if (events) {
       steps.push(...clubEventRegistrationSteps(events, base));
       for (const event of events) {
-        if (event.registrationClosesOn) deadlines[event.id] = `Register by ${formatCalendarDate(event.registrationClosesOn)}`;
+        const registerBy = registerByPhrase(event);
+        if (registerBy) deadlines[event.id] = registerBy;
       }
     }
     // Flags only, never blocks registration (#405, #479).

@@ -108,7 +108,7 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
     <>
       <AdminPageHeader path="/admin/club-forms" />
       <ListPage header={{ title: "Club forms", description, secondary: publicPageLink, below: <ClubFormsViewsStrip administration current="definitions" /> }} notices={notices}>
-      {user.globalRole === "SYSTEM_ADMIN" && <p className="field-help"><Link href="/admin/club-forms/made-form-samples">Sample forms for clubs</Link>: the ready-made forms a club&apos;s director can start a club-made form from.</p>}
+      <p className="field-help"><Link href="/admin/club-forms/made-form-samples">Sample forms for clubs</Link>: the ready-made forms a club&apos;s director can start a club-made form from.</p>
       <ClubFormDeletionRequestsAdmin requests={deletionRequests} />
       <section className="panel">
         <div className="report-table-wrap card-box">

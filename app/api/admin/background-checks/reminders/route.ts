@@ -1,5 +1,5 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { requireClubsAdministration } from "@/modules/organizations/access";
+import { requireSystemAdministrator } from "@/modules/organizations/access";
 import { backgroundCheckApiError } from "@/modules/background-checks/api-errors";
 import { sendSterlingReminders } from "@/modules/background-checks/reminders";
 import { sendReminderBodySchema } from "@/modules/background-checks/reminders-request";
@@ -13,7 +13,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const admin = await requireClubsAdministration();
+    const admin = await requireSystemAdministrator("System administrator access is required for Sterling Volunteers.");
     const body = sendReminderBodySchema.parse(await request.json().catch(() => ({})));
     const result = await sendSterlingReminders(body.selection, {
       fingerprint: body.fingerprint,

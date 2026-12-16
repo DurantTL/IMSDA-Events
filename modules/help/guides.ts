@@ -36,7 +36,6 @@ export const helpDestinations: Record<string, HelpDestination> = {
   // The Clubs Administrator's pages (#1882). Labels are the Clubs sidebar's own (`clubsAdminGroups`); every page is guarded by `hasClubsAdministration`.
   "club-summary": { id: "club-summary", label: "Club summary", path: "/admin/clubs/summary", scope: "Clubs" },
   "club-transfers": { id: "club-transfers", label: "Club member transfers", path: "/admin/clubs/transfers", scope: "Clubs" },
-  "club-sterling": { id: "club-sterling", label: "Sterling Volunteers", path: "/admin/organizations/background-checks", scope: "Clubs" },
   "club-monthly-records": { id: "club-monthly-records", label: "Monthly Records", path: clubsAdminRecordsHref, scope: "Clubs" },
   "club-review-records": { id: "club-review-records", label: "Review monthly records", path: "/admin/clubs/reports", scope: "Clubs" },
   "club-year-end": { id: "club-year-end", label: "Club Year-End Reports", path: "/admin/clubs/reports/year-end", scope: "Clubs" },

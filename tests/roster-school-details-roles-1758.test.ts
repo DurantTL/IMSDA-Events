@@ -34,7 +34,7 @@ vi.mock("@/components/admin-hub", () => ({ HubCardGroup: () => null }));
 vi.mock("@/components/admin-page-header", () => ({ AdminPageHeader: () => null }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ organization: { findUnique: mocks.organizationFindUnique }, clubOptionalFeature: { findUnique: vi.fn(async () => null) } }) }));
 vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinatorMaySeeClub: mocks.currentAreaCoordinatorViewerActive }));
-vi.mock("@/modules/background-checks/notes-access", () => ({ canSeeIssuesTextForAreaClub: () => true }));
+vi.mock("@/modules/background-checks/notes-access", () => ({ canSeeIssuesTextForAreaClub: () => true, canSeeIssuesText: () => false }));
 vi.mock("@/modules/club-rosters/guardians-access", () => ({
   resolveAreaGuardianViewer: mocks.resolveAreaGuardianViewer,
   resolveStaffGuardianViewer: mocks.resolveStaffGuardianViewer,

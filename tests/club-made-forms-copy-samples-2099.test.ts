@@ -33,6 +33,7 @@ const client = {
     findFirst: mocks.sampleFindFirst, findMany: mocks.sampleFindMany, findUnique: mocks.sampleFindUnique, create: mocks.sampleCreate,
     aggregate: mocks.sampleAggregate, updateMany: mocks.sampleUpdateMany, deleteMany: mocks.sampleDeleteMany,
   },
+  clubsAdministratorGrant: { findFirst: async () => null },
   clubMadeFormLink: { updateMany: mocks.linkUpdateMany, findUnique: mocks.linkFindUnique },
   clubMadeFormReply: { create: mocks.replyCreate },
   messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },

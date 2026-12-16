@@ -1,4 +1,4 @@
-import { requireClubsAdministration } from "@/modules/organizations/access";
+import { requireSystemAdministrator } from "@/modules/organizations/access";
 import { backgroundCheckApiError } from "@/modules/background-checks/api-errors";
 import { lookupBackgroundCheckName } from "@/modules/background-checks/repository";
 import { parsePageParam } from "@/lib/pagination";
@@ -13,7 +13,7 @@ import { withRequestContext } from "@/lib/request-context";
  */
 async function getHandler(request: Request) {
   try {
-    await requireClubsAdministration();
+    await requireSystemAdministrator("System administrator access is required for Sterling Volunteers.");
     const params = new URL(request.url).searchParams;
     const name = params.get("name") ?? "";
     // An empty name lists the rows and people, a page of each; page numbers are clamped on the server.

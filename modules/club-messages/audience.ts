@@ -16,6 +16,8 @@ export type ClubMessageAudienceResult = {
   recipients: ClubMessageRecipient[];
   /** Distinct valid addresses left out: an opt-out of all announcements or of this club's messages, or an address that cannot receive email. */
   skipped: number;
+  /** Of `recipients`, how many were found as a parent or guardian and how many as club staff or an adult (an address found as both counts as a parent). Counts only. */
+  groups: { parents: number; staff: number };
 };
 
 /** Only these roster member types have a parent or guardian to write to; the rest are adults. */
@@ -51,7 +53,7 @@ export async function resolveClubMessageAudience(
     });
   }
   if (audience.staff) or.push({ attendeeType: { in: staffTypes } });
-  if (or.length === 0) return { recipients: [], skipped: 0 };
+  if (or.length === 0) return { recipients: [], skipped: 0, groups: { parents: 0, staff: 0 } };
 
   const members = await client.clubRosterMember.findMany({
     where: { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", OR: or },
@@ -65,13 +67,17 @@ export async function resolveClubMessageAudience(
   });
 
   const found = new Map<string, string>();
-  const add = (email: string | null, name: string) => {
-    if (email && !found.has(email)) found.set(email, name.trim());
+  const parentEmails = new Set<string>();
+  const add = (email: string | null, name: string, parent = false) => {
+    if (email && !found.has(email)) {
+      found.set(email, name.trim());
+      if (parent) parentEmails.add(email);
+    }
   };
   for (const member of members) {
     const isParentType = (PARENT_MEMBER_TYPES as readonly string[]).includes(member.attendeeType);
     if (audience.parents && isParentType) {
-      for (const parent of member.parents) add(cleanEmail(parent.email), parent.name);
+      for (const parent of member.parents) add(cleanEmail(parent.email), parent.name, true);
     }
     if (audience.staff && (staffTypes as readonly string[]).includes(member.attendeeType)) {
       const name = member.person ? formatPersonName(member.person) : "";
@@ -79,7 +85,7 @@ export async function resolveClubMessageAudience(
     }
   }
   const emails = [...found.keys()].sort();
-  if (emails.length === 0) return { recipients: [], skipped: 0 };
+  if (emails.length === 0) return { recipients: [], skipped: 0, groups: { parents: 0, staff: 0 } };
 
   // An event-less message honours an opt-out of ALL announcements and this club's own (#2085), nothing else.
   const [optOuts, suppressed] = await Promise.all([
@@ -91,5 +97,6 @@ export async function resolveClubMessageAudience(
     if (announcementOptOutFor(optOuts, email, "", organizationId) !== null || suppressed.has(email)) continue;
     recipients.push({ email, name: found.get(email) ?? "" });
   }
-  return { recipients, skipped: emails.length - recipients.length };
+  const parents = recipients.filter((recipient) => parentEmails.has(recipient.email)).length;
+  return { recipients, skipped: emails.length - recipients.length, groups: { parents, staff: recipients.length - parents } };
 }

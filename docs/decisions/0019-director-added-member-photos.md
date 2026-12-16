@@ -1,6 +1,6 @@
 # 0019: Photos a club director adds for adult members (#1640)
 
-Status: DRAFT consent wording, waiting for Caleb's approval. The feature is built and switched OFF.
+Status: consent wording APPROVED by Caleb (Dec 15, 2026), version v1. The switch on Platform settings is still OFF until a system administrator turns it on.
 
 ## What is decided (Caleb, Dec 12, 2026)
 

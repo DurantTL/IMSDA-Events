@@ -1,7 +1,7 @@
 import "server-only";
 
 import { actorAttribution, requireRosterAccess, type ClubActor } from "@/modules/club-rosters/access";
-import { requireClubsAdministration, requireSystemAdministrator } from "@/modules/organizations/access";
+import { requireClubsAdministration } from "@/modules/organizations/access";
 
 /**
  * Who may work with club member transfers (#489):
@@ -29,10 +29,10 @@ export async function requireStaffTransferAccess(): Promise<StaffTransferActor> 
 
 /**
  * Event registration-move approvals (#489) move registrations and send waitlist offers for events a Clubs Administrator
- * is not assigned to, so they stay system-administrator only (#1232, the transfer queue itself is opened to the role).
+ * is not assigned to. Caleb opened them to an active Clubs Administrator on 2026-12-15, as the transfer queue itself is (#1232).
  */
 export async function requireStaffRegistrationMoveAccess(): Promise<StaffTransferActor> {
-  const user = await requireSystemAdministrator("System administrator access is required to approve registration moves.");
+  const user = await requireClubsAdministration("Clubs Administrator or system administrator access is required to approve registration moves.");
   return { userId: user.id };
 }
 
