@@ -27,7 +27,7 @@ export type DraftAuthor = { userId: string } | { accountId: string };
 /** A club may keep this many drafts, so a runaway script or an abandoned pile cannot grow without limit. */
 export const CLUB_DRAFTS_PER_CLUB = 50;
 
-export type MessageDraftSummary = { id: string; title: string; subject: string; updatedAt: string; updatedByName: string | null };
+export type MessageDraftSummary = { id: string; title: string; subject: string; updatedAt: string; updatedByName: string | null; sentAt: string | null };
 export type MessageDraftRecord = {
   id: string;
   title: string;
@@ -36,6 +36,8 @@ export type MessageDraftRecord = {
   document: DraftBlockDocument;
   updatedAt: string;
   updatedByName: string | null;
+  /** When the draft went to real people (#2190, step 5), or null. A sent draft is locked. */
+  sentAt: string | null;
 };
 
 /**
@@ -51,6 +53,7 @@ const select = {
   id: true, title: true, subject: true, preheader: true, document: true, updatedAt: true,
   updatedBy: { select: { displayName: true } },
   updatedByAccount: { select: { displayName: true } },
+  send: { select: { sentAt: true } },
 } satisfies Prisma.MessageDraftSelect;
 
 type Row = Prisma.MessageDraftGetPayload<{ select: typeof select }>;
@@ -63,6 +66,7 @@ function record(row: Row, scope: DraftScope): MessageDraftRecord {
   return {
     id: row.id, title: row.title, subject: row.subject, preheader: row.preheader, document: parsed.data,
     updatedAt: row.updatedAt.toISOString(), updatedByName: row.updatedBy?.displayName ?? row.updatedByAccount?.displayName ?? null,
+    sentAt: row.send?.sentAt.toISOString() ?? null,
   };
 }
 
@@ -75,16 +79,17 @@ export async function listDrafts(scope: DraftScope): Promise<MessageDraftSummary
     where: { organizationId: scope.organizationId },
     orderBy: { updatedAt: "desc" },
     take: 200,
-    select: { id: true, title: true, subject: true, updatedAt: true, updatedBy: { select: { displayName: true } }, updatedByAccount: { select: { displayName: true } } },
+    select: { id: true, title: true, subject: true, updatedAt: true, updatedBy: { select: { displayName: true } }, updatedByAccount: { select: { displayName: true } }, send: { select: { sentAt: true } } },
   });
   return rows.map((row) => ({
     id: row.id, title: row.title, subject: row.subject, updatedAt: row.updatedAt.toISOString(),
     updatedByName: row.updatedBy?.displayName ?? row.updatedByAccount?.displayName ?? null,
+    sentAt: row.send?.sentAt.toISOString() ?? null,
   }));
 }
 
-export async function getDraft(scope: DraftScope, id: string): Promise<MessageDraftRecord | null> {
-  const row = await getPrisma().messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select });
+export async function getDraft(scope: DraftScope, id: string, client: Pick<ReturnType<typeof getPrisma>, "messageDraft"> = getPrisma()): Promise<MessageDraftRecord | null> {
+  const row = await client.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select });
   return row ? record(row, scope) : null;
 }
 
@@ -114,14 +119,16 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
   // A club's document is held to the club block set here as well as in the route, so no caller can skip the check.
   if (scope.organizationId !== null) clubDraftDocumentSchema.parse(input.document);
   const result = await prisma.messageDraft.updateMany({
-    where: { id, organizationId: scope.organizationId, updatedAt: new Date(baseUpdatedAt) },
+    // A draft that has been sent is locked: what went out stays what the draft says.
+    where: { id, organizationId: scope.organizationId, updatedAt: new Date(baseUpdatedAt), send: { is: null } },
     data: {
       title: input.title, subject: input.subject, preheader: input.preheader,
       document: input.document as unknown as Prisma.InputJsonValue, ...authorFields(author).updated,
     },
   });
   if (result.count === 0) {
-    const exists = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true } });
+    const exists = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true, send: { select: { id: true } } } });
+    if (exists?.send) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent, so it cannot be changed. Start a new draft to send another email.");
     throw exists
       ? new MessageDraftError("STALE", "Someone else saved this draft after you opened it. Reload the page to see their version.")
       : new MessageDraftError("NOT_FOUND", "That draft could not be found.");
@@ -136,8 +143,14 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
 }
 
 export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: string) {
-  const result = await getPrisma().messageDraft.deleteMany({ where: { id, organizationId: scope.organizationId } });
-  if (result.count === 0) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  const prisma = getPrisma();
+  // A sent draft is the record of what went out: deleting it would cascade its send record away and let it look unsent.
+  const result = await prisma.messageDraft.deleteMany({ where: { id, organizationId: scope.organizationId, send: { is: null } } });
+  if (result.count === 0) {
+    const sent = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true } });
+    if (sent) throw new MessageDraftError("ALREADY_SENT", "This draft has been sent, so it cannot be deleted.");
+    throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  }
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_DELETED", entityType: "MessageDraft", entityId: id,
     summary: "Deleted a block email draft.", ...(scope.organizationId ? { metadata: { organizationId: scope.organizationId, ...accountMeta(author) } } : {}),

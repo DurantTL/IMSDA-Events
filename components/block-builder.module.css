@@ -47,3 +47,12 @@
 .cardTitle { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; color: var(--imsda-navy); overflow-wrap: anywhere; }
 .cardLink { display: inline-flex; align-items: center; min-height: var(--touch-target); color: var(--imsda-purple); font-weight: 600; }
 .newForm { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); align-items: end; margin: 0 0 16px; }
+.sendPanel { display: grid; gap: 12px; }
+.group { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.legend { padding: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.check { display: flex; gap: 8px; align-items: center; min-height: var(--touch-target); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.check input { width: 24px; height: 24px; }
+.confirmBox { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--imsda-purple); border-radius: var(--radius-card); background: var(--card); }
+.confirmCount { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); font-weight: 700; color: var(--imsda-navy); }
+.sentNote { margin: 0; padding: 10px 12px; border-left: 4px solid var(--green); border-radius: var(--radius-sm); background: var(--secondary-bg); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
