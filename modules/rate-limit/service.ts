@@ -1098,7 +1098,7 @@ export async function checkClubCalendarFeedRateLimit(request: Request, token: st
   const tokenHash = hashRateLimitIdentifier("club-calendar-feed-token", token, configuration);
   return evaluate([
     { policy: "club-calendar.feed.client", limit: 2000, windowSeconds: oneHour, identifierHashes: [client] },
-    { policy: "club-calendar.feed.token", limit: 240, windowSeconds: oneHour, identifierHashes: [tokenHash] },
+    { policy: "club-calendar.feed.token", limit: 5000, windowSeconds: oneHour, identifierHashes: [tokenHash] },
   ], configuration);
 }
 

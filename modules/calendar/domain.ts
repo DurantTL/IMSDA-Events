@@ -417,7 +417,7 @@ export const calendarStatusLabels: Record<CalendarItemStatus, string> = {
 };
 
 export function escapeIcsText(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1");
+  return value.replace(/\\/g, "\\\\").replace(/\r\n|\r|\n/g, "\\n").replace(/([,;])/g, "\\$1");
 }
 
 /** RFC 5545 folds content lines longer than 75 octets. */

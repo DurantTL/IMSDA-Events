@@ -304,8 +304,10 @@ function FeedLinkPanel({ organizationId, active }: { organizationId: string; act
   const [saved, setSaved] = useState("");
   const [url, setUrl] = useState("");
   const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmNew, setConfirmNew] = useState(false);
 
   async function make() {
+    setConfirmNew(false);
     setBusy(true);
     setFailed("");
     setSaved("");
@@ -353,7 +355,7 @@ function FeedLinkPanel({ organizationId, active }: { organizationId: string; act
         </div>
       ) : null}
       <div className={styles.actions}>
-        <button className="secondary-button" disabled={busy} onClick={() => void make()} type="button">
+        <button className="secondary-button" disabled={busy} onClick={() => (active ? setConfirmNew(true) : void make())} type="button">
           {active ? "Make a new link" : "Make a link"}
         </button>
         {active ? (
@@ -364,6 +366,19 @@ function FeedLinkPanel({ organizationId, active }: { organizationId: string; act
       </div>
       <p className={styles.meta}>{active ? "A link is on." : "No link is on."}</p>
       <FormMessage message={failed || saved} tone={failed ? "error" : "success"} />
+      <ConfirmDialog
+        busy={busy}
+        busyLabel="Making…"
+        confirmLabel="Make a new link"
+        destructive
+        error={failed}
+        onCancel={() => setConfirmNew(false)}
+        onConfirm={() => void make()}
+        open={confirmNew}
+        title="Make a new calendar link?"
+      >
+        <p>The old link stops working at once for every family who has it. You will need to share the new one.</p>
+      </ConfirmDialog>
       <ConfirmDialog
         busy={busy}
         busyLabel="Turning off…"
