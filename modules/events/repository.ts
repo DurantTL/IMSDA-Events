@@ -1,7 +1,7 @@
 import { eventBillsSponsoredPromoCodes } from "@/modules/promo-codes/church-sponsored";
 import { sumChurchSponsoredPromoCents } from "@/modules/promo-codes/church-sponsored-repository";
 import type { MembershipRecord } from "@/modules/access/authorization";
-import { findEffectiveMembership, hasActiveClubsAdministratorGrant } from "@/modules/access/club-event-access";
+import { campHeritageEventWhere, findEffectiveMembership, hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant } from "@/modules/access/club-event-access";
 import { Prisma } from "@prisma/client";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { getPrisma } from "@/lib/prisma";
@@ -41,8 +41,11 @@ export async function findActiveMembership(
 export async function eventAccessFilter(userId: string, isSystemAdmin: boolean, clubEvents: "include" | "exclude") {
   if (isSystemAdmin) return {};
   const own = { memberships: { some: { userId, status: "ACTIVE" as const } } };
-  if (clubEvents === "include" && await hasActiveClubsAdministratorGrant(userId)) return { OR: [own, { audience: "CLUB" as const }] };
-  return own;
+  const clubAdministrator = clubEvents === "include" && await hasActiveClubsAdministratorGrant(userId);
+  // A Youth Admin also gets every event held at Camp Heritage; like club events, they stay out of the "own staff events only" list.
+  const youthAdministrator = clubEvents === "include" && await hasActiveYouthAdministratorGrant(userId);
+  if (!clubAdministrator && !youthAdministrator) return own;
+  return { OR: [own, ...(clubAdministrator ? [{ audience: "CLUB" as const }] : []), ...(youthAdministrator ? [campHeritageEventWhere] : [])] };
 }
 
 /**

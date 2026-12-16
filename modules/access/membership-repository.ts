@@ -8,7 +8,7 @@ import { wouldRemoveLastActiveEventAdmin } from "@/modules/access/membership-rul
 import { hashPassword } from "@/modules/access/passwords";
 import { createOpaqueToken } from "@/modules/access/tokens";
 import { rolePermissions } from "@/modules/access/permissions";
-import { clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
 import { stripHealthAccess } from "@/modules/coordinator-health/membership-grants";
 import { stripInvoiceFinalizationAccess } from "@/modules/invoices/finalize-access";
 import { stripRegistrationOverrideAccess } from "@/modules/staff-registration-drafts/override-access";
@@ -58,6 +58,11 @@ export async function listActiveEventPermissionsForUser(
     const real = memberships.find((membership) => membership.eventId === eventId);
     byEvent.set(eventId, clubsAdministratorPermissions(real?.permissions) as EventPermission[]);
   }
+  // An active Youth Admin holds the same set on every event held at Camp Heritage.
+  for (const eventId of await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, eventIds)) {
+    const real = memberships.find((membership) => membership.eventId === eventId);
+    byEvent.set(eventId, clubsAdministratorPermissions(real?.permissions) as EventPermission[]);
+  }
   return byEvent;
 }
 
@@ -78,6 +83,7 @@ export async function listActiveEventRolesForUser(
   const byEvent = new Map(memberships.map((membership) => [membership.eventId, membership.role]));
   // An active Clubs Administrator is the event administrator of every club event (#1643).
   for (const eventId of await clubEventIdsAdministeredAsClubsAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
+  for (const eventId of await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
   return byEvent;
 }
 

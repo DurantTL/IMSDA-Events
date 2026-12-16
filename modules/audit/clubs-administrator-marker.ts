@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client";
-import { wasClubsAdministratorAccess } from "@/lib/clubs-administrator-access-record";
+import { wasClubsAdministratorAccess, wasYouthAdministratorAccess } from "@/lib/clubs-administrator-access-record";
 
 /** The `actorRole` an audit row carries when the actor had event access only through the Clubs Administrator role. */
 export const CLUBS_ADMINISTRATOR_ACTOR_ROLE = "CLUBS_ADMINISTRATOR";
+/** The `actorRole` when the actor had event access only through the Youth Admin role, on a Camp Heritage event. */
+export const YOUTH_ADMINISTRATOR_ACTOR_ROLE = "YOUTH_ADMINISTRATOR";
 
 /**
  * The audit marker for Clubs Administrators on club events (#1643). A row whose `eventId` and `actorUserId` match an
@@ -18,6 +20,7 @@ export function withClubsAdministratorMarker<Row extends AuditRowFields>(row: Ro
   if (typeof eventId !== "string" || typeof actorUserId !== "string") return row;
   if (metadata !== undefined && (metadata === null || typeof metadata !== "object" || Array.isArray(metadata))) return row;
   if (metadata && "actorRole" in metadata) return row;
-  if (!wasClubsAdministratorAccess(actorUserId, eventId)) return row;
-  return { ...row, metadata: { ...((metadata as Prisma.JsonObject | undefined) ?? {}), actorRole: CLUBS_ADMINISTRATOR_ACTOR_ROLE } };
+  const actorRole = wasClubsAdministratorAccess(actorUserId, eventId) ? CLUBS_ADMINISTRATOR_ACTOR_ROLE : wasYouthAdministratorAccess(actorUserId, eventId) ? YOUTH_ADMINISTRATOR_ACTOR_ROLE : null;
+  if (!actorRole) return row;
+  return { ...row, metadata: { ...((metadata as Prisma.JsonObject | undefined) ?? {}), actorRole } };
 }

@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { recordClubsAdministratorAccess } from "@/lib/clubs-administrator-access-record";
+import { recordClubsAdministratorAccess, recordYouthAdministratorAccess } from "@/lib/clubs-administrator-access-record";
 import type { MembershipRecord } from "@/modules/access/authorization";
 import { rolePermissions } from "@/modules/access/permissions";
 
@@ -15,7 +15,29 @@ import { rolePermissions } from "@/modules/access/permissions";
  * gets the EVENT_ADMIN role on top; on any other event only the real membership counts.
  */
 
+/**
+ * Youth Admins at Camp Heritage (Caleb, 2026-12-16: "youth director gets access to all events at Camp Heritage
+ * automatically"). An active Youth Admin holds the EVENT_ADMIN role's permission set on every event held at Camp Heritage,
+ * whatever its audience, with no staff assignment. EVENT_ADMIN leaves out health information, invoice finalizing and the
+ * registration-rule override, so those stay with a system administrator's one-by-one grants. Same rules as above: read from
+ * the database on every call, real memberships still apply and keep their extra grants, and nowhere else.
+ *
+ * An event is "held at Camp Heritage" when its location text names Camp Heritage, or it books lodging at the Camp Heritage
+ * property (`campHeritageEventWhere`).
+ */
+
 type Client = Prisma.TransactionClient | PrismaClient;
+
+/** The lodging property key of Camp Heritage (`modules/lodging/templates/camp-heritage.ts`). */
+const CAMP_HERITAGE_LODGING_KEY = "camp-heritage";
+
+/** The events held at Camp Heritage: the location text names it (any capitals), or the event books Camp Heritage lodging. */
+export const campHeritageEventWhere: Prisma.EventWhereInput = {
+  OR: [
+    { location: { contains: "camp heritage", mode: "insensitive" } },
+    { lodging: { is: { property: { is: { key: CAMP_HERITAGE_LODGING_KEY } } } } },
+  ],
+};
 
 /** Whether this staff user holds an active (not revoked) Clubs Administrator grant (#1225). Read fresh on every call. */
 export async function hasActiveClubsAdministratorGrant(userId: string, client: Client = getPrisma()): Promise<boolean> {
@@ -29,6 +51,11 @@ export async function hasActiveYouthAdministratorGrant(userId: string, client: C
   return Boolean(grant);
 }
 
+/** `campHeritageEventWhere` for an event already read: its location text and, when read, its lodging property key. */
+export function isCampHeritageEvent(event: { location: string | null; lodging?: { property: { key: string } } | null }): boolean {
+  return Boolean(event.location?.toLowerCase().includes("camp heritage")) || event.lodging?.property.key === CAMP_HERITAGE_LODGING_KEY;
+}
+
 /** Whether the event's audience is CLUB, read from the database and never from the request. */
 export async function isClubEvent(eventId: string, client: Client): Promise<boolean> {
   const event = await client.event.findUnique({ where: { id: eventId }, select: { audience: true } });
@@ -40,6 +67,25 @@ export async function clubEventIdsAdministeredAsClubsAdministrator(userId: strin
   if (eventIds.length === 0 || !(await hasActiveClubsAdministratorGrant(userId, client))) return new Set();
   const events = await client.event.findMany({ where: { id: { in: [...eventIds] }, audience: "CLUB" }, select: { id: true } });
   return new Set(events.map((event) => event.id));
+}
+
+/** The ids among `eventIds` held at Camp Heritage that this user administers through the Youth Admin role; empty for anyone else. */
+export async function campHeritageEventIdsAdministeredAsYouthAdministrator(userId: string, eventIds: readonly string[], client: Client = getPrisma()): Promise<Set<string>> {
+  if (eventIds.length === 0 || !(await hasActiveYouthAdministratorGrant(userId, client))) return new Set();
+  const events = await client.event.findMany({ where: { id: { in: [...eventIds] }, ...campHeritageEventWhere }, select: { id: true } });
+  return new Set(events.map((event) => event.id));
+}
+
+/** The membership an active Youth Admin holds on a Camp Heritage event: EVENT_ADMIN, plus the extra grants of a real active membership. */
+export function youthAdministratorMembership(userId: string, eventId: string, real: MembershipRecord | null): MembershipRecord {
+  return {
+    eventId,
+    userId,
+    role: "EVENT_ADMIN",
+    status: "ACTIVE",
+    permissions: real?.status === "ACTIVE" ? real.permissions : [],
+    viaYouthAdministrator: true,
+  };
 }
 
 /** The membership an active Clubs Administrator holds on a club event: EVENT_ADMIN, plus the extra grants of a real active membership. */
@@ -61,7 +107,8 @@ export function clubsAdministratorPermissions(realExtra: readonly MembershipReco
 
 /**
  * The membership this user holds on this event, as the permission checks see it: their real membership, raised to
- * EVENT_ADMIN when they are an active Clubs Administrator and the event is a club event. A real active EVENT_ADMIN
+ * EVENT_ADMIN when they are an active Clubs Administrator and the event is a club event, or an active Youth Admin and the event is
+ * held at Camp Heritage. A real active EVENT_ADMIN
  * membership is returned as it is (no extra query). Null when they hold neither.
  */
 export async function findEffectiveMembership(client: Client, userId: string, eventId: string): Promise<MembershipRecord | null> {
@@ -74,6 +121,10 @@ export async function findEffectiveMembership(client: Client, userId: string, ev
     // Remembered for this request so the audit rows it writes for this event carry the role (no query at write time).
     recordClubsAdministratorAccess(userId, eventId);
     return clubsAdministratorMembership(userId, eventId, real);
+  }
+  if ((await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, [eventId], client)).has(eventId)) {
+    recordYouthAdministratorAccess(userId, eventId);
+    return youthAdministratorMembership(userId, eventId, real);
   }
   return real;
 }

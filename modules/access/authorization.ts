@@ -18,6 +18,8 @@ export type MembershipRecord = {
   permissions: readonly EventPermission[];
   /** Set when the EVENT_ADMIN role comes from an active Clubs Administrator grant on a club event (#1643), not a staff assignment. */
   viaClubsAdministrator?: true;
+  /** Set when the EVENT_ADMIN role comes from an active Youth Admin grant on an event held at Camp Heritage, not a staff assignment. */
+  viaYouthAdministrator?: true;
 };
 
 export type MembershipLookup = (
