@@ -310,7 +310,7 @@ export type HealthViewer =
   | { kind: "CLUB_REGISTRAR"; organizationId: string; accountId: string }
   /** `kinds`: the ministries whose clubs this coordinator may open (#843). */
   | { kind: "AREA_COORDINATOR"; accountId: string; kinds: readonly ClubKindValue[] }
-  | { kind: "HEALTH_ROLE"; userId: string; eventIds: readonly string[] }
+  | { kind: "HEALTH_ROLE"; userId: string; eventIds: readonly string[]; viaYouthAdministrator?: true }
   /** `actAsId` is set when the administrator is acting as a club director (#442), so the audit shows it. */
   /**
    * `viaClubsAdministrator` (#1225, Caleb 2026-10-26) marks a Clubs Administrator who sees what a system administrator
@@ -353,13 +353,13 @@ export function viewerCanSeeEvent(viewer: HealthViewer, eventId: string) {
 /** Audit attribution: who, never what they saw. */
 export function healthAuditActor(viewer: HealthViewer): {
   actorUserId?: string;
-  metadata: { viewerKind: HealthViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: "CLUBS_ADMINISTRATOR" };
+  metadata: { viewerKind: HealthViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: "CLUBS_ADMINISTRATOR" | "YOUTH_ADMINISTRATOR" };
 } {
   switch (viewer.kind) {
     case "SYSTEM_ADMIN":
       return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind, ...(viewer.actAsId ? { actAsId: viewer.actAsId } : {}), ...(viewer.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" as const } : {}) } };
     case "HEALTH_ROLE":
-      return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind } };
+      return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind, ...(viewer.viaYouthAdministrator ? { actorRole: "YOUTH_ADMINISTRATOR" as const } : {}) } };
     case "AREA_COORDINATOR":
     case "CLUB_LEADER":
     case "CLUB_REGISTRAR":

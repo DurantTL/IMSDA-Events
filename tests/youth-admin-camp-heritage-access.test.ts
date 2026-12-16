@@ -51,6 +51,8 @@ import { listActiveEventPermissionsForUser, listActiveEventRolesForUser } from "
 import { rolePermissions } from "@/modules/access/permissions";
 import { runWithRequestScopedSet } from "@/lib/request-scoped-set";
 import { withClubsAdministratorMarker } from "@/modules/audit/clubs-administrator-marker";
+import { healthAuditActor } from "@/modules/health-records/domain";
+import { healthAuditActor as coordinatorHealthAuditActor } from "@/modules/coordinator-health/domain";
 import { eventAccessFilter, findActiveMembership } from "@/modules/events/repository";
 import { eventScopeForPermission } from "@/modules/staff-search/service";
 
@@ -88,6 +90,22 @@ describe("Youth Admin at Camp Heritage", () => {
     const listed = await listActiveEventPermissionsForUser(youth.id, [HERITAGE_TEXT]);
     expect(listed.get(HERITAGE_TEXT)).toEqual(expect.arrayContaining(["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES"]));
     expect(listed.get(HERITAGE_TEXT)).not.toContain("OVERRIDE_REGISTRATION_RULES");
+  });
+
+  it("also holds the extras on a Camp Heritage event where they are a real Event Admin, and when they are a Clubs Administrator too", async () => {
+    db.memberships = [{ eventId: HERITAGE_TEXT, userId: youth.id, role: "EVENT_ADMIN", status: "ACTIVE", permissions: [] }];
+    const real = await findActiveMembership(youth.id, HERITAGE_TEXT);
+    expect(real?.viaYouthAdministrator).toBeUndefined();
+    await expect(requirePermission(sessionFor(youth), HERITAGE_TEXT, "FINALIZE_INVOICES", findActiveMembership)).resolves.toBeTruthy();
+    // Still nothing extra on an event held elsewhere.
+    db.memberships = [{ eventId: ELSEWHERE, userId: youth.id, role: "EVENT_ADMIN", status: "ACTIVE", permissions: [] }];
+    await expect(requirePermission(sessionFor(youth), ELSEWHERE, "FINALIZE_INVOICES", findActiveMembership)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("labels a health view through the role as Youth Admin work in the audit actor", () => {
+    expect(healthAuditActor({ kind: "HEALTH_ROLE", userId: youth.id, eventIds: [HERITAGE_TEXT], viaYouthAdministrator: true }).metadata).toMatchObject({ actorRole: "YOUTH_ADMINISTRATOR" });
+    expect(healthAuditActor({ kind: "HEALTH_ROLE", userId: youth.id, eventIds: [HERITAGE_TEXT] }).metadata).not.toHaveProperty("actorRole");
+    expect(coordinatorHealthAuditActor({ kind: "HEALTH_ROLE", userId: youth.id, eventIds: [HERITAGE_TEXT], viaYouthAdministrator: true }).metadata).toMatchObject({ actorRole: "YOUTH_ADMINISTRATOR" });
   });
 
   it("lists the health events of a Youth Admin and nothing for anyone else or after a revoke", async () => {

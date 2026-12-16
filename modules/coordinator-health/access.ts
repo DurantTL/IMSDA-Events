@@ -30,7 +30,7 @@ export async function resolveStaffHealthViewer(): Promise<Extract<HealthViewer, 
   const eventIds = memberships.filter((membership) => membership.permissions.includes("VIEW_HEALTH_INFORMATION")).map((membership) => membership.eventId);
   // A Youth Admin also holds it on every event held at Camp Heritage (read from the database now, so a revoke applies at once).
   const allEventIds = [...new Set([...eventIds, ...(await campHeritageEventIdsForYouthHealth(user.id))])];
-  return allEventIds.length > 0 ? { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds } : null;
+  return allEventIds.length > 0 ? { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds, ...(eventIds.length === 0 ? { viaYouthAdministrator: true as const } : {}) } : null;
 }
 
 /** The signed-in Area Coordinator who passed the second step (checked inside `currentAreaCoordinator`), or null. */

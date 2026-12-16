@@ -85,7 +85,7 @@ export async function requireStaffHealthViewer(): Promise<HealthViewer> {
   // A Youth Admin also holds it on every event held at Camp Heritage (read from the database now, so a revoke applies at once).
   const allEventIds = [...new Set([...eventIds, ...(await campHeritageEventIdsForYouthHealth(user.id))])];
   if (allEventIds.length === 0) throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
-  return { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds };
+  return { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds, ...(eventIds.length === 0 ? { viaYouthAdministrator: true as const } : {}) };
 }
 
 /**

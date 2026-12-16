@@ -130,21 +130,26 @@ export function clubsAdministratorPermissions(realExtra: readonly MembershipReco
 /**
  * The membership this user holds on this event, as the permission checks see it: their real membership, raised to
  * EVENT_ADMIN when they are an active Clubs Administrator and the event is a club event, or an active Youth Admin and the event is
- * held at Camp Heritage. A real active EVENT_ADMIN
- * membership is returned as it is (no extra query). Null when they hold neither.
+ * held at Camp Heritage (who then also holds health information and invoice finalizing there, even with a real assignment).
+ * Null when they hold neither.
  */
 export async function findEffectiveMembership(client: Client, userId: string, eventId: string): Promise<MembershipRecord | null> {
   const real = await client.eventMembership.findUnique({
     where: { eventId_userId: { eventId, userId } },
     select: { eventId: true, userId: true, role: true, status: true, permissions: true },
   });
-  if (real?.status === "ACTIVE" && real.role === "EVENT_ADMIN") return real;
+  const realAdmin = real?.status === "ACTIVE" && real.role === "EVENT_ADMIN";
+  // An active Youth Admin on a Camp Heritage event also holds the role's extras (health information, invoice finalizing),
+  // whatever else they hold there, so this is read even when a real Event Admin assignment exists.
+  const atCampHeritage = (await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, [eventId], client)).has(eventId);
+  const withExtras = (membership: MembershipRecord): MembershipRecord => (atCampHeritage ? { ...membership, permissions: [...new Set([...membership.permissions, ...youthAdministratorExtraPermissions])] } : membership);
+  if (realAdmin) return withExtras(real);
   if ((await hasActiveClubsAdministratorGrant(userId, client)) && (await isClubEvent(eventId, client))) {
     // Remembered for this request so the audit rows it writes for this event carry the role (no query at write time).
     recordClubsAdministratorAccess(userId, eventId);
-    return clubsAdministratorMembership(userId, eventId, real);
+    return withExtras(clubsAdministratorMembership(userId, eventId, real));
   }
-  if ((await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, [eventId], client)).has(eventId)) {
+  if (atCampHeritage) {
     recordYouthAdministratorAccess(userId, eventId);
     return youthAdministratorMembership(userId, eventId, real);
   }
