@@ -23,6 +23,8 @@ vi.mock("@/lib/prisma", () => ({
     event: { findFirst: mocks.eventFindFirst, findMany: mocks.eventFindMany },
     $executeRaw: mocks.executeRaw,
     publicMetricDaily: { groupBy: mocks.groupBy, deleteMany: mocks.deleteMany },
+    publicPageDaily: { deleteMany: async () => ({ count: 0 }) },
+    publicErrorDaily: { deleteMany: async () => ({ count: 0 }) },
   }),
 }));
 vi.mock("@/lib/logger", () => ({ logWarn: mocks.logWarn, logError: vi.fn(), logInfo: vi.fn() }));
@@ -101,7 +103,7 @@ describe("the allowlists", () => {
 
   it("lists every staff workspace folder and the staff-only top-level pages, so a new one cannot be forgotten", () => {
     const folders = readdirSync("app/(workspace)", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-    for (const folder of [...folders, "archived-events", "select-event", "no-access"]) expect(staffWorkspaceSections as readonly string[], folder).toContain(folder);
+    for (const folder of [...folders, "archived-events", "select-event", "no-access", "check-in-station"]) expect(staffWorkspaceSections as readonly string[], folder).toContain(folder);
     expect(isStaffWorkspacePath("/community/posts")).toBe(true);
     expect(isStaffWorkspacePath("/events/public-camp")).toBe(false);
   });
@@ -357,6 +359,7 @@ describe("the summary and who can see it", () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "u", globalRole: "SYSTEM_ADMIN" } });
     const html = renderToStaticMarkup(createElement("div", null, await PublicAnalyticsPage({ searchParams: Promise.resolve({}) })));
     expect(html).toContain("Public analytics");
+    expect(html).toContain("/admin/analytics/site");
     expect(html).toContain("Nothing counted yet.");
   });
 });

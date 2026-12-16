@@ -61,6 +61,7 @@ describe("the registry", () => {
       "/more/reports/packets": `${notSearchable}: print view`,
       "/admin/event-templates/from-event": `${notSearchable}: setup step`,
       "/event-setup/from-template": `${notSearchable}: setup step`,
+      "/admin/analytics/site": `${notSearchable}: system administrators only, opened from the Public analytics page`,
       "/people/matches": `${notSearchable}: identity merging stays a human decision`,
       "/people/profile-updates": `${notSearchable}: system administrators only, like the identity queue`,
       "/people/anonymize": `${notSearchable}: system administrators only, each use is a human decision (#1519)`,
