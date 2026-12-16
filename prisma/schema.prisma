@@ -3582,6 +3582,8 @@ model Organization {
   staffTrainingRecords ClubStaffTrainingRecord[]
   clubLetterTemplates  ClubLetterTemplate[]
   clubUnits            ClubUnit[]
+  clubEquipmentItems   ClubEquipmentItem[]
+  clubEquipmentLoans   ClubEquipmentLoan[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -7462,6 +7464,7 @@ model ClubRosterMember {
   unitsAsCounselor    ClubUnit[]           @relation("ClubUnitCounselor")
   unitsAsCaptain      ClubUnit[]           @relation("ClubUnitCaptain")
   unitsAsScribe       ClubUnit[]           @relation("ClubUnitScribe")
+  equipmentLoans      ClubEquipmentLoan[]  @relation("ClubEquipmentBorrower")
   /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
   ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
   duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
@@ -14275,4 +14278,53 @@ model MessageDraftSend {
   draft MessageDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, sentAt])
+}
+
+/// A thing a club owns that can be lent (#1699, optional feature `club-equipment`): a tent, a stove, a first aid kit. A name,
+/// how many, its condition, where it is kept and a note. No photo is stored. Exactly one creator column is set: the attendee
+/// account of a director or deputy, or the staff user acting as the club's director (#442). Deleting an item deletes its loans.
+model ClubEquipmentItem {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  name               String
+  quantity           Int
+  condition          String   @db.VarChar(16)
+  location           String?
+  notes              String?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  loans        ClubEquipmentLoan[]
+
+  @@index([organizationId])
+}
+
+/// One lending of an item (#1699): how many, to whom (a person on the club's roster, kept as a name too so the history reads
+/// after they leave), the due date (a calendar date) and, once back, when and in what condition. Open while `returnedAt` is null.
+model ClubEquipmentLoan {
+  id                  String    @id @default(cuid())
+  organizationId      String
+  itemId              String
+  quantity            Int
+  borrowerMemberId    String?
+  borrowerName        String
+  dueDate             String    @db.VarChar(10)
+  lentAt              DateTime  @default(now())
+  returnedAt          DateTime?
+  returnedCondition   String?   @db.VarChar(16)
+  createdByAccountId  String?
+  createdByUserId     String?
+  returnedByAccountId String?
+  returnedByUserId    String?
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  item         ClubEquipmentItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  borrower     ClubRosterMember? @relation("ClubEquipmentBorrower", fields: [borrowerMemberId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, returnedAt])
+  @@index([itemId])
+  @@index([borrowerMemberId])
 }

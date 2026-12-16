@@ -3,6 +3,7 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { clubCalendarKindLabels, conferenceToday, type ClubCalendarKind } from "@/modules/club-calendar/domain";
+import { clubEquipmentStatus } from "@/modules/club-equipment/repository";
 import { listEnabledClubFeatures } from "@/modules/club-features/repository";
 import { loadRosterHealthCounts } from "@/modules/club-features/roster-health";
 import {
@@ -55,6 +56,10 @@ const statusReaders: Partial<Record<ClubOptionalFeatureKey, StatusReader>> = {
       where: { organizationId, clubYear, status: "ACTIVE", OR: [{ unitId: null }, { unitId: { notIn: unitIds } }] },
     });
     return `${plural(units.length, "unit")}, ${unplaced} not placed`;
+  },
+  "club-equipment": async (organizationId, _capabilities, now) => {
+    const { items, overdue } = await clubEquipmentStatus(organizationId, now);
+    return `${plural(items, "item")}, ${overdue} overdue`;
   },
   "completion-certificates": async (organizationId) => {
     // Counts what was printed; "ready to print" would read every honor and class completion, which is not cheap.

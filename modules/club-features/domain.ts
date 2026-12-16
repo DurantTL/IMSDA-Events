@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
@@ -26,6 +26,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "card-payments": "Take card payments through your church's account. Needs a payment account first.",
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one for each member.",
+  "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -72,6 +73,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "requirement-tracking": {
     title: "Requirement tracking",
     description: "Lets your director, deputy and registrar tick off an honor's requirements one by one for a member, with the date, who signed off and an optional note, and see the percent complete. When the last requirement is ticked, your director or deputy can mark the honor complete, which records it in the member's honor record. It is a record only: nothing is uploaded. It adds a Requirements button to a member's in-progress honors on your Honors page.",
+  },
+  "club-equipment": {
+    title: "Equipment and loans",
+    description: "Lets your director and deputy keep a list of what the club owns (tents, stoves, first aid kits) with how many, the condition and where it is kept, lend an item to a member or staff person with a due date, and take it back with the condition it came back in. It shows what is overdue. It is a record only: nothing is emailed, and no photos are stored. It adds an Equipment page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
