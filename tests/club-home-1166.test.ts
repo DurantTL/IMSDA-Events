@@ -53,7 +53,7 @@ const completeRoster = [person("1"), person("2", { age: 14, role: "Guide" }), pe
 const event = (overrides: Partial<ClubEventSummary> = {}): ClubEventSummary => ({
   id: "event-1", name: "Synthetic Camporee", startsAt: "2026-11-20T15:00:00.000Z", endsAt: "2026-11-22T17:00:00.000Z",
   timezone: "America/Chicago", location: "Camp Example", billingMode: "DEFERRED_ORGANIZATION_INVOICE", phase: "OPEN",
-  registrationClosesOn: null, registeredLocation: null, hasLocations: false, available: true, problem: null,
+  registrationClosesOn: null, registeredLocation: null, hasLocations: false, locationRegisterBy: [], available: true, problem: null,
   registration: null, draft: null, multipleTeams: false, teams: [], drafts: [], ...overrides,
 } as ClubEventSummary);
 const registered = (status: string, overrides: Partial<ClubEventSummary> = {}) =>
