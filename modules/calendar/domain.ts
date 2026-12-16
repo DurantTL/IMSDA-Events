@@ -416,12 +416,12 @@ export const calendarStatusLabels: Record<CalendarItemStatus, string> = {
   CANCELLED: "Cancelled",
 };
 
-function escapeIcsText(value: string) {
+export function escapeIcsText(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1");
 }
 
 /** RFC 5545 folds content lines longer than 75 octets. */
-function foldIcsLine(line: string) {
+export function foldIcsLine(line: string) {
   const encoder = new TextEncoder();
   if (encoder.encode(line).length <= 75) return line;
   const parts: string[] = [];
@@ -441,7 +441,7 @@ function foldIcsLine(line: string) {
   return parts.join("\r\n ");
 }
 
-function icsStamp(date: Date) {
+export function icsStamp(date: Date) {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 }
 

@@ -3578,6 +3578,7 @@ model Organization {
   clubDuesSettings ClubDuesSetting[] @relation("ClubDuesSettings")
   clubDuesMemberAmounts ClubDuesMemberAmount[] @relation("ClubDuesMemberAmounts")
   clubCalendarReminderSetting ClubCalendarReminderSetting?
+  clubCalendarFeedLink ClubCalendarFeedLink?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
   clubLetterTemplates  ClubLetterTemplate[]
@@ -7849,6 +7850,20 @@ model ClubCalendarReminderSetting {
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// A club's private calendar feed link (#1999). One row per club; the link itself is never stored, only the SHA-256 of
+/// its random token, so a database read cannot rebuild a working address. Replacing the link overwrites the hash and
+/// turning it off deletes the row, so the old address stops working at once. No row means no feed.
+model ClubCalendarFeedLink {
+  id                 String   @id @default(cuid())
+  organizationId     String   @unique
+  tokenHash          String   @unique @db.VarChar(64)
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }

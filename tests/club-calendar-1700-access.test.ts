@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     clubOptionalFeature: { findUnique: vi.fn() },
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
+    clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
   },
   writeAuditLog: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
@@ -119,6 +120,8 @@ describe("the calendar page", () => {
     expect(page).toContain("Synthetic Camporee");
     expect(page).toContain("Add a meeting, outing or deadline");
     expect(page).toContain("Reminder emails");
+    expect(page).toContain("Calendar link for families");
+    expect(page).toContain("Make a link");
     expect(page).toContain("Edit");
     expect(page).toContain("Delete");
   });
@@ -130,10 +133,12 @@ describe("the calendar page", () => {
     expect(page).toContain("Synthetic Camporee");
     expect(page).not.toContain("Add a meeting, outing or deadline");
     expect(page).not.toContain("Reminder emails");
+    expect(page).not.toContain("Calendar link for families");
     expect(page).not.toMatch(/>\s*Edit/);
     expect(page).not.toContain("Delete");
     // Viewers are never asked for the reminder setting at all.
     expect(mocks.prisma.clubCalendarReminderSetting.findUnique).not.toHaveBeenCalled();
+    expect(mocks.prisma.clubCalendarFeedLink.findUnique).not.toHaveBeenCalled();
   });
 
   it("says in words whether each entry is the club's or the conference's, not by colour alone", async () => {

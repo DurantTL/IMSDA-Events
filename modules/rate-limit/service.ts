@@ -1089,6 +1089,20 @@ export async function checkClubCalendarRateLimit(
 }
 
 /**
+ * Fetches of a club's private calendar feed address (#1999). Calendar apps poll on their own and many share a provider's
+ * address, so the per-client budget is generous; the per-address budget stops one leaked address being hammered.
+ */
+export async function checkClubCalendarFeedRateLimit(request: Request, token: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("club-calendar-feed-token", token, configuration);
+  return evaluate([
+    { policy: "club-calendar.feed.client", limit: 2000, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-calendar.feed.token", limit: 240, windowSeconds: oneHour, identifierHashes: [tokenHash] },
+  ], configuration);
+}
+
+/**
  * A club leader adding, changing or voiding a club ledger line (#1693): per client, per signed-in leader (an attendee account, or a
  * staff user acting as director), and per club. Generous: this is data entry, and the limits only stop scripted hammering.
  */

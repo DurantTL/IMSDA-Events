@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { CopyApplicationLink } from "@/components/copy-application-link";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -288,6 +289,98 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
   );
 }
 
+async function feedRequest(organizationId: string, method: "POST" | "DELETE") {
+  const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/feed`, { method });
+  const result = await response.json().catch(() => ({})) as { message?: string; url?: string };
+  if (!response.ok) throw new RequestError(result.message ?? "That could not be saved.");
+  return result;
+}
+
+/** The private feed for families' calendar apps: made, replaced or turned off here. The address is shown once, only right after it is made. */
+function FeedLinkPanel({ organizationId, active }: { organizationId: string; active: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [saved, setSaved] = useState("");
+  const [url, setUrl] = useState("");
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  async function make() {
+    setBusy(true);
+    setFailed("");
+    setSaved("");
+    try {
+      const result = await feedRequest(organizationId, "POST");
+      setUrl(result.url ?? "");
+      setSaved(savedMessage());
+      router.refresh();
+    } catch (caught) {
+      setFailed(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOff() {
+    setBusy(true);
+    setFailed("");
+    setSaved("");
+    try {
+      await feedRequest(organizationId, "DELETE");
+      setUrl("");
+      setConfirmOff(false);
+      setSaved(savedMessage());
+      router.refresh();
+    } catch (caught) {
+      setFailed(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="club-calendar-feed-heading" className={styles.panel}>
+      <h3 className={styles.panelHeading} id="club-calendar-feed-heading">Calendar link for families</h3>
+      <p className={styles.meta}>
+        Off until you make a link. Families add it to their own calendar app (Google, Apple, Outlook) and see this club&apos;s
+        meetings, outings and deadlines: the title, date, time and place. Notes are never included. Anyone who has the link can see
+        these items, so share it only with your club&apos;s families. Make a new link to stop the old one, or turn the link off.
+      </p>
+      {url ? (
+        <div className={styles.field}>
+          <p className={styles.meta}>Copy this link now. For your club&apos;s safety it is shown only once; make a new link if you lose it.</p>
+          <CopyApplicationLink label="Copy calendar link" noun="calendar link" url={url} />
+        </div>
+      ) : null}
+      <div className={styles.actions}>
+        <button className="secondary-button" disabled={busy} onClick={() => void make()} type="button">
+          {active ? "Make a new link" : "Make a link"}
+        </button>
+        {active ? (
+          <button className={`secondary-button ${styles.removeButton}`} disabled={busy} onClick={() => setConfirmOff(true)} type="button">
+            Turn off the link
+          </button>
+        ) : null}
+      </div>
+      <p className={styles.meta}>{active ? "A link is on." : "No link is on."}</p>
+      <FormMessage message={failed || saved} tone={failed ? "error" : "success"} />
+      <ConfirmDialog
+        busy={busy}
+        busyLabel="Turning off…"
+        confirmLabel="Turn off link"
+        destructive
+        error={failed}
+        onCancel={() => setConfirmOff(false)}
+        onConfirm={() => void turnOff()}
+        open={confirmOff}
+        title="Turn off the calendar link?"
+      >
+        <p>The link stops working at once for everyone who has it. You can make a new one later.</p>
+      </ConfirmDialog>
+    </section>
+  );
+}
+
 function dateText(entry: AgendaEntry) {
   return entry.startsOn === entry.endsOn ? dayLabel(entry.startsOn) : `${dayLabel(entry.startsOn)} to ${dayLabel(entry.endsOn)}`;
 }
@@ -313,7 +406,7 @@ function EntryRow({ organizationId, entry, canManage }: { organizationId: string
   );
 }
 
-export function ClubCalendar({ organizationId, view }: { organizationId: string; view: ClubCalendarView }) {
+export function ClubCalendar({ organizationId, view, feed = null }: { organizationId: string; view: ClubCalendarView; feed?: { active: boolean } | null }) {
   const base = `/account/clubs/${organizationId}/calendar`;
   const defaultDate = view.monthKey === view.todayMonthKey ? "" : `${view.monthKey}-01`;
   return (
@@ -342,6 +435,7 @@ export function ClubCalendar({ organizationId, view }: { organizationId: string;
         </details>
       ) : null}
       {view.canManage && view.reminder ? <ReminderSettings initial={view.reminder} organizationId={organizationId} /> : null}
+      {view.canManage && feed ? <FeedLinkPanel active={feed.active} organizationId={organizationId} /> : null}
     </>
   );
 }
