@@ -349,6 +349,8 @@ const pages: PageSpec[] = [
   club("certificates-print", "/certificates/print"),
   // Optional units (#1690): switched on for the club by this script's seed.
   { ...club("units", "/units"), expectText: /Units/ },
+  // Optional equipment and loans (#1699): switched on for the club by this script's seed.
+  { ...club("equipment", "/equipment"), expectText: /Equipment/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -1854,6 +1856,8 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
+  await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
@@ -2172,6 +2176,22 @@ async function seedSynthetic(prisma: PrismaClient) {
     create: { id: `${P}_unit`, organizationId: clubA, clubYear, name: "Blue Hawks", captainMemberId: unitPeople[0]?.id ?? null },
   });
   await prisma.clubRosterMember.updateMany({ where: { id: { in: unitPeople.map((member) => member.id) } }, data: { unitId: unit.id } });
+  // #1699: equipment is switched on for the audit club with one synthetic item lent to a rostered person, overdue (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-equipment" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-equipment" },
+  });
+  const equipmentItem = await prisma.clubEquipmentItem.upsert({
+    where: { id: `${P}_equipment_item` },
+    update: {},
+    create: { id: `${P}_equipment_item`, organizationId: clubA, name: "Six-person tent", quantity: 4, condition: "GOOD", location: "Church basement shelf" },
+  });
+  await prisma.clubEquipmentLoan.upsert({
+    where: { id: `${P}_equipment_loan` },
+    update: {},
+    create: { id: `${P}_equipment_loan`, organizationId: clubA, itemId: equipmentItem.id, borrowerMemberId: unitPeople[0]?.id ?? null, borrowerName: "Synthetic Borrower", quantity: 1, dueDate: "2020-01-15" },
+  });
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-ledger" } },

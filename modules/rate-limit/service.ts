@@ -1229,6 +1229,27 @@ export async function checkClubUnitsRateLimit(
 }
 
 /**
+ * A club leader adding, changing or deleting an equipment item, lending it or taking it back (#1699): per client, per
+ * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry,
+ * and the limits only stop scripted hammering.
+ */
+export async function checkClubEquipmentRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-equipment-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-equipment-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-equipment.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-equipment.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-equipment.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader starting or ending a card payment connection, or the conference changing one (#2093): per client, per
  * signed-in person and per club. Small on purpose: connecting is rare, and the limits only stop scripted hammering of the
  * payment provider's sign-in.
