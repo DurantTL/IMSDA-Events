@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains, insensitiveStartsWith } from "@/lib/server-search";
-import { campHeritageEventWhere, hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions, isCampHeritageEvent } from "@/modules/access/club-event-access";
+import { campHeritageEventWhere, hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions, youthAdministratorPermissions, isCampHeritageEvent } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
 import { findOtherRecordsForSearch, hasOtherRecordsAccess } from "@/modules/staff-search/other-records";
 import { eventAccessFilter } from "@/modules/events/repository";
@@ -451,7 +451,8 @@ function permissionsOnEvent(input: {
   if (input.systemAdmin) return [...eventPermissions];
   const active = input.membership?.status === "ACTIVE" ? input.membership : null;
   const extra = active?.permissions ?? [];
-  if ((input.clubsAdministrator && input.audience === "CLUB") || input.youthAtCampHeritage) return clubsAdministratorPermissions(extra);
+  if (input.youthAtCampHeritage) return youthAdministratorPermissions(extra);
+  if (input.clubsAdministrator && input.audience === "CLUB") return clubsAdministratorPermissions(extra);
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
 

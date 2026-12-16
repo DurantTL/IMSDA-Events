@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { campHeritageEventIdsForYouthHealth } from "@/modules/access/club-event-access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
 import type { requireRosterAccess } from "@/modules/club-rosters/access";
 import type { HealthViewer } from "@/modules/coordinator-health/domain";
@@ -27,7 +28,9 @@ export async function resolveStaffHealthViewer(): Promise<Extract<HealthViewer, 
   });
   // Re-check the grant itself, so a stale or odd row never widens access.
   const eventIds = memberships.filter((membership) => membership.permissions.includes("VIEW_HEALTH_INFORMATION")).map((membership) => membership.eventId);
-  return eventIds.length > 0 ? { kind: "HEALTH_ROLE", userId: user.id, eventIds } : null;
+  // A Youth Admin also holds it on every event held at Camp Heritage (read from the database now, so a revoke applies at once).
+  const allEventIds = [...new Set([...eventIds, ...(await campHeritageEventIdsForYouthHealth(user.id))])];
+  return allEventIds.length > 0 ? { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds } : null;
 }
 
 /** The signed-in Area Coordinator who passed the second step (checked inside `currentAreaCoordinator`), or null. */

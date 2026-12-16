@@ -18,8 +18,8 @@ import { rolePermissions } from "@/modules/access/permissions";
 /**
  * Youth Admins at Camp Heritage (Caleb, 2026-12-16: "youth director gets access to all events at Camp Heritage
  * automatically"). An active Youth Admin holds the EVENT_ADMIN role's permission set on every event held at Camp Heritage,
- * whatever its audience, with no staff assignment. EVENT_ADMIN leaves out health information, invoice finalizing and the
- * registration-rule override, so those stay with a system administrator's one-by-one grants. Same rules as above: read from
+ * whatever its audience, with no staff assignment, plus health information and invoice finalizing (Caleb, same day; the
+ * registration-rule override stays a system administrator's one-by-one grant). Same rules as above: read from
  * the database on every call, real memberships still apply and keep their extra grants, and nowhere else.
  *
  * An event is "held at Camp Heritage" when its location text names Camp Heritage, or it books lodging at the Camp Heritage
@@ -76,14 +76,36 @@ export async function campHeritageEventIdsAdministeredAsYouthAdministrator(userI
   return new Set(events.map((event) => event.id));
 }
 
-/** The membership an active Youth Admin holds on a Camp Heritage event: EVENT_ADMIN, plus the extra grants of a real active membership. */
+/**
+ * What a Youth Admin holds on a Camp Heritage event beyond the EVENT_ADMIN role: health information and invoice finalizing
+ * (Caleb, 2026-12-16: "they will need health stuff and invoice finalizing"). Never part of a role, so they are added here, for
+ * this role on these events only. The override of registration rules stays a system administrator's one-by-one grant.
+ */
+export const youthAdministratorExtraPermissions = ["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES"] as const;
+
+/** The permissions a Youth Admin holds on a Camp Heritage event: the EVENT_ADMIN set, the extras above, and a real membership's grants. */
+export function youthAdministratorPermissions(realExtra: readonly MembershipRecord["permissions"][number][] = []) {
+  return [...new Set([...rolePermissions.EVENT_ADMIN, ...youthAdministratorExtraPermissions, ...realExtra])];
+}
+
+/**
+ * The ids of every open event held at Camp Heritage when this user is an active Youth Admin; empty for anyone else. The health
+ * viewers read it as the events whose health information they may open (the event's own window and notice rules still apply).
+ */
+export async function campHeritageEventIdsForYouthHealth(userId: string, client: Client = getPrisma()): Promise<string[]> {
+  if (!(await hasActiveYouthAdministratorGrant(userId, client))) return [];
+  const events = await client.event.findMany({ where: { archivedAt: null, isBillingContainer: false, ...campHeritageEventWhere }, select: { id: true } });
+  return events.map((event) => event.id);
+}
+
+/** The membership an active Youth Admin holds on a Camp Heritage event: EVENT_ADMIN, plus the extras above and the grants of a real active membership. */
 export function youthAdministratorMembership(userId: string, eventId: string, real: MembershipRecord | null): MembershipRecord {
   return {
     eventId,
     userId,
     role: "EVENT_ADMIN",
     status: "ACTIVE",
-    permissions: real?.status === "ACTIVE" ? real.permissions : [],
+    permissions: [...new Set([...(real?.status === "ACTIVE" ? real.permissions : []), ...youthAdministratorExtraPermissions])],
     viaYouthAdministrator: true,
   };
 }

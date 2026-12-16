@@ -8,7 +8,7 @@ import { wouldRemoveLastActiveEventAdmin } from "@/modules/access/membership-rul
 import { hashPassword } from "@/modules/access/passwords";
 import { createOpaqueToken } from "@/modules/access/tokens";
 import { rolePermissions } from "@/modules/access/permissions";
-import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions, youthAdministratorPermissions } from "@/modules/access/club-event-access";
 import { stripHealthAccess } from "@/modules/coordinator-health/membership-grants";
 import { stripInvoiceFinalizationAccess } from "@/modules/invoices/finalize-access";
 import { stripRegistrationOverrideAccess } from "@/modules/staff-registration-drafts/override-access";
@@ -61,7 +61,7 @@ export async function listActiveEventPermissionsForUser(
   // An active Youth Admin holds the same set on every event held at Camp Heritage.
   for (const eventId of await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, eventIds)) {
     const real = memberships.find((membership) => membership.eventId === eventId);
-    byEvent.set(eventId, clubsAdministratorPermissions(real?.permissions) as EventPermission[]);
+    byEvent.set(eventId, youthAdministratorPermissions([...(real?.permissions ?? []), ...(byEvent.get(eventId) ?? [])]) as EventPermission[]);
   }
   return byEvent;
 }

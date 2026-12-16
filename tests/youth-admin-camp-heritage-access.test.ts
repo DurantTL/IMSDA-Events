@@ -31,8 +31,8 @@ function fakeClient() {
         const event = db.events.find((candidate) => candidate.id === where.id);
         return event ? { audience: event.audience } : null;
       },
-      findMany: async ({ where }: { where: { id: { in: string[] } } & { OR?: Array<Record<string, unknown>> } }) =>
-        db.events.filter((event) => where.id.in.includes(event.id) && matchesCampHeritage(event, where)),
+      findMany: async ({ where }: { where: { id?: { in: string[] } } & { OR?: Array<Record<string, unknown>> } }) =>
+        db.events.filter((event) => (!where.id || where.id.in.includes(event.id)) && matchesCampHeritage(event, where)),
     },
     eventMembership: {
       findUnique: async ({ where }: { where: { eventId_userId: { eventId: string; userId: string } } }) =>
@@ -46,7 +46,7 @@ function fakeClient() {
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => fakeClient() }));
 
 import { effectivePermissions, requirePermission, type Session } from "@/modules/access/authorization";
-import { campHeritageEventWhere, isCampHeritageEvent } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsForYouthHealth, campHeritageEventWhere, isCampHeritageEvent } from "@/modules/access/club-event-access";
 import { listActiveEventPermissionsForUser, listActiveEventRolesForUser } from "@/modules/access/membership-repository";
 import { rolePermissions } from "@/modules/access/permissions";
 import { runWithRequestScopedSet } from "@/lib/request-scoped-set";
@@ -80,10 +80,21 @@ describe("Youth Admin at Camp Heritage", () => {
     }
   });
 
-  it("never gets health information, invoice finalizing or the registration-rule override", async () => {
-    for (const permission of ["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES", "OVERRIDE_REGISTRATION_RULES"] as const) {
-      await expect(requirePermission(sessionFor(youth), HERITAGE_TEXT, permission, findActiveMembership)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  it("also holds health information and invoice finalizing, but never the registration-rule override", async () => {
+    for (const permission of ["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES"] as const) {
+      await expect(requirePermission(sessionFor(youth), HERITAGE_TEXT, permission, findActiveMembership)).resolves.toBeTruthy();
     }
+    await expect(requirePermission(sessionFor(youth), HERITAGE_TEXT, "OVERRIDE_REGISTRATION_RULES", findActiveMembership)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    const listed = await listActiveEventPermissionsForUser(youth.id, [HERITAGE_TEXT]);
+    expect(listed.get(HERITAGE_TEXT)).toEqual(expect.arrayContaining(["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES"]));
+    expect(listed.get(HERITAGE_TEXT)).not.toContain("OVERRIDE_REGISTRATION_RULES");
+  });
+
+  it("lists the health events of a Youth Admin and nothing for anyone else or after a revoke", async () => {
+    expect((await campHeritageEventIdsForYouthHealth(youth.id)).sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
+    expect(await campHeritageEventIdsForYouthHealth("user-plain")).toEqual([]);
+    db.youthGrants[0].revokedAt = new Date("2026-12-17T00:00:00Z");
+    expect(await campHeritageEventIdsForYouthHealth(youth.id)).toEqual([]);
   });
 
   it("holds nothing on an event held somewhere else", async () => {
@@ -103,7 +114,7 @@ describe("Youth Admin at Camp Heritage", () => {
     expect([...(await listActiveEventRolesForUser(youth.id, ids)).keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
     const permissions = await listActiveEventPermissionsForUser(youth.id, ids);
     expect([...permissions.keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
-    expect(permissions.get(HERITAGE_TEXT)).not.toContain("VIEW_HEALTH_INFORMATION");
+    expect(permissions.get(HERITAGE_TEXT)).toContain("VIEW_HEALTH_INFORMATION");
   });
 
   it("keeps the extra grants of a real active membership, and ignores an inactive one", async () => {
@@ -112,7 +123,8 @@ describe("Youth Admin at Camp Heritage", () => {
     expect(membership?.role).toBe("EVENT_ADMIN");
     expect(effectivePermissions(youth, membership)).toContain("VIEW_HEALTH_INFORMATION");
     db.memberships[0].status = "INACTIVE";
-    expect((await findActiveMembership(youth.id, HERITAGE_TEXT))?.permissions).toEqual([]);
+    // An inactive membership adds nothing: only the role's own extras remain.
+    expect((await findActiveMembership(youth.id, HERITAGE_TEXT))?.permissions).toEqual(["VIEW_HEALTH_INFORMATION", "FINALIZE_INVOICES"]);
   });
 
   it("marks the audit row of an access that came only through the role", async () => {

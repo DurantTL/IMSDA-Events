@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ eventMembership: { findMany: mocks.membershipFindMany } }) }));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ youthAdministratorGrant: { findFirst: async () => null }, event: { findMany: async () => [] }, eventMembership: { findMany: mocks.membershipFindMany } }) }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 // `currentAreaCoordinator` is the stub, except in the act-as test below, which runs the real one over a staff-only session.
 vi.mock("@/modules/organizations/area-coordinators", async (importOriginal) => {
