@@ -103,6 +103,14 @@ describe("the staff club page's club year (#541)", () => {
     expect(elements(await open("2027-28")).some((element) => element.type === ClubGuardiansPanel)).toBe(false);
   });
 
+  it("shows the Sterling notes to a system administrator only, never to a Clubs Administrator (Caleb, 2026-12-15)", async () => {
+    const notes = async () => (elements(await open()).find((element) => element.type === ClubOverview)?.props as { backgroundChecks: { includeNotes: boolean } }).backgroundChecks.includeNotes;
+    expect(await notes()).toBe(true);
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "clubs-1", globalRole: null } });
+    mocks.isClubsAdmin.mockResolvedValue(true);
+    expect(await notes()).toBe(false);
+  });
+
   it("still falls back to the current year beyond the directory's range", async () => {
     expect(elements(await open("2022-23")).find((element) => element.type === ClubOverview)?.props).toMatchObject({ rosterYear: "2026-27" });
   });

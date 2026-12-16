@@ -5,6 +5,7 @@ import { EventLocationError, eventLocationErrorStatus, locationBusyMessage } fro
 import { PublicRegistrationError } from "@/modules/forms/public-repository";
 import { GroupRegistrationError } from "@/modules/group-registrations/repository";
 import { ClassSelectionError } from "@/modules/honors/enrollment-repository";
+import { publicRemovalErrorCode } from "@/modules/legal-holds/removal-guard";
 import { RegistrationAmendmentError } from "@/modules/registrations/amendments-repository";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -14,6 +15,8 @@ export function groupAmendmentMessage(error: RegistrationAmendmentError) {
   switch (error.code) {
     case "ATTENDEE_HAS_HISTORY":
       return "That person has already checked in, so they can't be removed here. Keep them, or ask the event team.";
+    case "ATTENDEE_UNDER_HOLD":
+      return "That person can't be removed from this registration right now. Keep them, or ask the event team.";
     case "ATTENDEE_IDENTITY_CHANGED":
       return "A person's name can't be changed here. Remove them and add the right person, or ask the event team.";
     case "PAYMENT_ADJUSTMENT_REQUIRED":
@@ -82,7 +85,7 @@ export function groupRegistrationApiError(error: unknown, action: string) {
       const clientId = (issue as { clientId?: unknown }).clientId;
       return { key: issue.key, message: issue.message, clientId: typeof clientId === "string" ? clientId : null };
     });
-    return Response.json({ error: error.code, message: groupAmendmentMessage(error), issues }, { status, headers: noStore });
+    return Response.json({ error: publicRemovalErrorCode(error.code), message: groupAmendmentMessage(error), issues }, { status, headers: noStore });
   }
   if (error instanceof ClassSelectionError) {
     const status = error.code === "NOT_REGISTERED" || error.code === "ATTENDEE_NOT_FOUND"

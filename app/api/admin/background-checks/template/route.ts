@@ -1,4 +1,4 @@
-import { requireClubsAdministration } from "@/modules/organizations/access";
+import { requireSystemAdministrator } from "@/modules/organizations/access";
 import { backgroundCheckApiError } from "@/modules/background-checks/api-errors";
 import { rosterBackgroundCsvTemplate, sterlingCsvTemplate } from "@/modules/background-checks/domain";
 import { withRequestContext } from "@/lib/request-context";
@@ -10,7 +10,7 @@ import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-
  */
 async function getHandler(request: Request) {
   try {
-    await requireClubsAdministration();
+    await requireSystemAdministrator("System administrator access is required for Sterling Volunteers.");
     const sterling = new URL(request.url).searchParams.get("format") === "sterling";
     return csvDownloadResponse(sterling ? sterlingCsvTemplate() : rosterBackgroundCsvTemplate(), exportFileName({ scope: "sterling-volunteers", kind: sterling ? "export-template" : "roster-template" }), { bom: false });
   } catch (error) {

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -8,7 +9,7 @@ import { madeFormsLeaderOnly } from "@/modules/club-made-forms/access";
 import { parseMadeFormInput, readStoredMadeForm, type MadeFormInput } from "@/modules/club-made-forms/domain";
 
 /**
- * The conference's sample club-made forms (#2099). System administrators manage them; every club's director and deputy
+ * The conference's sample club-made forms (#2099). System administrators and Clubs Administrators manage them; every club's director and deputy
  * can start a draft from an active one (`startMadeFormFromSample` in copy.ts). A sample has no link to any club, and
  * the same validation as a club's own form applies on save. Audit rows hold ids and counts only.
  */
@@ -17,9 +18,11 @@ const NOT_FOUND = () => new ClubFormError("MADE_FORM_SAMPLE_NOT_FOUND", "That sa
 
 export type SampleAdmin = { id: string; globalRole?: string | null };
 
-/** Checked again inside every management function: system administrators only. */
-function systemAdministratorOnly(admin: SampleAdmin) {
-  if (admin.globalRole !== "SYSTEM_ADMIN") throw new ClubFormError("FORBIDDEN", "System administrator access is required to manage sample forms.");
+/** Checked again inside every management function: a system administrator or an active Clubs Administrator (Caleb, 2026-12-15). */
+async function sampleAdministratorOnly(admin: SampleAdmin) {
+  if (admin.globalRole !== "SYSTEM_ADMIN" && !(await isActiveClubsAdministrator(admin.id))) {
+    throw new ClubFormError("FORBIDDEN", "Clubs Administrator or system administrator access is required to manage sample forms.");
+  }
   return admin;
 }
 
@@ -36,7 +39,7 @@ export async function listActiveMadeFormSamples(viewer: ClubFormsViewer, organiz
 }
 
 export async function listMadeFormSamplesForAdmin(admin: SampleAdmin) {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   const rows = await getPrisma().clubMadeFormSample.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], take: 100, select: sampleSelect });
   return rows.map((row) => {
     const form = readStoredMadeForm(row);
@@ -47,14 +50,14 @@ export async function listMadeFormSamplesForAdmin(admin: SampleAdmin) {
 export type MadeFormSampleRow = Awaited<ReturnType<typeof listMadeFormSamplesForAdmin>>[number];
 
 export async function getMadeFormSampleForEdit(admin: SampleAdmin, sampleId: string): Promise<{ id: string; isActive: boolean; form: MadeFormInput | null; name: string }> {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   const row = await getPrisma().clubMadeFormSample.findUnique({ where: { id: sampleId }, select: sampleSelect });
   if (!row) throw NOT_FOUND();
   return { id: row.id, isActive: row.isActive, name: row.name, form: readStoredMadeForm(row) };
 }
 
 export async function createMadeFormSample(admin: SampleAdmin, rawInput: unknown) {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   const input = parseMadeFormInput(rawInput);
   return getPrisma().$transaction(async (tx) => {
     const last = await tx.clubMadeFormSample.aggregate({ _max: { sortOrder: true } });
@@ -75,7 +78,7 @@ export async function createMadeFormSample(admin: SampleAdmin, rawInput: unknown
 }
 
 export async function updateMadeFormSample(admin: SampleAdmin, sampleId: string, rawInput: unknown) {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   const input = parseMadeFormInput(rawInput);
   return getPrisma().$transaction(async (tx) => {
     const updated = await tx.clubMadeFormSample.updateMany({ where: { id: sampleId }, data: { name: input.name, note: input.note, questions: input.questions, updatedByUserId: admin.id } });
@@ -94,7 +97,7 @@ export async function updateMadeFormSample(admin: SampleAdmin, sampleId: string,
 
 /** Hides a sample from clubs, or shows it again. Drafts already started from it are not touched. */
 export async function setMadeFormSampleActive(admin: SampleAdmin, sampleId: string, isActive: boolean) {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   return getPrisma().$transaction(async (tx) => {
     const updated = await tx.clubMadeFormSample.updateMany({ where: { id: sampleId }, data: { isActive, updatedByUserId: admin.id } });
     if (updated.count === 0) throw NOT_FOUND();
@@ -112,7 +115,7 @@ export async function setMadeFormSampleActive(admin: SampleAdmin, sampleId: stri
 
 /** Deletes a sample. Forms clubs started from it are their own rows and stay. */
 export async function deleteMadeFormSample(admin: SampleAdmin, sampleId: string) {
-  systemAdministratorOnly(admin);
+  await sampleAdministratorOnly(admin);
   return getPrisma().$transaction(async (tx) => {
     const deleted = await tx.clubMadeFormSample.deleteMany({ where: { id: sampleId } });
     if (deleted.count === 0) throw NOT_FOUND();

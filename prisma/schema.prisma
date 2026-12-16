@@ -14210,7 +14210,32 @@ model MessageDraft {
   organization Organization? @relation("MessageDraftClub", fields: [organizationId], references: [id], onDelete: Cascade)
   createdByAccount AttendeeAccount? @relation("MessageDraftCreatedByAccount", fields: [createdByAccountId], references: [id], onDelete: SetNull)
   updatedByAccount AttendeeAccount? @relation("MessageDraftUpdatedByAccount", fields: [updatedByAccountId], references: [id], onDelete: SetNull)
+  /// Set once the draft has gone to real people (#2190, step 5). A sent draft is locked and cannot be sent again.
+  send MessageDraftSend?
 
   @@index([updatedAt])
   @@index([organizationId, updatedAt])
+}
+
+/// The one send of a club's block email draft (#2190, step 5). `draftId` is unique, so the database refuses a second send
+/// of the same draft even from two requests at once; `requestId` lets a repeat of the same press return the first result.
+/// Holds counts and the audience choice only (never an address or a name). The outbox rows carry this id in their metadata.
+model MessageDraftSend {
+  id              String   @id @default(cuid())
+  draftId         String   @unique
+  organizationId  String
+  requestId       String   @db.VarChar(64)
+  recipientCount  Int
+  skippedCount    Int      @default(0)
+  parentCount     Int      @default(0)
+  staffCount      Int      @default(0)
+  /// The audience choice: parents, staff, class levels, staff types.
+  audience        Json
+  sentByAccountId String?
+  sentByUserId    String?
+  sentAt          DateTime @default(now())
+
+  draft MessageDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, sentAt])
 }

@@ -26,6 +26,7 @@ function event(overrides: Partial<ClubEventSummary> & { id: string }): ClubEvent
     draft: null,
     registeredLocation: null,
     hasLocations: false,
+    locationRegisterBy: [],
     multipleTeams: false,
     teams: [],
     drafts: [],
@@ -69,5 +70,19 @@ describe("ClubEventList (#478)", () => {
     );
     expect(markup).toContain("Not open for clubs yet");
     expect(markup).not.toContain("/events/evt-1");
+  });
+});
+
+describe("register-by lines on the events list", () => {
+  const differing = [{ name: "Camp A", closesOn: "2027-03-01" }, { name: "Camp B", closesOn: "2027-03-08" }];
+  const render = (over: Partial<ClubEventSummary>) =>
+    renderToStaticMarkup(createElement(ClubEventList, { events: [event({ id: "e1", hasLocations: true, locationRegisterBy: differing, ...over })], organizationId: "org-1" }));
+
+  it("shows each location's date for an unregistered event", () => {
+    expect(render({})).toContain("Camp B: register by March 8, 2027");
+  });
+
+  it("shows nothing once the club is registered", () => {
+    expect(render({ registration: { status: "SUBMITTED", attendeeCount: 1, confirmationCode: "X" } as never })).not.toContain("register by");
   });
 });

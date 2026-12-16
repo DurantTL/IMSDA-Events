@@ -782,6 +782,16 @@ type AnnouncementPolicy = {
 };
 
 /**
+ * A club's block email (#2190, step 5) is queued on the club message template with `blockEmail` in its metadata. Its text
+ * part is already plain text, written by the block renderer, so it is never flattened as Markdown a second time.
+ */
+function isBlockEmailRow(message: { templateKey: string; metadata?: unknown }) {
+  if (message.templateKey !== CLUB_MESSAGE_TEMPLATE_KEY) return false;
+  const metadata = message.metadata;
+  return Boolean(metadata) && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).blockEmail === true;
+}
+
+/**
  * The club a club message (#2085) or club calendar reminder (#2088) was queued for, from the metadata the server stamped
  * on the row when it queued it. Null for any other message, and for one that carries none (then only an opt-out of ALL
  * applies).
@@ -1711,7 +1721,7 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && message.templateKey !== "CLUB_INVITE" ? markdownToPlainText : (text: string) => text)(unsubscribe
+        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && message.templateKey !== "CLUB_INVITE" && !isBlockEmailRow(message) ? markdownToPlainText : (text: string) => text)(unsubscribe
           ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : preparedBody.bodyText),
         layout,
@@ -2035,6 +2045,11 @@ async function prepareAccountEmailBody(
       bodyText: input.bodyText,
       now: input.now,
     });
+  }
+  // A club's block email (#2190, step 5) carries the HTML the block renderer made beside its plain text. Neither holds a
+  // sentinel, so both go out as written. An ordinary club message has no HTML snapshot and falls through to the text path.
+  if (input.templateKey === CLUB_MESSAGE_TEMPLATE_KEY && input.bodyHtml) {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml };
   }
   // Club role invites carry a designed HTML body beside their text; neither holds a sentinel, so both go out as written.
   if (input.templateKey === "CLUB_INVITE") {

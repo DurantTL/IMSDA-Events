@@ -24,9 +24,9 @@ export async function requireSystemAdministrator(
 
 /**
  * The one gate for the club admin routes and pages (#1225): reports, points, monthly and year-end records, club forms,
- * roster birth dates, new club applications and the Sterling Volunteers read routes. A system administrator, or an
- * active Clubs Administrator. #1232 adds the club management actions (imports, invites, transfers, supplies, honors,
- * Sterling Volunteers review, health-record import); the ones scoped to one organization use
+ * roster birth dates and new club applications. A system administrator, or an
+ * active Clubs Administrator. Sterling Volunteers management is not part of it: system administrators only (Caleb, 2026-12-15). #1232 adds the club management actions (imports, invites, transfers, supplies, honors,
+ * health-record import); the ones scoped to one organization use
  * `requireClubOrganizationAdministration` below. Never used for system or email settings, accounts or Team management; and not for events either: a Clubs Administrator
  * reaches club events (audience CLUB only) through the event permission lookup instead (#1643, `modules/access/club-event-access.ts`).
  * Caleb, 2026-10-26: within the club areas a Clubs Administrator sees what a system administrator sees, so the health

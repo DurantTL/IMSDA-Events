@@ -106,7 +106,7 @@ describe("the Clubs destination groups", () => {
       ["clubs-people", "People"],
     ]);
     expect(clubsAdminGroups.map((group) => group.items.map((item) => item.href))).toEqual([
-      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/clubs/master-guide", "/admin/clubs/message-builder", "/admin/analytics/clubs", "/admin/organizations/background-checks", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
+      ["/admin/clubs/summary", "/admin/clubs/transfers", "/admin/clubs/awards", "/admin/clubs/card-payments", "/admin/clubs/master-guide", "/admin/clubs/message-builder", "/admin/analytics/clubs", "/admin/honors", "/admin/club-supplies", "/admin/clubs/import", "/admin/clubs/health-import"],
       ["/admin/clubs/summary?view=records#monthly-records", "/admin/clubs/reports/year-end", "/admin/clubs/summary?view=points#points"],
       ["/admin/clubs/summary?view=events#club-events"],
       ["/admin/club-forms", "/admin/club-forms/public-page"],
@@ -167,8 +167,8 @@ describe("the Clubs destination groups", () => {
     for (const label of ["Club administration", "Club summary", "New club applications", "Club leaders", "Club member transfers", "Monthly Records"]) expect(home).toContain(`>${label}`);
     expect(home).not.toContain("Clubs and churches");
     expect(home).toContain('aria-current="page" href="/admin/clubs"');
-    // Sterling Volunteers is a view of Club administration; the club imports are views of the Club directory (#1589), so none lost its home.
-    expect(home).toContain('href="/admin/organizations/background-checks"');
+    // Sterling Volunteers is system administrator only (Caleb, 2026-12-15); the club imports are views of the Club directory (#1589).
+    expect(home).not.toContain('href="/admin/organizations/background-checks"');
     expect(home).not.toContain('href="/admin/clubs/import"');
     navigation.pathname = "/admin/clubs/summary";
     const directory = tabsOf(render({ user: staff, adminRoleView: view }));

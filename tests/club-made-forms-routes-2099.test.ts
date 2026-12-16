@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The #2099 routes: copy, start from a sample and reply alerts check the viewer, the origin and a rate limit; sample management is for system administrators. */
+/** The #2099 routes: copy, start from a sample and reply alerts check the viewer, the origin and a rate limit; sample management is for system administrators and Clubs Administrators. */
 const mocks = vi.hoisted(() => ({
   rejectCrossOriginRequest: vi.fn(),
   requireClubLeaderViewer: vi.fn(),
-  requireSystemAdministrator: vi.fn(),
+  requireClubsAdministration: vi.fn(),
   copyMadeForm: vi.fn(),
   startMadeFormFromSample: vi.fn(),
   setMadeFormReplyAlertEmails: vi.fn(),
@@ -19,7 +19,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
 vi.mock("@/modules/club-forms/access", () => ({ requireClubLeaderViewer: mocks.requireClubLeaderViewer, clubLeaderViewerFromAccess: vi.fn() }));
-vi.mock("@/modules/organizations/access", () => ({ requireSystemAdministrator: mocks.requireSystemAdministrator }));
+vi.mock("@/modules/organizations/access", () => ({ requireClubsAdministration: mocks.requireClubsAdministration }));
 vi.mock("@/modules/club-made-forms/copy", () => ({ copyMadeForm: mocks.copyMadeForm, startMadeFormFromSample: mocks.startMadeFormFromSample }));
 vi.mock("@/modules/club-made-forms/reply-alert", () => ({ setMadeFormReplyAlertEmails: mocks.setMadeFormReplyAlertEmails }));
 vi.mock("@/modules/club-made-forms/samples", () => ({
@@ -80,7 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
   mocks.requireClubLeaderViewer.mockResolvedValue(leader);
-  mocks.requireSystemAdministrator.mockResolvedValue({ id: "admin-1", globalRole: "SYSTEM_ADMIN" });
+  mocks.requireClubsAdministration.mockResolvedValue({ id: "admin-1", globalRole: "SYSTEM_ADMIN" });
   mocks.checkClubMadeFormWriteRateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.copyMadeForm.mockResolvedValue({ formId: "form-2" });
   mocks.startMadeFormFromSample.mockResolvedValue({ formId: "form-3" });
@@ -141,8 +141,8 @@ describe("the club-made form routes of #2099", () => {
 
 describe("the sample management routes (#2099)", () => {
   for (const [name, call] of adminCalls) {
-    it(`${name}: refuses anyone who is not a system administrator`, async () => {
-      mocks.requireSystemAdministrator.mockRejectedValue(new AccessDeniedError("System administrator access is required.", 403, "PERMISSION_DENIED"));
+    it(`${name}: refuses anyone who is not a system administrator or Clubs Administrator`, async () => {
+      mocks.requireClubsAdministration.mockRejectedValue(new AccessDeniedError("Clubs Administrator or system administrator access is required.", 403, "PERMISSION_DENIED"));
       expect((await call()).status).toBe(403);
       for (const mock of [mocks.createMadeFormSample, mocks.updateMadeFormSample, mocks.deleteMadeFormSample, mocks.setMadeFormSampleActive]) expect(mock).not.toHaveBeenCalled();
     });
@@ -150,11 +150,11 @@ describe("the sample management routes (#2099)", () => {
     it(`${name}: refuses a cross-origin request`, async () => {
       mocks.rejectCrossOriginRequest.mockReturnValue(Response.json({ error: "x" }, { status: 403 }));
       expect((await call()).status).toBe(403);
-      expect(mocks.requireSystemAdministrator).not.toHaveBeenCalled();
+      expect(mocks.requireClubsAdministration).not.toHaveBeenCalled();
     });
   }
 
-  it("adds, saves, hides and deletes for a system administrator", async () => {
+  it("adds, saves, hides and deletes for a system administrator or Clubs Administrator", async () => {
     expect((await ADD_SAMPLE(request("POST", { name: "x" }))).status).toBe(201);
     expect((await SAVE_SAMPLE(request("PATCH", { name: "x" }), sample())).status).toBe(200);
     expect((await ACTIVE(request("POST", { active: false }), sample())).status).toBe(200);

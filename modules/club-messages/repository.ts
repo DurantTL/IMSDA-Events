@@ -137,7 +137,7 @@ export type ClubMessageSendResult = {
 type Sender = { name: string; replyTo: string | null };
 
 /** The sender's display name and own address (for the reply-to), from their account; a staff act-as has a name and no reply-to. */
-async function loadSender(tx: Pick<Tx, "attendeeAccount" | "user">, actor: ClubMessageActor): Promise<Sender> {
+export async function loadSender(tx: Pick<Tx, "attendeeAccount" | "user">, actor: ClubMessageActor): Promise<Sender> {
   if ("accountId" in actor) {
     const account = await tx.attendeeAccount.findUnique({ where: { id: actor.accountId }, select: { displayName: true, email: true } });
     return { name: account?.displayName?.trim() ?? "", replyTo: account?.email ? normalizeEmailAddress(account.email) : null };

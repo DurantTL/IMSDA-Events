@@ -12,8 +12,8 @@
  * approving it is a one-line change. Bump the version when the wording changes; each stored photo keeps the version that
  * was on screen when it was added.
  */
-export const CLUB_MEMBER_PHOTO_CONSENT_VERSION = "placeholder-0";
-export const CLUB_MEMBER_PHOTO_CONSENT_TEXT = "[Consent wording to be added after the conference approves it.]";
+export const CLUB_MEMBER_PHOTO_CONSENT_VERSION = "v1";
+export const CLUB_MEMBER_PHOTO_CONSENT_TEXT = "I asked this adult, and they said yes to me adding their photo to the club roster so conference staff can recognize them. I will remove it if they ask. The photo is shown only to club leaders and to event staff who already see this person. It is never printed, emailed, exported or shown publicly.";
 
 /** True while the wording above is still the placeholder, so the screen can say it is not final. */
 export function consentTextIsPlaceholder() {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { requireClubsAdministration } from "@/modules/organizations/access";
+import { requireSystemAdministrator } from "@/modules/organizations/access";
 import { backgroundCheckApiError } from "@/modules/background-checks/api-errors";
 import {
   dedupeListRows,
@@ -67,7 +67,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const actor = await requireClubsAdministration();
+    const actor = await requireSystemAdministrator("System administrator access is required for Sterling Volunteers.");
     const { csv, confirm, fingerprint } = importSchema.parse(await request.json());
     const format = detectBackgroundCsvFormat(csv);
 
