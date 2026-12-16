@@ -9,6 +9,9 @@ import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { AccountEmailNotConfiguredError, getAccountEmailSender } from "@/modules/communications/account-email";
 import { visitingClubInvitePath } from "@/modules/visiting-clubs/domain";
 import { conferenceRef } from "@/modules/communications/branding-copy";
+import { visitingClubDesigned } from "@/modules/communications/designed-invite-emails";
+import { escapeHtml } from "@/modules/communications/email-html";
+import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { loadBranding } from "@/modules/system-admin/branding";
 import type { Branding } from "@/modules/system-admin/branding-domain";
 
@@ -56,6 +59,16 @@ export async function queueVisitingInviteEmail(
   if (!from) return null;
   const name = neutralizePlaceholders(input.name.trim()) || "there";
   const eventName = neutralizePlaceholders(input.eventName);
+  const designed = visitingClubDesigned({
+    product: branding.productName,
+    name,
+    eventName,
+    invitedBy: `${conferenceRef(branding, { capital: true })} has invited your club to ${eventName} as a visiting club.`,
+    linkSentinel: VISITING_CLUB_LINK_SENTINEL,
+    days: input.days,
+    contacts: await loadInviteContacts(client),
+    departmentLabel: `${conferenceRef(branding)} youth department`,
+  });
   const message = await client.messageOutbox.create({
     data: {
       eventId: null,
@@ -67,19 +80,8 @@ export async function queueVisitingInviteEmail(
       senderEmailSnapshot: from.address,
       replyToEmailSnapshot: from.replyTo,
       subjectSnapshot: `Bring your club to ${eventName}`,
-      bodyTextSnapshot: [
-        `Hello ${name},`,
-        "",
-        `${conferenceRef(branding, { capital: true })} has invited your club to ${eventName} as a visiting club. Open your private link, sign in or create an account with this email address, and tell us about your club:`,
-        "",
-        VISITING_CLUB_LINK_SENTINEL,
-        "",
-        `The link works once and expires in ${input.days} days. After you send your request, conference staff review it before your club can register.`,
-        "",
-        "Please don't forward this email. If you weren't expecting it, you can ignore it. Nothing happens unless you fill in the form.",
-        "",
-        branding.productName,
-      ].join("\n"),
+      bodyTextSnapshot: designed.bodyText,
+      bodyHtmlSnapshot: designed.bodyHtml,
       metadata: { trigger: VISITING_CLUB_INVITE_TEMPLATE_KEY, inviteId: input.inviteId, accountEmail: false, realDelivery: true },
       idempotencyKey: `visiting-club-invite:${input.inviteId}:${randomUUID()}`,
       correlationId: randomUUID(),
@@ -178,8 +180,8 @@ const UNDELIVERABLE = "A visiting club link can't be delivered: it was withdrawn
  * Delivery-time preparation for the invite message: mints the token, stores only its hash (replacing any earlier
  * attempt's), and swaps the sentinel for the link. Refuses when the invite was cancelled, used or has expired.
  */
-export async function prepareVisitingInviteBodyForDelivery(input: { messageId: string; bodyText: string; now: Date }) {
-  if (!input.bodyText.includes(VISITING_CLUB_LINK_SENTINEL)) return { bodyText: input.bodyText };
+export async function prepareVisitingInviteBodyForDelivery(input: { messageId: string; bodyText: string; bodyHtml?: string | null; now: Date }) {
+  if (!input.bodyText.includes(VISITING_CLUB_LINK_SENTINEL)) return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
   const prisma = getPrisma();
   const invite = await prisma.visitingClubInvite.findUnique({
     where: { messageId: input.messageId },
@@ -194,6 +196,7 @@ export async function prepareVisitingInviteBodyForDelivery(input: { messageId: s
   if (guarded.count === 0) throw new Error(UNDELIVERABLE);
   return {
     bodyText: input.bodyText.replaceAll(VISITING_CLUB_LINK_SENTINEL, link(visitingClubInvitePath(token))),
+    bodyHtml: input.bodyHtml ? input.bodyHtml.replaceAll(VISITING_CLUB_LINK_SENTINEL, escapeHtml(link(visitingClubInvitePath(token)))) : null,
     revokeOnDefinitiveFailure: async () => {
       await prisma.visitingClubInvite.updateMany({
         where: { id: invite.id, usedAt: null },

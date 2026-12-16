@@ -116,6 +116,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/clubs/applications": ["invite club", "new club", "club invite", "application"],
   "/admin/clubs/transfers": ["move member", "transfer member"],
   "/admin/clubs/card-payments": ["card payments", "square", "church square account", "stripe", "paypal", "approve payment account"],
+  "/admin/analytics/clubs": ["club analytics", "club portal usage", "active clubs", "usage", "statistics", "records on time", "features used", "club activity"],
   "/admin/clubs/message-builder": ["email builder", "block email", "compose email", "newsletter", "email draft", "send test email", "message builder"],
   "/admin/clubs/master-guide": ["master guide", "investiture", "conference approval", "master guide approval", "candidates"],
   "/admin/clubs/awards": ["club award", "certificate of recognition", "conference award", "award certificate"],

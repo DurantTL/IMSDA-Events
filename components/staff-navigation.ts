@@ -362,6 +362,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
       { href: "/admin/clubs/card-payments", label: "Club card payments", icon: CreditCard },
       { href: "/admin/clubs/master-guide", label: "Master Guide investiture", icon: Award },
       { href: "/admin/clubs/message-builder", label: "Message builder", icon: Mail },
+      { href: "/admin/analytics/clubs", label: "Club portal usage", icon: ChartNoAxesCombined },
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },
       { href: "/admin/clubs/import", label: "Import clubs", icon: FileUp },
@@ -414,7 +415,7 @@ export const clubsAdminNavigation: readonly NavigationItem[] = [
 ];
 
 /** The Clubs pages that read `?year=`; their sidebar links carry the year the viewer picked. */
-export const clubsAdminYearPaths: readonly string[] = ["/admin/clubs", "/admin/clubs/summary", "/admin/clubs/reports", "/admin/clubs/reports/year-end"];
+export const clubsAdminYearPaths: readonly string[] = ["/admin/clubs", "/admin/clubs/summary", "/admin/clubs/reports", "/admin/clubs/reports/year-end", "/admin/analytics/clubs"];
 
 /** A Clubs sidebar href with `?year=` (before any `#`) when the page reads it and a year is chosen. */
 export function clubsAdminHrefForYear(href: string, year: string | null): string {

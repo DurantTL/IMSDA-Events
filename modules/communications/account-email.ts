@@ -5,7 +5,9 @@ import type { AccountTokenPurpose, Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
-import { withArticle } from "@/modules/communications/branding-copy";
+import { staffActivationDesigned } from "@/modules/communications/designed-invite-emails";
+import { escapeHtml } from "@/modules/communications/email-html";
+import { loadInviteContacts, type InviteContacts } from "@/modules/communications/invite-contacts";
 import { NEUTRAL_ORGANIZATION_NAME, type Branding } from "@/modules/system-admin/branding-domain";
 import {
   ACTIVATION_LIFETIME_MINUTES,
@@ -95,32 +97,30 @@ function describeLifetime(minutes: number) {
 
 export function accountEmailContent(
   purpose: AccountEmailPurpose,
-  input: { displayName: string; /** The product's name from Platform settings. */ productName: string },
+  input: { displayName: string; /** The product's name from Platform settings. */ productName: string; /** The help addresses from Platform settings. */ contacts?: InviteContacts },
 ) {
   const name = input.displayName.trim() || "there";
   if (purpose === "ACCOUNT_ACTIVATION") {
+    // A designed body with the staff overview. The text and the HTML both carry the link sentinel; delivery mints the
+    // one-time link and replaces it in both, so no token is ever stored.
+    const designed = staffActivationDesigned({
+      product: input.productName,
+      name,
+      contacts: input.contacts,
+      linkSentinel: ACCOUNT_ACTION_LINK_SENTINEL,
+      lifetime: describeLifetime(ACTIVATION_LIFETIME_MINUTES),
+    });
     return {
       templateKey: "ACCOUNT_ACTIVATION" as const,
       subject: `Set up your ${input.productName} account`,
-      bodyText: [
-        `Hello ${name},`,
-        "",
-        `${withArticle(input.productName).replace(/^a/, "A")} account has been created for you. Choose a password to activate it:`,
-        "",
-        ACCOUNT_ACTION_LINK_SENTINEL,
-        "",
-        `This link works once and expires in ${describeLifetime(ACTIVATION_LIFETIME_MINUTES)}.`,
-        "If it has expired, use \"Forgot password\" on the sign-in page to request another.",
-        "",
-        "If you were not expecting this, you can ignore it — the account cannot be used until a password is set.",
-        "",
-        input.productName,
-      ].join("\n"),
+      bodyText: designed.bodyText,
+      bodyHtml: designed.bodyHtml as string | null,
     };
   }
   return {
     templateKey: "ACCOUNT_PASSWORD_RESET" as const,
     subject: `Reset your ${input.productName} password`,
+    bodyHtml: null as string | null,
     bodyText: [
       `Hello ${name},`,
       "",
@@ -156,7 +156,7 @@ export async function enqueueAccountEmail(input: {
 }): Promise<EnqueuedAccountEmail> {
   const branding = await loadBranding();
   const sender = getAccountEmailSender(branding);
-  const content = accountEmailContent(input.purpose, { displayName: input.displayName, productName: branding.productName });
+  const content = accountEmailContent(input.purpose, { displayName: input.displayName, productName: branding.productName, contacts: await loadInviteContacts(getPrisma()) });
   const message = await getPrisma().messageOutbox.create({
     data: {
       eventId: null,
@@ -170,6 +170,7 @@ export async function enqueueAccountEmail(input: {
       replyToEmailSnapshot: sender.replyTo,
       subjectSnapshot: content.subject,
       bodyTextSnapshot: content.bodyText,
+      bodyHtmlSnapshot: content.bodyHtml,
       metadata: {
         trigger: input.purpose === "ACCOUNT_ACTIVATION"
           ? "STAFF_INVITATION"
@@ -199,6 +200,7 @@ export async function prepareAccountEmailBodyForDelivery(input: {
   accountUserId: string | null;
   templateKey: string;
   bodyText: string;
+  bodyHtml?: string | null;
   now: Date;
 }) {
   if (
@@ -206,7 +208,7 @@ export async function prepareAccountEmailBodyForDelivery(input: {
     input.templateKey === "AREA_REVIEW_ITEMS_RETURNED" ||
     input.templateKey === "AREA_REVIEW_RESUBMITTED" ||
     !input.bodyText.includes(ACCOUNT_ACTION_LINK_SENTINEL)) {
-    return { bodyText: input.bodyText };
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
   }
   if (!input.accountUserId) {
     throw new Error("An account message cannot mint a one-time link without an account.");
@@ -226,6 +228,7 @@ export async function prepareAccountEmailBodyForDelivery(input: {
 
   return {
     bodyText: input.bodyText.replaceAll(ACCOUNT_ACTION_LINK_SENTINEL, actionUrl),
+    bodyHtml: input.bodyHtml ? input.bodyHtml.replaceAll(ACCOUNT_ACTION_LINK_SENTINEL, escapeHtml(actionUrl)) : null,
     revokeOnDefinitiveFailure: async () => {
       await revokeAccountToken(issued.token, input.now);
     },

@@ -570,6 +570,19 @@ describe("the church at approval", () => {
   });
 });
 
+describe("the designed invite email", () => {
+  it("holds the link as a sentinel in both parts and delivery swaps in the same address in both", async () => {
+    await createNewClubInvite(systemAdmin, { email: "invited@example.test", name: "Ivy" }, NOW);
+    const message = db.outbox.find((entry) => entry.templateKey === "NEW_CLUB_APPLICATION_INVITE");
+    expect(message.bodyTextSnapshot).toContain("{{new_club_application_link}}");
+    expect(message.bodyHtmlSnapshot).toContain('href="{{new_club_application_link}}"');
+    const prepared = await prepareNewClubInviteBodyForDelivery({ messageId: db.invites[0].messageId, bodyText: message.bodyTextSnapshot, bodyHtml: message.bodyHtmlSnapshot, now: NOW });
+    const url = /https:\/\/\S+\/clubs\/register\/[A-Za-z0-9_-]+/.exec(prepared.bodyText)![0];
+    expect(prepared.bodyHtml).toContain(`href="${url}"`);
+    expect(prepared.bodyHtml).not.toContain("{{");
+  });
+});
+
 describe("a private link's invited address", () => {
   it("is kept on the application, and flagged when the director's email differs", async () => {
     await createNewClubInvite(systemAdmin, { email: "invited@example.test", name: "Ivy" }, NOW);

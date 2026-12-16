@@ -73,6 +73,7 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/clubs/awards", "System", "System management", "Clubs", "Club awards"],
   ["/admin/clubs/card-payments", "System", "System management", "Clubs", "Club card payments"],
   ["/admin/clubs/message-builder", "System", "System management", "Clubs", "Message builder"],
+  ["/admin/analytics/clubs", "System", "System management", "Clubs", "Club portal usage"],
   ["/admin/clubs/master-guide", "System", "System management", "Clubs", "Master Guide investiture"],
   ["/admin/youth", "System", "System management", "Clubs", "Youth directory"],
   ["/admin/people", "System", "System management", "People", "Staff and access"],

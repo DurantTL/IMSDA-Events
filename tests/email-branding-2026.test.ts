@@ -48,7 +48,7 @@ describe("invite and notice emails", () => {
     expect(area.bodyText.trimEnd().endsWith("Example Events")).toBe(true);
     const instructor = instructorInviteEmail({ name: "Sam", email: "sam@example.test", eventName: "Honors Day", classNames: ["Knots"], signUpUrl: "https://events.example.test/up", signInUrl: "https://events.example.test/in", branding: example });
     expect(`${instructor.subject}\n${instructor.bodyText}`).not.toMatch(NAMES_AN_ORGANIZATION);
-    expect(instructor.bodyText).toContain("The Example Conference has invited you to teach at Honors Day:");
+    expect(instructor.bodyText).toContain("The Example Conference has invited you to teach at Honors Day.");
     const draft = staffDraftLinkEmailContent({ staffName: "Alex", eventName: "Camp", expiresOn: "May 1", branding: example });
     expect(draft.bodyText).not.toMatch(NAMES_AN_ORGANIZATION);
     expect(draft.bodyText).toContain("Alex at the Example Conference started your registration for Camp.");

@@ -630,6 +630,7 @@ const pages: PageSpec[] = [
   { ...staff("club-awards", "/admin/clubs/awards", "system-admin"), expectText: /Club award certificates/ },
   // Club card payments (#2093): the conference list of connected church payment accounts.
   { ...staff("club-card-payments", "/admin/clubs/card-payments", "system-admin"), expectText: /Club card payments/ },
+  { ...staff("club-portal-usage", "/admin/analytics/clubs", "system-admin"), expectText: /Club portal usage/ },
   { ...staff("message-builder", "/admin/clubs/message-builder", "system-admin"), expectText: /Start a draft/ },
   { ...staff("master-guide-investiture", "/admin/clubs/master-guide", "system-admin"), expectText: /Investiture list/ },
   staff("youth-directory", "/admin/youth", "system-admin"),

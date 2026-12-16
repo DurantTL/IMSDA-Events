@@ -8,6 +8,7 @@ import { currentCheckStateForPerson, namesAgree } from "@/modules/background-che
 import { refreshBackgroundCheckMatchesSafely } from "@/modules/background-checks/refresh-after-write";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { CLUB_INVITE_RESEND_COOLDOWN_MINUTES, clubInviteSignUpUrl } from "@/modules/club-imports/invites";
 import { getServerEnv } from "@/lib/env";
 import {
@@ -140,6 +141,7 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
     classNames: classes.map((row) => neutralizePlaceholders(summarizeOfferingHonors(row.offering.honors).honorName)),
     ...eventInviteLinks(instructor.email),
     branding,
+    contacts: await loadInviteContacts(tx),
   });
   const message = await tx.messageOutbox.create({
     data: {
@@ -153,6 +155,7 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
       replyToEmailSnapshot: sender.replyTo,
       subjectSnapshot: content.subject,
       bodyTextSnapshot: content.bodyText,
+      bodyHtmlSnapshot: content.bodyHtml,
       metadata: { trigger: "HONOR_INSTRUCTOR_INVITED", accountEmail: true, realDelivery: true, honorInstructorId: instructor.id },
       idempotencyKey: `honor-instructor-invite:${instructor.id}:${randomUUID()}`,
       correlationId: randomUUID(),

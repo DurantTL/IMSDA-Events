@@ -39,7 +39,8 @@ describe("club-made forms stay inside the club (#2098)", { timeout: 30_000 }, ()
   });
 
   it("keeps staff, admin and area pages and routes from importing the club-made forms module", () => {
-    const importers = touching(/@\/modules\/club-made-forms\//).filter((file) => !/^(modules\/club-made-forms\/|modules\/communications\/)/.test(file));
+    const importers = touching(/@\/modules\/club-made-forms\//).filter((file) => !/^(modules\/club-made-forms\/|modules\/communications\/|modules\/club-analytics\/repository\.ts$)/.test(file));
+    // #1560: the Club portal usage page reads counts through the usage reader only (ids and dates, no form content).
     // #2099: the helper pages and routes (Shared with you) import only the help-access functions, which read through a live grant.
     for (const file of importers) {
       if (SAMPLE_ADMIN.test(file)) continue;
