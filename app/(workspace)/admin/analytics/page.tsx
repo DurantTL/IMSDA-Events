@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
-import { NavigationLink as Link } from "@/components/navigation-link";
 import { PageHeader } from "@/components/page-header";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { ColumnHeader } from "@/components/column-header";
