@@ -36,6 +36,17 @@ export function normalizeEquipmentText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/** Like `normalizeEquipmentText`, but keeps line breaks (for notes): spaces and tabs collapse, and at most one blank line is left between paragraphs. */
+export function normalizeEquipmentNotes(value: string): string {
+  return value
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/[ \t\f\v]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** How many of an item are out right now, from its open loans. */
 export function quantityOut(openLoans: ReadonlyArray<{ quantity: number }>): number {
   return openLoans.reduce((total, loan) => total + loan.quantity, 0);

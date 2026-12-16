@@ -5,9 +5,12 @@ import {
   conditionAfterReturn,
   daysOverdue,
   isLoanOverdue,
+  normalizeEquipmentNotes,
+  normalizeEquipmentText,
   quantityAvailable,
   quantityOut,
 } from "@/modules/club-equipment/domain";
+import { clubEquipmentCreateSchema } from "@/modules/club-equipment/schemas";
 import { CLUB_OPTIONAL_FEATURE_KEYS, clubOptionalFeatureDefinitions, clubSwitchLines } from "@/modules/club-features/domain";
 import { clubToolPaths, clubToolRoleAllows, clubToolsOnForRole } from "@/modules/club-features/tools";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -59,5 +62,19 @@ describe("club equipment rules (#1699), pure", () => {
     expect(conditionAfterReturn("FAIR", "NEW")).toBe("FAIR");
     expect(conditionAfterReturn("GOOD", "GOOD")).toBe("GOOD");
     for (const condition of EQUIPMENT_CONDITIONS) expect(conditionAfterReturn(condition, condition)).toBe(condition);
+  });
+});
+
+describe("equipment text (#1699)", () => {
+  it("keeps one line for a name, and line breaks (one blank line at most) for a note", () => {
+    expect(normalizeEquipmentText("  Six   person\ttent ")).toBe("Six person tent");
+    expect(normalizeEquipmentNotes("  Poles  in\tbag \r\nPegs missing\n\n\n\nCheck zip  ")).toBe("Poles in bag\nPegs missing\n\nCheck zip");
+  });
+
+  it("saves a note with its line breaks, and still refuses other control characters", () => {
+    const parsed = clubEquipmentCreateSchema.parse({ name: "Tent", quantity: 1, condition: "GOOD", notes: "One\n\n\nTwo" });
+    expect(parsed.notes).toBe("One\n\nTwo");
+    expect(clubEquipmentCreateSchema.safeParse({ name: "Tent", quantity: 1, condition: "GOOD", notes: "Bad\u0001" }).success).toBe(false);
+    expect(clubEquipmentCreateSchema.safeParse({ name: "Te\nnt", quantity: 1, condition: "GOOD" }).data?.name).toBe("Te nt");
   });
 });

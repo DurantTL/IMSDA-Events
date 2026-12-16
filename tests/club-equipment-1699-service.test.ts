@@ -47,7 +47,7 @@ beforeEach(() => {
   p.clubEquipmentItem.count.mockResolvedValue(0);
   p.clubEquipmentItem.create.mockResolvedValue({ id: "item-1" });
   p.clubEquipmentItem.updateMany.mockResolvedValue({ count: 1 });
-  p.clubEquipmentItem.findFirst.mockResolvedValue({ id: "item-1", quantity: 4, condition: "GOOD" });
+  p.clubEquipmentItem.findFirst.mockResolvedValue({ id: "item-1", quantity: 4, condition: "GOOD", name: "Six-person tent", location: "Shelf", notes: "Poles in bag" });
   p.clubEquipmentItem.deleteMany.mockResolvedValue({ count: 1 });
   p.clubEquipmentLoan.aggregate.mockResolvedValue({ _sum: { quantity: 1 } });
   p.clubEquipmentLoan.create.mockResolvedValue({ id: "loan-1" });
@@ -151,6 +151,15 @@ describe("adding, changing and deleting an item", () => {
     await updateClubEquipmentItem("club-1", "item-1", { quantity: 4, condition: "GOOD" }, actor);
     expect(p.clubEquipmentItem.update).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("leaves out a name, place or note that is the same as the stored one, and writes nothing if all are", async () => {
+    await updateClubEquipmentItem("club-1", "item-1", { name: "Six-person tent", location: "Shelf", notes: "Poles in bag" }, actor);
+    expect(p.clubEquipmentItem.update).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    await updateClubEquipmentItem("club-1", "item-1", { name: "Six-person tent", location: "Garage", notes: "Poles in bag" }, actor);
+    expect(p.clubEquipmentItem.update.mock.calls[0]![0].data).toEqual({ location: "Garage" });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ metadata: expect.objectContaining({ changed: ["location"] }) });
   });
 
   it("answers 'not found' to another club's item or a made-up id", async () => {

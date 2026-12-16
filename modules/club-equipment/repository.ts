@@ -177,7 +177,7 @@ const itemNotFound = () => new ClubEquipmentError("ITEM_NOT_FOUND", "That item c
 async function lockItem(tx: Tx, organizationId: string, itemId: string) {
   const locked = await tx.clubEquipmentItem.updateMany({ where: { id: itemId, organizationId }, data: { updatedAt: new Date() } });
   if (locked.count === 0) throw itemNotFound();
-  const item = await tx.clubEquipmentItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true, quantity: true, condition: true } });
+  const item = await tx.clubEquipmentItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true, quantity: true, condition: true, name: true, location: true, notes: true } });
   if (!item) throw itemNotFound();
   return item;
 }
@@ -216,10 +216,10 @@ export async function updateClubEquipmentItem(organizationId: string, itemId: st
       data.quantity = input.quantity;
       changed.push("quantity");
     }
-    if (input.name !== undefined) { data.name = input.name; changed.push("name"); }
+    if (input.name !== undefined && input.name !== item.name) { data.name = input.name; changed.push("name"); }
     if (input.condition !== undefined && input.condition !== item.condition) { data.condition = input.condition; changed.push("condition"); }
-    if (input.location !== undefined) { data.location = input.location; changed.push("location"); }
-    if (input.notes !== undefined) { data.notes = input.notes; changed.push("notes"); }
+    if (input.location !== undefined && input.location !== item.location) { data.location = input.location; changed.push("location"); }
+    if (input.notes !== undefined && input.notes !== item.notes) { data.notes = input.notes; changed.push("notes"); }
     if (changed.length === 0) return;
     await tx.clubEquipmentItem.update({ where: { id: item.id }, data });
     await recordAudit(tx, actor, "CLUB_EQUIPMENT_ITEM_UPDATED", "ClubEquipmentItem", item.id, "Changed an item on the club's equipment list.", { organizationId, changed });

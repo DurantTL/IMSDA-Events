@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -63,6 +63,7 @@ import { POST } from "@/app/api/attendee/clubs/[organizationId]/equipment/route"
 import { DELETE, PATCH } from "@/app/api/attendee/clubs/[organizationId]/equipment/[itemId]/route";
 import { POST as LEND } from "@/app/api/attendee/clubs/[organizationId]/equipment/[itemId]/loans/route";
 import { POST as RETURN } from "@/app/api/attendee/clubs/[organizationId]/equipment/loans/[loanId]/return/route";
+import { ClubEquipment } from "@/components/club-equipment";
 
 type Role = "DIRECTOR" | "DEPUTY" | "REGISTRAR" | "REPORTER";
 const params = { params: Promise.resolve({ organizationId: "club-1" }) };
@@ -159,6 +160,13 @@ describe.each(writes)("the %s route", (_name, call, repo) => {
     staffNotActing();
     expect((await call()).status).toBe(401);
     mocks.currentStaffActingContext.mockResolvedValue({ role: "CLUB_DIRECTOR", organizationId: "club-2", userId: "staff-1", staffSessionId: "s", actAsId: "act-1" });
+    expect((await call()).status).toBe(401);
+    expect(repo()).not.toHaveBeenCalled();
+  });
+
+  it("answers 401 to staff acting as an Area Coordinator", async () => {
+    mocks.currentStaffActingContext.mockResolvedValue({ role: "AREA_COORDINATOR", organizationId: null, userId: "staff-1", staffSessionId: "s", actAsId: "act-1" });
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
     expect((await call()).status).toBe(401);
     expect(repo()).not.toHaveBeenCalled();
   });
@@ -293,6 +301,13 @@ describe("the equipment page", () => {
     await expect(ClubEquipmentPage(params)).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
+  it("loads nothing for staff acting as an Area Coordinator", async () => {
+    mocks.currentStaffActingContext.mockResolvedValue({ role: "AREA_COORDINATOR", organizationId: null, userId: "staff-1", staffSessionId: "s", actAsId: "act-1" });
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
+    expect(await ClubEquipmentPage(params)).toBeNull();
+    expect(mocks.loadClubEquipment).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["another club's director", () => signedInAs("DIRECTOR", "club-2")],
     ["an Area Coordinator", () => signedInAs(null)],
@@ -301,5 +316,29 @@ describe("the equipment page", () => {
     arrange();
     expect(await ClubEquipmentPage(params)).toBeNull();
     expect(mocks.loadClubEquipment).not.toHaveBeenCalled();
+  });
+});
+
+describe("the equipment screen", () => {
+  const fairList = { ...list, items: [{ ...list.items[0]!, condition: "FAIR" as const }] };
+  const render = (value: typeof list) => renderToStaticMarkup(createElement(ClubEquipment, { list: value as never, organizationId: "club-1" }));
+
+  it("starts the take-back condition at the item's own condition, so a plain take-back does not downgrade it", () => {
+    const html = render(fairList);
+    const returnSelect = /<select id="return-loan-1">.*?<\/select>/.exec(html)?.[0] ?? "";
+    expect(returnSelect).toMatch(/<option value="FAIR" selected="">Fair<\/option>/);
+    expect(returnSelect).not.toMatch(/<option value="GOOD" selected/);
+  });
+
+  it("shows how late a loan is as the shared coral Late chip, in the loan and the overdue list", () => {
+    const html = render(list);
+    expect(html.match(/<span class="status-chip coral">7 days late<\/span>/g)).toHaveLength(2);
+  });
+
+  it("explains an empty roster with a link to the Roster page instead of an empty select", () => {
+    const html = render({ ...list, people: [] });
+    expect(html).toContain('href="/account/clubs/club-1/roster"');
+    expect(html).toContain("no one to lend to");
+    expect(html).not.toContain("Choose someone");
   });
 });

@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { HandHelping, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -41,6 +43,9 @@ function parseCount(value: string): number | null {
 const dayLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" });
 const lateText = (days: number) => `${equipmentPlural(days, "day")} late`;
 
+/** The shared coral Late chip (rule L4). */
+const LateChip = ({ days }: { days: number }) => <span className="status-chip coral">{lateText(days)}</span>;
+
 function ConditionSelect({ id, label, value, onChange }: { id: string; label: string; value: EquipmentCondition; onChange: (value: EquipmentCondition) => void }) {
   return (
     <div className={styles.field}>
@@ -73,9 +78,9 @@ function ItemForm({ idBase, initial, submitLabel, submittingLabel, onSubmit, res
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const nameInput = useRef<HTMLInputElement>(null);
-  const quantityInput = useRef<HTMLInputElement>(null);
-  const dirty = resetOnSave ? name.trim() !== "" : name !== initial.name || quantity !== initial.quantity || condition !== initial.condition || location !== initial.location || notes !== initial.notes;
+  const [baseline, setBaseline] = useState(initial);
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
+  const dirty = name !== baseline.name || quantity !== baseline.quantity || condition !== baseline.condition || location !== baseline.location || notes !== baseline.notes;
   useUnsavedChangesGuard(dirty, "You have unsaved changes to the equipment list. Leave this page and discard them?");
 
   async function submit(event: FormEvent) {
@@ -84,15 +89,20 @@ function ItemForm({ idBase, initial, submitLabel, submittingLabel, onSubmit, res
     setSaved("");
     setNameError("");
     setQuantityError("");
+    clearSummary();
+    const count = parseCount(quantity);
+    const found: { targetId: string; message: string }[] = [];
     if (!normalizeEquipmentText(name)) {
       setNameError("Enter a name.");
-      nameInput.current?.focus();
-      return;
+      found.push({ targetId: `${idBase}-name`, message: summaryMessage("Item name", "Enter a name.") });
     }
-    const count = parseCount(quantity);
     if (count === null || count > EQUIPMENT_QUANTITY_MAX) {
-      setQuantityError(`Enter a whole number from 1 to ${EQUIPMENT_QUANTITY_MAX}.`);
-      quantityInput.current?.focus();
+      const message = `Enter a whole number from 1 to ${EQUIPMENT_QUANTITY_MAX}.`;
+      setQuantityError(message);
+      found.push({ targetId: `${idBase}-quantity`, message: summaryMessage("How many", message) });
+    }
+    if (found.length > 0 || count === null) {
+      showSummary(found);
       return;
     }
     setBusy(true);
@@ -100,6 +110,7 @@ function ItemForm({ idBase, initial, submitLabel, submittingLabel, onSubmit, res
       await onSubmit({ name, quantity: count, condition, location: location || null, notes: notes || null });
       setSaved(savedMessage());
       if (resetOnSave) { setName(""); setQuantity("1"); setCondition("GOOD"); setLocation(""); setNotes(""); }
+      else setBaseline({ name, quantity, condition, location, notes });
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
@@ -109,15 +120,16 @@ function ItemForm({ idBase, initial, submitLabel, submittingLabel, onSubmit, res
 
   return (
     <form className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
+      {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
       <div className={styles.row}>
         <div className={`${styles.field} ${styles.grow}`}>
           <label htmlFor={`${idBase}-name`}>Item name</label>
-          <input id={`${idBase}-name`} {...fieldErrorProps(`${idBase}-name-error`, nameError)} maxLength={EQUIPMENT_NAME_MAX} onChange={(event) => { setName(event.target.value); setNameError(""); }} ref={nameInput} value={name} />
+          <input id={`${idBase}-name`} {...fieldErrorProps(`${idBase}-name-error`, nameError)} maxLength={EQUIPMENT_NAME_MAX} onChange={(event) => { setName(event.target.value); setNameError(""); clearSummaryField(`${idBase}-name`); }} value={name} />
           <FieldError id={`${idBase}-name-error`}>{nameError}</FieldError>
         </div>
         <div className={styles.field}>
           <label htmlFor={`${idBase}-quantity`}>How many</label>
-          <input id={`${idBase}-quantity`} {...fieldErrorProps(`${idBase}-quantity-error`, quantityError)} inputMode="numeric" onChange={(event) => { setQuantity(event.target.value); setQuantityError(""); }} ref={quantityInput} value={quantity} />
+          <input id={`${idBase}-quantity`} {...fieldErrorProps(`${idBase}-quantity-error`, quantityError)} inputMode="numeric" onChange={(event) => { setQuantity(event.target.value); setQuantityError(""); clearSummaryField(`${idBase}-quantity`); }} value={quantity} />
           <FieldError id={`${idBase}-quantity-error`}>{quantityError}</FieldError>
         </div>
         <ConditionSelect id={`${idBase}-condition`} label="Condition" onChange={setCondition} value={condition} />
@@ -136,9 +148,9 @@ function ItemForm({ idBase, initial, submitLabel, submittingLabel, onSubmit, res
   );
 }
 
-function ReturnRow({ base, loan, itemName }: { base: string; loan: ClubEquipmentOpenLoan; itemName: string }) {
+function ReturnRow({ base, loan, itemName, itemCondition }: { base: string; loan: ClubEquipmentOpenLoan; itemName: string; itemCondition: EquipmentCondition }) {
   const router = useRouter();
-  const [condition, setCondition] = useState<EquipmentCondition>("GOOD");
+  const [condition, setCondition] = useState<EquipmentCondition>(itemCondition);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function giveBack() {
@@ -157,12 +169,12 @@ function ReturnRow({ base, loan, itemName }: { base: string; loan: ClubEquipment
     <li className={styles.loan}>
       <span>
         {`${loan.quantity} with ${loan.borrowerName}, due ${dayLabel(loan.dueDate)}`}
-        {loan.overdueDays > 0 ? <strong className={styles.late}>{` (${lateText(loan.overdueDays)})`}</strong> : null}
+        {loan.overdueDays > 0 ? <LateChip days={loan.overdueDays} /> : null}
       </span>
       <div className={`${styles.row} ${styles.noPrint}`}>
         <ConditionSelect id={`return-${loan.id}`} label={`Condition it came back in (${loan.borrowerName}, ${itemName})`} onChange={setCondition} value={condition} />
-        <button className="secondary-button" disabled={busy} onClick={() => void giveBack()} type="button">
-          <RotateCcw aria-hidden="true" size={16} /> Take back<span className="sr-only">{` from ${loan.borrowerName}`}</span>
+        <button aria-busy={busy} className="secondary-button" disabled={busy} onClick={() => void giveBack()} type="button">
+          <RotateCcw aria-hidden="true" size={16} /> {busy ? "Saving…" : "Take back"}<span className="sr-only">{` from ${loan.borrowerName}`}</span>
         </button>
       </div>
       <FormMessage alwaysMounted message={error} tone="error" />
@@ -170,7 +182,7 @@ function ReturnRow({ base, loan, itemName }: { base: string; loan: ClubEquipment
   );
 }
 
-function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemView; list: ClubEquipmentList }) {
+function LendForm({ base, organizationId, item, list }: { base: string; organizationId: string; item: ClubEquipmentItemView; list: ClubEquipmentList }) {
   const router = useRouter();
   const [person, setPerson] = useState("");
   const [quantity, setQuantity] = useState("1");
@@ -179,15 +191,15 @@ function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemV
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const personInput = useRef<HTMLSelectElement>(null);
-  const quantityInput = useRef<HTMLInputElement>(null);
-  const dueInput = useRef<HTMLInputElement>(null);
   const id = `lend-${item.id}`;
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
+  useUnsavedChangesGuard(person !== "" || dueDate !== "" || quantity !== "1", `You have an unsaved loan of ${item.name}. Leave this page and discard it?`);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setSaved("");
+    clearSummary();
     const count = parseCount(quantity);
     const next: typeof errors = {};
     if (!person) next.person = "Choose who is borrowing it.";
@@ -195,8 +207,12 @@ function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemV
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) next.dueDate = "Enter a due date.";
     else if (dueDate < list.today) next.dueDate = "The due date can't be in the past.";
     setErrors(next);
-    const first = next.person ? personInput : next.quantity ? quantityInput : next.dueDate ? dueInput : null;
-    if (first) { first.current?.focus(); return; }
+    const found = [
+      next.person ? { targetId: `${id}-person`, message: summaryMessage("Lend to", next.person) } : null,
+      next.quantity ? { targetId: `${id}-quantity`, message: summaryMessage("How many", next.quantity) } : null,
+      next.dueDate ? { targetId: `${id}-due`, message: summaryMessage("Due back", next.dueDate) } : null,
+    ].filter((entry): entry is { targetId: string; message: string } => entry !== null);
+    if (found.length > 0) { showSummary(found); return; }
     setBusy(true);
     try {
       await request(`${base}/${encodeURIComponent(item.id)}/loans`, { method: "POST", body: JSON.stringify({ borrowerMemberId: person, quantity: count, dueDate }) });
@@ -212,11 +228,22 @@ function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemV
     }
   }
 
+  if (list.people.length === 0) {
+    return (
+      <p className="inline-notice">
+        {"Nobody is on this year's roster yet, so there is no one to lend to. "}
+        <Link href={`/account/clubs/${encodeURIComponent(organizationId)}/roster`}>Add people on the Roster page</Link>
+        {" first."}
+      </p>
+    );
+  }
+
   return (
     <form className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
+      {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
       <div className={styles.field}>
         <label htmlFor={`${id}-person`}>Lend to</label>
-        <select id={`${id}-person`} {...fieldErrorProps(`${id}-person-error`, errors.person)} onChange={(event) => { setPerson(event.target.value); setErrors((current) => ({ ...current, person: undefined })); }} ref={personInput} value={person}>
+        <select id={`${id}-person`} {...fieldErrorProps(`${id}-person-error`, errors.person)} onChange={(event) => { setPerson(event.target.value); setErrors((current) => ({ ...current, person: undefined })); clearSummaryField(`${id}-person`); }} value={person}>
           <option value="">Choose someone</option>
           {list.people.map((entry) => <option key={entry.id} value={entry.id}>{`${entry.name} (${entry.typeLabel})`}</option>)}
         </select>
@@ -225,12 +252,12 @@ function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemV
       <div className={styles.row}>
         <div className={styles.field}>
           <label htmlFor={`${id}-quantity`}>How many</label>
-          <input id={`${id}-quantity`} {...fieldErrorProps(`${id}-quantity-error`, errors.quantity)} inputMode="numeric" onChange={(event) => { setQuantity(event.target.value); setErrors((current) => ({ ...current, quantity: undefined })); }} ref={quantityInput} value={quantity} />
+          <input id={`${id}-quantity`} {...fieldErrorProps(`${id}-quantity-error`, errors.quantity)} inputMode="numeric" onChange={(event) => { setQuantity(event.target.value); setErrors((current) => ({ ...current, quantity: undefined })); clearSummaryField(`${id}-quantity`); }} value={quantity} />
           <FieldError id={`${id}-quantity-error`}>{errors.quantity}</FieldError>
         </div>
         <div className={styles.field}>
           <label htmlFor={`${id}-due`}>Due back</label>
-          <input id={`${id}-due`} {...fieldErrorProps(`${id}-due-error`, errors.dueDate)} min={list.today} onChange={(event) => { setDueDate(event.target.value); setErrors((current) => ({ ...current, dueDate: undefined })); }} ref={dueInput} type="date" value={dueDate} />
+          <input id={`${id}-due`} {...fieldErrorProps(`${id}-due-error`, errors.dueDate)} min={list.today} onChange={(event) => { setDueDate(event.target.value); setErrors((current) => ({ ...current, dueDate: undefined })); clearSummaryField(`${id}-due`); }} type="date" value={dueDate} />
           <FieldError id={`${id}-due-error`}>{errors.dueDate}</FieldError>
         </div>
       </div>
@@ -240,7 +267,7 @@ function LendForm({ base, item, list }: { base: string; item: ClubEquipmentItemV
   );
 }
 
-function ItemCard({ base, item, list }: { base: string; item: ClubEquipmentItemView; list: ClubEquipmentList }) {
+function ItemCard({ base, organizationId, item, list }: { base: string; organizationId: string; item: ClubEquipmentItemView; list: ClubEquipmentList }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -270,13 +297,13 @@ function ItemCard({ base, item, list }: { base: string; item: ClubEquipmentItemV
       </dl>
       {item.openLoans.length > 0 ? (
         <ul aria-label={`Out on loan: ${item.name}`} className={styles.loans}>
-          {item.openLoans.map((loan) => <ReturnRow base={`${base}`} itemName={item.name} key={loan.id} loan={loan} />)}
+          {item.openLoans.map((loan) => <ReturnRow base={base} itemCondition={item.condition} itemName={item.name} key={loan.id} loan={loan} />)}
         </ul>
       ) : <p className={styles.meta}>None out on loan.</p>}
       {item.available > 0 && (
         <details className={`${styles.details} ${styles.noPrint}`}>
           <summary>{`Lend ${item.name}`}</summary>
-          <LendForm base={base} item={item} list={list} />
+          <LendForm base={base} item={item} list={list} organizationId={organizationId} />
         </details>
       )}
       <details className={`${styles.details} ${styles.noPrint}`}>
@@ -324,8 +351,8 @@ export function ClubEquipment({ organizationId, list }: { organizationId: string
             {list.overdue.map((entry) => (
               <li className={styles.loan} key={entry.loanId}>
                 <span>
-                  {`${entry.quantity} ${entry.itemName} with ${entry.borrowerName}, due ${dayLabel(entry.dueDate)} `}
-                  <strong className={styles.late}>{`(${lateText(entry.overdueDays)})`}</strong>
+                  {`${entry.quantity} ${entry.itemName} with ${entry.borrowerName}, due ${dayLabel(entry.dueDate)}`}
+                  <LateChip days={entry.overdueDays} />
                 </span>
               </li>
             ))}
@@ -347,7 +374,7 @@ export function ClubEquipment({ organizationId, list }: { organizationId: string
         <h3 className={styles.sectionTitle} id="equipment-items-heading">{`Equipment (${list.items.length})`}</h3>
         {list.items.length === 0
           ? <p className="inline-notice">No equipment listed yet. Add your first item above.</p>
-          : <ul className={styles.list}>{list.items.map((item) => <ItemCard base={base} item={item} key={item.id} list={list} />)}</ul>}
+          : <ul className={styles.list}>{list.items.map((item) => <ItemCard base={base} item={item} key={item.id} list={list} organizationId={organizationId} />)}</ul>}
       </section>
     </>
   );
