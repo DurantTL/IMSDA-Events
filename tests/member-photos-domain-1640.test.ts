@@ -28,10 +28,10 @@ describe("adult-only photo rule (#1640)", () => {
 });
 
 describe("director consent wording (#1640)", () => {
-  it("comes from one constant and is a placeholder until approved", () => {
+  it("comes from one approved constant (v1, Caleb, Dec 15 2026)", () => {
     expect(CLUB_MEMBER_PHOTO_CONSENT_TEXT.length).toBeGreaterThan(0);
-    expect(consentTextIsPlaceholder()).toBe(true);
-    expect(CLUB_MEMBER_PHOTO_CONSENT_VERSION).toMatch(/^placeholder/);
+    expect(consentTextIsPlaceholder()).toBe(false);
+    expect(CLUB_MEMBER_PHOTO_CONSENT_VERSION).toBe("v1");
   });
 
   it("labels a director-added photo", () => {

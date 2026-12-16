@@ -918,8 +918,10 @@ yet; the rule is recorded here and as a constant
 
 **Legal holds cover form answers; dry-run report (#2140).** A hold on a person or an event is also
 honoured for the health-type answers on registrations and club forms: the dry-run report counts them as skipped under a hold,
-and a club form whose health-type answers are under a hold is not deleted until the hold is lifted. Removing an attendee from
-a registration is not yet blocked by a hold (follow-up). Lifting any hold asks for the name of the person who gave legal
+and a club form whose health-type answers are under a hold is not deleted until the hold is lifted. Removing a person from a
+registration (an amendment that drops them, or a staff substitution that swaps them out) is refused while a hold covers
+the person or the event, because it would delete or carry over their health-type answers; the refusal is audited with ids
+only, and directors and group contacts see a neutral message that does not say a hold exists. Lifting any hold asks for the name of the person who gave legal
 approval (free text typed at lift time, stored on the hold and audited with the lift), because no standing approver is named
 yet. A daily dry-run report (at most once in 20 hours, in the outbox sweep) works out each registration's and each club
 form's keep-until day with the same rules and periods as sealed copies and counts what a retention job would clear: due

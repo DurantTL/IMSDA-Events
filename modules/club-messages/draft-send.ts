@@ -1,0 +1,218 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { getPrisma } from "@/lib/prisma";
+import { logError } from "@/lib/logger";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
+import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
+import { escapeHtml } from "@/modules/communications/email-html";
+import { EMAIL_PALETTE } from "@/modules/communications/email-layout";
+import { resolveClubMessageAudience } from "@/modules/club-messages/audience";
+import { CLUB_MESSAGE_TEMPLATE_KEY, canSendClubMessages, displayLeftOutCount, type ClubMessageAudience } from "@/modules/club-messages/domain";
+import type { ClubDraftSendInput } from "@/modules/club-messages/draft-send-schemas";
+import { clubMessagesAvailable, loadSender, type ClubMessageActor } from "@/modules/club-messages/repository";
+import { checkBlockDocument, type BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
+import { loadBlockEmailContext } from "@/modules/content-blocks/draft-preview";
+import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
+import { getDraft, toSendableDocument } from "@/modules/content-blocks/drafts";
+import { renderBlockEmailBody } from "@/modules/content-blocks/email-render";
+import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
+import { loadBranding } from "@/modules/system-admin/branding";
+
+/**
+ * Sending a club's saved block email draft to its people (#2190, step 5). This is the only place a block email goes to
+ * real recipients, and it is the human-gated step: nothing is queued until the person has seen the exact count and
+ * confirmed it.
+ *
+ * - Who: the club's director or deputy (or staff acting as the director), with the roster's guardians unlock, only while
+ *   Club messages is on. The route checks this; it is checked again here, so a hidden button is never the only guard.
+ * - What: the draft's saved copy, through `toSendableDocument` (the strict schema) and the Send Check, which must have no
+ *   errors. A draft is never sent from the request body.
+ * - To whom: the club's active roster, resolved on the server by `resolveClubMessageAudience` (parents or guardians of
+ *   youth, club staff and adults, with the same opt-out and address-suppression rules as every club message). The count
+ *   is computed again inside the send; when it is not the count the person confirmed, nothing is sent and the new count
+ *   is returned. No address or name ever leaves the server.
+ * - How: ordinary outbox rows (template CLUB_MESSAGE, one per address) in one transaction with the send record, so the
+ *   delivery worker applies suppression, opt-outs and the unsubscribe link right before each provider call.
+ * - Once: `MessageDraftSend.draftId` is unique and the draft row is locked for the transaction, so a double press, or two
+ *   requests at once, queue one set of emails. A repeat of the same request id returns the first result.
+ *
+ * A block email is not held to the plain club message's one-a-day limit (Caleb, Dec 9: no limits for directors).
+ */
+
+export type DraftSendPreview = {
+  /** People the email will reach. A count only. */
+  recipientCount: number;
+  /** The same people by group, so the sender sees who they are without a list. */
+  groups: { parents: number; staff: number };
+  /** Shown only from 3 up, else 0, so a small number cannot point at one person. */
+  leftOutCount: number;
+  issues: BlockCheckIssue[];
+  hasErrors: boolean;
+  alreadySent: boolean;
+  subject: string;
+};
+
+export type DraftSendResult = { sendId: string; recipientCount: number; leftOutCount: number; replayed: boolean };
+
+/** The capability and feature check, run inside every call here. */
+async function guard(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
+  if (!canSendClubMessages(capabilities)) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  if (!(await clubMessagesAvailable(organizationId))) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+}
+
+/** Who a send would reach and what the Send Check says. Nothing is written. */
+export async function previewClubDraftSend(
+  organizationId: string, draftId: string, audience: ClubMessageAudience,
+  capabilities: Pick<ClubCapabilities, "editProfile">, now = new Date(),
+): Promise<DraftSendPreview> {
+  await guard(organizationId, capabilities);
+  const prisma = getPrisma();
+  const draft = await getDraft({ organizationId }, draftId);
+  if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  const context = await loadBlockEmailContext({ subject: draft.subject, preheader: draft.preheader });
+  const issues = checkBlockDocument(draft.document, context);
+  const resolved = await resolveClubMessageAudience(prisma, organizationId, audience, now);
+  return {
+    recipientCount: resolved.recipients.length,
+    groups: resolved.groups,
+    leftOutCount: displayLeftOutCount(resolved.skipped),
+    issues,
+    hasErrors: issues.some((issue) => issue.level === "error"),
+    alreadySent: draft.sentAt !== null,
+    subject: draft.subject.trim(),
+  };
+}
+
+function auditActor(actor: ClubMessageActor) {
+  return "accountId" in actor
+    ? { metadata: { actorAttendeeAccountId: actor.accountId } }
+    : { actorUserId: actor.userId, metadata: { ...(actor.actAsId ? { actAsId: actor.actAsId } : {}), ...(actor.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {}) } };
+}
+
+/** The footer lines a footer block holds, written under the body the way the test send does; the layout adds the rest. */
+function footerHtml(lines: string[]) {
+  const P = EMAIL_PALETTE.light;
+  return lines.map((line) => `<p class="em-muted" style="margin:0 0 8px;font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:${P.muted};">${escapeHtml(line)}</p>`).join("");
+}
+
+export async function sendClubDraft(
+  organizationId: string, draftId: string, input: ClubDraftSendInput,
+  capabilities: Pick<ClubCapabilities, "editProfile">, actor: ClubMessageActor, now = new Date(),
+): Promise<DraftSendResult> {
+  await guard(organizationId, capabilities);
+  if (!isAccountEmailConfigured()) {
+    throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent. The draft is still here.");
+  }
+  const accountSender = getAccountEmailSender(await loadBranding());
+  const prisma = getPrisma();
+  const who = "accountId" in actor ? { sentByAccountId: actor.accountId, sentByUserId: null } : { sentByAccountId: null, sentByUserId: actor.userId };
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    // Serialises this send with a save and with another press of Send: the second waits here and then sees the first.
+    await tx.$queryRaw`SELECT 1 FROM "MessageDraft" WHERE "id" = ${draftId} AND "organizationId" = ${organizationId} FOR UPDATE`;
+    const draft = await getDraft({ organizationId }, draftId, tx);
+    if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+
+    const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, recipientCount: true, skippedCount: true } });
+    if (earlier) {
+      if (earlier.requestId !== input.requestId) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
+      return { sendId: earlier.id, recipientCount: earlier.recipientCount, skippedCount: earlier.skippedCount, messageIds: [] as string[], replayed: true };
+    }
+
+    // The saved copy, checked again now: the strict schema, then the Send Check with no errors.
+    let document;
+    try {
+      document = toSendableDocument(draft.document);
+    } catch {
+      throw new MessageDraftError("NOT_READY", "A link in this draft is not finished, so it cannot be sent. Fix the items marked \"Fix before sending\" first.");
+    }
+    const context = await loadBlockEmailContext({ subject: draft.subject, preheader: draft.preheader });
+    const errors = checkBlockDocument(document, context).filter((issue) => issue.level === "error");
+    if (errors.length > 0) throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0].message}`);
+
+    // The count again, from the roster as it is now. A different number is never sent; the person sees the new one.
+    const resolved = await resolveClubMessageAudience(tx, organizationId, input.audience, now);
+    if (resolved.recipients.length === 0) {
+      throw new MessageDraftError("NO_RECIPIENTS", "No one in that choice can get an email, so nothing was sent.", 0);
+    }
+    if (resolved.recipients.length !== input.expectedRecipientCount) {
+      throw new MessageDraftError(
+        "RECIPIENTS_CHANGED",
+        `The number of people changed from ${input.expectedRecipientCount} to ${resolved.recipients.length} since you looked, so nothing was sent. Check the new number and confirm again.`,
+        resolved.recipients.length,
+      );
+    }
+
+    const sendId = randomUUID();
+    const claimed = await tx.messageDraftSend.createMany({
+      data: [{
+        id: sendId, draftId, organizationId, requestId: input.requestId,
+        recipientCount: resolved.recipients.length, skippedCount: resolved.skipped,
+        parentCount: resolved.groups.parents, staffCount: resolved.groups.staff,
+        audience: input.audience as unknown as Prisma.InputJsonValue, ...who,
+      }],
+      skipDuplicates: true,
+    });
+    if (claimed.count === 0) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
+
+    const sender = await loadSender(tx, actor);
+    const { bodyHtml, bodyText, footerLines } = renderBlockEmailBody(document, context);
+    const html = `${bodyHtml}${footerHtml(footerLines)}`;
+    const text = [bodyText, ...(footerLines.length ? ["--", ...footerLines] : [])].filter(Boolean).join("\n\n");
+    const subject = draft.subject.trim().slice(0, 220);
+    const correlationId = randomUUID();
+    const messageIds: string[] = [];
+    for (const recipient of resolved.recipients) {
+      const message = await tx.messageOutbox.create({
+        data: {
+          eventId: null,
+          templateKey: CLUB_MESSAGE_TEMPLATE_KEY,
+          recipientKind: "ACCOUNT",
+          recipientEmail: recipient.email,
+          recipientName: recipient.name.trim() || null,
+          senderNameSnapshot: accountSender.name,
+          senderEmailSnapshot: accountSender.address,
+          replyToEmailSnapshot: sender.replyTo ?? accountSender.replyTo,
+          subjectSnapshot: subject,
+          bodyTextSnapshot: text,
+          bodyHtmlSnapshot: html,
+          preheaderSnapshot: draft.preheader.trim() || null,
+          // `organizationId` makes the delivery worker apply this club's own opt-out as well as the opt-out of all.
+          metadata: { trigger: CLUB_MESSAGE_TEMPLATE_KEY, accountEmail: true, realDelivery: true, blockEmail: true, organizationId, messageDraftId: draftId, messageDraftSendId: sendId } satisfies Prisma.InputJsonObject,
+          idempotencyKey: `block-draft:${sendId}:${recipient.email}`,
+          correlationId,
+          status: "PENDING",
+        },
+        select: { id: true },
+      });
+      messageIds.push(message.id);
+    }
+    const audit = auditActor(actor);
+    await writeAuditLog({
+      ...("actorUserId" in audit ? { actorUserId: audit.actorUserId } : {}),
+      action: "MESSAGE_DRAFT_SENT",
+      entityType: "MessageDraft",
+      entityId: draftId,
+      summary: `Sent a block email draft to ${resolved.recipients.length} ${resolved.recipients.length === 1 ? "person" : "people"}.`,
+      metadata: {
+        organizationId, sendId, recipients: resolved.recipients.length, skipped: resolved.skipped,
+        parents: resolved.groups.parents, staff: resolved.groups.staff, blocks: document.blocks.length, ...audit.metadata,
+      },
+    }, tx);
+    return { sendId, recipientCount: resolved.recipients.length, skippedCount: resolved.skipped, messageIds, replayed: false };
+  }, { timeout: 30_000, maxWait: 10_000 });
+
+  if (outcome.messageIds.length > 0) {
+    try {
+      // The rows are already committed; what does not go now stays queued for the scheduled sweep.
+      await processAccountEmailQueue({ messageIds: outcome.messageIds, limit: Math.min(outcome.messageIds.length, EMAIL_DELIVERY_BATCH_SIZE) });
+    } catch (error) {
+      logError("A club block email was queued but could not be delivered immediately", error, { organizationId, draftId });
+    }
+  }
+  return { sendId: outcome.sendId, recipientCount: outcome.recipientCount, leftOutCount: displayLeftOutCount(outcome.skippedCount), replayed: outcome.replayed };
+}

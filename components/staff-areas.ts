@@ -144,10 +144,11 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
       key: "club-administration",
       destination: clubsAdminHomeItem.href,
       visible: clubs,
-      // Pages the Clubs Administrator's sidebar listed that no tab owns: Sterling Volunteers. The club imports belong to the Club directory (#1589).
+      // Pages the Clubs Administrator's sidebar listed that no tab owns: Sterling Volunteers (system administrators only). The club imports belong to the Club directory (#1589).
       views: [
         { href: clubsAdminHomeItem.href, label: "Overview", visible: clubs },
-        { href: "/admin/organizations/background-checks", visible: clubs },
+        // Sterling Volunteers is for system administrators only (Caleb, 2026-12-15).
+        { href: "/admin/organizations/background-checks", visible: sys },
         // Club card payments (#2093): the churches' payment accounts clubs connected, for the conference to approve.
         { href: "/admin/clubs/card-payments", visible: clubs },
         // Master Guide conference approval and the investiture list (#1698), for the clubs that switched the optional feature on.

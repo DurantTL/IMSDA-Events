@@ -69,6 +69,7 @@ const unsortedTables: Record<string, string> = {
   "components/asset-return-panel.tsx": "short fixed list: one person's items on a return form",
   "components/club-form-submission-view.tsx": "print sheet: passenger roll call",
   "components/analytics-charts.tsx": "set order: a chart's data table in the chart's order (days or weeks in date order, steps in funnel order, events ranked as drawn)",
+  "app/(workspace)/admin/analytics/site/page.tsx": "set order: each table is ranked as its caption says (most viewed, most problems, slowest first) and the counts are never reshuffled by a reader (#1560)",
   "components/club-report-charts.tsx": "set order: months in year order and a chart's data table in the chart's order",
   "components/club-supply-catalog-workspace.tsx": "set order: import preview in file order",
   "components/information-form-responses-view.tsx": "set order: response log, newest first, paged by cursor",

@@ -65,3 +65,17 @@ The page opens with an "At a glance" panel (#1961), built from the same stored d
 - The rules (previous period, change, filling days, weekly buckets, top 10) are pure functions in `modules/public-metrics/domain.ts`; the markup is `components/analytics-charts.tsx`. Tests: `tests/public-analytics-charts-1961.test.ts`.
 
 The Events table, "Which event pages lead to registrations" (#1560), has one row per event with the event's name, page views, registrations started, registrations completed, completed as a share of views and completed as a share of started. It is built only from the `EVENT_PAGE_VIEW`, `REGISTRATION_START` and `REGISTRATION_COMPLETE` counts above; nothing new is recorded. Rows start in order of completed registrations, then views, and every column can be sorted. The counts are separate days' totals and people can arrive by a direct link, so a rate can pass 100% (it is shown as computed, not capped). Events are counted only while they are public; a count made while an event was public stays after it is unpublished.
+
+## Page views, broken pages and slow pages (#1560)
+
+A second pair of tables holds page-level counts; see `docs/decisions/0020-public-analytics-privacy.md` for the reasoning. Page: `/admin/analytics/site` (system administrators, same 30 days, 90 days or 12 months choice).
+
+- `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a page load), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
+- `PublicErrorDaily`: one row per day, route pattern and error label, with a count and the last time seen.
+- **Recorded by:** the page beacon (`/api/public-metrics/page`, sent from the root layout on each page shown; path only) and Next's `onRequestError` hook in `instrumentation.ts` (server errors). Both skip the staff workspace and API, and visitors who send Global Privacy Control or Do Not Track.
+- **Route patterns:** `normalizePublicRoute` in `modules/public-metrics/pages-domain.ts`. An unmatched path becomes `/word/…` (plain letters only) or `other`; the signed-in club area is one bucket.
+- **Bots:** `looksLikeBot`, a simple user-agent rule applied once and never stored.
+- **Batching:** counts are tallied in memory and written together every 5 seconds (or at 200 pending rows); the request never waits on the database. The known pages, the signed-in area bucket and "other" are always counted. Only the free-form `/word/…` routes have a budget (100 a day), and at most 100 error labels a day; a new one beyond its budget is dropped, both in memory and when written. At most one write waits behind the running one.
+- **Error labels:** only the error type (for example `TypeError`) plus, when present, a code from a small allowlist (a Prisma code such as `P2002`, or an operating-system code such as `ECONNRESET`). The message text is never stored.
+- **Missing pages:** counted once, as not found; the view is not sent for them.
+- **Retention:** 25 months, deleted in `prunePublicMetrics`. A `/word/…` route seen fewer than 5 times in total is deleted once its row is older than 30 days.

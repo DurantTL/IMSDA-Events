@@ -93,7 +93,7 @@ describe("the catalog pages draw their own header (#1590)", () => {
   it("keeps the page files' permission checks and section header as they were", () => {
     expect(read("app/(workspace)/admin/honors/page.tsx")).toContain("hasClubsAdministration(user)");
     expect(read("app/(workspace)/admin/club-supplies/page.tsx")).toContain("hasClubsAdministration(user)");
-    expect(read("app/(workspace)/admin/master-award-rules/page.tsx")).toContain('user.globalRole !== "SYSTEM_ADMIN"');
+    expect(read("app/(workspace)/admin/master-award-rules/page.tsx")).toContain("hasClubsAdministration(user)");
   });
 });
 

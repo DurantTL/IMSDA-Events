@@ -3933,6 +3933,43 @@ model PublicMetricDaily {
   @@index([metric, day])
 }
 
+/// Public site page analytics (#1560): one row per day, route pattern (like /events/[slug], never a raw address) and
+/// bot flag. Counts only. No person, device, address, user agent or identifier is stored. Kept 25 months.
+model PublicPageDaily {
+  day            DateTime  @db.Date
+  route          String
+  bot            Boolean   @default(false)
+  views          Int       @default(0)
+  /// First page of a page load (a visit is a full page load, not a person).
+  visits         Int       @default(0)
+  notFound       Int       @default(0)
+  serverErrors   Int       @default(0)
+  timed          Int       @default(0)
+  under200       Int       @default(0)
+  under500       Int       @default(0)
+  under1000      Int       @default(0)
+  under2000      Int       @default(0)
+  over2000       Int       @default(0)
+  lastNotFoundAt DateTime?
+  lastErrorAt    DateTime?
+
+  @@id([day, route, bot])
+  @@index([day])
+}
+
+/// Server errors on public pages (#1560): the route pattern and a redacted one-line message (type and first line, no
+/// addresses, ids, numbers or quoted values), counted per day. Capped per day. Kept 25 months.
+model PublicErrorDaily {
+  day        DateTime @db.Date
+  route      String
+  message    String
+  count      Int      @default(0)
+  lastSeenAt DateTime
+
+  @@id([day, route, message])
+  @@index([day])
+}
+
 model ClubInvite {
   id                String           @id @default(cuid())
   organizationId    String
@@ -14210,7 +14247,32 @@ model MessageDraft {
   organization Organization? @relation("MessageDraftClub", fields: [organizationId], references: [id], onDelete: Cascade)
   createdByAccount AttendeeAccount? @relation("MessageDraftCreatedByAccount", fields: [createdByAccountId], references: [id], onDelete: SetNull)
   updatedByAccount AttendeeAccount? @relation("MessageDraftUpdatedByAccount", fields: [updatedByAccountId], references: [id], onDelete: SetNull)
+  /// Set once the draft has gone to real people (#2190, step 5). A sent draft is locked and cannot be sent again.
+  send MessageDraftSend?
 
   @@index([updatedAt])
   @@index([organizationId, updatedAt])
+}
+
+/// The one send of a club's block email draft (#2190, step 5). `draftId` is unique, so the database refuses a second send
+/// of the same draft even from two requests at once; `requestId` lets a repeat of the same press return the first result.
+/// Holds counts and the audience choice only (never an address or a name). The outbox rows carry this id in their metadata.
+model MessageDraftSend {
+  id              String   @id @default(cuid())
+  draftId         String   @unique
+  organizationId  String
+  requestId       String   @db.VarChar(64)
+  recipientCount  Int
+  skippedCount    Int      @default(0)
+  parentCount     Int      @default(0)
+  staffCount      Int      @default(0)
+  /// The audience choice: parents, staff, class levels, staff types.
+  audience        Json
+  sentByAccountId String?
+  sentByUserId    String?
+  sentAt          DateTime @default(now())
+
+  draft MessageDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, sentAt])
 }

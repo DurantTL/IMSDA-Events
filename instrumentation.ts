@@ -52,4 +52,16 @@ export const onRequestError: Instrumentation.onRequestError = async (
     routeType: context.routeType,
     correlationId: typeof correlationId === "string" ? correlationId : undefined,
   });
+
+  // Public site health (#1560): a count under the route pattern and the error type only. Skipped when the
+  // visitor sent Global Privacy Control or Do Not Track; the user agent is only used to flag obvious bots.
+  try {
+    const header = (name: string) => { const value = request.headers[name]; return typeof value === "string" ? value : null; };
+    if (process.env.NEXT_RUNTIME === "nodejs" && header("sec-gpc") !== "1" && header("dnt") !== "1") {
+      const { recordServerError } = await import("@/modules/public-metrics/pages-repository");
+      recordServerError({ routePath: context.routePath, error, userAgent: header("user-agent") });
+    }
+  } catch {
+    // Counting must never break error reporting.
+  }
 };

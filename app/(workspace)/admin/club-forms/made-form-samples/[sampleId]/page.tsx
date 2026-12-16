@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { ClubMadeFormBuilder } from "@/components/club-made-form-builder";
 import { StaffPageHeader } from "@/components/staff-page-header";
+import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -12,12 +13,12 @@ import { getMadeFormSampleForEdit } from "@/modules/club-made-forms/samples";
 export const metadata: Metadata = { title: "Edit a sample form" };
 export const dynamic = "force-dynamic";
 
-/** Edits a sample club-made form (#2099). Forms clubs already started from it are not changed. System administrators only. */
+/** Edits a sample club-made form (#2099). Forms clubs already started from it are not changed. System administrators and Clubs Administrators only. */
 export default async function EditMadeFormSamplePage({ params }: { params: Promise<{ sampleId: string }> }) {
   const { sampleId } = await params;
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
+  if (!(await hasClubsAdministration(user))) redirect("/no-access");
   const sample = await getMadeFormSampleForEdit(user, sampleId).catch((error: unknown) => {
     if (error instanceof ClubFormError && error.code === "MADE_FORM_SAMPLE_NOT_FOUND") notFound();
     throw error;

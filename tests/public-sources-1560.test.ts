@@ -9,6 +9,9 @@ vi.mock("@/lib/prisma", () => ({
     event: { findFirst: vi.fn(), findMany: mocks.eventFindMany },
     $executeRaw: mocks.executeRaw,
     publicMetricDaily: { groupBy: mocks.groupBy, deleteMany: mocks.deleteMany },
+    // Page and error rows (#1560) are pruned in the same run; this file has none.
+    publicPageDaily: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    publicErrorDaily: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   }),
 }));
 vi.mock("@/lib/logger", () => ({ logWarn: vi.fn(), logError: vi.fn(), logInfo: vi.fn() }));
@@ -118,7 +121,7 @@ describe("recording", () => {
 describe("pruning", () => {
   it("also deletes rare free-text rows older than 30 days", async () => {
     mocks.deleteMany.mockResolvedValue({ count: 3 });
-    mocks.executeRaw.mockResolvedValue(2);
+    mocks.executeRaw.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
     expect(await prunePublicMetrics(new Date("2026-11-12T15:00:00Z"))).toBe(5);
     expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { day: { lt: new Date("2025-10-08T00:00:00Z") } } });
     const query = mocks.executeRaw.mock.calls[0][0];

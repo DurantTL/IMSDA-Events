@@ -82,7 +82,6 @@ describe("guide registry", () => {
       "clubs-import-clubs",
       "clubs-monthly-records",
       "clubs-year-end-review",
-      "clubs-sterling-follow-up",
       "clubs-download-reports",
       "walkthrough-clubs-find-club",
       "walkthrough-clubs-leaders",

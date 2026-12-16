@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { prunePageMetrics } from "@/modules/public-metrics/pages-repository";
 import { logWarn } from "@/lib/logger";
 import { calendarDateIn, addDays } from "@/modules/calendar/domain";
 import { applyMinimumCount, buildEventFunnel, decideDimension, defaultAnalyticsPeriod, fillDailySeries, freeTextDailyCap, freeTextMetrics, isFreeTextMetric, minimumShownCount, rareFreeTextRetentionDays, type MinimumCounted, previousPeriodAvailable, previousPeriodRange, retentionDays, type AnalyticsPeriod, type DailyFunnelPoint, type DateRange, type EventFunnelRow, type FunnelCounts, type PublicMetricName } from "@/modules/public-metrics/domain";
@@ -54,7 +55,7 @@ export async function recordPublicMetric(metric: PublicMetricName, dimension: un
 
 /**
  * Deletes daily rows older than the retention window (400 days), and rows of the three free-text metrics that are older
- * than 30 days and whose value, added up over every stored day, was seen fewer than `minimumShownCount` (5) times. Returns how many went.
+ * than 30 days and whose value, added up over every stored day, was seen fewer than `minimumShownCount` (5) times. Page and error counts (#1560) are deleted after 25 months in the same run. Returns how many went.
  */
 export async function prunePublicMetrics(now = new Date()): Promise<number> {
   const today = calendarDateIn(now);
@@ -69,7 +70,8 @@ export async function prunePublicMetrics(now = new Date()): Promise<number> {
     )
     DELETE FROM "PublicMetricDaily" AS d USING totals AS t
     WHERE d."metric" = t."metric" AND d."dimension" = t."dimension" AND t.total < ${minimumShownCount} AND d."day" < ${rareCutoff}::date`);
-  return result.count + rare;
+  const pages = await prunePageMetrics(now);
+  return result.count + rare + pages;
 }
 
 export type MetricRow = { dimension: string; count: number };

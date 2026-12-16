@@ -10,7 +10,6 @@ import { BackgroundCheckReviewPanel } from "@/components/background-check-review
 import { SortOrderNote } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
 import { serverSort, sortOrderText, sortRows, type SortValue } from "@/lib/list-sort";
-import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { backgroundCheckSummary } from "@/modules/background-checks/repository";
 import { listSterlingActionPeople } from "@/modules/background-checks/reminders";
@@ -66,7 +65,7 @@ const followUpSortLabels: Record<ReminderSortKey, { label: string; kind: "text" 
 export default async function BackgroundChecksPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (!(await hasClubsAdministration(user))) redirect("/no-access");
+  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
   const summary = await backgroundCheckSummary();
   // The event table is the whole list, so it is sorted here (#1458); the order never changes which events are listed.
   const sorting = serverSort<EventSortColumn>(PAGE_PATH, await searchParams, EVENT_SORT_COLUMNS, { key: null, dir: "asc" }, { hash: "#events" });

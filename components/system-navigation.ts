@@ -289,6 +289,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/readiness(\/|$)/, "System readiness"],
   [/^\/admin\/system-report(\/|$)/, "System report"],
   [/^\/admin\/site-content(\/|$)/, "Homepage & site content"],
+  [/^\/admin\/analytics\/site(\/|$)/, "Public site pages and problems"],
   [/^\/admin\/analytics\/community(\/|$)/, "Community health"],
   [/^\/admin\/analytics(\/|$)/, "Public analytics"],
   [/^\/admin\/settings(\/|$)/, "Platform settings"],

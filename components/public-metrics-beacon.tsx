@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
+import { usePathname } from "next/navigation";
 import { useReportWebVitals } from "next/web-vitals";
 import { campaignDimension, firstPathSegment, isStaffWorkspacePath, vitalNames, type BeaconMetric } from "@/modules/public-metrics/domain";
 
@@ -32,8 +33,41 @@ export function sendHit(hit: BeaconHit) {
   }
 }
 
+/** Sends one page count (#1560): the path only (no query string, no hash). The server turns it into a route pattern and drops the path. */
+export function sendPageHit(hit: { landing?: boolean; notFound?: boolean; ttfbMs?: number }) {
+  if (!measuringAllowed() || typeof window === "undefined") return;
+  const path = window.location.pathname;
+  if (isStaffWorkspacePath(path)) return;
+  try {
+    const nav = navigator as Navigator & { webdriver?: boolean };
+    const body = JSON.stringify({ path, ...(hit.landing ? { landing: true } : {}), ...(hit.notFound ? { notFound: true } : {}), ...(hit.ttfbMs === undefined ? {} : { ttfbMs: hit.ttfbMs }), ...(nav.webdriver ? { automated: true } : {}) });
+    if (!navigator.sendBeacon?.("/api/public-metrics/page", new Blob([body], { type: "text/plain" }))) {
+      void fetch("/api/public-metrics/page", { method: "POST", body, headers: { "Content-Type": "text/plain" }, keepalive: true, credentials: "omit" }).catch(() => undefined);
+    }
+  } catch {
+    // Measuring must never get in the way of the page.
+  }
+}
+
+/** The time to first byte of this page load in whole milliseconds, or undefined when the browser cannot say. */
+export function pageLoadTtfb(): number | undefined {
+  const navigation = typeof performance !== "undefined" ? (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined) : undefined;
+  return navigation && navigation.responseStart > 0 ? Math.round(navigation.responseStart) : undefined;
+}
+
+let pageLoadCounted = false;
+/** The path the missing-page notice was shown for: its view is not sent, so a missing page counts once (as not found). */
+let notFoundPath: string | null = null;
+/** Test hook: forget that this page load was counted. */
+export function resetPageHitsForTests() { pageLoadCounted = false; notFoundPath = null; }
+
 export function PublicMetricsBeacon({ hits = [], notFound = false }: { hits?: BeaconHit[]; notFound?: boolean }) {
   const hitKey = JSON.stringify(hits);
+
+  // A layout effect runs before every ordinary effect of the same render, so the view count in the root layout sees this flag.
+  useLayoutEffect(() => {
+    if (notFound) notFoundPath = window.location.pathname;
+  }, [notFound]);
 
   useEffect(() => {
     for (const hit of JSON.parse(hitKey) as BeaconHit[]) sendHit(hit);
@@ -41,7 +75,10 @@ export function PublicMetricsBeacon({ hits = [], notFound = false }: { hits?: Be
 
   useEffect(() => {
     // The staff workspace is never measured, not even its missing pages.
-    if (notFound && !isStaffWorkspacePath(window.location.pathname)) sendHit({ metric: "NOT_FOUND", dimension: firstPathSegment(window.location.pathname) });
+    if (notFound && !isStaffWorkspacePath(window.location.pathname)) {
+      sendHit({ metric: "NOT_FOUND", dimension: firstPathSegment(window.location.pathname) });
+      sendPageHit({ notFound: true });
+    }
   }, [notFound]);
 
   useEffect(() => {
@@ -86,6 +123,8 @@ export function reportVital(metric: { name: string; rating?: string }) {
 /** Test hook: forget the landing page and the measures already sent. */
 export function resetVitalsForTests() {
   sourcesSent = false;
+  pageLoadCounted = false;
+  notFoundPath = null;
   landingPath = null;
   reportedVitals.clear();
 }
@@ -122,6 +161,18 @@ export function PublicWebVitals() {
   // Remembered once, at the first render of the visit (the layout never remounts on client navigation).
   useEffect(() => { landingPath ??= window.location.pathname; sendLandingSources(); }, []);
   useReportWebVitals(reportVital);
+  const pathname = usePathname();
+  useEffect(() => {
+    // One count per page shown. The first one in a page load is a visit and carries that load's time to first byte; a
+    // reload or back/forward still counts as a view but not as a new visit.
+    const first = !pageLoadCounted;
+    pageLoadCounted = true;
+    const navigation = first ? (performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined) : undefined;
+    const repeat = navigation?.type === "reload" || navigation?.type === "back_forward";
+    if (notFoundPath !== null && notFoundPath === window.location.pathname) return;
+    notFoundPath = null;
+    sendPageHit({ landing: first && !repeat, ttfbMs: first ? pageLoadTtfb() : undefined });
+  }, [pathname]);
   return null;
 }
 

@@ -36,8 +36,8 @@ export default async function ClubMessageDraftsPage({ params }: { params: Promis
         </div>
         <p className="quiet-copy">
           Build an email from blocks, see how it looks on a phone, run the Send Check and send a test to your own address.
-          Sending a draft to your club comes next; nothing here is sent to anyone else.
-          To send to your club today, use the <a href={base}>plain message form</a>.
+          When it is ready, send it to your club&rsquo;s parents or staff: you see the exact number of people first and confirm it.
+          For a short plain message, use the <a href={base}>plain message form</a>.
         </p>
         <NewBlockDraftForm
           apiBase={`/api/attendee/clubs/${encodeURIComponent(organizationId)}/message-drafts`}
@@ -53,6 +53,7 @@ export default async function ClubMessageDraftsPage({ params }: { params: Promis
               <li className={styles.card} key={draft.id}>
                 <h3 className={styles.cardTitle}>{draft.title}</h3>
                 <p className="field-help">{draft.subject ? `Subject: ${draft.subject}` : "No subject yet"}</p>
+                {draft.sentAt ? <p className="field-help">Sent {formatInConferenceTime(draft.sentAt, { dateStyle: "medium", timeStyle: "short" })}</p> : null}
                 <p className="field-help">Saved {formatInConferenceTime(draft.updatedAt, { dateStyle: "medium", timeStyle: "short" })}{draft.updatedByName ? ` by ${draft.updatedByName}` : ""}</p>
                 <Link className={styles.cardLink} href={`${base}/drafts/${encodeURIComponent(draft.id)}`}>Open<span className="sr-only"> {draft.title}</span></Link>
               </li>

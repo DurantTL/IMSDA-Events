@@ -196,6 +196,7 @@ async function main() {
   const access = await import("../modules/health-records/snapshot-access-repository");
   const hooks = await import("../modules/health-records/snapshot-hooks");
   const retention = await import("../modules/health-records/snapshot-retention");
+  const removalGuard = await import("../modules/legal-holds/removal-guard");
   const crypto = await import("../modules/health-records/crypto");
   const acknowledgment = await import("../modules/health-records/acknowledgment");
   const rosterDomain = await import("../modules/club-rosters/domain");
@@ -508,6 +509,24 @@ async function main() {
   assert(eventHold.snapshotsCovered === 4, "an event hold covers the event's copies");
   assert((await snapshots.deleteExpiredHealthSnapshots(farFuture, { force: true })).deleted === 0, "an event hold blocks the deletion");
   await access.liftSnapshotHold(admin, eventHold.holdId, REASON, APPROVER, now);
+
+  // Removing a person from a registration under a hold is refused, and a hold placed while a removal is in flight is not missed (#2140).
+  const candidate = [{ id: "synthetic-attendee", personId: ids.raced }];
+  assert((await prisma.$transaction((tx) => removalGuard.attendeesUnderRetentionHold(tx, { eventId: ids.eventA, attendees: candidate }))).length === 0, "no hold: removal is allowed");
+  let placing: Promise<{ holdId: string }> | null = null;
+  await prisma.$transaction(async (tx) => {
+    await removalGuard.lockRetentionHoldsForRemoval(tx);
+    placing = access.placeSnapshotHold(admin, { scope: "PERSON", personId: ids.raced }, REASON, now);
+    placing.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert((await tx.healthSnapshotHold.count({ where: { personId: ids.raced, liftedAt: null } })) === 0, "a hold placed during a removal waits for it to finish");
+  }, { timeout: 20_000 });
+  const racedHoldId = (await placing!).holdId;
+  assert(racedHoldId !== "", "the waiting hold was placed once the removal's transaction ended");
+  const refused = await prisma.$transaction((tx) => removalGuard.attendeesUnderRetentionHold(tx, { eventId: ids.eventA, attendees: candidate }));
+  assert(refused.length === 1 && refused[0]!.id === "synthetic-attendee", "with a hold the removal check reports the person (ATTENDEE_UNDER_HOLD)");
+  await access.liftSnapshotHold(admin, racedHoldId, REASON, APPROVER, now);
+  await prisma.auditLog.deleteMany({ where: { action: { in: ["HEALTH_SNAPSHOT_HOLD_PLACED", "HEALTH_SNAPSHOT_HOLD_LIFTED"] }, entityId: racedHoldId } });
 
   const ran = await snapshots.deleteExpiredHealthSnapshots(farFuture, { force: true });
   assert(ran.deleted === 1 && ran.heldSkipped === 0, "with no hold the expired copy is deleted");

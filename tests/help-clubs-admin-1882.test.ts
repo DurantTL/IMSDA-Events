@@ -31,7 +31,7 @@ describe("Clubs guides", () => {
   it("name the Clubs pages with the tabs and views a Clubs Administrator really sees, and send readers there by those names", () => {
     const viewer: StaffAreaViewer = { isSystemAdmin: false, held: ["CLUBS_ADMIN"], activeRole: "CLUBS_ADMIN", hasEvents: false, siteContentEditor: false, healthImport: true, clubYear: null, counts: {} };
     const drawn = new Set(["clubs", "people"].flatMap((area) => areaTabs(area as StaffArea, viewer).flatMap((tab) => [tab.label, ...(tab.views ?? []).map((view) => view.label)])));
-    for (const id of ["club-summary", "club-transfers", "club-sterling", "club-monthly-records", "club-year-end", "club-invites", "club-import", "club-people-access", "club-applications"]) {
+    for (const id of ["club-summary", "club-transfers", "club-monthly-records", "club-year-end", "club-invites", "club-import", "club-people-access", "club-applications"]) {
       expect(drawn.has(helpDestinations[id]!.label), id).toBe(true);
     }
     const text = clubsGuides.flatMap((guide) => [...guide.needs, ...guide.steps]).join("\n");

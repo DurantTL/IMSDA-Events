@@ -6,6 +6,7 @@ import { AdminPageHeader } from "@/components/admin-page-header";
 import { SampleFormActions } from "@/components/club-made-form-sample-admin";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { cardCell } from "@/components/table-card-labels";
+import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { listMadeFormSamplesForAdmin } from "@/modules/club-made-forms/samples";
@@ -14,13 +15,13 @@ export const metadata: Metadata = { title: "Sample forms for clubs" };
 export const dynamic = "force-dynamic";
 
 /**
- * The sample forms every club's director can start a club-made form from (#2099). System administrators only: add, edit,
+ * The sample forms every club's director can start a club-made form from (#2099). System administrators and Clubs Administrators only: add, edit,
  * hide or show, and delete. A club's draft started from a sample is its own, so none of this changes it.
  */
 export default async function MadeFormSamplesPage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=system");
+  if (!(await hasClubsAdministration(user))) redirect("/no-access");
   const samples = await listMadeFormSamplesForAdmin(user);
 
   return (
