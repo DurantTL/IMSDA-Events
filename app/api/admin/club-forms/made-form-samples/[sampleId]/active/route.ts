@@ -3,7 +3,7 @@ import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { clubFormApiError, readClubFormJson } from "@/modules/club-forms/api-errors";
 import { setMadeFormSampleActive } from "@/modules/club-made-forms/samples";
-import { requireSystemAdministrator } from "@/modules/organizations/access";
+import { requireClubsAdministration } from "@/modules/organizations/access";
 
 type RouteContext = { params: Promise<{ sampleId: string }> };
 
@@ -15,7 +15,7 @@ async function postHandler(request: Request, context: RouteContext) {
   if (originError) return originError;
   try {
     const { sampleId } = await context.params;
-    const admin = await requireSystemAdministrator();
+    const admin = await requireClubsAdministration();
     const { active } = bodySchema.parse(await readClubFormJson(request));
     const result = await setMadeFormSampleActive(admin, sampleId, active);
     return Response.json({ active: result.isActive }, { headers: { "Cache-Control": "private, no-store, max-age=0" } });

@@ -264,17 +264,16 @@ describe("what a Clubs Administrator sees like a system administrator, and what 
     expect((await call()).status).toBe(200);
   });
 
-  it("opens Sterling Volunteers read routes to a Clubs Administrator, not to a revoked one, and the review writes too (#1232)", async () => {
+  it("keeps Sterling Volunteers management to system administrators: a Clubs Administrator is refused, reads and writes alike (Caleb, 2026-12-15)", async () => {
     signInAs("clubsAdmin");
-    expect((await backgroundReviews(json("/api/admin/background-checks/reviews", "GET"))).status).toBe(200);
-    expect(mocks.listBackgroundCheckReviews).toHaveBeenCalledTimes(1);
+    expect((await backgroundReviews(json("/api/admin/background-checks/reviews", "GET"))).status).toBe(403);
+    expect((await rematch(json("/api/admin/background-checks/rematch", "POST"))).status).toBe(403);
     signInAs("revokedClubsAdmin");
     expect((await backgroundReviews(json("/api/admin/background-checks/reviews", "GET"))).status).toBe(403);
+    expect(mocks.listBackgroundCheckReviews).not.toHaveBeenCalled();
+    signInAs("systemAdmin");
+    expect((await backgroundReviews(json("/api/admin/background-checks/reviews", "GET"))).status).toBe(200);
     expect(mocks.listBackgroundCheckReviews).toHaveBeenCalledTimes(1);
-    signInAs("clubsAdmin");
-    expect((await rematch(json("/api/admin/background-checks/rematch", "POST"))).status).toBe(200);
-    signInAs("revokedClubsAdmin");
-    expect((await rematch(json("/api/admin/background-checks/rematch", "POST"))).status).toBe(403);
   });
 
   it("refuses another event's data: a Clubs Administrator or an Event Admin of a different event is not assigned to it", async () => {

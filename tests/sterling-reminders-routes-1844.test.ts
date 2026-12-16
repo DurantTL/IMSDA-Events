@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   rejectCrossOriginRequest: vi.fn(),
-  requireClubsAdministration: vi.fn(),
+  requireSystemAdministrator: vi.fn(),
   previewSterlingReminders: vi.fn(),
   sendSterlingReminders: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
-vi.mock("@/modules/organizations/access", () => ({ requireClubsAdministration: mocks.requireClubsAdministration }));
+vi.mock("@/modules/organizations/access", () => ({ requireSystemAdministrator: mocks.requireSystemAdministrator }));
 vi.mock("@/modules/background-checks/reminders", () => ({
   previewSterlingReminders: mocks.previewSterlingReminders,
   sendSterlingReminders: mocks.sendSterlingReminders,
@@ -31,14 +31,14 @@ const selection = { rosterMemberIds: ["m1"] };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
-  mocks.requireClubsAdministration.mockResolvedValue({ id: "staff-1" });
+  mocks.requireSystemAdministrator.mockResolvedValue({ id: "staff-1" });
   mocks.previewSterlingReminders.mockResolvedValue({ fingerprint: FINGERPRINT, messages: [] });
   mocks.sendSterlingReminders.mockResolvedValue({ batchId: "b1", people: 1, directorEmails: 1, volunteerEmails: 0, noRecipient: 0 });
 });
 
 describe("Sterling reminder routes (#1844)", () => {
-  it("refuse a user who is not a clubs administrator, before reading or sending anything", async () => {
-    mocks.requireClubsAdministration.mockRejectedValue(new AccessDeniedError("Clubs Administrator or system administrator access is required.", 403, "PERMISSION_DENIED"));
+  it("refuse a user who is not a system administrator, before reading or sending anything", async () => {
+    mocks.requireSystemAdministrator.mockRejectedValue(new AccessDeniedError("System administrator access is required for Sterling Volunteers.", 403, "PERMISSION_DENIED"));
     const preview = await previewPost(post("/api/admin/background-checks/reminders/preview", { selection }));
     const send = await sendPost(post("/api/admin/background-checks/reminders", { selection, fingerprint: FINGERPRINT }));
     expect(preview.status).toBe(403);
@@ -48,7 +48,7 @@ describe("Sterling reminder routes (#1844)", () => {
   });
 
   it("refuse a signed-out request", async () => {
-    mocks.requireClubsAdministration.mockRejectedValue(new AccessDeniedError("Sign in.", 401, "AUTHENTICATION_REQUIRED"));
+    mocks.requireSystemAdministrator.mockRejectedValue(new AccessDeniedError("Sign in.", 401, "AUTHENTICATION_REQUIRED"));
     expect((await sendPost(post("/api/admin/background-checks/reminders", { selection, fingerprint: FINGERPRINT }))).status).toBe(401);
     expect(mocks.sendSterlingReminders).not.toHaveBeenCalled();
   });

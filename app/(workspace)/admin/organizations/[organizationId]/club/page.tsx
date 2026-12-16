@@ -19,6 +19,7 @@ import { listClubImports } from "@/modules/club-imports/move-year";
 import { staffClubYearView } from "@/modules/club-rosters/domain";
 import { resolveStaffGuardianViewer } from "@/modules/club-rosters/guardians-access";
 import { getPrisma } from "@/lib/prisma";
+import { canSeeIssuesText } from "@/modules/background-checks/notes-access";
 import styles from "./club-page.module.css";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { yearLabel } from "@/modules/club-rosters/home-view";
@@ -46,7 +47,7 @@ export default async function StaffOpenClubPage({
   if (!user) redirect(await staffLoginRedirectPath());
   if (!(await hasClubsAdministration(user))) redirect("/no-access");
   // A Clubs Administrator (#1225, #1232) sees and can do what a system administrator can on a club: roster, birth dates,
-  // Sterling Volunteers detail, guardians, and the change tools (club admins, profile, honors, act-as, year move).
+  // guardians, and the change tools (club admins, profile, honors, act-as, year move).
   // The way back is in the section header (#1274): Club summary in the Clubs view, Clubs and churches in the System view. Churches 404 below.
   const [{ organizationId }, query] = await Promise.all([params, searchParams]);
   const view = staffClubYearView(query?.year);
@@ -153,7 +154,7 @@ export default async function StaffOpenClubPage({
 
       <ClubOverview
         headingLevel={3}
-        backgroundChecks={{ includeNotes: true }}
+        backgroundChecks={{ includeNotes: canSeeIssuesText(user) }}
         birthDatesEndpoint={`/api/admin/organizations/${encodeURIComponent(organizationId)}/roster/birth-dates`}
         organizationId={organizationId}
         staffHonorsHref={`/admin/organizations/${encodeURIComponent(organizationId)}/club/honors`}

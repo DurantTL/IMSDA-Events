@@ -21,7 +21,7 @@ export default async function ClubTransfersAdminPage({ searchParams }: { searchP
     <>
       <AdminPageHeader path="/admin/clubs/transfers" />
       <ClubTransferQueue filter={parseStaffQueueView(view)} />
-      {user.globalRole === "SYSTEM_ADMIN" && <RegistrationMoveApprovals />}
+      <RegistrationMoveApprovals />
     </>
   );
 }

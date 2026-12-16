@@ -133,7 +133,6 @@ beforeEach(() => {
 type Call = { name: string; call: () => Promise<Response>; effect: () => ReturnType<typeof vi.fn> };
 const clubWideCalls: Call[] = [
   { name: "the honor catalog", call: () => honorCatalog(json("/api/admin/honors", "GET")), effect: () => mocks.listHonors },
-  { name: "Sterling Volunteers rematch", call: () => rematch(json("/api/admin/background-checks/rematch", "POST")), effect: () => mocks.rematchBackgroundCheckList },
   { name: "the member transfer queue", call: () => transferQueue(json("/api/admin/club-transfers", "GET")), effect: () => mocks.listStaffTransferQueue },
   { name: "voiding an honor entry", call: () => voidEntry(json("/api/admin/honor-entries/e-1/void", "POST", { reason: "Entered twice by mistake" }), ctx({ entryId: "e-1" })), effect: () => mocks.voidMemberHonorEntryAsStaff },
   { name: "removing an honor entry", call: () => removeEntry(json("/api/admin/honor-entries/e-1", "DELETE"), ctx({ entryId: "e-1" })), effect: () => mocks.removeMemberHonorEntryAsStaff },
@@ -260,24 +259,39 @@ describe("the health record import", () => {
   });
 });
 
-describe("event registration-move approvals stay system-administrator only", () => {
+describe("Sterling Volunteers management stays with system administrators (Caleb, 2026-12-15)", () => {
+  it("refuses an active Clubs Administrator, a revoked grant and plain staff, and lets a system administrator in", async () => {
+    for (const role of ["clubsAdmin", "revokedClubsAdmin", "plainStaff"] as const) {
+      signInAs(role);
+      expect((await rematch(json("/api/admin/background-checks/rematch", "POST"))).status).toBe(403);
+    }
+    expect(mocks.rematchBackgroundCheckList).not.toHaveBeenCalled();
+    signInAs("systemAdmin");
+    expect((await rematch(json("/api/admin/background-checks/rematch", "POST"))).status).toBe(200);
+    expect(mocks.rematchBackgroundCheckList).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("event registration-move approvals are open to a Clubs Administrator (Caleb, 2026-12-15)", () => {
   const moveCalls: Array<[string, () => Promise<Response>, () => ReturnType<typeof vi.fn>]> = [
     ["the pending list", () => movesList(json("/api/admin/club-transfers/registration-moves", "GET")), () => mocks.listRegistrationMoves],
     ["approving a move", () => moveApprove(json("/api/admin/club-transfers/registration-moves/m-1/approve", "POST", { confirm: true }), ctx({ moveId: "m-1" })), () => mocks.approveRegistrationMove],
     ["skipping a move", () => moveSkip(json("/api/admin/club-transfers/registration-moves/m-1/skip", "POST", {}), ctx({ moveId: "m-1" })), () => mocks.skipRegistrationMove],
   ];
   for (const [name, call, effect] of moveCalls) {
-    it(`${name}: refuses an active Clubs Administrator, a revoked grant and plain staff`, async () => {
-      for (const role of ["clubsAdmin", "revokedClubsAdmin", "plainStaff"] as const) {
+    it(`${name}: refuses a revoked grant and plain staff`, async () => {
+      for (const role of ["revokedClubsAdmin", "plainStaff"] as const) {
         signInAs(role);
         expect((await call()).status).toBe(403);
       }
       expect(effect()).not.toHaveBeenCalled();
     });
-    it(`${name}: still lets a system administrator in`, async () => {
-      signInAs("systemAdmin");
-      expect((await call()).status).toBeLessThan(300);
-      expect(effect()).toHaveBeenCalledTimes(1);
+    it(`${name}: lets an active Clubs Administrator and a system administrator in`, async () => {
+      for (const role of ["clubsAdmin", "systemAdmin"] as const) {
+        signInAs(role);
+        expect((await call()).status).toBeLessThan(300);
+      }
+      expect(effect()).toHaveBeenCalledTimes(2);
     });
   }
 });
