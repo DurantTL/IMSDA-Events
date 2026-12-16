@@ -14,6 +14,8 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   ["club-forms"],
   // A club-made form's private link (#2098): `/club-made-forms/<token>`.
   ["club-made-forms"],
+  // A club's private calendar feed for families (#1999): `/club-calendar/<token>/feed.ics`.
+  ["club-calendar"],
   ["health-records"],
   ["staff-invite"],
   ["unsubscribe"],

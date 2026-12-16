@@ -107,10 +107,10 @@ function auditActor(actor: ClubCalendarActor) {
     };
 }
 
-type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
 
 /** Inside a write: the club is an active club, the feature is on and the actor's capability still includes writes. */
-async function guardWrite(tx: Tx, organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
+export async function guardWrite(tx: Tx, organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
   if (!canManageClubCalendar(capabilities)) throw new ClubCalendarError("NOT_ALLOWED", "Your club role doesn't include this. Ask your club director.");
   const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true } });
   if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubCalendarError("FEATURE_OFF", "That page could not be found.");
