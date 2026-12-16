@@ -51,7 +51,8 @@ import { listActiveEventPermissionsForUser, listActiveEventRolesForUser } from "
 import { rolePermissions } from "@/modules/access/permissions";
 import { runWithRequestScopedSet } from "@/lib/request-scoped-set";
 import { withClubsAdministratorMarker } from "@/modules/audit/clubs-administrator-marker";
-import { findActiveMembership } from "@/modules/events/repository";
+import { eventAccessFilter, findActiveMembership } from "@/modules/events/repository";
+import { eventScopeForPermission } from "@/modules/staff-search/service";
 
 const HERITAGE_TEXT = "event-heritage-text";
 const HERITAGE_LODGING = "event-heritage-lodging";
@@ -127,5 +128,20 @@ describe("Youth Admin at Camp Heritage", () => {
     expect(isCampHeritageEvent({ location: "Camp Heritage", lodging: null })).toBe(true);
     expect(isCampHeritageEvent({ location: null, lodging: { property: { key: "camp-heritage" } } })).toBe(true);
     expect(isCampHeritageEvent({ location: "Heritage Park", lodging: { property: { key: "sunnydale" } } })).toBe(false);
+  });
+
+  it("adds Camp Heritage events to the event list filter, and not to the own-assignments-only list or after a revoke", async () => {
+    const included = await eventAccessFilter(youth.id, false, "include");
+    expect(JSON.stringify(included)).toContain("camp heritage");
+    expect(JSON.stringify(included)).toContain("camp-heritage");
+    expect(await eventAccessFilter(youth.id, false, "exclude")).toEqual({ memberships: { some: { userId: youth.id, status: "ACTIVE" } } });
+    db.youthGrants[0].revokedAt = new Date("2026-12-17T00:00:00Z");
+    expect(await eventAccessFilter(youth.id, false, "include")).toEqual({ memberships: { some: { userId: youth.id, status: "ACTIVE" } } });
+  });
+
+  it("scopes the header search to Camp Heritage events only when the viewer is a Youth Admin", () => {
+    const base = { userId: youth.id, systemAdmin: false, clubsAdministrator: false };
+    expect(JSON.stringify(eventScopeForPermission({ ...base, youthAdministrator: true }, "VIEW_SENSITIVE_DATA"))).toContain("camp heritage");
+    expect(JSON.stringify(eventScopeForPermission(base, "VIEW_SENSITIVE_DATA"))).not.toContain("camp heritage");
   });
 });

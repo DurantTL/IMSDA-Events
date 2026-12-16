@@ -59,7 +59,8 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
   const clubFormsAccess = staffClubFormsAccess(
     user,
     events
-      .filter((event) => rolesByEvent.get(event.id) === "EVENT_ADMIN")
+      // Real event administrator assignments only: a Youth Admin's derived role at Camp Heritage does not open Club forms.
+      .filter((event) => adminRoleView.roles.eventAdminEventIds.includes(event.id))
       .map((event) => ({ role: "EVENT_ADMIN", event: { timezone: event.timezone, endsAt: event.endsAt } })),
     new Date(),
     adminRoleView.roles.clubsAdministrator,
