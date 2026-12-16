@@ -163,6 +163,11 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
           <p><Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link></p>
         </section>
 
+        <section aria-labelledby="analytics-clubs" className="panel">
+          <div className="section-heading"><div><h2 id="analytics-clubs">Club portal usage</h2></div></div>
+          <p className={`field-help ${styles.help}`}>Counts of what clubs do in the club portal, by month and club year. <Link href="/admin/analytics/clubs">Open Club portal usage</Link>.</p>
+        </section>
+
         <section aria-labelledby="analytics-glance" className="panel">
           <div className="section-heading"><div><h2 id="analytics-glance">At a glance</h2></div></div>
           <StatTiles label={`Headline numbers for the last ${previousLabel}, with the change from the previous ${previousLabel}`} tiles={tiles} />

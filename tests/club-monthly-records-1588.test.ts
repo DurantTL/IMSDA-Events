@@ -19,11 +19,11 @@ const read = (path: string) => readFileSync(path, "utf8");
 describe("Monthly records tab views (#1588)", () => {
   const tab = (viewer: StaffAreaViewer) => areaTabs("clubs", viewer).find((item) => item.key === "monthly-records");
 
-  it("lists Monthly Records, Year-end, Review monthly records and Points, within the five-view cap", () => {
+  it("lists Monthly Records, Year-end, Review monthly records, Points and Club portal usage, within the five-view cap", () => {
     const views = tab(clubsAdmin)!.views!;
-    expect(views.map((view) => view.label)).toEqual(["Monthly Records", "Club Year-End Reports", "Review monthly records", "Points"]);
+    expect(views.map((view) => view.label)).toEqual(["Monthly Records", "Club Year-End Reports", "Review monthly records", "Points", "Club portal usage"]);
     expect(views.length).toBeLessThanOrEqual(maxViewsPerTab);
-    expect(views.map((view) => view.href)).toEqual(["/admin/clubs/summary?view=records#monthly-records", "/admin/clubs/reports/year-end", "/admin/clubs/reports", "/admin/clubs/summary?view=points#points"]);
+    expect(views.map((view) => view.href)).toEqual(["/admin/clubs/summary?view=records#monthly-records", "/admin/clubs/reports/year-end", "/admin/clubs/reports", "/admin/clubs/summary?view=points#points", "/admin/analytics/clubs"]);
   });
 
   it("shows nothing to someone without Clubs administration", () => {
@@ -33,7 +33,7 @@ describe("Monthly records tab views (#1588)", () => {
 
   it("carries the club year on every view", () => {
     const views = tab({ ...clubsAdmin, clubYear: "2025-26" })!.views!;
-    expect(views.map((view) => new URL(view.href, "https://x.test").searchParams.get("year"))).toEqual(["2025-26", "2025-26", "2025-26", "2025-26"]);
+    expect(views.map((view) => new URL(view.href, "https://x.test").searchParams.get("year"))).toEqual(["2025-26", "2025-26", "2025-26", "2025-26", "2025-26"]);
   });
 
   it("marks the one current view on each page of the tab", () => {

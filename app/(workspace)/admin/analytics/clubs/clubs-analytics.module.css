@@ -1,0 +1,13 @@
+/* Club portal usage (#1560). Counts only. Text is 0.875rem or larger; tap targets 44px. */
+.page { display: grid; gap: 16px; padding-bottom: 32px; }
+.tableWrap { min-width: 0; margin-top: 12px; overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: max(var(--type-staff-floor, 0px), 0.9rem); }
+.table caption { padding: 0 0 6px; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.95rem); font-weight: 700; text-align: left; }
+.table th, .table td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
+.table thead th { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.table tbody th { font-weight: 600; }
+.help { margin: 4px 0 0; }
+.charts { display: grid; gap: 24px; margin-top: 16px; }
+.definitions { display: grid; gap: 8px; margin: 8px 0 0; padding-left: 20px; }
+.definitions li { font-size: max(var(--type-staff-floor, 0px), 0.9rem); }
+.pager { margin-top: 12px; }
