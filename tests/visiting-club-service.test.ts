@@ -291,8 +291,9 @@ describe("the link's states (#835)", () => {
 
   it("mints the token at delivery, stores only its hash, and refuses a link that was withdrawn meanwhile", async () => {
     const invite = openInvite({ tokenHash: null, messageId: "msg-9" });
-    const prepared = await prepareVisitingInviteBodyForDelivery({ messageId: "msg-9", bodyText: `Open:\n${VISITING_CLUB_LINK_SENTINEL}`, now: NOW });
+    const prepared = await prepareVisitingInviteBodyForDelivery({ messageId: "msg-9", bodyText: `Open:\n${VISITING_CLUB_LINK_SENTINEL}`, bodyHtml: `<a href="${VISITING_CLUB_LINK_SENTINEL}">Open</a>`, now: NOW });
     const url = prepared.bodyText.split("\n")[1];
+    expect(prepared.bodyHtml).toBe(`<a href="${url}">Open</a>`);
     expect(url).toMatch(/^https:\/\/events\.imsda\.test\/account\/visiting-club\/[A-Za-z0-9_-]{40,}$/);
     const token = decodeURIComponent(url.split("/").pop()!);
     expect(invite.tokenHash).toBe(hashOpaqueToken(token));

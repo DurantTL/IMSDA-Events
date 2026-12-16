@@ -201,6 +201,24 @@ describe("minting the link at delivery", () => {
     });
   });
 
+  it("puts the same one-time URL into the designed HTML part, and no sentinel is left", async () => {
+    dependencies.issueAccountTokenForUser.mockResolvedValue({ token: "raw-token-value", purpose: "ACCOUNT_ACTIVATION", expiresAt: now });
+    const content = accountEmailContent("ACCOUNT_ACTIVATION", { displayName: "Alex", productName: "IMAdventist" });
+    const prepared = await prepareAccountEmailBodyForDelivery({
+      messageId: "message-1",
+      accountUserId: "user-1",
+      templateKey: "ACCOUNT_ACTIVATION",
+      bodyText: content.bodyText,
+      bodyHtml: content.bodyHtml,
+      now,
+    });
+    const url = "https://events.imsda.org/reset-password?token=raw-token-value";
+    expect(prepared.bodyText).toContain(url);
+    expect(prepared.bodyHtml).toContain(`href="${url}"`);
+    expect(prepared.bodyText).not.toContain(ACCOUNT_ACTION_LINK_SENTINEL);
+    expect(prepared.bodyHtml).not.toContain(ACCOUNT_ACTION_LINK_SENTINEL);
+  });
+
   it("mints an activation token for the activation template", async () => {
     dependencies.issueAccountTokenForUser.mockResolvedValue({
       token: "raw-token-value",
