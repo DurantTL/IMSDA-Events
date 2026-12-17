@@ -107,4 +107,13 @@ What this means:
 - **The date formatter change is too small to see in these numbers.** `calendarDateInEventTimeZone` built a new date formatter on every call and was the busiest of the app's own functions in a CPU profile (roughly 4% of the app's busy time). It now keeps one formatter per time zone. The runs above differ by less than their own spread.
 - **Database connection pool size made no measurable difference** (Prisma's default, which is 9 or fewer here, against 25), so no pool setting was changed. The profile shows the app waiting on its one Node process, not on database connections.
 - **Page size is not the limit.** The signed-in event page is about 173 KB uncompressed (the rehearsal now prints this); a single load takes about 90 ms when nothing else is running. The 3 s comes from 50 loads queuing for one process.
-- Not tried: running a second app process (the app is one Node process using one core of a four-core server). This is a deployment decision for Caleb.
+- **A second app process is the lever.** The app is one Node process using one core of a four-core server. `APP_PROCESSES` (docs/DEPLOY-DOCKER.md) runs more; it is off by default and a deployment decision for Caleb. Event page 95% within, in seconds, same machine and settings, run by `deploy/app-processes.mjs` (the load generator and database share the same four cores, so this understates a dedicated server):
+
+| Setup | 50 directors, freshly started | 50 directors, later runs | 100 directors, later runs |
+|---|---|---|---|
+| 1 process | 3.7 to 4.0 | 2.8 to 2.9 | 4.8 to 5.7 |
+| 2 processes | 2.8 | 1.6 to 1.8 | 3.4 to 4.3 |
+| 3 processes | 3.0 | 1.5 to 1.7 | not run |
+
+  Saves at 100 directors stayed near 2.3 to 2.5 s with either setup (the database is the limit there).
+- **A warm-up after deploy was measured and not built.** One signed-in page load before the burst moved a freshly started app from about 3.7 s to about 3.35 s. Requests that are not signed in load none of the club page's code, so a deploy script cannot warm it without a real session.

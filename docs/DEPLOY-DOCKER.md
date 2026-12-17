@@ -821,6 +821,22 @@ with `timedatectl`.
 Run `imsda-cleanup` by hand to free space now, and check it with
 `journalctl -u imsda-cleanup.service` and `df -h /`.
 
+### Running more than one app process (APP_PROCESSES)
+
+Off by default. One Next.js process uses one CPU core, so when many directors open the same page together (an Honors Weekend class sign-up) their page loads queue for that core. On a server with spare cores, set this line in the site's environment (the xCloud env panel, the same place as the other settings) to run that many app processes behind a small balancer inside the same container:
+
+```
+APP_PROCESSES=2
+```
+
+Accepted values are 1 (the default, same as leaving it out), 2, 3 and 4. Any other value is ignored with a message in the container log and one process runs.
+
+- **Turning it on or off:** change the setting, then restart the app (a normal deploy, or `docker compose up -d --no-deps app`). Nothing else changes: the compose file, nginx and `deploy.sh` are untouched, so `imsda-deploy` does not need reinstalling.
+- **What it costs:** memory grows with each process (plan for roughly the app's current memory per process; check `docker stats` after turning it on). During a deploy the standby container reads the same setting, so both containers briefly run that many processes.
+- **How it works:** `deploy/app-processes.mjs` starts the processes on ports `PORT+100`, `PORT+101` and so on, and listens on the usual port. It sends each request to the process with the fewest requests in flight and passes headers, cookies and bodies through unchanged, so the client address the app reads is the same as before. Until a process accepts connections it answers a short 503 "starting" message, like the update page. If any process exits, they all stop and the container restarts.
+- **Nothing in the app depends on one process:** sessions, rate limits, class seats and email queues are in the database, and the page-count tally adds to database rows.
+- **Measured:** `docs/CLASS-SIGNUP-LOAD-REHEARSAL.md`, December 17, 2026. Re-run the rehearsal on the production copy before relying on a number.
+
 ### System report heartbeats
 
 The numbered steps below are also kept in
