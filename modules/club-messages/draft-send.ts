@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -17,7 +17,7 @@ import { clubMessagesAvailable, loadSender, type ClubMessageActor } from "@/modu
 import { checkBlockDocument, type BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
 import { loadBlockEmailContext } from "@/modules/content-blocks/draft-preview";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
-import { getDraft, toSendableDocument } from "@/modules/content-blocks/drafts";
+import { getDraft, toSendableDocument, type DraftScope } from "@/modules/content-blocks/drafts";
 import { renderBlockEmailBody } from "@/modules/content-blocks/email-render";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -41,7 +41,17 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *   requests at once, queue one set of emails. A repeat of the same request id returns the first result.
  *
  * A block email is not held to the plain club message's one-a-day limit (Caleb, Dec 9: no limits for directors).
+ *
+ * Staff send (#2248): the same two cores serve a staff draft sent to ONE chosen club's roster (`staff-draft-send.ts`).
+ * A `DraftSendTarget` names where the draft lives (`draftScope`: one club's drafts, or the staff drafts) and whose
+ * roster it goes to (`organizationId`). The staff caller checks who may email which club before it gets here, and the
+ * audience is always resolved for one club by `resolveClubMessageAudience`, so adding several clubs later means calling
+ * the core per club, not changing the rules. A staff draft that was sent is locked (the draft's one send record), and
+ * staff copy it to send it to another club.
  */
+
+/** Where a draft lives and whose roster it goes to. For a club's own send both are the same club. */
+export type DraftSendTarget = { draftScope: DraftScope; organizationId: string };
 
 export type DraftSendPreview = {
   /** People the email will reach. A count only. */
@@ -70,8 +80,14 @@ export async function previewClubDraftSend(
   capabilities: Pick<ClubCapabilities, "editProfile">, now = new Date(),
 ): Promise<DraftSendPreview> {
   await guard(organizationId, capabilities);
+  return previewDraftSend({ draftScope: { organizationId }, organizationId }, draftId, audience, now);
+}
+
+/** The preview itself, for a caller that has already checked who may send to this club. */
+export async function previewDraftSend(target: DraftSendTarget, draftId: string, audience: ClubMessageAudience, now = new Date()): Promise<DraftSendPreview> {
+  const { organizationId } = target;
   const prisma = getPrisma();
-  const draft = await getDraft({ organizationId }, draftId);
+  const draft = await getDraft(target.draftScope, draftId);
   if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   const context = await loadBlockEmailContext({ subject: draft.subject, preheader: draft.preheader });
   const issues = checkBlockDocument(draft.document, context);
@@ -104,6 +120,14 @@ export async function sendClubDraft(
   capabilities: Pick<ClubCapabilities, "editProfile">, actor: ClubMessageActor, now = new Date(),
 ): Promise<DraftSendResult> {
   await guard(organizationId, capabilities);
+  return sendDraft({ draftScope: { organizationId }, organizationId }, draftId, input, actor, now);
+}
+
+/** The send itself, for a caller that has already checked who may send to this club. */
+export async function sendDraft(
+  target: DraftSendTarget, draftId: string, input: ClubDraftSendInput, actor: ClubMessageActor, now = new Date(),
+): Promise<DraftSendResult> {
+  const { organizationId, draftScope } = target;
   if (!isAccountEmailConfigured()) {
     throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent. The draft is still here.");
   }
@@ -113,8 +137,12 @@ export async function sendClubDraft(
 
   const outcome = await prisma.$transaction(async (tx) => {
     // Serialises this send with a save and with another press of Send: the second waits here and then sees the first.
-    await tx.$queryRaw`SELECT 1 FROM "MessageDraft" WHERE "id" = ${draftId} AND "organizationId" = ${organizationId} FOR UPDATE`;
-    const draft = await getDraft({ organizationId }, draftId, tx);
+    await tx.$queryRaw(
+      draftScope.organizationId === null
+        ? Prisma.sql`SELECT 1 FROM "MessageDraft" WHERE "id" = ${draftId} AND "organizationId" IS NULL FOR UPDATE`
+        : Prisma.sql`SELECT 1 FROM "MessageDraft" WHERE "id" = ${draftId} AND "organizationId" = ${draftScope.organizationId} FOR UPDATE`,
+    );
+    const draft = await getDraft(draftScope, draftId, tx);
     if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
 
     const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, recipientCount: true, skippedCount: true } });
@@ -200,7 +228,9 @@ export async function sendClubDraft(
       summary: `Sent a block email draft to ${resolved.recipients.length} ${resolved.recipients.length === 1 ? "person" : "people"}.`,
       metadata: {
         organizationId, sendId, recipients: resolved.recipients.length, skipped: resolved.skipped,
-        parents: resolved.groups.parents, staff: resolved.groups.staff, blocks: document.blocks.length, ...audit.metadata,
+        parents: resolved.groups.parents, staff: resolved.groups.staff, blocks: document.blocks.length,
+        audience: { parents: input.audience.parents, staff: input.audience.staff, classLevels: input.audience.classLevels, staffTypes: input.audience.staffTypes },
+        ...audit.metadata,
       },
     }, tx);
     return { sendId, recipientCount: resolved.recipients.length, skippedCount: resolved.skipped, messageIds, replayed: false };

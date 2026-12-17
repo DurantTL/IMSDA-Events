@@ -5,6 +5,7 @@ import { BlockBuilder } from "@/components/block-builder";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { blockBuilderActorOrNull } from "@/modules/content-blocks/access";
+import { listStaffSendClubs } from "@/modules/club-messages/staff-draft-send";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
 import { getMessageDraft } from "@/modules/content-blocks/drafts";
 
@@ -36,6 +37,7 @@ export default async function MessageBuilderDraftPage({ params }: { params: Prom
     throw error;
   }
   if (!draft) notFound();
+  const clubs = await listStaffSendClubs({ kind: "STAFF", userId: actor.id });
 
   return (
     <>
@@ -45,6 +47,7 @@ export default async function MessageBuilderDraftPage({ params }: { params: Prom
         draftId={draft.id}
         initial={{ title: draft.title, subject: draft.subject, preheader: draft.preheader, document: draft.document, updatedAt: draft.updatedAt }}
         ownAddress={actor.email}
+        staffSend={{ clubs, sentAt: draft.sentAt }}
       />
     </>
   );

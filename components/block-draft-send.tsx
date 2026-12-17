@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { CLUB_MESSAGE_CLASS_LEVELS, clubMessageClassLabels, type ClubMessageClassLevel } from "@/modules/club-messages/labels";
 import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
@@ -16,11 +17,20 @@ const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}
  * they split into groups (never a list of names or addresses), tick a confirmation, then send. The server counts again
  * when it sends and refuses if the number changed; the press is locked while it works and carries one request id, so a
  * double press cannot send twice.
+ *
+ * The staff builder (#2248) passes `clubChoices` instead of one fixed club: the sender picks ONE club first, the choice is
+ * sent with every call and checked again on the server, and a sent draft offers a copy for the next club.
  */
-export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt, onSent, disabled }: {
-  apiBase: string; draftId: string; clubName: string; dirty: boolean; save: () => Promise<boolean>;
+export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, dirty, save, sentAt, onSent, disabled }: {
+  apiBase: string; draftId: string; clubName: string; clubChoices?: { id: string; name: string }[]; dirty: boolean; save: () => Promise<boolean>;
   sentAt: string | null; onSent: (sentAtLabel: string) => void; disabled: boolean;
 }) {
+  const router = useRouter();
+  const [organizationId, setOrganizationId] = useState("");
+  const chosenClub = clubChoices ? clubChoices.find((club) => club.id === organizationId)?.name ?? "" : clubName;
+  const clubBody = clubChoices ? { organizationId } : {};
+  const needsClub = clubChoices !== undefined && organizationId === "";
+  const [copying, setCopying] = useState(false);
   const [parents, setParents] = useState(true);
   const [staff, setStaff] = useState(false);
   const [classLevels, setClassLevels] = useState<ClubMessageClassLevel[]>([]);
@@ -48,7 +58,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
     setConfirmed(false);
     try {
       if (dirty && !(await save())) return null;
-      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/send-preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audience: audience() }) });
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/send-preview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...clubBody, audience: audience() }) });
       const body = (await response.json().catch(() => ({}))) as { preview?: SendPreview; message?: string };
       if (!response.ok || !body.preview) {
         setPreview(null);
@@ -74,7 +84,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
     try {
       const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/send`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId: requestId.current, audience: audience(), expectedRecipientCount: preview.recipientCount, confirm: true }),
+        body: JSON.stringify({ ...clubBody, requestId: requestId.current, audience: audience(), expectedRecipientCount: preview.recipientCount, confirm: true }),
       });
       const body = (await response.json().catch(() => ({}))) as { result?: { recipientCount: number }; error?: string; message?: string; recipientCount?: number };
       if (response.ok && body.result) {
@@ -109,13 +119,49 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
     sending.current = false;
   }
 
+  async function copyDraft() {
+    setCopying(true);
+    setNotice(null);
+    try {
+      const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/duplicate`, { method: "POST" });
+      const body = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
+      if (response.ok && body.id) {
+        router.push(`/admin/clubs/message-builder/${encodeURIComponent(body.id)}`);
+        return;
+      }
+      setNotice({ tone: "error", text: body.message ?? "The draft could not be copied. Try again." });
+    } catch {
+      setNotice({ tone: "error", text: "The draft could not be copied. Check your connection and try again." });
+    }
+    setCopying(false);
+  }
+
   if (sentAt) {
-    return <p className={styles.sentNote} role="status">This draft has been sent, so it can no longer be changed or sent again. Start a new draft to send another email.</p>;
+    return (
+      <div className={styles.sendPanel}>
+        <p className={styles.sentNote} role="status">
+          This draft has been sent, so it can no longer be changed or sent again.{" "}
+          {clubChoices ? "Make a copy to send the same email to another club." : "Start a new draft to send another email."}
+        </p>
+        {clubChoices && <div><button className="secondary-button" disabled={copying} onClick={() => void copyDraft()} type="button">{copying ? "Copying…" : "Copy to a new draft"}</button></div>}
+        {notice && <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />}
+      </div>
+    );
   }
   const blocked = preview?.hasErrors ?? false;
   const none = preview !== null && preview.recipientCount === 0;
   return (
     <div className={styles.sendPanel}>
+      {clubChoices && (
+        <label className={styles.field}>
+          Club (one club at a time)
+          <select onChange={(event) => { setOrganizationId(event.target.value); changed(); }} value={organizationId}>
+            <option value="">Choose a club</option>
+            {clubChoices.map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}
+          </select>
+          {clubChoices.length === 0 && <span className={styles.help}>No club has Club messages switched on yet.</span>}
+        </label>
+      )}
       <fieldset className={styles.group}>
         <legend className={styles.legend}>Who gets this email</legend>
         <div className={styles.checks}>
@@ -134,15 +180,15 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
               </label>
             ))}
           </div>
-          <p className={styles.help}>Leave all unticked for the parents of everyone on {clubName}&rsquo;s roster.</p>
+          <p className={styles.help}>Leave all unticked for the parents of everyone on {chosenClub || "the club"}&rsquo;s roster.</p>
         </fieldset>
       )}
       <div>
-        <button className="secondary-button" disabled={disabled || busy !== null || (!parents && !staff)} onClick={() => void check()} type="button">{busy === "check" ? "Counting…" : "Check who will get this"}</button>
+        <button className="secondary-button" disabled={disabled || busy !== null || needsClub || (!parents && !staff)} onClick={() => void check()} type="button">{busy === "check" ? "Counting…" : "Check who will get this"}</button>
       </div>
       {preview && !none && !blocked && (
         <div className={styles.confirmBox}>
-          <p className={styles.confirmCount}>This email will go to {people(preview.recipientCount)}.</p>
+          <p className={styles.confirmCount}>This email will go to {people(preview.recipientCount)}{chosenClub && clubChoices ? ` in ${chosenClub}` : ""}.</p>
           <p className={styles.help}>
             {[preview.groups.parents > 0 ? `${preview.groups.parents} parent${preview.groups.parents === 1 ? "" : "s"} or guardian${preview.groups.parents === 1 ? "" : "s"}` : "", preview.groups.staff > 0 ? `${preview.groups.staff} club staff or other adult${preview.groups.staff === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}.
             {preview.leftOutCount > 0 ? ` ${people(preview.leftOutCount)} on the roster are left out because they unsubscribed or their address cannot get email.` : ""}
@@ -150,7 +196,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, dirty, save, sentAt
           </p>
           <label className={styles.check}>
             <input checked={confirmed} disabled={busy !== null} onChange={(event) => setConfirmed(event.target.checked)} type="checkbox" />
-            I have read the email and the Send Check, and I want it sent to these {people(preview.recipientCount)}.
+            I have read the email and the Send Check, and I want it sent to these {people(preview.recipientCount)}{chosenClub ? ` in ${chosenClub}` : ""}.
           </label>
           <div>
             <button className="primary-button" disabled={!confirmed || dirty || busy !== null || disabled} onClick={() => void send()} type="button">{busy === "send" ? "Sending…" : `Send to ${people(preview.recipientCount)}`}</button>
