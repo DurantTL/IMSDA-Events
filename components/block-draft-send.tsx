@@ -155,7 +155,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, dirty,
       {clubChoices && (
         <label className={styles.field}>
           Club (one club at a time)
-          <select onChange={(event) => { setOrganizationId(event.target.value); changed(); }} value={organizationId}>
+          <select onChange={(event) => { setOrganizationId(event.target.value); requestId.current = null; changed(); }} value={organizationId}>
             <option value="">Choose a club</option>
             {clubChoices.map((club) => <option key={club.id} value={club.id}>{club.name}</option>)}
           </select>

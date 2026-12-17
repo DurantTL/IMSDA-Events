@@ -145,9 +145,10 @@ export async function sendDraft(
     const draft = await getDraft(draftScope, draftId, tx);
     if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
 
-    const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, recipientCount: true, skippedCount: true } });
+    const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, organizationId: true, recipientCount: true, skippedCount: true } });
     if (earlier) {
-      if (earlier.requestId !== input.requestId) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
+      // A repeat of the same press for another club is not a replay: the sender must not be told it went where it did not.
+      if (earlier.requestId !== input.requestId || earlier.organizationId !== organizationId) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
       return { sendId: earlier.id, recipientCount: earlier.recipientCount, skippedCount: earlier.skippedCount, messageIds: [] as string[], replayed: true };
     }
 
