@@ -1,7 +1,7 @@
 "use client";
 
+import { Money } from "@/components/exact-value";
 import { useConfirm } from "@/components/use-confirm";
-import { formatCents } from "@/modules/payments/format-cents";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { savedMessage } from "@/components/form-message";
@@ -285,7 +285,7 @@ export function ManualLinesPanel({
       {lines.length === 0 && <p><small>No manual lines. Patch orders and other custom charges are added here before the invoice is finalized.</small></p>}
       {lines.map((line) => (
         <p className="billing-inline-action" key={line.id}>
-          <span>{line.item}{line.description ? ` · ${line.description}` : ""} · {line.quantity} × {formatCents(line.rateCents)} = <strong>{formatCents(line.amountCents)}</strong></span>
+          <span>{line.item}{line.description ? ` · ${line.description}` : ""} · {line.quantity} × <Money cents={line.rateCents} /> = <strong><Money cents={line.amountCents} /></strong></span>
           {canEdit && (
             <button className="secondary-button" disabled={busy} onClick={() => void run({ action: "remove-manual-line", invoiceId, lineId: line.id })} type="button">Remove</button>
           )}
