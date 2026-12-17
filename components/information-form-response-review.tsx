@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { RESPONSE_NOTE_MAX_LENGTH } from "@/modules/information-forms/response-filters";
+import { savedMessage } from "@/components/form-message";
 import styles from "./information-form-response-review.module.css";
 
 /**
@@ -23,6 +24,9 @@ export function ResponseReviewControls({ reviewHref, handled, handledLine, note,
   const [draft, setDraft] = useState(note);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
+  // Keeps the typed note unless the saved one changed underneath, so a refresh after a save does not remount this (focus and the status stay).
+  const [seenNote, setSeenNote] = useState(note);
+  if (note !== seenNote) { setSeenNote(note); setDraft(note); }
 
   async function save(body: { handled?: boolean; note?: string }, done: string) {
     setMessage("");
@@ -58,7 +62,7 @@ export function ResponseReviewControls({ reviewHref, handled, handledLine, note,
       </label>
       <p className={styles.line}>{`${draft.length} of ${RESPONSE_NOTE_MAX_LENGTH} characters.`}{noteLine ? ` ${noteLine}` : ""}</p>
       <div className={styles.actions}>
-        <button className="secondary-button" disabled={pending || unchanged} onClick={() => save({ note: draft }, "Note saved.")} type="button">Save note</button>
+        <button className="secondary-button" disabled={pending || unchanged} onClick={() => save({ note: draft }, savedMessage())} type="button">Save note</button>
       </div>
       <p className={failed ? styles.error : styles.line} role={failed ? "alert" : "status"}>{message}</p>
     </section>

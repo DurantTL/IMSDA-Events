@@ -38,10 +38,11 @@ export async function updateInformationFormResponseReview(target: InformationFor
   if (noteChanged) Object.assign(data, { note, noteUpdatedAt: now, noteUpdatedByUserId: actorUserId });
   const handledChanged = "handledAt" in data;
   if (!handledChanged && !noteChanged) return { changed: false };
-  await prisma.informationFormResponseReview.upsert({
-    where: { responseId },
-    create: { responseId, ...data },
-    update: data,
+  const write = () => prisma.informationFormResponseReview.upsert({ where: { responseId }, create: { responseId, ...data }, update: data });
+  // Two people saving the first review of one response at once: the loser retries as an update.
+  await write().catch((error: unknown) => {
+    if (typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002") return write();
+    throw error;
   });
   await writeAuditLog({
     ...(target.scope === "EVENT" ? { eventId: target.eventId } : {}),

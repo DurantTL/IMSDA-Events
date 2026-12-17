@@ -162,7 +162,7 @@ export function InformationFormResponsesView({ views, back, formName, total, all
               )}
             {reviewHref && (
               <ResponseReviewControls
-                key={`${selected.id}:${selected.review.handledAt?.getTime() ?? 0}:${selected.review.noteUpdatedAt?.getTime() ?? 0}`}
+                key={selected.id}
                 reviewHref={reviewHref(selected.id)}
                 handled={selected.review.handled}
                 handledLine={selected.review.handledAt ? `Handled${selected.review.handledByName ? ` by ${selected.review.handledByName}` : ""} on ${when(selected.review.handledAt)}.` : null}

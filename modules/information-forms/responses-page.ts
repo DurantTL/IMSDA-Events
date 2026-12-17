@@ -34,7 +34,8 @@ export async function loadInformationFormResponsesPage(target: InformationFormTa
     const hasMemberList = form.versions.some((version) => version.status !== "DRAFT" && memberListFieldKeys(parseStoredInformationFormDefinition(version.definition)).length > 0);
     // Counted before the visit is recorded, so the page says what was new when it was opened (#2242).
     const newSinceLastViewed = options.viewerUserId ? (await countNewResponses(options.viewerUserId, [formId])).get(formId) ?? 0 : null;
-    if (options.viewerUserId) await recordResponsesViewed(formId, options.viewerUserId).catch((error: unknown) => logError("Could not record a responses visit", error));
+    // Not when a response is open: a tick or note refreshes the page, and that must not reset the count.
+    if (options.viewerUserId && !options.responseId) await recordResponsesViewed(formId, options.viewerUserId).catch((error: unknown) => logError("Could not record a responses visit", error));
     return { newSinceLastViewed, name: form.name, hasMemberList, total: page.total, allTotal: page.allTotal, searchCapped: selection.searchCapped, rows: summaryView ? [] : page.responses, nextCursor: summaryView ? null : page.nextCursor, selected, summary };
   } catch (error) {
     if (error instanceof InformationFormError && error.code === "FORM_NOT_FOUND") return null;
