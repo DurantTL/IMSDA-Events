@@ -22,8 +22,9 @@ import { rolePermissions } from "@/modules/access/permissions";
  * registration-rule override stays a system administrator's one-by-one grant). Same rules as above: read from
  * the database on every call, real memberships still apply and keep their extra grants, and nowhere else.
  *
- * An event is "held at Camp Heritage" when its location text names Camp Heritage, or it books lodging at the Camp Heritage
- * property (`campHeritageEventWhere`).
+ * An event is "held at Camp Heritage" when its location text names Camp Heritage, its map venue (the host site chosen
+ * for the public map pin, #1212) is named Camp Heritage, or it books lodging at the Camp Heritage property
+ * (`campHeritageEventWhere`; Caleb, 2026-12-17: match by text, lodging and map venue).
  */
 
 type Client = Prisma.TransactionClient | PrismaClient;
@@ -31,10 +32,11 @@ type Client = Prisma.TransactionClient | PrismaClient;
 /** The lodging property key of Camp Heritage (`modules/lodging/templates/camp-heritage.ts`). */
 const CAMP_HERITAGE_LODGING_KEY = "camp-heritage";
 
-/** The events held at Camp Heritage: the location text names it (any capitals), or the event books Camp Heritage lodging. */
+/** The events held at Camp Heritage: the location text or the map venue's name names it (any capitals), or the event books Camp Heritage lodging. */
 export const campHeritageEventWhere: Prisma.EventWhereInput = {
   OR: [
     { location: { contains: "camp heritage", mode: "insensitive" } },
+    { mapSiteOrganization: { is: { name: { contains: "camp heritage", mode: "insensitive" } } } },
     { lodging: { is: { property: { is: { key: CAMP_HERITAGE_LODGING_KEY } } } } },
   ],
 };
@@ -51,9 +53,17 @@ export async function hasActiveYouthAdministratorGrant(userId: string, client: C
   return Boolean(grant);
 }
 
-/** `campHeritageEventWhere` for an event already read: its location text and, when read, its lodging property key. */
-export function isCampHeritageEvent(event: { location: string | null; lodging?: { property: { key: string } } | null }): boolean {
-  return Boolean(event.location?.toLowerCase().includes("camp heritage")) || event.lodging?.property.key === CAMP_HERITAGE_LODGING_KEY;
+/** `campHeritageEventWhere` for an event already read: its location text and, when read, its map venue name and lodging property key. */
+export function isCampHeritageEvent(event: {
+  location: string | null;
+  mapSiteOrganization?: { name: string } | null;
+  lodging?: { property: { key: string } } | null;
+}): boolean {
+  return (
+    Boolean(event.location?.toLowerCase().includes("camp heritage")) ||
+    Boolean(event.mapSiteOrganization?.name.toLowerCase().includes("camp heritage")) ||
+    event.lodging?.property.key === CAMP_HERITAGE_LODGING_KEY
+  );
 }
 
 /** Whether the event's audience is CLUB, read from the database and never from the request. */

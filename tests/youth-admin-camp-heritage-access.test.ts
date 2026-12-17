@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 vi.mock("server-only", () => ({}));
 
-type Event = { id: string; audience: "CLUB" | "GENERAL"; location: string | null; lodgingKey: string | null };
+type Event = { id: string; audience: "CLUB" | "GENERAL"; location: string | null; lodgingKey: string | null; mapSite?: string | null };
 type Membership = { eventId: string; userId: string; role: string; status: "ACTIVE" | "INACTIVE"; permissions: string[] };
 
 const db = vi.hoisted(() => ({
@@ -17,7 +17,11 @@ const db = vi.hoisted(() => ({
 }));
 
 function matchesCampHeritage(event: Event, where: { OR?: Array<Record<string, unknown>> }) {
-  return (where.OR ?? []).some((clause) => ("location" in clause ? (event.location ?? "").toLowerCase().includes("camp heritage") : event.lodgingKey === "camp-heritage"));
+  return (where.OR ?? []).some((clause) => {
+    if ("location" in clause) return (event.location ?? "").toLowerCase().includes("camp heritage");
+    if ("mapSiteOrganization" in clause) return (event.mapSite ?? "").toLowerCase().includes("camp heritage");
+    return event.lodgingKey === "camp-heritage";
+  });
 }
 
 function fakeClient() {
@@ -58,6 +62,7 @@ import { eventScopeForPermission } from "@/modules/staff-search/service";
 
 const HERITAGE_TEXT = "event-heritage-text";
 const HERITAGE_LODGING = "event-heritage-lodging";
+const HERITAGE_MAP = "event-heritage-map";
 const ELSEWHERE = "event-elsewhere";
 const youth = { id: "user-youth", email: "youth.director@example.test", displayName: "Synthetic Youth Director", globalRole: null };
 const sessionFor = (user: typeof youth): Session => ({ user });
@@ -67,14 +72,15 @@ beforeEach(() => {
   db.events = [
     { id: HERITAGE_TEXT, audience: "GENERAL", location: "camp HERITAGE, Leon, Iowa", lodgingKey: null },
     { id: HERITAGE_LODGING, audience: "CLUB", location: null, lodgingKey: "camp-heritage" },
+    { id: HERITAGE_MAP, audience: "GENERAL", location: "Leon, Iowa", lodgingKey: null, mapSite: "CAMP HERITAGE" },
     { id: ELSEWHERE, audience: "GENERAL", location: "Sunnydale Academy, Centralia, Missouri", lodgingKey: "sunnydale" },
   ];
   db.memberships = [];
 });
 
 describe("Youth Admin at Camp Heritage", () => {
-  it("is event administrator of an event held at Camp Heritage, by location text or by its lodging property", async () => {
-    for (const eventId of [HERITAGE_TEXT, HERITAGE_LODGING]) {
+  it("is event administrator of an event held at Camp Heritage, by location text, its map venue or its lodging property", async () => {
+    for (const eventId of [HERITAGE_TEXT, HERITAGE_LODGING, HERITAGE_MAP]) {
       const membership = await findActiveMembership(youth.id, eventId);
       expect(membership).toMatchObject({ role: "EVENT_ADMIN", status: "ACTIVE", viaYouthAdministrator: true });
       expect(effectivePermissions(youth, membership)).toEqual(expect.arrayContaining([...rolePermissions.EVENT_ADMIN]));
@@ -109,7 +115,7 @@ describe("Youth Admin at Camp Heritage", () => {
   });
 
   it("lists the health events of a Youth Admin and nothing for anyone else or after a revoke", async () => {
-    expect((await campHeritageEventIdsForYouthHealth(youth.id)).sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
+    expect((await campHeritageEventIdsForYouthHealth(youth.id)).sort()).toEqual([HERITAGE_LODGING, HERITAGE_MAP, HERITAGE_TEXT]);
     expect(await campHeritageEventIdsForYouthHealth("user-plain")).toEqual([]);
     db.youthGrants[0].revokedAt = new Date("2026-12-17T00:00:00Z");
     expect(await campHeritageEventIdsForYouthHealth(youth.id)).toEqual([]);
@@ -128,10 +134,10 @@ describe("Youth Admin at Camp Heritage", () => {
   });
 
   it("lists the role and permissions of every Camp Heritage event for the event switcher", async () => {
-    const ids = [HERITAGE_TEXT, HERITAGE_LODGING, ELSEWHERE];
-    expect([...(await listActiveEventRolesForUser(youth.id, ids)).keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
+    const ids = [HERITAGE_TEXT, HERITAGE_LODGING, HERITAGE_MAP, ELSEWHERE];
+    expect([...(await listActiveEventRolesForUser(youth.id, ids)).keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_MAP, HERITAGE_TEXT]);
     const permissions = await listActiveEventPermissionsForUser(youth.id, ids);
-    expect([...permissions.keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_TEXT]);
+    expect([...permissions.keys()].sort()).toEqual([HERITAGE_LODGING, HERITAGE_MAP, HERITAGE_TEXT]);
     expect(permissions.get(HERITAGE_TEXT)).toContain("VIEW_HEALTH_INFORMATION");
   });
 
@@ -157,6 +163,8 @@ describe("Youth Admin at Camp Heritage", () => {
     expect(JSON.stringify(campHeritageEventWhere)).toContain("camp heritage");
     expect(isCampHeritageEvent({ location: "Camp Heritage", lodging: null })).toBe(true);
     expect(isCampHeritageEvent({ location: null, lodging: { property: { key: "camp-heritage" } } })).toBe(true);
+    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Camp Heritage" }, lodging: null })).toBe(true);
+    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Sunnydale Academy" }, lodging: null })).toBe(false);
     expect(isCampHeritageEvent({ location: "Heritage Park", lodging: { property: { key: "sunnydale" } } })).toBe(false);
   });
 

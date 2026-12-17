@@ -543,6 +543,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
           timezone: true,
           audience: true,
           location: true,
+          mapSiteOrganization: { select: { name: true } },
           lodging: { select: { property: { select: { key: true } } } },
           memberships: { where: { userId: user.id }, select: { role: true, status: true, permissions: true } },
         },
