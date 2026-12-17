@@ -159,6 +159,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/people/attendees": ["attendee list", "attendees", "dietary", "csv", "download"],
   "/more/lodging": ["rooms", "beds", "housing", "sites"],
   "/more/lodging/assignments": ["rooming", "housing", "place guests"],
+  "/more/lodging/map": ["campus map", "site map", "camp map", "buildings"],
   "/more/lodging/requests": ["roommate", "housing requests"],
   "/more/meals": ["food", "cafe", "dining", "tickets"],
   "/more/kitchen-report/counts": ["kitchen", "meals", "food counts"],
