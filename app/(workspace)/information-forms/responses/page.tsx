@@ -17,10 +17,10 @@ export const dynamic = "force-dynamic";
 
 /** The responses of an event's information form (#1150): MANAGE_FORMS on the event, like the event form APIs. */
 export default async function EventInformationFormResponsesPage({ searchParams }: {
-  searchParams: Promise<{ event?: string; form?: string; response?: string; cursor?: string; returnTo?: string; q?: string; from?: string; to?: string; view?: string }>;
+  searchParams: Promise<{ event?: string; form?: string; response?: string; cursor?: string; returnTo?: string; q?: string; from?: string; to?: string; handled?: string; view?: string }>;
 }) {
-  const { event: requested, form: formId, response, cursor, returnTo, q, from, to, view: viewParam } = await searchParams;
-  const filters = parseResponseFilters({ q, from, to });
+  const { event: requested, form: formId, response, cursor, returnTo, q, from, to, handled, view: viewParam } = await searchParams;
+  const filters = parseResponseFilters({ q, from, to, handled });
   const view = parseResponsesView(viewParam);
   const { event, permissions } = await resolveEventContext(requested);
   if (!permissions.includes("MANAGE_FORMS")) {
@@ -33,9 +33,9 @@ export default async function EventInformationFormResponsesPage({ searchParams }
     );
   }
   if (!formId) notFound();
-  const data = await loadInformationFormResponsesPage({ scope: "EVENT", eventId: event.id }, formId, { responseId: response, cursor, filters, view });
-  if (!data) notFound();
   const { user } = await getCurrentSession();
+  const data = await loadInformationFormResponsesPage({ scope: "EVENT", eventId: event.id }, formId, { responseId: response, cursor, filters, view, ...(user ? { viewerUserId: user.id } : {}) });
+  if (!data) notFound();
   const config = eventInformationConfig(event, user?.globalRole === "SYSTEM_ADMIN");
   // "Back to All forms" only when the address came from the All forms list; it grants nothing (#1571).
   // Only a system administrator can open All forms, so only they get the link back to it (#1571).
@@ -57,6 +57,8 @@ export default async function EventInformationFormResponsesPage({ searchParams }
       viewHref={(next) => responsesHref(base, filters, { view: next })}
       previousHref={data.selected?.previousId ? responsesHref(base, filters, { view, response: data.selected.previousId }) : null}
       followingHref={data.selected?.nextId ? responsesHref(base, filters, { view, response: data.selected.nextId }) : null}
+      newSinceLastViewed={data.newSinceLastViewed}
+      reviewHref={(id) => `/api/events/${encodeURIComponent(event.id)}/information-forms/${encodeURIComponent(formId)}/responses/${encodeURIComponent(id)}/review`}
       exportHref={`/api/events/${encodeURIComponent(event.id)}/information-forms/${encodeURIComponent(formId)}/responses/export`}
       membersExportHref={data.hasMemberList ? `/api/events/${encodeURIComponent(event.id)}/information-forms/${encodeURIComponent(formId)}/responses/export?format=members` : undefined}
       formName={data.name}

@@ -7,9 +7,10 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/information-forms/respo
 
 import { answerText, InformationFormResponsesView, responseColumns, type ResponseRowView } from "@/components/information-form-responses-view";
 
+const noReview = { handled: false, handledAt: null, handledByName: null, note: "", noteUpdatedAt: null, noteUpdatedByName: null };
 const rows: ResponseRowView[] = [
-  { id: "r2", versionNumber: 2, submittedAt: new Date("2026-10-22T15:00:00Z"), signedIn: true, answers: [{ key: "rating", label: "Rating", type: "SELECT", value: "Great" }, { key: "tags", label: "What worked", type: "MULTISELECT", value: ["Food", "Music"] }] },
-  { id: "r1", versionNumber: 1, submittedAt: new Date("2026-10-21T15:00:00Z"), signedIn: false, answers: [{ key: "rating", label: "Rating", type: "SELECT", value: "Fine" }, { key: "old", label: "Old question", type: "SHORT_TEXT", value: "kept" }] },
+  { id: "r2", versionNumber: 2, submittedAt: new Date("2026-10-22T15:00:00Z"), signedIn: true, review: noReview, answers: [{ key: "rating", label: "Rating", type: "SELECT", value: "Great" }, { key: "tags", label: "What worked", type: "MULTISELECT", value: ["Food", "Music"] }] },
+  { id: "r1", versionNumber: 1, submittedAt: new Date("2026-10-21T15:00:00Z"), signedIn: false, review: noReview, answers: [{ key: "rating", label: "Rating", type: "SELECT", value: "Fine" }, { key: "old", label: "Old question", type: "SHORT_TEXT", value: "kept" }] },
 ];
 
 function render(overrides: Partial<Parameters<typeof InformationFormResponsesView>[0]> = {}) {

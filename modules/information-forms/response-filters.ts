@@ -6,7 +6,28 @@ import { zonedLocalToDate } from "@/modules/events/content-countdown";
  * The search and date range of a form's responses (#2219). Pure, so the server module, the pages and the tests share
  * one reading of the address. Dates are calendar days in conference time.
  */
-export type ResponseFilters = { q: string; from: string; to: string };
+export type ResponseFilters = { q: string; from: string; to: string; /** Only set for "open" (not handled) or "done" (handled), #2242; left out for all. */ handled?: HandledFilter };
+
+export type HandledFilter = "open" | "done";
+
+/** The handled filter from the address: anything but "open" or "done" means all. */
+export function parseHandledFilter(value: string | string[] | null | undefined): HandledFilter | undefined {
+  const text = single(value);
+  return text === "open" || text === "done" ? text : undefined;
+}
+
+/** The longest staff note on a response (#2242). */
+export const RESPONSE_NOTE_MAX_LENGTH = 500;
+
+/** A note as stored: line breaks made plain, control characters dropped, ends trimmed. The page escapes it when it draws it. */
+export function normalizeResponseNote(value: string): string {
+  return value.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+}
+
+/** The responses that came in after a staff member last opened the form's responses (to count); with no earlier visit, all of them are new. */
+export function newResponsesWhere(formId: string, lastViewedAt: Date | null) {
+  return { formId, ...(lastViewedAt ? { submittedAt: { gt: lastViewedAt } } : {}) };
+}
 
 export const NO_RESPONSE_FILTERS: ResponseFilters = { q: "", from: "", to: "" };
 export const RESPONSE_SEARCH_MAX_LENGTH = 80;
@@ -18,7 +39,7 @@ function single(value: string | string[] | null | undefined) {
 }
 
 /** A search and range from raw address params. Anything that is not a real date is ignored; a reversed range is put the right way round. */
-export function parseResponseFilters(raw: { q?: string | string[] | null | undefined; from?: string | string[] | null | undefined; to?: string | string[] | null | undefined }): ResponseFilters {
+export function parseResponseFilters(raw: { q?: string | string[] | null | undefined; from?: string | string[] | null | undefined; to?: string | string[] | null | undefined; handled?: string | string[] | null | undefined }): ResponseFilters {
   const q = (single(raw.q) ?? "").trim().slice(0, RESPONSE_SEARCH_MAX_LENGTH);
   const date = (value: string | string[] | null | undefined) => {
     const text = (single(value) ?? "").trim();
@@ -26,11 +47,13 @@ export function parseResponseFilters(raw: { q?: string | string[] | null | undef
   };
   const from = date(raw.from);
   const to = date(raw.to);
-  return from && to && from > to ? { q, from: to, to: from } : { q, from, to };
+  const handled = parseHandledFilter(raw.handled);
+  const range = from && to && from > to ? { q, from: to, to: from } : { q, from, to };
+  return handled ? { ...range, handled } : range;
 }
 
 export function hasResponseFilters(filters: ResponseFilters) {
-  return filters.q !== "" || filters.from !== "" || filters.to !== "";
+  return filters.q !== "" || filters.from !== "" || filters.to !== "" || filters.handled !== undefined;
 }
 
 /** The first instant on `from` and the first instant after `to`, in conference time; either may be absent. */
@@ -67,6 +90,7 @@ export function responsesHref(base: string, filters: ResponseFilters, extra: { v
   if (filters.q) params.set("q", filters.q);
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
+  if (filters.handled) params.set("handled", filters.handled);
   if (extra.view && extra.view !== "table") params.set("view", extra.view);
   if (extra.response) params.set("response", extra.response);
   if (extra.cursor) params.set("cursor", extra.cursor);

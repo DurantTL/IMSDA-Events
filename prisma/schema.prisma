@@ -946,6 +946,9 @@ model User {
   healthBreakGlassUses         HealthBreakGlassUse[]
   requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffByUser")
   emailSuppressionsReenabled EmailAddressSuppression[] @relation("EmailSuppressionReenabledBy")
+  informationFormResponsesHandled InformationFormResponseReview[] @relation("InformationFormResponseHandledBy")
+  informationFormResponseNotesEdited InformationFormResponseReview[] @relation("InformationFormResponseNoteBy")
+  informationFormResponseViews InformationFormResponseView[]
   email         String            @unique
   displayName   String
   jobTitle      String?
@@ -5866,6 +5869,7 @@ model InformationForm {
   sourceTemplateVersion SeededFormTemplateVersion?  @relation("InformationFormSourceTemplateVersion", fields: [sourceTemplateVersionId], references: [id], onDelete: Restrict)
   versions              InformationFormVersion[]
   responses             InformationFormResponse[]
+  responseViews         InformationFormResponseView[]
 
   @@unique([scopeKey, slug])
   @@unique([eventId, purpose])
@@ -5950,11 +5954,46 @@ model InformationFormResponse {
   form            InformationForm        @relation(fields: [formId], references: [id], onDelete: Cascade)
   version         InformationFormVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
   attendeeAccount AttendeeAccount?       @relation(fields: [attendeeAccountId], references: [id], onDelete: SetNull)
+  review          InformationFormResponseReview?
 
   @@unique([formId, idempotencyKey])
   @@index([formId, submittedAt])
   @@index([versionId])
   @@index([attendeeAccountId])
+}
+
+/// Staff follow-up on one information form response (#2242): a handled tick (who and when) and a short plain-text note
+/// (who and when last edited). Seen only by staff who can view the form's responses; never part of a CSV export.
+model InformationFormResponseReview {
+  id                  String    @id @default(cuid())
+  responseId          String    @unique
+  handledAt           DateTime?
+  handledByUserId     String?
+  note                String    @default("")
+  noteUpdatedAt       DateTime?
+  noteUpdatedByUserId String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  response      InformationFormResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  handledBy     User?                   @relation("InformationFormResponseHandledBy", fields: [handledByUserId], references: [id], onDelete: SetNull)
+  noteUpdatedBy User?                   @relation("InformationFormResponseNoteBy", fields: [noteUpdatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([handledByUserId])
+  @@index([noteUpdatedByUserId])
+}
+
+/// When one staff member last opened a form's responses (#2242), so the page can say how many came in since.
+model InformationFormResponseView {
+  formId       String
+  userId       String
+  lastViewedAt DateTime
+
+  form InformationForm @relation(fields: [formId], references: [id], onDelete: Cascade)
+  user User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([formId, userId])
+  @@index([userId])
 }
 
 /// A reusable, versioned event blueprint (#152). `status` is the template's
