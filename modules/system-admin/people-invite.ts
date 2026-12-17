@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { applyClubsAdministrator } from "@/modules/access/clubs-administrator";
+import { applyYouthAdministrator } from "@/modules/access/youth-administrator";
 import {
   applyGlobalRole,
   assignEventMembership,
@@ -27,7 +28,7 @@ import { deferredPersonHref, inviteLookupHref } from "@/modules/system-admin/peo
 
 /**
  * The one Invite a person (#1276). The person inviting ticks the access; this module decides which kind of account each
- * piece lives on. Staff-side access (system administrator, Clubs Administrator, event roles) lives on a staff login and
+ * piece lives on. Staff-side access (system administrator, Clubs Administrator, Youth Admin, event roles) lives on a staff login and
  * needs a system administrator; family-side access (Area Coordinator, club roles) lives on a website account and needs
  * a system administrator or an active Clubs Administrator. The actor is read from the database here, not only at the
  * route. An email that already has a login or account is never duplicated or linked (identity merging is a human step):
@@ -54,6 +55,8 @@ const emailField = z.string().trim().toLowerCase().pipe(z.email("Enter a valid e
 const staffAccessShape = {
   systemAdmin: z.boolean().default(false),
   clubsAdministrator: z.boolean().default(false),
+  /** Youth Admin (#1685). The conference youth director is given this and Clubs Administrator together. */
+  youthAdministrator: z.boolean().default(false),
   events: z.array(z.object({ eventId: idText, role: z.enum(eventRoles) }).strict()).max(20).default([]),
 };
 const familyAccessShape = {
@@ -70,11 +73,11 @@ function uniqueBy<T>(values: readonly T[], key: (value: T) => string) {
 const staffAccessSchema = z.object(staffAccessShape).strict();
 const accessSchema = z.object({ ...staffAccessShape, ...familyAccessShape }).strict();
 
-function refineAccess<T extends { systemAdmin: boolean; clubsAdministrator: boolean; events: Array<{ eventId: string }>; areaCoordinator?: boolean; areaCoordinatorMinistries?: string[]; clubs?: Array<{ organizationId: string; role: string }> }>(
+function refineAccess<T extends { systemAdmin: boolean; clubsAdministrator: boolean; youthAdministrator: boolean; events: Array<{ eventId: string }>; areaCoordinator?: boolean; areaCoordinatorMinistries?: string[]; clubs?: Array<{ organizationId: string; role: string }> }>(
   schema: z.ZodType<T>,
 ) {
   return schema
-    .refine((access) => access.systemAdmin || access.clubsAdministrator || access.areaCoordinator || access.events.length > 0 || (access.clubs?.length ?? 0) > 0, { message: "Choose at least one kind of access." })
+    .refine((access) => access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.areaCoordinator || access.events.length > 0 || (access.clubs?.length ?? 0) > 0, { message: "Choose at least one kind of access." })
     .refine((access) => !access.areaCoordinator || access.areaCoordinatorMinistries === undefined || parseMinistriesInput(access.areaCoordinatorMinistries) !== null, { message: "Choose at least one ministry: Pathfinder, Adventurer or both." })
     .refine((access) => uniqueBy(access.events, (event) => event.eventId), { message: "Each event can be chosen once." })
     .refine((access) => uniqueBy(access.clubs ?? [], (club) => `${club.organizationId}:${club.role}`), { message: "Each club role can be chosen once." });
@@ -91,7 +94,7 @@ export type PeopleInviteInput = z.infer<typeof peopleInviteSchema>;
 type Access = PeopleInviteInput["access"];
 
 function hasStaffItems(access: StaffAccessInput) {
-  return access.systemAdmin || access.clubsAdministrator || access.events.length > 0;
+  return access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.events.length > 0;
 }
 function hasFamilyItems(access: Pick<Access, "areaCoordinator" | "clubs">) {
   return access.areaCoordinator || access.clubs.length > 0;
@@ -146,6 +149,7 @@ function staffGrantItems(access: StaffAccessInput): GrantItem[] {
   return [
     ...(access.systemAdmin ? [{ type: "sa" } as const] : []),
     ...(access.clubsAdministrator ? [{ type: "ca" } as const] : []),
+    ...(access.youthAdministrator ? [{ type: "ya" } as const] : []),
     ...access.events.map((event) => ({ type: "event", eventId: event.eventId, role: event.role }) as const),
   ];
 }
@@ -189,6 +193,7 @@ export async function createStaffLoginInvite(
       if (!user.created) throw new PeopleInviteError("STAFF_LOGIN_EXISTS", "That email already has a staff login.");
       if (input.access.systemAdmin) await applyGlobalRole(tx, user.userId, actorUserId, "SYSTEM_ADMIN");
       if (input.access.clubsAdministrator) await applyClubsAdministrator(tx, user.userId, true, actorUserId);
+      if (input.access.youthAdministrator) await applyYouthAdministrator(tx, user.userId, true, actorUserId);
       for (const event of input.access.events) {
         await assignEventMembership(tx, event.eventId, actorUserId, user, { displayName, role: event.role });
       }
@@ -247,7 +252,7 @@ export async function invitePerson(actorUserId: string, input: PeopleInviteInput
   const familyItems = hasFamilyItems(access);
   // A Clubs Administrator sending any staff-side item is refused before anything is read or written.
   if (staffItems && !actor.systemAdmin) {
-    throw new AccessDeniedError("Only a system administrator can give system administrator, Clubs Administrator or event access.", 403, "PERMISSION_DENIED");
+    throw new AccessDeniedError("Only a system administrator can give system administrator, Clubs Administrator, Youth Admin or event access.", 403, "PERMISSION_DENIED");
   }
   await assertTargetsExist(access);
 

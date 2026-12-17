@@ -13,13 +13,14 @@ describe("the ?grant= link (#1276)", () => {
   const items: GrantItem[] = [
     { type: "sa" },
     { type: "ca" },
+    { type: "ya" },
     { type: "ac" },
     { type: "event", eventId: "evt_1", role: "REGISTRATION_MANAGER" },
     { type: "club", organizationId: "org-9", role: "REGISTRAR" },
   ];
 
   it("round-trips every kind of item", () => {
-    expect(formatGrantParam(items)).toBe("sa,ca,ac,e:evt_1:REGISTRATION_MANAGER,c:org-9:REGISTRAR");
+    expect(formatGrantParam(items)).toBe("sa,ca,ya,ac,e:evt_1:REGISTRATION_MANAGER,c:org-9:REGISTRAR");
     expect(parseGrantParam(formatGrantParam(items))).toEqual(items);
   });
 
@@ -62,7 +63,7 @@ describe("the person page's Chosen in the invite rows (#1276)", () => {
     { type: "club", organizationId: "org-1", role: "DIRECTOR" },
   ];
   const base: GrantPlanPerson = {
-    hasStaff: true, hasAccount: true, systemAdministrator: false, clubsAdministrator: false, areaCoordinator: false, activeEvents: [], clubRoles: [],
+    hasStaff: true, hasAccount: true, systemAdministrator: false, clubsAdministrator: false, youthAdministrator: false, areaCoordinator: false, activeEvents: [], clubRoles: [],
   };
 
   it("marks everything saveable for a person with both logins and none of it", () => {
