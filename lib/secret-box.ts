@@ -44,7 +44,7 @@ const LEGACY_FORMAT = "v1";
 const FORMAT = "v2";
 
 const NO_KEY_MESSAGE =
-  "SECRET_ENCRYPTION_KEY (or SECRET_ENCRYPTION_KEY_FILE) is not set. Set it in the server environment (any 32 or more characters; see README, Local setup) before encrypted values can be read or written. Staff sign-in cannot enrol two-factor authentication without it.";
+  "SECRET_ENCRYPTION_KEY (or SECRET_ENCRYPTION_KEY_FILE) is not set. Set it in the server environment (any 32 or more characters; see README, Local setup) before encrypted values can be read or written.";
 
 export class SecretBoxError extends Error {
   constructor(message: string) {
