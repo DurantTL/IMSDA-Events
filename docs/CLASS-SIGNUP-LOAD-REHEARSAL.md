@@ -94,11 +94,17 @@ What this means:
 
 ## Results, December 17, 2026 (event page speed, round 2)
 
-Same 4-core test machine, 50 directors, `LOAD_THINK_MS=1500`, each run three times.
+Same 4-core test machine, 50 directors, `LOAD_THINK_MS=1500` (start spread left at the 5 s default), event page 95% within, in seconds. Each run is a separate rehearsal.
 
-- **A freshly started app is the slow case.** The first run after starting the app put the event page's 95% at 3.3 to 4.0 s. Runs after that, on the same running app, were 2.6 to 2.9 s. The first 50 page loads arrive together and wait while the app loads its code for the first time. An app that has already served a few directors does not pay this.
-- **Database connection pool size makes no measurable difference.** Prisma's default (2 per core plus 1, so 9 on this machine) and 25 gave the same results within the run-to-run spread, so no pool setting was changed. The profile shows the app waiting on the one Node process, not on database connections.
-- **Page size is not the limit.** The signed-in event page is about 173 KB (119 KB of markup, 53 KB of data for the browser). A single load takes about 90 ms when nothing else is running; the 3 s comes from 50 loads queuing for one process.
-- **One hot spot fixed:** the date helper `calendarDateInEventTimeZone` built a new date formatter on every call and was the busiest of the app's own functions in the profile (about 4% of the app's busy time). It now keeps one formatter per time zone.
-- The rehearsal now also prints the median page size.
-- Not tried (needs a decision): running a second app process, since the app is one Node process using one core on a four-core server.
+| App state | Before the formatter change | After it |
+|---|---|---|
+| Freshly started app, first run | 3.7, 3.9, 4.0 | 3.4, 3.3, 3.7, 3.5 |
+| Same app, later runs | 2.9, 2.8, 2.9, 2.8 | 2.9, 2.8, 2.8 |
+
+What this means:
+
+- **The agreed 3 s mark is met on an app that has already been running, but only just, and it is missed on a freshly started app.** The first 50 page loads arrive together and wait while the app loads its code for the first time.
+- **The date formatter change is too small to see in these numbers.** `calendarDateInEventTimeZone` built a new date formatter on every call and was the busiest of the app's own functions in a CPU profile (roughly 4% of the app's busy time). It now keeps one formatter per time zone. The runs above differ by less than their own spread.
+- **Database connection pool size made no measurable difference** (Prisma's default, which is 9 or fewer here, against 25), so no pool setting was changed. The profile shows the app waiting on its one Node process, not on database connections.
+- **Page size is not the limit.** The signed-in event page is about 173 KB uncompressed (the rehearsal now prints this); a single load takes about 90 ms when nothing else is running. The 3 s comes from 50 loads queuing for one process.
+- Not tried: running a second app process (the app is one Node process using one core of a four-core server). This is a deployment decision for Caleb.

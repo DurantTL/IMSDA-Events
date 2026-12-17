@@ -8,6 +8,11 @@ describe("calendarDateInEventTimeZone", () => {
     expect(calendarDateInEventTimeZone(lateEveningCentral, "UTC")).toBe("2027-01-16");
   });
 
+  it("still rejects an unknown time zone every time", () => {
+    expect(() => calendarDateInEventTimeZone(new Date(), "Not/AZone")).toThrow(RangeError);
+    expect(() => calendarDateInEventTimeZone(new Date(), "Not/AZone")).toThrow(RangeError);
+  });
+
   it("builds one formatter per time zone, however many dates a page asks for", () => {
     const zone = "America/Denver";
     const Real = Intl.DateTimeFormat;
@@ -16,7 +21,7 @@ describe("calendarDateInEventTimeZone", () => {
     } as unknown as typeof Real);
     try {
       for (let day = 1; day <= 50; day += 1) calendarDateInEventTimeZone(new Date(Date.UTC(2027, 0, day, 12)), zone);
-      expect(constructed.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(constructed.mock.calls.length).toBe(1);
     } finally {
       constructed.mockRestore();
     }
