@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { shareWithinRender } from "@/lib/share-within-render";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 
@@ -73,7 +74,12 @@ export function decideSignInStep(facts: SignInGateFacts): SignInStep {
   return facts.emailCodeVerifiedAt ? "OK" : "EMAIL_CODE";
 }
 
-async function loadGateFacts(accountId: string, sessionId: string, now: Date): Promise<SignInGateFacts> {
+/** Shared by the layouts and pages of one render: each of them asks for the same facts. */
+function loadGateFacts(accountId: string, sessionId: string, now: Date): Promise<SignInGateFacts> {
+  return shareWithinRender(`gate-facts:${accountId}:${sessionId}`, now, () => readGateFacts(accountId, sessionId, now));
+}
+
+async function readGateFacts(accountId: string, sessionId: string, now: Date): Promise<SignInGateFacts> {
   const hasSecondStepAccess = await accountHasSecondStepAccess(accountId, now);
   if (!hasSecondStepAccess) {
     return { hasSecondStepAccess, secondFactorVerifiedAt: null, emailCodeVerifiedAt: null, canVerify: false };
