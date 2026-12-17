@@ -49,6 +49,11 @@ BACKUP_ENV_FILE="${IMSDA_BACKUP_ENV_FILE:-/home/u_events/.xcloud/.env.backup}"
 PG_NETWORK="${IMSDA_PG_NETWORK:-postgresql_9kgaw_239292_xcloud-network}"
 BACKUPS_VOLUME="${IMSDA_BACKUPS_VOLUME:-imsda_events_backups}"
 PREDEPLOY_TIMEOUT="${IMSDA_PREDEPLOY_BACKUP_TIMEOUT_SECONDS:-1800}"
+# A server whose host backs the database up itself (xCloud to R2) creates this
+# empty file once, as a standing human decision (docs/BACKUPS.md, "When the host
+# takes the backups"). The deploy then takes no copy of its own. The timer needs
+# it too, because it cannot set IMSDA_PREDEPLOY_BACKUP=skip.
+HOST_BACKUP_MARKER="${IMSDA_HOST_BACKUP_MARKER:-/etc/imsda/predeploy-backup-by-host}"
 
 grep -q 'imsda-events:live' "$COMPOSE" || {
   echo "[deploy] $COMPOSE is not the IMSDA version (xCloud regenerated it?). Copy deploy/xcloud/docker-compose.yml over it first." >&2
@@ -141,8 +146,13 @@ pre_deploy_backup() {
     predeploy_heartbeat SUCCEEDED skipped
     return 0
   fi
+  if [ -e "$HOST_BACKUP_MARKER" ]; then
+    echo "[deploy] No database copy taken by this script: $HOST_BACKUP_MARKER says the host backs up the database." >&2
+    predeploy_heartbeat SUCCEEDED host
+    return 0
+  fi
   [ -r "$BACKUP_ENV_FILE" ] \
-    || { predeploy_heartbeat FAILED failed; fail "No database copy was taken: $BACKUP_ENV_FILE is missing (docs/BACKUPS.md, 'Pre-deploy copies'). Nothing was changed."; }
+    || { predeploy_heartbeat FAILED failed; fail "No database copy was taken: $BACKUP_ENV_FILE is missing (docs/BACKUPS.md, 'Pre-deploy copies'; if the host backs up the database, see 'When the host takes the backups'). Nothing was changed."; }
   echo "[deploy] Copying the database before deploying $SHA ..."
   docker rm -f imsda-predeploy >/dev/null 2>&1 || true
   timeout "$PREDEPLOY_TIMEOUT" docker run --rm --name imsda-predeploy --network "$PG_NETWORK" --env-file "$BACKUP_ENV_FILE" \
