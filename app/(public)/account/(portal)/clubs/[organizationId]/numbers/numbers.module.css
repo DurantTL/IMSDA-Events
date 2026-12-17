@@ -1,0 +1,24 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-3, 12px);
+  list-style: none;
+  margin: 0 0 var(--space-4, 16px);
+  padding: 0;
+}
+
+.tiles li {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3, 12px);
+  border: 1px solid var(--border, currentColor);
+  border-radius: var(--radius-md, 8px);
+}
+
+.tiles strong {
+  font-size: max(var(--type-staff-floor, 0px), 1.25rem);
+}
+
+.tableWrap {
+  margin: var(--space-3, 12px) 0;
+}
