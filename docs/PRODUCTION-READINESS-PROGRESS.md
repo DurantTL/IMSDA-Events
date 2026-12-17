@@ -12,6 +12,8 @@ has been explicitly removed from the Women’s Retreat release gate. The
 deployment/configuration rehearsal and Square Sandbox test in item 9 remain the
 release work that cannot be proven by the repository alone.
 
+**Update, December 17, 2026:** this page was last rewritten during the Women's Retreat release and its numbers are historical. The outside site-down monitor and Discord alert (item 5) were set up on December 7, 2026 (#1789, record in [`MONITORING.md`](MONITORING.md)). GitHub issue #98 holds the current build order.
+
 ---
 
 ## Sequence status

@@ -117,6 +117,6 @@ This never touches the server and shows no data to anyone.
 
 Filled in by the person who set it up. Dates only; no names or addresses.
 
-- UptimeRobot account and both monitors set up: _not yet_
+- UptimeRobot account and both monitors set up: done, December 7, 2026 (closed in #1789)
 - Two-failure delay: _"notify after 10 minutes" set / free plan default re-check (choose one)_
-- Test alert sent and received by both roles: _not yet_
+- Test alert sent and received: done, December 7, 2026. Alerts go to the Discord channel (Caleb, December 1, 2026), so read "email" above as the Discord alert.
