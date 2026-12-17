@@ -112,7 +112,7 @@ What this means:
 | Setup | 50 directors, freshly started | 50 directors, later runs | 100 directors, later runs |
 |---|---|---|---|
 | 1 process | 3.7 to 4.0 | 2.8 to 2.9 | 4.8 to 5.7 |
-| 2 processes | 2.8 | 1.6 to 1.8 | 3.4 to 4.3 |
+| 2 processes | 2.8 to 3.1 | 1.6 to 1.8 | 3.4 to 4.3 |
 | 3 processes | 3.0 | 1.5 to 1.7 | not run |
 
   Saves at 100 directors stayed near 2.3 to 2.5 s with either setup (the database is the limit there).

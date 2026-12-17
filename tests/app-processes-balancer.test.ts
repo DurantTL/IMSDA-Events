@@ -126,6 +126,31 @@ describe("the app balancer", () => {
     for (let i = 0; i < 4; i += 1) expect((await call(port)).body).toBe("alive");
   });
 
+  it("never says UPDATING (safe to resend) once a process has received the request", async () => {
+    let received = 0;
+    const backend = createServer((req, res) => {
+      req.resume();
+      req.on("end", () => { received += 1; res.socket?.destroy(); });
+    });
+    const backendPort = await listen(backend);
+    const port = await listen(createBalancer({ ports: [backendPort] }));
+    const answer = await call(port, { method: "POST", path: "/api/save", body: "x" });
+    expect(received).toBe(1);
+    expect(answer.status).toBe(502);
+    expect(answer.body).not.toContain("UPDATING");
+  });
+
+  it("does not forward the client's connection-handling headers to the process", async () => {
+    let seen: Record<string, string | string[] | undefined> = {};
+    const backend = createServer((req, res) => { seen = req.headers; res.end("ok"); });
+    const backendPort = await listen(backend);
+    const port = await listen(createBalancer({ ports: [backendPort] }));
+    const answer = await call(port, { headers: { "keep-alive": "timeout=99", "x-kept": "yes" } });
+    expect(answer.body).toBe("ok");
+    expect(seen["keep-alive"]).toBeUndefined();
+    expect(seen["x-kept"]).toBe("yes");
+  });
+
   it("answers 503 when the chosen process refuses the connection", async () => {
     const port = await listen(createBalancer({ ports: [1], isUp: () => true }));
     expect((await call(port)).status).toBe(503);
@@ -148,6 +173,13 @@ describe("docker-entrypoint.sh APP_PROCESSES", () => {
       expect(result.stdout).toContain("app-started");
       expect(result.stdout).not.toContain("balancer");
     }
+  });
+
+  it("runs a one-off command as given even when APP_PROCESSES is set", () => {
+    const result = run({ APP_PROCESSES: "2" });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("app-started");
+    expect(result.stdout).not.toContain("balancer");
   });
 
   it("falls back to one process, and says so, for a value it does not accept", () => {

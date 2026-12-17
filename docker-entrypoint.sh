@@ -47,9 +47,13 @@ start_app() {
   case "${APP_PROCESSES:-1}" in
     1|"") ;;
     2|3|4)
-      if [ -f /app/deploy/app-processes.mjs ]; then
-        echo "[entrypoint] Starting ${APP_PROCESSES} app processes behind a balancer."
-        exec node /app/deploy/app-processes.mjs
+      # Only for the container's own start command: a one-off command (an admin script) runs as given.
+      if [ "$*" = "npm run start" ]; then
+        if [ -f /app/deploy/app-processes.mjs ]; then
+          echo "[entrypoint] Starting ${APP_PROCESSES} app processes behind a balancer."
+          exec node /app/deploy/app-processes.mjs
+        fi
+        echo "[entrypoint] deploy/app-processes.mjs is missing; starting one app process." >&2
       fi
       ;;
     *) echo "[entrypoint] APP_PROCESSES=${APP_PROCESSES} is not 1, 2, 3 or 4; starting one app process." >&2 ;;

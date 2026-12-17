@@ -30,6 +30,17 @@ export function processCountFromSetting(raw) {
 
 const updatingMessage = "The site is starting. Your answers are still here — try again in a moment.";
 
+// Connection-handling headers belong to one hop, not to the whole path: each side sets its own framing.
+const hopByHop = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer"]);
+
+function withoutHopByHop(rawHeaders) {
+  const kept = [];
+  for (let index = 0; index < rawHeaders.length; index += 2) {
+    if (!hopByHop.has(rawHeaders[index].toLowerCase())) kept.push(rawHeaders[index], rawHeaders[index + 1]);
+  }
+  return kept;
+}
+
 function answerUnavailable(request, response) {
   if (response.headersSent) {
     response.destroy();
@@ -83,14 +94,25 @@ export function createBalancer({ ports, host = "127.0.0.1", isUp }) {
       finished = true;
       inFlight.set(port, inFlight.get(port) - 1);
     };
-    const upstream = httpRequest({ host, port, method: request.method, path: request.url, headers: request.headers, agent }, (answer) => {
+    const upstream = httpRequest({ host, port, method: request.method, path: request.url, headers: withoutHopByHop(request.rawHeaders), agent }, (answer) => {
       // Raw headers keep repeated headers (several Set-Cookie lines) exactly as the app wrote them.
-      response.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.rawHeaders);
+      response.writeHead(answer.statusCode ?? 502, answer.statusMessage, withoutHopByHop(answer.rawHeaders));
       answer.pipe(response);
       answer.on("end", done);
       answer.on("error", () => { done(); response.destroy(); });
     });
-    upstream.on("error", () => { done(); answerUnavailable(request, response); });
+    upstream.on("error", (error) => {
+      done();
+      // "Updating, try again" tells the browser the request was never handled, so it may resend a save by itself. Say
+      // that only when the connection was refused. After that the process may have handled the request: answer with
+      // a plain gateway error, which the forms treat as "it may have saved, check first".
+      if (error.code === "ECONNREFUSED") return answerUnavailable(request, response);
+      if (response.headersSent) return response.destroy();
+      response.statusCode = 502;
+      response.setHeader("Cache-Control", "no-store");
+      response.setHeader("Content-Type", "text/plain; charset=utf-8");
+      response.end("Bad gateway");
+    });
     response.on("close", () => { if (!response.writableFinished) upstream.destroy(); done(); });
     request.pipe(upstream);
   });
@@ -115,6 +137,7 @@ function main() {
   const ports = Array.from({ length: count }, (_, index) => firstBackendPort + index);
   const nextBin = createRequire(import.meta.url).resolve("next/dist/bin/next");
 
+  let stopping = false;
   const up = new Map(ports.map((port) => [port, false]));
   const children = ports.map((port, index) => {
     const child = spawn(process.execPath, [nextBin, "start", "-p", String(port), "-H", "127.0.0.1"], {
@@ -122,14 +145,14 @@ function main() {
       env: { ...process.env, PORT: String(port), APP_PROCESS_INDEX: String(index) },
     });
     child.on("exit", (code, signal) => {
-      console.error(`[app-processes] Process ${index + 1} of ${count} stopped (${signal ?? code}); stopping the others so the container restarts.`);
+      if (!stopping) console.error(`[app-processes] Process ${index + 1} of ${count} stopped (${signal ?? code}); stopping the others so the container restarts.`);
       shutdown(code === 0 ? 1 : code ?? 1);
     });
     return child;
   });
 
   const balancer = createBalancer({ ports, isUp: (port) => up.get(port) === true });
-  balancer.listen(publicPort, "0.0.0.0", () => {
+  balancer.listen(publicPort, () => {
     console.log(`[app-processes] ${count} app processes on ports ${ports.join(", ")} behind port ${publicPort}.`);
   });
 
@@ -138,7 +161,6 @@ function main() {
     for (const port of ports) up.set(port, await portAccepts(port));
   }, 500);
 
-  let stopping = false;
   function shutdown(exitCode) {
     if (stopping) return;
     stopping = true;
