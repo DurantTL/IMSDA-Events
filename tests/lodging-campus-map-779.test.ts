@@ -103,7 +103,7 @@ describe("LodgingCampusMap markup (#779)", () => {
   const markup = renderToStaticMarkup(createElement(LodgingCampusMap, { map, eventId: "evt 1" }));
 
   it("draws a real button per placed building with name and status in its label, and lists every building without the image", () => {
-    expect(markup).toContain('aria-label="Wildlife Inn: Full, 0 of 1 room available"');
+    expect(markup).toContain('aria-label="Wildlife Inn Full: Full, 0 of 1 room available"');
     expect(markup).toContain("<strong>1 available</strong>");
     expect((markup.match(/<button/g) ?? []).length).toBe(3);
     expect(markup).toContain("Other cabins");

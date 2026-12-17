@@ -45,7 +45,7 @@ function Room({ unit, eventId }: { unit: UnitCard; eventId: string }) {
       {unit.holdReasons.length > 0 ? <p className={styles.holds}>Hold: {unit.holdReasons.join("; ")}</p> : null}
       {unit.unavailableReason ? <p className={styles.holds}>Unavailable: {unit.unavailableReason}</p> : null}
       {unit.occupants.length > 0 ? <ul className={styles.people} aria-label={`Placed in ${unit.name}`}>{unit.occupants.map((occupant) => <Occupant key={occupant.assignmentId} occupant={occupant} />)}</ul> : <p className={styles.noOne}>No one placed for this event.</p>}
-      <Link className={styles.roomLink} href={`/more/lodging/assignments?event=${encodeURIComponent(eventId)}`}>{`Open ${unit.name} in Assignments`}</Link>
+      <Link className={styles.roomLink} href={`/more/lodging/assignments?event=${encodeURIComponent(eventId)}`}>{`Go to Assignments for ${unit.name}`}</Link>
     </li>
   );
 }
@@ -59,9 +59,9 @@ export function LodgingCampusMap({ map, eventId }: { map: CampusMapView; eventId
 
   return (
     <div className={styles.wrap}>
-      <p className={styles.summary} role="status">
+      <p className={styles.summary}>
         <strong>{map.availableRooms} available</strong>
-        <span>of {map.totalRooms} {map.totalRooms === 1 ? "room" : "rooms"} on every night of this event</span>
+        <span>of {map.totalRooms} {map.totalRooms === 1 ? "room" : "rooms"} with no one placed</span>
       </p>
       <ul className={styles.legend} aria-label="Building status key">
         {statusOrder.map((status) => <li key={status}><span className={styles.swatch} data-status={status} aria-hidden="true" />{buildingStatusLabels[status]}: {countOf(status)}</li>)}
@@ -69,7 +69,7 @@ export function LodgingCampusMap({ map, eventId }: { map: CampusMapView; eventId
       <div className={styles.layout}>
         <div className={styles.mapColumn}>
           <figure className={`${styles.figure} ${styles.mapOnly}`}>
-            <Image className={styles.image} src={map.layout.image.src} alt={map.layout.image.alt} width={map.layout.image.width} height={map.layout.image.height} sizes="(min-width: 1100px) 60vw, 100vw" priority />
+            <Image className={styles.image} src={map.layout.image.src} alt={map.layout.image.alt} width={map.layout.image.width} height={map.layout.image.height} sizes="(min-width: 1100px) 60vw, 100vw" />
             {placed.map((building) => (
               <button
                 key={building.key}
@@ -78,7 +78,7 @@ export function LodgingCampusMap({ map, eventId }: { map: CampusMapView; eventId
                 data-status={building.status}
                 style={{ left: `${building.point!.x}%`, top: `${building.point!.y}%` }}
                 aria-pressed={selectedKey === building.key}
-                aria-label={`${building.name}: ${buildingSummary(building)}`}
+                aria-label={`${building.name} ${buildingStatusMarks[building.status]}: ${buildingSummary(building)}`}
                 onClick={() => choose(building.key)}
               >
                 <span className={styles.pinName}>{building.name}</span>
@@ -98,7 +98,7 @@ export function LodgingCampusMap({ map, eventId }: { map: CampusMapView; eventId
             ))}
           </ul>
         </div>
-        <section className={styles.panel} aria-label="Selected building" aria-live="polite">
+        <section className={styles.panel} aria-label="Selected building">
           {selected ? (
             <>
               <h2>{selected.name}</h2>
@@ -110,7 +110,7 @@ export function LodgingCampusMap({ map, eventId }: { map: CampusMapView; eventId
           )}
         </section>
       </div>
-      <p className={styles.note}>The picture is not to scale. Rooms count as available when they are free on every night of this event.</p>
+      <p className={styles.note}>The picture is not to scale. A room counts as available when no one is placed in it.</p>
     </div>
   );
 }

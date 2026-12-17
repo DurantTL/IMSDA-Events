@@ -43,7 +43,8 @@
 .pin[data-status="PARTLY_FULL"], .row[data-status="PARTLY_FULL"] .swatchInline { background: var(--imsda-gold-soft); border-color: var(--gold-text); border-style: double; border-width: 4px; }
 .pin[data-status="FULL"], .row[data-status="FULL"] .swatchInline { background: var(--coral-soft); border-color: var(--coral); border-style: solid; border-width: 4px; }
 .pin[data-status="HELD"], .row[data-status="HELD"] .swatchInline { background: var(--imsda-purple-soft); border-color: var(--imsda-purple); border-style: dashed; }
-.pin[data-status="UNAVAILABLE"], .row[data-status="UNAVAILABLE"] .swatchInline { background: transparent; border-color: var(--muted); border-style: dotted; color: var(--muted); }
+.pin[data-status="UNAVAILABLE"] { background: var(--surface, #fff); border-color: var(--muted); border-style: dotted; color: var(--ink); }
+.row[data-status="UNAVAILABLE"] .swatchInline { background: transparent; border-color: var(--muted); border-style: dotted; color: var(--muted); }
 .pin[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
 
 .swatch[data-status="AVAILABLE"] { background: var(--green-soft); border-color: var(--green); }
