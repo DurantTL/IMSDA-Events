@@ -531,12 +531,12 @@ export function grantKey(item: GrantItem): string {
   return item.type;
 }
 
-/** System administrator, Clubs Administrator and event roles live on a staff login; Area Coordinator and club roles on a website account. */
+/** System administrator, Clubs Administrator, Youth Admin and event roles live on a staff login; Area Coordinator and club roles on a website account. */
 export function isStaffSideGrant(item: GrantItem): boolean {
   return item.type === "sa" || item.type === "ca" || item.type === "ya" || item.type === "event";
 }
 
-/** `sa,ca,ac,e:<eventId>:<ROLE>,c:<organizationId>:<ROLE>`: what the person page is opened with to save the chosen access. */
+/** `sa,ca,ya,ac,e:<eventId>:<ROLE>,c:<organizationId>:<ROLE>`: what the person page is opened with to save the chosen access. */
 export function formatGrantParam(items: readonly GrantItem[]): string {
   // Area Coordinator carries its ministries as `ac:PATHFINDER+ADVENTURER` (#843).
   return items.map((item) => (item.type === "ac" && item.ministries ? `ac:${normalizeMinistries(item.ministries).join("+")}` : grantKey(item))).join(",");

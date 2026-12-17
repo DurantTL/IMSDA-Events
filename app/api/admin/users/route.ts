@@ -6,7 +6,7 @@ import { withRequestContext } from "@/lib/request-context";
 
 /**
  * Creates a staff login (#1276): pending activation, with the staff-side access chosen (system administrator, Clubs
- * Administrator, event roles; an invite with no event is allowed), then the 7-day activation email, or a one-time
+ * Administrator, Youth Admin, event roles; an invite with no event is allowed), then the 7-day activation email, or a one-time
  * `setupUrl` where account email isn't configured. System administrators only. An email that already has a login is
  * not created again (409, with the link to that person's page).
  */

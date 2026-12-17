@@ -206,6 +206,7 @@ describe("each kind of access alone", () => {
     expect(body.created.staffLogin).toBe(true);
     expect(mocks.clubsGrantUpsert).toHaveBeenCalledTimes(1);
     expect(mocks.youthGrantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.sessionUpdateMany).toHaveBeenCalled();
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "YOUTH_ADMINISTRATOR_GRANTED", actorUserId: "u-sys" }), expect.anything());
   });
 
@@ -396,6 +397,8 @@ describe("who may invite what", () => {
   const staffSide = [
     { systemAdmin: true },
     { clubsAdministrator: true },
+    { youthAdministrator: true },
+    { youthAdministrator: true, clubsAdministrator: true },
     { events: [{ eventId: "evt_1", role: "EVENT_ADMIN" }] },
     { areaCoordinator: true, systemAdmin: true },
   ];

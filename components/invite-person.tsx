@@ -226,7 +226,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                       <label className={styles.check}>
                         <input
                           checked={youthAdministrator && clubsAdministrator}
-                          onChange={(event) => { setYouthAdministrator(event.target.checked); setClubsAdministrator(event.target.checked); }}
+                          onChange={(event) => { setYouthAdministrator(event.target.checked); if (event.target.checked) setClubsAdministrator(true); }}
                           type="checkbox"
                         />
                         <span>Youth director<small>The conference youth director: gives {who} Youth Admin and Clubs Administrator together. Both need two-step sign-in.</small></span>

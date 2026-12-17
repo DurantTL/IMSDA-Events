@@ -28,7 +28,7 @@ import { deferredPersonHref, inviteLookupHref } from "@/modules/system-admin/peo
 
 /**
  * The one Invite a person (#1276). The person inviting ticks the access; this module decides which kind of account each
- * piece lives on. Staff-side access (system administrator, Clubs Administrator, event roles) lives on a staff login and
+ * piece lives on. Staff-side access (system administrator, Clubs Administrator, Youth Admin, event roles) lives on a staff login and
  * needs a system administrator; family-side access (Area Coordinator, club roles) lives on a website account and needs
  * a system administrator or an active Clubs Administrator. The actor is read from the database here, not only at the
  * route. An email that already has a login or account is never duplicated or linked (identity merging is a human step):
