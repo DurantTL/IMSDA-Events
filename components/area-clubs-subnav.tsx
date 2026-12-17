@@ -8,9 +8,9 @@ import { ClubPortalNav } from "@/components/club-portal-nav";
  * and stays lit for the coordinator's club pages (`/account/area/...`).
  * Waitlists is added only for a real Area Coordinator (#599), never for a staff
  * act-as; the page itself still checks on the server, so a link only mirrors that. TLT directory (#1686) is the same
- * kind of link, for the TLT director only.
+ * kind of link, for the TLT director only. Email drafts (#2248) is for a real coordinator only, like Waitlists.
  */
-export function coordinatorNavItems({ showWaitlists = false, showTlt = false, showMasterGuide = false, showSharedForms = false }: { showWaitlists?: boolean; showTlt?: boolean; showMasterGuide?: boolean; showSharedForms?: boolean } = {}): AccountNavItem[] {
+export function coordinatorNavItems({ showWaitlists = false, showTlt = false, showMasterGuide = false, showSharedForms = false, showMessages = false }: { showWaitlists?: boolean; showTlt?: boolean; showMasterGuide?: boolean; showSharedForms?: boolean; showMessages?: boolean } = {}): AccountNavItem[] {
   return [
     { href: "/account/area-clubs/overview", label: "Overview" },
     // The club list owns the view-only club pages, so Clubs stays lit on them (#1759).
@@ -20,6 +20,8 @@ export function coordinatorNavItems({ showWaitlists = false, showTlt = false, sh
     { href: "/account/area-clubs/events", label: "Club events" },
     { href: "/account/area-clubs/team-permissions", label: "Team approvals" },
     { href: "/account/area-clubs/applications", label: "New clubs" },
+    // Email drafts (#2248): only for a real Area Coordinator, never a staff act-as (staff use the message builder); the pages and routes check on the server.
+    ...(showMessages ? [{ href: "/account/area-clubs/messages", label: "Email drafts", alsoMatchPrefix: "/account/area-clubs/messages/" }] : []),
     ...(showWaitlists ? [{ href: "/account/waitlists", label: "Waitlists" }] : []),
     // The TLT directory (#1686): only the Area Coordinator the TLT director setting is on for; the pages and routes check on the server.
     ...(showTlt ? [{ href: "/account/area-clubs/tlt", label: "TLT directory", alsoMatchPrefix: "/account/area-clubs/tlt/" }] : []),

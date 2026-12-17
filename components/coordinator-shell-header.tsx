@@ -30,7 +30,7 @@ export async function CoordinatorShellHeader({ children, nav }: { children?: Rea
   return (
     <div className="coordinator-shell">
       {children}
-      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists, showTlt, showMasterGuide, showSharedForms })} />}
+      {nav ?? <AreaClubsSubNav items={coordinatorNavItems({ showWaitlists, showTlt, showMasterGuide, showSharedForms, showMessages: isCoordinator })} />}
     </div>
   );
 }

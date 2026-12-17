@@ -68,6 +68,13 @@ export type DraftSendPreview = {
 
 export type DraftSendResult = { sendId: string; recipientCount: number; leftOutCount: number; replayed: boolean };
 
+/** The "already sent" answer: a staff draft is copied to send it to another club; a club's own send starts a new draft. */
+function alreadySentMessage(scope: DraftScope) {
+  return scope.organizationId === null
+    ? "This draft has already been sent. Use Copy to a new draft to send another email."
+    : "This draft has already been sent. Start a new draft to send another email.";
+}
+
 /** The capability and feature check, run inside every call here. */
 async function guard(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">) {
   if (!canSendClubMessages(capabilities)) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
@@ -148,7 +155,7 @@ export async function sendDraft(
     const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, organizationId: true, recipientCount: true, skippedCount: true } });
     if (earlier) {
       // A repeat of the same press for another club is not a replay: the sender must not be told it went where it did not.
-      if (earlier.requestId !== input.requestId || earlier.organizationId !== organizationId) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
+      if (earlier.requestId !== input.requestId || earlier.organizationId !== organizationId) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
       return { sendId: earlier.id, recipientCount: earlier.recipientCount, skippedCount: earlier.skippedCount, messageIds: [] as string[], replayed: true };
     }
 
@@ -186,7 +193,7 @@ export async function sendDraft(
       }],
       skipDuplicates: true,
     });
-    if (claimed.count === 0) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent. Start a new draft to send another email.");
+    if (claimed.count === 0) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
 
     const sender = await loadSender(tx, actor);
     const { bodyHtml, bodyText, footerLines } = renderBlockEmailBody(document, context);

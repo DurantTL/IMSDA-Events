@@ -21,8 +21,8 @@ const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}
  * The staff builder (#2248) passes `clubChoices` instead of one fixed club: the sender picks ONE club first, the choice is
  * sent with every call and checked again on the server, and a sent draft offers a copy for the next club.
  */
-export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, dirty, save, sentAt, onSent, disabled }: {
-  apiBase: string; draftId: string; clubName: string; clubChoices?: { id: string; name: string }[]; dirty: boolean; save: () => Promise<boolean>;
+export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, copyOpenBase = "/admin/clubs/message-builder", dirty, save, sentAt, onSent, disabled }: {
+  apiBase: string; draftId: string; clubName: string; clubChoices?: { id: string; name: string }[]; copyOpenBase?: string; dirty: boolean; save: () => Promise<boolean>;
   sentAt: string | null; onSent: (sentAtLabel: string) => void; disabled: boolean;
 }) {
   const router = useRouter();
@@ -126,7 +126,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, dirty,
       const response = await fetch(`${apiBase}/${encodeURIComponent(draftId)}/duplicate`, { method: "POST" });
       const body = (await response.json().catch(() => ({}))) as { id?: string; message?: string };
       if (response.ok && body.id) {
-        router.push(`/admin/clubs/message-builder/${encodeURIComponent(body.id)}`);
+        router.push(`${copyOpenBase}/${encodeURIComponent(body.id)}`);
         return;
       }
       setNotice({ tone: "error", text: body.message ?? "The draft could not be copied. Try again." });

@@ -14,6 +14,6 @@ export async function CoordinatorBannerSearch() {
   const [coordinator, acting] = await Promise.all([currentAreaCoordinator(), currentStaffActingContext()]);
   const own = Boolean(coordinator) && !acting;
   const showTlt = own && coordinator ? await accountIsTltDirector(coordinator.id) : false;
-  const items = coordinatorNavItems({ showWaitlists: own, showTlt });
+  const items = coordinatorNavItems({ showWaitlists: own, showTlt, showMessages: own });
   return <AreaCoordinatorSearch pages={items.map(({ href, label }) => ({ href, label }))} />;
 }

@@ -19,9 +19,16 @@ import type { BlockBuilderActor } from "@/modules/content-blocks/access";
  * club's drafts: another club's draft id and a staff draft id both answer "not found".
  */
 
-/** Whose drafts a call is about: one club's, or (null) the staff builder's. */
-export type DraftScope = { organizationId: string | null };
+/**
+ * Whose drafts a call is about: one club's, or (null) the staff builder's. `createdByAccountId` narrows a staff-scope call to
+ * the drafts one attendee account created (#2248: an Area Coordinator sees and changes only their own); it is put in every
+ * query, so another account's draft answers "not found".
+ */
+export type DraftScope = { organizationId: string | null; createdByAccountId?: string };
 export const STAFF_DRAFT_SCOPE: DraftScope = { organizationId: null };
+/** The staff-scope drafts one Area Coordinator's account created (#2248). */
+export const areaCoordinatorDraftScope = (accountId: string): DraftScope & { organizationId: null; createdByAccountId: string } => ({ organizationId: null, createdByAccountId: accountId });
+const scopeWhere = (scope: DraftScope) => ({ organizationId: scope.organizationId, ...(scope.createdByAccountId ? { createdByAccountId: scope.createdByAccountId } : {}) });
 /** Who wrote a change: a staff user, or a club leader's attendee account. */
 export type DraftAuthor = { userId: string } | { accountId: string };
 /** A club may keep this many drafts, so a runaway script or an abandoned pile cannot grow without limit. */
@@ -76,7 +83,7 @@ const authorFields = (author: DraftAuthor) => "userId" in author
 
 export async function listDrafts(scope: DraftScope): Promise<MessageDraftSummary[]> {
   const rows = await getPrisma().messageDraft.findMany({
-    where: { organizationId: scope.organizationId },
+    where: scopeWhere(scope),
     orderBy: { updatedAt: "desc" },
     take: 200,
     select: { id: true, title: true, subject: true, updatedAt: true, updatedBy: { select: { displayName: true } }, updatedByAccount: { select: { displayName: true } }, send: { select: { sentAt: true } } },
@@ -89,17 +96,19 @@ export async function listDrafts(scope: DraftScope): Promise<MessageDraftSummary
 }
 
 export async function getDraft(scope: DraftScope, id: string, client: Pick<ReturnType<typeof getPrisma>, "messageDraft"> = getPrisma()): Promise<MessageDraftRecord | null> {
-  const row = await client.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select });
+  const row = await client.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select });
   return row ? record(row, scope) : null;
 }
 
 export async function createDraft(scope: DraftScope, author: DraftAuthor, title: string) {
   const document = starterDocument();
   const prisma = getPrisma();
-  if (scope.organizationId !== null) {
-    const count = await prisma.messageDraft.count({ where: { organizationId: scope.organizationId } });
+  if (scope.organizationId !== null || scope.createdByAccountId) {
+    const count = await prisma.messageDraft.count({ where: scopeWhere(scope) });
     if (count >= CLUB_DRAFTS_PER_CLUB) {
-      throw new MessageDraftError("LIMIT", `A club can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`);
+      throw new MessageDraftError("LIMIT", scope.organizationId !== null
+        ? `A club can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`
+        : `You can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`);
     }
   }
   const fields = authorFields(author);
@@ -109,7 +118,7 @@ export async function createDraft(scope: DraftScope, author: DraftAuthor, title:
   });
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_CREATED", entityType: "MessageDraft", entityId: created.id,
-    summary: "Started a block email draft.", metadata: { blocks: document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId, ...accountMeta(author) } : {}) },
+    summary: "Started a block email draft.", metadata: { blocks: document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId } : {}), ...accountMeta(author) },
   });
   return created.id;
 }
@@ -120,22 +129,22 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
   if (scope.organizationId !== null) clubDraftDocumentSchema.parse(input.document);
   const result = await prisma.messageDraft.updateMany({
     // A draft that has been sent is locked: what went out stays what the draft says.
-    where: { id, organizationId: scope.organizationId, updatedAt: new Date(baseUpdatedAt), send: { is: null } },
+    where: { id, ...scopeWhere(scope), updatedAt: new Date(baseUpdatedAt), send: { is: null } },
     data: {
       title: input.title, subject: input.subject, preheader: input.preheader,
       document: input.document as unknown as Prisma.InputJsonValue, ...authorFields(author).updated,
     },
   });
   if (result.count === 0) {
-    const exists = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true, send: { select: { id: true } } } });
-    if (exists?.send) throw new MessageDraftError("ALREADY_SENT", "This draft has already been sent, so it cannot be changed. Start a new draft to send another email.");
+    const exists = await prisma.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select: { id: true, send: { select: { id: true } } } });
+    if (exists?.send) throw new MessageDraftError("ALREADY_SENT", scope.organizationId === null ? "This draft has already been sent, so it cannot be changed. Use Copy to a new draft to send another email." : "This draft has already been sent, so it cannot be changed. Start a new draft to send another email.");
     throw exists
       ? new MessageDraftError("STALE", "Someone else saved this draft after you opened it. Reload the page to see their version.")
       : new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   }
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_UPDATED", entityType: "MessageDraft", entityId: id,
-    summary: "Saved a block email draft.", metadata: { blocks: input.document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId, ...accountMeta(author) } : {}) },
+    summary: "Saved a block email draft.", metadata: { blocks: input.document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId } : {}), ...accountMeta(author) },
   });
   const saved = await getDraft(scope, id);
   if (!saved) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
@@ -145,15 +154,15 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
 export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: string) {
   const prisma = getPrisma();
   // A sent draft is the record of what went out: deleting it would cascade its send record away and let it look unsent.
-  const result = await prisma.messageDraft.deleteMany({ where: { id, organizationId: scope.organizationId, send: { is: null } } });
+  const result = await prisma.messageDraft.deleteMany({ where: { id, ...scopeWhere(scope), send: { is: null } } });
   if (result.count === 0) {
-    const sent = await prisma.messageDraft.findFirst({ where: { id, organizationId: scope.organizationId }, select: { id: true } });
+    const sent = await prisma.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select: { id: true } });
     if (sent) throw new MessageDraftError("ALREADY_SENT", "This draft has been sent, so it cannot be deleted.");
     throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   }
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_DELETED", entityType: "MessageDraft", entityId: id,
-    summary: "Deleted a block email draft.", ...(scope.organizationId ? { metadata: { organizationId: scope.organizationId, ...accountMeta(author) } } : {}),
+    summary: "Deleted a block email draft.", metadata: { ...(scope.organizationId ? { organizationId: scope.organizationId } : {}), ...accountMeta(author) },
   });
 }
 
@@ -176,7 +185,7 @@ export async function duplicateDraft(scope: DraftScope, author: DraftAuthor, id:
   });
   await writeAuditLog({
     ...auditActor(author), action: "MESSAGE_DRAFT_CREATED", entityType: "MessageDraft", entityId: created.id,
-    summary: "Copied a block email draft.", metadata: { copiedFromDraftId: id, blocks: source.document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId, ...accountMeta(author) } : {}) },
+    summary: "Copied a block email draft.", metadata: { copiedFromDraftId: id, blocks: source.document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId } : {}), ...accountMeta(author) },
   });
   return created.id;
 }
