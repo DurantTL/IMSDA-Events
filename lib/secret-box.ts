@@ -43,6 +43,9 @@ const LEGACY_FORMAT = "v1";
 /** Current values: `v2.<keyVersion>.<nonce>.<tag>.<ct>`; the version is also authenticated as additional data. */
 const FORMAT = "v2";
 
+const NO_KEY_MESSAGE =
+  "SECRET_ENCRYPTION_KEY (or SECRET_ENCRYPTION_KEY_FILE) is not set. Set it in the server environment (any 32 or more characters; see README, Local setup) before encrypted values can be read or written.";
+
 export class SecretBoxError extends Error {
   constructor(message: string) {
     super(message);
@@ -50,11 +53,31 @@ export class SecretBoxError extends Error {
   }
 }
 
-const NO_KEY_MESSAGE =
-  "SECRET_ENCRYPTION_KEY (or SECRET_ENCRYPTION_KEY_FILE) must be set before encrypted values can be read or written.";
+/**
+ * No sign-in key is configured. Its own class so a route can tell "this server
+ * was never finished being set up" from a real fault and answer plainly. The
+ * message names the setting only (never a value), so it is safe in the log.
+ */
+export class SecretKeyMissingError extends SecretBoxError {
+  constructor() {
+    super(NO_KEY_MESSAGE);
+    this.name = "SecretKeyMissingError";
+  }
+}
+
+export function isSecretKeyMissingError(error: unknown): error is SecretKeyMissingError {
+  return error instanceof SecretKeyMissingError;
+}
+
+/**
+ * What a person at the sign-in screen is told. It names no setting and no value:
+ * the exact fix goes to the server log and to the setup notes in the README.
+ */
+export const SIGN_IN_SETUP_INCOMPLETE_MESSAGE =
+  "Sign-in isn't fully set up on this server yet. Ask the person who runs this site to finish the setup (README, \"Local setup\").";
 
 function deriveKey(configured: string | undefined, purpose: string) {
-  if (!configured) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!configured) throw new SecretKeyMissingError();
   return Buffer.from(hkdfSync(
     "sha256",
     Buffer.from(configured, "utf8"),
@@ -149,7 +172,7 @@ function notLoaded(version: number) {
 /** Picks the loaded key whose version matches the value's. */
 function keyForVersion(version: number, purpose: string) {
   const { current, previous } = loadedKeys();
-  if (!current) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!current) throw new SecretKeyMissingError();
   if (version === current.version) return deriveKey(current.key, purpose);
   if (previous && version === previous.version) return deriveKey(previous.key, purpose);
   throw notLoaded(version);
@@ -161,7 +184,7 @@ function keyForVersion(version: number, purpose: string) {
  */
 export function sealSecret(plaintext: string, purpose: string) {
   const { current } = loadedKeys();
-  if (!current) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!current) throw new SecretKeyMissingError();
   return sealWith(deriveKey(current.key, purpose), plaintext, current.version);
 }
 
@@ -209,7 +232,7 @@ export function openSecretWithKey(sealed: string, purpose: string, key: string) 
  */
 export function fingerprintSecret(value: string, purpose: string) {
   const { current } = loadedKeys();
-  if (!current) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!current) throw new SecretKeyMissingError();
   return fingerprintWith(current.key, value, purpose);
 }
 
@@ -224,7 +247,7 @@ function fingerprintWith(key: string, value: string, purpose: string) {
  */
 export function fingerprintSecretCandidates(value: string, purpose: string) {
   const { current, previous } = loadedKeys();
-  if (!current) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!current) throw new SecretKeyMissingError();
   const candidates = [fingerprintWith(current.key, value, purpose)];
   if (previous) candidates.push(fingerprintWith(previous.key, value, purpose));
   return candidates;
@@ -237,7 +260,7 @@ export function isSecretEncryptionConfigured() {
 /** The sign-in key version new values are sealed with. Throws `SecretBoxError` when no key is configured. */
 export function currentSecretKeyVersion() {
   const { current } = loadedKeys();
-  if (!current) throw new SecretBoxError(NO_KEY_MESSAGE);
+  if (!current) throw new SecretKeyMissingError();
   return current.version;
 }
 

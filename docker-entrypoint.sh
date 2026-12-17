@@ -41,6 +41,26 @@ if [ "$(id -u)" != "0" ]; then
   done
 fi
 
+# Starts the app. With APP_PROCESSES set to 2, 3 or 4 in the site's environment it runs that many app processes behind a
+# small balancer (deploy/app-processes.mjs); unset or 1 runs the command exactly as before.
+start_app() {
+  case "${APP_PROCESSES:-1}" in
+    1|"") ;;
+    2|3|4)
+      # Only for the container's own start command: a one-off command (an admin script) runs as given.
+      if [ "$*" = "npm run start" ]; then
+        if [ -f /app/deploy/app-processes.mjs ]; then
+          echo "[entrypoint] Starting ${APP_PROCESSES} app processes behind a balancer."
+          exec node /app/deploy/app-processes.mjs
+        fi
+        echo "[entrypoint] deploy/app-processes.mjs is missing; starting one app process." >&2
+      fi
+      ;;
+    *) echo "[entrypoint] APP_PROCESSES=${APP_PROCESSES} is not 1, 2, 3 or 4; starting one app process." >&2 ;;
+  esac
+  exec "$@"
+}
+
 # scripts/manual-deploy.sh runs only the check above in a one-off container,
 # with the uploads volume and key files mounted, before it stops the live app.
 if [ "${IMSDA_PREFLIGHT_ONLY:-}" = "1" ]; then
@@ -53,7 +73,7 @@ fi
 # version with IMSDA_SKIP_DB_PREP=1 so it answers within seconds (#1263).
 if [ "${IMSDA_SKIP_DB_PREP:-}" = "1" ]; then
   echo "[entrypoint] Database preparation already done by the deploy; starting: $*"
-  exec "$@"
+  start_app "$@"
 fi
 
 # Until the app starts, answer every request with a short 503 "updating"
@@ -127,4 +147,4 @@ fi
 stop_holder
 trap - EXIT
 echo "[entrypoint] Starting: $*"
-exec "$@"
+start_app "$@"

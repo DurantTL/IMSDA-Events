@@ -252,6 +252,26 @@ describe("POST /api/auth/login destination", () => {
   });
 });
 
+describe("POST /api/auth/mfa/challenge with no encryption key", () => {
+  it("answers plainly on screen, names the setting only in the log, and never leaks a value", async () => {
+    const { SecretKeyMissingError } = await import("@/lib/secret-box");
+    mocks.beginEnrollmentFromChallenge.mockRejectedValue(new SecretKeyMissingError());
+
+    const response = await mfaChallenge(post("/api/auth/mfa/challenge", {
+      challengeToken,
+      action: "begin-enrollment",
+    }));
+
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body.error).toBe("SIGN_IN_SETUP_INCOMPLETE");
+    expect(body.message).toContain("isn't fully set up");
+    expect(JSON.stringify(body)).not.toContain("SECRET_ENCRYPTION_KEY");
+    expect(mocks.logError).toHaveBeenCalledTimes(1);
+    expect(String(mocks.logError.mock.calls[0][0])).toContain("SECRET_ENCRYPTION_KEY is not set");
+  });
+});
+
 describe("POST /api/auth/mfa/challenge destination", () => {
   it("returns redirectTo after a verified code", async () => {
     mocks.completeMfaChallenge.mockResolvedValue({
