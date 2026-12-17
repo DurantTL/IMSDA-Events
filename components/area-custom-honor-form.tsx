@@ -56,7 +56,7 @@ export function AreaCustomHonorForm() {
         {error ? <div className="inline-notice error" role="alert">{error}</div> : null}
         {added ? <div className="inline-notice success" role="status">Added {added}.</div> : null}
         <div className="form-actions">
-          <button className="button" disabled={saving} type="submit">{saving ? "Adding…" : "Add custom honor"}</button>
+          <button className="primary-button" disabled={saving} type="submit">{saving ? "Adding…" : "Add custom honor"}</button>
         </div>
       </form>
     </section>
