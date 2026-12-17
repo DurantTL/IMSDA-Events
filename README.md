@@ -124,6 +124,14 @@ One place to find events, register a family or a whole club, run check-in, and k
    (for example the output of `openssl rand -base64 32`). Admin sign-in needs it
    to enrol two-factor authentication and fails without it.
 
+   Without it the sign-in screen says "Sign-in isn't fully set up on this server
+   yet", and the server log says exactly which setting is missing
+   (`SECRET_ENCRYPTION_KEY is not set`). The screen never names the setting. Set
+   it, restart the app, and sign in again. In production the app refuses to
+   start without it. Once real data has been sealed with a key, do not replace
+   it casually: that makes every sealed value unreadable. The key notes in
+   `.env.example` describe the versioned rotation procedure.
+
 2. Start PostgreSQL:
 
    ```bash

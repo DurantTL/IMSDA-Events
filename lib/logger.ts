@@ -52,6 +52,7 @@ const MESSAGE_SAFE_ERROR_NAMES: ReadonlySet<string> = new Set([
   "ResendWebhookConfigurationError",
   "ResendWebhookVerificationError",
   "ServerEnvironmentError",
+  "SecretKeyMissingError",
   "SquareAdapterError",
   "SquareConfigurationError",
   "SquarePaymentOperationError",

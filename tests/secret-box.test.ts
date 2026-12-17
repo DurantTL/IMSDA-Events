@@ -93,3 +93,26 @@ describe("sealed secrets", () => {
       .toThrowError(/expected sealed format/);
   });
 });
+
+describe("a missing sign-in key", () => {
+  it("throws a recognisable error that names the setting but no value", async () => {
+    dependencies.getServerEnv.mockReturnValue({});
+    const { SecretKeyMissingError, isSecretKeyMissingError } = await import("@/lib/secret-box");
+    let caught: unknown;
+    try {
+      sealSecret("x", "p");
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(SecretBoxError);
+    expect(caught).toBeInstanceOf(SecretKeyMissingError);
+    expect(isSecretKeyMissingError(caught)).toBe(true);
+    expect((caught as Error).message).toContain("SECRET_ENCRYPTION_KEY");
+    expect(isSecretKeyMissingError(new SecretBoxError("other"))).toBe(false);
+  });
+
+  it("gives the screen a message that names no setting", async () => {
+    const { SIGN_IN_SETUP_INCOMPLETE_MESSAGE } = await import("@/lib/secret-box");
+    expect(SIGN_IN_SETUP_INCOMPLETE_MESSAGE).not.toContain("SECRET_ENCRYPTION_KEY");
+  });
+});

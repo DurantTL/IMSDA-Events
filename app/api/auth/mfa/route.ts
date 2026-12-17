@@ -1,6 +1,7 @@
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { z } from "zod";
 import { logError } from "@/lib/logger";
+import { SIGN_IN_SETUP_INCOMPLETE_MESSAGE, isSecretKeyMissingError } from "@/lib/secret-box";
 import {
   AccessDeniedError,
   requireAuthenticatedUser,
@@ -65,6 +66,13 @@ function apiError(error: unknown) {
     return Response.json(
       { error: "INVALID_REQUEST", message: "That request could not be completed." },
       { status: 400 },
+    );
+  }
+  if (isSecretKeyMissingError(error)) {
+    logError("Two-step sign-in cannot continue: SECRET_ENCRYPTION_KEY is not set on this server. See README, Local setup", error);
+    return Response.json(
+      { error: "SIGN_IN_SETUP_INCOMPLETE", message: SIGN_IN_SETUP_INCOMPLETE_MESSAGE },
+      { status: 503 },
     );
   }
   logError("MFA request failed", error);
