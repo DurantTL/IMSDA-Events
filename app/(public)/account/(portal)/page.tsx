@@ -1,3 +1,4 @@
+import { forgetWithinRender } from "@/lib/share-within-render";
 import { formatCents } from "@/modules/payments/format-cents";
 import type { Metadata } from "next";
 import { NavigationLink as Link } from "@/components/navigation-link";
@@ -68,6 +69,11 @@ export default async function AttendeeAccountOverviewPage() {
       logError("Automatic club invite acceptance failed", error, { accountId: account.id });
       return [];
     });
+    // The role just added changes what the sign-in checks and the club list found earlier in this render.
+    if (accepted.length > 0) {
+      forgetWithinRender("gate-facts:");
+      forgetWithinRender("directed-clubs:");
+    }
     // A new club role needs two-step sign-in: take them straight to setting it up (the gate sends a signed-in
     // account that still owes the emailed code to that step first, and returns here once done).
     if (accepted.length > 0 && (await accountNeedsSecondStep(account.id, sessionId)) !== "OK") redirect(twoStepPathFor("/account"));

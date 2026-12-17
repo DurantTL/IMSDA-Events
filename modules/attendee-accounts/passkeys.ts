@@ -9,6 +9,7 @@ import {
   type AuthenticatorTransport,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
+import { shareWithinRender } from "@/lib/share-within-render";
 import { getPrisma } from "@/lib/prisma";
 import { createAttendeeSession } from "@/modules/attendee-accounts/session-store";
 import { logWarn } from "@/lib/logger";
@@ -60,8 +61,9 @@ async function configuredRpId() {
 }
 
 /** Whether passkeys are switched on for this deployment at all (the origin is checked per request). */
-export async function passkeysConfigured() {
-  return Boolean(await configuredRpId());
+export function passkeysConfigured() {
+  // Asked by each sign-in check of one page render; the answer is the same for all of them.
+  return shareWithinRender("passkeys-configured", new Date(), async () => Boolean(await configuredRpId()));
 }
 
 async function requireRelyingParty(requestOrigin: string | null) {

@@ -41,6 +41,20 @@ import { clubAccessClosed } from "@/components/club-access-closed";
 export const metadata: Metadata = { title: "Club registration" };
 export const dynamic = "force-dynamic";
 
+/** The signed-in director's own name, email and mobile phone for the registration form's contact fields (#618). */
+async function attendeeContactPrefill(definition: Parameters<typeof directorContactPrefill>[0]): Promise<Record<string, string>> {
+  const { account } = await getCurrentAttendee();
+  if (!account) return {};
+  const profile = await getAttendeeProfile(account.id);
+  // One key/type-to-source table for every club form (#618); the director's name, email and mobile phone only.
+  return directorContactPrefill(definition, {
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    email: account.verifiedEmail,
+    mobile: profile.phone,
+  });
+}
+
 export default async function ClubEventRegistrationPage({
   params,
   searchParams,
@@ -82,56 +96,63 @@ export default async function ClubEventRegistrationPage({
   const showingTeam = !multipleTeams || Boolean(workspace.registration) || requestedDraftKey !== null;
   const teamQuery = workspace.registration?.teamKey ? `?team=${encodeURIComponent(workspace.registration.teamKey)}` : "";
 
+  // Everything below reads from the club's own registration and does not depend on the others, so the page asks for
+  // them together (a page load under a sign-up rush spent most of its time waiting on these one after another).
   // A waitlisted or cancelled registration holds no seats, so it has no class picker. An event with several teams per club has no classes.
-  const classes = workspace.registration && !multipleTeams ? await getClassSelectionWorkspaceIfRegistered(organizationId, eventId) : null;
+  const loadsClasses = Boolean(workspace.registration) && !multipleTeams;
   // Classes chosen while registering (#618); once registered, the class picker below takes over.
-  const honorsCatalog = !workspace.registration && !multipleTeams && workspace.experience ? await getRegistrationHonorsCatalog(
-    organizationId,
-    eventId,
-    // Known without asking the browser: no locations, or exactly one.
-    workspace.locations.length === 0 ? null : workspace.locations.length === 1 ? workspace.locations[0]!.id : undefined,
-  ) : null;
+  const loadsHonorsCatalog = !workspace.registration && !multipleTeams && Boolean(workspace.experience);
+  // Staff and adults without a current Sterling Volunteers check say so on their card (#853): only for a director or deputy,
+  // the same people who see these statuses on the roster, and only status, never a note.
+  const showingNewForm = showingTeam && !workspace.registration && !workspace.problem && workspace.event.phase === "OPEN" && Boolean(workspace.experience);
+
+  const [classes, honorsCatalog, assignment, contactPrefillFromAccount, complianceStatuses, sterlingFollowUp, teacherStep, scoringResults] = await Promise.all([
+    loadsClasses ? getClassSelectionWorkspaceIfRegistered(organizationId, eventId) : Promise.resolve(null),
+    loadsHonorsCatalog ? getRegistrationHonorsCatalog(
+      organizationId,
+      eventId,
+      // Known without asking the browser: no locations, or exactly one.
+      workspace.locations.length === 0 ? null : workspace.locations.length === 1 ? workspace.locations[0]!.id : undefined,
+    ) : Promise.resolve(null),
+    // #410: only shown once staff have set something — an empty section would
+    // tell a director less than nothing. The loader re-checks this club's
+    // roster access itself rather than trusting the check above.
+    workspace.registration ? loadDirectorClubAssignment(organizationId, eventId, workspace.registration.teamKey) : Promise.resolve(null),
+    // Never prefill from an attendee account while staff act as director
+    // (#442): the accounts stay separate, and any attendee cookie on this
+    // browser isn't the club's contact.
+    workspace.experience && access.actor.kind === "ATTENDEE"
+      ? attendeeContactPrefill(workspace.experience.form.definition)
+      : Promise.resolve({} as Record<string, string>),
+    showingNewForm
+      ? clubPortalComplianceStatuses(organizationId, clubYearFor(new Date(`${calendarDateInEventTimeZone(new Date(workspace.event.startsAt), workspace.event.timezone)}T00:00:00Z`)), access.capabilities)
+      : Promise.resolve(undefined),
+    // The follow-up list (#874): this club's own registered adults and staff who aren't current, at a youth or children's
+    // event only, for a director or deputy (the people who see statuses elsewhere). Status only: no contact, dates or notes.
+    loadDirectorSterlingFollowUp({
+      eventId,
+      organizationId,
+      registered: Boolean(workspace.registration),
+      capabilities: access.capabilities,
+    }),
+    // The optional Club teachers step (#1681): shown only while the event's tool is on and has a rule. A failed read hides the step, never the page.
+    showingTeam && !workspace.problem ? loadClubTeacherStepOrNull(organizationId, eventId) : Promise.resolve(null),
+    // Published Camporee scoring results (#1676): this club's own rows only, and only while the tool is on and results are published.
+    showingTeam && !workspace.problem ? loadDirectorEventScoringResultsOrNull(organizationId, eventId) : Promise.resolve(null),
+  ]);
   // A registered club is not "complete" until every person has a class for each session they can take (#799 G3).
   const classReadiness = classes && classes.open && !classes.locationRequired && classes.offerings.length > 0
     ? classChoiceReadiness({ attendees: classes.attendees, sessions: classes.sessions, offerings: classes.offerings, selections: classes.selections, saved: classes.selections })
     : null;
-  // #410: only shown once staff have set something — an empty section would
-  // tell a director less than nothing. The loader re-checks this club's
-  // roster access itself rather than trusting the check above.
-  const assignment = workspace.registration ? await loadDirectorClubAssignment(organizationId, eventId, workspace.registration.teamKey) : null;
 
   // A free team event (#809) has no church bill to announce.
   const freeTeamEvent = workspace.event.noCost;
 
-  let contactPrefill: Record<string, string> = {};
-  // Never prefill from an attendee account while staff act as director
-  // (#442): the accounts stay separate, and any attendee cookie on this
-  // browser isn't the club's contact.
-  if (workspace.experience && access.actor.kind === "ATTENDEE") {
-    const { account } = await getCurrentAttendee();
-    if (account) {
-      const profile = await getAttendeeProfile(account.id);
-      // One key/type-to-source table for every club form (#618); the director's
-      // name, email and mobile phone only.
-      contactPrefill = directorContactPrefill(workspace.experience.form.definition, {
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        email: account.verifiedEmail,
-        mobile: profile.phone,
-      });
-    }
-  }
   // The club and church directory fields (#482): always this club's own
   // record, whether an attendee director or staff acting as director is
   // registering — never a personal preference, so it applies either way.
-  contactPrefill = { ...contactPrefill, ...workspace.directory.prefillResponses };
+  const contactPrefill: Record<string, string> = { ...contactPrefillFromAccount, ...workspace.directory.prefillResponses };
 
-  // Staff and adults without a current Sterling Volunteers check say so on their card (#853): only for a director or deputy,
-  // the same people who see these statuses on the roster, and only status, never a note.
-  const showingNewForm = showingTeam && !workspace.registration && !workspace.problem && workspace.event.phase === "OPEN" && Boolean(workspace.experience);
-  const complianceStatuses = showingNewForm
-    ? await clubPortalComplianceStatuses(organizationId, clubYearFor(new Date(`${calendarDateInEventTimeZone(new Date(workspace.event.startsAt), workspace.event.timezone)}T00:00:00Z`)), access.capabilities)
-    : undefined;
   const backgroundStates = complianceStatuses
     ? Object.fromEntries(Object.entries(complianceStatuses).map(([memberId, status]) => [memberId, status.state]))
     : undefined;
@@ -139,21 +160,6 @@ export default async function ClubEventRegistrationPage({
   const nonDriverMemberIds = complianceStatuses
     ? Object.entries(complianceStatuses).filter(([, status]) => status.nonDriver).map(([memberId]) => memberId)
     : undefined;
-
-  // The follow-up list (#874): this club's own registered adults and staff who aren't current, at a youth or children's
-  // event only, for a director or deputy (the people who see statuses elsewhere). Status only: no contact, dates or notes.
-  const sterlingFollowUp = await loadDirectorSterlingFollowUp({
-    eventId,
-    organizationId,
-    registered: Boolean(workspace.registration),
-    capabilities: access.capabilities,
-  });
-
-  // The optional Club teachers step (#1681): shown only while the event's tool is on and has a rule. A failed read hides the step, never the page.
-  const teacherStep = showingTeam && !workspace.problem ? await loadClubTeacherStepOrNull(organizationId, eventId) : null;
-
-  // Published Camporee scoring results (#1676): this club's own rows only, and only while the tool is on and results are published.
-  const scoringResults = showingTeam && !workspace.problem ? await loadDirectorEventScoringResultsOrNull(organizationId, eventId) : null;
 
   return (
     <>

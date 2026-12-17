@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { shareWithinRender } from "@/lib/share-within-render";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountNeedsSecondStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
@@ -61,7 +62,11 @@ async function attendeeSecondStepPending(accountId: string, via: string | null, 
   return (await accountNeedsSecondStep(accountId, sessionId, now)) !== "OK";
 }
 
-export async function getRosterAccessState(organizationId: string, now = new Date()): Promise<RosterAccessState> {
+export function getRosterAccessState(organizationId: string, now = new Date()): Promise<RosterAccessState> {
+  return shareWithinRender(`roster:${organizationId}`, now, () => resolveRosterAccessState(organizationId, now));
+}
+
+async function resolveRosterAccessState(organizationId: string, now: Date): Promise<RosterAccessState> {
   const acting = await currentStaffActingContext();
   if (acting && acting.role === "CLUB_DIRECTOR" && acting.organizationId === organizationId) {
     const club = await getPrisma().organization.findUnique({
@@ -184,7 +189,11 @@ export type ClubRoleAccess =
  * `getRosterAccessState`: the active act-as decides first, scoped to its one
  * club, with no attendee MFA gate.
  */
-export async function getClubRoleAccess(organizationId: string, now = new Date()): Promise<ClubRoleAccess> {
+export function getClubRoleAccess(organizationId: string, now = new Date()): Promise<ClubRoleAccess> {
+  return shareWithinRender(`club-role:${organizationId}`, now, () => resolveClubRoleAccess(organizationId, now));
+}
+
+async function resolveClubRoleAccess(organizationId: string, now: Date): Promise<ClubRoleAccess> {
   const acting = await currentStaffActingContext();
   if (acting && acting.role === "CLUB_DIRECTOR" && acting.organizationId === organizationId) {
     const club = await getPrisma().organization.findUnique({

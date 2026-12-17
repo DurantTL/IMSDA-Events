@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { shareWithinRender } from "@/lib/share-within-render";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import type { ClubRole } from "@/modules/organizations/director-grants-domain";
@@ -23,7 +24,12 @@ export type DirectedClub = {
   guestEventId?: string | null;
 };
 
-export async function listDirectedClubs(attendeeAccountId: string, now = new Date()): Promise<DirectedClub[]> {
+export function listDirectedClubs(attendeeAccountId: string, now = new Date()): Promise<DirectedClub[]> {
+  // Several parts of one page render ask for the same list.
+  return shareWithinRender(`directed-clubs:${attendeeAccountId}`, now, () => readDirectedClubs(attendeeAccountId, now));
+}
+
+async function readDirectedClubs(attendeeAccountId: string, now: Date): Promise<DirectedClub[]> {
   const grants = await getPrisma().clubDirectorGrant.findMany({
     where: {
       attendeeAccountId,
