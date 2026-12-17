@@ -29,6 +29,7 @@ export function ResponseReviewControls({ reviewHref, handled, handledLine, note,
   if (note !== seenNote) { setSeenNote(note); setDraft(note); }
 
   async function save(body: { handled?: boolean; note?: string }, done: string) {
+    if (pending) return;
     setMessage("");
     setFailed(false);
     try {
@@ -52,7 +53,7 @@ export function ResponseReviewControls({ reviewHref, handled, handledLine, note,
     <section className={styles.review} aria-label="Staff follow-up">
       <h4 className={styles.title}>Staff follow-up</h4>
       <div className={styles.handled}>
-        <button className={handled ? "secondary-button" : "primary-button"} disabled={pending} onClick={() => save({ handled: !handled }, handled ? "Marked not handled." : "Marked handled.")} type="button">
+        <button className={handled ? "secondary-button" : "primary-button"} aria-disabled={pending} onClick={() => save({ handled: !handled }, handled ? "Marked not handled." : "Marked handled.")} type="button">
           {handled ? "Mark not handled" : "Mark handled"}
         </button>
         <p className={styles.line}>{handledLine ?? "Not handled yet."}</p>
@@ -62,7 +63,7 @@ export function ResponseReviewControls({ reviewHref, handled, handledLine, note,
       </label>
       <p className={styles.line}>{`${draft.length} of ${RESPONSE_NOTE_MAX_LENGTH} characters.`}{noteLine ? ` ${noteLine}` : ""}</p>
       <div className={styles.actions}>
-        <button className="secondary-button" disabled={pending || unchanged} onClick={() => save({ note: draft }, savedMessage())} type="button">Save note</button>
+        <button className="secondary-button" aria-disabled={pending || unchanged} onClick={() => { if (!unchanged) void save({ note: draft }, savedMessage()); }} type="button">Save note</button>
       </div>
       <p className={failed ? styles.error : styles.line} role={failed ? "alert" : "status"}>{message}</p>
     </section>
