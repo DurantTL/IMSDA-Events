@@ -73,7 +73,7 @@ beforeEach(() => {
     { id: HERITAGE_TEXT, audience: "GENERAL", location: "camp HERITAGE, Leon, Iowa", lodgingKey: null },
     { id: HERITAGE_LODGING, audience: "CLUB", location: null, lodgingKey: "camp-heritage" },
     { id: HERITAGE_MAP, audience: "GENERAL", location: "Leon, Iowa", lodgingKey: null, mapSite: "CAMP HERITAGE" },
-    { id: ELSEWHERE, audience: "GENERAL", location: "Sunnydale Academy, Centralia, Missouri", lodgingKey: "sunnydale" },
+    { id: ELSEWHERE, audience: "GENERAL", location: "Sunnydale Academy, Centralia, Missouri", lodgingKey: "sunnydale", mapSite: "Sunnydale Academy" },
   ];
   db.memberships = [];
 });
@@ -163,8 +163,9 @@ describe("Youth Admin at Camp Heritage", () => {
     expect(JSON.stringify(campHeritageEventWhere)).toContain("camp heritage");
     expect(isCampHeritageEvent({ location: "Camp Heritage", lodging: null })).toBe(true);
     expect(isCampHeritageEvent({ location: null, lodging: { property: { key: "camp-heritage" } } })).toBe(true);
-    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Camp Heritage" }, lodging: null })).toBe(true);
-    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Sunnydale Academy" }, lodging: null })).toBe(false);
+    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Camp Heritage", type: "CAMP" }, lodging: null })).toBe(true);
+    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Camp Heritage Pathfinders", type: "CLUB" }, lodging: null })).toBe(false);
+    expect(isCampHeritageEvent({ location: "Leon, Iowa", mapSiteOrganization: { name: "Sunnydale Academy", type: "CAMP" }, lodging: null })).toBe(false);
     expect(isCampHeritageEvent({ location: "Heritage Park", lodging: { property: { key: "sunnydale" } } })).toBe(false);
   });
 

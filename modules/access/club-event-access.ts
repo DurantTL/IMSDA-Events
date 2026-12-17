@@ -23,7 +23,7 @@ import { rolePermissions } from "@/modules/access/permissions";
  * the database on every call, real memberships still apply and keep their extra grants, and nowhere else.
  *
  * An event is "held at Camp Heritage" when its location text names Camp Heritage, its map venue (the host site chosen
- * for the public map pin, #1212) is named Camp Heritage, or it books lodging at the Camp Heritage property
+ * for the public map pin, #1212, of type camp) is named Camp Heritage, or it books lodging at the Camp Heritage property
  * (`campHeritageEventWhere`; Caleb, 2026-12-17: match by text, lodging and map venue).
  */
 
@@ -36,7 +36,7 @@ const CAMP_HERITAGE_LODGING_KEY = "camp-heritage";
 export const campHeritageEventWhere: Prisma.EventWhereInput = {
   OR: [
     { location: { contains: "camp heritage", mode: "insensitive" } },
-    { mapSiteOrganization: { is: { name: { contains: "camp heritage", mode: "insensitive" } } } },
+    { mapSiteOrganization: { is: { type: "CAMP", name: { contains: "camp heritage", mode: "insensitive" } } } },
     { lodging: { is: { property: { is: { key: CAMP_HERITAGE_LODGING_KEY } } } } },
   ],
 };
@@ -56,12 +56,12 @@ export async function hasActiveYouthAdministratorGrant(userId: string, client: C
 /** `campHeritageEventWhere` for an event already read: its location text and, when read, its map venue name and lodging property key. */
 export function isCampHeritageEvent(event: {
   location: string | null;
-  mapSiteOrganization?: { name: string } | null;
+  mapSiteOrganization?: { name: string; type: string } | null;
   lodging?: { property: { key: string } } | null;
 }): boolean {
   return (
     Boolean(event.location?.toLowerCase().includes("camp heritage")) ||
-    Boolean(event.mapSiteOrganization?.name.toLowerCase().includes("camp heritage")) ||
+    (event.mapSiteOrganization?.type === "CAMP" && event.mapSiteOrganization.name.toLowerCase().includes("camp heritage")) ||
     event.lodging?.property.key === CAMP_HERITAGE_LODGING_KEY
   );
 }
