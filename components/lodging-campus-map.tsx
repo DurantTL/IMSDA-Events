@@ -263,7 +263,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
         </div>
         <section className={styles.panel} aria-label="Selected building">
           <div role="status" aria-live="polite" className={styles.live}>
-            {message ? <p className={message.error ? styles.error : styles.notice}>{message.text}</p> : null}
+            {message ? <p className={message.error ? styles.error : styles.notice} role={message.error ? "alert" : undefined}>{message.text}</p> : null}
           </div>
           {selected ? (
             <>
