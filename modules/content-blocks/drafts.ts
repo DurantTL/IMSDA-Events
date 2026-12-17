@@ -24,11 +24,12 @@ import type { BlockBuilderActor } from "@/modules/content-blocks/access";
  * the drafts one attendee account created (#2248: an Area Coordinator sees and changes only their own); it is put in every
  * query, so another account's draft answers "not found".
  */
-export type DraftScope = { organizationId: string | null; createdByAccountId?: string };
-export const STAFF_DRAFT_SCOPE: DraftScope = { organizationId: null };
+export type DraftScope = { organizationId: string | null; createdByAccountId?: string | null };
+/** The staff builder's drafts: staff-written only, so an Area Coordinator's private drafts never show in it (#2248). */
+export const STAFF_DRAFT_SCOPE: DraftScope = { organizationId: null, createdByAccountId: null };
 /** The staff-scope drafts one Area Coordinator's account created (#2248). */
 export const areaCoordinatorDraftScope = (accountId: string): DraftScope & { organizationId: null; createdByAccountId: string } => ({ organizationId: null, createdByAccountId: accountId });
-const scopeWhere = (scope: DraftScope) => ({ organizationId: scope.organizationId, ...(scope.createdByAccountId ? { createdByAccountId: scope.createdByAccountId } : {}) });
+const scopeWhere = (scope: DraftScope) => ({ organizationId: scope.organizationId, ...(scope.createdByAccountId !== undefined ? { createdByAccountId: scope.createdByAccountId } : {}) });
 /** Who wrote a change: a staff user, or a club leader's attendee account. */
 export type DraftAuthor = { userId: string } | { accountId: string };
 /** A club may keep this many drafts, so a runaway script or an abandoned pile cannot grow without limit. */
@@ -100,17 +101,21 @@ export async function getDraft(scope: DraftScope, id: string, client: Pick<Retur
   return row ? record(row, scope) : null;
 }
 
+/** A club, and an Area Coordinator, may keep a limited number of drafts; staff have no limit. Used by create and copy. */
+async function assertRoomForDraft(scope: DraftScope) {
+  if (scope.organizationId === null && !scope.createdByAccountId) return;
+  const count = await getPrisma().messageDraft.count({ where: scopeWhere(scope) });
+  if (count >= CLUB_DRAFTS_PER_CLUB) {
+    throw new MessageDraftError("LIMIT", scope.organizationId !== null
+      ? `A club can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`
+      : `You can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`);
+  }
+}
+
 export async function createDraft(scope: DraftScope, author: DraftAuthor, title: string) {
   const document = starterDocument();
   const prisma = getPrisma();
-  if (scope.organizationId !== null || scope.createdByAccountId) {
-    const count = await prisma.messageDraft.count({ where: scopeWhere(scope) });
-    if (count >= CLUB_DRAFTS_PER_CLUB) {
-      throw new MessageDraftError("LIMIT", scope.organizationId !== null
-        ? `A club can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`
-        : `You can keep ${CLUB_DRAFTS_PER_CLUB} drafts. Delete one you no longer need first.`);
-    }
-  }
+  await assertRoomForDraft(scope);
   const fields = authorFields(author);
   const created = await prisma.messageDraft.create({
     data: { title, document: document as unknown as Prisma.InputJsonValue, organizationId: scope.organizationId, ...fields.created, ...fields.updated },
@@ -173,6 +178,7 @@ export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: st
 export async function duplicateDraft(scope: DraftScope, author: DraftAuthor, id: string) {
   const source = await getDraft(scope, id);
   if (!source) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  await assertRoomForDraft(scope);
   const prisma = getPrisma();
   const fields = authorFields(author);
   const title = `Copy of ${source.title}`.slice(0, 120);

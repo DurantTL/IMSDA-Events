@@ -78,6 +78,18 @@ describe("a coordinator's draft scope", () => {
     expect(mocks.prisma.messageDraft.create).not.toHaveBeenCalled();
   });
 
+  it("holds a copy to the same limit, so Copy cannot grow past it", async () => {
+    mocks.prisma.messageDraft.count.mockResolvedValue(CLUB_DRAFTS_PER_CLUB);
+    await expect(duplicateDraft(scope, author, "draft-1")).rejects.toMatchObject({ code: "LIMIT" });
+    expect(mocks.prisma.messageDraft.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps the staff builder's scope to staff-written drafts, so a coordinator's drafts are not in it", async () => {
+    const { STAFF_DRAFT_SCOPE } = await import("@/modules/content-blocks/drafts");
+    await getDraft(STAFF_DRAFT_SCOPE, "draft-1");
+    expect(mocks.prisma.messageDraft.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "draft-1", organizationId: null, createdByAccountId: null } }));
+  });
+
   it("audits the account and a block count, never the text", async () => {
     await createDraft(scope, author, "News");
     await saveDraft(scope, author, "draft-1", { title: "News", subject: "Secret subject", preheader: "", document }, "2026-12-01T10:00:00.000Z");

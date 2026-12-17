@@ -100,7 +100,7 @@ beforeEach(() => {
   db.featureOff.clear();
   db.created.splice(0, db.created.length);
   db.draft = {
-    id: "draft-1", organizationId: null, createdByAccountId: "acct-ac", title: "News", subject: "Tuesday meeting", preheader: "See you there", document: goodDocument,
+    id: "draft-1", organizationId: null, createdByAccountId: null, title: "News", subject: "Tuesday meeting", preheader: "See you there", document: goodDocument,
     updatedAt: new Date("2026-12-01T10:00:00.000Z"),
   };
   mocks.featureOn.mockImplementation(async (organizationId: string) => !db.featureOff.has(organizationId));
@@ -121,6 +121,7 @@ describe("who may email which club", () => {
   });
 
   it("lets an Area Coordinator email a club in their area, for their own draft", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
     await expect(previewStaffDraftSend(coordinator, "club-1", "draft-1", audience)).resolves.toMatchObject({ recipientCount: 3 });
     expect(mocks.maySee).toHaveBeenCalledWith(coordinator.kind === "AREA_COORDINATOR" ? coordinator.viewer : null, "club-1");
     const result = await sendStaffDraft(coordinator, "club-1", "draft-1", input());
@@ -129,6 +130,7 @@ describe("who may email which club", () => {
   });
 
   it("refuses an Area Coordinator a club outside their area, as not found, and queues nothing", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
     await expect(previewStaffDraftSend(coordinator, "club-far", "draft-1", audience)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(sendStaffDraft(coordinator, "club-far", "draft-1", input())).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(db.outbox).toHaveLength(0);
@@ -143,6 +145,7 @@ describe("who may email which club", () => {
   });
 
   it("takes the coordinator's account from the viewer, so the author and the sender cannot disagree", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
     await sendStaffDraft(coordinator, "club-1", "draft-1", input());
     expect(db.sends[0]).toMatchObject({ sentByAccountId: "acct-ac" });
     const lookup = mocks.prisma.messageDraft.findFirst.mock.calls.map((call: unknown[]) => (call[0] as { where: Row }).where);
