@@ -13,18 +13,21 @@ const lodgingError = vi.hoisted(() => class LodgingError extends Error { code = 
 vi.mock("@/modules/lodging/errors", () => ({ LodgingError: lodgingError }));
 vi.mock("@/modules/lodging/preferences-service", () => ({ getStaffLodgingRequestsView: async () => { if (noProperty.on) throw new lodgingError(); return { rows: [] }; } }));
 vi.mock("@/modules/lodging/assignment-view", () => ({ getAssignmentWorkspace: async () => { if (noProperty.on) throw new lodgingError(); return { rows: [] }; } }));
+vi.mock("@/modules/lodging/map-view", () => ({ getCampusMap: async () => (noProperty.on ? { kind: "NO_PROPERTY" } : { kind: "NO_MAP", propertyName: "Synthetic Property" }) }));
 vi.mock("@/components/lodging-requests-workspace", () => ({ LodgingRequestsWorkspace: () => null }));
 vi.mock("@/components/lodging-assignments-workspace", () => ({ LodgingAssignmentsWorkspace: () => null }));
 
 import { LodgingViewsStrip } from "@/components/lodging-views-strip";
 import { lodgingViews } from "@/modules/lodging/lodging-views-model";
 import LodgingAssignmentsPage from "@/app/(workspace)/more/lodging/assignments/page";
+import LodgingMapPage from "@/app/(workspace)/more/lodging/map/page";
 import LodgingRequestsPage from "@/app/(workspace)/more/lodging/requests/page";
 
 const search = { searchParams: Promise.resolve({ event: "evt_1" }) };
 const lodgingPages = [
   { name: "lodging requests", render: () => LodgingRequestsPage(search), registrar: "MANAGE_REGISTRATION" },
   { name: "lodging assignments", render: () => LodgingAssignmentsPage(search), registrar: "MANAGE_REGISTRATION" },
+  { name: "lodging map", render: () => LodgingMapPage(search), registrar: "MANAGE_REGISTRATION" },
 ];
 
 beforeEach(() => { mocks.permissions = []; noProperty.on = false; });
@@ -68,7 +71,7 @@ describe("the Lodging views strip offers Inventory only to those who may open it
     it(`${page.name}: no Inventory link for staff without CONFIGURE_EVENT, one for an event administrator`, async () => {
       mocks.permissions = [page.registrar];
       const [registrarStrip] = strips(await page.render());
-      expect(lodgingViews(registrarStrip.props.eventId, registrarStrip.props.access).map((view) => view.label)).toEqual(["Requests", "Assignments"]);
+      expect(lodgingViews(registrarStrip.props.eventId, registrarStrip.props.access).map((view) => view.label)).toEqual(["Requests", "Assignments", "Map"]);
       mocks.permissions = [page.registrar, "CONFIGURE_EVENT"];
       const [adminStrip] = strips(await page.render());
       expect(lodgingViews(adminStrip.props.eventId, adminStrip.props.access).map((view) => view.href)).toContain("/more/lodging?event=evt_1");
