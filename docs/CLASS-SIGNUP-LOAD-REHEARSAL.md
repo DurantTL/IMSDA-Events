@@ -91,3 +91,29 @@ What this means:
 - **Speed at 100 directors** was slow on this shared test machine. Re-run the
   100-director rehearsal after #2071 is fixed, ideally on a copy of the
   production server, before relying on it for a union camporee.
+
+## Results, December 17, 2026 (event page speed, round 2)
+
+Same 4-core test machine, 50 directors, `LOAD_THINK_MS=1500` (start spread left at the 5 s default), event page 95% within, in seconds. Each run is a separate rehearsal.
+
+| App state | Before the formatter change | After it |
+|---|---|---|
+| Freshly started app, first run | 3.7, 3.9, 4.0 | 3.4, 3.3, 3.7, 3.5 |
+| Same app, later runs | 2.9, 2.8, 2.9, 2.8 | 2.9, 2.8, 2.8 |
+
+What this means:
+
+- **The agreed 3 s mark is met on an app that has already been running, but only just, and it is missed on a freshly started app.** The first 50 page loads arrive together and wait while the app loads its code for the first time.
+- **The date formatter change is too small to see in these numbers.** `calendarDateInEventTimeZone` built a new date formatter on every call and was the busiest of the app's own functions in a CPU profile (roughly 4% of the app's busy time). It now keeps one formatter per time zone. The runs above differ by less than their own spread.
+- **Database connection pool size made no measurable difference** (Prisma's default, which is 9 or fewer here, against 25), so no pool setting was changed. The profile shows the app waiting on its one Node process, not on database connections.
+- **Page size is not the limit.** The signed-in event page is about 173 KB uncompressed (the rehearsal now prints this); a single load takes about 90 ms when nothing else is running. The 3 s comes from 50 loads queuing for one process.
+- **A second app process is the lever.** The app is one Node process using one core of a four-core server. `APP_PROCESSES` (docs/DEPLOY-DOCKER.md) runs more; it is off by default and a deployment decision for Caleb. Event page 95% within, in seconds, same machine and settings, run by `deploy/app-processes.mjs` (the load generator and database share the same four cores, so this understates a dedicated server):
+
+| Setup | 50 directors, freshly started | 50 directors, later runs | 100 directors, later runs |
+|---|---|---|---|
+| 1 process | 3.7 to 4.0 | 2.8 to 2.9 | 4.8 to 5.7 |
+| 2 processes | 2.8 to 3.1 | 1.6 to 1.8 | 3.4 to 4.3 |
+| 3 processes | 3.0 | 1.5 to 1.7 | not run |
+
+  Saves at 100 directors stayed near 2.3 to 2.5 s with either setup (the database is the limit there).
+- **A warm-up after deploy was measured and not built.** One signed-in page load before the burst moved a freshly started app from about 3.7 s to about 3.35 s. Requests that are not signed in load none of the club page's code, so a deploy script cannot warm it without a real session.
