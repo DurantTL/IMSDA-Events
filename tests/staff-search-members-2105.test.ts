@@ -56,7 +56,7 @@ const prisma = {
     findFirst: vi.fn(async (args: { where: Row; select: Row }) => database.members.find((row) => matches(args.where, row)) ?? null),
   },
   organization: { findMany: vi.fn(async () => []) },
-  event: { findMany: vi.fn(async () => []) },
+  event: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
   user: { findMany: vi.fn(async () => []) },
   attendeeAccount: { findMany: vi.fn(async () => []) },
   clubsAdministratorGrant: { findFirst: vi.fn(async (args: { where: { userId: string } }) => (database.clubsAdmins.has(args.where.userId) ? { id: "g" } : null)) },

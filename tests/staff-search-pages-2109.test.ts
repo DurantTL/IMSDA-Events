@@ -38,9 +38,9 @@ const clubEvent = { id: "evt_club", name: "Synthetic Camporee", audience: "CLUB"
 const user = { id: "usr_synthetic", email: "staff@example.test", globalRole: null as string | null };
 const systemAdmin = { ...user, id: "usr_synthetic_sysadmin", globalRole: "SYSTEM_ADMIN" };
 
-const noAdminRoles = { roles: { systemAdmin: false, clubsAdministrator: false }, held: [], active: null };
-const clubsAdminRoles = { roles: { systemAdmin: false, clubsAdministrator: true }, held: ["CLUBS_ADMIN"], active: "CLUBS_ADMIN" };
-const systemAdminRoles = { roles: { systemAdmin: true, clubsAdministrator: true }, held: ["SYSTEM_ADMIN", "CLUBS_ADMIN"], active: "SYSTEM_ADMIN" };
+const noAdminRoles = { roles: { systemAdmin: false, clubsAdministrator: false, eventAdminEventIds: [] }, held: [], active: null };
+const clubsAdminRoles = { roles: { systemAdmin: false, clubsAdministrator: true, eventAdminEventIds: [] }, held: ["CLUBS_ADMIN"], active: "CLUBS_ADMIN" };
+const systemAdminRoles = { roles: { systemAdmin: true, clubsAdministrator: true, eventAdminEventIds: [] }, held: ["SYSTEM_ADMIN", "CLUBS_ADMIN"], active: "SYSTEM_ADMIN" };
 
 function setup(options: { events?: typeof generalEvent[]; defaultEventId?: string | null; role?: string; permissions?: EventPermission[]; adminRoleView?: unknown } = {}) {
   const events = options.events ?? [generalEvent];

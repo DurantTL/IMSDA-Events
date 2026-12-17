@@ -35,7 +35,8 @@ export async function loadStaffSearchDestinations(user: { id: string; email: str
   const clubFormsAccess = staffClubFormsAccess(
     user as Parameters<typeof staffClubFormsAccess>[0],
     events
-      .filter((event) => rolesByEvent.get(event.id) === "EVENT_ADMIN")
+      // Real event administrator assignments only: a Youth Admin's derived role at Camp Heritage does not open Club forms.
+      .filter((event) => adminRoleView.roles.eventAdminEventIds.includes(event.id))
       .map((event) => ({ role: "EVENT_ADMIN", event: { timezone: event.timezone, endsAt: event.endsAt } })),
     new Date(),
     adminRoleView.roles.clubsAdministrator,

@@ -6,7 +6,7 @@ import { emptySearchCatalog } from "@/modules/registrations/operations-search-do
 // An in-memory stand-in for the one table. Synthetic data only.
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ getPrisma: vi.fn(), writeAuditLog: vi.fn(), loadCatalog: vi.fn(), isClubEvent: vi.fn() }));
-vi.mock("@/modules/access/club-event-access", () => ({ isClubEvent: mocks.isClubEvent }));
+vi.mock("@/modules/access/club-event-access", () => ({ isClubEvent: mocks.isClubEvent, campHeritageEventIdsAdministeredAsYouthAdministrator: async () => new Set<string>() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/registrations/operations-search-repository", () => ({ loadOperationsSearchCatalog: mocks.loadCatalog }));

@@ -57,7 +57,7 @@ export type HealthViewer =
   /** Automatic. A staff account, which already passed two-step sign-in. */
   | { kind: "SYSTEM_ADMIN"; userId: string }
   /** Holds VIEW_HEALTH_INFORMATION on these events only (granted by a system administrator). */
-  | { kind: "HEALTH_ROLE"; userId: string; eventIds: readonly string[] }
+  | { kind: "HEALTH_ROLE"; userId: string; eventIds: readonly string[]; viaYouthAdministrator?: true }
   /** Automatic. An active Area Coordinator who passed the second step, for the clubs of `kinds` (their ministries, #843) only. */
   | { kind: "AREA_COORDINATOR"; accountId: string; kinds: readonly ClubKindValue[] }
   /** The club's own director or deputy, for that club only. */
@@ -74,12 +74,13 @@ export function viewerCanSeeClub(viewer: HealthViewer, organizationId: string) {
 /** Audit fields that say who looked, never what they saw. */
 export function healthAuditActor(viewer: HealthViewer): {
   actorUserId?: string;
-  metadata: { viewerKind: HealthViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: "CLUBS_ADMINISTRATOR" };
+  metadata: { viewerKind: HealthViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: "CLUBS_ADMINISTRATOR" | "YOUTH_ADMINISTRATOR" };
 } {
   switch (viewer.kind) {
     case "SYSTEM_ADMIN":
-    case "HEALTH_ROLE":
       return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind } };
+    case "HEALTH_ROLE":
+      return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind, ...(viewer.viaYouthAdministrator ? { actorRole: "YOUTH_ADMINISTRATOR" as const } : {}) } };
     case "AREA_COORDINATOR":
       return { metadata: { viewerKind: viewer.kind, actorAttendeeAccountId: viewer.accountId } };
     case "CLUB_LEADER":

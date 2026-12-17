@@ -30,6 +30,8 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     clubsAdministratorGrant: { findFirst: mocks.grantFindFirst },
+    youthAdministratorGrant: { findFirst: async () => null },
+    event: { findMany: async () => [] },
     eventMembership: { findMany: mocks.membershipFindMany },
   }),
 }));

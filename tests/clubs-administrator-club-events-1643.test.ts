@@ -29,6 +29,7 @@ function fakeClient() {
     clubsAdministratorGrant: {
       findFirst: async ({ where }: { where: { userId: string } }) => (db.grants.find((grant) => grant.userId === where.userId && grant.revokedAt === null) ? { id: "grant" } : null),
     },
+    youthAdministratorGrant: { findFirst: async () => null },
     user: {
       findUnique: async ({ where }: { where: { id: string } }) => db.users.find((user) => user.id === where.id) ?? null,
     },

@@ -30,3 +30,14 @@ export function recordClubsAdministratorAccess(userId: string, eventId: string):
 export function wasClubsAdministratorAccess(userId: string, eventId: string): boolean {
   return store().has(key(userId, eventId));
 }
+
+const youthKey = (userId: string, eventId: string) => `youth:${userId}:${eventId}`;
+
+/** The same record for event access that went through the Youth Admin role on a Camp Heritage event. */
+export function recordYouthAdministratorAccess(userId: string, eventId: string): void {
+  store().add(youthKey(userId, eventId));
+}
+
+export function wasYouthAdministratorAccess(userId: string, eventId: string): boolean {
+  return store().has(youthKey(userId, eventId));
+}

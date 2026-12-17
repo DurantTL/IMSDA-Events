@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   rows: {} as Record<string, Row[]>,
   clubsAdmins: new Set<string>(),
   youthAdmins: new Set<string>(),
+  campHeritageEvent: false,
   memberships: [] as { userId: string; role: string; status: string; permissions: string[] }[],
 }));
 
@@ -37,7 +38,7 @@ function membershipMatches(where: Row, row: { userId: string; role: string; stat
 
 const prisma = {
   organization: { findMany: reader((args) => `organization:${String(args.where.type)}`) },
-  event: { findMany: reader(() => "event") },
+  event: { findMany: reader(() => "event"), findFirst: vi.fn(async () => (db.campHeritageEvent ? { id: "camp-heritage-event" } : null)) },
   user: { findMany: reader(() => "user") },
   attendeeAccount: { findMany: reader(() => "attendeeAccount") },
   clubRosterMember: { findMany: reader(() => "clubRosterMember") },
@@ -100,6 +101,7 @@ beforeEach(() => {
   db.rows = {};
   db.clubsAdmins = new Set([clubsAdmin.id]);
   db.youthAdmins = new Set([youthAdmin.id]);
+  db.campHeritageEvent = false;
   db.memberships = [
     { userId: registration.id, role: "REGISTRATION_MANAGER", status: "ACTIVE", permissions: [] },
     { userId: finance.id, role: "FINANCE_MANAGER", status: "ACTIVE", permissions: [] },
@@ -119,8 +121,10 @@ describe("the groups a viewer may search (the filter chips)", () => {
     expect(await visible(clubsAdmin)).toEqual(["people", "members", "attendees", "clubs", "events", "money", "records"]);
   });
 
-  it("Youth Admin: club members only", async () => {
+  it("Youth Admin: club members only, until an event is held at Camp Heritage", async () => {
     expect(await visible(youthAdmin)).toEqual(["members"]);
+    db.campHeritageEvent = true;
+    expect(await visible(youthAdmin)).toEqual(["members", "attendees", "events", "money"]);
   });
 
   it("event staff: by the permissions their role carries on an event", async () => {

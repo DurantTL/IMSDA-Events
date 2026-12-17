@@ -298,7 +298,7 @@ describe("matching", () => {
   it("returns only the fields shown for an event", async () => {
     const result = await searchStaffRecords(sysadmin, "retreat", now);
     expect(Object.keys(result.events.items[0]).sort()).toEqual(["endsAt", "href", "id", "name", "startsAt", "timezone"]);
-    expect(Object.keys(database.eventCalls[0].select as Row).sort()).toEqual(["audience", "endsAt", "id", "memberships", "name", "startsAt", "timezone"]);
+    expect(Object.keys(database.eventCalls[0].select as Row).sort()).toEqual(["audience", "endsAt", "id", "location", "lodging", "memberships", "name", "startsAt", "timezone"]);
   });
 
   it("sends no query for a blank or symbol-only search and caps a long one", async () => {

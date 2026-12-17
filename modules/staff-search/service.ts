@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { containsAnyOf, everyTermMatches, insensitiveContains, insensitiveStartsWith } from "@/lib/server-search";
-import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions } from "@/modules/access/club-event-access";
+import { campHeritageEventWhere, hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant, clubsAdministratorPermissions, youthAdministratorPermissions, isCampHeritageEvent } from "@/modules/access/club-event-access";
 import { eventPermissions, isKitchenWithoutEventView, kitchenCountsPath, rolePermissions, type EventPermission, type EventRole } from "@/modules/access/permissions";
 import { findOtherRecordsForSearch, hasOtherRecordsAccess } from "@/modules/staff-search/other-records";
 import { eventAccessFilter } from "@/modules/events/repository";
@@ -236,7 +236,8 @@ async function findClubMembersForSearch(terms: string[], scope: MemberScope, now
   return group(members, seeAllHref, paging);
 }
 
-export type AttendeeAccess = { userId: string; systemAdmin: boolean; clubsAdministrator: boolean };
+/** `youthAdministrator` (optional, false when left out) adds every event held at Camp Heritage, as an Event Admin. */
+export type AttendeeAccess = { userId: string; systemAdmin: boolean; clubsAdministrator: boolean; youthAdministrator?: boolean };
 
 /** The roles whose permission set includes `permission`, read from `rolePermissions` (never a hard-coded list). */
 export const rolesWithPermission = (permission: EventPermission): EventRole[] => (Object.keys(rolePermissions) as EventRole[]).filter((role) => rolePermissions[role].includes(permission));
@@ -263,7 +264,7 @@ export function eventScopeForPermission(access: AttendeeAccess, permission: Even
   const base = { archivedAt: null, isBillingContainer: false };
   if (access.systemAdmin) return base;
   const viaMembership: Prisma.EventWhereInput = { memberships: { some: { userId: access.userId, ...membershipHolding(permission) } } };
-  return { ...base, OR: [viaMembership, ...(access.clubsAdministrator ? [{ audience: "CLUB" as const }] : [])] };
+  return { ...base, OR: [viaMembership, ...(access.clubsAdministrator ? [{ audience: "CLUB" as const }] : []), ...(access.youthAdministrator ? [campHeritageEventWhere] : [])] };
 }
 
 /** The events whose registrations this viewer may search: where the People page opens. */
@@ -290,9 +291,17 @@ export function attendeeSearchWhere(access: AttendeeAccess, includeCancelled: bo
   };
 }
 
+/** Whether any open (not archived) event is held at Camp Heritage. */
+async function hasCampHeritageEventToSearch(): Promise<boolean> {
+  const found = await getPrisma().event.findFirst({ where: { archivedAt: null, isBillingContainer: false, ...campHeritageEventWhere }, select: { id: true } });
+  return Boolean(found);
+}
+
 /** Whether this viewer holds `permission` on any event at all, checked cheaply so a viewer with none triggers no search query. */
 export async function hasEventPermissionSearchAccess(access: AttendeeAccess, permission: EventPermission): Promise<boolean> {
   if (access.systemAdmin || access.clubsAdministrator) return true;
+  // A Youth Admin holds every permission a search needs on events held at Camp Heritage: cheap check that one exists.
+  if (access.youthAdministrator && await hasCampHeritageEventToSearch()) return true;
   const found = await getPrisma().eventMembership.findFirst({
     where: { userId: access.userId, ...membershipHolding(permission), event: { archivedAt: null, isBillingContainer: false } },
     select: { id: true },
@@ -434,12 +443,15 @@ async function findMoneyForSearch(terms: string[], access: AttendeeAccess, seeAl
 function permissionsOnEvent(input: {
   systemAdmin: boolean;
   clubsAdministrator: boolean;
+  /** An active Youth Admin on an event held at Camp Heritage. */
+  youthAtCampHeritage?: boolean;
   audience: string;
   membership: { role: keyof typeof rolePermissions; status: string; permissions: readonly EventPermission[] } | null;
 }): EventPermission[] {
   if (input.systemAdmin) return [...eventPermissions];
   const active = input.membership?.status === "ACTIVE" ? input.membership : null;
   const extra = active?.permissions ?? [];
+  if (input.youthAtCampHeritage) return youthAdministratorPermissions(extra);
   if (input.clubsAdministrator && input.audience === "CLUB") return clubsAdministratorPermissions(extra);
   return active ? [...new Set([...rolePermissions[active.role], ...extra])] : [];
 }
@@ -461,8 +473,9 @@ export type StaffSearchOptions = {
 export async function visibleStaffSearchGroups(user: Viewer): Promise<StaffSearchGroupKey[]> {
   const systemAdmin = user.globalRole === "SYSTEM_ADMIN";
   const clubsAdministrator = await hasActiveClubsAdministratorGrant(user.id);
+  const youthAdministrator = await hasActiveYouthAdministratorGrant(user.id);
   const clubsAdministration = systemAdmin || clubsAdministrator;
-  const access: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
+  const access: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator, youthAdministrator };
   const [memberScope, attendees, money, assigned] = await Promise.all([
     resolveMemberSearchScope(user, clubsAdministrator),
     hasAttendeeSearchAccess(access),
@@ -470,7 +483,7 @@ export async function visibleStaffSearchGroups(user: Viewer): Promise<StaffSearc
     // Events: an account with no active assignment (and no administration) matches no event, as `eventAccessFilter` decides.
     systemAdmin || clubsAdministrator
       ? Promise.resolve(true)
-      : getPrisma().eventMembership.findFirst({ where: { userId: user.id, status: "ACTIVE", event: { archivedAt: null, isBillingContainer: false } }, select: { id: true } }).then(Boolean),
+      : getPrisma().eventMembership.findFirst({ where: { userId: user.id, status: "ACTIVE", event: { archivedAt: null, isBillingContainer: false } }, select: { id: true } }).then(Boolean).then((own) => own || (youthAdministrator && hasCampHeritageEventToSearch())),
   ]);
   const visible: Record<StaffSearchGroupKey, boolean> = {
     people: systemAdmin || clubsAdministrator,
@@ -496,6 +509,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   const prisma = getPrisma();
   const systemAdmin = user.globalRole === "SYSTEM_ADMIN";
   const clubsAdministrator = await hasActiveClubsAdministratorGrant(user.id);
+  const youthAdministrator = await hasActiveYouthAdministratorGrant(user.id);
   const clubsAdministration = systemAdmin || clubsAdministrator;
   // Every group's "See all results" is the full results page with that group chosen; the page applies the same checks.
   const seeAll = (key: StaffSearchGroupKey) => staffSearchSeeAllHref({ group: key, query });
@@ -505,7 +519,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   // The roster is read only for a viewer with a scope and words of 3 letters or more; the grant lookups wait for the words.
   const memberScope = wants("members") && clubMemberTermsAllowed(terms) ? await resolveMemberSearchScope(user, clubsAdministrator) : null;
   // Attendees (#2106): the same 3-letter minimum, and a viewer with no access to any event's People page triggers no read.
-  const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator };
+  const attendeeAccess: AttendeeAccess = { userId: user.id, systemAdmin, clubsAdministrator, youthAdministrator };
   const [clubs, events, churches, people, members, attendees, money, records] = await Promise.all([
     wants("clubs") && clubsAdministration
       ? prisma.organization.findMany({
@@ -528,6 +542,8 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
           endsAt: true,
           timezone: true,
           audience: true,
+          location: true,
+          lodging: { select: { property: { select: { key: true } } } },
           memberships: { where: { userId: user.id }, select: { role: true, status: true, permissions: true } },
         },
       }))
@@ -554,7 +570,7 @@ export async function searchStaffRecords(user: Viewer, rawQuery: string | null |
   // follow the database rows and a dropped event can never hide the next page.
   const eventsMore = events.length > paging.offset + paging.limit;
   const eventRows = events.slice(paging.offset, paging.offset + paging.limit).flatMap((event) => {
-    const permissions = permissionsOnEvent({ systemAdmin, clubsAdministrator, audience: event.audience, membership: event.memberships[0] ?? null });
+    const permissions = permissionsOnEvent({ systemAdmin, clubsAdministrator, youthAtCampHeritage: youthAdministrator && isCampHeritageEvent(event), audience: event.audience, membership: event.memberships[0] ?? null });
     const id = encodeURIComponent(event.id);
     const href = permissions.includes("VIEW_EVENT")
       ? `/overview?event=${id}`

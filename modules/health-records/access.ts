@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { campHeritageEventIdsForYouthHealth } from "@/modules/access/club-event-access";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
 import { ROSTER_UNLOCK_HOURS, requireRosterAccess } from "@/modules/club-rosters/access";
@@ -81,8 +82,10 @@ export async function requireStaffHealthViewer(): Promise<HealthViewer> {
   const eventIds = memberships
     .filter((membership) => membership.permissions.includes("VIEW_HEALTH_INFORMATION"))
     .map((membership) => membership.eventId);
-  if (eventIds.length === 0) throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
-  return { kind: "HEALTH_ROLE", userId: user.id, eventIds };
+  // A Youth Admin also holds it on every event held at Camp Heritage (read from the database now, so a revoke applies at once).
+  const allEventIds = [...new Set([...eventIds, ...(await campHeritageEventIdsForYouthHealth(user.id))])];
+  if (allEventIds.length === 0) throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
+  return { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds, ...(eventIds.length === 0 ? { viaYouthAdministrator: true as const } : {}) };
 }
 
 /**

@@ -31,11 +31,16 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: mocks.currentStaffActingContext }));
 vi.mock("@/modules/event-modules/service", () => ({ moduleStatesByEvent: mocks.moduleStatesByEvent }));
 // The shell reads the admin roles (#1225) and the pill counts; none of that is under test here.
+// The real lookup reads active EVENT_ADMIN assignments; here they are the EVENT_ADMIN roles the roles lookup was set to return.
+async function realEventAdminIds(): Promise<string[]> {
+  const roles: Map<string, string> = (await mocks.listActiveEventRolesForUser.mock.results.at(-1)?.value) ?? new Map();
+  return [...roles].filter(([, role]) => role === "EVENT_ADMIN").map(([id]) => id);
+}
 vi.mock("@/modules/access/admin-roles", () => ({
   isActiveClubsAdministrator: async () => mocks.clubsAdmin.current,
   isActiveYouthAdministrator: async () => false,
   resolveAdminRoleView: async (user: { globalRole?: string | null }) => ({
-    roles: { systemAdmin: user.globalRole === "SYSTEM_ADMIN", clubsAdministrator: mocks.clubsAdmin.current, eventAdminEventIds: [] },
+    roles: { systemAdmin: user.globalRole === "SYSTEM_ADMIN", clubsAdministrator: mocks.clubsAdmin.current, eventAdminEventIds: await realEventAdminIds() },
     held: user.globalRole === "SYSTEM_ADMIN" ? ["SYSTEM_ADMIN"] : mocks.clubsAdmin.current ? ["CLUBS_ADMIN"] : [],
     active: user.globalRole === "SYSTEM_ADMIN" ? "SYSTEM_ADMIN" : mocks.clubsAdmin.current ? "CLUBS_ADMIN" : null,
   }),
