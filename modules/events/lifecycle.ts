@@ -47,13 +47,22 @@ export type EventAdmissionSource = EventLifecycleSource & {
   capacity: number | null;
 };
 
+// One formatter per time zone: building an Intl.DateTimeFormat is far slower than using one, and a club event page
+// asks for dates many times per load (the load rehearsal showed this single function as the busiest of the app's own code).
+const calendarDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 export function calendarDateInEventTimeZone(date: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone,
-  }).format(date);
+  let formatter = calendarDateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      timeZone,
+    });
+    calendarDateFormatters.set(timeZone, formatter);
+  }
+  return formatter.format(date);
 }
 
 /** True once the event's last calendar day has passed in its own time zone. */

@@ -76,7 +76,7 @@ const origin = new URL(baseUrl).origin;
 
 type Offering = { id: string; honorName: string; sessionIndex: number; capacity: number; perClubLimit: number | null; popular: boolean };
 type Club = { organizationId: string; accountId: string; cookie: string; youth: string[] };
-type Timing = { kind: "page" | "save"; ms: number; status: number };
+type Timing = { kind: "page" | "save"; ms: number; status: number; bytes: number };
 type Outcome = { placed: number; unplaced: number; busyRetries: number; conflictRetries: number; fullRetries: number; unexpected: string[]; saved: Map<string, string[]> };
 
 const timings: Timing[] = [];
@@ -106,7 +106,7 @@ async function timed(kind: Timing["kind"], path: string, cookie: string, init: R
     headers: { cookie, ...(init.method && init.method !== "GET" ? { origin, "content-type": "application/json" } : {}), ...(init.headers ?? {}) },
   });
   const body = await response.text();
-  timings.push({ kind, ms: performance.now() - started, status: response.status });
+  timings.push({ kind, ms: performance.now() - started, status: response.status, bytes: Buffer.byteLength(body) });
   return { status: response.status, body };
 }
 
@@ -259,6 +259,7 @@ function summarize(kind: Timing["kind"]) {
     medianMs: Math.round(percentile(ms, 50)),
     p95Ms: Math.round(percentile(ms, 95)),
     maxMs: Math.round(Math.max(0, ...ms)),
+    medianKb: Math.round(percentile(timings.filter((timing) => timing.kind === kind).map((timing) => timing.bytes), 50) / 1024),
     serverErrors: timings.filter((timing) => timing.kind === kind && timing.status >= 500 && timing.status !== 503).length,
   };
 }
@@ -385,7 +386,7 @@ async function main() {
   console.log(`Finished in ${report.rush.wallSeconds} s. ${placed} youth placed (${report.results.picksSaved} picks), ${unplaced} could not find open classes.`);
   console.log(`Full or club-limit answers (director picked again): ${fullRetries}. Full classes at the end: ${integrity.fullClasses} of ${offerings.length}.`);
   console.log(`"Please save again" answers: ${conflictRetries} busy-at-once and ${busyRetries} timed-out (${report.results.saveAgainPercent}% of saves).`);
-  console.log(`Event page: ${page.count} loads, median ${page.medianMs} ms, 95% within ${page.p95Ms} ms, slowest ${page.maxMs} ms.`);
+  console.log(`Event page: ${page.count} loads, median ${page.medianMs} ms, 95% within ${page.p95Ms} ms, slowest ${page.maxMs} ms; page is about ${page.medianKb} KB.`);
   console.log(`Class saves: ${save.count} saves, median ${save.medianMs} ms, 95% within ${save.p95Ms} ms, slowest ${save.maxMs} ms.`);
   for (const problem of report.problems.slice(0, 20)) console.log(`  problem: ${problem}`);
   for (const check of checks) console.log(`${check.pass ? "PASS" : "FAIL"}  ${check.name}`);
