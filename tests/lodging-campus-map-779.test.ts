@@ -114,9 +114,10 @@ describe("LodgingCampusMap markup (#779)", () => {
     expect(markup).toContain(">Full</span>");
     expect(markup).toContain('data-status="FULL"');
   });
-  it("starts with no building chosen and says the map is for looking only", () => {
+  it("starts with no building chosen and a polite live region for results", () => {
     expect(markup).toContain("Choose a building to see its rooms");
-    expect(markup).toContain("use Assignments to place or move guests");
+    expect(markup).not.toContain("looking only");
+    expect(markup).toContain('role="status" aria-live="polite"');
   });
 });
 
@@ -156,8 +157,11 @@ describe("guards (#779)", () => {
     expect(css).not.toMatch(/clip:\s*rect|visually-?hidden/i);
     expect(css).toContain("min-height: 44px");
   });
-  it("adds no write route and no assign or move call to the map", () => {
+  it("writes only through the Assignments endpoint, with the shared request builder", () => {
     const source = readFileSync("components/lodging-campus-map.tsx", "utf8");
-    expect(source).not.toMatch(/fetch\(|method:\s*"(POST|PUT|PATCH|DELETE)"|callLodging/);
+    expect(source).not.toMatch(/\bfetch\(/);
+    expect([...source.matchAll(/callLodging\(([^,]+),/g)].map((match) => match[1])).toEqual(["`${base}/assignments`"]);
+    expect(source).toContain("const base = `/api/events/${eventId}/lodging`");
+    expect(source).toContain("placementFor(");
   });
 });

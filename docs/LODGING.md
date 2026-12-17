@@ -88,7 +88,7 @@ the lodging buildings (Wildlife Inn, Lakeview Lodge, Four Seasons Lodges, Medici
 Lodge, Forest Village, Mountain Village), the RV sites along Camp Heritage Rd, and
 Heritage House. A copy is served from `public/lodging/`.
 
-The map now exists as a staff-only, read-only Lodging view, **Map**
+The map now exists as a staff-only Lodging view, **Map**
 (`/more/lodging/map?event=...`, shown with Requests and Assignments to staff who
 manage registrations). It appears only for events whose property is Camp Heritage;
 any other property shows a plain "no map yet" message.
@@ -102,7 +102,18 @@ any other property shows a plain "no map yet" message.
 - **Same data and same privacy as Assignments.** Clicking a building lists its rooms,
   beds, "sleeps up to", status, holds and who is placed, and shows the accessibility
   need only to staff with `VIEW_SENSITIVE_DATA`. Each room links to Assignments.
-- **Not built yet:** assigning or moving a guest from the panel (later slice).
+- **Place and move (slice 2).** For each room that is not held or unavailable the panel
+  has "Place a guest in <room>" (a list of people not placed yet, named as Assignments
+  names them) and, for each placed person, "Move <name> to another room" (rooms in any
+  building, with status; held and unavailable rooms cannot be chosen). Both send the
+  Assignments page's own request (`POST /api/events/{eventId}/lodging/assignments`,
+  `action: "place"`, built by `modules/lodging/placement-request.ts`, which the
+  Assignments page also uses), so the server still decides capacity, holds, closures,
+  conflicts and permissions and its message is shown as it is. A special-use room asks
+  the same confirmation; an over-bed party shows the same extra-bedding warning. The
+  map updates from the workspace the route returns and the result is read out in a
+  polite live region. The waitlist, households, "fill this room", expected guests,
+  cancel, stay changes and transfer stay on Assignments (each room links there).
 - **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
   known spot, so they appear in the list only, and the RV sites are not numbered on
   the map (Shady Oak is one counted area on the "RV Sites" strip).
