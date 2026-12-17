@@ -31,6 +31,7 @@ export async function openAttendeeFromSearch(user: { id: string; globalRole?: st
         select: {
           audience: true,
           location: true,
+          mapSiteOrganization: { select: { name: true, type: true } },
           lodging: { select: { property: { select: { key: true } } } },
           // The viewer's own qualifying assignment, if any: without one the access came only from the Clubs Administrator role.
           memberships: {
