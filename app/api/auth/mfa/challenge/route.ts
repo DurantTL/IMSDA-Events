@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { logError } from "@/lib/logger";
+import { SIGN_IN_SETUP_INCOMPLETE_MESSAGE, isSecretKeyMissingError } from "@/lib/secret-box";
 import { countPublicMetric } from "@/modules/public-metrics/record";
 import {
   MfaError,
@@ -144,6 +145,15 @@ async function postHandler(request: Request) {
       const response = Response.json(
         { error: "INVALID_REQUEST", message: "That sign-in step could not be completed." },
         { status: 400 },
+      );
+      return rateLimit ? applyRateLimitHeaders(response, rateLimit) : response;
+    }
+    if (isSecretKeyMissingError(error)) {
+      // A fresh copy with no encryption key. Say so plainly in the log; the screen gets a message that names no setting.
+      logError("Staff sign-in cannot continue: SECRET_ENCRYPTION_KEY is not set on this server. See README, Local setup", error);
+      const response = Response.json(
+        { error: "SIGN_IN_SETUP_INCOMPLETE", message: SIGN_IN_SETUP_INCOMPLETE_MESSAGE },
+        { status: 503 },
       );
       return rateLimit ? applyRateLimitHeaders(response, rateLimit) : response;
     }
