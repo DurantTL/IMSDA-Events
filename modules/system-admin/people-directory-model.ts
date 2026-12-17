@@ -513,6 +513,7 @@ export function eventRolesNeedEvent(filters: PeopleFilters): boolean {
 export type GrantItem =
   | { type: "sa" }
   | { type: "ca" }
+  | { type: "ya" }
   /** `ministries` is the choice made in the invite (#843); left out, the grant starts as Pathfinder. */
   | { type: "ac"; ministries?: ClubKindValue[] }
   | { type: "event"; eventId: string; role: EventRole }
@@ -532,7 +533,7 @@ export function grantKey(item: GrantItem): string {
 
 /** System administrator, Clubs Administrator and event roles live on a staff login; Area Coordinator and club roles on a website account. */
 export function isStaffSideGrant(item: GrantItem): boolean {
-  return item.type === "sa" || item.type === "ca" || item.type === "event";
+  return item.type === "sa" || item.type === "ca" || item.type === "ya" || item.type === "event";
 }
 
 /** `sa,ca,ac,e:<eventId>:<ROLE>,c:<organizationId>:<ROLE>`: what the person page is opened with to save the chosen access. */
@@ -555,7 +556,7 @@ export function parseGrantParam(value: unknown): GrantItem[] {
     const [kind, id, role, ...extra] = part.trim().split(":");
     let item: GrantItem | null = null;
     if (extra.length === 0) {
-      if ((kind === "sa" || kind === "ca" || kind === "ac") && id === undefined) item = { type: kind };
+      if ((kind === "sa" || kind === "ca" || kind === "ya" || kind === "ac") && id === undefined) item = { type: kind };
       else if (kind === "ac" && id && role === undefined) {
         const ministries = parseMinistriesInput(id.split(/[+ ]/));
         if (ministries) item = { type: "ac", ministries };
@@ -584,6 +585,7 @@ export type GrantPlanPerson = {
   hasAccount: boolean;
   systemAdministrator: boolean;
   clubsAdministrator: boolean;
+  youthAdministrator: boolean;
   areaCoordinator: boolean;
   /** Events with an active membership, with the role. */
   activeEvents: ReadonlyArray<{ eventId: string; role: string }>;
@@ -604,6 +606,7 @@ export function planGrantItems(items: readonly GrantItem[], scope: PeopleScope, 
     else if (!isStaffSideGrant(item) && !person.hasAccount) state = "needs-account";
     else if (item.type === "sa") state = person.systemAdministrator ? "has" : "save";
     else if (item.type === "ca") state = person.clubsAdministrator ? "has" : "save";
+    else if (item.type === "ya") state = person.youthAdministrator ? "has" : "save";
     else if (item.type === "ac") state = person.areaCoordinator ? "has" : "save";
     else if (item.type === "event") {
       const current = person.activeEvents.find((entry) => entry.eventId === item.eventId);

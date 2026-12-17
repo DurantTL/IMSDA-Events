@@ -49,6 +49,7 @@ export default async function PersonAccessPage({
     hasAccount: person.accountId !== null,
     systemAdministrator: person.systemAdministrator,
     clubsAdministrator: person.clubsAdministrator,
+    youthAdministrator: person.youthAdministrator,
     areaCoordinator: person.areaCoordinator,
     activeEvents: (person.events ?? []).filter((event) => event.active).map((event) => ({ eventId: event.eventId, role: event.role })),
     clubRoles: person.clubs.filter((club) => club.status === "active" || club.status === "scheduled").map((club) => ({ organizationId: club.organizationId, role: club.role })),

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   clubsGrantUpsert: vi.fn(),
   youthGrantFindUnique: vi.fn(),
   youthGrantUpdate: vi.fn(),
+  youthGrantUpsert: vi.fn(),
   userCreate: vi.fn(),
   userUpdate: vi.fn(),
   userFindMany: vi.fn(),
@@ -62,7 +63,7 @@ const client = {
   passwordResetToken: { updateMany: mocks.tokenUpdateMany },
   userSession: { updateMany: mocks.sessionUpdateMany },
   clubsAdministratorGrant: { findFirst: mocks.clubsGrantFindFirst, findUnique: vi.fn(async () => null), upsert: mocks.clubsGrantUpsert },
-  youthAdministratorGrant: { findUnique: mocks.youthGrantFindUnique, update: mocks.youthGrantUpdate },
+  youthAdministratorGrant: { findUnique: mocks.youthGrantFindUnique, update: mocks.youthGrantUpdate, upsert: mocks.youthGrantUpsert },
   attendeeAccount: { findUnique: mocks.accountFindUnique },
   event: { findMany: mocks.eventFindMany },
   organization: { findMany: mocks.orgFindMany },
@@ -197,6 +198,23 @@ describe("each kind of access alone", () => {
     expect(mocks.clubsGrantUpsert).toHaveBeenCalledTimes(1);
     expect(mocks.membershipCreate).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "CLUBS_ADMINISTRATOR_GRANTED" }), expect.anything());
+  });
+
+  it("creates a youth director login with Youth Admin and Clubs Administrator together", async () => {
+    mocks.youthGrantFindUnique.mockResolvedValue(null);
+    const body = await (await invite({ clubsAdministrator: true, youthAdministrator: true })).json();
+    expect(body.created.staffLogin).toBe(true);
+    expect(mocks.clubsGrantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.youthGrantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "YOUTH_ADMINISTRATOR_GRANTED", actorUserId: "u-sys" }), expect.anything());
+  });
+
+  it("creates a staff login with only Youth Admin", async () => {
+    mocks.youthGrantFindUnique.mockResolvedValue(null);
+    const body = await (await invite({ youthAdministrator: true })).json();
+    expect(body.created.staffLogin).toBe(true);
+    expect(mocks.youthGrantUpsert).toHaveBeenCalledTimes(1);
+    expect(mocks.clubsGrantUpsert).not.toHaveBeenCalled();
   });
 
   it("creates a staff login with event roles", async () => {
@@ -401,7 +419,7 @@ describe("who may invite what", () => {
   });
 
   it("re-checks the actor in the module, from the database", async () => {
-    const input = { name: "Pat Example", email: "pat@example.test", access: { systemAdmin: true, clubsAdministrator: false, areaCoordinator: false, events: [], clubs: [] } };
+    const input = { name: "Pat Example", email: "pat@example.test", access: { systemAdmin: true, clubsAdministrator: false, youthAdministrator: false, areaCoordinator: false, events: [], clubs: [] } };
     await expect(invitePerson("u-clubs", input, now)).rejects.toMatchObject({ status: 403 });
     await expect(invitePerson("u-event", input, now)).rejects.toMatchObject({ status: 403 });
     await expect(invitePerson("nobody", input, now)).rejects.toMatchObject({ status: 403 });

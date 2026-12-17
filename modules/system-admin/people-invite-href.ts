@@ -6,7 +6,7 @@ import { formatGrantParam, type GrantItem } from "@/modules/system-admin/people-
  * account's page (a linked pair opens the same person from either id).
  */
 export function deferredPersonHref(person: { staffId: string | null; accountId: string | null }, items: readonly GrantItem[]) {
-  const staffSide = items.some((item) => item.type === "sa" || item.type === "ca" || item.type === "event");
+  const staffSide = items.some((item) => item.type === "sa" || item.type === "ca" || item.type === "ya" || item.type === "event");
   const kind = staffSide && person.staffId ? "staff" : person.accountId ? "account" : "staff";
   const id = kind === "staff" ? person.staffId : person.accountId;
   return `/admin/people/${kind}/${encodeURIComponent(id ?? "")}?grant=${encodeURIComponent(formatGrantParam(items))}`;

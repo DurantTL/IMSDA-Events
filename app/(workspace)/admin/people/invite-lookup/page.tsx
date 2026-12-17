@@ -47,6 +47,7 @@ export default async function InviteLookupPage({
       hasAccount: true,
       systemAdministrator: false,
       clubsAdministrator: false,
+      youthAdministrator: false,
       areaCoordinator: false,
       activeEvents: [],
       clubRoles: [],
