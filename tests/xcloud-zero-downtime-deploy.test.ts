@@ -271,6 +271,15 @@ describe("deploy.sh pre-deploy database copy", () => {
     expect(calls.findIndex((c) => c.includes("up -d --no-deps app"))).toBeGreaterThan(backup);
   });
 
+  it("takes no copy when the host-backup marker file exists, even without an env file", () => {
+    const marker = path.join(tmpdir(), `imsda-marker-${process.pid}`);
+    writeFileSync(marker, "");
+    const { status, calls, stderr } = runDeploy({ IMSDA_HOST_BACKUP_MARKER: marker, IMSDA_BACKUP_ENV_FILE: "/nonexistent/.env.backup", FAKE_SHA_8101: sha, FAKE_SHA_8100: sha });
+    expect(status).toBe(0);
+    expect(stderr).toContain("host backs up the database");
+    expect(calls.some(isBackup)).toBe(false);
+  });
+
   it("skips the copy only when a person sets IMSDA_PREDEPLOY_BACKUP=skip, and says so", () => {
     const { status, calls, stderr } = runDeploy({ IMSDA_PREDEPLOY_BACKUP: "skip", FAKE_SHA_8101: sha, FAKE_SHA_8100: sha });
     expect(status).toBe(0);

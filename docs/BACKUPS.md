@@ -494,6 +494,24 @@ two minutes; after fixing the cause, run `imsda-deploy` by hand.
 `pre-deploy-backup.sh`. Use the current one:
 `IMSDA_BACKUP_IMAGE=ghcr.io/duranttl/imsda-events-backup:main imsda-deploy`.
 
+### When the host takes the backups
+
+If the host (xCloud) already backs up the database to R2 and you do not run
+this repository's backup container, a human can make that a standing setting
+instead of typing `IMSDA_PREDEPLOY_BACKUP=skip` on every deploy. Create an
+empty marker file on the server once:
+
+```
+mkdir -p /etc/imsda && touch /etc/imsda/predeploy-backup-by-host
+```
+
+`imsda-deploy` and the night timer then take no copy of their own, say so in
+the log, and report the result `host` to the System report. Delete the file to
+go back to copies taken by the deploy (needs `.env.backup`). This is a human
+decision: the host's backup is then the only copy before a migration, so check
+now and then that it is recent and restorable. A commit the timer already
+marked as failed stays held; run `imsda-deploy` by hand once.
+
 ### Restoring from a pre-deploy copy
 
 Restoring over production is a human decision. Use it when a deploy's
