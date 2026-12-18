@@ -79,7 +79,8 @@ import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
 
 const audience = { parents: true, staff: false, classLevels: [], staffTypes: [], unitIds: [] };
 const staff: StaffSendSender = { kind: "STAFF", userId: "u-staff" };
-const coordinator: StaffSendSender = { kind: "AREA_COORDINATOR", accountId: "acct-ac", viewer: { kind: "ATTENDEE", accountId: "acct-ac" } };
+const coordinator: StaffSendSender = { kind: "AREA_COORDINATOR", viewer: { kind: "ATTENDEE", accountId: "acct-ac" } };
+const acting: StaffSendSender = { kind: "AREA_COORDINATOR", viewer: { kind: "ACTING", actAsId: "act-1" } };
 const goodDocument = { schemaVersion: 1, blocks: [
   { id: "header-1", type: "header", title: "Pathfinder news" },
   { id: "message-2", type: "message", markdown: "Meeting is **Tuesday**." },
@@ -99,7 +100,7 @@ beforeEach(() => {
   db.featureOff.clear();
   db.created.splice(0, db.created.length);
   db.draft = {
-    id: "draft-1", organizationId: null, createdByAccountId: "acct-ac", title: "News", subject: "Tuesday meeting", preheader: "See you there", document: goodDocument,
+    id: "draft-1", organizationId: null, createdByAccountId: null, title: "News", subject: "Tuesday meeting", preheader: "See you there", document: goodDocument,
     updatedAt: new Date("2026-12-01T10:00:00.000Z"),
   };
   mocks.featureOn.mockImplementation(async (organizationId: string) => !db.featureOff.has(organizationId));
@@ -120,6 +121,7 @@ describe("who may email which club", () => {
   });
 
   it("lets an Area Coordinator email a club in their area, for their own draft", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
     await expect(previewStaffDraftSend(coordinator, "club-1", "draft-1", audience)).resolves.toMatchObject({ recipientCount: 3 });
     expect(mocks.maySee).toHaveBeenCalledWith(coordinator.kind === "AREA_COORDINATOR" ? coordinator.viewer : null, "club-1");
     const result = await sendStaffDraft(coordinator, "club-1", "draft-1", input());
@@ -128,6 +130,7 @@ describe("who may email which club", () => {
   });
 
   it("refuses an Area Coordinator a club outside their area, as not found, and queues nothing", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
     await expect(previewStaffDraftSend(coordinator, "club-far", "draft-1", audience)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(sendStaffDraft(coordinator, "club-far", "draft-1", input())).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(db.outbox).toHaveLength(0);
@@ -138,6 +141,22 @@ describe("who may email which club", () => {
     db.draft!.createdByAccountId = "acct-someone-else";
     await expect(previewStaffDraftSend(coordinator, "club-1", "draft-1", audience)).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(sendStaffDraft(coordinator, "club-1", "draft-1", input())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(db.outbox).toHaveLength(0);
+  });
+
+  it("takes the coordinator's account from the viewer, so the author and the sender cannot disagree", async () => {
+    db.draft!.createdByAccountId = "acct-ac";
+    await sendStaffDraft(coordinator, "club-1", "draft-1", input());
+    expect(db.sends[0]).toMatchObject({ sentByAccountId: "acct-ac" });
+    const lookup = mocks.prisma.messageDraft.findFirst.mock.calls.map((call: unknown[]) => (call[0] as { where: Row }).where);
+    expect(lookup.every((where: Row) => where.createdByAccountId === "acct-ac" || where.createdByAccountId === undefined)).toBe(true);
+    expect(lookup.some((where: Row) => where.createdByAccountId === "acct-ac")).toBe(true);
+  });
+
+  it("refuses staff acting as an Area Coordinator: they have no account of their own, and the staff builder sends for them", async () => {
+    await expect(previewStaffDraftSend(acting, "club-1", "draft-1", audience)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(sendStaffDraft(acting, "club-1", "draft-1", input())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await listStaffSendClubs(acting)).toEqual([]);
     expect(db.outbox).toHaveLength(0);
   });
 
@@ -187,6 +206,11 @@ describe("the confirmed send", () => {
     db.draft!.document = { schemaVersion: 1, blocks: [{ id: "button-1", type: "button", label: "Register", url: "" }] };
     await expect(sendStaffDraft(staff, "club-1", "draft-1", input())).rejects.toMatchObject({ code: "NOT_READY" });
     expect(db.outbox).toHaveLength(0);
+  });
+
+  it("says to use Copy to a new draft for a sent staff draft, and keeps the director's wording for a club's own", async () => {
+    await sendStaffDraft(staff, "club-1", "draft-1", input());
+    await expect(sendStaffDraft(staff, "club-1", "draft-1", input({ requestId: "req-bbbbbbbb" }))).rejects.toThrow(/Copy to a new draft/);
   });
 
   it("is sent once: a repeat of the same request returns the first result, anything else is refused, even for another club", async () => {

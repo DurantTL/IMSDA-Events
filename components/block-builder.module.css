@@ -41,7 +41,7 @@
 .issueWarning { border-left-color: var(--gold-text); }
 .issueOk { border-left-color: var(--green); }
 .issueLevel { font-weight: 700; }
-.issueButton { padding: 0; text-align: left; text-decoration: underline; }
+.issueButton { padding: 0; min-height: 44px; text-align: left; text-decoration: underline; }
 .list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
 .card { display: grid; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); align-content: start; }
 .cardTitle { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; color: var(--imsda-navy); overflow-wrap: anywhere; }

@@ -31,7 +31,7 @@ export type BlockBuilderProps = {
   /** Sending this draft to the club's people (#2190, step 5). Absent for the staff builder, which does not send to real people. */
   clubSend?: { clubName: string; sentAt: string | null };
   /** Sending a staff draft to one chosen club (#2248): the clubs to choose from, and whether the draft was already sent. */
-  staffSend?: { clubs: { id: string; name: string }[]; sentAt: string | null };
+  staffSend?: { clubs: { id: string; name: string }[]; sentAt: string | null; /** Where the draft a copy makes opens. Defaults to the staff builder. */ copyOpenBase?: string };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -321,7 +321,7 @@ export function BlockBuilder({
           ) : staffSend ? (
             <>
               <h2 className={styles.panelTitle} id="bb-send">Send to a club</h2>
-              <BlockDraftSend apiBase={apiBase} clubChoices={staffSend.clubs} clubName="" dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
+              <BlockDraftSend apiBase={apiBase} clubChoices={staffSend.clubs} clubName="" copyOpenBase={staffSend.copyOpenBase} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
             </>
           ) : (
             <p className={styles.note}>{sendNote.text}{sendNote.href && sendNote.linkText ? <>{" "}<a href={sendNote.href}>{sendNote.linkText}</a></> : null}</p>

@@ -74,7 +74,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
     ...flattenNavItems(clubPortalNavItems({ base: clubBase, role: "DIRECTOR", capabilities: leader, clubTools: true })),
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
-    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true }),
+    ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true, showMessages: true }),
     ...accountPortalNavItems({ hasAccount: true, directedClubCount: 2, areaCoordinator: true, leaderDirectory: true, actingRole: null }),
   ];
   for (const item of items) portal.add(pathOf(item.href));
@@ -120,6 +120,7 @@ export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
   [`${area}/orders`]: { kind: "redirect", why: "A coordinator never sees club Orders (#918); the page answers not found." },
   [`${area}/supplies`]: { kind: "redirect", why: "A coordinator never sees club supplies (#918); the page answers not found." },
   "/account/area/health": { kind: "linked", parent: "/account/area-clubs/overview", linkedIn: "modules/club-reports/area-card-domain.ts", link: "/account/area/health", why: "The Event health information card on the coordinator's Overview; the page does its own switch, step and window checks." },
+  "/account/area-clubs/messages/[draftId]": { kind: "linked", parent: "/account/area-clubs/messages", linkedIn: "app/(public)/account/(portal)/area-clubs/messages/page.tsx", link: "href={`${BASE}/${encodeURIComponent(draft.id)}`}", why: "The Open link on each saved draft of the coordinator's Email drafts list (#2248); the page reads only the signed-in coordinator's own drafts and answers not found for anyone else, staff acting as a coordinator included." },
   "/account/area-clubs/analytics": { kind: "linked", parent: "/account/area-clubs/overview", linkedIn: "components/area-analytics.tsx", link: "/account/area-clubs/analytics", why: "The Open area numbers link on the coordinator's Overview (#1560); the page does its own coordinator check and reads only the clubs of the viewer's ministries." },
   "/account/area-clubs/reports/to-review": { kind: "linked", parent: "/account/area-clubs/reports", linkedIn: "components/area-review-queue.tsx", link: "/account/area-clubs/reports/to-review", why: "The to-review link with its count on the coordinator's Overview and Monthly Records, drawn only while Area Coordinator item review is on and a record waits (#1701); the page does its own coordinator check." },
   "/account/area-clubs/reports/export": { kind: "linked", parent: "/account/area-clubs/reports", linkedIn: "components/coordinator-destinations.tsx", link: "/account/area-clubs/reports/export?year=", why: "The More export options link beside the full-year CSV on Monthly Records and Points (#1761)." },

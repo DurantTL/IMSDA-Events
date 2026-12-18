@@ -8,7 +8,7 @@ import { CLUB_MESSAGES_FEATURE_KEY, type ClubMessageAudience } from "@/modules/c
 import type { ClubDraftSendInput } from "@/modules/club-messages/draft-send-schemas";
 import { previewDraftSend, sendDraft, type DraftSendPreview, type DraftSendResult, type DraftSendTarget } from "@/modules/club-messages/draft-send";
 import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
-import { STAFF_DRAFT_SCOPE } from "@/modules/content-blocks/drafts";
+import { areaCoordinatorDraftScope, STAFF_DRAFT_SCOPE } from "@/modules/content-blocks/drafts";
 
 /**
  * Sending a staff draft to ONE chosen club's roster (#2248, step 5b). The draft is a staff draft (no club); the club
@@ -16,7 +16,9 @@ import { STAFF_DRAFT_SCOPE } from "@/modules/content-blocks/drafts";
  *
  * - System administrator, Clubs Administrator and Youth Admin (`STAFF`): any active conference club.
  * - Area Coordinator (`AREA_COORDINATOR`): only a club of their own ministries, by the same rule as every coordinator page
- *   (`areaCoordinatorMaySeeClub`), and only their own drafts. The viewer comes from the sign-in, never the request.
+ *   (`areaCoordinatorMaySeeClub`), and only their own drafts. The viewer comes from the sign-in, never the request, and
+ *   the coordinator's account id is taken FROM the viewer, so the two can never disagree. Staff acting as a coordinator
+ *   (`viewer.kind === "ACTING"`) are refused as "not found": a draft belongs to an account and staff have their own builder.
  *
  * Every answer for a club the sender may not email (missing, not a conference club, outside the area, Club messages off)
  * is the same "not found", so the club's existence is not revealed. Club messages must be on for the club, the same
@@ -25,7 +27,7 @@ import { STAFF_DRAFT_SCOPE } from "@/modules/content-blocks/drafts";
  */
 export type StaffSendSender =
   | { kind: "STAFF"; userId: string; actAsId?: string }
-  | { kind: "AREA_COORDINATOR"; accountId: string; viewer: AreaCoordinatorViewer };
+  | { kind: "AREA_COORDINATOR"; viewer: AreaCoordinatorViewer };
 
 const NOT_FOUND = () => new MessageDraftError("NOT_FOUND", "That draft or club could not be found.");
 
@@ -34,18 +36,27 @@ export async function requireStaffSendTarget(sender: StaffSendSender, organizati
   const prisma = getPrisma();
   const club = await prisma.organization.findFirst({ where: { id: organizationId, ...conferenceClubWhere() }, select: { id: true } });
   if (!club) throw NOT_FOUND();
+  let draftScope = STAFF_DRAFT_SCOPE;
   if (sender.kind === "AREA_COORDINATOR") {
+    const accountId = coordinatorAccountId(sender);
     if (!(await areaCoordinatorMaySeeClub(sender.viewer, organizationId))) throw NOT_FOUND();
     // An Area Coordinator sends only their own drafts.
-    const own = await prisma.messageDraft.findFirst({ where: { id: draftId, organizationId: null, createdByAccountId: sender.accountId }, select: { id: true } });
+    const own = await prisma.messageDraft.findFirst({ where: { id: draftId, organizationId: null, createdByAccountId: accountId }, select: { id: true } });
     if (!own) throw NOT_FOUND();
+    draftScope = areaCoordinatorDraftScope(accountId);
   }
   if (!(await clubMessagesAvailable(organizationId))) throw NOT_FOUND();
-  return { draftScope: STAFF_DRAFT_SCOPE, organizationId };
+  return { draftScope, organizationId };
+}
+
+/** The coordinator's own account, from the viewer and nowhere else. Staff acting as a coordinator have none: refused. */
+function coordinatorAccountId(sender: Extract<StaffSendSender, { kind: "AREA_COORDINATOR" }>): string {
+  if (sender.viewer.kind !== "ATTENDEE") throw NOT_FOUND();
+  return sender.viewer.accountId;
 }
 
 function messageActor(sender: StaffSendSender): ClubMessageActor {
-  return sender.kind === "AREA_COORDINATOR" ? { accountId: sender.accountId } : { userId: sender.userId, ...(sender.actAsId ? { actAsId: sender.actAsId } : {}) };
+  return sender.kind === "AREA_COORDINATOR" ? { accountId: coordinatorAccountId(sender) } : { userId: sender.userId, ...(sender.actAsId ? { actAsId: sender.actAsId } : {}) };
 }
 
 export async function previewStaffDraftSend(
@@ -71,6 +82,7 @@ export async function listStaffSendClubs(sender: StaffSendSender): Promise<{ id:
     select: { id: true, name: true },
   });
   if (sender.kind === "STAFF") return clubs;
+  if (sender.viewer.kind !== "ATTENDEE") return [];
   const allowed = new Set(await areaCoordinatorVisibleClubIds(sender.viewer, clubs.map((club) => club.id)));
   return clubs.filter((club) => allowed.has(club.id));
 }
