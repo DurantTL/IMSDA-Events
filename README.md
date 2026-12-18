@@ -128,8 +128,10 @@ One place to find events, register a family or a whole club, run check-in, and k
    yet", and the server log says exactly which setting is missing
    (`SECRET_ENCRYPTION_KEY is not set`). The screen never names the setting. Set
    it, restart the app, and sign in again. In production the app refuses to
-   start without it. Once real data has been sealed with a key, do not replace
-   it casually: that makes every sealed value unreadable. The key notes in
+   start without it. Locally, every emailed-code screen (sign-up, password reset,
+   sign-in, edit and recovery codes) then shows no development code, and the
+   server log says why. Once real data has been sealed with a key, do not
+   replace it casually: that makes every sealed value unreadable. The key notes in
    `.env.example` describe the versioned rotation procedure.
 
 2. Start PostgreSQL:
