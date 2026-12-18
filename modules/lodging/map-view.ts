@@ -13,7 +13,7 @@ export type CampusMapResult =
   | { kind: "MAP"; map: CampusMapView };
 
 /**
- * The staff campus map (#779), read only. It is the Assignments workspace view for the event laid over the property's map,
+ * The staff campus map (#779). It is the Assignments workspace view for the event laid over the property's map,
  * so who is placed, and what the viewer may see about them (`canSeeSensitive`), is exactly what Assignments shows.
  * The caller decides MANAGE_REGISTRATION. A property with no map never loads the assignment facts.
  */

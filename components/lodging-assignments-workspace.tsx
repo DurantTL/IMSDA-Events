@@ -22,6 +22,7 @@ import { useEditedForms } from "@/components/use-edited-forms";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { lodgingCategoryLabels } from "@/modules/lodging/domain";
 import { lodgingNightsLine } from "@/modules/lodging/lodging-views-model";
+import { defaultAssignReason, defaultMoveReason, isUnplacedActive, placementFor as buildPlacement } from "@/modules/lodging/placement-request";
 import type { AssignmentWorkspaceView, OccupantCard, PersonCard, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 
 /**
@@ -35,8 +36,6 @@ import type { AssignmentWorkspaceView, OccupantCard, PersonCard, UnitCard, UnitS
  * colour alone (status and household are also words), controls are real buttons and fields with labels, results are
  * announced in a live region, and the layout reflows to one column on a phone.
  */
-
-const defaultMoveReason = "Moved by staff";
 
 type Tab = "rooms" | "plan" | "waitlist" | "attention" | "reports" | "display";
 
@@ -68,10 +67,6 @@ function freeBeds(unit: UnitCard): number | null {
 function roomNumber(name: string) {
   const match = /(\d+)\s*[A-Za-z]?$/.exec(name);
   return match ? Number(match[1]) : null;
-}
-
-function wantedRange(person: PersonCard, nights: readonly string[]) {
-  return { first: person.wantedFirstNight ?? nights[0]!, last: person.wantedLastNight ?? nights[nights.length - 1]! };
 }
 
 export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExport }: {
@@ -125,7 +120,7 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
   const peopleByKey = useMemo(() => new Map(view.people.map((person) => [person.occupantKey, person])), [view.people]);
   const nights = view.nights;
   const selectedPerson = selected ? peopleByKey.get(selected.occupantKey) ?? null : null;
-  const unplacedActive = view.people.filter((person) => person.active && person.asksForLodging && person.uncoveredNights > 0 && person.placements.length === 0);
+  const unplacedActive = view.people.filter(isUnplacedActive);
 
   const matches = (person: PersonCard) => {
     const text = search.trim().toLowerCase();
@@ -138,10 +133,8 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
 
   // --- actions -------------------------------------------------------------
 
-  const placementFor = (person: PersonCard, place: { kind: "UNIT"; eventUnitId: string } | { kind: "BUCKET"; bucketId: string }, mode: "ASSIGN" | "MOVE", confirmSpecialUse: boolean, override?: { first: string; last: string }) => {
-    const wanted = override ?? wantedRange(person, nights);
-    return { occupant: { kind: person.kind, id: person.occupantId }, place, firstNight: wanted.first, lastNight: wanted.last, mode, confirmSpecialUse };
-  };
+  const placementFor = (person: PersonCard, place: { kind: "UNIT"; eventUnitId: string } | { kind: "BUCKET"; bucketId: string }, mode: "ASSIGN" | "MOVE", confirmSpecialUse: boolean, override?: { first: string; last: string }) =>
+    buildPlacement(person, nights, place, mode, confirmSpecialUse, override);
 
   /** A keep-together member placed somewhere other than where this person is (or not placed at all). */
   function householdIsSplit(person: PersonCard) {
@@ -178,7 +171,7 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
     const move = selected?.moveAssignmentId ? selectedMovePlacement() : null;
     const ok = await run(() => callLodging(`${base}/assignments`, "POST", {
       action: "place",
-      reason: moving ? moveReason : "Assigned by staff",
+      reason: moving ? moveReason : defaultAssignReason,
       placements: people.map((person) => placementFor(person, place, moving ? "MOVE" : "ASSIGN", confirmedSpecialUse, moving && move ? { first: move.firstNight, last: move.lastNight } : undefined)),
     }), people.length === 1 ? `${people[0]!.name} placed in ${where}.` : `${people.length} people placed in ${where}.`);
     if (ok) { setSelected(null); setMoveReason(defaultMoveReason); }
