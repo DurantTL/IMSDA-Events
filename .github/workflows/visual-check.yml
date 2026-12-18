@@ -122,12 +122,8 @@ jobs:
       - run: npm run event-content:sync
         env:
           NODE_OPTIONS: ${{ env.FIXED_CLOCK_OPTIONS }}
-      - uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: visual-next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: |
-            visual-next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      # No .next/cache restore here. The restore-keys fallback picked whichever earlier commit's build cache matched
+      # a prefix, so runs of the same commit did not always take the same pictures. Every run now builds from a clean cache.
       - run: npm run build
         env:
           NODE_OPTIONS: ${{ env.FIXED_CLOCK_OPTIONS }}
