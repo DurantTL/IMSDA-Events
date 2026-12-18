@@ -15,13 +15,31 @@ export type ClubUsageData = { clubs: AnalyticsClub[]; signals: ClubSignal[]; ite
  */
 export async function loadClubUsage(now: Date, clubYears: readonly string[]): Promise<ClubUsageData> {
   const prisma = getPrisma();
-  const since = windowStart(now);
   const orgs = await prisma.organization.findMany({
     where: areaClubWhere(ALL_CLUB_KINDS),
     orderBy: { name: "asc" },
     select: { id: true, name: true, ...clubJoinSelect },
   });
   const clubs: AnalyticsClub[] = orgs.map((club) => ({ id: club.id, name: club.name, joinedOn: clubJoinedOn(club) }));
+  return loadUsageForClubs(clubs, now, clubYears);
+}
+
+/**
+ * The same counts for one club, for that club's own director and deputy (#1560). Every read below is filtered to this one
+ * organization id, so another club's rows are never selected. A club that is not an active club answers null.
+ */
+export async function loadOwnClubUsage(organizationId: string, now: Date, clubYears: readonly string[]): Promise<ClubUsageData | null> {
+  const org = await getPrisma().organization.findFirst({
+    where: { AND: [areaClubWhere(ALL_CLUB_KINDS), { id: organizationId }] },
+    select: { id: true, name: true, ...clubJoinSelect },
+  });
+  if (!org) return null;
+  return loadUsageForClubs([{ id: org.id, name: org.name, joinedOn: clubJoinedOn(org) }], now, clubYears);
+}
+
+async function loadUsageForClubs(clubs: AnalyticsClub[], now: Date, clubYears: readonly string[]): Promise<ClubUsageData> {
+  const prisma = getPrisma();
+  const since = windowStart(now);
   const organizationId = { in: clubs.map((club) => club.id) };
   const recent = { gte: since };
 

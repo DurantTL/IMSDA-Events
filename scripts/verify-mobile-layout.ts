@@ -354,6 +354,10 @@ const pages: PageSpec[] = [
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
+  // Club numbers (#1560): the director and deputy see this club's own numbers; a registrar and a reporter are turned away.
+  { ...club("numbers", "/numbers"), expectText: /Club numbers/ },
+  clubRole("registrar", "numbers", "/numbers", /isn.t part of your club role/),
+  clubRole("reporter", "numbers", "/numbers", /isn.t part of your club role/),
   // Optional roster charts and birthdays (#1704): switched on for the club by this script's seed.
   { ...club("charts", "/charts"), expectText: /Roster charts/ },
   // Optional club calendar (#1700): switched on for the club, with one item, by this script's seed.

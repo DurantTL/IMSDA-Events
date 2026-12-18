@@ -146,6 +146,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close, CSV, ask for help (give or remove access), the access log, copy and reply email addresses |
 | `/account/clubs/[organizationId]/forms/made/[formId]/edit` | Director, deputy (not staff acting as them) | "Edit draft" on a club-made form | Edit a draft club-made form |
 | `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Records, Health pill | The club's event health information |
+| `/account/clubs/[organizationId]/numbers` | Director, deputy | Club home: Jump to card | The club's own portal numbers and Monthly Records on time |
 | `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Records, Monthly Records pill | Monthly Records |
 | `/account/clubs/[organizationId]/reports/year-end/[year]` | Director, deputy, reporter | Monthly Records | Year-End Report |
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
