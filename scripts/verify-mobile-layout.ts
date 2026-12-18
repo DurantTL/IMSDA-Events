@@ -446,6 +446,7 @@ const pages: PageSpec[] = [
   staff("lodging", "/more/lodging"),
   staff("lodging-requests", "/more/lodging/requests"),
   staff("lodging-assignments", "/more/lodging/assignments"),
+  staff("lodging-map", "/more/lodging/map"),
   // The emergency plan (#114): the editor with a saved draft and one published version, and the printed reference sheet.
   staff("emergency-plan", "/more/emergency-plan"),
   staff("emergency-plan-print", "/more/emergency-plan/print"),

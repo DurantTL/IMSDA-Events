@@ -153,6 +153,8 @@ describe("L5: buttons use the shared button classes", () => {
     "components/form-message.tsx:styles.undo": "Undo link-button inside the shared Saved message (#1455)",
     "components/club-uniform-section.tsx:styles.chipRemove": "tiny remove (x) inside a chip",
     "components/club-earned-awards-workspace.tsx:styles.chipRemove": "tiny remove (x) inside a chip",
+    "components/lodging-campus-map.tsx:styles.pin": "a building's pin over the campus map picture, coloured by its status (#779)",
+    "components/lodging-campus-map.tsx:styles.row": "a building in the list under the campus map; a selectable row, not a command (#779)",
     "components/communications-tabs.tsx:styles.tab": "view switcher in a nav row of tabs, not a command button",
   };
   /**

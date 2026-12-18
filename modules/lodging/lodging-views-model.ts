@@ -1,12 +1,12 @@
 import type { RowView } from "@/components/staff-tab-row-model";
 
-export type LodgingViewKey = "inventory" | "requests" | "assignments";
+export type LodgingViewKey = "inventory" | "requests" | "assignments" | "map";
 
 /** What the viewer can open, each worked out by the check the page itself makes (the pages and APIs still check on the server). */
 export type LodgingViewAccess = {
   /** `CONFIGURE_EVENT`: the Inventory page. */
   inventory: boolean;
-  /** `MANAGE_REGISTRATION`: the Requests and Assignments pages. */
+  /** `MANAGE_REGISTRATION`: the Requests, Assignments and Map pages. */
   registrations: boolean;
 };
 
@@ -20,6 +20,7 @@ export function lodgingViews(eventId: string, access: LodgingViewAccess, current
     { key: "inventory", label: "Inventory", path: "/more/lodging", shown: access.inventory },
     { key: "requests", label: "Requests", path: "/more/lodging/requests", shown: access.registrations },
     { key: "assignments", label: "Assignments", path: "/more/lodging/assignments", shown: access.registrations },
+    { key: "map", label: "Map", path: "/more/lodging/map", shown: access.registrations },
   ];
   return specs
     .filter((spec) => spec.shown)

@@ -12,19 +12,20 @@ const read = (path: string) => readFileSync(path, "utf8");
 const labels = (views: ReturnType<typeof lodgingViews>) => views.map((view) => view.label);
 
 describe("lodgingViews (#1578)", () => {
-  it("gives an event administrator who manages registrations all three pages, in order, with ?event", () => {
+  it("gives an event administrator who manages registrations all four pages, in order, with ?event", () => {
     const views = lodgingViews("ev 1", { inventory: true, registrations: true }, "requests");
-    expect(labels(views)).toEqual(["Inventory", "Requests", "Assignments"]);
+    expect(labels(views)).toEqual(["Inventory", "Requests", "Assignments", "Map"]);
     expect(views.map((view) => view.href)).toEqual([
       "/more/lodging?event=ev%201",
       "/more/lodging/requests?event=ev%201",
       "/more/lodging/assignments?event=ev%201",
+      "/more/lodging/map?event=ev%201",
     ]);
     expect(views.filter((view) => view.current).map((view) => view.key)).toEqual(["requests"]);
   });
 
   it("leaves out a page the viewer cannot open instead of linking a closed page (#1735)", () => {
-    expect(labels(lodgingViews("e", { inventory: false, registrations: true }))).toEqual(["Requests", "Assignments"]);
+    expect(labels(lodgingViews("e", { inventory: false, registrations: true }))).toEqual(["Requests", "Assignments", "Map"]);
     expect(labels(lodgingViews("e", { inventory: true, registrations: false }))).toEqual(["Inventory"]);
     expect(lodgingViews("e", { inventory: false, registrations: false })).toEqual([]);
   });

@@ -184,6 +184,8 @@ const moreOnlyPages: Record<string, (scenario: Scenario) => boolean> = {
   "/more/lodging/requests": (scenario) => has(scenario, "MANAGE_REGISTRATION"),
   // app/(workspace)/more/lodging/assignments/page.tsx
   "/more/lodging/assignments": (scenario) => has(scenario, "MANAGE_REGISTRATION"),
+  // app/(workspace)/more/lodging/map/page.tsx
+  "/more/lodging/map": (scenario) => has(scenario, "MANAGE_REGISTRATION"),
   // app/(workspace)/more/program-assignments/page.tsx
   "/information-forms": (scenario) => scenario.permissions.includes("MANAGE_FORMS"),
   "/more/program-assignments": (scenario) => canManageProgramAssignments(scenario.permissions),
