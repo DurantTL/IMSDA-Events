@@ -32,7 +32,7 @@ export default async function MessageBuilderPage() {
       <section className="page-stack">
         <div className="public-manage-card">
           <PortalSectionHeading eyebrow="Message builder" title="Start a draft" />
-          <p className="field-help">Build an email from blocks, see how it looks on a phone, and send a test to your own address. Nothing here is sent to anyone else.</p>
+          <p className="field-help">Build an email from blocks, see how it looks on a phone, and send a test to your own address. To send it to a club, open the draft: you choose one club, see how many people will get it and confirm first.</p>
           <NewBlockDraftForm />
         </div>
         <div className="public-manage-card">

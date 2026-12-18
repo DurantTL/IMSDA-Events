@@ -157,6 +157,30 @@ export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: st
   });
 }
 
+/**
+ * A copy of a staff draft, as a new unsent draft (#2248): how staff send the same email to another club, because a draft is
+ * sent once and then locked. Works on a sent or unsent draft. The copy is the author's own.
+ */
+export async function duplicateDraft(scope: DraftScope, author: DraftAuthor, id: string) {
+  const source = await getDraft(scope, id);
+  if (!source) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
+  const prisma = getPrisma();
+  const fields = authorFields(author);
+  const title = `Copy of ${source.title}`.slice(0, 120);
+  const created = await prisma.messageDraft.create({
+    data: {
+      title, subject: source.subject, preheader: source.preheader, document: source.document as unknown as Prisma.InputJsonValue,
+      organizationId: scope.organizationId, ...fields.created, ...fields.updated,
+    },
+    select: { id: true },
+  });
+  await writeAuditLog({
+    ...auditActor(author), action: "MESSAGE_DRAFT_CREATED", entityType: "MessageDraft", entityId: created.id,
+    summary: "Copied a block email draft.", metadata: { copiedFromDraftId: id, blocks: source.document.blocks.length, ...(scope.organizationId ? { organizationId: scope.organizationId, ...accountMeta(author) } : {}) },
+  });
+  return created.id;
+}
+
 /** The audit row's actor: a staff user, or (for a club leader) none, with the account named in the metadata. */
 function auditActor(author: DraftAuthor) {
   return "userId" in author ? { actorUserId: author.userId } : {};
@@ -172,3 +196,4 @@ export const createMessageDraft = (actor: BlockBuilderActor, title: string) => c
 export const saveMessageDraft = (actor: BlockBuilderActor, id: string, input: MessageDraftInput, baseUpdatedAt: string) =>
   saveDraft(STAFF_DRAFT_SCOPE, { userId: actor.id }, id, input, baseUpdatedAt);
 export const deleteMessageDraft = (actor: BlockBuilderActor, id: string) => deleteDraft(STAFF_DRAFT_SCOPE, { userId: actor.id }, id);
+export const duplicateMessageDraft = (actor: BlockBuilderActor, id: string) => duplicateDraft(STAFF_DRAFT_SCOPE, { userId: actor.id }, id);
