@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: async () => "/login" }));
 vi.mock("@/modules/forms-hub/load", () => ({ loadFormsHub: mocks.load }));
+vi.mock("@/modules/information-forms/response-review", () => ({ countNewResponses: async () => new Map([["form-a", 2]]) }));
 
 import AdminResponsesPage from "@/app/(workspace)/admin/responses/page";
 import { generalResponsesRows, type FormsHubRow } from "@/modules/forms-hub/rows";

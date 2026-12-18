@@ -7,7 +7,8 @@ import { staffPageTitles } from "@/components/staff-navigation";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import type { RowView } from "@/components/staff-tab-row-model";
-import type { LabelledAnswer } from "@/modules/information-forms/responses";
+import { ResponseReviewControls } from "@/components/information-form-response-review";
+import type { LabelledAnswer, ResponseReview } from "@/modules/information-forms/responses";
 import { answerText, hasResponseFilters, RESPONSE_READ_LIMIT, NO_RESPONSE_FILTERS, responsesHref, type QuestionSummary, type ResponseFilters, type ResponsesView } from "@/modules/information-forms/response-filters";
 import styles from "./information-form-responses.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
@@ -18,7 +19,12 @@ export type ResponseRowView = {
   submittedAt: Date;
   signedIn: boolean;
   answers: LabelledAnswer[];
+  review: ResponseReview;
 };
+
+function when(value: Date) {
+  return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
+}
 
 export { answerText };
 
@@ -38,7 +44,7 @@ export function responseColumns(rows: ResponseRowView[]) {
  * event page (MANAGE_FORMS). The caller has already authorized the viewer and loaded the data through the module's
  * target-scoped queries; nothing here reads data itself.
  */
-export function InformationFormResponsesView({ views, back, formName, total, allTotal, searchCapped = false, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref, filters = NO_RESPONSE_FILTERS, view = "table", summary = null, formAction, hiddenParams = {}, clearHref, viewHref, previousHref = null, followingHref = null }: {
+export function InformationFormResponsesView({ views, back, formName, total, allTotal, searchCapped = false, rows, selected, exportHref, membersExportHref, rowHref, closeHref, nextHref, filters = NO_RESPONSE_FILTERS, view = "table", summary = null, formAction, hiddenParams = {}, clearHref, viewHref, previousHref = null, followingHref = null, reviewHref, newSinceLastViewed = null }: {
   /** The form's pages (#1572), with Responses current; the page builds them from its scope. */
   views: readonly RowView[];
   /** The one back link. The admin page passes none: its section header draws it. */
@@ -69,6 +75,10 @@ export function InformationFormResponsesView({ views, back, formName, total, all
   /** The response just before and after the open one, in the filtered order. */
   previousHref?: string | null;
   followingHref?: string | null;
+  /** The staff review route for a response (#2242); without it the tick and note are not shown. */
+  reviewHref?: (id: string) => string;
+  /** Responses that came in since this staff member last opened the page (#2242); null when it is not known. */
+  newSinceLastViewed?: number | null;
 }) {
   const filtered = hasResponseFilters(filters);
   const everything = allTotal ?? total;
@@ -85,6 +95,11 @@ export function InformationFormResponsesView({ views, back, formName, total, all
       }}
     >
       <section className="panel">
+        {newSinceLastViewed !== null && (
+          <p className={newSinceLastViewed > 0 ? styles.newBadge : styles.note} role="status">
+            {newSinceLastViewed > 0 ? `${newSinceLastViewed.toLocaleString("en-US")} new since you last viewed` : "No new responses since you last viewed."}
+          </p>
+        )}
         <h2 className="information-form-count">{filtered ? `${total.toLocaleString("en-US")} of ${everything.toLocaleString("en-US")} responses` : `${total.toLocaleString("en-US")} ${total === 1 ? "response" : "responses"}`}</h2>
         {formAction && everything > 0 && (
           <>
@@ -102,6 +117,13 @@ export function InformationFormResponsesView({ views, back, formName, total, all
               </label>
               <label className={styles.field}>To
                 <input defaultValue={filters.to} name="to" type="date" />
+              </label>
+              <label className={styles.field}>Handled
+                <select defaultValue={filters.handled ?? ""} name="handled">
+                  <option value="">All responses</option>
+                  <option value="open">Not handled</option>
+                  <option value="done">Handled</option>
+                </select>
               </label>
               <div className={styles.actions}>
                 <button className="primary-button" type="submit">Apply</button>
@@ -138,6 +160,16 @@ export function InformationFormResponsesView({ views, back, formName, total, all
                   ))}
                 </dl>
               )}
+            {reviewHref && (
+              <ResponseReviewControls
+                key={selected.id}
+                reviewHref={reviewHref(selected.id)}
+                handled={selected.review.handled}
+                handledLine={selected.review.handledAt ? `Handled${selected.review.handledByName ? ` by ${selected.review.handledByName}` : ""} on ${when(selected.review.handledAt)}.` : null}
+                note={selected.review.note}
+                noteLine={selected.review.noteUpdatedAt ? `Note last edited${selected.review.noteUpdatedByName ? ` by ${selected.review.noteUpdatedByName}` : ""} on ${when(selected.review.noteUpdatedAt)}.` : null}
+              />
+            )}
             <div className={styles.steps}>
               {previousHref ? <Link className="secondary-button" href={previousHref}>Previous response (newer)</Link> : null}
               {followingHref ? <Link className="secondary-button" href={followingHref}>Next response (older)</Link> : null}
@@ -156,6 +188,7 @@ export function InformationFormResponsesView({ views, back, formName, total, all
                 <thead role="rowgroup">
                   <tr role="row">
                     <th role="columnheader" scope="col">Submitted</th>
+                    <th role="columnheader" scope="col">Follow-up</th>
                     {columns.map((column) => <th role="columnheader" scope="col" key={column.key}>{column.label}</th>)}
                   </tr>
                 </thead>
@@ -165,6 +198,7 @@ export function InformationFormResponsesView({ views, back, formName, total, all
                     return (
                       <tr role="row" key={row.id}>
                         <th role="rowheader" scope="row"><Link href={rowHref(row.id)}>{formatInConferenceTime(row.submittedAt, { dateStyle: "medium", timeStyle: "short" })}</Link></th>
+                        <td {...cardCell("Follow-up")}>{row.review.handled ? "Handled" : "Not handled"}{row.review.note ? ", has a note" : ""}</td>
                         {columns.map((column) => <td {...cardCell(column.label)} key={column.key}>{clip(answerText(byKey.get(column.key)))}</td>)}
                       </tr>
                     );

@@ -218,7 +218,7 @@ describe("filtered queries (#2219)", () => {
 });
 
 describe("responses view with filters (#2219)", () => {
-  const row = { id: "r1", versionNumber: 1, submittedAt: new Date("2026-10-21T15:00:00Z"), signedIn: true, answers: [{ key: "overall", label: "Rating", type: "SELECT", value: "Good" }] };
+  const row = { id: "r1", versionNumber: 1, submittedAt: new Date("2026-10-21T15:00:00Z"), signedIn: true, review: { handled: false, handledAt: null, handledByName: null, note: "", noteUpdatedAt: null, noteUpdatedByName: null }, answers: [{ key: "overall", label: "Rating", type: "SELECT", value: "Good" }] };
   function render(overrides: Record<string, unknown> = {}) {
     return renderToStaticMarkup(createElement(InformationFormResponsesView, {
       views: [{ key: "responses", label: "Responses", href: "/r", current: true }], formName: "Camp survey", total: 1, allTotal: 4, rows: [row], selected: null, exportHref: "/api/x/export", rowHref: (id: string) => `/r?response=${id}`, closeHref: "/r", nextHref: null,

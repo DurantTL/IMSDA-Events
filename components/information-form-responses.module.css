@@ -21,3 +21,5 @@
 .bar { display: block; height: 100%; background: var(--imsda-navy); }
 .recent { display: grid; gap: 6px; margin: 0; padding: 0 0 0 18px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .recent li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.newBadge { display: inline-block; margin: 0 0 12px; padding: 6px 12px; border-radius: var(--radius-element); background: var(--imsda-navy); color: var(--card); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.field select { min-height: var(--touch-target, 44px); width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
