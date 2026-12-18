@@ -11,7 +11,7 @@ import { getCampusMap } from "@/modules/lodging/map-view";
 
 export const metadata: Metadata = { title: staffPageTitles.lodgingMap };
 
-/** The campus map (#779): a read-only view of the Assignments data, for staff who manage registrations. */
+/** The campus map (#779): the Assignments data on a map, for staff who manage registrations, with place and move for one guest at a time. */
 export default async function LodgingMapPage({ searchParams }: { searchParams: Promise<{ event?: string }> }) {
   const { event: requested } = await searchParams;
   const { event, permissions } = await resolveEventContext(requested);
@@ -46,7 +46,7 @@ export default async function LodgingMapPage({ searchParams }: { searchParams: P
   return (
     <>
       {strip}
-      <StaffPageHeader description={`${result.map.propertyName}, ${lodgingNightsLine(result.map.nights)}. Look only: place or move guests on the Assignments page.`} />
+      <StaffPageHeader description={`${result.map.propertyName}, ${lodgingNightsLine(result.map.nights)}. Place a guest in a room or move one here; the waitlist, households and bulk fills stay on the Assignments page.`} />
       <LodgingCampusMap map={result.map} eventId={event.id} />
     </>
   );

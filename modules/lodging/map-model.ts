@@ -1,4 +1,4 @@
-import type { AssignmentWorkspaceView, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
+import type { AssignmentWorkspaceView, PersonCard, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 import type { CampusMapLayout, MapPoint } from "@/modules/lodging/map-layout";
 
 /** What one building looks like on the map, rolled up from the statuses of its rooms for the selected event (#779). */
@@ -47,6 +47,8 @@ export type CampusMapView = {
   nights: string[];
   canSeeSensitive: boolean;
   buildings: MapBuilding[];
+  /** The people list from the Assignments view, as it gives it (sensitive flags only when `canSeeSensitive`), for placing and moving from the panel. */
+  people: PersonCard[];
   /** Rooms that are free on every night of the event, out of the rooms that take guests. */
   availableRooms: number;
   totalRooms: number;
@@ -76,6 +78,7 @@ export function buildCampusMapView(view: AssignmentWorkspaceView, layout: Campus
     nights: view.nights,
     canSeeSensitive: view.canSeeSensitive,
     buildings,
+    people: view.people,
     availableRooms: buildings.reduce((total, building) => total + building.counts.available, 0),
     totalRooms: buildings.reduce((total, building) => total + building.counts.rooms, 0),
   };
