@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import shared from "@/components/lodging-campus-map.module.css";
 import styles from "@/components/lodging-floor-plan.module.css";
-import { Room, RoomMessage, useRoomTools } from "@/components/lodging-map-room-panel";
+import { Room, RoomMessage, unitLabel, useRoomTools } from "@/components/lodging-map-room-panel";
 import type { UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 import { buildFloorPlanView, buildingStatusLabels, unitStatusLabels, type FloorPlanBody, type FloorPlanTab, type FloorPlanView } from "@/modules/lodging/map-model";
 
@@ -147,7 +147,7 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
           {selected && selectedTab ? (
             <>
               <h2>{selectedTab.name}</h2>
-              <ul className={shared.rooms}><Room key={selected.eventUnitId} unit={selected} eventId={eventId} tools={tools} title={selectedTab.body.kind === "HALLS" ? `${selectedTab.name} ${selected.name}` : selected.name} /></ul>
+              <ul className={shared.rooms}><Room key={selected.eventUnitId} unit={selected} eventId={eventId} tools={tools} title={selectedTab.body.kind === "HALLS" ? `${selectedTab.name} ${selected.name}` : unitLabel(plan.groups, selected)} /></ul>
             </>
           ) : (
             <p className={shared.noOne}>Choose a room to see its beds, holds and who is placed. Then place a guest in it or move someone to another room.</p>

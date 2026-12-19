@@ -92,6 +92,14 @@ function Occupant({ occupant, unit, tools }: { occupant: OccupantCard; unit: Uni
   );
 }
 
+/** A room's name for messages and headings: the name alone, or with its building when another building has a room of the same name (Boys 103 and Girls 103). */
+export function unitLabel(groups: readonly RoomGroup[], unit: UnitCard): string {
+  const same = groups.filter((group) => group.units.some((candidate) => candidate.name === unit.name));
+  if (same.length < 2) return unit.name;
+  const own = groups.find((group) => group.units.some((candidate) => candidate.eventUnitId === unit.eventUnitId));
+  return own ? `${own.name} ${unit.name}` : unit.name;
+}
+
 export function Room({ unit, eventId, tools, title = unit.name }: { unit: UnitCard; eventId: string; tools: RoomTools; /** What the room is called in its heading and buttons; the name alone when the panel already says which building. */ title?: string }) {
   const placing = tools.form?.kind === "place" && tools.form.unitId === unit.eventUnitId;
   const unplaced = tools.people.filter(isUnplacedActive);
@@ -175,7 +183,7 @@ export function useRoomTools({ eventId, nights, people, groups, onWorkspace }: {
   async function confirmSpecialUse(unit: UnitCard, person: PersonCard) {
     if (!unit.specialUse) return false;
     const yes = await confirm({
-      title: `${unit.name} is a special-use room`,
+      title: `${unitLabel(groups, unit)} is a special-use room`,
       body: <p>It is set aside for a particular group. Place {person.name} there anyway?</p>,
       confirmLabel: "Yes, place them there",
       cancelLabel: "No, keep my selection",
@@ -197,7 +205,7 @@ export function useRoomTools({ eventId, nights, people, groups, onWorkspace }: {
         const confirmed = await confirmSpecialUse(unit, person);
         if (confirmed === null) return;
         const placement = placementFor(person, nights, { kind: "UNIT", eventUnitId: unit.eventUnitId }, "ASSIGN", confirmed);
-        await send(unit, singlePlaceBody(placement, defaultAssignReason), `${person.name} placed in ${unit.name}.`, unit.eventUnitId);
+        await send(unit, singlePlaceBody(placement, defaultAssignReason), `${person.name} placed in ${unitLabel(groups, unit)}.`, unit.eventUnitId);
       })();
     },
     move: (occupant, from, reason, target) => {

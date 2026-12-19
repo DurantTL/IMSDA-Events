@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { unitLabel } from "@/components/lodging-map-room-panel";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,7 +175,7 @@ describe("LodgingFloorPlan (#779)", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { method: string; body: string }];
     expect(url).toBe("/api/events/evt_1/lodging/assignments");
     expect(JSON.parse(init.body).placements[0]).toMatchObject({ occupant: { kind: "ATTENDEE", id: "id-p2" }, place: { kind: "UNIT", eventUnitId: "id-boys-103" }, mode: "ASSIGN" });
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Sam Sample placed in 103.");
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("Sam Sample placed in Boys Dorm 103.");
     expect(byText(container, "103Full")).toBeTruthy();
   });
 });
@@ -190,5 +191,19 @@ describe("floor plan guards (#779)", () => {
     const source = readFileSync("components/lodging-floor-plan.tsx", "utf8");
     expect(source).toContain('from "@/components/lodging-map-room-panel"');
     expect(source).not.toMatch(/\bfetch\(|callLodging\(/);
+  });
+});
+
+describe("unitLabel", () => {
+  const unit = (id: string, name: string) => ({ eventUnitId: id, name }) as never;
+  const groups = [
+    { key: "boys", name: "Boys Dorm", units: [unit("b103", "103"), unit("b301", "301")] },
+    { key: "girls", name: "Girls Dorm", units: [unit("g103", "103"), unit("g301", "301")] },
+    { key: "heritage", name: "Wildlife Inn", units: [unit("w1", "Moose")] },
+  ];
+  it("adds the building only when another building has a room of the same name", () => {
+    expect(unitLabel(groups, groups[0]!.units[0]!)).toBe("Boys Dorm 103");
+    expect(unitLabel(groups, groups[1]!.units[1]!)).toBe("Girls Dorm 301");
+    expect(unitLabel(groups, groups[2]!.units[0]!)).toBe("Moose");
   });
 });
