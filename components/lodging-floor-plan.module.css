@@ -1,0 +1,59 @@
+/* Staff floor plan for lodging (#779): building and floor tabs, rooms either side of a hallway, RV sites and tent areas. */
+
+.plan { display: grid; gap: 16px; min-width: 0; }
+.body { display: grid; gap: 12px; min-width: 0; }
+.heading { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); }
+.note { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.tab { box-sizing: border-box; min-height: 44px; display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); text-align: left; }
+.tab[aria-pressed="true"] { border-color: var(--imsda-navy); box-shadow: 0 0 0 2px var(--imsda-navy); font-weight: 700; }
+.tabName { font-weight: 700; overflow-wrap: anywhere; }
+.tabMeta { color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+
+.hallBox { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--surface, #fff); }
+.hallTitle { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+
+/* Two columns of rooms either side of a hallway strip. They stay two columns on a phone: each room is narrow but never clipped. */
+.hall { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: 8px; align-items: stretch; min-width: 0; }
+.corridor { display: flex; align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--green-soft); border: 1px dashed var(--line); color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.corridor span { writing-mode: vertical-rl; white-space: nowrap; }
+
+.cells { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; margin: 0; padding: 0; list-style: none; min-width: 0; }
+
+.rv { display: grid; gap: 8px; min-width: 0; }
+.rv > .cells { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.rvBottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
+.rvCentre { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: var(--radius-sm); background: var(--green-soft); border: 1px dashed var(--line); color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+@media (max-width: 480px) { .rvBottom { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .rvCentre { display: none; } }
+
+.body > .cells, .hallBox > .cells { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+
+.cell {
+  box-sizing: border-box; width: 100%; min-width: 44px; min-height: 44px; padding: 4px 8px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  border: 2px solid var(--line); border-radius: var(--radius-sm); background: var(--surface, #fff); color: var(--ink);
+  font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.15; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.cell:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.cell[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
+.cellName { font-weight: 700; }
+.cellStatus { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+
+/* Colour plus a border style and the status word, so status never rests on colour alone. */
+.cell[data-status="AVAILABLE"] { background: var(--green-soft); border-color: var(--green); border-style: solid; }
+.cell[data-status="PARTIAL"] { background: var(--imsda-gold-soft); border-color: var(--gold-text); border-style: double; border-width: 4px; }
+.cell[data-status="FULL"] { background: var(--coral-soft); border-color: var(--coral); border-style: solid; border-width: 4px; }
+.cell[data-status="OVER"] { background: var(--coral-soft); border-color: var(--coral); border-style: dashed; border-width: 4px; }
+.cell[data-status="HELD"] { background: var(--imsda-purple-soft); border-color: var(--imsda-purple); border-style: dashed; }
+.cell[data-status="UNAVAILABLE"] { background: var(--surface, #fff); border-color: var(--muted); border-style: dotted; }
+.cell[data-status="NOT_ASSIGNABLE"] { background: var(--surface, #fff); border-color: var(--line); border-style: solid; color: var(--muted); }
+
+.swatch { display: inline-block; box-sizing: border-box; width: 16px; height: 16px; border-radius: var(--radius-sm); border: 2px solid var(--line); }
+.swatch[data-status="AVAILABLE"] { background: var(--green-soft); border-color: var(--green); }
+.swatch[data-status="PARTIAL"] { background: var(--imsda-gold-soft); border-color: var(--gold-text); border-style: double; }
+.swatch[data-status="FULL"] { background: var(--coral-soft); border-color: var(--coral); }
+.swatch[data-status="OVER"] { background: var(--coral-soft); border-color: var(--coral); border-style: dashed; }
+.swatch[data-status="HELD"] { background: var(--imsda-purple-soft); border-color: var(--imsda-purple); border-style: dashed; }
+.swatch[data-status="UNAVAILABLE"] { background: transparent; border-color: var(--muted); border-style: dotted; }
+.swatch[data-status="NOT_ASSIGNABLE"] { background: transparent; border-color: var(--line); }
