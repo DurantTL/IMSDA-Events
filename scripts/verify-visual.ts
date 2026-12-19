@@ -308,7 +308,11 @@ async function main() {
         const roleSpecs = specs.filter((spec) => spec.role === role);
         const context = await browser.newContext({
           viewport: { width, height: viewportHeights[width] ?? 800 },
-          hasTouch: width <= 768,
+          // No touch emulation: a touch screen makes newer Chrome builds report a coarse pointer, and app/globals.css then
+          // forces every text field to 16px (the iOS zoom rule), which changed five 390 px pictures when the runner's Chrome
+          // went from 158 to 159. Without it the pointer is fine on every build, as in the saved pictures. The pages read
+          // nothing else from touch (maxTouchPoints only matters above 1 on a Mac).
+          hasTouch: false,
           deviceScaleFactor: 1,
           reducedMotion: "reduce",
           colorScheme: "light",

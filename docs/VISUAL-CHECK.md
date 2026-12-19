@@ -21,6 +21,8 @@ not replace them.
 - **Database times.** A database default (`now()`) ignores that clock, so the script moves every such time back to the fixed
   time after it writes its few synthetic rows (`scripts/support/visual-fixture.ts`). This **rewrites times on the database it
   runs against**: use a freshly seeded throwaway local database. It refuses anything that is not local and seeded.
+- **Fine pointer.** The browser has no touch emulation, so it reports a fine pointer at 390 px as well. With touch on, newer Chrome
+  builds report a coarse pointer and the 16px text-field rule in `app/globals.css` changes every form page.
 - **Calm page.** Motion is off, the caret is hidden, fonts and the loading screen are waited out, and a picture is retaken until
   two in a row are identical. Anything random on a page (a QR code, a token) is painted over with a `mask` in the page list.
 
