@@ -86,7 +86,7 @@ export const campHeritageTemplate: LodgingPropertySeed = {
     },
     {
       key: "rv-sites",
-      name: "RV sites on Camp Heritage Road",
+      name: "Heritage Road RV sites",
       units: Array.from({ length: heritageRoadRvSiteCount }, (_, index): LodgingUnitSeed => ({
         key: `heritage-rv-${index + 1}`,
         name: `RV site ${index + 1}`,

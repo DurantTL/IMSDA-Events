@@ -123,7 +123,7 @@ async function main() {
   const holdDefaults = herUnits.filter((unit) => unit.defaultHoldReason).map((unit) => unit.key).sort();
   assert(holdDefaults.join() === "lakeview-starlight,lakeview-sunset,medicine-nurses-room", "cooks and nurse rooms carry default holds");
   assert(!herUnits.some((unit) => /house/i.test(unit.name) || /house/i.test(unit.building.name)), "Camp Heritage House is not in the inventory");
-  const heritageRv = herUnits.filter((unit) => unit.building.key === "rv-sites").sort((left, right) => left.key.localeCompare(right.key));
+  const heritageRv = herUnits.filter((unit) => unit.building.key === "rv-sites");
   assert(heritageRv.length === 7 && heritageRv.every((unit) => unit.kind === "RV_SITE" && !unit.isArea && unit.defaultCapacity === 1), "Camp Heritage has seven numbered RV sites along Camp Heritage Road, one each");
   const bottomBunks = herUnits
     .filter((unit) => ["wildlife-inn", "generals-quarters", "four-seasons-cabins", "medicine-lodge"].includes(unit.building.key) && unit.key !== "medicine-nurses-room")

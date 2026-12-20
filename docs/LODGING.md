@@ -117,8 +117,8 @@ any other property shows a plain "no map yet" message.
   polite live region. The waitlist, households, "fill this room", expected guests,
   cancel, stay changes and transfer stay on Assignments (each room links there).
 - **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
-  known spot, so they appear in the list only. The "RV sites on Camp Heritage Road"
-  building has one pin at the south end of the row, and its panel lists sites 1 to 7
+  known spot, so they appear in the list only. The "Heritage Road RV sites"
+  building has one pin at the south-east end of the row, and its panel lists sites 1 to 7
   (Shady Oak is a separate counted area).
 
 ## Per event
