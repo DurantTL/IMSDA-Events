@@ -27,6 +27,8 @@ export const campHeritageMapLayout: CampusMapLayout = {
   },
   buildings: {
     "wildlife-inn": spot(1230, 650),
+    // The pads sit along Camp Heritage Road beside the "RV Sites" label; the pin is at the south end of the row.
+    "rv-sites": spot(1380, 1075),
     "lakeview-lodge": spot(740, 560),
     "generals-quarters": spot(1370, 880),
     "four-seasons-cabins": spot(1060, 440),

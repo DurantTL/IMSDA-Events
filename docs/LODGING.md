@@ -63,7 +63,9 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
   for the cooks), Generals Quarters, Four Seasons Cabins (4), Medicine Lodge
   (Nurses Room held for the nurse), Forest Village (6), Mountain Village (6),
   Goldfinch, Whippoorwill, and Shady Oak as two counted areas (20 full-hookup,
-  20 without electricity). Camp Heritage House is never listed.
+  20 without electricity), and the numbered RV sites along Camp Heritage Road (1 to 7
+  from the south end; two more are planned, see `heritageRoadRvSiteCount` in the
+  template). Camp Heritage House is never listed.
 - **Sunnydale Academy**: Boys Dorm (1st floor 101-105 and 120-123, with
   106 and 107 as storage that is never assignable; 2nd 201-205, 207, 209-216;
   3rd 301-303, 305, 307-316), Girls Dorm (1st 101-108 from the legacy tool, 2nd
@@ -115,8 +117,9 @@ any other property shows a plain "no map yet" message.
   polite live region. The waitlist, households, "fill this room", expected guests,
   cancel, stay changes and transfer stay on Assignments (each room links there).
 - **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
-  known spot, so they appear in the list only, and the RV sites are not numbered on
-  the map (Shady Oak is one counted area on the "RV Sites" strip).
+  known spot, so they appear in the list only. The "RV sites on Camp Heritage Road"
+  building has one pin at the south end of the row, and its panel lists sites 1 to 7
+  (Shady Oak is a separate counted area).
 
 ## Per event
 
