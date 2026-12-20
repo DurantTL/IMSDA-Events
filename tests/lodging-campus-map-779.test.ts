@@ -61,7 +61,12 @@ describe("campus map layout (#779)", () => {
     for (const point of Object.values(campHeritageMapLayout.buildings)) {
       if (point) { expect(point.x).toBeGreaterThan(0); expect(point.x).toBeLessThan(100); expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(100); }
     }
-    expect(campHeritageMapLayout.buildings["other-cabins"]).toBeNull();
+    // Goldfinch and Whippoorwill are bird-named girls' cabins: their pin sits just below Mountain Village (the Girls' Village).
+    const birds = campHeritageMapLayout.buildings["other-cabins"];
+    const girls = campHeritageMapLayout.buildings["mountain-village"];
+    expect(birds).not.toBeNull();
+    expect(Math.abs(birds!.x - girls!.x)).toBeLessThan(3);
+    expect(birds!.y - girls!.y).toBeGreaterThan(3);
   });
   it("serves an image that is committed to public/", () => {
     expect(campHeritageMapLayout.image.src).toBe("/lodging/camp-heritage-campus-map.webp");
@@ -87,7 +92,7 @@ describe("buildCampusMapView (#779)", () => {
       building("not-in-layout", "Somewhere new", [unit("HELD")]),
     ]), campHeritageMapLayout);
     expect(map.buildings.map((entry) => [entry.key, entry.status, entry.point !== null])).toEqual([
-      ["wildlife-inn", "PARTLY_FULL", true], ["other-cabins", "AVAILABLE", false], ["not-in-layout", "HELD", false],
+      ["wildlife-inn", "PARTLY_FULL", true], ["other-cabins", "AVAILABLE", true], ["not-in-layout", "HELD", false],
     ]);
     expect(map.availableRooms).toBe(2);
     expect(map.totalRooms).toBe(4);
@@ -98,7 +103,7 @@ describe("buildCampusMapView (#779)", () => {
 describe("LodgingCampusMap markup (#779)", () => {
   const map = buildCampusMapView(view([
     building("wildlife-inn", "Wildlife Inn", [unit("FULL", { name: "Moose", capacity: 4, holdReasons: ["Held for the nurse"], occupants: [occupant({ groundFloorNeeded: true })] })]),
-    building("other-cabins", "Other cabins", [unit("AVAILABLE", { name: "Goldfinch" })]),
+    building("somewhere-new", "Somewhere new", [unit("AVAILABLE", { name: "Goldfinch" })]),
   ], true), campHeritageMapLayout);
   const markup = renderToStaticMarkup(createElement(LodgingCampusMap, { map, eventId: "evt 1" }));
 
@@ -106,7 +111,7 @@ describe("LodgingCampusMap markup (#779)", () => {
     expect(markup).toContain('aria-label="Wildlife Inn Full: Full, 0 of 1 room available"');
     expect(markup).toContain("<strong>1 available</strong>");
     expect((markup.match(/<button/g) ?? []).length).toBe(3);
-    expect(markup).toContain("Other cabins");
+    expect(markup).toContain("Somewhere new");
     expect(markup).toContain("Not shown on the picture");
     expect(markup).toContain('alt="Illustrated map of the Camp Heritage campus');
   });

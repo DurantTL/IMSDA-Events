@@ -114,9 +114,11 @@ any other property shows a plain "no map yet" message.
   map updates from the workspace the route returns and the result is read out in a
   polite live region. The waitlist, households, "fill this room", expected guests,
   cancel, stay changes and transfer stay on Assignments (each room links there).
-- **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
-  known spot, so they appear in the list only, and the RV sites are not numbered on
-  the map (Shady Oak is one counted area on the "RV Sites" strip).
+- **Goldfinch and Whippoorwill** (the "Other cabins" building) are bird-named girls'
+  cabins (Caleb: boys' cabins carry animal names, girls' carry bird names), so their pin
+  sits just below Mountain Village, the Girls' Village. They are not drawn on the picture.
+- **Still open:** the RV sites are not numbered on the map (Shady Oak is one counted
+  area on the "RV Sites" strip).
 
 ## Per event
 

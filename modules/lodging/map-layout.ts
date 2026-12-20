@@ -34,8 +34,8 @@ export const campHeritageMapLayout: CampusMapLayout = {
     "forest-village": spot(1560, 700),
     "mountain-village": spot(1040, 1040),
     "shady-oak-campground": spot(1450, 950),
-    // Goldfinch and Whippoorwill are not on the illustrated map.
-    "other-cabins": null,
+    // Goldfinch and Whippoorwill are not drawn on the picture. Girls' cabins carry bird names (Caleb, Dec 19), so their pin sits just below Mountain Village, the Girls' Village.
+    "other-cabins": spot(1040, 1115),
   },
 };
 
