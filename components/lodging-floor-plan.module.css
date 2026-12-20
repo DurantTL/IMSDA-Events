@@ -22,7 +22,7 @@
 .cells { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; margin: 0; padding: 0; list-style: none; min-width: 0; }
 
 .rv { display: grid; gap: 8px; min-width: 0; }
-.rv > .cells { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.rv > .cells { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); }
 .rvBottom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 8px; min-width: 0; }
 .rvCentre { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: var(--radius-sm); background: var(--green-soft); border: 1px dashed var(--line); color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 @media (max-width: 480px) { .rvBottom { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .rvCentre { display: none; } }
