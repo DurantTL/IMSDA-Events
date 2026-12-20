@@ -49,7 +49,7 @@ describe("property templates", () => {
     expect(seedCapacity(find(heritage, "goldfinch"))).toBe(6);
     expect(unitsOf(heritage, "wildlife-inn")).toHaveLength(6);
     expect(unitsOf(heritage, "forest-village")).toHaveLength(6);
-    expect(unitsOf(heritage, "mountain-village")).toHaveLength(6);
+    expect(unitsOf(heritage, "mountain-village")).toHaveLength(8); // six named cabins plus Goldfinch and Whippoorwill
     const shady = unitsOf(heritage, "shady-oak-campground");
     expect(shady.map((unit) => [unit.isArea, seedCapacity(unit)])).toEqual([[true, 20], [true, 20]]);
   });

@@ -27,8 +27,8 @@ export const campHeritageMapLayout: CampusMapLayout = {
   },
   buildings: {
     "wildlife-inn": spot(1230, 650),
-    // The pads run along Camp Heritage Road beside the "RV Sites" label; the pin sits at the lower (south-east) end of the row, clear of Mountain Village.
-    "rv-sites": spot(1480, 1085),
+    // The pads run along Camp Heritage Road beside the "RV Sites" label. The pin sits in the trees just south of the road, where it covers no label of the picture and clears Mountain Village.
+    "rv-sites": spot(1390, 1130),
     "lakeview-lodge": spot(740, 560),
     "generals-quarters": spot(1370, 880),
     "four-seasons-cabins": spot(1060, 440),
@@ -36,8 +36,6 @@ export const campHeritageMapLayout: CampusMapLayout = {
     "forest-village": spot(1560, 700),
     "mountain-village": spot(1040, 1040),
     "shady-oak-campground": spot(1450, 950),
-    // Goldfinch and Whippoorwill are not on the illustrated map.
-    "other-cabins": null,
   },
 };
 

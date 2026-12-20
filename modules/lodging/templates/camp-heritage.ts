@@ -74,12 +74,9 @@ export const campHeritageTemplate: LodgingPropertySeed = {
     {
       key: "mountain-village",
       name: "Mountain Village",
-      units: ["Nuthatch", "Chickadee", "Robin", "Dove", "Cardinal", "Bluebird"].map((name) => cabin(`mountain-village-${name.toLowerCase()}`, name)),
-    },
-    {
-      key: "other-cabins",
-      name: "Other cabins",
+      // Girls' cabins carry bird names, so Goldfinch and Whippoorwill belong here (Caleb, Dec 20). Their unit keys are unchanged.
       units: [
+        ...["Nuthatch", "Chickadee", "Robin", "Dove", "Cardinal", "Bluebird"].map((name) => cabin(`mountain-village-${name.toLowerCase()}`, name)),
         cabin("goldfinch", "Goldfinch", ["TWIN_BUNK", "TWIN_BUNK", "DOUBLE"]),
         cabin("whippoorwill", "Whippoorwill"),
       ],

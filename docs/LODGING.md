@@ -62,7 +62,7 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
 - **Camp Heritage**: Wildlife Inn (6), Lakeview Lodge (Sunset, Starlight; held
   for the cooks), Generals Quarters, Four Seasons Cabins (4), Medicine Lodge
   (Nurses Room held for the nurse), Forest Village (6), Mountain Village (6),
-  Goldfinch, Whippoorwill, and Shady Oak as two counted areas (20 full-hookup,
+  Goldfinch and Whippoorwill (both inside Mountain Village, the Girls' Village: girls' cabins carry bird names, boys' animal names), and Shady Oak as two counted areas (20 full-hookup,
   20 without electricity), and the numbered RV sites along Camp Heritage Road (1 to 7
   from the south end; two more are planned, see `heritageRoadRvSiteCount` in the
   template). Camp Heritage House is never listed.
@@ -116,10 +116,10 @@ any other property shows a plain "no map yet" message.
   map updates from the workspace the route returns and the result is read out in a
   polite live region. The waitlist, households, "fill this room", expected guests,
   cancel, stay changes and transfer stay on Assignments (each room links there).
-- **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
-  known spot, so they appear in the list only. The "Heritage Road RV sites"
-  building has one pin at the south-east end of the row, and its panel lists sites 1 to 7
-  (Shady Oak is a separate counted area).
+- **Cabins and RV sites:** Goldfinch and Whippoorwill are listed with Mountain Village, so
+  they have no pin of their own. The "Heritage Road RV sites" building has one pin just
+  south of the road, placed where it covers no label of the picture, and its panel lists
+  sites 1 to 7 (Shady Oak is a separate counted area).
 
 ## Per event
 
