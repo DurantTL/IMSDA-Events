@@ -17,7 +17,7 @@ function describeChange(change: StaffProfileChange) {
  * does a staff correction of address or emergency contact. The current address and emergency contact are not loaded
  * here: each account's correction fetches them only when it is opened.
  */
-export function ProfileUpdatesReview({ changes, accounts, slice }: { changes: StaffProfileChange[]; accounts: StaffCorrectableAccount[]; slice: StaffProfileChangeSlice }) {
+export function ProfileUpdatesReview({ changes, accounts, slice, openAccountId }: { changes: StaffProfileChange[]; accounts: StaffCorrectableAccount[]; slice: StaffProfileChangeSlice; openAccountId?: string }) {
   const pageHref = (target: number) => (target <= 1 ? "/people/profile-updates" : `/people/profile-updates?page=${target}`);
   if (changes.length === 0) {
     return (
@@ -32,7 +32,7 @@ export function ProfileUpdatesReview({ changes, accounts, slice }: { changes: St
         >
           Changes appear here when an attendee edits their saved profile or updates it from a registration. Nothing needs your attention now.
         </EmptyState>
-        <ProfileAccountSearch />
+        <ProfileAccountSearch openAccountId={openAccountId} />
       </div>
     );
   }
@@ -68,7 +68,7 @@ export function ProfileUpdatesReview({ changes, accounts, slice }: { changes: St
           ))}
         </ul>
       </section>
-      <ProfileAccountSearch />
+      <ProfileAccountSearch openAccountId={openAccountId} />
     </div>
   );
 }

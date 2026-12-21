@@ -4,6 +4,7 @@ export type LodgingErrorCode =
   | "PROPERTY_ALREADY_SET"
   | "NO_PROPERTY"
   | "UNIT_NOT_FOUND"
+  | "CAPACITY_NEEDED"
   | "HOLD_NOT_FOUND"
   | "HOLD_RELEASED"
   | "HOLD_OVERLAP"
@@ -112,6 +113,7 @@ export function lodgingErrorStatus(code: LodgingErrorCode) {
     case "PLACEHOLDER_IN_USE":
     case "ALREADY_ASSIGNED":
     case "UNIT_OUT_OF_SERVICE":
+    case "CAPACITY_NEEDED":
     case "UNIT_FULL":
     case "SPECIAL_USE_UNCONFIRMED":
     case "PLAN_CHANGED":

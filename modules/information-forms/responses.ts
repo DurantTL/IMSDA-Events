@@ -10,6 +10,7 @@ import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { sendInformationFormSubmittedAlert } from "@/modules/information-forms/submission-alert";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { debriefFormAccess, hasAnsweredDebrief } from "@/modules/event-debriefs/access";
+import { withLiveDirectory } from "@/modules/information-forms/live-directory";
 import { toCsv } from "@/modules/reporting/csv";
 import { answersMatchSearch, hasResponseFilters, NO_RESPONSE_FILTERS, RESPONSE_READ_LIMIT, responseDateBounds, summarizeResponses, type ResponseFilters } from "@/modules/information-forms/response-filters";
 
@@ -392,7 +393,8 @@ export async function storeInformationFormResponse(input: {
   if (debrief.kind === "ALLOWED" && input.attendeeAccountId && await hasAnsweredDebrief(form.id, input.attendeeAccountId)) {
     throw new InformationFormError("ALREADY_ANSWERED", "You have already answered this form. Thank you.");
   }
-  const definition = parseInformationFormDefinition(version.definition);
+  // Club, church and school pickers take their choices from the live directory, the same list the fill page showed.
+  const definition = await withLiveDirectory(parseInformationFormDefinition(version.definition));
   // A display-only form (#2185) shows information and has nothing to answer, so no answer is stored whatever page sent it.
   if (isDisplayOnlyDefinition(definition)) throw new InformationFormError("NOT_ALLOWED", "This form only shows information. It does not take answers.");
   // Only keys the version asks (and shows) are kept, so a stray key can never be stored.

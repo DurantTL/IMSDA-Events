@@ -62,10 +62,12 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
 - **Camp Heritage**: Wildlife Inn (6), Lakeview Lodge (Sunset, Starlight; held
   for the cooks), Generals Quarters, Four Seasons Cabins (4), Medicine Lodge
   (Nurses Room held for the nurse), Forest Village (6), Mountain Village (6),
-  Goldfinch, Whippoorwill, and Shady Oak as two counted areas (20 full-hookup,
-  20 without electricity). Camp Heritage House is never listed.
+  Goldfinch and Whippoorwill (both inside Mountain Village, the Girls' Village: girls' cabins carry bird names, boys' animal names), and Shady Oak as two counted areas (20 full-hookup,
+  20 without electricity), and the numbered RV sites along Camp Heritage Road (1 to 7
+  from the south end, all with hookups but 30 or 50 amp is not recorded; two more are planned, see `heritageRoadRvSiteCount` in the
+  template). Camp Heritage House is never listed.
 - **Sunnydale Academy**: Boys Dorm (1st floor 101-105 and 120-123, with
-  106 and 107 as storage that is never assignable; 2nd 201-205, 207, 209-216;
+  106 and 107 as storage that starts unavailable with nothing to sleep on, and that staff can turn on for an event and give a capacity; 2nd 201-205, 207, 209-216;
   3rd 301-303, 305, 307-316), Girls Dorm (1st 101-108 from the legacy tool, 2nd
   201-205, 207, 211, 213-228, 3rd 301-305, 307, 311-318), the conference center
   (CC-01 queen sleeps 2, CC-02 two doubles sleeps 4, CC-1A and CC-1B one twin
@@ -114,9 +116,10 @@ manage registrations). It appears for events whose property has a layout in
   map updates from the workspace the route returns and the result is read out in a
   polite live region. The waitlist, households, "fill this room", expected guests,
   cancel, stay changes and transfer stay on Assignments (each room links there).
-- **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
-  known spot, so they appear in the list only, and the RV sites are not numbered on
-  the map (Shady Oak is one counted area on the "RV Sites" strip).
+- **Cabins and RV sites:** Goldfinch and Whippoorwill are listed with Mountain Village, so
+  they have no pin of their own. The "Heritage Road RV sites" building has one pin just
+  south of the road, placed where it covers no label of the picture, and its panel lists
+  sites 1 to 7 (Shady Oak is a separate counted area).
 
 ## Per event
 
@@ -139,7 +142,11 @@ version therefore never silently changes a live event's capacity. It reaches
 an event only through the explicit, audited **Update to latest property
 layout** action (`POST .../lodging/layout`, CONFIGURE_EVENT), which refreshes
 the snapshots and adds units the template introduced, keeping overrides,
-unavailable flags and holds. A unit the new layout drops is marked **Retired**
+unavailable flags and holds (one exception: a unit that was not assignable and
+becomes a room kept out of service by default, such as Sunnydale's storage
+rooms 106 and 107, starts unavailable, and the audit entry lists it under
+`unitsClosedByDefault`). Opening a room that sleeps nobody needs a capacity set
+in the same step. A unit the new layout drops is marked **Retired**
 and stays visible while it still has an active hold; otherwise it is hidden.
 
 ### Default holds and the event's dates
@@ -172,7 +179,7 @@ and `lastNight` can narrow or widen that.
 `projectAvailability` (`modules/lodging/domain.ts`) is pure and deterministic.
 For each unit and night, the first match wins:
 
-1. **NOT_ASSIGNABLE**: storage, or a retired unit;
+1. **NOT_ASSIGNABLE**: a retired unit, or a unit a template marks never assignable (none today: Sunnydale's storage rooms 106 and 107 are usable, they only start unavailable);
 2. **INACTIVE**: outside the unit's effective dates (`activeFrom`/`activeUntil`, reserved: nothing sets them yet);
 3. **UNAVAILABLE**: the unavailable flag (a closure);
 4. **HELD**: an unreleased hold covers the night;

@@ -17,10 +17,17 @@ function cabin(key: string, name: string, beds: readonly LodgingBedType[] = cabi
   return { key, name, kind: "ROOM", bathroom: "BATHHOUSE", linensProvided: false, beds };
 }
 
+/**
+ * The RV sites along Camp Heritage Road, numbered from the south end (Caleb, Dec 19). Seven today and two more are planned:
+ * to add them, raise this to 9 and bump the template `version` so `npm run lodging:sync` brings the new sites in. Every site has
+ * hookups; which are 30 amp and which are 50 amp is not known yet (Caleb, Dec 20).
+ */
+const heritageRoadRvSiteCount = 7;
+
 export const campHeritageTemplate: LodgingPropertySeed = {
   key: "camp-heritage",
   name: "Camp Heritage",
-  version: 1,
+  version: 2,
   buildings: [
     {
       key: "wildlife-inn",
@@ -67,15 +74,23 @@ export const campHeritageTemplate: LodgingPropertySeed = {
     {
       key: "mountain-village",
       name: "Mountain Village",
-      units: ["Nuthatch", "Chickadee", "Robin", "Dove", "Cardinal", "Bluebird"].map((name) => cabin(`mountain-village-${name.toLowerCase()}`, name)),
-    },
-    {
-      key: "other-cabins",
-      name: "Other cabins",
+      // Girls' cabins carry bird names, so Goldfinch and Whippoorwill belong here (Caleb, Dec 20). Their unit keys are unchanged.
       units: [
+        ...["Nuthatch", "Chickadee", "Robin", "Dove", "Cardinal", "Bluebird"].map((name) => cabin(`mountain-village-${name.toLowerCase()}`, name)),
         cabin("goldfinch", "Goldfinch", ["TWIN_BUNK", "TWIN_BUNK", "DOUBLE"]),
         cabin("whippoorwill", "Whippoorwill"),
       ],
+    },
+    {
+      key: "rv-sites",
+      name: "Heritage Road RV sites",
+      units: Array.from({ length: heritageRoadRvSiteCount }, (_, index): LodgingUnitSeed => ({
+        key: `heritage-rv-${index + 1}`,
+        name: `RV site ${index + 1}`,
+        kind: "RV_SITE",
+        capacity: 1,
+        notes: "Along Camp Heritage Road, numbered from the south end. Has hookups; 30 or 50 amp is not recorded.",
+      })),
     },
     {
       key: "shady-oak-campground",

@@ -105,11 +105,11 @@ async function main() {
   const sunUnits = await prisma.lodgingUnit.findMany({ where: { propertyId: sunnydale.id }, include: { building: true, beds: true } });
   const byKey = new Map(sunUnits.map((unit) => [unit.key, unit]));
   const inBuilding = (key: string) => sunUnits.filter((unit) => unit.building.key === key);
-  assert(inBuilding("boys-dorm").filter((unit) => unit.assignable).length === 37, "Boys Dorm has 37 assignable rooms");
+  assert(inBuilding("boys-dorm").filter((unit) => unit.assignable).length === 39, "Boys Dorm has 39 assignable rooms (106 and 107 start unavailable as storage)");
   assert(inBuilding("girls-dorm").length === 45, "Girls Dorm has 45 rooms");
   assert(inBuilding("conference-center").length === 4, "the conference center has 4 rooms");
   assert(sunUnits.filter((unit) => unit.kind === "RV_SITE").length === 18, "Sunnydale has 18 RV sites");
-  assert(byKey.get("boys-106")?.assignable === false && byKey.get("boys-107")?.assignable === false, "Boys 106 and 107 are storage");
+  assert(byKey.get("boys-106")?.assignable === true && byKey.get("boys-107")?.assignable === true && byKey.get("boys-106")?.defaultUnavailable === true && byKey.get("boys-107")?.defaultUnavailable === true, "Boys 106 and 107 are storage by default: usable, but unavailable until staff turn them on");
   assert(["boys-121", "boys-210", "boys-212"].every((key) => byKey.get(key)?.defaultUnavailable === true), "Boys 121, 210 and 212 are unavailable by default");
   assert(byKey.get("boys-122")?.floor === 1 && byKey.get("boys-123")?.floor === 1, "Boys 120-123 are on the 1st floor");
   assert(["boys-314", "boys-315", "boys-316"].every((key) => byKey.get(key)?.specialUse && byKey.get(key)?.defaultCapacity === 8), "Boys 314-316 are special use, cap 8");
@@ -123,6 +123,8 @@ async function main() {
   const holdDefaults = herUnits.filter((unit) => unit.defaultHoldReason).map((unit) => unit.key).sort();
   assert(holdDefaults.join() === "lakeview-starlight,lakeview-sunset,medicine-nurses-room", "cooks and nurse rooms carry default holds");
   assert(!herUnits.some((unit) => /house/i.test(unit.name) || /house/i.test(unit.building.name)), "Camp Heritage House is not in the inventory");
+  const heritageRv = herUnits.filter((unit) => unit.building.key === "rv-sites");
+  assert(heritageRv.length === 7 && heritageRv.every((unit) => unit.kind === "RV_SITE" && !unit.isArea && unit.defaultCapacity === 1), "Camp Heritage has seven numbered RV sites along Camp Heritage Road, one each");
   const bottomBunks = herUnits
     .filter((unit) => ["wildlife-inn", "generals-quarters", "four-seasons-cabins", "medicine-lodge"].includes(unit.building.key) && unit.key !== "medicine-nurses-room")
     .reduce((total, unit) => total + unit.beds.filter((bed) => bed.type === "QUEEN" || bed.type === "TWIN_BUNK").length, 0);
@@ -185,7 +187,7 @@ async function main() {
   const unitView = (key: string) => view.buildings.flatMap((building) => building.units).find((unit) => unit.key === key)!;
   const rowId = (key: string) => unitView(key).eventUnitId;
   assert(unitView("boys-121").nightStatuses.every((status) => status === "UNAVAILABLE"), "Boys 121 is unavailable by default but still in the inventory");
-  assert(unitView("boys-106").nightStatuses.every((status) => status === "NOT_ASSIGNABLE"), "storage is never available");
+  assert(unitView("boys-106").nightStatuses.every((status) => status === "UNAVAILABLE"), "storage starts unavailable");
   assert(unitView("boys-101").nightCapacities.every((value) => value === 2), "a dorm room sleeps 2");
   assert(unitView("tent-camping").nightCapacities.every((value) => value === null), "tent camping has no fixed limit");
 
@@ -336,10 +338,12 @@ async function main() {
         { key: "u1", name: "U1", kind: "ROOM", beds: ["TWIN"], defaultHold: { kind: "STAFF", reason: "Held for the check" } },
         { key: "u2", name: "U2", kind: "ROOM", beds: ["TWIN"] },
         { key: "u4", name: "U4", kind: "ROOM", beds: ["TWIN"] },
+        { key: "u5", name: "U5", kind: "ROOM", beds: [], capacity: 0, assignable: false },
       ]
       : [
         { key: "u1", name: "U1", kind: "ROOM", beds: ["QUEEN", "QUEEN"], defaultHold: { kind: "STAFF", reason: "Held for the check" } },
         { key: "u3", name: "U3", kind: "ROOM", beds: ["DOUBLE"] },
+        { key: "u5", name: "U5", kind: "ROOM", beds: [], capacity: 0, defaultUnavailable: true },
       ] }],
   });
   await syncLodgingTemplates(prisma, [snap(1)]);
@@ -353,13 +357,20 @@ async function main() {
   assert(snapView.property!.templateVersion === 1 && snapView.property!.currentTemplateVersion === 2, "the event stays on version 1 while version 2 exists");
   assert((await snapRow("u1"))!.defaultCapacity === 1 && (await snapRow("u1"))!.beds === "1 twin" && !(await snapRow("u3")) && !(await snapRow("u2"))!.retired, "a newer template changes nothing for the live event");
   const layout = await updateEventLayout(eventIds.other, userId, prisma);
-  assert(layout.fromVersion === 1 && layout.toVersion === 2 && layout.unitsAdded === 1 && layout.unitsChanged === 3, `the explicit update applies the new layout, got ${JSON.stringify(layout)}`);
+  assert(layout.fromVersion === 1 && layout.toVersion === 2 && layout.unitsAdded === 1 && layout.unitsChanged === 4, `the explicit update applies the new layout, got ${JSON.stringify(layout)}`);
   snapView = await getLodgingView(eventIds.other, prisma);
   assert(Number(snapView.property!.templateVersion) === 2, "the event is now on version 2");
   assert((await snapRow("u1"))!.defaultCapacity === 4 && (await snapRow("u1"))!.beds === "2 queen" && (await snapRow("u1"))!.capacityOverride === 3, "capacity and beds follow the new layout and the staff override survives");
   assert((await snapRow("u3"))!.beds === "1 double", "a unit the template added appears");
   assert((await snapRow("u2"))?.retired === true && (await snapRow("u2"))!.holds.some((entry) => entry.active), "a retired unit with an active hold stays visible, marked retired");
   assert(!(await snapRow("u4")), "a retired unit with no hold is hidden");
+  assert((await snapRow("u5"))!.nightStatuses.every((status) => status === "UNAVAILABLE"), "a storage room a new layout makes usable starts unavailable, so staff turn it on");
+  let needsCapacity = "";
+  try { await updateEventUnit(eventIds.other, (await snapRow("u5"))!.eventUnitId, userId, { unavailable: false }, prisma); } catch (error) { needsCapacity = (error as { code?: string }).code ?? "other"; }
+  assert(needsCapacity === "CAPACITY_NEEDED", `a room that sleeps nobody cannot be turned on without a capacity, got ${needsCapacity}`);
+  assert(JSON.stringify((await prisma.auditLog.findFirstOrThrow({ where: { eventId: eventIds.other, action: "LODGING_LAYOUT_UPDATED" } })).metadata).includes('"unitsClosedByDefault":["u5"]'), "the audit entry lists the rooms the layout update closed by default");
+  await updateEventUnit(eventIds.other, (await snapRow("u5"))!.eventUnitId, userId, { unavailable: false, capacityOverride: 2 }, prisma);
+  assert((await snapRow("u5"))!.nightStatuses.every((status) => status === "AVAILABLE") && (await snapRow("u5"))!.nightCapacities.every((value) => value === 2), "staff can turn that room on and give it a capacity");
   const layoutAudit = await prisma.auditLog.findFirstOrThrow({ where: { eventId: eventIds.other, action: "LODGING_LAYOUT_UPDATED" } });
   assert(JSON.stringify(layoutAudit.metadata).includes('"fromVersion":1') && JSON.stringify(layoutAudit.metadata).includes('"toVersion":2') && layoutAudit.actorUserId === userId, "the layout update is audited with versions and actor");
 

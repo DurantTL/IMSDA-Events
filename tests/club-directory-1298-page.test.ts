@@ -82,6 +82,14 @@ describe("staff club directory page", () => {
     expect(html).toContain('<h3 translate="no">Synthetic Club 00</h3>');
   });
 
+  it("offers the delete and deactivate page on each card to system administrators only", async () => {
+    expect(await render()).not.toContain("/admin/organizations?kind=CLUB");
+    mocks.session.mockResolvedValue({ user: { id: "synthetic-sysadmin", globalRole: "SYSTEM_ADMIN" } });
+    const html = await render();
+    expect(html).toContain("/admin/organizations?kind=CLUB&amp;q=Synthetic%20Club%2000");
+    expect(html).toContain("Edit, deactivate or delete");
+  });
+
   it("drops search and attention from report links but keeps the year (#1304)", async () => {
     const html = await render({ year: "2024-25", q: "Cedar", attention: "needs-attention", view: "records" });
     expect(html).toContain('href="/admin/clubs/summary?year=2024-25&amp;view=points&amp;sort=points#points"');

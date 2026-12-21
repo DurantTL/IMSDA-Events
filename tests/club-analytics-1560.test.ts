@@ -8,11 +8,14 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   hasClubsAdministration: vi.fn(),
+  isActiveYouthAdministrator: vi.fn(),
+  getAreaMembership: vi.fn(),
   loadClubUsage: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`redirect:${to}`); }),
 }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
-vi.mock("@/modules/access/admin-roles", () => ({ hasClubsAdministration: mocks.hasClubsAdministration }));
+vi.mock("@/modules/access/admin-roles", () => ({ hasClubsAdministration: mocks.hasClubsAdministration, isActiveYouthAdministrator: mocks.isActiveYouthAdministrator }));
+vi.mock("@/modules/area-membership/repository", () => ({ getAreaMembership: mocks.getAreaMembership }));
 vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: async () => "/login" }));
 vi.mock("@/modules/club-analytics/repository", () => ({ loadClubUsage: mocks.loadClubUsage }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, usePathname: () => "/admin/analytics/clubs", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
@@ -210,6 +213,10 @@ describe("the page", () => {
     vi.setSystemTime(NOW);
     mocks.getCurrentSession.mockReset();
     mocks.hasClubsAdministration.mockReset();
+    mocks.isActiveYouthAdministrator.mockReset();
+    mocks.isActiveYouthAdministrator.mockResolvedValue(false);
+    mocks.getAreaMembership.mockReset();
+    mocks.getAreaMembership.mockRejectedValue(new Error("down"));
     mocks.loadClubUsage.mockReset();
     mocks.loadClubUsage.mockResolvedValue(model());
   });
@@ -221,6 +228,19 @@ describe("the page", () => {
     mocks.hasClubsAdministration.mockResolvedValue(false);
     await expect(render()).rejects.toThrow("redirect:/no-access");
     expect(mocks.loadClubUsage).not.toHaveBeenCalled();
+  });
+
+  it("shows Youth Admin the membership panel for every club and nothing else", async () => {
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "u3", globalRole: null } });
+    mocks.hasClubsAdministration.mockResolvedValue(false);
+    mocks.isActiveYouthAdministrator.mockResolvedValue(true);
+    const html = await render();
+    expect(html).toContain("Membership, honors and event attendance");
+    expect(html).toContain("always show the current club year and the three before it");
+    expect(html).toContain("is unavailable"); // the membership read failed in this test: said plainly, not zero
+    expect(mocks.getAreaMembership).toHaveBeenCalled();
+    expect(mocks.loadClubUsage).not.toHaveBeenCalled();
+    expect(html).not.toContain("Clubs active each month");
   });
 
   it("shows club names, the definition of active and the sections, and nothing about people", async () => {

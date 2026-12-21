@@ -36,6 +36,11 @@ describe("information form definitions (#1148)", () => {
     expect(messageFor(definitionWith({ type: "LONG_TEXT", key: "comments", label: "Any other comments?" }))).toBeNull();
   });
 
+  it("accepts a typed-name signature with its statement", () => {
+    expect(messageFor(definitionWith({ type: "SIGNATURE", key: "signed_name", label: "Your signature", signature: { text: "I agree to the statement above." } }))).toBeNull();
+    expect(messageFor(definitionWith({ type: "SIGNATURE", key: "signed_name", label: "Your signature" }))).toContain("statement to be signed");
+  });
+
   it("refuses prices, late pricing and credits, naming the field", () => {
     expect(messageFor(definitionWith({ type: "NUMBER", priceCents: 500 }))).toContain('"Favorite topic" (topic)');
     expect(messageFor(definitionWith({ type: "NUMBER", priceCents: 500 }))).toContain("prices");
