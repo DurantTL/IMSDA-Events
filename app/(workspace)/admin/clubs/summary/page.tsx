@@ -107,6 +107,10 @@ export default async function ClubSummaryAdminPage({ searchParams }: { searchPar
       <ClubSummaryLegacyAnchor />
       <StaffPageHeader
         description={`Club year ${yearLabel(clubYear)}. Find a club or choose a report. Roster counts are for the selected club year.`}
+        tools={[
+          { href: `/admin/clubs/records-export?year=${encodeURIComponent(clubYear)}`, label: "Export Monthly Records and Points" },
+          { href: `/admin/clubs/roster-export?year=${encodeURIComponent(clubYear)}`, label: "Export rosters" },
+        ]}
         primary={(
           <AreaExportLinks
             basePath="/api/admin/club-reports/area-export"

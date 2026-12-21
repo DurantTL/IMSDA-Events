@@ -353,6 +353,9 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
     const fromRecords = pathname !== reviewMonthlyRecordsHref && (params.get("from") ?? "").startsWith(`${RECORDS_VIEW_PATH}?`);
     return place("clubs", "monthly-records", fromRecords ? clubsAdminRecordsHref : reviewMonthlyRecordsHref);
   }
+  // The export builders (#2267) are reached from the Club summary and the sidebar; the tab has no room for more views.
+  if (under(pathname, "/admin/clubs/records-export")) return place("clubs", "monthly-records");
+  if (under(pathname, "/admin/clubs/roster-export")) return place("clubs", "monthly-records");
   if (under(pathname, "/admin/clubs/summary")) {
     // Points and Monthly Records are two views of one tab, so one area lights for both (Reports holds only whole-system reports).
     if (view === "points") return place("clubs", "monthly-records", clubPointsHref);

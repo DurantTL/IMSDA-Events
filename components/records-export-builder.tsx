@@ -29,7 +29,10 @@ export function RecordsExportBuilder({
   clubYear,
   clubs,
   months,
+  endpoint = "/api/attendee/area-clubs/records-export",
 }: {
+  /** The route that builds the export; the Area Coordinator's by default, the conference staff's own for staff (#2267). */
+  endpoint?: string;
   clubYear: string;
   clubs: { id: string; name: string }[];
   months: { value: string; label: string }[];
@@ -75,7 +78,7 @@ export function RecordsExportBuilder({
     setNotice("");
     setBusy(true);
     try {
-      const response = await fetch("/api/attendee/area-clubs/records-export", {
+      const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",

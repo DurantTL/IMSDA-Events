@@ -172,6 +172,8 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/admin/club-forms/made-form-samples/new", "/admin/club-forms/made-form-samples", "app/(workspace)/admin/club-forms/made-form-samples/page.tsx"],
   ["/admin/clubs/health-import", "/admin/clubs/summary", "components/staff-areas.ts"],
   ["/admin/clubs/import", "/admin/clubs/summary", "components/staff-areas.ts"],
+  ["/admin/clubs/records-export", "/admin/clubs/summary", "app/(workspace)/admin/clubs/summary/page.tsx"],
+  ["/admin/clubs/roster-export", "/admin/clubs/summary", "app/(workspace)/admin/clubs/summary/page.tsx"],
   ["/admin/organizations/import", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
   ["/admin/organizations/directory", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
   ["/admin/organizations/map-locations", "/admin/organizations/directory", "app/(workspace)/admin/organizations/directory/page.tsx"],

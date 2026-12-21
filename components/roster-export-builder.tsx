@@ -38,6 +38,8 @@ export type CoordinatorExportSetup = {
   /** Start on "Pick clubs" with nothing chosen (a `?club=` that is not an available club). */
   startPicking?: boolean;
   notice?: string;
+  /** The route that builds the export; the Area Coordinator's by default, the conference staff's own for staff (#2267). */
+  endpoint?: string;
 };
 
 function withDefaultHeader(key: RosterExportColumnKey): RosterExportColumn {
@@ -157,7 +159,7 @@ export function RosterExportBuilder({
     setBusy(true);
     try {
       const response = coordinator
-        ? await fetch("/api/attendee/area-clubs/roster-export", {
+        ? await fetch(coordinator.endpoint ?? "/api/attendee/area-clubs/roster-export", {
           method: "POST",
           credentials: "same-origin",
           cache: "no-store",

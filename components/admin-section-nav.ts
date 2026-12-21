@@ -192,6 +192,8 @@ export function adminBackLink(
   if (/^\/admin\/organizations\/(directory|import)(\/|$)/.test(pathname)) return { href: "/admin/organizations", label: "Back to Clubs and churches" };
   // The club imports are views of the Club directory (#1589), in both views.
   if (/^\/admin\/clubs\/(import|health-import)(\/|$)/.test(pathname)) return { href: "/admin/clubs/summary", label: "Back to Club summary" };
+  // The staff export builders (#2267) open from the Club summary.
+  if (/^\/admin\/clubs\/(records-export|roster-export)(\/|$)/.test(pathname)) return { href: "/admin/clubs/summary", label: "Back to Club summary" };
   if (/^\/admin\/clubs\/invites(\/|$)/.test(pathname)) return clubList;
   if (/^\/admin\/clubs\/reports\/?$/.test(pathname)) return { href: recordsTabHref(options.clubYear), label: "Back to Monthly Records" };
   if (/^\/admin\/clubs\/reports\/year-end(\/|$)/.test(pathname)) return { href: "/admin/clubs/reports", label: reviewListLabel };
