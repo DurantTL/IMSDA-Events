@@ -19,8 +19,8 @@ function cabin(key: string, name: string, beds: readonly LodgingBedType[] = cabi
 
 /**
  * The RV sites along Camp Heritage Road, numbered from the south end (Caleb, Dec 19). Seven today and two more are planned:
- * to add them, raise this to 9 and bump the template `version` so `npm run lodging:sync` brings the new sites in. Which sites
- * have hookups is not recorded.
+ * to add them, raise this to 9 and bump the template `version` so `npm run lodging:sync` brings the new sites in. Every site has
+ * hookups; which are 30 amp and which are 50 amp is not known yet (Caleb, Dec 20).
  */
 const heritageRoadRvSiteCount = 7;
 
@@ -89,7 +89,7 @@ export const campHeritageTemplate: LodgingPropertySeed = {
         name: `RV site ${index + 1}`,
         kind: "RV_SITE",
         capacity: 1,
-        notes: "Along Camp Heritage Road, numbered from the south end.",
+        notes: "Along Camp Heritage Road, numbered from the south end. Has hookups; 30 or 50 amp is not recorded.",
       })),
     },
     {

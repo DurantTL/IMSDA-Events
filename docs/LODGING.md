@@ -64,7 +64,7 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
   (Nurses Room held for the nurse), Forest Village (6), Mountain Village (6),
   Goldfinch and Whippoorwill (both inside Mountain Village, the Girls' Village: girls' cabins carry bird names, boys' animal names), and Shady Oak as two counted areas (20 full-hookup,
   20 without electricity), and the numbered RV sites along Camp Heritage Road (1 to 7
-  from the south end; two more are planned, see `heritageRoadRvSiteCount` in the
+  from the south end, all with hookups but 30 or 50 amp is not recorded; two more are planned, see `heritageRoadRvSiteCount` in the
   template). Camp Heritage House is never listed.
 - **Sunnydale Academy**: Boys Dorm (1st floor 101-105 and 120-123, with
   106 and 107 as storage that is never assignable; 2nd 201-205, 207, 209-216;
