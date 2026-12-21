@@ -81,13 +81,13 @@ describe("the SIGNATURE field type (#1265)", () => {
     expect(signatureTypePatch({ id: "f", key: "k", label: "L", helpText: "", type: "SIGNATURE", scope: "REGISTRATION", required: false, options: [], signature: { text: STATEMENT } }, "TEXT")).toEqual({ signature: undefined });
   });
 
-  it("is offered by the builder palette, and information forms refuse it", () => {
+  it("is offered by the builder palette, and information forms accept it", () => {
     const entry = paletteRegistry.getSnapshot().entries.find((candidate) => candidate.label === "Signature (typed name)");
     expect(entry).toBeTruthy();
     const added = entry!.add({ existingFields: [], newId: () => "new_id" });
     expect(added.fields[0]).toMatchObject({ type: "SIGNATURE", signature: { text: SIGNATURE_PLACEHOLDER_TEXT } });
     const refusals = informationFormDefinitionIssues(definition([signature()], false));
-    expect(refusals.length).toBeGreaterThan(0);
+    expect(refusals).toHaveLength(0);
   });
 });
 

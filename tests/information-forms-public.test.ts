@@ -16,6 +16,7 @@ vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown)
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ informationForm: { findFirst: mocks.findForm } }) }));
 vi.mock("@/lib/logger", () => ({ logError: mocks.logError }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/modules/organizations/directory-options", () => ({ getOrganizationDirectory: async () => ({ clubs: ["Sample Pathfinders", "Sample Adventurers"], churches: [], schools: [] }) }));
 vi.mock("@/modules/events/public-repository", () => ({ getPublicEventLanding: mocks.getLanding }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getAttendee }));
 vi.mock("@/modules/attendee-accounts/portal-second-step", () => ({ attendeeSignInStepPending: mocks.secondStep }));
@@ -55,6 +56,14 @@ describe("resolvePublicInformationForm", () => {
     expect(view).toMatchObject({ state: "OPEN", eventName: null, form: { id: "form-1", fillAccess: "ANYONE_WITH_LINK" } });
     expect(mocks.getLanding).not.toHaveBeenCalled();
     expect(mocks.findForm.mock.calls[0]![0].where).toMatchObject({ slug: "camp-survey", scope: "GENERAL", eventId: null, status: { in: ["OPEN", "CLOSED"] } });
+  });
+
+  it("fills a club picker with the live club directory and Not listed", async () => {
+    const clubField = { id: "field_club", key: "club_name", label: "Club", helpText: "", type: "SELECT", scope: "REGISTRATION", required: true, options: [], optionSource: "CLUBS_DIRECTORY" };
+    mocks.findForm.mockResolvedValue(row({ versions: [{ definition: { ...definition, sections: [{ ...definition.sections[0]!, fields: [clubField] }] } }] }));
+    const view = await resolvePublicInformationForm({ slug: "camp-survey" }, now);
+    if (view.state !== "OPEN") throw new Error("expected an open form");
+    expect(view.form.definition.sections[0]!.fields[0]!.options).toEqual(["Sample Pathfinders", "Sample Adventurers", "Not listed"]);
   });
 
   it("checks the event is public before showing an event form", async () => {

@@ -3,6 +3,7 @@ import "server-only";
 import { InformationFormScope, InformationFormStatus, InformationFormVersionStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { parseStoredInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
+import { withLiveDirectory } from "@/modules/information-forms/live-directory";
 import { getPublicEventLanding } from "@/modules/events/public-repository";
 import { DEBRIEF_MODULE_KEY } from "@/modules/event-debriefs/domain";
 
@@ -67,6 +68,6 @@ export async function resolvePublicInformationForm(target: PublicInformationForm
   return {
     state: "OPEN",
     eventName,
-    form: { id: form.id, name: form.name, fillAccess: form.fillAccess, closesAt: form.closesAt, definition: parseStoredInformationFormDefinition(version.definition), purpose: form.purpose },
+    form: { id: form.id, name: form.name, fillAccess: form.fillAccess, closesAt: form.closesAt, definition: await withLiveDirectory(parseStoredInformationFormDefinition(version.definition)), purpose: form.purpose },
   };
 }
