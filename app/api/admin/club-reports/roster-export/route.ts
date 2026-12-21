@@ -21,6 +21,14 @@ async function postHandler(request: Request) {
   try {
     const actor = await requireStaffClubExport();
     const params = parseCoordinatorRosterExportBody(await readRosterJson(request));
+    // Sterling Volunteers status is system administrators only (modules/organizations/access.ts), so no other staff role may export it.
+    const isSystemAdmin = !actor.viaClubsAdministrator && !actor.viaYouthAdministrator;
+    if (!isSystemAdmin && params.columns.includes("sterling")) {
+      return Response.json(
+        { error: "VALIDATION_ERROR", message: "Sterling Volunteers status is available to system administrators only." },
+        { status: 400, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     const clubYear = resolveAreaClubYear(params.year);
     const result = await runCoordinatorRosterExport(
       { columns: params.columns, clubs: params.clubs, clubYear, preview: params.preview, kinds: ALL_CLUB_KINDS },

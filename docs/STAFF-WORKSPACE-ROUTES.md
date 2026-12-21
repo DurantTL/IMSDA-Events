@@ -37,12 +37,12 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/clubs/master-guide` | System management | Clubs | Club administration | Master Guide investiture | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/master-guide/page.tsx` |
 | `/admin/clubs/message-builder` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/page.tsx` |
 | `/admin/clubs/message-builder/[draftId]` | System management | Clubs | Club administration | Message builder | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/message-builder/[draftId]/page.tsx` |
-| `/admin/clubs/records-export` | Page link | Clubs | Monthly Records | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/records-export/page.tsx` |
+| `/admin/clubs/records-export` | Page link | Clubs | Club summary | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/records-export/page.tsx` |
 | `/admin/clubs/reports` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/page.tsx` |
 | `/admin/clubs/reports/[organizationId]/[month]` | System management | Clubs | Monthly Records | Review monthly records | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/[organizationId]/[month]/page.tsx` |
 | `/admin/clubs/reports/year-end` | Page link | Clubs | Monthly Records | Club Year-End Reports | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/year-end/page.tsx` |
 | `/admin/clubs/reports/year-end/[organizationId]/[year]` | Page link | Clubs | Monthly Records | Club Year-End Reports | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/reports/year-end/[organizationId]/[year]/page.tsx` |
-| `/admin/clubs/roster-export` | Page link | Clubs | Monthly Records | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/roster-export/page.tsx` |
+| `/admin/clubs/roster-export` | Page link | Clubs | Club summary | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/roster-export/page.tsx` |
 | `/admin/clubs/summary` | System management | Clubs | Club summary | All clubs | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/summary/page.tsx` |
 | `/admin/clubs/transfers` | System management | Clubs | Club member transfers | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/clubs/transfers/page.tsx` |
 | `/admin/email` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/email/page.tsx` |

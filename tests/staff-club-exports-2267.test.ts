@@ -36,12 +36,19 @@ vi.mock("@/modules/club-rosters/repository", async (importOriginal) => ({
   listRoster: mocks.listRoster,
 }));
 vi.mock("@/modules/background-checks/repository", () => ({ clubRosterComplianceStatuses: vi.fn(async () => ({ statuses: {} })) }));
+vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${path};307;` }); } }));
+vi.mock("@/modules/access/login-redirect", () => ({ staffLoginRedirectPath: async () => "/login" }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ listClubsForArea: async () => [] }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 
 import * as recordsRoute from "@/app/api/admin/club-reports/records-export/route";
 import * as rosterRoute from "@/app/api/admin/club-reports/roster-export/route";
 import { COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS } from "@/modules/club-rosters/coordinator-export-columns";
 import { staffClubExportMarks } from "@/modules/organizations/access";
+import RosterPage from "@/app/(workspace)/admin/clubs/roster-export/page";
+import RecordsPage from "@/app/(workspace)/admin/clubs/records-export/page";
+import { adminBackLink } from "@/components/admin-section-nav";
+import { staffPlaceFor } from "@/components/staff-areas";
 
 const NOW = new Date("2026-11-20T18:00:00Z");
 const dbClubs = [
@@ -141,5 +148,56 @@ describe("audit and limits (#2267)", () => {
     mocks.rejectCrossOriginRequest.mockReturnValue(new Response(null, { status: 403 }));
     expect((await post(recordsRoute, "records-export", { columns: ["club"], clubs: "all" })).status).toBe(403);
     expect(mocks.getCurrentSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sterling status stays with system administrators (#2267)", () => {
+  it.each([["clubs" as const], ["youth" as const]])("refuses the Sterling column for %s with a 400", async (role) => {
+    signIn(role);
+    const response = await post(rosterRoute, "roster-export", { columns: ["club", "sterling"], clubs: "all" });
+    expect(response.status).toBe(400);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("lets a system administrator export it", async () => {
+    signIn("SYSTEM_ADMIN");
+    expect((await post(rosterRoute, "roster-export", { columns: ["club", "sterling"], clubs: "all" })).status).toBe(200);
+  });
+});
+
+describe("where the export pages sit (#2267)", () => {
+  it("puts the export pages under Club summary, or the Youth directory when opened from it", () => {
+    expect(staffPlaceFor("/admin/clubs/roster-export")).toMatchObject({ area: "clubs", tab: "club-summary" });
+    expect(staffPlaceFor("/admin/clubs/records-export")).toMatchObject({ area: "clubs", tab: "club-summary" });
+    const fromYouth = { get: (name: string) => (name === "from" ? "youth" : null) };
+    expect(staffPlaceFor("/admin/clubs/roster-export", fromYouth)).toMatchObject({ area: "clubs", tab: "youth-directory" });
+  });
+
+  it("keeps the default Back link for the Club summary", () => {
+    expect(adminBackLink("clubs", "/admin/clubs/roster-export")).toEqual({ href: "/admin/clubs/summary", label: "Back to Club summary" });
+  });
+});
+
+describe("the export pages", () => {
+  async function render(page: "roster-export" | "records-export", role: "none" | "youth" | "clubs") {
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "staff-1", globalRole: "STAFF" } });
+    mocks.clubsGrant.mockResolvedValue(role === "clubs" ? { id: "g1" } : null);
+    mocks.youthGrant.mockResolvedValue(role === "youth" ? { id: "g2" } : null);
+    const Page = page === "roster-export" ? RosterPage : RecordsPage;
+    return Page({ searchParams: Promise.resolve({}) });
+  }
+
+  it.each(["roster-export" as const, "records-export" as const])("sends other staff on %s to no-access", async (page) => {
+    await expect(render(page, "none")).rejects.toMatchObject({ digest: expect.stringContaining("/no-access") });
+  });
+
+  it("gives a Youth Admin a Back link to the Youth directory and a Clubs Administrator none of their own", async () => {
+    const youth = await render("roster-export", "youth");
+    const header = youth.props.children[0];
+    expect(header.props.back).toEqual({ href: "/admin/youth", label: "Back to Youth directory" });
+    const builder = youth.props.children[2];
+    expect(builder.props.coordinator.excludeColumns).toEqual(["sterling"]);
+    const clubs = await render("roster-export", "clubs");
+    expect(clubs.props.children[0].props.back).toBeUndefined();
   });
 });

@@ -23,14 +23,17 @@ export const dynamic = "force-dynamic";
 export default async function StaffRecordsExportPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (!(await staffClubExportMarks(user))) redirect("/no-access");
+  const marks = await staffClubExportMarks(user);
+  if (!marks) redirect("/no-access");
+  // A Youth Admin who is not a Clubs Administrator cannot open the Club summary, so Back goes to the Youth directory.
+  const youthOnly = Boolean(marks.viaYouthAdministrator);
   const params = await searchParams;
   const clubYear = resolveAreaClubYear(params.year);
   const clubs = (await listClubsForArea(ALL_CLUB_KINDS)).map((club) => ({ id: club.organizationId, name: club.name }));
   const months = clubYearMonths(clubYear).map((value) => ({ value, label: reportMonthLabel(value) }));
   return (
     <section className="page-stack">
-      <AdminPageHeader path="/admin/clubs/records-export" year={clubYear} />
+      <AdminPageHeader path="/admin/clubs/records-export" year={clubYear} back={youthOnly ? { href: "/admin/youth", label: "Back to Youth directory" } : undefined} />
       <StaffPageHeader description={`Club year ${yearLabel(clubYear)}. Choose clubs, months, layout and columns for Monthly Records and Points. Every download is logged. The file holds club-level points and statuses and, only if you choose it, the club's director names. It never holds members, signers, attendance or Sterling data.`} />
       <RecordsExportBuilder clubYear={clubYear} clubs={clubs} endpoint="/api/admin/club-reports/records-export" months={months} />
     </section>
