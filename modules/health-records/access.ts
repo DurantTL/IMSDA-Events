@@ -1,17 +1,20 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { logError } from "@/lib/logger";
+import { writeAuditLog } from "@/modules/audit/audit-service";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { campHeritageEventIdsForYouthHealth } from "@/modules/access/club-event-access";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
-import { ROSTER_UNLOCK_HOURS, requireRosterAccess } from "@/modules/club-rosters/access";
+import { ROSTER_UNLOCK_HOURS, RosterAccessError, requireRosterAccess } from "@/modules/club-rosters/access";
 import { coordinatorMinistriesForAccount, currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import type { AcknowledgmentViewer } from "@/modules/health-records/acknowledgment-domain";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
+import { idShaped } from "@/modules/health-records/break-glass";
 import { HEALTH_NOT_FOUND_MESSAGE, HealthRecordError } from "@/modules/health-records/errors";
 import { requireHealthRecordsEnabled } from "@/modules/health-records/flag";
 import type { HealthViewer } from "@/modules/health-records/domain";
@@ -36,15 +39,53 @@ import type { HealthViewer } from "@/modules/health-records/domain";
  *   holding VIEW_SENSITIVE_DATA is not enough.
  */
 
+type RefusedHealthAccess = { attempted: "CLUB_HEALTH_ACCESS" | "STAFF_HEALTH_ACCESS" | "COORDINATOR_HEALTH_ACCESS"; organizationId?: string; memberId?: string };
+
+async function writeRefusedAccess(actor: { userId: string } | { accountId: string }, input: RefusedHealthAccess) {
+  await writeAuditLog({
+    actorUserId: "userId" in actor ? actor.userId : undefined,
+    action: "HEALTH_RECORD_ACCESS_REFUSED",
+    entityType: "HealthRecord",
+    entityId: input.memberId ? idShaped(input.memberId) : input.organizationId ? idShaped(input.organizationId) : "none",
+    summary: "A request for health record access was refused.",
+    metadata: {
+      ...("accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : {}),
+      ...(input.organizationId ? { organizationId: idShaped(input.organizationId) } : {}),
+      ...(input.memberId ? { rosterMemberId: idShaped(input.memberId) } : {}),
+      attempted: input.attempted,
+      reason: "ROLE_NOT_ALLOWED",
+    },
+  });
+}
+
+/**
+ * Audits a refusal of a signed-in attendee (ADR 0005). A caller with no account
+ * cannot be named and writes nothing. Never throws: the refusal stands.
+ */
+export async function auditRefusedAttendeeHealthAccess(input: RefusedHealthAccess) {
+  try {
+    const { account } = await getCurrentAttendee();
+    if (account) await writeRefusedAccess({ accountId: account.id }, input);
+  } catch (error) {
+    const action = "Auditing a refused health record access failed";
+    logError(action, error);
+  }
+}
+
 /**
  * For the club portal and its API routes: the club's own director or deputy,
  * or its Registrar (write-only, #923). A system administrator (or a Clubs Administrator, #1232, marked in the audit)
  * "acting as" the director is a system administrator: view-only staff, never an editor of
  * health records.
  */
-export async function requireHealthViewerForClub(organizationId: string, now = new Date()): Promise<HealthViewer> {
+export async function requireHealthViewerForClub(organizationId: string, now = new Date(), memberId?: string): Promise<HealthViewer> {
   requireHealthRecordsEnabled();
-  const access = await requireRosterAccess(organizationId, now);
+  const refused = { attempted: "CLUB_HEALTH_ACCESS", organizationId, memberId } as const;
+  const access = await requireRosterAccess(organizationId, now).catch(async (error: unknown) => {
+    // Another club, or a role without the roster. Sign-in and second-step prompts are not refusals.
+    if (error instanceof RosterAccessError && (error.code === "NOT_FOUND" || error.code === "ROLE_NOT_ALLOWED")) await auditRefusedAttendeeHealthAccess(refused);
+    throw error;
+  });
   if (access.actor.kind === "STAFF_ACTING") {
     return {
       kind: "SYSTEM_ADMIN",
@@ -57,6 +98,7 @@ export async function requireHealthViewerForClub(organizationId: string, now = n
     return { kind: "CLUB_REGISTRAR", organizationId: access.club.organizationId, accountId: access.actor.accountId };
   }
   if (!isClubFormsRole(access.club.role)) {
+    await auditRefusedAttendeeHealthAccess(refused);
     throw new HealthRecordError("FORBIDDEN", "Health records are for the club's director and deputy.");
   }
   return { kind: "CLUB_LEADER", organizationId: access.club.organizationId, accountId: access.actor.accountId };
@@ -84,7 +126,15 @@ export async function requireStaffHealthViewer(): Promise<HealthViewer> {
     .map((membership) => membership.eventId);
   // A Youth Admin also holds it on every event held at Camp Heritage (read from the database now, so a revoke applies at once).
   const allEventIds = [...new Set([...eventIds, ...(await campHeritageEventIdsForYouthHealth(user.id))])];
-  if (allEventIds.length === 0) throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
+  if (allEventIds.length === 0) {
+    try {
+      await writeRefusedAccess({ userId: user.id }, { attempted: "STAFF_HEALTH_ACCESS" });
+    } catch (error) {
+      const action = "Auditing a refused health record access failed";
+      logError(action, error);
+    }
+    throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
+  }
   return { kind: "HEALTH_ROLE", userId: user.id, eventIds: allEventIds, ...(eventIds.length === 0 ? { viaYouthAdministrator: true as const } : {}) };
 }
 
@@ -98,7 +148,10 @@ export async function requireStaffHealthViewer(): Promise<HealthViewer> {
 export async function requireAreaCoordinatorHealthViewer(now = new Date()): Promise<HealthViewer> {
   requireHealthRecordsEnabled();
   const account = await currentAreaCoordinator();
-  if (!account) throw new HealthRecordError("NOT_FOUND", HEALTH_NOT_FOUND_MESSAGE);
+  if (!account) {
+    await auditRefusedAttendeeHealthAccess({ attempted: "COORDINATOR_HEALTH_ACCESS" });
+    throw new HealthRecordError("NOT_FOUND", HEALTH_NOT_FOUND_MESSAGE);
+  }
   const { via, sessionId } = await getCurrentAttendee();
   const session = via === "attendee" && sessionId
     ? await getPrisma().attendeeSession.findUnique({ where: { id: sessionId }, select: { secondFactorVerifiedAt: true } })

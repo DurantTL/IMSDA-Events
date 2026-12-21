@@ -591,8 +591,9 @@ human can accept, change or reject them before any real record is stored.
    grant route.
 5. **Audit.** Every view, create, update, confirmation, link send, link
    withdrawal and link submission writes an audit row, as does each privacy
-   acknowledgment and each refused read by a Registrar (permission grants are
-   audited by #658). A row names who, which club and member by id, the event
+   acknowledgment and each refused request by a signed-in person, whether a
+   read, save, confirmation or link action (permission grants are audited by
+   #658). A private-link request has no identity and writes no refusal row. A row names who, which club and member by id, the event
    id when the view was through an event, a field count, and the club year.
    It never holds a health value, an address, a phone number or an email.
    The view is audited before any value is decrypted.

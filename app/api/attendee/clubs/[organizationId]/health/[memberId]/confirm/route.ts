@@ -14,7 +14,7 @@ async function postHandler(request: Request, context: RouteContext) {
   if (originError) return originError;
   try {
     const { organizationId, memberId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId);
     const result = await confirmHealthRecord(viewer, organizationId, memberId);
     return healthJson({ ok: true, status: result.status });
   } catch (error) {

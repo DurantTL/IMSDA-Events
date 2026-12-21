@@ -10,18 +10,29 @@ const state = vi.hoisted(() => ({
   attendee: vi.fn(),
   sessionFind: vi.fn(),
   directed: vi.fn(),
+  audit: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ HEALTH_RECORDS_ENABLED: state.enabled }) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ clubsAdministratorGrant: { findFirst: async () => null }, youthAdministratorGrant: { findFirst: async () => null }, event: { findMany: async () => [] }, eventMembership: { findMany: state.memberships }, attendeeSession: { findUnique: state.sessionFind } }) }));
-vi.mock("@/modules/club-rosters/access", () => ({ requireRosterAccess: state.roster, ROSTER_UNLOCK_HOURS: 12 }));
+vi.mock("@/modules/club-rosters/access", () => ({
+  requireRosterAccess: state.roster,
+  ROSTER_UNLOCK_HOURS: 12,
+  RosterAccessError: class extends Error {
+    constructor(public code: string, public status: number, message: string) {
+      super(message);
+    }
+  },
+}));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: state.audit }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: state.attendee }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: state.session }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: state.acting }));
 vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: state.coordinator, coordinatorMinistriesForAccount: async () => ["PATHFINDER", "ADVENTURER"] }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: state.directed }));
 
+import { RosterAccessError } from "@/modules/club-rosters/access";
 import {
   requireAreaCoordinatorHealthViewer,
   requireHealthViewerForClub,
@@ -221,5 +232,52 @@ describe("who may acknowledge the privacy notice (#923)", () => {
     state.enabled = false;
     await expect(resolveAcknowledgmentViewer("ATTENDEE")).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(resolveAcknowledgmentViewer("STAFF")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("refused health access is audited", () => {
+  beforeEach(() => {
+    state.enabled = true;
+    for (const mock of [state.roster, state.session, state.memberships, state.coordinator, state.attendee, state.audit]) mock.mockReset();
+    state.memberships.mockResolvedValue([]);
+    state.attendee.mockResolvedValue({ account: { id: "acct-9" }, via: "attendee", sessionId: "session-9" });
+    state.coordinator.mockResolvedValue(null);
+  });
+
+  it("records a signed-in attendee refused at another club, or by role", async () => {
+    state.roster.mockRejectedValue(new RosterAccessError("NOT_FOUND", 404, "not found"));
+    await expect(requireHealthViewerForClub("club-b", new Date(), "member-1")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    state.roster.mockResolvedValue(rosterAs("REPORTER"));
+    await expect(requireHealthViewerForClub("club-a")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(state.audit.mock.calls.map(([entry]) => entry)).toEqual([
+      expect.objectContaining({ action: "HEALTH_RECORD_ACCESS_REFUSED", entityId: "member-1", metadata: { actorAttendeeAccountId: "acct-9", organizationId: "club-b", rosterMemberId: "member-1", attempted: "CLUB_HEALTH_ACCESS", reason: "ROLE_NOT_ALLOWED" } }),
+      expect.objectContaining({ entityId: "club-a" }),
+    ]);
+  });
+
+  it("writes nothing for a sign-in or second-step prompt, or for a caller with no account", async () => {
+    for (const code of ["SIGN_IN_REQUIRED", "MFA_UNLOCK_REQUIRED"] as const) {
+      state.roster.mockRejectedValue(new RosterAccessError(code, 403, "confirm"));
+      await expect(requireHealthViewerForClub("club-a")).rejects.toMatchObject({ code });
+    }
+    state.attendee.mockResolvedValue({ account: null });
+    await expect(requireAreaCoordinatorHealthViewer()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(state.audit).not.toHaveBeenCalled();
+  });
+
+  it("records signed-in staff without the permission, and an attendee who is not a coordinator", async () => {
+    state.session.mockResolvedValue({ user: { id: "u-finance", globalRole: null } });
+    await expect(requireStaffHealthViewer()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(requireAreaCoordinatorHealthViewer()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(state.audit.mock.calls.map(([entry]) => [entry.actorUserId, entry.metadata.attempted])).toEqual([
+      ["u-finance", "STAFF_HEALTH_ACCESS"],
+      [undefined, "COORDINATOR_HEALTH_ACCESS"],
+    ]);
+  });
+
+  it("keeps the refusal when the audit write fails", async () => {
+    state.session.mockResolvedValue({ user: { id: "u-finance", globalRole: null } });
+    state.audit.mockRejectedValue(new Error("database down"));
+    await expect(requireStaffHealthViewer()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 });

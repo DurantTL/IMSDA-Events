@@ -12,7 +12,7 @@ import { HealthPrivacyAcknowledgment } from "@/components/health-privacy-acknowl
 import { HealthRecordForm } from "@/components/health-record-form";
 import { HealthRecordView, HealthStatusChip } from "@/components/health-record-view";
 import { getRosterAccessStateForPage, RosterAccessError } from "@/modules/club-rosters/access";
-import { requireHealthViewerForClub } from "@/modules/health-records/access";
+import { auditRefusedAttendeeHealthAccess, requireHealthViewerForClub } from "@/modules/health-records/access";
 import { BREAK_GLASS_REQUIRED_MESSAGE } from "@/modules/health-records/break-glass";
 import { canStartBreakGlassInline, rosterMemberPersonId } from "@/modules/health-records/break-glass-form";
 import { HealthRecordError } from "@/modules/health-records/errors";
@@ -36,8 +36,13 @@ export default async function ClubMemberHealthPage({ params }: { params: Promise
   if (!healthRecordsEnabled()) notFound();
   const { organizationId, memberId } = await params;
   const access = await getRosterAccessStateForPage(organizationId);
-  if (access.state !== "OPEN") return clubAccessClosed(access);
-  const viewer = await requireHealthViewerForClub(organizationId).catch((error: unknown) => {
+  if (access.state !== "OPEN") {
+    if (access.state === "NOT_FOUND" || access.state === "NO_ROSTER") {
+      await auditRefusedAttendeeHealthAccess({ attempted: "CLUB_HEALTH_ACCESS", organizationId, memberId });
+    }
+    return clubAccessClosed(access);
+  }
+  const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId).catch((error: unknown) => {
     if (error instanceof HealthRecordError && error.code === "FORBIDDEN") return null;
     if (error instanceof HealthRecordError || error instanceof RosterAccessError) notFound();
     throw error;

@@ -276,8 +276,16 @@ async function main() {
   await expectCode(repo.listHealthRecordLinks(registrarA, clubs.a, morgan.id, now), "FORBIDDEN", "a Registrar listing links");
   await expectCode(repo.viewHealthRecord(registrarB, clubs.a, morgan.id, now), "MEMBER_NOT_FOUND", "another club's Registrar reading");
   await expectCode(repo.saveHealthRecord(registrarB, clubs.a, morgan.id, record, now), "MEMBER_NOT_FOUND", "another club's Registrar writing");
-  const refusals = await prisma.auditLog.findMany({ where: { action: "HEALTH_RECORD_ACCESS_REFUSED", entityId: { in: [morgan.id, clubs.a] } } });
-  assert(refusals.length === 2, "a Registrar's refused reads (one record, one list) are audited");
+  const refusals = await prisma.auditLog.findMany({ where: { action: { in: ["HEALTH_RECORD_ACCESS_REFUSED", "HEALTH_RECORD_SAVE_REFUSED"] }, entityId: { in: [morgan.id, clubs.a] } } });
+  const refused = refusals.map((row) => { const data = row.metadata as { attempted?: string; reason?: string }; return `${data.attempted}:${data.reason}`; }).sort();
+  assert(JSON.stringify(refused) === JSON.stringify([
+    "CONFIRM_RECORD:WRITE_ONLY_ROLE",
+    "LIST_LINKS:WRITE_ONLY_ROLE",
+    "SAVE_RECORD:OTHER_CLUB",
+    "VIEW_RECORD:OTHER_CLUB",
+    "VIEW_RECORD:WRITE_ONLY_ROLE",
+    "VIEW_SUMMARIES:WRITE_ONLY_ROLE",
+  ]), `every refused Registrar request is audited (${refused.join(", ")})`);
   for (const secret of SECRETS) assert(!JSON.stringify(refusals).includes(secret), "the refusal audit rows hold no health text");
   assert(!(await prisma.auditLog.count({ where: { action: "HEALTH_RECORD_VIEWED", entityId: entered.id } })), "a refused read is never a view");
 
@@ -293,7 +301,7 @@ async function main() {
   assert(refusedSave instanceof Error && (refusedSave as { code?: string }).code === "RECORD_EXISTS", "a Registrar's save over an existing record is refused");
   assert(!(refusedSave as Error).message.includes("Verify") && !JSON.stringify(refusedSave).includes("Verify"), "the refusal message holds no value");
   assert(JSON.stringify(await prisma.healthRecordField.findMany({ where: { recordId: entered.id }, orderBy: { fieldKey: "asc" } })) === fieldsBefore, "the refused save changed nothing");
-  const saveRefusals = await prisma.auditLog.findMany({ where: { action: "HEALTH_RECORD_SAVE_REFUSED", entityId: morgan.id } });
+  const saveRefusals = await prisma.auditLog.findMany({ where: { action: "HEALTH_RECORD_SAVE_REFUSED", entityId: morgan.id, metadata: { path: ["reason"], equals: "RECORD_EXISTS" } } });
   assert(saveRefusals.length === 1, "the refused save is audited once");
   const refusalMetadata = saveRefusals[0]!.metadata as Record<string, unknown>;
   assert(refusalMetadata.reason === "RECORD_EXISTS" && refusalMetadata.rosterMemberId === morgan.id && refusalMetadata.viewerKind === "CLUB_REGISTRAR", "the refusal names who, which member and the reason");
