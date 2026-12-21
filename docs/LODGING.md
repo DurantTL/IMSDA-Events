@@ -1109,4 +1109,4 @@ in a double L). Only the arrangement is used, not that tool's data or code.
   controls, as the picture map.
 - The rooms are listed from the entrance end of each hall in the old tool's order; which
   end is the front is not recorded.
-- **Still open:** which tent group the single tent pin should mean.
+- The single tent pin stays on the group beside the courts (Caleb, December 21).
