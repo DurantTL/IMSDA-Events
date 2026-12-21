@@ -252,7 +252,13 @@ export async function updateEventLayout(eventId: string, actorUserId: string, cl
       const row = byUnit.get(unit.id);
       if (row) {
         if (row.defaultCapacity !== snapshot.defaultCapacity || row.bedsSummary !== snapshot.bedsSummary || row.assignable !== snapshot.assignable || row.retired !== snapshot.retired) {
-          await tx.eventLodgingUnit.update({ where: { id: row.id }, data: snapshot });
+          // A unit that was storage (not assignable) and is now a room kept out of service by default starts unavailable, so it
+          // stays closed until staff turn it on for this event.
+          const reopened = !row.assignable && snapshot.assignable && unit.defaultUnavailable && !row.unavailable;
+          await tx.eventLodgingUnit.update({
+            where: { id: row.id },
+            data: reopened ? { ...snapshot, unavailable: true, unavailableReason: "Unavailable by default" } : snapshot,
+          });
           updated += 1;
         }
       } else if (!unit.retiredAt) {
