@@ -62,9 +62,9 @@ describe("the Sunnydale floor plan layout (#779)", () => {
     for (const point of Object.values(picture.pins)) {
       if (point) { expect(point.x).toBeGreaterThan(10); expect(point.x).toBeLessThan(90); expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(100); }
     }
-    // It is not known which building on the picture is the conference center, so it has no pin yet.
-    expect(picture.pins["conference-center"]).toBeNull();
-    expect(Object.entries(picture.pins).filter(([, point]) => point).map(([key]) => key).sort()).toEqual(["boys-dorm", "girls-dorm", "rv-sites", "tent-areas"]);
+    // The conference center is building 19 on the picture (Caleb, December 21, 2026).
+    expect(picture.pins["conference-center"]).not.toBeNull();
+    expect(Object.entries(picture.pins).filter(([, point]) => point).map(([key]) => key).sort()).toEqual(["boys-dorm", "conference-center", "girls-dorm", "rv-sites", "tent-areas"]);
   });
   it("names only keys that are in the template, each at most once", () => {
     for (const key of keys) expect(templateKeys, key).toContain(key);

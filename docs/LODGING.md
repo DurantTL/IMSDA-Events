@@ -1100,15 +1100,13 @@ in a double L). Only the arrangement is used, not that tool's data or code.
   `docs/lodging/`) is the "Campus Map" on page 2 of the Camp Meeting 2026 book, cropped.
   It has one pin each for the Boys Dorm, Girls Dorm, RV sites (the RV lot) and Tent areas
   (the group beside the courts; the picture shows three tent groups). Each pin is the
-  building's name and a status word, sits on the building's own number so it covers no
-  other label, and opens that building's floor plan; choosing a building in the list marks
-  its pin. The Conference center has no pin because it is not known which building on the
-  picture it is. On a box narrower than 560px the picture is left out and the building
+  building's name and a status word, sits on open ground beside the building so it covers no
+  label, and opens that building's floor plan; choosing a building in the list marks
+  its pin. The Conference center is building 19 on the picture (Caleb, December 21). On a box narrower than 560px the picture is left out and the building
   buttons are the map.
 - Each room is a real button with its name and a status word (colour and border style
   as well); choosing one opens the same room panel, with the same place and move
   controls, as the picture map.
 - The rooms are listed from the entrance end of each hall in the old tool's order; which
   end is the front is not recorded.
-- **Still open:** which building is the Conference center (for its pin), and which tent
-  group the single tent pin should mean.
+- **Still open:** which tent group the single tent pin should mean.
