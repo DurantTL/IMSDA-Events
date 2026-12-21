@@ -10,6 +10,7 @@ import { isAccountEmailConfigured } from "@/modules/communications/account-email
 import { countDraftClubInvites, listClubLeaderInvites, listClubLeaders } from "@/modules/system-admin/club-leaders";
 import { clubLeadersHref, parseLeaderFilters } from "@/modules/system-admin/club-leaders-model";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
+import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 import { listClubOptions } from "@/modules/system-admin/people-directory";
 
 export const metadata: Metadata = { title: "Club leaders" };
@@ -42,6 +43,7 @@ export default async function ClubLeadersPage({
       <AdminPageHeader path="/admin/clubs/leaders" />
       <ClubLeadersList
         canOpenPeople={viewer.scope !== null}
+        canEditName={isDisclosureAllowed("MATCH_CANDIDATE_EVIDENCE", staffIdentityAudience(user), "READ")}
         clubs={clubs}
         drafts={drafts ?? undefined}
         emailConfigured={isAccountEmailConfigured()}

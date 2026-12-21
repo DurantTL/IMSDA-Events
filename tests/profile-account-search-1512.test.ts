@@ -183,6 +183,6 @@ describe("GET open account", () => {
 describe("the page", () => {
   it("shows the search on the Profile updates list, with or without changes", () => {
     const source = readFileSync(join(process.cwd(), "components/profile-updates-review.tsx"), "utf8");
-    expect(source.match(/<ProfileAccountSearch \/>/g)).toHaveLength(2);
+    expect(source.match(/<ProfileAccountSearch openAccountId=\{openAccountId\} \/>/g)).toHaveLength(2);
   });
 });
