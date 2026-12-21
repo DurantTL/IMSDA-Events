@@ -134,7 +134,7 @@ export async function InformationFormPublicPage({ target }: { target: PublicInfo
         </div>
       </section>
       <div className="public-manage-layout club-form-public">
-        <InformationFormFillIn definition={form.definition} disableDrafts={Boolean(account)} eventSlug={target.eventSlug} securityCheck={await securityCheckConfigForPage()} slug={target.slug} />
+        <InformationFormFillIn definition={form.definition} versionId={form.versionId} disableDrafts={Boolean(account)} eventSlug={target.eventSlug} securityCheck={await securityCheckConfigForPage()} slug={target.slug} />
       </div>
     </Shell>
   );

@@ -36,6 +36,8 @@ describe("an information block never holds an answer (#2185)", () => {
         versions: [{ id: "v1", definition }],
       }) },
       informationFormResponse: { findUnique: vi.fn().mockResolvedValue(null), create },
+      informationFormSignatureEvidence: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      $transaction: async (work: (client: unknown) => unknown) => work(state.prisma),
     };
     await storeInformationFormResponse({ formId: "form-1", idempotencyKey: "key-12345678", answers: { welcome: "forged", comments: "Looking forward to it" } });
     expect(create).toHaveBeenCalledTimes(1);

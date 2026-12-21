@@ -100,6 +100,7 @@ function installPrisma(overrides: Record<string, unknown> = {}) {
     informationForm: { findFirst: vi.fn().mockResolvedValue({ id: "form-1", name: "Survey", slug: "survey" }) },
     informationFormResponse: response,
     informationFormVersion: { findMany: vi.fn().mockResolvedValue([]) },
+    informationFormSignatureEvidence: { findMany: vi.fn().mockResolvedValue([]) },
     ...overrides,
   };
   return response;

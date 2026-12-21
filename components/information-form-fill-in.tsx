@@ -23,7 +23,7 @@ type Issue = { key?: string; message: string };
  * already decided the visitor may answer; the server checks everything again against the published version, and the
  * same idempotency key is sent on every retry so a double tap stores once.
  */
-export function InformationFormFillIn({ definition, slug, eventSlug, disableDrafts = false, securityCheck = null }: { securityCheck?: SecurityCheckConfig; definition: RegistrationFormDefinition; slug: string; eventSlug?: string; /** True for a signed-in visitor: no browser draft is read or written (#1263). */ disableDrafts?: boolean }) {
+export function InformationFormFillIn({ definition, versionId, slug, eventSlug, disableDrafts = false, securityCheck = null }: { securityCheck?: SecurityCheckConfig; definition: RegistrationFormDefinition; /** The published version this page shows. */ versionId?: string; slug: string; eventSlug?: string; /** True for a signed-in visitor: no browser draft is read or written (#1263). */ disableDrafts?: boolean }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
   const check = useRef<SecurityCheckHandle>(null);
@@ -83,7 +83,7 @@ export function InformationFormFillIn({ definition, slug, eventSlug, disableDraf
     setSiteUpdating(false);
     try {
       const response = await submitJson("/api/public/information-forms", {
-        slug, ...(eventSlug ? { eventSlug } : {}), idempotencyKey, answers: cleanedAnswers(), website,
+        slug, ...(eventSlug ? { eventSlug } : {}), idempotencyKey, ...(versionId ? { versionId } : {}), answers: cleanedAnswers(), website,
       }, { idempotent: true, init: { headers: check.current?.headers() } });
       if (response.unavailable) {
         check.current?.settle();

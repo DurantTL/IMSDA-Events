@@ -121,4 +121,10 @@ A `SIGNATURE` form field records a typed name against the exact statement shown,
   paper evidence (with where the paper is kept) for a paper source, or as staff-entered for a phone call or walk-in, naming the
   staff user, never as the registrant's own online consent. The metadata has no user agent and no IP.
 
+**Information forms:** a typed signature on an information form keeps the same evidence in the append-only
+`InformationFormSignatureEvidence` table (typed name, exact statement, its SHA-256, time, trusted client IP, user-agent hash), written in the
+same transaction as the response. The IP and the full statement are never shown on the staff responses page: it shows who signed, when,
+and a short statement fingerprint. A form with a signature refuses answers given on an older published version (`FORM_VERSION_CHANGED`), so
+nobody signs a statement they did not see. Deleting such a form or response is refused by the database.
+
 Verified by `npm run test:signatures` (real PostgreSQL, wired into CI) and `tests/signature-*.test.ts`.

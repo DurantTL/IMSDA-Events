@@ -171,7 +171,10 @@ function responseStore(overrides: { form?: Record<string, unknown>; existing?: {
       }),
     },
     informationFormResponse: { findUnique, create },
+    informationFormSignatureEvidence: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
   };
+  const client = state.prisma as Record<string, unknown>;
+  client.$transaction = vi.fn(async (operation: (tx: unknown) => unknown) => operation(client));
   return { create, findUnique };
 }
 
@@ -181,6 +184,32 @@ describe("storing responses (#1148)", () => {
     const result = await storeInformationFormResponse({ formId: "form-1", idempotencyKey: "key-12345678", answers: { overall: "Good", notes: "Nice", stray: "ignored" } });
     expect(result).toEqual({ id: "response-new", created: true });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ versionId: "v1", answers: { overall: "Good", notes: "Nice" }, attendeeAccountId: null }) }));
+  });
+
+  describe("typed signatures", () => {
+    const signature = { key: "signed_name", label: "Your signature", type: "SIGNATURE", required: true, signature: { text: "I agree to the statement above." } };
+    const withSignature = { versions: [{ id: "v1", versionNumber: 1, definition: survey([signature]) }] };
+    const evidence = () => (state.prisma as { informationFormSignatureEvidence: { createMany: ReturnType<typeof vi.fn> } }).informationFormSignatureEvidence.createMany;
+
+    it("writes the signature evidence with the response, with the IP and the statement", async () => {
+      responseStore({ form: withSignature });
+      await storeInformationFormResponse({ formId: "form-1", idempotencyKey: "key-12345678", answers: { signed_name: "Sample Person" }, versionId: "v1", requestContext: { ipAddress: "203.0.113.9", userAgent: "Synthetic Browser" } });
+      const rows = evidence().mock.calls[0]![0].data as Array<Record<string, unknown>>;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ formId: "form-1", versionId: "v1", signerName: "Sample Person", signedText: "I agree to the statement above.", ipAddress: "203.0.113.9" });
+    });
+
+    it("refuses answers given on an older version of a form with a signature, and writes nothing", async () => {
+      const { create } = responseStore({ form: withSignature });
+      await expect(storeInformationFormResponse({ formId: "form-1", idempotencyKey: "key-12345678", answers: { signed_name: "Sample Person" }, versionId: "v0" })).rejects.toMatchObject({ code: "FORM_VERSION_CHANGED" });
+      expect(create).not.toHaveBeenCalled();
+      expect(evidence()).not.toHaveBeenCalled();
+    });
+
+    it("does not refuse a version change on a form with no signature", async () => {
+      responseStore();
+      await expect(storeInformationFormResponse({ formId: "form-1", idempotencyKey: "key-12345678", answers: { overall: "Good" }, versionId: "v0" })).resolves.toMatchObject({ created: true });
+    });
   });
 
   it("returns the stored response for a repeated idempotency key without writing again", async () => {
@@ -276,6 +305,7 @@ describe("reading responses (#1148)", () => {
       informationForm: { findFirst: vi.fn().mockResolvedValue({ id: "form-1", name: "Survey", slug: "survey" }) },
       informationFormResponse: { findMany: vi.fn().mockResolvedValue([row]), findFirst: vi.fn().mockResolvedValue(row), count: vi.fn().mockResolvedValue(1) },
       informationFormVersion: { findMany: vi.fn().mockResolvedValue([{ versionNumber: 1, definition: storedBeforeRulesTightened }]) },
+      informationFormSignatureEvidence: { findMany: vi.fn().mockResolvedValue([]) },
     };
     expect((await listInformationFormResponses(target, "form-1", { limit: 10 })).responses[0]!.answers).toEqual([{ key: "list", label: "Please list", type: "LONG_TEXT", value: "Synthetic answer" }]);
     expect((await getInformationFormResponse(target, "form-1", "response-1")).answers).toHaveLength(1);

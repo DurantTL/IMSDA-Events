@@ -21,7 +21,7 @@ export type PublicInformationFormView =
   | { state: "CLOSED"; id: string; name: string; eventName: string | null }
   | {
     state: "OPEN";
-    form: { id: string; name: string; fillAccess: "ANYONE_WITH_LINK" | "SIGNED_IN"; closesAt: Date | null; definition: InformationFormDefinition; /** Set for the Debrief's own forms (#1679), which only their audience may answer. */ purpose: "DEBRIEF" | "DIRECTOR_EVALUATION" | null };
+    form: { id: string; /** The published version shown, sent back with the answers so a signature is never recorded against a newer statement. */ versionId: string; name: string; fillAccess: "ANYONE_WITH_LINK" | "SIGNED_IN"; closesAt: Date | null; definition: InformationFormDefinition; /** Set for the Debrief's own forms (#1679), which only their audience may answer. */ purpose: "DEBRIEF" | "DIRECTOR_EVALUATION" | null };
     eventName: string | null;
   };
 
@@ -68,6 +68,6 @@ export async function resolvePublicInformationForm(target: PublicInformationForm
   return {
     state: "OPEN",
     eventName,
-    form: { id: form.id, name: form.name, fillAccess: form.fillAccess, closesAt: form.closesAt, definition: await withLiveDirectory(parseStoredInformationFormDefinition(version.definition)), purpose: form.purpose },
+    form: { id: form.id, versionId: version.id, name: form.name, fillAccess: form.fillAccess, closesAt: form.closesAt, definition: await withLiveDirectory(parseStoredInformationFormDefinition(version.definition)), purpose: form.purpose },
   };
 }
