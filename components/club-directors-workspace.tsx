@@ -290,7 +290,7 @@ export function ClubDirectorsWorkspace({
                     {canEditName ? (
                       <>
                         <br />
-                        <Link className="secondary-button" href={`/people/profile-updates?account=${encodeURIComponent(grant.account.id)}`}>Edit name<span className="sr-only"> ({grant.account.displayName})</span></Link>
+                        <Link className={`secondary-button ${styles.editNameLink}`} prefetch={false} href={`/people/profile-updates?account=${encodeURIComponent(grant.account.id)}`}>Edit name<span className="sr-only"> ({grant.account.displayName})</span></Link>
                       </>
                     ) : null}
                     {canOpenPeople && (!linkCurrentOnly || grant.status === "ACTIVE" || grant.status === "SCHEDULED") ? (

@@ -104,7 +104,7 @@ export function ClubLeadersList({
                   <span className={`status-chip ${leader.twoStepOn ? "green" : "gold"}`}>{leader.twoStepOn ? "Two-step on" : "Two-step not set up"}</span>
                 </p>
                 {canEditName ? (
-                  <Link className={`secondary-button ${styles.rowAction}`} href={`/people/profile-updates?account=${encodeURIComponent(leader.accountId)}`}>Edit name<span className="sr-only"> ({leader.name || leader.email})</span></Link>
+                  <Link className={`secondary-button ${styles.rowAction}`} prefetch={false} href={`/people/profile-updates?account=${encodeURIComponent(leader.accountId)}`}>Edit name<span className="sr-only"> ({leader.name || leader.email})</span></Link>
                 ) : null}
               </li>
             );

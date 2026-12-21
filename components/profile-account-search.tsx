@@ -151,7 +151,7 @@ export function ProfileAccountSearch({ openAccountId }: { openAccountId?: string
           <button type="submit" className="secondary-button" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
         </div>
       </form>
-      <p className={styles.status} role="status">{error ? "" : status}</p>
+      <p className={styles.status} role="status">{error ? "" : openingId !== null && !opened ? "Opening the account…" : status}</p>
       <p id={`${id}-error`} className={styles.error} role="alert">{error}</p>
       {shown && results.length > 0 ? (
         <ul className={styles.list}>
