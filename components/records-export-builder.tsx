@@ -18,6 +18,7 @@ import {
   type RecordsExportLayout,
 } from "@/modules/club-reports/records-export-columns";
 import styles from "./records-export-builder.module.css";
+import headingStyles from "./export-builder-heading.module.css";
 
 type Preview = { headers: string[]; rows: string[][]; totalRows: number };
 
@@ -29,7 +30,10 @@ export function RecordsExportBuilder({
   clubYear,
   clubs,
   months,
+  endpoint = "/api/attendee/area-clubs/records-export",
 }: {
+  /** The route that builds the export; the Area Coordinator's by default, the conference staff's own for staff (#2267). */
+  endpoint?: string;
   clubYear: string;
   clubs: { id: string; name: string }[];
   months: { value: string; label: string }[];
@@ -75,7 +79,7 @@ export function RecordsExportBuilder({
     setNotice("");
     setBusy(true);
     try {
-      const response = await fetch("/api/attendee/area-clubs/records-export", {
+      const response = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
@@ -126,7 +130,7 @@ export function RecordsExportBuilder({
 
   return (
     <div className="public-manage-card">
-      <h2>Export builder</h2>
+      <h2 className={headingStyles.heading}>Export builder</h2>
       <p className="quiet-copy">Choose the clubs, the months, the layout and the columns. The first choices match the full-year CSV.</p>
 
       <CoordinatorClubPicker

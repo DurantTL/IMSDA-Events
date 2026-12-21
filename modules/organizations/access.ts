@@ -79,6 +79,28 @@ export function actAsActor(user: ClubAdministrationUser): { id: string; viaClubs
 }
 
 /**
+ * The staff gate for the club export builders (#2267): a system administrator, an active Clubs Administrator or an
+ * active Youth Admin. Returns the audit marks for the role (none for a system administrator), or null when the user
+ * holds none of them. A Clubs Administrator who is also a Youth Admin is labelled a Clubs Administrator.
+ */
+export async function staffClubExportMarks(user: ClubAdministrationUser): Promise<{ viaClubsAdministrator?: true; viaYouthAdministrator?: true } | null> {
+  if (user.globalRole === "SYSTEM_ADMIN") return {};
+  if (await isActiveClubsAdministrator(user.id)) return { viaClubsAdministrator: true };
+  if (await isActiveYouthAdministrator(user.id)) return { viaYouthAdministrator: true };
+  return null;
+}
+
+/** The route form of `staffClubExportMarks`: signed in, then one of the three roles, or a 403. */
+export async function requireStaffClubExport(
+  deniedMessage = "Clubs Administrator, Youth Admin or system administrator access is required.",
+) {
+  const user = requireAuthenticatedUser(await getCurrentSession());
+  const marks = await staffClubExportMarks(user);
+  if (!marks) throw new AccessDeniedError(deniedMessage, 403, "PERMISSION_DENIED");
+  return { userId: user.id, staffExport: true as const, ...marks };
+}
+
+/**
  * The gate for starting and stopping an Area Coordinator act-as (#1685): a system administrator, an active Clubs
  * Administrator, or an active Youth Admin. Club-director act-as keeps `requireClubOrganizationAdministration`, so a
  * Youth Admin is refused there. Returns the actor shape the act-as functions take, marked so the audit entry says

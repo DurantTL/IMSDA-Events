@@ -109,7 +109,11 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
       <StaffPageHeader
         description={`Club year ${yearLabel(clubYear)}. Every active youth on a club roster, for planning outreach. Names, club, age, grade, school type, church membership, class level and whether the family agreed to direct contact.`}
         primary={<ExportLink className="secondary-button" href={exportHref}>Download CSV</ExportLink>}
-        tools={[{ href: "/admin/analytics/clubs", label: "Club membership and honors numbers" }]}
+        tools={[
+          { href: `/admin/clubs/records-export?year=${encodeURIComponent(clubYear)}&from=youth`, label: "Export Monthly Records and Points" },
+          { href: `/admin/clubs/roster-export?year=${encodeURIComponent(clubYear)}&from=youth`, label: "Export rosters" },
+          { href: "/admin/analytics/clubs", label: "Club membership and honors numbers" },
+        ]}
       />
 
       {role === "YOUTH_ADMINISTRATOR" && (

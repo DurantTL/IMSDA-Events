@@ -26,7 +26,11 @@ import { toCsv } from "@/modules/reporting/csv";
  */
 
 /** Who is exporting: an attendee account, or a staff member acting as a coordinator. */
-export type CoordinatorExportActor = { accountId: string } | { userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
+export type CoordinatorExportActor =
+  | { accountId: string }
+  | { userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true }
+  /** Conference staff exporting directly, not acting as a coordinator (#2267): audited as a staff export. */
+  | { userId: string; staffExport: true; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
 
 const sterlingLabels = {
   CLEAR: "Clear",
@@ -77,14 +81,20 @@ export async function runCoordinatorRosterExport(
   const shown = input.preview ? sorted.slice(0, ROSTER_EXPORT_PREVIEW_ROW_LIMIT) : sorted;
   const table = buildCoordinatorRosterTable(shown, input.columns);
 
+  const staffExport = "staffExport" in actor;
+  const who = staffExport ? "STAFF" : "COORDINATOR";
   await writeAuditLog({
     ...("userId" in actor ? { actorUserId: actor.userId } : {}),
-    action: input.preview ? "CLUB_ROSTER_COORDINATOR_EXPORT_PREVIEWED" : "CLUB_ROSTER_COORDINATOR_EXPORTED",
+    action: input.preview ? `CLUB_ROSTER_${who}_EXPORT_PREVIEWED` : `CLUB_ROSTER_${who}_EXPORTED`,
     entityType: "Organization",
     ...(clubs.length === 1 && input.clubs !== "all" ? { entityId: clubs[0]!.id } : {}),
-    summary: input.preview ? "Previewed an Area Coordinator roster export." : "Exported club rosters to CSV as an Area Coordinator.",
+    summary: staffExport
+      ? (input.preview ? "Previewed a conference staff roster export." : "Exported club rosters to CSV as conference staff.")
+      : (input.preview ? "Previewed an Area Coordinator roster export." : "Exported club rosters to CSV as an Area Coordinator."),
     metadata: {
-      ...("accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : { actAsId: actor.actAsId, ...actAsActorRoleFields(actor) }),
+      ...("accountId" in actor
+        ? { actorAttendeeAccountId: actor.accountId }
+        : { ...("actAsId" in actor ? { actAsId: actor.actAsId } : {}), ...actAsActorRoleFields(actor) }),
       clubYear: input.clubYear,
       clubs: input.clubs === "all" ? "all" : clubs.map((club) => club.id),
       clubCount: clubs.length,
