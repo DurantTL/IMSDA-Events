@@ -17,6 +17,7 @@ import type { RosterExportFormatRecord } from "@/modules/club-rosters/export-rep
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
 import { fileNameFromDisposition } from "@/components/export-link";
 import { CoordinatorClubPicker } from "@/components/coordinator-club-picker";
+import headingStyles from "@/components/export-builder-heading.module.css";
 import {
   COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS,
   DEFAULT_COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS,
@@ -38,6 +39,10 @@ export type CoordinatorExportSetup = {
   /** Start on "Pick clubs" with nothing chosen (a `?club=` that is not an available club). */
   startPicking?: boolean;
   notice?: string;
+  /** The route that builds the export; the Area Coordinator's by default, the conference staff's own for staff (#2267). */
+  endpoint?: string;
+  /** Columns this viewer is never offered (Sterling status for staff who are not system administrators, #2267). */
+  excludeColumns?: string[];
 };
 
 function withDefaultHeader(key: RosterExportColumnKey): RosterExportColumn {
@@ -98,7 +103,7 @@ export function RosterExportBuilder({
 
   const chosenKeys = useMemo(() => new Set(columns.map((column) => column.key)), [columns]);
   const offeredKeys: string[] = useMemo(
-    () => (coordinator ? COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS : rosterExportColumnKeysFor(canSeeGuardians, unitsEnabled)),
+    () => (coordinator ? COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS.filter((key) => !coordinator.excludeColumns?.includes(key)) : rosterExportColumnKeysFor(canSeeGuardians, unitsEnabled)),
     [coordinator, canSeeGuardians, unitsEnabled],
   );
   const available = offeredKeys.filter((key) => !chosenKeys.has(key));
@@ -157,7 +162,7 @@ export function RosterExportBuilder({
     setBusy(true);
     try {
       const response = coordinator
-        ? await fetch("/api/attendee/area-clubs/roster-export", {
+        ? await fetch(coordinator.endpoint ?? "/api/attendee/area-clubs/roster-export", {
           method: "POST",
           credentials: "same-origin",
           cache: "no-store",
@@ -255,7 +260,7 @@ export function RosterExportBuilder({
   return (
     <div className="public-manage-card">
       {confirmDialog}
-      <h2>Export builder</h2>
+      <h2 className={headingStyles.heading}>Export builder</h2>
       {coordinator ? (
         <p className="quiet-copy">Choose the clubs, then the columns you need and their order. Preview shows the first rows before you download.</p>
       ) : (

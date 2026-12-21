@@ -252,6 +252,8 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/reports\/year-end(\/|$)/, "Club Year-End Reports"],
   [/^\/admin\/clubs\/reports\/[^/]+\/[^/]+(\/|$)/, "Club Monthly Record"],
   [/^\/admin\/clubs\/reports(\/|$)/, "Review monthly records"],
+  [/^\/admin\/clubs\/records-export(\/|$)/, "Export Monthly Records and Points"],
+  [/^\/admin\/clubs\/roster-export(\/|$)/, "Export rosters"],
   [/^\/admin\/clubs\/summary(\/|$)/, "Club summary"],
   [/^\/admin\/clubs\/transfers(\/|$)/, "Club member transfers"],
   [/^\/admin\/clubs\/awards(\/|$)/, "Club awards"],

@@ -110,6 +110,8 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/clubs/leaders": ["club invites", "invite club", "club invitation", "director invite", "waiting invites"],
   "/admin/clubs/import": ["upload clubs", "csv", "bulk clubs"],
   "/admin/clubs/health-import": ["medical", "upload health", "csv"],
+  "/admin/clubs/records-export": ["export", "download", "csv", "points", "monthly records", "columns"],
+  "/admin/clubs/roster-export": ["export", "download", "csv", "roster", "rosters", "columns"],
   "/admin/clubs/summary#points": ["points", "scores", "standings"],
   "/admin/clubs/summary#club-events": ["club events", "registered clubs", "next event"],
   "/admin/clubs/summary": ["club overview", "club health"],

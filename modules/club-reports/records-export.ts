@@ -24,7 +24,11 @@ import { RosterExportError } from "@/modules/club-rosters/export-repository";
  * year, clubs, months, layout, column keys and row count, never a figure. A preview is not audited.
  */
 
-export type RecordsExportActor = { accountId: string } | { userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
+export type RecordsExportActor =
+  | { accountId: string }
+  | { userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true }
+  /** Conference staff exporting directly, not acting as a coordinator (#2267): audited as a staff export. */
+  | { userId: string; staffExport: true; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
 
 const needsRecordDetail = (columns: readonly RecordsExportColumnKey[]) =>
   columns.some((key) => key === "onTimePoints" || key.startsWith("item:"));
@@ -79,14 +83,17 @@ export async function runRecordsExport(
     return { headers: table.headers, rows: table.rows.slice(0, RECORDS_EXPORT_PREVIEW_ROW_LIMIT), totalRows: table.rows.length, csv: null };
   }
 
+  const staffExport = "staffExport" in actor;
   await writeAuditLog({
     ...("userId" in actor ? { actorUserId: actor.userId } : {}),
-    action: "CLUB_RECORDS_COORDINATOR_EXPORTED",
+    action: staffExport ? "CLUB_RECORDS_STAFF_EXPORTED" : "CLUB_RECORDS_COORDINATOR_EXPORTED",
     entityType: "Organization",
     ...(input.clubs !== "all" && chosen.length === 1 ? { entityId: chosen[0]!.id } : {}),
-    summary: "Exported Monthly Records to CSV as an Area Coordinator.",
+    summary: staffExport ? "Exported Monthly Records to CSV as conference staff." : "Exported Monthly Records to CSV as an Area Coordinator.",
     metadata: {
-      ...("accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : { actAsId: actor.actAsId, ...actAsActorRoleFields(actor) }),
+      ...("accountId" in actor
+        ? { actorAttendeeAccountId: actor.accountId }
+        : { ...("actAsId" in actor ? { actAsId: actor.actAsId } : {}), ...actAsActorRoleFields(actor) }),
       clubYear: input.clubYear,
       clubs: input.clubs === "all" ? "all" : chosen.map((club) => club.id),
       clubCount: chosen.length,
