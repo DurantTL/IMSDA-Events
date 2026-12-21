@@ -16,6 +16,7 @@ export function ClubLeadersList({
   clubs,
   filters,
   canOpenPeople,
+  canEditName = false,
   slice,
   hrefFor,
   invites = [],
@@ -30,6 +31,8 @@ export function ClubLeadersList({
   clubs: readonly { id: string; name: string }[];
   filters: ClubLeaderFilters;
   canOpenPeople: boolean;
+  /** System administrators only: adds an "Edit name" link per leader. */
+  canEditName?: boolean;
   /** Where this page sits in the whole list; a list that fits on one page needs none. */
   slice?: Pick<PageSlice<unknown>, "from" | "page" | "pageCount" | "to" | "total">;
   hrefFor?: (page: number) => string;
@@ -100,6 +103,9 @@ export function ClubLeadersList({
                   <span translate="no">{leader.clubName}</span> · {leader.roleLabel}{" "}
                   <span className={`status-chip ${leader.twoStepOn ? "green" : "gold"}`}>{leader.twoStepOn ? "Two-step on" : "Two-step not set up"}</span>
                 </p>
+                {canEditName ? (
+                  <Link className={`secondary-button ${styles.rowAction}`} href={`/people/profile-updates?account=${encodeURIComponent(leader.accountId)}`}>Edit name<span className="sr-only"> ({leader.name || leader.email})</span></Link>
+                ) : null}
               </li>
             );
           })}

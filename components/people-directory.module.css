@@ -17,6 +17,7 @@
 .rowLink strong { font-size: max(var(--type-staff-floor, 0px), 0.95rem); overflow-wrap: anywhere; }
 .rowLink small { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rowAction { justify-self: start; }
 .access { margin: 0; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .empty { margin: 0; border: 1px dashed var(--line); border-radius: var(--radius-card); padding: 14px; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .box { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); padding: 12px 14px; }

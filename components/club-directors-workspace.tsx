@@ -65,6 +65,7 @@ export function ClubDirectorsWorkspace({
   initialGrants,
   canOpenPeople = false,
   linkCurrentOnly = false,
+  canEditName = false,
 }: {
   club: { id: string; name: string; isActive: boolean; clubKind?: string | null };
   initialGrants: DirectorGrantRecord[];
@@ -72,6 +73,8 @@ export function ClubDirectorsWorkspace({
   canOpenPeople?: boolean;
   /** Link only grants that are current or starting later: a Clubs Administrator opens club people only (#1804). */
   linkCurrentOnly?: boolean;
+  /** System administrators only: shows "Edit name", which opens that person's profile correction (the route checks again). */
+  canEditName?: boolean;
 }) {
   const [grants, setGrants] = useState(initialGrants);
   const sorted = useTableSort(grants, DIRECTOR_SORT, "directors");
@@ -284,6 +287,12 @@ export function ClubDirectorsWorkspace({
                         </span>
                       </>
                     )}
+                    {canEditName ? (
+                      <>
+                        <br />
+                        <Link className="secondary-button" href={`/people/profile-updates?account=${encodeURIComponent(grant.account.id)}`}>Edit name<span className="sr-only"> ({grant.account.displayName})</span></Link>
+                      </>
+                    ) : null}
                     {canOpenPeople && (!linkCurrentOnly || grant.status === "ACTIVE" || grant.status === "SCHEDULED") ? (
                       <>
                         <br />

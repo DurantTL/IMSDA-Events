@@ -17,7 +17,7 @@ type Opened = { accountId: string; accountName: string; current: { firstName: st
  * on Enter or the Search button, needs three characters and lists nothing while empty (docs/SITE-RULES.md S10): every
  * search and every opened account is written to the identity read audit, so nothing is looked up on a keystroke.
  */
-export function ProfileAccountSearch() {
+export function ProfileAccountSearch({ openAccountId }: { openAccountId?: string } = {}) {
   const id = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -106,6 +106,15 @@ export function ProfileAccountSearch() {
       setOpeningId(null);
     }
   }
+
+  // A link from a club page (?account=) opens that account once, as if Open had been pressed; the open is audited like any other.
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!openAccountId || autoOpened.current) return;
+    autoOpened.current = true;
+    void open(openAccountId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the id in the address
+  }, [openAccountId]);
 
   const shown = searched !== null;
   const status = shown
