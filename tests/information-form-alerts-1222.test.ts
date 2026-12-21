@@ -32,6 +32,7 @@ const client = {
   informationForm: { findUnique: mocks.formFindUnique, findFirst: mocks.formFindFirst, update: mocks.formUpdate },
   informationFormResponse: { findUnique: mocks.responseFindUnique, findMany: mocks.responseFindMany, create: mocks.responseCreate, count: mocks.responseCount },
   informationFormVersion: { findMany: mocks.versionFindMany },
+  informationFormSignatureEvidence: { createMany: vi.fn(async () => ({ count: 0 })) },
   messageOutbox: { create: mocks.outboxCreate, findMany: mocks.outboxFindMany },
   adminAlertFeedItem: { createMany: mocks.feedCreateMany },
   auditLog: { create: mocks.auditCreate },
@@ -170,8 +171,8 @@ describe("a response is stored, then alerted (#1222)", () => {
     expect(mocks.feedCreateMany).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mocks.feedCreateMany.mock.calls)).not.toContain(SECRET_ANSWER);
     expect(mocks.deliver).toHaveBeenCalledTimes(1);
-    // The response is written before the alert's own transaction opens, and the switch is read before the write.
-    expect(mocks.events).toEqual(["switch:INFORMATION_FORM_SUBMITTED", "response-created", "transaction"]);
+    // The response is written (in its own transaction, with any signature evidence) before the alert's transaction opens, and the switch is read before the write.
+    expect(mocks.events).toEqual(["switch:INFORMATION_FORM_SUBMITTED", "transaction", "response-created", "transaction"]);
   });
 
   it("sends nothing when the list is empty, the switch is off, or the response was already stored", async () => {

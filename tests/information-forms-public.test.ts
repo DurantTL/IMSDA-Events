@@ -108,7 +108,7 @@ describe("POST /api/public/information-forms", () => {
     const response = await post(valid);
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ ok: true, confirmationMessage: "Thanks for telling us." });
-    expect(mocks.store).toHaveBeenCalledWith({ formId: "form-1", idempotencyKey: "key-12345678", answers: { comments: "synthetic answer" }, attendeeAccountId: null });
+    expect(mocks.store).toHaveBeenCalledWith({ formId: "form-1", idempotencyKey: "key-12345678", answers: { comments: "synthetic answer" }, attendeeAccountId: null, requestContext: { userAgent: null, ipAddress: null } });
     expect(mocks.rateLimit).toHaveBeenCalledWith(expect.any(Request), "general:camp-survey", "submit");
   });
 

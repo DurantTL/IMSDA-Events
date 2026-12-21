@@ -9,7 +9,7 @@ import { attendeeSignInStepPending } from "@/modules/attendee-accounts/portal-se
 import { InformationFormError } from "@/modules/information-forms/errors";
 import { publicInformationFormKey, resolvePublicInformationForm } from "@/modules/information-forms/public";
 import { storeInformationFormResponse } from "@/modules/information-forms/responses";
-import { applyRateLimitHeaders, mergeRateLimitOutcomes, type RateLimitOutcome } from "@/modules/rate-limit/domain";
+import { applyRateLimitHeaders, mergeRateLimitOutcomes, trustedClientIpAddress, type RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkInformationFormClientRateLimit, checkInformationFormRateLimit } from "@/modules/rate-limit/service";
 
 /**
@@ -26,6 +26,7 @@ const bodySchema = z.object({
   slug: z.string().trim().min(1).max(120).regex(/^[a-z0-9-]+$/),
   eventSlug: z.string().trim().min(1).max(160).regex(/^[a-z0-9-]+$/).optional(),
   idempotencyKey: z.string().trim().min(8).max(100),
+  versionId: z.string().trim().min(1).max(60).optional(),
   answers: z.record(z.string(), z.unknown()),
   // The honeypot: checked here, with the rest of the body, before requireTurnstile and its fallback (#1480).
   website: honeypotFieldSchema,
@@ -92,7 +93,7 @@ async function postHandler(request: Request) {
     }
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return json({ error: "INVALID_REQUEST", message: "The request is not valid." }, 400, rateLimit);
-    const { slug, eventSlug, idempotencyKey, answers } = parsed.data;
+    const { slug, eventSlug, idempotencyKey, answers, versionId } = parsed.data;
     const target = { slug, ...(eventSlug ? { eventSlug } : {}) };
 
     const pairLimit = await checkInformationFormRateLimit(request, publicInformationFormKey(target), "submit");
@@ -119,7 +120,7 @@ async function postHandler(request: Request) {
     // A retry of an answer already stored still reports success after the form closes: the store call is idempotent
     // and decides openness itself, so it is asked even for a closed form.
     const formId = view.state === "OPEN" ? view.form.id : view.id;
-    await storeInformationFormResponse({ formId, idempotencyKey, answers, attendeeAccountId });
+    await storeInformationFormResponse({ formId, idempotencyKey, answers, attendeeAccountId, ...(versionId ? { versionId } : {}), requestContext: { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) } });
     // The response id stays inside; the filler only needs to know it worked.
     return json({ ok: true, confirmationMessage: view.state === "OPEN" ? view.form.definition.confirmationMessage : "" }, 201, rateLimit);
   } catch (error) {

@@ -8,7 +8,7 @@ import { StaffViewStrip } from "@/components/staff-view-strip";
 import { SearchAsYouTypeForm, SearchResultStatus } from "@/components/search-as-you-type";
 import type { RowView } from "@/components/staff-tab-row-model";
 import { ResponseReviewControls } from "@/components/information-form-response-review";
-import type { LabelledAnswer, ResponseReview } from "@/modules/information-forms/responses";
+import type { LabelledAnswer, ResponseReview, ResponseSignature } from "@/modules/information-forms/responses";
 import { answerText, hasResponseFilters, RESPONSE_READ_LIMIT, NO_RESPONSE_FILTERS, responsesHref, type QuestionSummary, type ResponseFilters, type ResponsesView } from "@/modules/information-forms/response-filters";
 import styles from "./information-form-responses.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
@@ -20,6 +20,8 @@ export type ResponseRowView = {
   signedIn: boolean;
   answers: LabelledAnswer[];
   review: ResponseReview;
+  /** Evidence kept for the signature questions on this response; only the single-response page loads it. */
+  signatures?: ResponseSignature[];
 };
 
 function when(value: Date) {
@@ -160,6 +162,18 @@ export function InformationFormResponsesView({ views, back, formName, total, all
                   ))}
                 </dl>
               )}
+            {selected.signatures && selected.signatures.length > 0 && (
+              <section aria-label="Signature records">
+                <h4>Signature records</h4>
+                <ul className="quiet-copy">
+                  {selected.signatures.map((signature) => (
+                    <li key={`${signature.fieldLabel}-${signature.statementFingerprint}`}>
+                      {`${signature.fieldLabel}: signed by `}<span translate="no">{signature.signerName}</span>{` on ${when(signature.signedAt)}. Statement fingerprint ${signature.statementFingerprint}.${signature.networkAddressRecorded ? " Network address kept on record." : ""}`}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {reviewHref && (
               <ResponseReviewControls
                 key={selected.id}

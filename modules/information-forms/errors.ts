@@ -10,6 +10,7 @@ export type InformationFormErrorCode =
   | "INVALID_DEFINITION"
   | "INVALID_REQUEST"
   | "FORM_NOT_OPEN"
+  | "FORM_VERSION_CHANGED"
   | "SIGN_IN_REQUIRED"
   | "ANSWERS_INVALID"
   | "EXPORT_TOO_LARGE"
@@ -26,6 +27,7 @@ const statusByCode: Record<InformationFormErrorCode, number> = {
   FORM_BUSY: 409,
   FORM_SLUG_TAKEN: 409,
   FORM_NOT_OPEN: 409,
+  FORM_VERSION_CHANGED: 409,
   INVALID_DEFINITION: 400,
   INVALID_REQUEST: 400,
   ANSWERS_INVALID: 400,

@@ -5869,6 +5869,7 @@ model InformationForm {
   sourceTemplateVersion SeededFormTemplateVersion?  @relation("InformationFormSourceTemplateVersion", fields: [sourceTemplateVersionId], references: [id], onDelete: Restrict)
   versions              InformationFormVersion[]
   responses             InformationFormResponse[]
+  signatureEvidence     InformationFormSignatureEvidence[]
   responseViews         InformationFormResponseView[]
 
   @@unique([scopeKey, slug])
@@ -5936,6 +5937,7 @@ model InformationFormVersion {
   form      InformationForm           @relation(fields: [formId], references: [id], onDelete: Cascade)
   createdBy User                      @relation("InformationFormVersionCreatedBy", fields: [createdByUserId], references: [id])
   responses InformationFormResponse[]
+  signatureEvidence InformationFormSignatureEvidence[]
 
   @@unique([formId, versionNumber])
   @@index([formId, status, versionNumber])
@@ -5955,11 +5957,44 @@ model InformationFormResponse {
   version         InformationFormVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
   attendeeAccount AttendeeAccount?       @relation(fields: [attendeeAccountId], references: [id], onDelete: SetNull)
   review          InformationFormResponseReview?
+  signatureEvidence InformationFormSignatureEvidence[]
 
   @@unique([formId, idempotencyKey])
   @@index([formId, submittedAt])
   @@index([versionId])
   @@index([attendeeAccountId])
+}
+
+/// Typed-name signature evidence for an information form response: the same record a registration signature keeps
+/// (SignatureEvidence), append-only. One row per visible, non-blank signature answer.
+model InformationFormSignatureEvidence {
+  id             String   @id @default(cuid())
+  formId         String
+  responseId     String
+  versionId      String
+  fieldId        String
+  fieldKey       String
+  fieldLabel     String
+  /// The name the person typed.
+  signerName     String
+  /// The exact statement shown with the field.
+  signedText     String
+  /// SHA-256 of `signedText`.
+  contentHash    String
+  signedAt       DateTime
+  ipAddress      String?
+  /// One-way hash of the user agent; never the raw string.
+  userAgentHash  String?
+  idempotencyKey String
+  recordedAt     DateTime @default(now())
+
+  form     InformationForm         @relation(fields: [formId], references: [id], onDelete: Restrict)
+  response InformationFormResponse @relation(fields: [responseId], references: [id], onDelete: Restrict)
+  version  InformationFormVersion  @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([formId, idempotencyKey])
+  @@index([responseId])
+  @@index([versionId])
 }
 
 /// Staff follow-up on one information form response (#2242): a handled tick (who and when) and a short plain-text note

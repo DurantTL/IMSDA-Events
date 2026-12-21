@@ -122,7 +122,8 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     // Append-only withdrawals (#130): counted, never opened. Any row blocks the deletion.
     db.acknowledgmentWithdrawal.count({ where: inEvent }),
     // Append-only typed signatures (#1265): counted, never opened. Any row blocks the deletion.
-    db.signatureEvidence.count({ where: inEvent }),
+    // Information form signatures (a form that belongs to this event) are held to the same rule.
+    Promise.all([db.signatureEvidence.count({ where: inEvent }), db.informationFormSignatureEvidence.count({ where: { form: inEvent } })]).then(([registration, form]) => registration + form),
   ]);
   const counts: EventDeletionCounts = {
     registrations,

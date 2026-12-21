@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { fieldDisplayLabel, isFieldVisible, isInformationField, validateTestResponses } from "@/modules/forms/definition";
 import { isDisplayOnlyDefinition, parseInformationFormDefinition, parseStoredInformationFormDefinition, informationFormFields, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
+import { recordInformationFormSignatures } from "@/modules/information-forms/signatures";
 import { InformationFormError } from "@/modules/information-forms/errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { sendInformationFormSubmittedAlert } from "@/modules/information-forms/submission-alert";
@@ -112,6 +113,18 @@ function present(row: ResponseRow) {
   };
 }
 
+/** What staff see of a signature's evidence: who signed, when, and the statement's fingerprint. The network address is kept but never shown here. */
+export type ResponseSignature = { fieldLabel: string; signerName: string; signedAt: Date; statementFingerprint: string; networkAddressRecorded: boolean };
+
+async function responseSignatures(responseId: string): Promise<ResponseSignature[]> {
+  const rows = await getPrisma().informationFormSignatureEvidence.findMany({
+    where: { responseId },
+    orderBy: [{ signedAt: "asc" }, { id: "asc" }],
+    select: { fieldLabel: true, signerName: true, signedAt: true, contentHash: true, ipAddress: true },
+  });
+  return rows.map((row) => ({ fieldLabel: row.fieldLabel, signerName: row.signerName, signedAt: row.signedAt, statementFingerprint: row.contentHash.slice(0, 12), networkAddressRecorded: row.ipAddress !== null }));
+}
+
 export async function assertFormInTarget(target: InformationFormTarget, formId: string) {
   const form = await getPrisma().informationForm.findFirst({ where: { id: formId, ...scopeWhere(target) }, select: { id: true, name: true, slug: true } });
   if (!form) throw new InformationFormError("FORM_NOT_FOUND", "That information form was not found.");
@@ -196,11 +209,12 @@ export async function listInformationFormResponses(target: InformationFormTarget
  * One response of this form. With `neighbours`, also the ids of the response just before it (newer) and just after it
  * (older) in the order the filters give, so staff can step through the same list they came from (#2219).
  */
-export async function getInformationFormResponse(target: InformationFormTarget, formId: string, responseId: string, options: { filters?: ResponseFilters; neighbours?: boolean; selection?: ResponseSelection } = {}): Promise<ReturnType<typeof present> & { previousId?: string | null; nextId?: string | null }> {
+export async function getInformationFormResponse(target: InformationFormTarget, formId: string, responseId: string, options: { filters?: ResponseFilters; neighbours?: boolean; selection?: ResponseSelection } = {}): Promise<ReturnType<typeof present> & { signatures: ResponseSignature[]; previousId?: string | null; nextId?: string | null }> {
   await assertFormInTarget(target, formId);
   const row = await getPrisma().informationFormResponse.findFirst({ where: { id: responseId, formId }, select: responseSelect });
   if (!row) throw new InformationFormError("RESPONSE_NOT_FOUND", "That response was not found.");
-  if (!options.neighbours) return present(row);
+  const signatures = await responseSignatures(responseId);
+  if (!options.neighbours) return { ...present(row), signatures };
   const { where } = options.selection ?? await resolveResponseSelection(formId, options.filters ?? NO_RESPONSE_FILTERS);
   const prisma = getPrisma();
   const [newer, older] = await Promise.all([
@@ -213,7 +227,7 @@ export async function getInformationFormResponse(target: InformationFormTarget, 
       orderBy: newestFirst, select: { id: true },
     }),
   ]);
-  return { ...present(row), previousId: newer?.id ?? null, nextId: older?.id ?? null };
+  return { ...present(row), signatures, previousId: newer?.id ?? null, nextId: older?.id ?? null };
 }
 
 /**
@@ -368,7 +382,11 @@ export async function storeInformationFormResponse(input: {
   idempotencyKey: string;
   answers: Record<string, unknown>;
   attendeeAccountId?: string | null;
+  /** The published version the person was shown. A form with a signature refuses answers given on an older version. */
+  versionId?: string;
   now?: Date;
+  /** What the server knows about the request, for signature evidence only: the trusted client IP and the user agent. */
+  requestContext?: { ipAddress?: string | null; userAgent?: string | null };
 }) {
   const prisma = getPrisma();
   const now = input.now ?? new Date();
@@ -395,6 +413,11 @@ export async function storeInformationFormResponse(input: {
   }
   // Club, church and school pickers take their choices from the live directory, the same list the fill page showed.
   const definition = await withLiveDirectory(parseInformationFormDefinition(version.definition));
+  // A signature records the statement of the version it is saved against, so a form republished while someone was filling it in
+  // must not sign a statement they never saw (registration forms refuse this too).
+  if (input.versionId && input.versionId !== version.id && informationFormFields(definition).some((field) => field.type === "SIGNATURE")) {
+    throw new InformationFormError("FORM_VERSION_CHANGED", "This form was updated while you were filling it in. Reload the page, read it again and send your answers.");
+  }
   // A display-only form (#2185) shows information and has nothing to answer, so no answer is stored whatever page sent it.
   if (isDisplayOnlyDefinition(definition)) throw new InformationFormError("NOT_ALLOWED", "This form only shows information. It does not take answers.");
   // Only keys the version asks (and shows) are kept, so a stray key can never be stored.
@@ -425,6 +448,15 @@ export async function storeInformationFormResponse(input: {
     };
     const select = { id: true, submittedAt: true } as const;
     const accountId = input.attendeeAccountId;
+    // Typed-name signatures are written with the response or not at all.
+    const createWithSignatures = async (tx: Prisma.TransactionClient) => {
+      const response = await tx.informationFormResponse.create({ data, select });
+      await recordInformationFormSignatures(tx, {
+        formId: form.id, responseId: response.id, versionId: version.id, definition, answers,
+        signedAt: response.submittedAt, ipAddress: input.requestContext?.ipAddress ?? null, userAgent: input.requestContext?.userAgent ?? null,
+      });
+      return response;
+    };
     const created = form.purpose && accountId
       // One answer per person holds under concurrent sends: the check and the write share a lock on this form and person (#1679).
       ? await prisma.$transaction(async (tx) => {
@@ -433,9 +465,9 @@ export async function storeInformationFormResponse(input: {
         const retried = await tx.informationFormResponse.findUnique({ where: { formId_idempotencyKey: { formId: form.id, idempotencyKey: input.idempotencyKey } }, select });
         if (retried) return { ...retried, retried: true as const };
         if (await hasAnsweredDebrief(form.id, accountId, tx)) throw new InformationFormError("ALREADY_ANSWERED", "You have already answered this form. Thank you.");
-        return tx.informationFormResponse.create({ data, select });
+        return createWithSignatures(tx);
       })
-      : await prisma.informationFormResponse.create({ data, select });
+      : await prisma.$transaction((tx) => createWithSignatures(tx));
     if ("retried" in created) return { id: created.id, created: false };
     // After the response is stored, and never throwing: the saved response stands whatever happens to the alert (#1222).
     await sendInformationFormSubmittedAlert({ responseId: created.id, formId: form.id, submittedAt: created.submittedAt }, alertEnabled);
