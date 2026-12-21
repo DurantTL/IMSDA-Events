@@ -1,6 +1,13 @@
 /* Staff floor plan for lodging (#779): building and floor tabs, rooms either side of a hallway, RV sites and tent areas. */
 
-.plan { display: grid; gap: 16px; min-width: 0; }
+.plan { container-type: inline-size; display: grid; gap: 16px; min-width: 0; }
+.planMain { display: grid; gap: 16px; min-width: 0; }
+
+/* The campus picture sits beside the plan on a wide box, above it on a medium one, and is left out on a narrow one (the building buttons are then the whole map). */
+.withPicture { display: grid; gap: 16px; min-width: 0; align-items: start; }
+.pictureColumn { display: grid; gap: 8px; align-content: start; min-width: 0; max-width: 560px; }
+@container (max-width: 559px) { .pictureColumn { display: none; } }
+@container (min-width: 1000px) { .withPicture { grid-template-columns: 560px minmax(0, 1fr); } }
 .body { display: grid; gap: 12px; min-width: 0; }
 .heading { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); }
 .note { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }

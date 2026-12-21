@@ -1,17 +1,20 @@
 "use client";
 
+import Image from "next/image";
 import { useRef, useState } from "react";
 import shared from "@/components/lodging-campus-map.module.css";
 import styles from "@/components/lodging-floor-plan.module.css";
 import { Room, RoomMessage, unitLabel, useRoomTools } from "@/components/lodging-map-room-panel";
 import type { UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
-import { buildFloorPlanView, buildingStatusLabels, unitStatusLabels, type FloorPlanBody, type FloorPlanTab, type FloorPlanView } from "@/modules/lodging/map-model";
+import { buildFloorPlanView, buildingStatusLabels, buildingStatusMarks, unitStatusLabels, type FloorPlanBody, type FloorPlanTab, type FloorPlanView } from "@/modules/lodging/map-model";
 
 /**
  * The staff floor plan (#779, Sunnydale Academy): a schematic of each building, floor by floor, with the rooms either side
  * of the hallway, the RV sites in their double L and the tent areas. Every room is a real button whose text is its name
  * and its status word, so colour is never the only signal. Choosing one shows it in the same panel, with the same place and
- * move controls, as the picture map (`lodging-map-room-panel.tsx`). It is a sketch, not to scale.
+ * move controls, as the picture map (`lodging-map-room-panel.tsx`). It is a sketch, not to scale. When the layout carries a
+ * campus picture, each pinned building, the RV lot and the tents also has a pin on it: choosing a pin opens that building's
+ * floor plan, and choosing a building in the list marks its pin. The list is the whole map on a narrow screen.
  */
 
 const statusOrder: UnitStatusWord[] = ["AVAILABLE", "PARTIAL", "FULL", "OVER", "HELD", "UNAVAILABLE", "NOT_ASSIGNABLE"];
@@ -108,11 +111,18 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
   const [floors, setFloors] = useState<Record<string, number>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  const main = useRef<HTMLDivElement | null>(null);
   const { tools, message, confirmDialog } = useRoomTools({ eventId, nights: plan.nights, people: plan.people, groups: plan.groups, onWorkspace: (workspace) => setPlan(buildFloorPlanView(workspace, plan.layout)) });
 
   const tab = plan.tabs.find((entry) => entry.key === tabKey) ?? plan.tabs[0]!;
   const selectedTab = plan.tabs.find((entry) => entry.units.some((unit) => unit.eventUnitId === selectedId)) ?? null;
   const selected = selectedTab?.units.find((unit) => unit.eventUnitId === selectedId) ?? null;
+  const picture = plan.layout.picture;
+  const pinned = picture ? plan.tabs.filter((entry) => picture.pins[entry.key]) : [];
+  const choosePin = (entry: FloorPlanTab) => {
+    setTabKey(entry.key);
+    window.setTimeout(() => main.current?.scrollIntoView?.({ block: "nearest" }), 0);
+  };
   const choose = (unit: UnitCard) => {
     setSelectedId(unit.eventUnitId);
     // On a phone the panel is under the plan; bring it into view without moving the page more than needed.
@@ -131,6 +141,31 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
       </ul>
       <div className={shared.layout}>
         <div className={styles.plan}>
+          <div className={picture ? styles.withPicture : undefined}>
+          {picture ? (
+            <div className={styles.pictureColumn}>
+              <figure className={shared.figure}>
+                <Image className={shared.image} src={picture.image.src} alt={picture.image.alt} width={picture.image.width} height={picture.image.height} sizes="(min-width: 1000px) 560px, 100vw" />
+                {pinned.map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    className={shared.pin}
+                    data-status={entry.status}
+                    style={{ left: `${picture.pins[entry.key]!.x}%`, top: `${picture.pins[entry.key]!.y}%` }}
+                    aria-pressed={entry === tab}
+                    aria-label={`${entry.name} ${buildingStatusMarks[entry.status]}: ${buildingStatusLabels[entry.status]}, ${tabSummary(entry)}`}
+                    onClick={() => choosePin(entry)}
+                  >
+                    <span className={shared.pinName}>{entry.name}</span>
+                    <span className={shared.pinMark}>{buildingStatusMarks[entry.status]}</span>
+                  </button>
+                ))}
+              </figure>
+              <p className={shared.note}>Choose a pin to open that building. Buildings without a pin are in the list.</p>
+            </div>
+          ) : null}
+          <div className={styles.planMain} ref={main}>
           <div className={styles.tabs} role="group" aria-label={`${plan.propertyName} buildings`}>
             {plan.tabs.map((entry) => (
               <button key={entry.key} type="button" className={`secondary-button ${styles.tab}`} aria-pressed={entry === tab} onClick={() => setTabKey(entry.key)}>
@@ -141,6 +176,8 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
           </div>
           <Body tab={tab} floorIndex={floors[tab.key] ?? 0} setFloorIndex={(index) => setFloors((current) => ({ ...current, [tab.key]: index }))} selectedId={selectedId} onChoose={choose} />
           <p className={shared.note}>A sketch from {plan.layout.source}, not to scale. A room counts as available when no one is placed in it.</p>
+          </div>
+          </div>
         </div>
         <section className={shared.panel} aria-label="Selected room" ref={panel}>
           <RoomMessage message={message} />
