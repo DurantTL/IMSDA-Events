@@ -4,7 +4,7 @@ import { clubDirectoryClubHref, type ClubDirectoryRow } from "@/modules/club-rep
 import styles from "./club-directory.module.css";
 
 /** Both staff entry points use the same clearly labelled, year-aware club cards. `returnTo` is the exact directory URL the club page's back link returns to (#1587). */
-export function ClubDirectoryCards({ clubs, clubYear, monthLabel, returnTo }: { clubs: readonly ClubDirectoryRow[]; clubYear: string; monthLabel: string; returnTo?: string }) {
+export function ClubDirectoryCards({ clubs, clubYear, monthLabel, returnTo, manageHref }: { clubs: readonly ClubDirectoryRow[]; clubYear: string; monthLabel: string; returnTo?: string; /** Where a system administrator edits, deactivates or deletes a club; omitted for everyone else. */ manageHref?: (club: ClubDirectoryRow) => string }) {
   return (
     <ul className={styles.grid} aria-label="Clubs">
       {clubs.map((club) => {
@@ -23,6 +23,11 @@ export function ClubDirectoryCards({ clubs, clubYear, monthLabel, returnTo }: { 
             <Link className={`primary-button ${styles.open}`} href={href} prefetch={false}>
               Open club <ArrowRight size={18} aria-hidden="true" /><span className="sr-only">: {club.name}</span>
             </Link>
+            {manageHref && (
+              <Link className={`secondary-button ${styles.manage}`} href={manageHref(club)} prefetch={false}>
+                Edit, deactivate or delete<span className="sr-only">: {club.name}</span>
+              </Link>
+            )}
           </li>
         );
       })}

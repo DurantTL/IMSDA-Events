@@ -135,3 +135,4 @@
 }
 
 .card > .open { margin-top: auto; }
+.card > .manage { gap: 8px; justify-content: center; min-height: 44px; text-align: center; width: 100%; }
