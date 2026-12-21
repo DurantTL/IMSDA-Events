@@ -112,6 +112,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
         tools={[
           { href: `/admin/clubs/records-export?year=${encodeURIComponent(clubYear)}&from=youth`, label: "Export Monthly Records and Points" },
           { href: `/admin/clubs/roster-export?year=${encodeURIComponent(clubYear)}&from=youth`, label: "Export rosters" },
+          { href: "/admin/analytics/clubs", label: "Club membership and honors numbers" },
         ]}
       />
 
