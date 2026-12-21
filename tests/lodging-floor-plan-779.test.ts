@@ -145,7 +145,7 @@ describe("LodgingFloorPlan (#779)", () => {
   it("draws a pin on the campus picture for each pinned building, and choosing a pin opens that building", async () => {
     const container = await open();
     const pins = [...container.querySelectorAll("button[data-status][aria-label]")].filter((button) => button.closest("figure"));
-    expect(pins.map((pin) => pin.querySelector("span")!.textContent)).toEqual(["Boys Dorm", "Girls Dorm", "RV sites", "Tent areas"]);
+    expect(pins.map((pin) => pin.querySelector("span")!.textContent)).toEqual(["Boys Dorm", "Girls Dorm", "Conference center", "RV sites", "Tent areas"]);
     expect(pins[0]!.getAttribute("aria-label")).toMatch(/^Boys Dorm .*: .*available$/);
     expect(pins[0]!.getAttribute("aria-pressed")).toBe("true");
     expect(pins[1]!.getAttribute("aria-pressed")).toBe("false");
@@ -156,7 +156,7 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(pins[0]!.getAttribute("aria-pressed")).toBe("false");
     // Choosing a building in the list marks its pin too, and the status word is in every pin as text.
     await click([...container.querySelectorAll("button")].find((button) => !button.closest("figure") && button.textContent?.startsWith("RV sites"))!);
-    expect(pins[2]!.getAttribute("aria-pressed")).toBe("true");
+    expect(pins[3]!.getAttribute("aria-pressed")).toBe("true");
     for (const pin of pins) expect(pin.textContent).toMatch(/(Open|Part|Full|Over|Held|Off|None)/);
   });
 
