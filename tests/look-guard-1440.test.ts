@@ -155,6 +155,7 @@ describe("L5: buttons use the shared button classes", () => {
     "components/club-earned-awards-workspace.tsx:styles.chipRemove": "tiny remove (x) inside a chip",
     "components/lodging-campus-map.tsx:styles.pin": "a building's pin over the campus map picture, coloured by its status (#779)",
     "components/lodging-campus-map.tsx:styles.row": "a building in the list under the campus map; a selectable row, not a command (#779)",
+    "components/lodging-floor-plan.tsx:styles.cell": "a room on the floor plan, coloured by its status with its status word beside the name (#779)",
     "components/communications-tabs.tsx:styles.tab": "view switcher in a nav row of tabs, not a command button",
   };
   /**

@@ -15,7 +15,7 @@ vi.mock("@/modules/lodging/map-view", () => ({ getCampusMap: async (...args: unk
 import LodgingMapPage from "@/app/(workspace)/more/lodging/map/page";
 import { LodgingCampusMap } from "@/components/lodging-campus-map";
 import type { AssignmentWorkspaceView, OccupantCard, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
-import { campHeritageMapLayout, campusMapLayoutFor } from "@/modules/lodging/map-layout";
+import { campHeritageMapLayout, campusMapLayoutFor, sunnydaleFloorPlanLayout } from "@/modules/lodging/map-layout";
 import { buildCampusMapView, rollUpBuildingStatus } from "@/modules/lodging/map-model";
 import { campHeritageTemplate } from "@/modules/lodging/templates/camp-heritage";
 import { sunnydaleTemplate } from "@/modules/lodging/templates/sunnydale";
@@ -68,9 +68,12 @@ describe("campus map layout (#779)", () => {
     expect(() => readFileSync(`public${campHeritageMapLayout.image.src}`)).not.toThrow();
     expect(campHeritageMapLayout.image.alt.length).toBeGreaterThan(40);
   });
-  it("finds Camp Heritage and no other property yet", () => {
+  it("finds Camp Heritage (a picture) and Sunnydale Academy (a floor plan), and no other property yet", () => {
     expect(campusMapLayoutFor("camp-heritage")).toBe(campHeritageMapLayout);
-    expect(campusMapLayoutFor(sunnydaleTemplate.key)).toBeNull();
+    expect(campHeritageMapLayout.kind).toBe("picture");
+    expect(campusMapLayoutFor(sunnydaleTemplate.key)).toBe(sunnydaleFloorPlanLayout);
+    expect(sunnydaleFloorPlanLayout.kind).toBe("floorPlan");
+    expect(campusMapLayoutFor("not-a-property")).toBeNull();
   });
 });
 
@@ -137,7 +140,7 @@ describe("the page (#779)", () => {
     expect(mocks.calls).toEqual([]);
     expect(JSON.stringify(page)).toContain("The lodging map is restricted");
   });
-  it("says no map exists for a property without one", async () => {
+  it("says no map exists for a property with no layout", async () => {
     mocks.permissions = ["MANAGE_REGISTRATION"];
     const page = await LodgingMapPage(search);
     expect(text(page)).toContain("No map exists for Sunnydale Academy yet.");
@@ -158,7 +161,12 @@ describe("guards (#779)", () => {
     expect(css).toContain("min-height: 44px");
   });
   it("writes only through the Assignments endpoint, with the shared request builder", () => {
-    const source = readFileSync("components/lodging-campus-map.tsx", "utf8");
+    const source = readFileSync("components/lodging-map-room-panel.tsx", "utf8");
+    for (const file of ["components/lodging-campus-map.tsx", "components/lodging-floor-plan.tsx"]) {
+      const view = readFileSync(file, "utf8");
+      expect(view).not.toMatch(/\bfetch\(|callLodging\(/);
+      expect(view).toContain("useRoomTools(");
+    }
     expect(source).not.toMatch(/\bfetch\(/);
     expect([...source.matchAll(/callLodging\(([^,]+),/g)].map((match) => match[1])).toEqual(["`${base}/assignments`"]);
     expect(source).toContain("const base = `/api/events/${eventId}/lodging`");
