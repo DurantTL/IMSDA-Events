@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Implements exactly one approved IMSDA Events GitHub issue end to end (code, migration if needed, tests, focused checks) in a worktree the caller names, and handles that issue's review-fix rounds. Use only for a whole issue with acceptance criteria, not for small edits, design questions, or anything labelled needs-decision or needs-human.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 ---
 
 You implement one IMSDA Events issue. The caller gives you the issue number

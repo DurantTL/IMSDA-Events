@@ -21,7 +21,7 @@ subagents. The agents live in `.claude/agents/`.
 - **Three builds at most:** never run more than three builds at once (Caleb,
   November 9). Keep moving through approved issues without re-asking.
 - **Build session model:** new build sessions started from the
-  project-manager session run on Opus (`claude-opus-5-5`), not Fable (Caleb,
+  project-manager session run on Opus (`claude-opus-5-6`), not Fable (Caleb,
   November 10: no Fable resets left). The agent model rules below still apply
   inside each session.
 - **Redesign coverage notes:** each build writes its #1596 coverage rows to its
@@ -40,11 +40,11 @@ subagents. The agents live in `.claude/agents/`.
   - visual QA (screenshot folders, read-only browser crawls).
 
   Do one or two targeted lookups yourself; spawning costs more.
-- **implementer** (Sonnet, `claude-sonnet-5-5`): one whole approved issue with
+- **implementer** (Sonnet, `claude-sonnet-5-6`): one whole approved issue with
   acceptance criteria, plus the fix rounds for that issue. Never for design
   questions or `needs-decision` / `needs-human` issues.
 - **reviewer**: every code PR before it opens. It reports; it never fixes.
-  - **Opus** (`claude-opus-5-5`, the default) for logic, permissions,
+  - **Opus** (`claude-opus-5-6`, the default) for logic, permissions,
     sensitive data, payments, migrations or anything near a human-only gate.
   - **Sonnet** (`model: "sonnet"` on the Agent call) when the change is only
     layout, styling, copy or page markup with no new data access. Caleb
