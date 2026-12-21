@@ -79,8 +79,7 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
   each) sharing a bathroom, usually used by one large family: one assignable unit,
   4 twin beds, sleeps 4, private bath. Boys 121 is two doubles, sleeps 4.
   The Boys Dorm 1st-floor restroom has set hours that are not modeled.
-- Not modeled yet (not enough data): which RV sites have hookups, and the Hall A
-  and Hall B layout of the Girls Dorm.
+- Not modeled yet (not enough data): which RV sites have hookups.
 
 ### Camp Heritage campus map (#779)
 
@@ -92,8 +91,9 @@ Heritage House. A copy is served from `public/lodging/`.
 
 The map now exists as a staff-only Lodging view, **Map**
 (`/more/lodging/map?event=...`, shown with Requests and Assignments to staff who
-manage registrations). It appears only for events whose property is Camp Heritage;
-any other property shows a plain "no map yet" message.
+manage registrations). It appears for events whose property has a layout in
+`modules/lodging/map-layout.ts`: a campus picture (Camp Heritage) or a floor plan
+(Sunnydale Academy, below). Any other property shows a plain "no map yet" message.
 
 - **Positions are in code**, not the database: `modules/lodging/map-layout.ts`
   maps each building key in the template to a percent position over the image (no
@@ -1073,3 +1073,28 @@ and it needs only `DATABASE_URL`. Nothing moves until a staff lodging edit or an
   notice's status); the waitlist and the event's registration waitlist are separate.
 - The protected-records projection of an accommodation action (#192, ADR 0005
   still Proposed): the two flags are the only accommodation data held.
+
+### Sunnydale Academy floor plan (#779)
+
+Sunnydale has no campus picture, so its Map is a schematic floor plan
+(`sunnydaleFloorPlanLayout` in `modules/lodging/map-layout.ts`, drawn by
+`components/lodging-floor-plan.tsx`). Caleb approved it on Dec 19, 2026. The layout
+comes from the Camp Meeting 2026 housing tool (which rooms sit on the left and right of
+each hallway, Girls Dorm floors 2 and 3 split into Hall A and Hall B, and the RV sites
+in a double L). Only the arrangement is used, not that tool's data or code.
+
+- Tabs: Boys Dorm, Girls Dorm, Conference center, RV sites, Tent areas, and "Other
+  places". Each dorm has floor tabs; a hallway is two columns of rooms either side of a
+  hallway strip. RV sites 12 to 1 run across the top, 13 and 14 on the left, 15 and 16
+  on the right. Tent areas are a short list (they have no numbered spots).
+- **Nothing is hidden.** Any room the layout does not name is listed under "Other
+  places": today Boys 301 and 305 (not in the old tool's hallway lists) and the RV sites
+  by the conference center and the cafeteria. A test checks every layout key is in the
+  template and every template unit shows exactly once.
+- Each room is a real button with its name and a status word (colour and border style
+  as well); choosing one opens the same room panel, with the same place and move
+  controls, as the picture map.
+- The rooms are listed from the entrance end of each hall in the old tool's order; which
+  end is the front is not recorded.
+- **Still open:** the Goldfinch and Whippoorwill pins and the Camp Heritage RV site
+  numbers on the picture map.

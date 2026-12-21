@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessRestricted } from "@/components/access-restricted";
 import { LodgingCampusMap } from "@/components/lodging-campus-map";
+import { LodgingFloorPlan } from "@/components/lodging-floor-plan";
 import { LodgingViewsStrip } from "@/components/lodging-views-strip";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
@@ -11,7 +12,7 @@ import { getCampusMap } from "@/modules/lodging/map-view";
 
 export const metadata: Metadata = { title: staffPageTitles.lodgingMap };
 
-/** The campus map (#779): the Assignments data on a map, for staff who manage registrations, with place and move for one guest at a time. */
+/** The campus map (#779): the Assignments data on a picture map or, for Sunnydale Academy, a floor plan, for staff who manage registrations, with place and move for one guest at a time. */
 export default async function LodgingMapPage({ searchParams }: { searchParams: Promise<{ event?: string }> }) {
   const { event: requested } = await searchParams;
   const { event, permissions } = await resolveEventContext(requested);
@@ -40,6 +41,15 @@ export default async function LodgingMapPage({ searchParams }: { searchParams: P
         <section className="panel">
           <p>No map exists for {result.propertyName} yet. Use the <Link href={`/more/lodging/assignments?event=${encodeURIComponent(event.id)}`}>Assignments page</Link> to see its rooms.</p>
         </section>
+      </>
+    );
+  }
+  if (result.kind === "FLOOR_PLAN") {
+    return (
+      <>
+        {strip}
+        <StaffPageHeader description={`${result.plan.propertyName}, ${lodgingNightsLine(result.plan.nights)}. Place a guest in a room or move one on the floor plan; the waitlist, households and bulk fills stay on the Assignments page.`} />
+        <LodgingFloorPlan plan={result.plan} eventId={event.id} />
       </>
     );
   }
