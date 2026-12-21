@@ -33,15 +33,15 @@ export const campHeritageMapLayout: PictureMapLayout = {
   },
   buildings: {
     "wildlife-inn": spot(1230, 650),
-    // The pads run along Camp Heritage Road beside the "RV Sites" label. The pin sits in the trees just south of the road, where it covers no label of the picture and clears Mountain Village.
-    "rv-sites": spot(1390, 1130),
-    "lakeview-lodge": spot(740, 560),
-    "generals-quarters": spot(1370, 880),
-    "four-seasons-cabins": spot(1060, 440),
-    "medicine-lodge": spot(1190, 770),
-    "forest-village": spot(1560, 700),
-    "mountain-village": spot(1040, 1040),
-    "shady-oak-campground": spot(1450, 950),
+    // The pads run along Camp Heritage Road beside the "RV Sites" label. Every pin below sits where its pill covers no label of the picture and no other pin (checked against the picture at desktop width), usually in the trees beside its buildings.
+    "rv-sites": spot(1530, 1400),
+    "lakeview-lodge": spot(740, 470),
+    "generals-quarters": spot(1350, 1160),
+    "four-seasons-cabins": spot(1060, 250),
+    "medicine-lodge": spot(1180, 980),
+    "forest-village": spot(1660, 540),
+    "mountain-village": spot(970, 1160),
+    "shady-oak-campground": spot(1430, 1280),
   },
 };
 
