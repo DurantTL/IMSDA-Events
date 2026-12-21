@@ -213,6 +213,84 @@ Email (Resend) and Square are left disabled unless you supply their credentials;
 Square stays in Sandbox until `SQUARE_ENVIRONMENT=production` **and**
 `SQUARE_ENABLE_PRODUCTION=true` are both set. See the main README for those.
 
+## Keeping secrets in xCloud Secret Manager (optional)
+
+xCloud's [Secret Manager](https://xcloud.host/docs/secret-manager/) stores API
+keys, passwords and tokens encrypted. You add a secret once (Security > Secrets
+& keys, at team, server or site level) and refer to it from the site's env file
+with `NAME={{ secrets.SECRET_NAME }}`. xCloud writes the real value into the
+server's env file. Seeing a saved value again needs a special permission and a
+two-factor code, and every look is logged. This is optional: the app reads the
+same variables either way and needs no code change.
+
+**Limits to know first.**
+
+- Adding secrets needs xCloud's Pro plan or higher, and the person doing it
+  needs the secrets permissions from the team owner.
+- xCloud still writes the real value into the site's env file on the server
+  (`/home/u_events/239298/.env`). Secret Manager protects the dashboard, the
+  history and the sharing of values; it does not hide them from someone who is
+  already logged in to the server as root.
+- xCloud's examples use Laravel sites. That this site type, a Dockerfile-only
+  site, picks up `{{ secrets.NAME }}` lines is **not yet confirmed**. Do the
+  one-secret test below before moving anything else.
+
+**What to move.** Values that are only an API key, password or signing secret:
+
+- `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, the SES SMTP password
+- `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_OAUTH_APPLICATION_SECRET`,
+  `SQUARE_OAUTH_WEBHOOK_SIGNATURE_KEY`, `STRIPE_CONNECT_SECRET_KEY`,
+  `STRIPE_CONNECT_WEBHOOK_SECRET`, `PAYPAL_PARTNER_CLIENT_SECRET`
+- `TURNSTILE_SECRET_KEY`, `GOOGLE_OAUTH_CLIENT_SECRET`
+- `MANAGE_LINK_DERIVATION_SECRET`, `ATTENDEE_PASS_SIGNING_SECRET`,
+  `RATE_LIMIT_HASH_SECRET`, `OUTBOX_SWEEP_TOKEN`
+
+Changing the signing secrets changes what they sign. Copy each existing value
+across exactly; do not generate new ones as part of this move.
+
+**What stays where it is.** Do not move these into Secret Manager:
+
+- `SECRET_ENCRYPTION_KEY` (and its previous-key and version settings). It stays
+  in its protected file (`SECRET_ENCRYPTION_KEY_FILE`, "Loading the encryption
+  key from a protected file" below). An env value can be read by anyone who can
+  inspect the container; a root-only file mounted read-only cannot.
+- The personal-data key: `DATA_ENCRYPTION_KEY_WRAPPED` and the Azure Key Vault
+  settings, and the Azure client secret, which stays in its file
+  (`AZURE_CLIENT_SECRET_FILE`). The health, birth-date and sensitive
+  club-form answers depend on this key; see
+  [DATA-KEY-AZURE-KEY-VAULT.md](DATA-KEY-AZURE-KEY-VAULT.md). Its master key
+  never sits on the xCloud server, which is stronger than Secret Manager.
+- `DATABASE_URL` and `POSTGRES_PASSWORD`: xCloud and the backup job already
+  manage them.
+
+Secret Manager is also not the backup of any key. Saved values are hidden, so
+keep the offline key backup process ("Keeping and testing the key backup").
+
+**Test with one secret first (human-run).**
+
+1. In xCloud, add one low-risk secret at **site** level, for example
+   `RESEND_WEBHOOK_SECRET`, pasting its current value.
+2. In the site's env file, change that line to
+   `RESEND_WEBHOOK_SECRET={{ secrets.RESEND_WEBHOOK_SECRET }}` and save. A
+   reference inside a comment is refused.
+3. Apply it: use xCloud's **Apply now** banner, then run the `up -d` line from
+   "xCloud site setup" above if the app does not restart (a restart alone does
+   not pick up new values).
+4. Confirm the app is up and the setting still works: the container log shows
+   no "Invalid server environment" error, and a test Resend webhook delivery
+   is still accepted.
+5. If the app starts with the placeholder text or without the value, put the old
+   plain line back, apply it again, and stop. The site type does not support it.
+
+**Then move the rest, one at a time.** For each: add the secret, change its env
+line, apply, then check what it powers (sign-in email, a test payment in the
+sandbox, a QR pass scan). Keep the old plain value in your password manager
+until the check passes. Never paste a value into GitHub, chat or a ticket.
+
+**Rotating later.** Use **Replace** on the secret in xCloud, then **Apply now**.
+Rotate the matching key at the provider (Resend, Square and so on) first, so the
+old one stops working.
+
 ## Sending email through Amazon SES (#861)
 
 Email can go out through Amazon SES instead of Resend. The conference's SES
