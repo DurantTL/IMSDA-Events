@@ -18,6 +18,7 @@ import {
   type RecordsExportLayout,
 } from "@/modules/club-reports/records-export-columns";
 import styles from "./records-export-builder.module.css";
+import headingStyles from "./export-builder-heading.module.css";
 
 type Preview = { headers: string[]; rows: string[][]; totalRows: number };
 
@@ -129,7 +130,7 @@ export function RecordsExportBuilder({
 
   return (
     <div className="public-manage-card">
-      <h2>Export builder</h2>
+      <h2 className={headingStyles.heading}>Export builder</h2>
       <p className="quiet-copy">Choose the clubs, the months, the layout and the columns. The first choices match the full-year CSV.</p>
 
       <CoordinatorClubPicker

@@ -1,0 +1,2 @@
+/* The "Export builder" heading on the records and roster builders, styled the same on portal and staff pages (#2267). */
+.heading { margin: 0 0 8px; color: var(--imsda-navy); font-weight: 800; font-size: max(var(--type-staff-floor, 0px), 1.1rem); }

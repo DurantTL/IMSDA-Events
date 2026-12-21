@@ -17,6 +17,7 @@ import type { RosterExportFormatRecord } from "@/modules/club-rosters/export-rep
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
 import { fileNameFromDisposition } from "@/components/export-link";
 import { CoordinatorClubPicker } from "@/components/coordinator-club-picker";
+import headingStyles from "@/components/export-builder-heading.module.css";
 import {
   COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS,
   DEFAULT_COORDINATOR_ROSTER_EXPORT_COLUMN_KEYS,
@@ -259,7 +260,7 @@ export function RosterExportBuilder({
   return (
     <div className="public-manage-card">
       {confirmDialog}
-      <h2>Export builder</h2>
+      <h2 className={headingStyles.heading}>Export builder</h2>
       {coordinator ? (
         <p className="quiet-copy">Choose the clubs, then the columns you need and their order. Preview shows the first rows before you download.</p>
       ) : (
