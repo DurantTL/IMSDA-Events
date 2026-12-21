@@ -10,8 +10,7 @@ import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { sendInformationFormSubmittedAlert } from "@/modules/information-forms/submission-alert";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { debriefFormAccess, hasAnsweredDebrief } from "@/modules/event-debriefs/access";
-import { hasDirectoryOptionSource, withDirectoryOptions } from "@/modules/organizations/directory-form-options";
-import { getOrganizationDirectory } from "@/modules/organizations/directory-options";
+import { withLiveDirectory } from "@/modules/information-forms/live-directory";
 import { toCsv } from "@/modules/reporting/csv";
 import { answersMatchSearch, hasResponseFilters, NO_RESPONSE_FILTERS, RESPONSE_READ_LIMIT, responseDateBounds, summarizeResponses, type ResponseFilters } from "@/modules/information-forms/response-filters";
 
@@ -29,11 +28,6 @@ export function normalizeMemberRow(row: unknown): unknown {
 export type LabelledAnswer = { key: string; label: string; type: string; value: unknown };
 
 /** Past this many responses an export is refused rather than silently cut short. */
-/** Fills a club, church or school picker with the live directory plus "Not listed", as registration forms do. */
-async function withLiveDirectory(definition: InformationFormDefinition): Promise<InformationFormDefinition> {
-  return hasDirectoryOptionSource(definition) ? withDirectoryOptions(definition, await getOrganizationDirectory()) : definition;
-}
-
 export const MAX_EXPORT_ROWS = RESPONSE_READ_LIMIT;
 
 /**

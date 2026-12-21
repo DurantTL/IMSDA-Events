@@ -3,8 +3,7 @@ import "server-only";
 import { InformationFormScope, InformationFormStatus, InformationFormVersionStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { parseStoredInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
-import { hasDirectoryOptionSource, withDirectoryOptions } from "@/modules/organizations/directory-form-options";
-import { getOrganizationDirectory } from "@/modules/organizations/directory-options";
+import { withLiveDirectory } from "@/modules/information-forms/live-directory";
 import { getPublicEventLanding } from "@/modules/events/public-repository";
 import { DEBRIEF_MODULE_KEY } from "@/modules/event-debriefs/domain";
 
@@ -13,11 +12,6 @@ import { DEBRIEF_MODULE_KEY } from "@/modules/event-debriefs/domain";
  * version exist publicly; drafts, unknown slugs and forms of an event that is not public are all "not found", so the
  * address says nothing about what staff are still preparing.
  */
-
-/** Fills a club, church or school picker with the live directory plus "Not listed", as registration forms do. */
-async function withLiveDirectory(definition: InformationFormDefinition): Promise<InformationFormDefinition> {
-  return hasDirectoryOptionSource(definition) ? withDirectoryOptions(definition, await getOrganizationDirectory()) : definition;
-}
 
 export type PublicInformationFormTarget = { slug: string; eventSlug?: string };
 
