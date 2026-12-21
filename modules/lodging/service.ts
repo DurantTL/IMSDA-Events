@@ -232,7 +232,9 @@ export async function selectEventProperty(eventId: string, actorUserId: string, 
  * reaches an event. Refreshes every unit's capacity, beds, assignable and
  * retired snapshot from the property's current layout and adds units the
  * template introduced (with their default unavailable state and holds).
- * Per-event overrides, unavailable flags and holds are kept. Audited.
+ * Per-event overrides, unavailable flags and holds are kept, with one exception:
+ * a unit that was not assignable and is now a room kept out of service by default
+ * (storage made usable) starts unavailable, and the audit entry lists it. Audited.
  */
 export async function updateEventLayout(eventId: string, actorUserId: string, client: PrismaClient = getPrisma()) {
   return client.$transaction(async (tx) => {
@@ -247,6 +249,7 @@ export async function updateEventLayout(eventId: string, actorUserId: string, cl
     const byUnit = new Map(rows.map((row) => [row.unitId, row]));
     let updated = 0;
     let added = 0;
+    const closedByDefault: string[] = [];
     for (const unit of units) {
       const snapshot = snapshotOf(unit);
       const row = byUnit.get(unit.id);
@@ -255,6 +258,7 @@ export async function updateEventLayout(eventId: string, actorUserId: string, cl
           // A unit that was storage (not assignable) and is now a room kept out of service by default starts unavailable, so it
           // stays closed until staff turn it on for this event.
           const reopened = !row.assignable && snapshot.assignable && unit.defaultUnavailable && !row.unavailable;
+          if (reopened) closedByDefault.push(unit.key);
           await tx.eventLodgingUnit.update({
             where: { id: row.id },
             data: reopened ? { ...snapshot, unavailable: true, unavailableReason: "Unavailable by default" } : snapshot,
@@ -276,7 +280,7 @@ export async function updateEventLayout(eventId: string, actorUserId: string, cl
     await writeAuditLog({
       eventId, actorUserId, action: "LODGING_LAYOUT_UPDATED", entityType: "EventLodging", entityId: lodging.id,
       summary: `Updated the ${property.name} layout from version ${from} to ${property.templateVersion} (${updated} changed, ${added} added).`,
-      metadata: { propertyKey: property.key, fromVersion: from, toVersion: property.templateVersion, unitsChanged: updated, unitsAdded: added },
+      metadata: { propertyKey: property.key, fromVersion: from, toVersion: property.templateVersion, unitsChanged: updated, unitsAdded: added, unitsClosedByDefault: closedByDefault },
     }, tx);
     return { fromVersion: from, toVersion: property.templateVersion, unitsChanged: updated, unitsAdded: added };
   }, { timeout: lodgingTransactionTimeoutMs });
@@ -294,6 +298,11 @@ export async function updateEventUnit(eventId: string, eventUnitId: string, acto
     if (!before) throw new LodgingError("UNIT_NOT_FOUND", "That lodging unit was not found for this event.");
     await touchEventLodgingCapacity(tx, before.eventLodgingId);
     const unavailable = input.unavailable ?? before.unavailable;
+    // A room that sleeps nobody (storage, for example) is opened together with how many it sleeps, never as an "available" room of 0 places.
+    const sleeps = (input.capacityOverride !== undefined ? input.capacityOverride : before.capacityOverride) ?? before.defaultCapacity;
+    if (before.unavailable && !unavailable && before.assignable && !before.retired && before.unit.kind === "ROOM" && !before.unit.isArea && sleeps === 0) {
+      throw new LodgingError("CAPACITY_NEEDED", "Set how many people this room sleeps before turning it on.");
+    }
     const updated = await tx.eventLodgingUnit.update({
       where: { id: eventUnitId },
       data: {

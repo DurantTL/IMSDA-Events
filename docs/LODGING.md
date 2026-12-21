@@ -139,7 +139,11 @@ version therefore never silently changes a live event's capacity. It reaches
 an event only through the explicit, audited **Update to latest property
 layout** action (`POST .../lodging/layout`, CONFIGURE_EVENT), which refreshes
 the snapshots and adds units the template introduced, keeping overrides,
-unavailable flags and holds. A unit the new layout drops is marked **Retired**
+unavailable flags and holds (one exception: a unit that was not assignable and
+becomes a room kept out of service by default, such as Sunnydale's storage
+rooms 106 and 107, starts unavailable, and the audit entry lists it under
+`unitsClosedByDefault`). Opening a room that sleeps nobody needs a capacity set
+in the same step. A unit the new layout drops is marked **Retired**
 and stays visible while it still has an active hold; otherwise it is hidden.
 
 ### Default holds and the event's dates

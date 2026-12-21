@@ -363,6 +363,10 @@ async function main() {
   assert((await snapRow("u2"))?.retired === true && (await snapRow("u2"))!.holds.some((entry) => entry.active), "a retired unit with an active hold stays visible, marked retired");
   assert(!(await snapRow("u4")), "a retired unit with no hold is hidden");
   assert((await snapRow("u5"))!.nightStatuses.every((status) => status === "UNAVAILABLE"), "a storage room a new layout makes usable starts unavailable, so staff turn it on");
+  let needsCapacity = "";
+  try { await updateEventUnit(eventIds.other, (await snapRow("u5"))!.eventUnitId, userId, { unavailable: false }, prisma); } catch (error) { needsCapacity = (error as { code?: string }).code ?? "other"; }
+  assert(needsCapacity === "CAPACITY_NEEDED", `a room that sleeps nobody cannot be turned on without a capacity, got ${needsCapacity}`);
+  assert(JSON.stringify((await prisma.auditLog.findFirstOrThrow({ where: { eventId: eventIds.other, action: "LODGING_LAYOUT_UPDATED" } })).metadata).includes('"unitsClosedByDefault":["u5"]'), "the audit entry lists the rooms the layout update closed by default");
   await updateEventUnit(eventIds.other, (await snapRow("u5"))!.eventUnitId, userId, { unavailable: false, capacityOverride: 2 }, prisma);
   assert((await snapRow("u5"))!.nightStatuses.every((status) => status === "AVAILABLE") && (await snapRow("u5"))!.nightCapacities.every((value) => value === 2), "staff can turn that room on and give it a capacity");
   const layoutAudit = await prisma.auditLog.findFirstOrThrow({ where: { eventId: eventIds.other, action: "LODGING_LAYOUT_UPDATED" } });
