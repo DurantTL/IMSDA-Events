@@ -57,6 +57,14 @@ const WRITE_ROUTES: Record<string, { gate: string; actingStaff: "allowed" | "ref
   "events/[eventId]/gate/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/gate/lookup/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
   "events/[eventId]/gate/arrival/route.ts": { gate: "requireAreaCoordinatorToggleActor", actingStaff: "refused" },
+  // Email drafts (#2248): the coordinator's own account only; acting staff use the staff message builder.
+  "message-drafts/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/preview/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/[draftId]/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/[draftId]/test-send/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/[draftId]/duplicate/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/[draftId]/send-preview/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
+  "message-drafts/[draftId]/send/route.ts": { gate: "requireAreaDraftAccess", actingStaff: "refused" },
   // Exports (#1760, #1761): POST only for the cross-site check; they write only the audit log, never club data.
   "roster-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },
   "records-export/route.ts": { gate: "resolveAreaCoordinatorViewer", actingStaff: "allowed" },

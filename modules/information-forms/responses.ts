@@ -67,7 +67,37 @@ type ResponseRow = {
   attendeeAccountId: string | null;
   submittedAt: Date;
   version: { versionNumber: number; definition: Prisma.JsonValue };
+  review: ReviewRow | null;
 };
+
+type ReviewRow = {
+  handledAt: Date | null;
+  handledBy: { displayName: string } | null;
+  note: string;
+  noteUpdatedAt: Date | null;
+  noteUpdatedBy: { displayName: string } | null;
+};
+
+/** The staff follow-up on one response (#2242): handled (who, when) and the note (who last edited, when). */
+export type ResponseReview = {
+  handled: boolean;
+  handledAt: Date | null;
+  handledByName: string | null;
+  note: string;
+  noteUpdatedAt: Date | null;
+  noteUpdatedByName: string | null;
+};
+
+export function presentReview(review: ReviewRow | null): ResponseReview {
+  return {
+    handled: review?.handledAt != null,
+    handledAt: review?.handledAt ?? null,
+    handledByName: review?.handledBy?.displayName ?? null,
+    note: review?.note ?? "",
+    noteUpdatedAt: review?.noteUpdatedAt ?? null,
+    noteUpdatedByName: review?.noteUpdatedBy?.displayName ?? null,
+  };
+}
 
 function present(row: ResponseRow) {
   return {
@@ -76,11 +106,12 @@ function present(row: ResponseRow) {
     versionNumber: row.version.versionNumber,
     submittedAt: row.submittedAt,
     signedIn: row.attendeeAccountId !== null,
+    review: presentReview(row.review),
     answers: labelAnswers(parseStoredInformationFormDefinition(row.version.definition), answersOf(row.answers)),
   };
 }
 
-async function assertFormInTarget(target: InformationFormTarget, formId: string) {
+export async function assertFormInTarget(target: InformationFormTarget, formId: string) {
   const form = await getPrisma().informationForm.findFirst({ where: { id: formId, ...scopeWhere(target) }, select: { id: true, name: true, slug: true } });
   if (!form) throw new InformationFormError("FORM_NOT_FOUND", "That information form was not found.");
   return form;
@@ -89,6 +120,7 @@ async function assertFormInTarget(target: InformationFormTarget, formId: string)
 const responseSelect = {
   id: true, versionId: true, answers: true, attendeeAccountId: true, submittedAt: true,
   version: { select: { versionNumber: true, definition: true } },
+  review: { select: { handledAt: true, note: true, noteUpdatedAt: true, handledBy: { select: { displayName: true } }, noteUpdatedBy: { select: { displayName: true } } } },
 } satisfies Prisma.InformationFormResponseSelect;
 
 const newestFirst = [{ submittedAt: "desc" }, { id: "desc" }] satisfies Prisma.InformationFormResponseOrderByWithRelationInput[];
@@ -105,7 +137,13 @@ export type ResponseSelection = { where: Prisma.InformationFormResponseWhereInpu
  */
 export async function resolveResponseSelection(formId: string, filters: ResponseFilters): Promise<ResponseSelection> {
   const bounds = responseDateBounds(filters);
-  const base: Prisma.InformationFormResponseWhereInput = { formId, ...(bounds.gte || bounds.lt ? { submittedAt: bounds } : {}) };
+  const base: Prisma.InformationFormResponseWhereInput = {
+    formId,
+    ...(bounds.gte || bounds.lt ? { submittedAt: bounds } : {}),
+    // Handled is the tick (#2242); a response nobody has opened has no review row, so it is not handled.
+    ...(filters.handled === "done" ? { review: { is: { handledAt: { not: null } } } } : {}),
+    ...(filters.handled === "open" ? { OR: [{ review: { is: null } }, { review: { is: { handledAt: null } } }] } : {}),
+  };
   if (!filters.q) return { where: base, searchCapped: false };
   const prisma = getPrisma();
   const [read, versions] = await Promise.all([

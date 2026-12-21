@@ -192,7 +192,7 @@ describe("drafts keep their blocks valid", () => {
     const body = { title: "Reminder", subject: "Hello", preheader: "", document: goodDocument, baseUpdatedAt: updatedAt.toISOString() };
     const response = await saveRoute(request("/api/admin/message-drafts/draft-1", body, "PUT"), ctx("draft-1"));
     expect(response.status).toBe(200);
-    expect(mocks.prisma.messageDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "draft-1", organizationId: null, updatedAt, send: { is: null } } }));
+    expect(mocks.prisma.messageDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "draft-1", organizationId: null, createdByAccountId: null, updatedAt, send: { is: null } } }));
     const audit = mocks.writeAuditLog.mock.calls[0][0];
     expect(audit).toMatchObject({ action: "MESSAGE_DRAFT_UPDATED", actorUserId: people.systemAdmin.id, entityId: "draft-1" });
     expect(JSON.stringify(audit)).not.toContain("Registration opens");

@@ -260,7 +260,11 @@ export default async function ClubHomePage({
         />
       )}
       {tasksFirst && tasksCard}
-      <ClubHomeJumpTo links={clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities }), base, query.year === undefined ? [] : [query.year].flat())} />
+      <ClubHomeJumpTo links={[
+        ...clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities }), base, query.year === undefined ? [] : [query.year].flat()),
+        // The club's own numbers (#1560): the director and deputy only. The page checks the role again on the server.
+        ...(isClubFormsRole(access.club.role) && !access.club.guestEventId ? [{ href: `${base}/numbers`, label: "Club numbers" }] : []),
+      ]} />
       <ClubHomeSummary clubYear={clubYear} summary={summary} />
       {checklist && (
         <SetupChecklistPanel

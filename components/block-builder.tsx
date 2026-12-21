@@ -30,6 +30,8 @@ export type BlockBuilderProps = {
   sendNote?: { text: string; href?: string; linkText?: string };
   /** Sending this draft to the club's people (#2190, step 5). Absent for the staff builder, which does not send to real people. */
   clubSend?: { clubName: string; sentAt: string | null };
+  /** Sending a staff draft to one chosen club (#2248): the clubs to choose from, and whether the draft was already sent. */
+  staffSend?: { clubs: { id: string; name: string }[]; sentAt: string | null; /** Where the draft a copy makes opens. Defaults to the staff builder. */ copyOpenBase?: string };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -42,7 +44,7 @@ const STAFF_SEND_NOTE = { text: "Sending to real people is not part of this scre
 export function BlockBuilder({
   draftId, initial, canTestSend, ownAddress,
   apiBase = "/api/admin/message-drafts", listHref = "/admin/clubs/message-builder", blockTypes = BUILDER_BLOCK_TYPES,
-  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE, clubSend,
+  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE, clubSend, staffSend,
 }: BlockBuilderProps) {
   const router = useRouter();
   const [title, setTitle] = useState(initial.title);
@@ -59,7 +61,7 @@ export function BlockBuilder({
   const { confirm, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState<null | "save" | "test" | "delete">(null);
   const [notice, setNotice] = useState<Notice>(null);
-  const [sentAt, setSentAt] = useState<string | null>(clubSend?.sentAt ?? null);
+  const [sentAt, setSentAt] = useState<string | null>(clubSend?.sentAt ?? staffSend?.sentAt ?? null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [mode, setMode] = useState<ViewMode>("phone");
@@ -315,6 +317,11 @@ export function BlockBuilder({
             <>
               <h2 className={styles.panelTitle} id="bb-send">Send to your club</h2>
               <BlockDraftSend apiBase={apiBase} clubName={clubSend.clubName} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
+            </>
+          ) : staffSend ? (
+            <>
+              <h2 className={styles.panelTitle} id="bb-send">Send to a club</h2>
+              <BlockDraftSend apiBase={apiBase} clubChoices={staffSend.clubs} clubName="" copyOpenBase={staffSend.copyOpenBase} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
             </>
           ) : (
             <p className={styles.note}>{sendNote.text}{sendNote.href && sendNote.linkText ? <>{" "}<a href={sendNote.href}>{sendNote.linkText}</a></> : null}</p>

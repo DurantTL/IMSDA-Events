@@ -110,7 +110,23 @@ async function cleanup() {
 
 async function main() {
   const club = await import("../modules/club-registrations/repository");
-  const link = await import("../modules/general-link-registrations/repository");
+  const rawLink = await import("../modules/general-link-registrations/repository");
+  // A waiting team is judged on the day it was received (its createdAt), and the database stamps that with the real clock, which
+  // this script cannot move. The PBE starter closes registration on 2026-12-18, so once the real date passed it every team confirmed
+  // here counted as received too late. Staff confirm as of a day before the deadline, except the one team the script
+  // deliberately dates after it (LATE_RECEIVED_ON).
+  const RECEIVED_ON = new Date("2026-12-10T15:00:00Z");
+  const LATE_RECEIVED_ON = new Date("2026-12-19T15:00:00Z");
+  const link = {
+    ...rawLink,
+    resolvePendingTeam: async (...args: Parameters<typeof rawLink.resolvePendingTeam>) => {
+      const row = await prisma.generalLinkSubmission.findUnique({ where: { id: args[1] }, select: { createdAt: true } });
+      if (row && row.createdAt.getTime() !== LATE_RECEIVED_ON.getTime()) {
+        await prisma.generalLinkSubmission.update({ where: { id: args[1] }, data: { createdAt: RECEIVED_ON } });
+      }
+      return rawLink.resolvePendingTeam(...args);
+    },
+  };
   const { linkExtraPersonToRoster } = await import("../modules/general-link-registrations/roster-link");
   const { addStarterEventTemplates } = await import("../modules/event-templates/starter-repository");
   const { applyEventTemplate } = await import("../modules/event-templates/repository");
@@ -321,12 +337,12 @@ async function main() {
   // 6. Staff confirm: one click makes it an ordinary club registration for the club picked.
   const registrarSubmission = await submissionOf("Waiting registrar");
   // The team was received on a day before the closing date: confirmation runs as of that day, whenever staff get to it.
-  const receivedOn = new Date("2026-12-10T15:00:00Z");
+  const receivedOn = RECEIVED_ON;
   await prisma.generalLinkSubmission.update({ where: { id: registrarSubmission.id }, data: { createdAt: receivedOn } });
   // A team "received" after the December 18 deadline is refused at confirmation although the clock now is before it, which
   // proves the confirmation is judged on the submit date and not on the day staff click.
   const lateSubmission = await submissionOf("Waiting expired");
-  await prisma.generalLinkSubmission.update({ where: { id: lateSubmission.id }, data: { createdAt: new Date("2026-12-19T15:00:00Z") } });
+  await prisma.generalLinkSubmission.update({ where: { id: lateSubmission.id }, data: { createdAt: LATE_RECEIVED_ON } });
   await expectCode(link.resolvePendingTeam(eventId, lateSubmission.id, staffUserId, { action: "CONFIRM", organizationId: clubOf("e") }), "REGISTRATION_CLOSED", "a team received after the deadline is not attached");
   assert((await prisma.generalLinkSubmission.findUniqueOrThrow({ where: { id: lateSubmission.id } })).status === "PENDING", "and stays waiting, nothing registered");
   const mailsBeforeConfirm = new Set((await mailsTo(emailOf("regc"))).map((mail) => mail.id));
@@ -537,6 +553,10 @@ async function main() {
     new Request(`${origin}${url}`, { method: "POST", headers: { origin, "content-type": "application/json", "user-agent": agent }, body: JSON.stringify(body) }),
     { params: Promise.resolve(params as never) },
   );
+  // The route reads the real clock, which this script cannot move, and the starter's deadline (2026-12-18) has passed on real calendars.
+  // The deadline itself is checked above and below with explicit dates; the route checks need a registration that is open today.
+  await prisma.event.update({ where: { id: eventId }, data: { registrationClosesOn: "2099-12-18" } });
+  await prisma.eventLocation.updateMany({ where: { eventId }, data: { registrationClosesOn: null, lastDay: null } });
   const registrationsBeforeGeneric = await prisma.registration.count({ where: { eventId } });
   const genericResponse = await post(generic.POST as never, `/api/public/events/${eventSlug}/forms/${form.slug}/registrations`, { eventSlug, formSlug: form.slug }, request(youth("Gen"), { club_name: clubName("a"), email: emailOf("dira") }));
   const genericBody = await genericResponse.json() as { error?: string };

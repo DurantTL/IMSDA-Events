@@ -13,8 +13,13 @@ const dependencies = vi.hoisted(() => ({
   attachAttendeeStepUpCode: vi.fn(),
   reuseAttendeeStepUpCode: vi.fn(),
   revokeAttendeeStepUpCode: vi.fn(),
+  logError: vi.fn(),
 }));
 
+vi.mock("@/lib/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/logger")>()),
+  logError: dependencies.logError,
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
 vi.mock("@/lib/env", () => ({ getServerEnv: dependencies.getServerEnv }));
@@ -39,8 +44,10 @@ import {
   EDIT_VERIFICATION_CODE_SENTINEL,
   VERIFICATION_CODE_SENTINEL,
   enqueueAttendeeEmail,
+  mintAttendeeCodeWithoutSending,
   prepareAttendeeEmailBodyForDelivery,
 } from "@/modules/attendee-accounts/attendee-email";
+import { SecretKeyMissingError } from "@/lib/secret-box";
 const messageOutbox = { create: vi.fn(), findUnique: vi.fn() };
 const attendeeAccount = { findUnique: vi.fn() };
 
@@ -345,5 +352,24 @@ describe("the delivery worker routes by template key", () => {
   it("chooses the code preparer for an attendee verification", () => {
     expect(source).toContain('input.templateKey?.startsWith("ATTENDEE_")');
     expect(source).toContain("prepareAttendeeEmailBodyForDelivery");
+  });
+});
+
+describe("minting a development code with no encryption key", () => {
+  it("gives no code and never throws, so every address gets the same answer", async () => {
+    dependencies.attachVerificationCode.mockRejectedValue(new SecretKeyMissingError());
+    const code = await mintAttendeeCodeWithoutSending({ accountId: "acct_synthetic", purpose: "verification" });
+    expect(code).toBeNull();
+    expect(dependencies.logError).toHaveBeenCalledTimes(1);
+    const [message, , context] = dependencies.logError.mock.calls[0];
+    expect(message).toContain("SECRET_ENCRYPTION_KEY is not set");
+    expect(JSON.stringify(context)).not.toContain("acct_synthetic");
+  });
+
+  it("still throws every other failure", async () => {
+    dependencies.attachVerificationCode.mockRejectedValue(new Error("database down"));
+    await expect(mintAttendeeCodeWithoutSending({ accountId: "acct_synthetic", purpose: "verification" }))
+      .rejects.toThrow("database down");
+    expect(dependencies.logError).not.toHaveBeenCalled();
   });
 });

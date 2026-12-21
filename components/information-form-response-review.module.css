@@ -1,0 +1,10 @@
+/* The handled tick and staff note on one response (#2242). */
+.review { display: grid; gap: 10px; margin: 16px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.title { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; color: var(--imsda-navy); }
+.handled { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.handled button, .actions button { min-height: var(--touch-target, 44px); }
+.noteField { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.noteField textarea { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.line { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--muted); }
+.error { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--coral); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }

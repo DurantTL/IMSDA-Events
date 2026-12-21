@@ -1,5 +1,8 @@
 import "server-only";
 
+import { logError } from "@/lib/logger";
+import { isSecretKeyMissingError } from "@/lib/secret-box";
+
 import { randomUUID } from "node:crypto";
 import type { MessageTemplateKey, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -509,6 +512,28 @@ export function isAttendeeEmailConfigured() {
  * minted inside a delivery attempt.
  */
 export async function mintAttendeeCodeWithoutSending(input: {
+  accountId: string;
+  purpose: "verification" | "password-reset" | "edit-verification" | "sign-in-code" | "two-step-recovery-code";
+  messageId?: string;
+  now?: Date;
+}) {
+  try {
+    return await mintAttendeeCode(input);
+  } catch (error) {
+    if (!isSecretKeyMissingError(error)) throw error;
+    // A fresh copy with no encryption key. Codes are sealed, so there is simply no development code: the same
+    // answer for an address that has an account and one that has not, never a 500 that only one of them gets.
+    // The log (purpose only, never an address or id) says what to set.
+    logError(
+      "No development code could be minted: SECRET_ENCRYPTION_KEY is not set on this server. See README, Local setup",
+      error,
+      { codePurpose: input.purpose },
+    );
+    return null;
+  }
+}
+
+async function mintAttendeeCode(input: {
   accountId: string;
   purpose: "verification" | "password-reset" | "edit-verification" | "sign-in-code" | "two-step-recovery-code";
   messageId?: string;

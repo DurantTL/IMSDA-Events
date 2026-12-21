@@ -23,6 +23,7 @@ import {
   updateInformationFormSettings,
 } from "@/modules/information-forms/repository";
 import { parseResponseFilters } from "@/modules/information-forms/response-filters";
+import { updateInformationFormResponseReview } from "@/modules/information-forms/response-review";
 import { buildInformationFormMembersCsv, buildInformationFormResponsesCsv, getInformationFormResponse, listInformationFormResponses } from "@/modules/information-forms/responses";
 import { logError } from "@/lib/logger";
 import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-response";
@@ -117,12 +118,17 @@ export function informationFormHandlers<P>(authorize: (params: P) => Promise<Inf
       return json(await listInformationFormResponses(target, params.formId, query));
     }),
     getResponse: (request: Request, params: ResponseParams) => read(params, async ({ target }) => json({ response: await getInformationFormResponse(target, params.formId, params.responseId) })),
+    // The handled tick and the note (#2242): the same staff who can read the responses, checked before anything runs.
+    reviewResponse: (request: Request, params: ResponseParams) => write(request, params, async ({ userId, target }, body) => {
+      await updateInformationFormResponseReview(target, params.formId, params.responseId, userId, body);
+      return json({ response: await getInformationFormResponse(target, params.formId, params.responseId) });
+    }),
     exportResponses: (request: Request, params: FormParams) => read(params, async ({ userId, target }) => {
       // `?format=members` is one row per member of a form's member list (#1222); otherwise one row per response.
       const search = new URL(request.url).searchParams;
       const members = search.get("format") === "members";
       // The page's search and dates (#2219) narrow the file too, so it holds what the page showed.
-      const filters = parseResponseFilters({ q: search.get("q"), from: search.get("from"), to: search.get("to") });
+      const filters = parseResponseFilters({ q: search.get("q"), from: search.get("from"), to: search.get("to"), handled: search.get("handled") });
       const file = members ? await buildInformationFormMembersCsv(target, params.formId, userId, filters) : await buildInformationFormResponsesCsv(target, params.formId, userId, filters);
       return csvDownloadResponse(file.csv, exportFileName({ scope: "information-forms", kind: file.filename.replace(/\.csv$/, "") }), { headers: noStore });
     }),

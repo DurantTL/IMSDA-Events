@@ -146,6 +146,7 @@ const menuRoutes: readonly Menu[] = [
   ["/more/event-health", "Event", "More directory", "People & clubs", "Event health information"],
   ["/more/lodging/assignments", "Event", "More directory", "People & clubs", "Lodging assignments"],
   ["/more/lodging/requests", "Event", "More directory", "People & clubs", "Lodging requests"],
+  ["/more/lodging/map", "Event", "More directory", "People & clubs", "Lodging map"],
   ["/profile", "Profile", "Account", "Account", "Your account"],
 ];
 

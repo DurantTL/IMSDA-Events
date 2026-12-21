@@ -14,6 +14,7 @@ import { serverSort, sortOrderText, sortRows, type SortKind, type SortValue } fr
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { countNewResponses } from "@/modules/information-forms/response-review";
 import { loadFormsHub } from "@/modules/forms-hub/load";
 import { generalResponsesRows, type FormsHubRow } from "@/modules/forms-hub/rows";
 import styles from "./responses.module.css";
@@ -55,6 +56,9 @@ export default async function AdminResponsesPage({ searchParams }: { searchParam
   const sorting = serverSort<SortColumn>("/admin/responses", params, SORT_COLUMNS, { key: null, dir: "asc" });
   const sorted = sorting.order.key ? sortRows(all, sorting.order.key, sorting.order.dir, accessors) : all;
   const slice = paginate(sorted, parsePageParam(page), PAGE_SIZE);
+  // Per signed-in staff member (#2242): responses that came in since they last opened each form's responses.
+  const formIdOf = (row: FormsHubRow) => row.id.replace(/^information:/, "");
+  const newCounts = await countNewResponses(user.id, slice.items.map(formIdOf));
 
   return (
     <section className="page-stack">
@@ -72,7 +76,7 @@ export default async function AdminResponsesPage({ searchParams }: { searchParam
             <table role="table" className="report-table table-cards table-cards-wide">
               <caption className="sr-only">General information form responses, most recent first</caption>
               <thead role="rowgroup">
-                <tr role="row"><ColumnHeader column="form" label="Form" sorting={sorting} /><ColumnHeader column="status" label="Status" sorting={sorting} /><ColumnHeader column="responses" label="Responses" sorting={sorting} /><ColumnHeader column="last" label="Last response" sorting={sorting} /><th role="columnheader" scope="col"><span className="sr-only">View responses</span></th></tr>
+                <tr role="row"><ColumnHeader column="form" label="Form" sorting={sorting} /><ColumnHeader column="status" label="Status" sorting={sorting} /><ColumnHeader column="responses" label="Responses" sorting={sorting} /><th role="columnheader" scope="col">New for you</th><ColumnHeader column="last" label="Last response" sorting={sorting} /><th role="columnheader" scope="col"><span className="sr-only">View responses</span></th></tr>
               </thead>
               <tbody role="rowgroup">
                 {slice.items.map((row) => (
@@ -80,6 +84,7 @@ export default async function AdminResponsesPage({ searchParams }: { searchParam
                     <th role="rowheader" scope="row">{row.name}</th>
                     <td {...cardCell("Status")}>{row.statusLabel}</td>
                     <td {...cardCell("Responses")}>{row.responseCount}</td>
+                    <td {...cardCell("New for you")}>{newCounts.get(formIdOf(row)) ?? 0}</td>
                     <td {...cardCell("Last response")}>{formatDate(row.lastResponseAt)}</td>
                     <td {...cardCell(null)}>
                       <Link className={`secondary-button ${styles.open}`} href={row.responsesHref}>View responses<span className="sr-only"> for {row.name}</span></Link>

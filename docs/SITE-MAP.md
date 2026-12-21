@@ -25,7 +25,7 @@ page that replaced them.
 | Public site | Top bar (shared with the sign-in and registration pages) | Logo (Home); tabs Events, Calendar, Club ministry; a Help button; then Sign in, or My account / Staff workspace for a signed-in person. On a phone the tabs and Sign in are in a Menu. Staff can add header and footer links on the site content page. | `components/shared-top-bar.tsx`, `components/public-site-bar.tsx`, `components/public-explore-nav.tsx`, `components/public-header-links.tsx` |
 | Your account | Account tabs | Overview, My registrations, Profile, My club / My clubs, Club coordination, Leader directory, Help | `components/account-portal-nav.ts` |
 | Club portal | Club tabs (a menu line on narrow screens, a phone bar with More) | Home, Roster (pills: Roster, Honors, Class tracking), Events, Records (pills: Monthly Records, Forms, Health), Orders, Club tools, Club settings; Home also has a Jump to card | `modules/club-rosters/portal-nav.ts` |
-| Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it; Shared with you while a club has given the coordinator access to a club-made form | `components/area-clubs-subnav.tsx` |
+| Club coordination (Area Coordinator) | Coordinator tabs | Overview, Clubs, Monthly Records, Points, Club events, Team approvals, New clubs, Email drafts, Waitlists; TLT directory for the TLT director; Master Guide approvals when a club uses it; Shared with you while a club has given the coordinator access to a club-made form | `components/area-clubs-subnav.tsx` |
 | A club an Area Coordinator is viewing | Club tabs (view only) | Home, Roster, Honors, Events, Club forms, Monthly Records, Earned awards | `modules/club-rosters/portal-nav.ts` (`areaViewedClubNavItems`) |
 | Staff workspace | Rail, area tabs, event tabs | See the [staff workspace route matrix](STAFF-WORKSPACE-ROUTES.md) | `components/staff-areas.ts`, `components/staff-event-tabs.ts` |
 
@@ -146,6 +146,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/forms/made/[formId]` | Director, deputy (not staff acting as them) | A form under Club-made forms on Forms | One club-made form: send, answers, totals, Paid, Close, CSV, ask for help (give or remove access), the access log, copy and reply email addresses |
 | `/account/clubs/[organizationId]/forms/made/[formId]/edit` | Director, deputy (not staff acting as them) | "Edit draft" on a club-made form | Edit a draft club-made form |
 | `/account/clubs/[organizationId]/health` | Director, deputy | Club tabs: Records, Health pill | The club's event health information |
+| `/account/clubs/[organizationId]/numbers` | Director, deputy | Club home: Jump to card | The club's own portal numbers and Monthly Records on time |
 | `/account/clubs/[organizationId]/records` | Director, deputy, reporter | Club tabs: Records, Monthly Records pill | Monthly Records |
 | `/account/clubs/[organizationId]/reports/year-end/[year]` | Director, deputy, reporter | Monthly Records | Year-End Report |
 | `/account/clubs/[organizationId]/orders` | Director, deputy, registrar | Club tabs: Orders | Orders and supplies on hand |
@@ -209,6 +210,8 @@ director. The club pages under `/account/area/[organizationId]` are view only.
 | `/account/area-clubs/events/[eventId]/recognitions` | Area Coordinators | Club events: Recognitions | Recognitions: mark pins, patches and stars by name or by scanning a pass |
 | `/account/area-clubs/events/[eventId]/report` | Area Coordinators | A button on Club events | Attendee report for an event |
 | `/account/area-clubs/kitchen/[eventId]` | Area Coordinators | Club events: Kitchen report | Kitchen counts for an event (`docs/MEALS.md`) |
+| `/account/area-clubs/messages` | Area Coordinators (not staff acting as one, who are pointed to the message builder) | Coordinator tabs: Email drafts | The coordinator's own saved block email drafts and a box to start one; nothing is sent |
+| `/account/area-clubs/messages/[draftId]` | The Area Coordinator who made the draft | "Open" on a draft in Email drafts | Build one block email, preview it, run the Send Check, send a test to your own address, and send it to ONE club of your area after seeing the exact count and confirming |
 | `/account/area-clubs/team-permissions` | Area Coordinators | Coordinator tabs: Team approvals | Team approval rules |
 | `/account/area-clubs/applications` | Area Coordinators (and conference club staff) | Coordinator tabs: New clubs | New club applications, view only |
 | `/account/waitlists` | Area Coordinators | Coordinator tabs: Waitlists | Clubs waitlisted per location (`docs/LOCATION-WAITLISTS.md`) |

@@ -16,3 +16,12 @@ export const clubDraftSendSchema = z.object({
 }).strict();
 
 export type ClubDraftSendInput = z.infer<typeof clubDraftSendSchema>;
+
+/** The club a staff send goes to. Validated again on the server against who the sender may email; never trusted as a scope. */
+const staffTargetClubId = z.string().trim().min(1, "Choose a club.").max(64, "Choose a club.");
+
+/** Staff send (#2248): the same preview and send as a club's own, for one chosen club. */
+export const staffDraftSendPreviewSchema = clubDraftSendPreviewSchema.extend({ organizationId: staffTargetClubId }).strict();
+export const staffDraftSendSchema = clubDraftSendSchema.extend({ organizationId: staffTargetClubId }).strict();
+
+export type StaffDraftSendInput = z.infer<typeof staffDraftSendSchema>;

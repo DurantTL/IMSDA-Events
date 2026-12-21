@@ -83,12 +83,40 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
 ### Camp Heritage campus map (#779)
 
 `docs/lodging/camp-heritage-campus-map.webp` is the illustrated Camp Heritage
-campus and trail map Caleb supplied on Oct 27, 2026 as the base for the
-interactive lodging map. It is not to scale. It shows the lodging buildings
-(Wildlife Inn, Lakeview Lodge, Four Seasons Lodges, Medicine Lodge, Forest
-Village, Mountain Village), the RV sites along Camp Heritage Rd, and Heritage
-House. Room lists and RV site numbers are still needed before the map can link
-to units.
+campus and trail map Caleb supplied on Oct 27, 2026. It is not to scale. It shows
+the lodging buildings (Wildlife Inn, Lakeview Lodge, Four Seasons Lodges, Medicine
+Lodge, Forest Village, Mountain Village), the RV sites along Camp Heritage Rd, and
+Heritage House. A copy is served from `public/lodging/`.
+
+The map now exists as a staff-only Lodging view, **Map**
+(`/more/lodging/map?event=...`, shown with Requests and Assignments to staff who
+manage registrations). It appears only for events whose property is Camp Heritage;
+any other property shows a plain "no map yet" message.
+
+- **Positions are in code**, not the database: `modules/lodging/map-layout.ts`
+  maps each building key in the template to a percent position over the image (no
+  migration). A new property needs its own image and layout entry.
+- **Status colours** come from the rooms' statuses for the selected event
+  (`modules/lodging/map-model.ts`): available, partly full, full, held, unavailable.
+  Each also has a word and border style so colour is never the only signal.
+- **Same data and same privacy as Assignments.** Clicking a building lists its rooms,
+  beds, "sleeps up to", status, holds and who is placed, and shows the accessibility
+  need only to staff with `VIEW_SENSITIVE_DATA`. Each room links to Assignments.
+- **Place and move (slice 2).** For each room that is not held or unavailable the panel
+  has "Place a guest in <room>" (a list of people not placed yet, named as Assignments
+  names them) and, for each placed person, "Move <name> to another room" (rooms in any
+  building, with status; held and unavailable rooms cannot be chosen). Both send the
+  Assignments page's own request (`POST /api/events/{eventId}/lodging/assignments`,
+  `action: "place"`, built by `modules/lodging/placement-request.ts`, which the
+  Assignments page also uses), so the server still decides capacity, holds, closures,
+  conflicts and permissions and its message is shown as it is. A special-use room asks
+  the same confirmation; an over-bed party shows the same extra-bedding warning. The
+  map updates from the workspace the route returns and the result is read out in a
+  polite live region. The waitlist, households, "fill this room", expected guests,
+  cancel, stay changes and transfer stay on Assignments (each room links there).
+- **Still unplaced:** Goldfinch and Whippoorwill (the "Other cabins" building) have no
+  known spot, so they appear in the list only, and the RV sites are not numbered on
+  the map (Shady Oak is one counted area on the "RV Sites" strip).
 
 ## Per event
 
