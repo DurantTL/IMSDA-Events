@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AreaAnalyticsBody, AREA_ANALYTICS_PATH, PAGE_PARAM } from "@/components/area-analytics";
-import { AreaMembershipBody, SectionUnavailable } from "@/components/area-membership";
+import { AreaMembershipBody } from "@/components/area-membership";
 import { CoordinatorDestinationHeading } from "@/components/coordinator-destinations";
 import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { logError } from "@/lib/logger";
@@ -38,8 +38,8 @@ export default async function AreaAnalyticsPage({ searchParams }: { searchParams
     <section className="public-manage-card page-stack coordinator-destination">
       <CoordinatorDestinationHeading clubYear={data?.clubYear ?? membership?.clubYear} title="Area numbers" />
       <p className="field-help">Membership, honors earned and event attendance in your area, the follow-ups still outstanding and how quickly they are answered. Counts only; nothing here identifies a member or a child.</p>
-      {membership === null ? <SectionUnavailable id="area-membership-all-unavailable" what="Membership, honors and event numbers" /> : <AreaMembershipBody data={membership} path={AREA_ANALYTICS_PATH} scope="area" search={search} />}
-      {data === null ? <CoordinatorUnavailable what="Area numbers" /> : <AreaAnalyticsBody data={data} page={Number.isFinite(requested) ? requested : 1} search={search} />}
+      {membership === null ? (data === null ? null : <CoordinatorUnavailable what="Membership, honors and event numbers" />) : <AreaMembershipBody data={membership} path={AREA_ANALYTICS_PATH} scope="area" search={search} />}
+      {data === null ? <CoordinatorUnavailable what={membership === null ? "Area numbers" : "Follow-up numbers"} /> : <AreaAnalyticsBody data={data} page={Number.isFinite(requested) ? requested : 1} search={search} />}
     </section>
   );
 }

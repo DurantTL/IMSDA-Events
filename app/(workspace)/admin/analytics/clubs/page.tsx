@@ -4,13 +4,14 @@ import { AdminPageHeader } from "@/components/admin-page-header";
 import { StatTiles, HorizontalBars, TrendChart, type StatTile } from "@/components/analytics-charts";
 import { ColumnHeader } from "@/components/column-header";
 import { ListPager } from "@/components/list-pager";
-import { AreaMembershipBody, SectionUnavailable } from "@/components/area-membership";
+import { AreaMembershipBody } from "@/components/area-membership";
+import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { cardCell } from "@/components/table-card-labels";
 import { SortOrderNote } from "@/components/list-sort";
 import { serverSort, sortOrderText, sortRows, type ServerSort, type SortValue } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
-import { hasClubsAdministration } from "@/modules/access/admin-roles";
+import { hasClubsAdministration, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
@@ -91,17 +92,37 @@ function pageHref(search: Search, page: number) {
 export default async function ClubPortalUsagePage({ searchParams }: { searchParams: Promise<Search> }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (!(await hasClubsAdministration(user))) redirect("/no-access");
+  const clubsAdministrator = await hasClubsAdministration(user);
+  // Youth Admin sees the membership, honors and event numbers for every club (#2268) and nothing else on this page.
+  const youthAdministrator = !clubsAdministrator && (await isActiveYouthAdministrator(user.id));
+  if (!clubsAdministrator && !youthAdministrator) redirect("/no-access");
   const search = await searchParams;
   const now = new Date();
   const currentYear = resolveAreaClubYear(undefined, now);
   const clubYear = resolveAreaClubYear(typeof search.year === "string" ? search.year : undefined, now);
-  const model = await buildClubAnalytics(now, clubYear);
   // Every club of every ministry, for Clubs Administrators. Read on its own: a failure says unavailable, never zero (#2268).
   const membership = await getAreaMembership(ALL_CLUB_KINDS, now).catch((error: unknown) => {
     logError("Conference membership numbers read failed", error);
     return null;
   });
+  const membershipPanel = (
+    <section aria-labelledby="clubs-analytics-membership" className="panel">
+      <div className="section-heading"><div><p className="eyebrow">Counts only</p><h2 id="clubs-analytics-membership">Membership, honors and event attendance</h2></div></div>
+      <p className={`field-help ${styles.help}`}>These numbers always show the current club year and the three before it. The club year choice further down this page does not change them.</p>
+      {membership === null
+        ? <CoordinatorUnavailable what="Membership, honors and event numbers" />
+        : <AreaMembershipBody data={membership} path={CLUB_ANALYTICS_PATH} scope="conference" search={search} />}
+    </section>
+  );
+  if (youthAdministrator) {
+    return (
+      <>
+        <AdminPageHeader path={CLUB_ANALYTICS_PATH} />
+        <div className={styles.page}>{membershipPanel}</div>
+      </>
+    );
+  }
+  const model = await buildClubAnalytics(now, clubYear);
   const { totals } = model;
 
   const tiles: StatTile[] = [
@@ -146,12 +167,7 @@ export default async function ClubPortalUsagePage({ searchParams }: { searchPara
           <StatTiles label="Club portal headline numbers" tiles={tiles} />
         </section>
 
-        <section aria-labelledby="clubs-analytics-membership" className="panel">
-          <div className="section-heading"><div><p className="eyebrow">Counts only</p><h2 id="clubs-analytics-membership">Membership, honors and event attendance</h2></div></div>
-          {membership === null
-            ? <SectionUnavailable id="clubs-analytics-membership-unavailable" what="Membership, honors and event numbers" />
-            : <AreaMembershipBody data={membership} path={CLUB_ANALYTICS_PATH} scope="conference" search={search} />}
-        </section>
+        {membershipPanel}
 
         <section aria-labelledby="clubs-analytics-active" className="panel">
           <div className="section-heading"><div><h2 id="clubs-analytics-active">Clubs active each month</h2></div></div>

@@ -60,14 +60,16 @@ const render = (data: Awaited<ReturnType<typeof getAreaMembership>>, path: strin
   renderToStaticMarkup(createElement(AreaMembershipBody, { data, path, scope: "area", search: {} }));
 
 const now = new Date("2026-11-12T15:00:00.000Z");
-const member = (organizationId: string, clubYear: string, sealedBirthDate: string | null) => db.roster.push({ organizationId, clubYear, sealedBirthDate });
-const event = (organizationId: string, eventId: string, name: string, startsAt: string, checkedIn: number, registered: number) =>
+let rosterRow = 0;
+const member = (organizationId: string, clubYear: string, sealedBirthDate: string | null, personId: string | null = `person-${rosterRow + 1}`) => db.roster.push({ id: `row-${++rosterRow}`, personId, organizationId, clubYear, sealedBirthDate });
+const event = (organizationId: string, eventId: string, name: string, startsAt: string, checkedIn: number, registered: number, state: Row = {}) =>
   db.events.push({
-    eventId, organizationId, event: { name, startsAt: new Date(startsAt) },
+    eventId, organizationId, event: { name, startsAt: new Date(startsAt), isPublished: true, archivedAt: null, lifecycleState: "PUBLISHED", ...state },
     registration: { attendees: Array.from({ length: registered }, (_, index) => ({ checkIns: index < checkedIn ? [{ id: `c${index}` }] : [] })) },
   });
 
 beforeEach(() => {
+  rosterRow = 0;
   Object.assign(db, { orgs: [], roster: [], honors: [], events: [], failHonors: false, failOrgs: false, queriedOrgIds: [] });
   db.orgs.push(
     { id: "pf-1", type: "CLUB", name: "Aspen Pathfinders", clubKind: "PATHFINDER", isActive: true, guestEventId: null },
@@ -117,6 +119,24 @@ describe("scope", () => {
   });
 });
 
+describe("events", () => {
+  it("does not count a test or draft event", async () => {
+    event("pf-1", "e-test", "Test Camporee", "2026-10-11T15:00:00Z", 1, 5, { lifecycleState: "TEST", isPublished: false });
+    event("pf-1", "e-draft", "Draft Camporee", "2026-10-12T15:00:00Z", 0, 2, { lifecycleState: "DRAFT", isPublished: false });
+    const data = await getAreaMembership(["PATHFINDER"], now);
+    if (data.events.status !== "ready") throw new Error("expected ready");
+    expect(data.events.data.map((entry) => entry.name)).toEqual(["Fall Camporee"]);
+  });
+
+  it("asks only for published club events that are not billing containers", async () => {
+    const seen: unknown[] = [];
+    const original = client.clubEventRegistration.findMany;
+    client.clubEventRegistration.findMany = async (args: { where: { organizationId: { in: string[] }; event?: unknown } }) => { seen.push(args.where.event); return original(args); };
+    try { await getAreaMembership(["PATHFINDER"], now); } finally { client.clubEventRegistration.findMany = original; }
+    expect(seen[0]).toMatchObject({ audience: "CLUB", isBillingContainer: false });
+  });
+});
+
 describe("failed reads", () => {
   it("says unavailable for a section that fails and keeps the others", async () => {
     db.failHonors = true;
@@ -145,12 +165,23 @@ describe("failed reads", () => {
 });
 
 describe("the numbers", () => {
+  it("counts a person on two clubs once in the totals and age groups, and once in each club row", async () => {
+    member("pf-1", "2026-27", "2012-01-01", "shared-person");
+    member("adv-1", "2026-27", "2012-01-01", "shared-person");
+    const data = await getAreaMembership(["PATHFINDER", "ADVENTURER"], now);
+    if (data.membership.status !== "ready") throw new Error("expected ready");
+    const { years, clubs } = data.membership.data;
+    expect(years[0]!.total).toBe(4); // pf-1 had two, adv-1 one, plus the shared person on both: 4 people
+    expect(years[0]!.ageGroups!.reduce((sum, row) => sum + row.value, 0)).toBe(4);
+    expect(clubs.map((club) => club.total)).toEqual([3, 2]); // Aspen (two own plus the shared person), then Birch (one plus the shared person)
+  });
+
   it("places members in age groups on September 1 of each club year", () => {
     const membership = buildMembership([{ id: "a", name: "Aspen" }], [
-      { clubId: "a", clubYear: "2026-27", birthDate: "2014-08-31" }, // 12
-      { clubId: "a", clubYear: "2026-27", birthDate: "2014-09-02" }, // 11 on Sept 1
-      { clubId: "a", clubYear: "2026-27", birthDate: null },
-      { clubId: "z", clubYear: "2026-27", birthDate: "2014-01-01" }, // not in scope
+      { clubId: "a", clubYear: "2026-27", birthDate: "2014-08-31", personKey: "p1" }, // 12
+      { clubId: "a", clubYear: "2026-27", birthDate: "2014-09-02", personKey: "p2" }, // 11 on Sept 1
+      { clubId: "a", clubYear: "2026-27", birthDate: null, personKey: "p3" },
+      { clubId: "z", clubYear: "2026-27", birthDate: "2014-01-01", personKey: "p4" }, // not in scope
     ], ["2026-27", "2025-26"], false);
     expect(membership.years[0]!.total).toBe(3);
     expect(membership.clubs[0]!.ageGroups).toMatchObject({ "10_12": 2, NOT_SET: 1, UNDER_10: 0 });

@@ -16,7 +16,13 @@ export type Section<T> = { status: "ready"; data: T } | { status: "unavailable" 
 export type AreaClub = { id: string; name: string };
 
 /** One active roster member as the counts need it: where, when, and a birth date only to place the person in an age group. */
-export type MemberFact = { clubId: string; clubYear: string; birthDate: string | null };
+export type MemberFact = {
+  clubId: string;
+  clubYear: string;
+  birthDate: string | null;
+  /** Tells people apart across clubs: the person's id, or the roster row's own id when the member has no person record. Never shown. */
+  personKey: string;
+};
 
 /** The date age groups are worked out on for a club year: its first day, so every year is counted the same way. */
 export const ageDateForClubYear = (clubYear: string) => `${clubYear.slice(0, 4)}-09-01`;
@@ -37,16 +43,23 @@ export const AGE_GROUP_COLUMNS: ReadonlyArray<{ key: string; label: string }> = 
   { key: "NOT_SET", label: "No birth date on file" },
 ];
 
+function distinctPeople(facts: readonly MemberFact[]): MemberFact[] {
+  const seen = new Set<string>();
+  return facts.filter((fact) => (seen.has(fact.personKey) ? false : (seen.add(fact.personKey), true)));
+}
+
 /**
  * Membership for each club year and each club. `clubYears` is newest first and the first is the one the club table shows.
- * Members of a club that is not in `clubs` are ignored. Age groups are null when `ageLocked`.
+ * Members of a club that is not in `clubs` are ignored. Age groups are null when `ageLocked`. The year totals and age groups
+ * count each person once, however many clubs they are on; each club's own row counts its own members.
  */
 export function buildMembership(clubs: readonly AreaClub[], facts: readonly MemberFact[], clubYears: readonly string[], ageLocked: boolean): Membership {
   const inScope = new Set(clubs.map((club) => club.id));
   const scoped = facts.filter((fact) => inScope.has(fact.clubId));
   const current = clubYears[0];
   const years: MembershipYear[] = clubYears.map((clubYear) => {
-    const members = scoped.filter((fact) => fact.clubYear === clubYear);
+    // One person on two clubs is one person in the area and conference numbers; the club rows below stay per club.
+    const members = distinctPeople(scoped.filter((fact) => fact.clubYear === clubYear));
     return { clubYear, total: members.length, ageGroups: ageLocked ? null : countByAgeBand(members.map((fact) => fact.birthDate), ageDateForClubYear(clubYear)) };
   });
   const rows: MembershipClub[] = clubs.map((club) => {
@@ -137,7 +150,7 @@ const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}
 
 export function summarizeMembership(years: readonly MembershipYear[]): string {
   const oldestFirst = [...years].reverse();
-  return `Active roster members in your clubs, by club year: ${oldestFirst.map((year) => `${year.clubYear}, ${people(year.total)}`).join("; ")}.`;
+  return `Active people on rosters in your clubs, by club year (a person on two clubs counts once): ${oldestFirst.map((year) => `${year.clubYear}, ${people(year.total)}`).join("; ")}.`;
 }
 
 export function summarizeAgeGroups(year: MembershipYear): string {

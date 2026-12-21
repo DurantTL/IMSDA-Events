@@ -7,6 +7,7 @@ import { calendarDateIn } from "@/modules/calendar/domain";
 import { conferenceToday } from "@/modules/club-roster-charts/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
+import { effectiveLifecycleState } from "@/modules/events/lifecycle-state";
 import { areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import {
@@ -75,7 +76,7 @@ async function readMembership(clubs: Array<{ id: string; name: string }>, clubId
   const years = membershipClubYears(clubYear);
   const rows = await getPrisma().clubRosterMember.findMany({
     where: { organizationId: { in: clubIds }, clubYear: { in: years }, status: "ACTIVE" },
-    select: { organizationId: true, clubYear: true, sealedBirthDate: true },
+    select: { id: true, personId: true, organizationId: true, clubYear: true, sealedBirthDate: true },
   });
   let ageLocked = false;
   const facts: MemberFact[] = rows.map((row) => {
@@ -85,7 +86,7 @@ async function readMembership(clubs: Array<{ id: string; name: string }>, clubId
       if (opened.locked) ageLocked = true;
       else birthDate = opened.birthDate;
     }
-    return { clubId: row.organizationId, clubYear: row.clubYear, birthDate };
+    return { clubId: row.organizationId, clubYear: row.clubYear, birthDate, personKey: row.personId ?? `row:${row.id}` };
   });
   return buildMembership(clubs, facts, years, ageLocked);
 }
@@ -121,22 +122,27 @@ async function readEvents(clubIds: string[], now: Date): Promise<EventTotals[]> 
     where: {
       organizationId: { in: clubIds },
       registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
-      event: { startsAt: { gte: since, lte: now } },
+      // Real club events only, like the church summary: published and for clubs, never a billing container, and never a
+      // draft or test event. An archived event keeps its numbers (archiving clears no registrations); its state is read
+      // from the same rule the rest of the site uses.
+      event: { startsAt: { gte: since, lte: now }, audience: "CLUB", isBillingContainer: false, OR: [{ isPublished: true }, { archivedAt: { not: null } }] },
     },
     select: {
       eventId: true,
       organizationId: true,
-      event: { select: { name: true, startsAt: true } },
+      event: { select: { name: true, startsAt: true, isPublished: true, archivedAt: true, lifecycleState: true } },
       registration: { select: { attendees: { where: { countsForEvent: true }, select: { checkIns: { where: { undoneAt: null }, select: { id: true } } } } } },
     },
   });
-  const facts: EventFact[] = rows.map((row) => ({
-    eventId: row.eventId,
-    eventName: row.event.name,
-    startsOn: calendarDateIn(row.event.startsAt),
-    clubId: row.organizationId,
-    registered: row.registration.attendees.length,
-    checkedIn: row.registration.attendees.filter((attendee) => attendee.checkIns.length > 0).length,
-  }));
+  const facts: EventFact[] = rows
+    .filter((row) => !["DRAFT", "TEST"].includes(effectiveLifecycleState({ lifecycleState: row.event.lifecycleState, isPublished: row.event.isPublished, archivedAt: row.event.archivedAt })))
+    .map((row) => ({
+      eventId: row.eventId,
+      eventName: row.event.name,
+      startsOn: calendarDateIn(row.event.startsAt),
+      clubId: row.organizationId,
+      registered: row.registration.attendees.length,
+      checkedIn: row.registration.attendees.filter((attendee) => attendee.checkIns.length > 0).length,
+    }));
   return buildEventTotals(facts);
 }
