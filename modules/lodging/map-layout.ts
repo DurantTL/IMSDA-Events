@@ -128,7 +128,7 @@ export const sunnydaleFloorPlanLayout: FloorPlanLayout = {
       height: 2232,
       alt: "Map of the Sunnydale Adventist Academy campus from the Camp Meeting 2026 book: the church, Boys Dorm, Girls Dorm, cafeteria, auditorium, camping tents and the RV parking lot. North is up. Not to scale.",
     },
-    pins: { "boys-dorm": { x: 83.5, y: 73 }, "girls-dorm": { x: 12.5, y: 71.5 }, "conference-center": { x: 42.4, y: 46.1 }, "rv-sites": { x: 89.9, y: 88.7 }, "tent-areas": { x: 23.1, y: 59.6 } },
+    pins: { "boys-dorm": { x: 83.5, y: 73 }, "girls-dorm": { x: 12.5, y: 71.5 }, "conference-center": { x: 42.4, y: 46.1 }, "rv-sites": { x: 88.4, y: 88.7 }, "tent-areas": { x: 23.1, y: 59.6 } },
   },
   rv: { key: "rv-sites", name: "RV sites", top: rvSite(12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1), left: rvSite(13, 14), right: rvSite(15, 16) },
   tents: { key: "tent-areas", name: "Tent areas", units: ["tents-with-power", "tent-camping"] },
