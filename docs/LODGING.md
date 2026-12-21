@@ -1073,9 +1073,10 @@ and it needs only `DATABASE_URL`. Nothing moves until a staff lodging edit or an
 
 ### Sunnydale Academy floor plan (#779)
 
-Sunnydale has no campus picture, so its Map is a schematic floor plan
+Sunnydale's Map is a schematic floor plan with the campus picture beside it
 (`sunnydaleFloorPlanLayout` in `modules/lodging/map-layout.ts`, drawn by
-`components/lodging-floor-plan.tsx`). Caleb approved it on Dec 19, 2026. The layout
+`components/lodging-floor-plan.tsx`). Caleb approved the floor plan on Dec 19, 2026 and
+sent the campus map on Dec 20, 2026. The layout
 comes from the Camp Meeting 2026 housing tool (which rooms sit on the left and right of
 each hallway, Girls Dorm floors 2 and 3 split into Hall A and Hall B, and the RV sites
 in a double L). Only the arrangement is used, not that tool's data or code.
@@ -1088,10 +1089,19 @@ in a double L). Only the arrangement is used, not that tool's data or code.
   places": today Boys 301 and 305 (not in the old tool's hallway lists) and the RV sites
   by the conference center and the cafeteria. A test checks every layout key is in the
   template and every template unit shows exactly once.
+- **Campus picture.** `public/lodging/sunnydale-campus-map.webp` (a copy is in
+  `docs/lodging/`) is the "Campus Map" on page 2 of the Camp Meeting 2026 book, cropped.
+  It has one pin each for the Boys Dorm, Girls Dorm, RV sites (the RV lot) and Tent areas
+  (the group beside the courts; the picture shows three tent groups). Each pin is the
+  building's name and a status word, sits on the building's own number so it covers no
+  other label, and opens that building's floor plan; choosing a building in the list marks
+  its pin. The Conference center has no pin because it is not known which building on the
+  picture it is. On a box narrower than 560px the picture is left out and the building
+  buttons are the map.
 - Each room is a real button with its name and a status word (colour and border style
   as well); choosing one opens the same room panel, with the same place and move
   controls, as the picture map.
 - The rooms are listed from the entrance end of each hall in the old tool's order; which
   end is the front is not recorded.
-- **Still open:** the Goldfinch and Whippoorwill pins and the Camp Heritage RV site
-  numbers on the picture map.
+- **Still open:** which building is the Conference center (for its pin), and which tent
+  group the single tent pin should mean.

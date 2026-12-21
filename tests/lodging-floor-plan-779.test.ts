@@ -54,6 +54,18 @@ describe("the Sunnydale floor plan layout (#779)", () => {
     expect(buildingKeys).toContain(sunnydaleFloorPlanLayout.rv.key);
     expect(buildingKeys).toContain(sunnydaleFloorPlanLayout.tents.key);
   });
+  it("carries the campus picture from the Camp Meeting 2026 book, with pins only for buildings and areas the plan has", () => {
+    const picture = sunnydaleFloorPlanLayout.picture!;
+    expect(() => readFileSync(`public${picture.image.src}`)).not.toThrow();
+    const tabKeys = [...sunnydaleFloorPlanLayout.buildings.map((building) => building.key), sunnydaleFloorPlanLayout.rv.key, sunnydaleFloorPlanLayout.tents.key];
+    for (const key of Object.keys(picture.pins)) expect(tabKeys).toContain(key);
+    for (const point of Object.values(picture.pins)) {
+      if (point) { expect(point.x).toBeGreaterThan(10); expect(point.x).toBeLessThan(90); expect(point.y).toBeGreaterThan(0); expect(point.y).toBeLessThan(100); }
+    }
+    // It is not known which building on the picture is the conference center, so it has no pin yet.
+    expect(picture.pins["conference-center"]).toBeNull();
+    expect(Object.entries(picture.pins).filter(([, point]) => point).map(([key]) => key).sort()).toEqual(["boys-dorm", "girls-dorm", "rv-sites", "tent-areas"]);
+  });
   it("names only keys that are in the template, each at most once", () => {
     for (const key of keys) expect(templateKeys, key).toContain(key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -128,6 +140,24 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(container.textContent).toContain("Hallway");
     expect(container.querySelector("strong")!.textContent).toMatch(/^\d+ available$/);
     expect(container.querySelector('ul[aria-label="Room status key"]')!.textContent).toContain("Not assignable: 2");
+  });
+
+  it("draws a pin on the campus picture for each pinned building, and choosing a pin opens that building", async () => {
+    const container = await open();
+    const pins = [...container.querySelectorAll("button[data-status][aria-label]")].filter((button) => button.closest("figure"));
+    expect(pins.map((pin) => pin.querySelector("span")!.textContent)).toEqual(["Boys Dorm", "Girls Dorm", "RV sites", "Tent areas"]);
+    expect(pins[0]!.getAttribute("aria-label")).toMatch(/^Boys Dorm .*: .*available$/);
+    expect(pins[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(pins[1]!.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector("figure img")!.getAttribute("alt")).toContain("Sunnydale");
+    await click(pins[1] as HTMLElement);
+    expect(container.querySelector("h2")!.textContent).toBe("Girls Dorm, 1st floor");
+    expect(pins[1]!.getAttribute("aria-pressed")).toBe("true");
+    expect(pins[0]!.getAttribute("aria-pressed")).toBe("false");
+    // Choosing a building in the list marks its pin too, and the status word is in every pin as text.
+    await click([...container.querySelectorAll("button")].find((button) => !button.closest("figure") && button.textContent?.startsWith("RV sites"))!);
+    expect(pins[2]!.getAttribute("aria-pressed")).toBe("true");
+    for (const pin of pins) expect(pin.textContent).toMatch(/(Open|Part|Full|Over|Held|Off|None)/);
   });
 
   it("switches building and floor, and shows the two Girls Dorm halls", async () => {

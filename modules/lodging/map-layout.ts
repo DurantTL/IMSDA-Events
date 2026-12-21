@@ -5,7 +5,8 @@
  *   `null` has no known spot yet; it is listed beside the map only.
  * - `floorPlan`: a schematic of each building, floor by floor, with the rooms either side of each hallway (Sunnydale
  *   Academy). It holds only unit keys from the property's template; a unit the layout does not name is still shown,
- *   under "Other places", so nothing is hidden.
+ *   under "Other places", so nothing is hidden. It may also carry a campus picture with one pin per building, RV area or
+ *   tent area (`pins`, keyed by the building's key); choosing a pin opens that building's floor plan.
  */
 export type MapPoint = { x: number; y: number };
 
@@ -56,6 +57,8 @@ export type FloorPlanLayout = {
   /** Where the arrangement comes from, for the page note and the docs. */
   source: string;
   buildings: readonly FloorPlanBuilding[];
+  /** An optional campus picture. Its pins are keyed by building key, `rv.key` or `tents.key`; a null pin has no known spot. */
+  picture?: { image: PictureMapLayout["image"]; pins: Readonly<Record<string, MapPoint | null>> };
   /** RV sites in a double L: `top` runs across the top as drawn (left to right), then the left and right sides. */
   rv: { key: string; name: string; top: readonly string[]; left: readonly string[]; right: readonly string[] };
   /** Tent areas have no spots, so they are a short list. */
@@ -115,6 +118,18 @@ export const sunnydaleFloorPlanLayout: FloorPlanLayout = {
       floors: [floor(1, "Rooms", { label: "Conference center rooms", left: ["cc-01", "cc-1a"], right: ["cc-02", "cc-1b"] })],
     },
   ],
+  // The campus picture is the map in the Camp Meeting 2026 book (page 2), cropped. Pins are percents of that picture, at the
+  // building's number on it, so a pin covers only its own label. Three tent groups are drawn on it; the pin sits on the one
+  // beside the courts. The RV pin sits under the RV lot's marker so it stays inside the picture. The conference center is not pinned until it is known which building it is.
+  picture: {
+    image: {
+      src: "/lodging/sunnydale-campus-map.webp",
+      width: 1556,
+      height: 2232,
+      alt: "Map of the Sunnydale Adventist Academy campus from the Camp Meeting 2026 book: the church, Boys Dorm, Girls Dorm, cafeteria, auditorium, camping tents and the RV parking lot. North is up. Not to scale.",
+    },
+    pins: { "boys-dorm": { x: 83.5, y: 73 }, "girls-dorm": { x: 12.5, y: 71.5 }, "conference-center": null, "rv-sites": { x: 89.9, y: 88.7 }, "tent-areas": { x: 23.1, y: 59.6 } },
+  },
   rv: { key: "rv-sites", name: "RV sites", top: rvSite(12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1), left: rvSite(13, 14), right: rvSite(15, 16) },
   tents: { key: "tent-areas", name: "Tent areas", units: ["tents-with-power", "tent-camping"] },
 };
