@@ -5,6 +5,7 @@
 import { AcknowledgmentFieldSettings, acknowledgmentTypePatch } from "@/components/acknowledgment-field-settings";
 import { SignatureFieldSettings, signatureTypePatch } from "@/components/signature-field-settings";
 import { BuilderInformationSettings, informationTypePatch } from "./builder-information-block";
+import { BuilderFileUploadSettings, fileTypePatch } from "./builder-file-upload";
 import { formFieldScopes, formFieldTypes, informationFormFieldTypes, INFORMATION_PLACEHOLDER_TEXT, directorySourceNoun, isChoiceFieldType, isDirectoryOptionSource, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { hasOfferedChoices, resolveFieldFlags, resolveFieldOffer, sectionTitleLookup } from "@/modules/forms/field-flags";
 import { defaultTypeForNewChoiceField, singleChoiceTypeHint } from "@/modules/forms/choice-defaults";
@@ -14,7 +15,7 @@ import { clearAttendeeTypePricesPatch } from "@/modules/forms/price-windows";
 import { fieldTypeLabels } from "./builder-types";
 import { autoFieldKey } from "./field-keys";
 import { BuilderChoiceSettings } from "./builder-choice-settings";
-import { BuilderFieldAdvanced } from "./builder-field-advanced";
+import { BuilderHelpTextInput, BuilderFieldAdvanced } from "./builder-field-advanced";
 import { informationFieldTypeAllowed } from "./information-mode";
 import { useLoadedBuilder } from "./builder-context";
 import { visibilityControllerKeys } from "@/modules/forms/visibility-rule";
@@ -70,11 +71,24 @@ export function BuilderFieldSettings({ section, field, sectionIndex, fieldIndex,
       </div>
     );
   }
+  // A file question (#151) has no answer, price, scope or rule: its label, help text, type and upload settings.
+  if (field.type === "FILE") {
+    return (
+      <div className="field-editor-body">
+        <div className="field-settings field-basic-settings">
+          {variant === "inline" && <BuilderLabelInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
+          <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => updateField(sectionIndex, fieldIndex, { type: event.target.value as RegistrationFormField["type"] })}><option value="FILE">{fieldTypeLabels.FILE}</option><option value="TEXT">{fieldTypeLabels.TEXT}</option></select></label>
+          {variant === "inline" && <BuilderHelpTextInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
+        </div>
+        <BuilderFileUploadSettings key={field.key} field={field} />
+      </div>
+    );
+  }
   return (
     <div className="field-editor-body">
               <div className="field-settings field-basic-settings">
                 {variant === "inline" && <BuilderLabelInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
-                <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => { const requestedType = event.target.value as RegistrationFormField["type"]; const type = defaultTypeForNewChoiceField(field.type, requestedType, field.options.length < 2 ? 2 : field.options.length); if (type !== requestedType) setAutoRadioFieldIds((current) => new Set(current).add(field.id)); const choiceType = isChoiceFieldType(type); const nextOptions = choiceType ? (field.options.length < 2 ? ["Option one", "Option two"] : field.options) : []; updateField(sectionIndex, fieldIndex, { type, required: type === "CALCULATED" || type === "INFORMATION" ? false : field.required, options: nextOptions, optionDescriptions: choiceType && field.options.length >= 2 ? field.optionDescriptions : undefined, minSelections: type === "RANKED_CHOICE" ? field.minSelections ?? 2 : type === "MULTISELECT" ? field.minSelections ?? 1 : undefined, maxSelections: type === "MULTISELECT" || type === "RANKED_CHOICE" ? field.maxSelections ?? 2 : undefined, availabilityMode: choiceType ? field.availabilityMode : undefined, choiceLimits: choiceType ? field.choiceLimits : undefined, choicePricesCents: choiceType ? field.choicePricesCents : undefined, ...pricingPatchForTypeChange(field, type), ...creditPatchForKindChange(field, { type }), ...acknowledgmentTypePatch(field, type), ...signatureTypePatch(field, type), ...informationTypePatch(field, type, INFORMATION_PLACEHOLDER_TEXT) }); }}>{(information ? informationFormFieldTypes : [...formFieldTypes, "INFORMATION" as const]).filter((type) => !information || informationFieldTypeAllowed(type)).map((type) => <option key={type} value={type}>{fieldTypeLabels[type]}</option>)}</select></label>
+                <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => { const requestedType = event.target.value as RegistrationFormField["type"]; const type = defaultTypeForNewChoiceField(field.type, requestedType, field.options.length < 2 ? 2 : field.options.length); if (type !== requestedType) setAutoRadioFieldIds((current) => new Set(current).add(field.id)); const choiceType = isChoiceFieldType(type); const nextOptions = choiceType ? (field.options.length < 2 ? ["Option one", "Option two"] : field.options) : []; updateField(sectionIndex, fieldIndex, { type, required: type === "CALCULATED" || type === "INFORMATION" || type === "FILE" ? false : field.required, options: nextOptions, optionDescriptions: choiceType && field.options.length >= 2 ? field.optionDescriptions : undefined, minSelections: type === "RANKED_CHOICE" ? field.minSelections ?? 2 : type === "MULTISELECT" ? field.minSelections ?? 1 : undefined, maxSelections: type === "MULTISELECT" || type === "RANKED_CHOICE" ? field.maxSelections ?? 2 : undefined, availabilityMode: choiceType ? field.availabilityMode : undefined, choiceLimits: choiceType ? field.choiceLimits : undefined, choicePricesCents: choiceType ? field.choicePricesCents : undefined, ...pricingPatchForTypeChange(field, type), ...creditPatchForKindChange(field, { type }), ...acknowledgmentTypePatch(field, type), ...signatureTypePatch(field, type), ...informationTypePatch(field, type, INFORMATION_PLACEHOLDER_TEXT), ...fileTypePatch(type) }); }}>{(information ? informationFormFieldTypes : [...formFieldTypes, "INFORMATION" as const, "FILE" as const]).filter((type) => !information || informationFieldTypeAllowed(type)).map((type) => <option key={type} value={type}>{fieldTypeLabels[type]}</option>)}</select></label>
                 {variant === "inline" && <label>Applies to<select disabled={!canEdit} value={field.scope} onChange={(event) => updateField(sectionIndex, fieldIndex, scopeChangePatch(field, event.target.value as RegistrationFormField["scope"], allFields))}>{formFieldScopes.filter((scope) => !information || scope === "REGISTRATION").map((scope) => <option key={scope} value={scope}>{scope === "ATTENDEE" ? "Each attendee" : "Registration"}</option>)}</select></label>}
                 {variant === "inline" && <BuilderRequiredToggle field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
                 {!information && <div className="field-full field-visibility-flags" data-testid={`field-flags-${field.key}`}>

@@ -34,6 +34,8 @@ import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import { getGroupRegistrationWorkspace } from "@/modules/group-registrations/repository";
 import { authorizeRegistrationAccessToken, resolveRegistrationAccessToken } from "@/modules/public-access/repository";
 import { getRegistrationResponsibleAdultView } from "@/modules/guardian-authority/repository";
+import { PublicRegistrationFiles } from "@/components/public-registration-files";
+import { getRegistrantUploadFields } from "@/modules/form-uploads/registrant";
 import { PublicResponsibleAdult } from "@/components/public-responsible-adult";
 import { PublicLodgingPreferences } from "@/components/public-lodging-preferences";
 import { getRegistrantLodgingView } from "@/modules/lodging/preferences-service";
@@ -124,6 +126,11 @@ export default async function PublicManagePage({
   const cancellationView = cancellationAccess
     ? await getRegistrantRequestView({ registrationId: cancellationAccess.registrationId, eventId: cancellationAccess.eventId }).catch(() => null)
     : null;
+  // File questions of the registration's form (#151). A failure here must not take the page down.
+  const uploadAccess = !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
+  const uploadFields = uploadAccess
+    ? await getRegistrantUploadFields({ registrationId: uploadAccess.registrationId, eventId: uploadAccess.eventId }).catch(() => [])
+    : [];
   const attendeePassesAvailable = (
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
@@ -314,6 +321,8 @@ export default async function PublicManagePage({
               />
             </section>
           )}
+
+          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} />}
 
           {attendeePassesAvailable && (
             <PublicAttendeePasses

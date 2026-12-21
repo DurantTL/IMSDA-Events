@@ -21,6 +21,8 @@ export const formFieldTypes = ["TEXT", "LONG_TEXT", "EMAIL", "PHONE", "SELECT", 
  * or the question library; information forms refuse it (`modules/information-forms/definition.ts`).
  */
 export const informationFormFieldTypes = [...formFieldTypes, "MEMBER_LIST", "INFORMATION"] as const;
+/** Every type a form definition can hold: the shared ones plus the registration-only FILE (#151), which information and club forms refuse. */
+export const definitionFieldTypes = [...informationFormFieldTypes, "FILE"] as const;
 export const formFieldScopes = ["REGISTRATION", "ATTENDEE"] as const;
 export const choiceFieldTypes = ["SELECT", "RADIO", "MULTISELECT", "RANKED_CHOICE"] as const;
 export const conditionOperators = ["EQUALS", "NOT_EQUALS", "INCLUDES", "NOT_EMPTY"] as const;
@@ -229,6 +231,14 @@ export type InformationConfig = z.infer<typeof informationConfigSchema>;
 /** The text a new Information block starts with, so it is a valid field the moment it is added. */
 export const INFORMATION_PLACEHOLDER_TEXT = "Write the text people should read here.";
 
+/**
+ * True for a field that never has an answer: the Information block (#284) and the FILE field (#151), whose files are kept
+ * apart from the answers, so nothing under its key is saved, validated, priced, counted or exported.
+ */
+export function isUnansweredField(field: { type: string }) {
+  return field.type === "INFORMATION" || field.type === "FILE";
+}
+
 /** True for the display-only Information block: it is shown, never answered, priced, counted or exported (#284). */
 export function isInformationField(field: { type: string }) {
   return field.type === "INFORMATION";
@@ -311,7 +321,7 @@ export function isWholeQuantityField(field: { type: string; priceCents?: number 
 export function attendeeTypePricesRefusal(field: { type: string; scope: string; optionSource?: string | undefined; creditCentsPerUnit?: number | undefined }): string | undefined {
   if (field.optionSource === "ATTENDEE_TYPES") return "The attendee-type question itself cannot be priced by attendee type.";
   if (isChoiceFieldType(field.type)) return "Prices by attendee type are not available on a choice question; price each choice instead.";
-  if (field.type === "INFORMATION" || field.type === "SIGNATURE" || field.type === "ACKNOWLEDGMENT" || field.type === "ADDRESS") return "This kind of question carries no price, so it cannot have prices by attendee type.";
+  if (field.type === "INFORMATION" || field.type === "FILE" || field.type === "SIGNATURE" || field.type === "ACKNOWLEDGMENT" || field.type === "ADDRESS") return "This kind of question carries no price, so it cannot have prices by attendee type.";
   if (field.creditCentsPerUnit !== undefined) return "A credit cannot have prices by attendee type.";
   if (field.scope !== "ATTENDEE") return "Prices by attendee type only apply to a question asked of each person.";
   return undefined;
@@ -323,7 +333,7 @@ export const formFieldSchema = z.object({
   label: z.string().trim().min(2, "Every field needs a label.").max(120),
   helpText: z.string().trim().max(500).default(""),
   placeholder: z.string().trim().max(120).optional(),
-  type: z.enum(informationFormFieldTypes),
+  type: z.enum(definitionFieldTypes),
   scope: z.enum(formFieldScopes),
   required: z.boolean(),
   options: z.array(z.string().trim().min(1).max(120)).max(200).default([]),
@@ -449,6 +459,11 @@ export const formFieldSchema = z.object({
     }
   } else if (field.information) {
     context.addIssue({ code: "custom", path: ["information"], message: "Only an information block carries information text." });
+  }
+  if (field.type === "FILE") {
+    if (field.required || field.scope !== "REGISTRATION" || field.conditional || field.conditionalGroup || field.optionalWhen || field.options.length > 0 || field.optionSource || field.priceCents !== undefined || field.choicePricesCents || field.attendeeTypePricesCents || field.latePricing || field.pricingWindows || field.basePricingLabel || field.creditCentsPerUnit !== undefined || field.capUnitsAtAttendeeCount || field.ageBounds || field.autoDate || field.availabilityMode || field.choiceLimits || field.memberColumns) {
+      context.addIssue({ code: "custom", path: ["type"], message: "A file upload is asked once for the whole registration, is always optional and carries no choices, price or show-when rule." });
+    }
   }
   if (field.type === "SIGNATURE") {
     if (!field.signature) {
@@ -2005,7 +2020,7 @@ function pricedLineItem(
   attendeeTypeKey?: string,
 ): FormCalculation["lineItems"][number] | null {
   // An Information block (#284) is never priced.
-  if (isInformationField(field)) return null;
+  if (isUnansweredField(field)) return null;
   if (!isFieldVisible(field, responses)) return null;
   const value = responses[field.key];
   if (field.creditCentsPerUnit !== undefined) {
@@ -2351,7 +2366,7 @@ export function validateTestResponses(
       if (scope && field.scope !== scope) continue;
       if (ignoredFieldKeys.has(field.key)) continue;
       // An Information block (#284) is shown, never answered: nothing under its key is validated or required.
-      if (isInformationField(field)) continue;
+      if (isUnansweredField(field)) continue;
       if (!isFieldVisible(field, responses)) continue;
       const value = responses[field.key];
       const requiredHere = isFieldRequired(field, responses);

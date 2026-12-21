@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { readJsonWithLimit } from "@/modules/access/request-body-limits";
-import { saveFormUploadFieldSetting } from "@/modules/form-uploads/repository";
+import { listFormUploadSettings, saveFormUploadFieldSetting } from "@/modules/form-uploads/repository";
 import { formUploadApiError, requireFormSettingsAccess } from "@/modules/form-uploads/route-support";
 import { withRequestContext } from "@/lib/request-context";
 
@@ -40,4 +40,16 @@ async function putHandler(request: Request, context: RouteContext) {
   }
 }
 
+/** The form's saved upload settings, for the form builder. Event staff with form access only. */
+async function getHandler(_request: Request, context: RouteContext) {
+  try {
+    const { eventId, formId } = await context.params;
+    await requireFormSettingsAccess(eventId);
+    return Response.json({ settings: await listFormUploadSettings(eventId, formId) }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    return formUploadApiError(error, "Loading the upload settings");
+  }
+}
+
+export const GET = withRequestContext(getHandler);
 export const PUT = withRequestContext(putHandler);

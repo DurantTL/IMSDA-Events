@@ -15,9 +15,10 @@ const db = vi.hoisted(() => ({
   event: { startsAt: new Date("2027-06-12T15:00:00Z"), endsAt: new Date("2027-06-14T17:00:00Z"), timezone: "America/Chicago" },
   versions: [] as Row[],
   failCreate: false,
+  registration: null as Row | null,
 }));
 
-const releaseField = { key: "signed_release", label: "Signed release form", helpText: "", type: "TEXT" };
+const releaseField = { key: "signed_release", label: "Signed release form", helpText: "", type: "FILE" };
 function formVersions(field: Row = releaseField, sectionTitle = "Paperwork", statuses: string[] = ["PUBLISHED"]) {
   return statuses.map((status, index) => ({ status, versionNumber: index + 1, definition: { sections: [{ title: sectionTitle, fields: [field] }] } }));
 }
@@ -27,10 +28,14 @@ function fakeClient() {
     $transaction: async (operation: (tx: unknown) => unknown) => operation(client),
     registrationForm: { findFirst: async ({ where }: { where: Row }) => db.forms.find((form) => form.id === where.id && form.eventId === where.eventId) ?? null },
     event: { findUnique: async () => db.event },
+    $executeRaw: async () => 1,
+    registration: { findFirst: async ({ where }: { where: Row }) => (db.registration && db.registration.id === where.id && db.registration.eventId === where.eventId ? db.registration : null) },
     registrationFormVersion: {
+      findFirst: async ({ where }: { where: { status: string } }) => db.versions.find((version) => version.status === where.status) ?? null,
       findMany: async ({ where }: { where: { status: { in: string[] } } }) => db.versions.filter((version) => where.status.in.includes(version.status as string)),
     },
     formUploadFieldSetting: {
+      findMany: async ({ where }: { where: Row }) => db.settings.filter((row) => row.eventId === where.eventId && (where.enabled === undefined || row.enabled === where.enabled)),
       findUnique: async ({ where }: { where: { registrationFormId_fieldKey: Row } }) =>
         db.settings.find((row) => row.registrationFormId === where.registrationFormId_fieldKey.registrationFormId && row.fieldKey === where.registrationFormId_fieldKey.fieldKey) ?? null,
       upsert: async ({ where, create, update }: { where: { registrationFormId_fieldKey: Row }; create: Row; update: Row }) => {
@@ -42,14 +47,21 @@ function fakeClient() {
       },
     },
     formUpload: {
+      count: async ({ where }: { where: Row }) => db.uploads.filter((row) => Object.entries(where).every(([key, value]) => row[key] === value)).length,
+      deleteMany: async ({ where }: { where: { id: string } }) => {
+        const index = db.uploads.findIndex((row) => row.id === where.id && row.heldAt === null);
+        if (index >= 0) db.uploads.splice(index, 1);
+        return { count: index >= 0 ? 1 : 0 };
+      },
       create: async ({ data }: { data: Row }) => {
         if (db.failCreate) throw new Error("synthetic row save failure");
         const row = { id: `upload_${db.uploads.length + 1}`, heldAt: null, ...data };
         db.uploads.push(row);
         return row;
       },
-      findFirst: async ({ where }: { where: Row }) => db.uploads.find((row) => row.id === where.id && row.eventId === where.eventId) ?? null,
-      findMany: async ({ where, take, cursor }: { where: { heldAt: null; event: { endsAt: { lte: Date } } }; take: number; cursor?: { id: string } }) => {
+      findFirst: async ({ where }: { where: Row }) => db.uploads.find((row) => Object.entries(where).every(([key, value]) => row[key] === value)) ?? null,
+      findMany: async ({ where, take, cursor }: { where: { heldAt: null; eventId?: string; registrationId?: string; event: { endsAt: { lte: Date } } }; take: number; cursor?: { id: string } }) => {
+        if (where.registrationId) return db.uploads.filter((row) => row.eventId === where.eventId && row.registrationId === where.registrationId).map((row) => ({ createdAt: new Date("2027-05-01T00:00:00Z"), ...row }));
         if (db.event.endsAt > where.event.endsAt.lte) return [];
         const rows = db.uploads.filter((row) => row.heldAt === null).sort((x, y) => String(x.id).localeCompare(String(y.id)));
         const start = cursor ? rows.findIndex((row) => row.id === cursor.id) + 1 : 0;
@@ -94,7 +106,10 @@ import {
   saveFormUploadFieldSetting,
   storeFormUpload,
   verifyFormUploadBytes,
+  listRegistrationFormUploads,
 } from "@/modules/form-uploads/repository";
+import { addRegistrantUpload, getRegistrantUploadFields, removeRegistrantUpload } from "@/modules/form-uploads/registrant";
+import { formUploadScanner, noScanner } from "@/modules/form-uploads/scan";
 
 const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(200, 1)]);
 const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(100, 2)]);
@@ -130,6 +145,8 @@ beforeEach(() => {
   db.versions.length = 0;
   db.versions.push(...formVersions());
   db.failCreate = false;
+  db.registration = { id: "reg_1", eventId: "event_1", status: "SUBMITTED", clubRegistration: null, event: db.event, publicFormSubmission: { formVersion: { formId: "form_1" } } };
+  formUploadScanner.scan = noScanner;
   db.event.endsAt = new Date("2027-06-14T17:00:00Z");
   rmSync(storageDir, { recursive: true, force: true });
 });
@@ -453,5 +470,93 @@ describe("retention holds", () => {
     await enabledField();
     await submit();
     await expect(placeFormUploadHold({ eventId: "event_2", uploadId: "upload_1", actor: admin })).rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
+  });
+});
+
+describe("registrant uploads from a private link (#151)", () => {
+  const access = { registrationId: "reg_1", eventId: "event_1" };
+  const now = new Date("2027-05-01T12:00:00Z");
+  const add = () => addRegistrantUpload(access, { fieldKey: "signed_release", bytes: pdf, claimedType: "application/pdf", fileName: "release.pdf" }, now);
+
+  it("offers nothing until a file question is turned on", async () => {
+    expect(await getRegistrantUploadFields(access, now)).toEqual([]);
+    await expect(add()).rejects.toMatchObject({ code: "UPLOADS_OFF" });
+    expect(storedFiles()).toHaveLength(0);
+  });
+
+  it("adds, lists without storage details, and removes a file", async () => {
+    await enabledField();
+    const fields = await add();
+    expect(fields[0]!.files).toEqual([{ id: "upload_1", fileName: "release.pdf", byteSize: pdf.byteLength }]);
+    expect(JSON.stringify(fields)).not.toContain(String(db.uploads[0]!.storageKey));
+    expect((await removeRegistrantUpload(access, "upload_1", now))[0]!.files).toEqual([]);
+    expect(storedFiles()).toHaveLength(0);
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_REMOVED_BY_REGISTRANT" });
+  });
+
+  it("keeps a held file", async () => {
+    await enabledField();
+    await add();
+    await placeFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: admin });
+    await expect(removeRegistrantUpload(access, "upload_1", now)).rejects.toMatchObject({ code: "UPLOAD_KEPT" });
+    expect(storedFiles()).toHaveLength(1);
+  });
+
+  it("does not remove another registration's file", async () => {
+    await enabledField();
+    await add();
+    db.uploads[0]!.registrationId = "reg_other";
+    await expect(removeRegistrantUpload(access, "upload_1", now)).rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
+    expect(db.uploads).toHaveLength(1);
+  });
+
+  it("stops at the file limit and writes nothing more", async () => {
+    await enabledField();
+    await add();
+    await add();
+    await add();
+    await expect(add()).rejects.toMatchObject({ code: "TOO_MANY_FILES" });
+    expect(storedFiles()).toHaveLength(3);
+  });
+
+  it.each([["a cancelled registration", () => { db.registration!.status = "CANCELLED"; }], ["a club registration", () => { db.registration!.clubRegistration = { id: "club" }; }], ["a staff-entered registration", () => { db.registration!.publicFormSubmission = null; }]])(
+    "offers nothing on %s",
+    async (_name, change) => {
+      await enabledField();
+      change();
+      expect(await getRegistrantUploadFields(access, now)).toEqual([]);
+    },
+  );
+
+  it("offers nothing after the year the event ends in", async () => {
+    await enabledField();
+    expect(await getRegistrantUploadFields(access, new Date("2028-02-01T00:00:00Z"))).toEqual([]);
+  });
+
+  it("accepts files only for a file question", async () => {
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ ...releaseField, type: "TEXT" }));
+    await expect(enabledField()).rejects.toMatchObject({ code: "FIELD_NOT_FOUND" });
+  });
+
+  it("refuses a rejected scan and a failing scanner before writing anything", async () => {
+    await enabledField();
+    formUploadScanner.scan = async () => "REJECTED";
+    await expect(add()).rejects.toMatchObject({ code: "FILE_REJECTED" });
+    formUploadScanner.scan = async () => { throw new Error("synthetic scanner outage"); };
+    await expect(add()).rejects.toMatchObject({ code: "SCAN_UNAVAILABLE" });
+    expect(storedFiles()).toHaveLength(0);
+    expect(db.uploads).toHaveLength(0);
+  });
+
+  it("shows staff only the files their role may open, and audits the listing with ids only", async () => {
+    await enabledField();
+    await add();
+    expect((await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: checkIn })).files).toEqual([]);
+    const listed = await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: registrar });
+    expect(listed.files).toMatchObject([{ fileName: "release.pdf", held: false }]);
+    expect(listed.canHold).toBe(false);
+    expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_LISTED" });
+    expect(JSON.stringify(db.audits.at(-1))).not.toContain("release.pdf");
   });
 });

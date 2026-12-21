@@ -1,0 +1,50 @@
+/* Upload settings of a file question in the form builder (#151). */
+.settings,
+.group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  padding: 12px;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.stack {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stack select,
+.stack input {
+  min-height: 44px;
+  width: 100%;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+/* The builder's inputs stretch to full width; a tick box keeps its own size beside its words. */
+.settings .choice input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.note:empty {
+  display: none;
+}

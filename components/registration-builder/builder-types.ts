@@ -71,6 +71,7 @@ export const fieldTypeLabels: Record<RegistrationFormField["type"], string> = {
   ADDRESS: "Address",
   MEMBER_LIST: "Member list",
   INFORMATION: "Information",
+  FILE: "File upload",
 };
 
 export const choicePresets = [

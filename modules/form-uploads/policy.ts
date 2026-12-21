@@ -102,6 +102,9 @@ export function isFormUploadType(value: string): value is FormUploadType {
 /** Roles that may be named to open files. Kitchen staff have no event view, so they are never offered it. */
 export const FORM_UPLOAD_ROLE_CHOICES: readonly EventRole[] = eventRoles.filter((role) => role !== "KITCHEN_STAFF");
 
+/** The most files one registration may keep for one field. */
+export const FORM_UPLOAD_MAX_FILES_PER_FIELD = 3;
+
 /** How long an access link lasts. */
 export const FORM_UPLOAD_ACCESS_SECONDS = 60;
 
@@ -120,6 +123,10 @@ export type FormUploadErrorCode =
   | "FILE_TOO_LARGE"
   | "FILE_TYPE_NOT_ALLOWED"
   | "UPLOAD_NOT_FOUND"
+  | "TOO_MANY_FILES"
+  | "FILE_REJECTED"
+  | "SCAN_UNAVAILABLE"
+  | "UPLOAD_KEPT"
   | "ACCESS_DENIED"
   | "ACCESS_EXPIRED"
   | "ACCESS_INVALID";
@@ -142,6 +149,10 @@ export const formUploadMessages: Record<FormUploadErrorCode, string> = {
   ACCESS_DENIED: "Your role doesn't include opening these files.",
   ACCESS_EXPIRED: "That link has expired. Ask for a new one.",
   ACCESS_INVALID: "That link isn't valid.",
+  TOO_MANY_FILES: `You can add up to ${FORM_UPLOAD_MAX_FILES_PER_FIELD} files here. Remove one before adding another.`,
+  FILE_REJECTED: "That file didn't pass the safety check, so it wasn't saved.",
+  SCAN_UNAVAILABLE: "Files can't be checked right now. Try again later.",
+  UPLOAD_KEPT: "That file can't be removed here. Contact the event team.",
 };
 
 export class FormUploadError extends Error {

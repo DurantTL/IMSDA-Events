@@ -156,8 +156,8 @@ export function visibilityRuleProblems(field: RuleField, ordered: readonly RuleF
       problems.push({ kind: "missing", fieldKey: condition.fieldKey, index, message: "Conditional logic must reference another configured field." });
       continue;
     }
-    if (controller.type === "INFORMATION") {
-      problems.push({ kind: "missing", fieldKey: condition.fieldKey, index, message: "An information block has no answer, so nothing can depend on it." });
+    if (controller.type === "INFORMATION" || controller.type === "FILE") {
+      problems.push({ kind: "missing", fieldKey: condition.fieldKey, index, message: controller.type === "FILE" ? "A file upload has no answer, so nothing can depend on it." : "An information block has no answer, so nothing can depend on it." });
       continue;
     }
     if (field.scope === "REGISTRATION" && controller.scope === "ATTENDEE") {

@@ -4,7 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { requirePermission, type Session } from "@/modules/access/authorization";
 import { findActiveMembership } from "@/modules/events/repository";
 import { informationFormFields, parseStoredInformationFormDefinition } from "@/modules/information-forms/definition";
-import { isInformationField } from "@/modules/forms/definition";
+import { isUnansweredField } from "@/modules/forms/definition";
 import { DEBRIEF_FORM_TITLES, DEBRIEF_MODULE_KEY, type DebriefFormPurpose } from "@/modules/event-debriefs/domain";
 import { answeredAccountIds, resolveDebriefRecipients } from "@/modules/event-debriefs/recipients";
 
@@ -81,7 +81,7 @@ export async function loadDebriefResults(eventId: string, now = new Date()): Pro
           id: row.id,
           who: row.attendeeAccount?.displayName?.trim() || "A person who has since left",
           submittedAt: row.submittedAt.toISOString(),
-          answers: fields.filter((field) => !isInformationField(field)).map((field) => ({ question: field.label, answer: text(answers[field.key]) })).filter((entry) => entry.answer !== ""),
+          answers: fields.filter((field) => !isUnansweredField(field)).map((field) => ({ question: field.label, answer: text(answers[field.key]) })).filter((entry) => entry.answer !== ""),
         };
       }),
     });

@@ -450,6 +450,7 @@ export function RegistrationAmendmentEditor({
     field.scope === "REGISTRATION"
     && field.type !== "CALCULATED"
     && field.type !== "INFORMATION"
+    && field.type !== "FILE"
     && isFieldVisible(field, responses)
   ));
 

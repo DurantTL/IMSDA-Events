@@ -237,6 +237,7 @@ type PublicForm = {
   definition: RegistrationFormDefinition;
   /** The wording of each policy-version acknowledgment, by field id (#150). Text acknowledgments carry theirs in the definition. */
   acknowledgmentContent?: Record<string, AcknowledgmentDisplay>;
+  uploadFieldKeys?: string[];
 };
 
 type Confirmation = {
@@ -2104,6 +2105,12 @@ export function PublicRegistrationForm({
     // An Information block (#284) is shown where it is placed and has no input, answer, price or issue.
     if (field.type === "INFORMATION") return <InformationBlock field={field} key={field.id} />;
 
+    // A file question (#151) takes no answer here: the file is added after registering, from the private link.
+    if (field.type === "FILE") {
+      if (!form.uploadFieldKeys?.includes(field.key)) return null;
+      return <div className="preview-field preview-calculated-field" key={field.id}><span>{field.label}</span><small>{field.helpText ? `${field.helpText} ` : ""}You can add this file after you register, on your private registration page.</small></div>;
+    }
+
     if (field.type === "CALCULATED") {
       const lineItemKey = context.attendeeIndex === null
         ? field.key
@@ -2935,6 +2942,7 @@ export function PublicRegistrationForm({
         || field.type === "ACKNOWLEDGMENT"
         || field.type === "SIGNATURE"
         || field.type === "INFORMATION"
+        || field.type === "FILE"
         || !isFieldVisible(field, { ...shared, ...values })
       ) {
         return [];

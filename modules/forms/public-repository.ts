@@ -426,6 +426,8 @@ export type PublicRegistrationExperience = {
     definition: RegistrationFormDefinition;
     /** The wording of each policy-version acknowledgment, by field id (#150). Wording only, never evidence. */
     acknowledgmentContent: Record<string, AcknowledgmentDisplay>;
+    /** File questions that accept files (#151); the form shows a note for these and nothing for the others. */
+    uploadFieldKeys?: string[];
   };
   choiceUsage: ChoiceUsage;
   pricingDate: string;
@@ -780,6 +782,11 @@ export async function getPublicRegistrationExperience(eventSlug: string, formSlu
       versionNumber: version.versionNumber,
       // Without the card choice when nobody could pay by it (#1405); the server refuses a card answer all the same.
       definition: onlineCardPayment || !definition.payment?.enabled ? definition : definitionWithoutCardOption(definition),
+      // File questions that accept files right now (#151). The form mentions only these; the file itself is added after
+      // registering, from the private link.
+      uploadFieldKeys: definition.sections.some((section) => section.fields.some((field) => field.type === "FILE"))
+        ? await listEnabledUploadFieldKeys(form.eventId, form.id)
+        : [],
       // The wording of each policy-version acknowledgment (#150), read by exact version id: only what the form shows.
       acknowledgmentContent: await loadAcknowledgmentDisplayContent(form.eventId, definition),
     },
@@ -2400,3 +2407,4 @@ export async function checkPublicRegistration(
   }
   throw new PublicRegistrationError("SUBMISSION_CONFLICT", "Another registration changed availability at the same time. Try the check again.");
 }
+import { listEnabledUploadFieldKeys } from "@/modules/form-uploads/registrant";

@@ -9,7 +9,7 @@ import {
   getAvailabilityMode,
   isChoiceFieldType,
   isFieldVisible,
-  isInformationField,
+  isUnansweredField,
   summarizeChoiceUsage,
   validateTestResponses,
   type ChoiceUsage,
@@ -202,7 +202,7 @@ function normalizeResponsesForScope(
       continue;
     }
     // A calculated total and an Information block (#284) carry no answer: anything sent under their keys is dropped.
-    if (field.type === "CALCULATED" || isInformationField(field)) continue;
+    if (field.type === "CALCULATED" || isUnansweredField(field)) continue;
     responses[key] = field.type === "ADDRESS" ? sanitizeAddressInput(value) : field.type === "PHONE" ? normalizePhoneAnswer(normalizeResponseValue(value)) : normalizeResponseValue(value);
   }
 

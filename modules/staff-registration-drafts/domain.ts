@@ -1,6 +1,6 @@
 import { formatPersonName } from "@/lib/person-name";
 import { emailAddressSchema } from "@/lib/field-validation";
-import { getAttendeeRosterConfig, isInformationField, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
+import { getAttendeeRosterConfig, isUnansweredField, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { draftExcludedKeys, sanitizeDraftContent } from "@/modules/forms/public-draft";
 import { extractPublicContactIdentity, type PublicRegistrationIssue } from "@/modules/forms/public-domain";
 import type { StatusWord } from "@/modules/registrations/status-words";
@@ -111,7 +111,7 @@ export function staffDraftPlan(definition: RegistrationFormDefinition) {
       id: section.id,
       title: section.title,
       fields: section.fields
-        .filter((field) => !isInformationField(field) && !(rosterEnabled && field.scope === "ATTENDEE"))
+        .filter((field) => !isUnansweredField(field) && !(rosterEnabled && field.scope === "ATTENDEE"))
         .map((field) => ({ field, editable: !excluded.has(field.key) })),
     }))
     .filter((section) => section.fields.length > 0);
@@ -119,7 +119,7 @@ export function staffDraftPlan(definition: RegistrationFormDefinition) {
     ? definition.sections
       .flatMap((section) => section.fields)
       // A calculated line (a per-person fee) is worked out by the form, so it is neither staff's nor the registrant's to fill in.
-      .filter((field) => !isInformationField(field) && field.scope === "ATTENDEE" && field.type !== "CALCULATED")
+      .filter((field) => !isUnansweredField(field) && field.scope === "ATTENDEE" && field.type !== "CALCULATED")
       .map((field) => ({ field, editable: !excluded.has(field.key) }))
     : [];
   return {

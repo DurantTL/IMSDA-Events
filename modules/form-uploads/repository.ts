@@ -8,7 +8,9 @@ import { eventRoles } from "@/modules/access/permissions";
 import { ALLOWED_ASSET_TYPES, bytesMatchType, deleteAsset, isAllowedAssetType, safeDisplayName, writeStoredFile, type AllowedAssetType } from "@/modules/events/asset-storage";
 import { eventAssetResponse } from "@/modules/events/asset-response";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
+import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-uploads/scan";
 import {
+  FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FormUploadError,
   PROTECTED_FORM_UPLOAD_PURPOSES,
   formFieldIsHealthField,
@@ -73,7 +75,8 @@ function fieldsOfDefinition(definition: unknown): FormFieldInDefinition[] {
  * The form's OWN field for a key, from the stored definitions (never the client's key or label). `statuses` picks which
  * versions to read: saving a setting reads the draft and the published version (the field must exist in at least one,
  * and a health reading in either refuses it); storing a file reads only the published one, which is what people fill in.
- * Throws FIELD_NOT_FOUND when the key is in none of them and PURPOSE_PROTECTED when any copy reads as a health field.
+ * Throws FIELD_NOT_FOUND when the key is in none of them or is not a file-upload question, and PURPOSE_PROTECTED when any
+ * copy reads as a health field.
  */
 async function requireNonHealthFormField(
   client: Pick<ReturnType<typeof getPrisma>, "registrationFormVersion">,
@@ -89,7 +92,21 @@ async function requireNonHealthFormField(
   const found = versions.flatMap((version) => fieldsOfDefinition(version.definition).filter((entry) => entry.field.key === fieldKey));
   if (found.length === 0) throw new FormUploadError("FIELD_NOT_FOUND");
   if (found.some((entry) => formFieldIsHealthField(entry.field, entry.sectionTitle))) throw new FormUploadError("PURPOSE_PROTECTED");
-  return found[0]!.field;
+  const fileField = found.find((entry) => entry.field.type === "FILE");
+  if (!fileField) throw new FormUploadError("FIELD_NOT_FOUND");
+  return fileField.field;
+}
+
+/** The published form's file-upload questions that do not read as health fields, in form order. */
+export async function publishedFileFields(registrationFormId: string) {
+  const version = await getPrisma().registrationFormVersion.findFirst({
+    where: { formId: registrationFormId, status: "PUBLISHED" },
+    orderBy: { versionNumber: "desc" },
+    select: { definition: true },
+  });
+  return fieldsOfDefinition(version?.definition)
+    .filter((entry) => entry.field.type === "FILE" && !formFieldIsHealthField(entry.field, entry.sectionTitle))
+    .map((entry) => entry.field);
 }
 
 /** The verified type of the bytes, or why the file is refused. A claimed type that disagrees with the bytes is refused. */
@@ -150,6 +167,27 @@ export async function saveFormUploadFieldSetting(
   });
 }
 
+/** The saved upload settings of one form, for the form builder (the route checks MANAGE_FORMS first). */
+export async function listFormUploadSettings(eventId: string, registrationFormId: string) {
+  return getPrisma().formUploadFieldSetting.findMany({
+    where: { eventId, registrationFormId },
+    select: { fieldKey: true, enabled: true, purpose: true, retentionRule: true, authorizedRoles: true, allowedTypes: true, maxBytes: true },
+    orderBy: { fieldKey: "asc" },
+  });
+}
+
+async function scanUpload(bytes: Uint8Array, contentType: string): Promise<FormUploadScanVerdict> {
+  let verdict: FormUploadScanVerdict;
+  try {
+    verdict = await formUploadScanner.scan({ bytes, contentType });
+  } catch (error) {
+    logError("The form upload scanner failed", error);
+    throw new FormUploadError("SCAN_UNAVAILABLE");
+  }
+  if (verdict === "REJECTED") throw new FormUploadError("FILE_REJECTED");
+  return verdict;
+}
+
 /**
  * Stores one upload. The caller has already decided the person may submit this form (the public form flow does); this
  * checks the field's own rules: uploads on, a non-health purpose, size and type from the bytes. Nothing is written to
@@ -162,6 +200,7 @@ export async function storeFormUpload(input: {
   registrationId?: string | null;
   upload: { bytes: Uint8Array; claimedType: string; fileName: string };
   uploadedByUserId?: string | null;
+  now?: Date;
 }) {
   const client = getPrisma();
   const setting = await client.formUploadFieldSetting.findUnique({
@@ -176,13 +215,25 @@ export async function storeFormUpload(input: {
   }
   await requireNonHealthFormField(client, input.registrationFormId, input.fieldKey, ["PUBLISHED"]);
   const type = verifyFormUploadBytes(input.upload.bytes, input.upload.claimedType, setting);
+  const perField = input.registrationId
+    ? { registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey }
+    : null;
+  if (perField && await client.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+  const scan = await scanUpload(input.upload.bytes, type);
   const event = await client.event.findUnique({ where: { id: input.eventId }, select: { endsAt: true, timezone: true } });
   if (!event) throw new FormUploadError("FIELD_NOT_FOUND");
   // Recorded at upload for reference; the sweep works the date out again from the event's dates as they are then.
   const { retentionYear, expiresAt } = formUploadRetention(event.endsAt, event.timezone);
+  // The year the file would be kept for is over, so it would be deleted at once.
+  if (expiresAt <= (input.now ?? new Date())) throw new FormUploadError("UPLOADS_OFF");
   const stored = await writeStoredFile(`${PARTITION}/${input.eventId}`, ALLOWED_ASSET_TYPES[type].extension, input.upload.bytes);
   try {
     return await client.$transaction(async (tx) => {
+      if (perField) {
+        // One upload at a time per registration, so requests sent together cannot pass the file limit.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-upload:${perField.registrationId}`}, 0))`;
+        if (await tx.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+      }
       const row = await tx.formUpload.create({
         data: {
           eventId: input.eventId,
@@ -208,7 +259,7 @@ export async function storeFormUpload(input: {
         entityType: "FormUpload",
         entityId: row.id,
         summary: "A file was uploaded to a form field.",
-        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear },
+        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
       }, tx);
       return row;
     });
@@ -237,6 +288,49 @@ async function findUploadForAccess(eventId: string, uploadId: string) {
   // A field whose setting is gone names no roles, so only a system administrator can still open its files.
   const authorizedRoles = (setting?.authorizedRoles ?? []).filter((role) => (eventRoles as readonly string[]).includes(role));
   return { upload, authorizedRoles };
+}
+
+/**
+ * The files on one registration that this person's role may open, for the staff registration panel. A file of a field
+ * whose roles don't include theirs is left out altogether. Listing names is a read, so it is audited (ids only).
+ */
+export async function listRegistrationFormUploads(input: { eventId: string; registrationId: string; actor: FormUploadActor }) {
+  const client = getPrisma();
+  const uploads = await client.formUpload.findMany({
+    where: { eventId: input.eventId, registrationId: input.registrationId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, registrationFormId: true, fieldKey: true, displayName: true, byteSize: true, retentionYear: true, heldAt: true, createdAt: true },
+  });
+  if (uploads.length === 0) return { files: [], canHold: mayManageFormUploadHolds(input.actor) };
+  const settings = await client.formUploadFieldSetting.findMany({
+    where: { eventId: input.eventId, registrationFormId: { in: [...new Set(uploads.map((upload) => upload.registrationFormId))] } },
+    select: { registrationFormId: true, fieldKey: true, fieldLabel: true, authorizedRoles: true },
+  });
+  const files = uploads.flatMap((upload) => {
+    const setting = settings.find((row) => row.registrationFormId === upload.registrationFormId && row.fieldKey === upload.fieldKey);
+    if (!mayOpenFormUploads(input.actor, setting?.authorizedRoles ?? [])) return [];
+    return [{
+      id: upload.id,
+      fieldLabel: setting?.fieldLabel ?? "Uploaded file",
+      fileName: upload.displayName,
+      byteSize: upload.byteSize,
+      retentionYear: upload.retentionYear,
+      held: upload.heldAt !== null,
+      uploadedAt: upload.createdAt.toISOString(),
+    }];
+  });
+  if (files.length > 0) {
+    await writeAuditLog({
+      eventId: input.eventId,
+      actorUserId: input.actor.userId,
+      action: "FORM_UPLOAD_LISTED",
+      entityType: "Registration",
+      entityId: input.registrationId,
+      summary: "The list of a registration's uploaded files was viewed.",
+      metadata: { eventId: input.eventId, fileCount: files.length },
+    });
+  }
+  return { files, canHold: mayManageFormUploadHolds(input.actor) };
 }
 
 /** Issues a short-lived link to one file for one authorized person. A refusal is audited without the file's details. */

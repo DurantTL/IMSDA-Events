@@ -4,6 +4,7 @@
 // re-implements a setting: it composes the existing field-settings pieces.
 import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
 import { fieldTypeLabels } from "./builder-types";
+import { BuilderFileUploadSettings } from "./builder-file-upload";
 import type { ToolbarAction } from "./builder-canvas";
 import { BuilderFieldSettings, BuilderLabelInput, BuilderRequiredToggle, scopeChangePatch } from "./builder-field-settings";
 import { BuilderHelpTextInput, BuilderPlaceholderInput } from "./builder-field-advanced";
@@ -30,6 +31,8 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
   const { field, sectionIndex, fieldIndex } = selection;
   const section = definition.sections[sectionIndex]!;
   const isInformationBlock = field.type === "INFORMATION";
+  // A file question (#151) has only a label, help text and its upload settings.
+  const isFile = field.type === "FILE";
   return (
     <div className="fb-question-settings builder-section" key={field.id}>
       <p className="fb-selected-heading"><strong>{field.label || "Untitled question"}</strong><span className="fb-chip">{fieldTypeLabels[field.type]}</span></p>
@@ -37,9 +40,9 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
       <div className="fb-basic-settings">
         <BuilderLabelInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} inputId={LABEL_INPUT_ID} labelText={isInformationBlock ? "Heading" : "Label"} />
         {isInformationBlock && <BuilderInformationSettings field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
-        {!isInformationBlock && <BuilderPlaceholderInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="" />}
+        {!isInformationBlock && !isFile && <BuilderPlaceholderInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="" />}
         {!isInformationBlock && <BuilderHelpTextInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="" />}
-        {!isInformationBlock && <div className="fb-option-row">
+        {!isInformationBlock && !isFile && <div className="fb-option-row">
           <BuilderRequiredToggle field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="fb-option" />
           {!information && <fieldset className="fb-scope" disabled={!canEdit}>
             <legend>Who answers it</legend>
@@ -65,8 +68,9 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
           <button type="button" className="fb-tool danger" onClick={() => onAction("remove", sectionIndex, fieldIndex)}><Trash2 size={15} aria-hidden="true" /><span>Remove</span></button>
         </div>
       )}
-      <BuilderShowWhen field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />
-      {!isInformationBlock && <details className="fb-advanced">
+      {!isFile && <BuilderShowWhen field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
+      {isFile && <BuilderFileUploadSettings key={field.key} field={field} />}
+      {!isInformationBlock && !isFile && <details className="fb-advanced">
         <summary>Advanced</summary>
         <div className="fb-advanced-body">
           <BuilderFieldSettings section={section} field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} variant="panel" />

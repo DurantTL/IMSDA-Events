@@ -8,7 +8,7 @@
 // See docs/FORM-BUILDER-PALETTE.md.
 import {
   Calculator, Calendar, CircleDot, ChevronDown, Church, FileCheck2, Hash, Info, Layers3, ListChecks, ListOrdered,
-  Mail, MapPin, AlignLeft, PenLine, Phone, School, SquareCheck, Tag, Type, DollarSign, Users, type LucideIcon,
+  Mail, MapPin, AlignLeft, Paperclip, PenLine, Phone, School, SquareCheck, Tag, Type, DollarSign, Users, type LucideIcon,
 } from "lucide-react";
 import { builderFieldModules, planModuleInsert, type BuilderModuleDefinition } from "@/modules/forms/builder-modules";
 import { acknowledgmentTypePatch } from "@/components/acknowledgment-field-settings";
@@ -248,6 +248,7 @@ const typeEntrySpecs: TypeEntrySpec[] = [
     ],
   }) },
   { type: "INFORMATION", label: "Information", description: "A heading, text and an optional highlighted note. Shown, never answered", group: PALETTE_GROUP_IDS.general, icon: Info, keywords: ["information", "info", "note", "notice", "text", "heading", "instructions", "explain"], extra: () => ({ information: { text: INFORMATION_PLACEHOLDER_TEXT } }) },
+  { type: "FILE", label: "File upload", description: "A PDF or picture people add after registering. Never for insurance cards or medical documents", group: PALETTE_GROUP_IDS.general, icon: Paperclip, keywords: ["file", "upload", "attachment", "document", "photo", "pdf"], informationForm: false },
   { type: "CALCULATED", label: "Automatic fee", description: "A fixed fee added to the total", group: PALETTE_GROUP_IDS.money, icon: Calculator, keywords: ["price", "registration fee", "cost", "charge", "payment"] },
 ];
 
