@@ -12,6 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { loadFormTemplate } from "@/modules/forms/seeded-templates";
 import { slugCandidate, slugify } from "@/modules/forms/slug";
+import { placeholderSignatureLabels } from "@/modules/forms/definition";
 import { blankDisplayOnlyFormDefinition, blankInformationFormDefinition, hasStarterInformationText, parseInformationFormDefinition, type InformationFormDefinition } from "@/modules/information-forms/definition";
 import { scopeKeyFor, scopeWhere, type InformationFormTarget } from "@/modules/information-forms/domain";
 import { parseAlertRecipients } from "@/modules/club-forms/alert-recipients";
@@ -185,6 +186,10 @@ export async function publishInformationForm(target: InformationFormTarget, form
     const definition = definitionOf(draft.definition);
     if (hasStarterInformationText(definition)) {
       throw new InformationFormError("INVALID_REQUEST", "Write the text people should read in the Information block before publishing. It still has the starter text.");
+    }
+    const unsignedStatements = placeholderSignatureLabels(definition);
+    if (unsignedStatements.length > 0) {
+      throw new InformationFormError("INVALID_REQUEST", `Write the statement to be signed for: ${unsignedStatements.join(", ")}.`);
     }
     await tx.informationFormVersion.updateMany({ where: { formId, status: InformationFormVersionStatus.PUBLISHED }, data: { status: InformationFormVersionStatus.SUPERSEDED } });
     const promoted = await tx.informationFormVersion.updateMany({

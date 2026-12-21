@@ -10,6 +10,8 @@ import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { sendInformationFormSubmittedAlert } from "@/modules/information-forms/submission-alert";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { debriefFormAccess, hasAnsweredDebrief } from "@/modules/event-debriefs/access";
+import { hasDirectoryOptionSource, withDirectoryOptions } from "@/modules/organizations/directory-form-options";
+import { getOrganizationDirectory } from "@/modules/organizations/directory-options";
 import { toCsv } from "@/modules/reporting/csv";
 import { answersMatchSearch, hasResponseFilters, NO_RESPONSE_FILTERS, RESPONSE_READ_LIMIT, responseDateBounds, summarizeResponses, type ResponseFilters } from "@/modules/information-forms/response-filters";
 
@@ -27,6 +29,11 @@ export function normalizeMemberRow(row: unknown): unknown {
 export type LabelledAnswer = { key: string; label: string; type: string; value: unknown };
 
 /** Past this many responses an export is refused rather than silently cut short. */
+/** Fills a club, church or school picker with the live directory plus "Not listed", as registration forms do. */
+async function withLiveDirectory(definition: InformationFormDefinition): Promise<InformationFormDefinition> {
+  return hasDirectoryOptionSource(definition) ? withDirectoryOptions(definition, await getOrganizationDirectory()) : definition;
+}
+
 export const MAX_EXPORT_ROWS = RESPONSE_READ_LIMIT;
 
 /**
@@ -392,7 +399,8 @@ export async function storeInformationFormResponse(input: {
   if (debrief.kind === "ALLOWED" && input.attendeeAccountId && await hasAnsweredDebrief(form.id, input.attendeeAccountId)) {
     throw new InformationFormError("ALREADY_ANSWERED", "You have already answered this form. Thank you.");
   }
-  const definition = parseInformationFormDefinition(version.definition);
+  // Club, church and school pickers take their choices from the live directory, the same list the fill page showed.
+  const definition = await withLiveDirectory(parseInformationFormDefinition(version.definition));
   // A display-only form (#2185) shows information and has nothing to answer, so no answer is stored whatever page sent it.
   if (isDisplayOnlyDefinition(definition)) throw new InformationFormError("NOT_ALLOWED", "This form only shows information. It does not take answers.");
   // Only keys the version asks (and shows) are kept, so a stray key can never be stored.

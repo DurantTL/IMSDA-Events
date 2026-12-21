@@ -595,6 +595,24 @@ export function FieldInput({
         </fieldset>
       );
     }
+    case "SIGNATURE": {
+      // Information forms (#1148): the statement is shown in full and signed by typing a full name. The typed name is stored
+      // with the response; the statement signed is the one in this form version.
+      const statementId = `${controlId}-statement`;
+      return (
+        <fieldset aria-describedby={[statementId, describedBy].filter(Boolean).join(" ")} aria-invalid={invalid} className="club-form-choice club-form-field-wide">
+          <legend>{label}</legend>
+          <div aria-label={`Statement for ${field.label}`} className="public-registration-acknowledgment-text" id={statementId} role="region" tabIndex={0}>
+            <p>{field.signature?.text ?? ""}</p>
+          </div>
+          <label>Type your full name to sign
+            <input {...controlProps} autoComplete="name" maxLength={200} onBlur={onBlur} required={required} type="text" value={textOf(value)} onChange={(event) => onChange(event.target.value)} />
+          </label>
+          <small className="field-help">Typing your name here is your signature.</small>
+          {help}
+        </fieldset>
+      );
+    }
     case "CHECKBOX":
       return (
         <label className={`checkbox-label ${className ?? "club-form-field-wide"}`}>
