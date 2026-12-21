@@ -8,6 +8,14 @@ const unitsOf = (template: typeof heritage, building?: string) =>
 const find = (template: typeof heritage, key: string) => unitsOf(template).find((unit) => unit.key === key)!;
 
 describe("property templates", () => {
+  it("lists the numbered RV sites along Camp Heritage Road, 1 to 7 from the south end, one vehicle each", () => {
+    const sites = unitsOf(heritage, "rv-sites");
+    expect(sites.map((unit) => unit.name)).toEqual([1, 2, 3, 4, 5, 6, 7].map((number) => `RV site ${number}`));
+    expect(sites.every((unit) => unit.kind === "RV_SITE" && !unit.isArea && unit.capacity === 1)).toBe(true);
+    expect(new Set(sites.map((unit) => unit.key)).size).toBe(7);
+    expect(heritage.version).toBeGreaterThanOrEqual(2);
+  });
+
   it("are versioned code data with unique keys", () => {
     for (const template of lodgingPropertyTemplates) {
       expect(template.version).toBeGreaterThanOrEqual(1);
@@ -41,7 +49,7 @@ describe("property templates", () => {
     expect(seedCapacity(find(heritage, "goldfinch"))).toBe(6);
     expect(unitsOf(heritage, "wildlife-inn")).toHaveLength(6);
     expect(unitsOf(heritage, "forest-village")).toHaveLength(6);
-    expect(unitsOf(heritage, "mountain-village")).toHaveLength(6);
+    expect(unitsOf(heritage, "mountain-village")).toHaveLength(8); // six named cabins plus Goldfinch and Whippoorwill
     const shady = unitsOf(heritage, "shady-oak-campground");
     expect(shady.map((unit) => [unit.isArea, seedCapacity(unit)])).toEqual([[true, 20], [true, 20]]);
   });
