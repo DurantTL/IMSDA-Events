@@ -92,13 +92,13 @@ describe("the Sunnydale floor plan layout (#779)", () => {
 });
 
 describe("the floor plan view (#779)", () => {
-  it("counts available rooms and status words across every unit, leaving storage out of the room total", () => {
+  it("counts available rooms and status words across every unit, with the storage rooms counted as rooms", () => {
     const plan = buildFloorPlanView(templateView({ "boys-102": "FULL", "boys-103": "HELD" }), sunnydaleFloorPlanLayout);
     expect(plan.statusCounts.FULL).toBe(1);
     expect(plan.statusCounts.HELD).toBe(1);
-    expect(plan.statusCounts.NOT_ASSIGNABLE).toBe(2);
-    expect(plan.totalRooms).toBe(templateUnits.length - 2);
-    expect(plan.availableRooms).toBe(templateUnits.length - 2 - 2);
+    expect(plan.statusCounts.NOT_ASSIGNABLE).toBe(0);
+    expect(plan.totalRooms).toBe(templateUnits.length);
+    expect(plan.availableRooms).toBe(templateUnits.length - 2);
   });
 });
 
@@ -127,7 +127,7 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(right.querySelector("button")!.textContent).toBe("102Held");
     expect(container.textContent).toContain("Hallway");
     expect(container.querySelector("strong")!.textContent).toMatch(/^\d+ available$/);
-    expect(container.querySelector('ul[aria-label="Room status key"]')!.textContent).toContain("Not assignable: 2");
+    expect(container.querySelector('ul[aria-label="Room status key"]')!.textContent).toContain("Not assignable: 0");
   });
 
   it("switches building and floor, and shows the two Girls Dorm halls", async () => {

@@ -67,7 +67,7 @@ beds (Boys 314-316, special use, hold 8; storage has 0).
   from the south end, all with hookups but 30 or 50 amp is not recorded; two more are planned, see `heritageRoadRvSiteCount` in the
   template). Camp Heritage House is never listed.
 - **Sunnydale Academy**: Boys Dorm (1st floor 101-105 and 120-123, with
-  106 and 107 as storage that is never assignable; 2nd 201-205, 207, 209-216;
+  106 and 107 as storage that starts unavailable with nothing to sleep on, and that staff can turn on for an event and give a capacity; 2nd 201-205, 207, 209-216;
   3rd 301-303, 305, 307-316), Girls Dorm (1st 101-108 from the legacy tool, 2nd
   201-205, 207, 211, 213-228, 3rd 301-305, 307, 311-318), the conference center
   (CC-01 queen sleeps 2, CC-02 two doubles sleeps 4, CC-1A and CC-1B one twin
@@ -142,7 +142,11 @@ version therefore never silently changes a live event's capacity. It reaches
 an event only through the explicit, audited **Update to latest property
 layout** action (`POST .../lodging/layout`, CONFIGURE_EVENT), which refreshes
 the snapshots and adds units the template introduced, keeping overrides,
-unavailable flags and holds. A unit the new layout drops is marked **Retired**
+unavailable flags and holds (one exception: a unit that was not assignable and
+becomes a room kept out of service by default, such as Sunnydale's storage
+rooms 106 and 107, starts unavailable, and the audit entry lists it under
+`unitsClosedByDefault`). Opening a room that sleeps nobody needs a capacity set
+in the same step. A unit the new layout drops is marked **Retired**
 and stays visible while it still has an active hold; otherwise it is hidden.
 
 ### Default holds and the event's dates
@@ -175,7 +179,7 @@ and `lastNight` can narrow or widen that.
 `projectAvailability` (`modules/lodging/domain.ts`) is pure and deterministic.
 For each unit and night, the first match wins:
 
-1. **NOT_ASSIGNABLE**: storage, or a retired unit;
+1. **NOT_ASSIGNABLE**: a retired unit, or a unit a template marks never assignable (none today: Sunnydale's storage rooms 106 and 107 are usable, they only start unavailable);
 2. **INACTIVE**: outside the unit's effective dates (`activeFrom`/`activeUntil`, reserved: nothing sets them yet);
 3. **UNAVAILABLE**: the unavailable flag (a closure);
 4. **HELD**: an unreleased hold covers the night;

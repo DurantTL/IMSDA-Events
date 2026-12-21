@@ -31,7 +31,7 @@ const girls = (floor: number, numbers: readonly number[]) => numbers.map((number
 export const sunnydaleTemplate: LodgingPropertySeed = {
   key: "sunnydale-academy",
   name: "Sunnydale Academy",
-  version: 1,
+  version: 2,
   buildings: [
     {
       key: "boys-dorm",
@@ -40,7 +40,7 @@ export const sunnydaleTemplate: LodgingPropertySeed = {
         ...boys(1, [...range(101, 105), ...range(120, 123)], (number) => number === 121
           ? { beds: ["DOUBLE", "DOUBLE"], defaultUnavailable: true, notes: "2 double beds. Unavailable by default." }
           : {}),
-        ...boys(1, [106, 107], () => ({ assignable: false, beds: [], capacity: 0, category: undefined, notes: "Storage." })),
+        ...boys(1, [106, 107], () => ({ defaultUnavailable: true, beds: [], capacity: 0, category: undefined, notes: "Storage by default. To use it as a room for an event, turn it on and set how many it sleeps." })),
         ...boys(2, [...range(201, 205), 207, ...range(209, 216)], (number) => number === 210 || number === 212
           ? { defaultUnavailable: true, notes: "Unavailable by default." }
           : {}),

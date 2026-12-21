@@ -63,8 +63,11 @@ describe("property templates", () => {
 
   it("gives Sunnydale the recorded rooms and sites", () => {
     const boys = unitsOf(sunnydale, "boys-dorm");
-    expect(boys.filter((unit) => unit.assignable !== false)).toHaveLength(37);
-    expect(boys.filter((unit) => unit.assignable === false).map((unit) => unit.key)).toEqual(["boys-106", "boys-107"]);
+    expect(boys.filter((unit) => unit.assignable !== false)).toHaveLength(39);
+    expect(boys.filter((unit) => unit.assignable === false)).toEqual([]);
+    // 106 and 107 are storage by default but can be used as rooms: they start unavailable (like 121) with nothing to sleep on,
+    // and staff turn them on for an event and set how many they sleep.
+    expect(boys.filter((unit) => unit.capacity === 0).map((unit) => [unit.key, unit.defaultUnavailable])).toEqual([["boys-106", true], ["boys-107", true]]);
     expect(unitsOf(sunnydale, "girls-dorm")).toHaveLength(45);
     expect(["boys-120", "boys-121", "boys-122", "boys-123"].every((key) => find(sunnydale, key).floor === 1)).toBe(true);
     expect(unitsOf(sunnydale, "girls-dorm").filter((unit) => unit.floor === 1).map((unit) => unit.name)).toEqual(["101", "102", "103", "104", "105", "106", "107", "108"]);
@@ -72,8 +75,8 @@ describe("property templates", () => {
     expect(unitsOf(sunnydale, "rv-sites").every((unit) => unit.kind === "RV_SITE" && seedCapacity(unit) === 1)).toBe(true);
   });
 
-  it("starts Boys 121, 210 and 212 unavailable and nothing else", () => {
-    expect(unitsOf(sunnydale).filter((unit) => unit.defaultUnavailable).map((unit) => unit.key).sort()).toEqual(["boys-121", "boys-210", "boys-212"]);
+  it("starts Boys 106, 107, 121, 210 and 212 unavailable and nothing else", () => {
+    expect(unitsOf(sunnydale).filter((unit) => unit.defaultUnavailable).map((unit) => unit.key).sort()).toEqual(["boys-106", "boys-107", "boys-121", "boys-210", "boys-212"]);
   });
 
   it("sizes the special rooms, the conference center and the tent areas as recorded", () => {

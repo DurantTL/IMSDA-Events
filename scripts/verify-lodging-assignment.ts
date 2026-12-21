@@ -244,7 +244,7 @@ async function main() {
   // ---- Held, unavailable and special-use rooms -----------------------------
   const victim = await makeReg(eventId, [40]);
   await expectLodgingError(placeAt(eventId, victim.people[0]!, "boys-210"), "UNIT_OUT_OF_SERVICE", "a room that is unavailable by default");
-  await expectLodgingError(placeAt(eventId, victim.people[0]!, "boys-106"), "UNIT_OUT_OF_SERVICE", "a storage room");
+  await expectLodgingError(placeAt(eventId, victim.people[0]!, "boys-106"), "UNIT_OUT_OF_SERVICE", "a storage room, unavailable by default");
   const heldRow = await unitRow(eventId, "girls-207");
   await createHold(eventId, heldRow.id, userId, { kind: "STAFF", reason: "Speaker", firstNight: N[1], lastNight: N[1] }, prisma);
   await expectLodgingError(placeAt(eventId, victim.people[0]!, heldRow.unit.key, N[0], N[2]), "UNIT_OUT_OF_SERVICE", "a stay across a night the room is held");
