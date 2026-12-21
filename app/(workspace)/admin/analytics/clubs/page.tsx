@@ -4,6 +4,7 @@ import { AdminPageHeader } from "@/components/admin-page-header";
 import { StatTiles, HorizontalBars, TrendChart, type StatTile } from "@/components/analytics-charts";
 import { ColumnHeader } from "@/components/column-header";
 import { ListPager } from "@/components/list-pager";
+import { AreaMembershipBody, SectionUnavailable } from "@/components/area-membership";
 import { StaffViewStrip } from "@/components/staff-view-strip";
 import { cardCell } from "@/components/table-card-labels";
 import { SortOrderNote } from "@/components/list-sort";
@@ -13,6 +14,9 @@ import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { logError } from "@/lib/logger";
+import { getAreaMembership } from "@/modules/area-membership/repository";
+import { ALL_CLUB_KINDS } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { buildClubAnalytics, CLUB_ANALYTICS_PATH } from "@/modules/club-analytics/page-model";
 import { ACTIVE_WINDOW_DAYS, CLUB_MODULES } from "@/modules/club-analytics/domain";
 import { resolveAreaClubYear } from "@/modules/club-reports/area-export";
@@ -93,6 +97,11 @@ export default async function ClubPortalUsagePage({ searchParams }: { searchPara
   const currentYear = resolveAreaClubYear(undefined, now);
   const clubYear = resolveAreaClubYear(typeof search.year === "string" ? search.year : undefined, now);
   const model = await buildClubAnalytics(now, clubYear);
+  // Every club of every ministry, for Clubs Administrators. Read on its own: a failure says unavailable, never zero (#2268).
+  const membership = await getAreaMembership(ALL_CLUB_KINDS, now).catch((error: unknown) => {
+    logError("Conference membership numbers read failed", error);
+    return null;
+  });
   const { totals } = model;
 
   const tiles: StatTile[] = [
@@ -135,6 +144,13 @@ export default async function ClubPortalUsagePage({ searchParams }: { searchPara
             Only the last 12 months are read, so a club with no activity in that time shows no last activity date. Clubs are the conference&apos;s active clubs of every ministry.
           </p>
           <StatTiles label="Club portal headline numbers" tiles={tiles} />
+        </section>
+
+        <section aria-labelledby="clubs-analytics-membership" className="panel">
+          <div className="section-heading"><div><p className="eyebrow">Counts only</p><h2 id="clubs-analytics-membership">Membership, honors and event attendance</h2></div></div>
+          {membership === null
+            ? <SectionUnavailable id="clubs-analytics-membership-unavailable" what="Membership, honors and event numbers" />
+            : <AreaMembershipBody data={membership} path={CLUB_ANALYTICS_PATH} scope="conference" search={search} />}
         </section>
 
         <section aria-labelledby="clubs-analytics-active" className="panel">

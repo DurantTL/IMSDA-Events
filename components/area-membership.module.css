@@ -1,0 +1,16 @@
+/* Area membership, honors and event numbers (#2268). Text is 0.875rem or larger. */
+.stack { display: grid; gap: 20px; }
+.section { display: grid; gap: 12px; min-width: 0; }
+.section h3 { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.help { margin: 4px 0 0; }
+.grid { display: grid; gap: 20px; }
+.unavailable {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+}
+.unavailableTitle { font-weight: 700; }
+.unavailable p { margin: 0; }
+.table { display: grid; gap: 8px; min-width: 0; }
