@@ -52,6 +52,35 @@ export function eventWebsiteMenuLinks(
   });
 }
 
+/**
+ * What the event website's header and footer link to (#2322): the menu (with Home when there are extra pages) and the
+ * Register button when registration can be used. With the button, Register leaves the plain links. The header already has
+ * a Help button, so a menu item the staff also called "Help" is shown as "Contact".
+ */
+export function eventWebsiteNavigation(
+  landing: PublicEventLanding,
+  autoCards: AutoCards,
+  options: { pageHref: (pageSlug: string) => string; base?: string; currentPageId?: string },
+): { links: EventWebsiteLink[]; register: { label: string; href: string } | null } {
+  if (!landing.website) return { links: [], register: null };
+  const { showPaths, pathCount } = eventPageShape(landing, autoCards);
+  const base = options.base ?? "";
+  const registerAnchor = `${base}#registration-options`;
+  const resolved = eventWebsiteMenuLinks(landing, autoCards, options);
+  const registerItem = landing.website.menu.find((item) => item.type === "REGISTER");
+  // One way to register goes straight to it, as the status block's button does.
+  const soleHref = pathCount === 1 ? (landing.forms[0]?.href ?? landing.generalLink?.href ?? landing.groupRegistration?.href) : undefined;
+  const register = showPaths ? { label: registerItem?.label ?? "Register", href: soleHref ?? registerAnchor } : null;
+  const links = resolved
+    .filter((link) => !(register && !link.external && link.href === registerAnchor))
+    .map((link) => (link.label.trim().toLowerCase() === "help" ? { ...link, label: "Contact" } : link));
+  if ((landing.website.pages?.length ?? 0) > 0) {
+    const onEventPage = options.base === undefined;
+    links.unshift({ label: "Home", href: options.base ?? "#main-content", external: false, ...(onEventPage ? { current: "page" as const } : {}) });
+  }
+  return { links, register };
+}
+
 export function EventProseSection({ section, headingId, anchorId }: {
   section: EventContentSectionRecord;
   headingId: string;

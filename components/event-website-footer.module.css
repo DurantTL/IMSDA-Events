@@ -1,0 +1,15 @@
+/* The event website's footer (#2322): a full-width band in the event's main color, its content on the page's own edges. */
+.footer { margin-top: 48px; background: var(--imsda-navy-deep); color: var(--reg-theme-on-primary, var(--card)); }
+.inner { width: min(100% - 32px, var(--reg-theme-max-width, 1180px)); margin-inline: auto; padding-block: 36px 24px; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 24px 40px; }
+.inner p { margin: 0; overflow-wrap: anywhere; line-height: 1.6; }
+.inner ul { margin: 0; padding: 0; list-style: none; }
+.name { margin-bottom: 8px; font-family: var(--reg-theme-font-heading, inherit); font-size: var(--heading-section); font-weight: 800; }
+.inner .name { margin-bottom: 8px; line-height: 1.25; }
+.heading { font-size: var(--type-public-label); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.inner a { display: inline-flex; align-items: center; gap: 6px; min-width: 44px; min-height: 44px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.inner a:focus-visible { outline: 3px solid var(--imsda-gold); outline-offset: 2px; }
+.support { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; overflow-wrap: anywhere; }
+.fine { display: grid; gap: 4px; margin-top: 28px; border-top: 1px solid var(--imsda-gold); padding-top: 16px; }
+.fineLinks ul { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.fine cite { font-style: normal; font-weight: 800; }
