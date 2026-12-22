@@ -38,16 +38,23 @@ export const instructorMarkSchema = z.discriminatedUnion("action", [
   }).strict().refine((value) => value.attended !== undefined || value.completed !== undefined, { message: "Choose attended or completed." }),
 ]);
 
+const trackSelection = z.array(z.string().min(1).max(200)).max(50);
+const hasSomethingToTeach = (value: { offeringIds: string[]; tracks?: string[] }) => value.offeringIds.length + (value.tracks?.length ?? 0) > 0;
+
 export const instructorInviteSchema = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: z.string().trim().min(1).max(100),
   email: z.string().trim().toLowerCase().email().max(254),
-  offeringIds: z.array(z.string().min(1).max(100)).min(1).max(50),
-}).strict();
+  offeringIds: z.array(z.string().min(1).max(100)).max(50),
+  tracks: trackSelection.optional(),
+}).strict().refine(hasSomethingToTeach, { message: "Choose at least one class or track." });
 
 export const instructorClassEmailsSchema = z.object({ classChangeEmails: z.enum(classChangeEmailChoices) }).strict();
 
-export const instructorClassesSchema = z.object({ offeringIds: z.array(z.string().min(1).max(100)).min(1).max(50) }).strict();
+export const instructorClassesSchema = z.object({ offeringIds: z.array(z.string().min(1).max(100)).max(50), tracks: trackSelection.optional() })
+  .strict()
+  // Without `tracks` the stored ones are kept; the repository checks that something is left.
+  .refine((value) => value.tracks === undefined ? value.offeringIds.length > 0 : hasSomethingToTeach(value), { message: "Choose at least one class or track." });
 
 export function instructorApiError(error: unknown, action: string) {
   if (error instanceof ZodError) {
