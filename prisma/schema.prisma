@@ -2429,6 +2429,7 @@ model Event {
   merchandiseProducts                 MerchandiseProduct[]
   merchandiseCatalog                   MerchandiseCatalog?
   merchandiseOrders                   MerchandiseOrder[]
+  campStoreItems                      CampStoreItem[]
   merchandiseOrderLines               MerchandiseOrderLine[]
   merchandiseOrderStatusChanges       MerchandiseOrderStatusChange[]
   attendeeTypes                       EventAttendeeType[]
@@ -5253,9 +5254,69 @@ model MerchandiseProductVariant {
   product      MerchandiseProduct                @relation(fields: [productId], references: [id], onDelete: Cascade)
   availability MerchandiseVariantAvailability[]
   orderLines   MerchandiseOrderLine[]
+  campStoreItems CampStoreItem[]
 
   @@unique([productId, label])
   @@index([productId, isEnabled, position])
+}
+
+/// SALE and RETURN are reserved for camp store sales (#94 slice 2); nothing writes them yet.
+enum CampStoreMovementType {
+  RECEIVED
+  COUNT_CORRECTION
+  DAMAGED_LOST
+  ADJUSTMENT
+  SALE
+  RETURN
+}
+
+/// Something the camp store stocks for one event (#94 slice 1). Archived, never
+/// deleted by the application. `onHand` is a cache of the movement ledger,
+/// written only in the same transaction as the movement that explains it. The
+/// merchandise link is where the name and price were copied from; merchandise
+/// inventory and orders are never touched.
+model CampStoreItem {
+  id                   String   @id @default(cuid())
+  eventId              String
+  name                 String
+  category             String
+  priceCents           Int
+  /// Recorded only: no tax is worked out anywhere.
+  taxable              Boolean  @default(false)
+  sku                  String?
+  lowStockLevel        Int?
+  isArchived           Boolean  @default(false)
+  onHand               Int      @default(0)
+  merchandiseVariantId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  event              Event                      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  merchandiseVariant MerchandiseProductVariant? @relation(fields: [merchandiseVariantId], references: [id], onDelete: SetNull)
+  movements          CampStoreStockMovement[]
+
+  @@unique([eventId, merchandiseVariantId])
+  @@index([eventId, isArchived, name])
+}
+
+/// Append-only stock ledger: rows are never updated or deleted by the
+/// application. `clientRequestId` makes a double submit record once.
+model CampStoreStockMovement {
+  id              String                @id @default(cuid())
+  eventId         String
+  itemId          String
+  type            CampStoreMovementType
+  quantityDelta   Int
+  balanceAfter    Int
+  reason          String?
+  clientRequestId String
+  createdByUserId String
+  createdAt       DateTime              @default(now())
+
+  item CampStoreItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, clientRequestId])
+  @@index([itemId, createdAt])
 }
 
 /// The price/tax/fee/inventory terms a variant sells under. A row is never
