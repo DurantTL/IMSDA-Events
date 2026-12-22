@@ -68,13 +68,9 @@ describe("Iowa-Missouri Music Festival form template (#2031)", () => {
     expect(field("sponsor_shirt_size").options).toEqual([...field("shirt_size").options, "No T-shirt, please"]);
   });
 
-  it("prices $50 / $40 / $0 by attendee type on one per-person fee, and sets no live price", () => {
-    expect(field("registration_fee")).toMatchObject({ type: "CALCULATED", scope: "ATTENDEE", attendeeTypePricesCents: { STUDENT_DORM: 5000, STUDENT_DAY: 4000, TEACHER_SPONSOR: 0 } });
-    expect(field("registration_fee").priceCents).toBeUndefined();
-    const items = calculateRosterLineItems(hydrated, registration, [dorm.responses, day.responses, teacher.responses], "2027-02-01");
-    expect(items.map((item) => [item.attendeeIndex, item.amountCents])).toEqual([[0, 5000], [1, 4000]]);
-    expect(calculateRosterTotal(hydrated, registration, [dorm.responses, day.responses, teacher.responses], "2027-02-01").totalCents).toBe(9000);
-    // A fee with only per-type prices is not flagged as unpriced.
+  it("carries no fee and no price on either path", () => {
+    expect(JSON.stringify(definition)).not.toMatch(/priceCents|PricesCents|registration_fee/);
+    expect(calculateRosterTotal(hydrated, registration, [dorm.responses, day.responses, teacher.responses], "2027-02-01").totalCents).toBe(0);
     expect(unpricedFeeFieldLabels(definition)).toEqual([]);
   });
 
@@ -131,14 +127,11 @@ describe("Music Festival starter event template (#2031)", () => {
     expect(payload.locations ?? []).toEqual([]);
   });
 
-  it("tells staff the dates, the location and the prices to review", () => {
+  it("tells staff the dates, the location and that no price is shown", () => {
     const text = starterDescription(starter);
     expect(text).toContain("Starter set");
     expect(text).toContain("Thursday, April 8 to Saturday, April 10, 2027");
     expect(text).toContain("Sunnydale Academy");
-    expect(text).toContain("$50");
-    expect(text).toContain("$40");
-    expect(text).toContain("$0");
     expect(text).toContain("billed after the event");
     expect(text).toContain("No registration deadline");
   });

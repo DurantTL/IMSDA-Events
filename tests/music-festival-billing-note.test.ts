@@ -53,11 +53,11 @@ describe("Music Festival paths", () => {
     expect(submit({ ...family, mailing_address: undefined }).isValid).toBe(false);
   });
 
-  it("keeps the school's directory choice, attendee type and price", () => {
+  it("keeps the school's directory choice and attendee type, with no price", () => {
     const dorm = { ...student, participant_type: "STUDENT_DORM" };
     const result = submit(school, dorm);
     expect(result.isValid, JSON.stringify(result.issues)).toBe(true);
-    expect(calculateRosterLineItems(form, school, [dorm], "2027-01-15").map((item) => item.amountCents)).toEqual([5000]);
+    expect(calculateRosterLineItems(form, school, [dorm], "2027-01-15").map((item) => item.amountCents)).toEqual([]);
     expect(submit(school).isValid).toBe(false);
   });
 

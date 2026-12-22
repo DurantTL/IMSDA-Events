@@ -33,7 +33,14 @@ const SCHOOL_EVENT = "The school will be billed after the event. No payment is d
 const pricingDate = "2027-01-15";
 
 const musicStarter = starterEventTemplates.find((entry) => entry.starterKey === "music_festival")!;
-const musicDefinition = { ...getFormTemplate("music_festival")!.definition, billingNote: undefined };
+// The template carries no prices, so add a by-type fee to keep the school-billed price wording covered.
+const template = structuredClone(getFormTemplate("music_festival")!.definition) as RegistrationFormDefinition;
+template.sections.at(-1)!.fields.push({
+  id: "mf_fee", key: "registration_fee", label: "Music Festival fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [],
+  attendeeTypePricesCents: { STUDENT_DORM: 5000, STUDENT_DAY: 4000, TEACHER_SPONSOR: 0 },
+  conditional: { fieldKey: "registrant_group", operator: "EQUALS", value: "Adventist school" },
+});
+const musicDefinition = { ...template, billingNote: undefined };
 const musicFest = withAttendeeTypeOptions(
   musicDefinition as RegistrationFormDefinition,
   musicStarter.attendeeTypes!.map((type) => ({ ...type, id: type.code })) as never,

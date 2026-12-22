@@ -2,7 +2,7 @@
   "key": "music_festival",
   "version": 4,
   "name": "Iowa-Missouri Music Festival",
-  "description": "Who is registering (Adventist school, or public or home school), music copies, a roster of students and teachers or sponsors, food and extra meal tickets. Lodging and prices apply to Adventist schools only. The Education Department sends an invoice after the event.",
+  "description": "Who is registering (Adventist school, or public or home school), music copies, a roster of students and teachers or sponsors, food and extra meal tickets. Lodging applies to Adventist schools only. The Education Department sends an invoice after the event.",
   "audience": "School group",
   "definition": {
     "title": "Iowa-Missouri Music Festival registration",
@@ -480,26 +480,6 @@
               "fieldKey": "participant_type",
               "operator": "EQUALS",
               "value": "TEACHER_SPONSOR"
-            }
-          },
-          {
-            "id": "mf_fee",
-            "key": "registration_fee",
-            "label": "Music Festival fee",
-            "helpText": "",
-            "type": "CALCULATED",
-            "scope": "ATTENDEE",
-            "required": false,
-            "options": [],
-            "attendeeTypePricesCents": {
-              "STUDENT_DORM": 5000,
-              "STUDENT_DAY": 4000,
-              "TEACHER_SPONSOR": 0
-            },
-            "conditional": {
-              "fieldKey": "registrant_group",
-              "operator": "EQUALS",
-              "value": "Adventist school"
             }
           }
         ]
