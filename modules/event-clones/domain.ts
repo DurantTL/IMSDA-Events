@@ -6,7 +6,7 @@ import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/
 import { carriedLookNotes, type SourceRegistrationLook } from "@/modules/registration-themes/carry";
 import type { EventWebsiteMenuItem } from "@/modules/events/website";
 import { mealPriceCount, type MealDefinitions } from "@/modules/meals/clone-domain";
-import { isEventModuleKey, type EventModuleKey } from "@/modules/event-modules/catalog";
+import { isEventModuleKey, MODULE_KEYS_NOT_CLONED, type EventModuleKey } from "@/modules/event-modules/catalog";
 import type { CreationFlagKey } from "@/modules/event-features/creation";
 import { privateLinkReasonLabels, privateLinkValue, stripPrivateLinks, type PrivateLinkContext, type PrivateLinkMatch } from "@/modules/event-clones/private-links";
 
@@ -859,7 +859,7 @@ export function buildClonePlan(
   const toggles = config.moduleToggles;
   const features: ClonePlanFeatures = {
     audience: config.eventDetails.audience,
-    sourceModules: sourceModuleKeys.filter(isEventModuleKey),
+    sourceModules: sourceModuleKeys.filter(isEventModuleKey).filter((key) => !MODULE_KEYS_NOT_CLONED.has(key)),
     flags: {
       waitlistEnabled: toggles.waitlistEnabled,
       autoPromoteWaitlist: toggles.waitlistEnabled ? toggles.autoPromoteWaitlist : false,
