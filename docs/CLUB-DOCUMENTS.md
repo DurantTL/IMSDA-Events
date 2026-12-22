@@ -47,8 +47,8 @@ Deleting a file deletes the row and then the stored file.
 ## Storage and backup
 
 Files are in the assets volume, so they are backed up and restored with the other uploaded files (`docs/BACKUPS.md`). A
-file deleted in the app can remain in backups until those expire. Deleting a whole club's record deletes its rows but not
-its stored files; a leftover folder under `club-documents/<clubId>/` can be removed by hand.
+file deleted in the app can remain in backups until those expire. Deleting a whole club (Organizations, delete) deletes its rows, and the stored files are deleted after the deletion commits;
+the deletion check shows how many documents will go.
 
 ## Not included
 

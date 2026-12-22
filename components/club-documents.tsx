@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Download, Trash2, Upload } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
-import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
@@ -26,9 +26,18 @@ import styles from "./club-documents.module.css";
 
 export type ClubDocumentCard = { id: string; displayName: string; typeLabel: string; sizeLabel: string; addedLabel: string };
 
-async function readMessage(response: Response, fallback: string) {
-  const result = await response.json().catch(() => ({})) as { message?: string };
-  return result.message ?? fallback;
+/** Codes that are about the chosen file itself, so they show on the file field rather than in the form message. */
+const FILE_PROBLEM_CODES = ["FILE_REQUIRED", "FILE_EMPTY", "FILE_TOO_LARGE", "FILE_TYPE_NOT_ALLOWED", "FILE_REJECTED"];
+
+class RequestError extends Error {
+  constructor(message: string, public readonly code?: string) {
+    super(message);
+  }
+}
+
+async function readError(response: Response, fallback: string) {
+  const result = await response.json().catch(() => ({})) as { message?: string; error?: string };
+  return new RequestError(result.message ?? fallback, result.error);
 }
 
 function DocumentItem({ base, document, onDeleted }: { base: string; document: ClubDocumentCard; onDeleted: (name: string) => void }) {
@@ -42,7 +51,7 @@ function DocumentItem({ base, document, onDeleted }: { base: string; document: C
     setError("");
     try {
       const response = await fetch(url, { method: "DELETE" });
-      if (!response.ok) throw new Error(await readMessage(response, "That file could not be deleted."));
+      if (!response.ok) throw await readError(response, "That file could not be deleted.");
       setConfirming(false);
       onDeleted(document.displayName);
       router.refresh();
@@ -86,6 +95,8 @@ export function ClubDocuments({ organizationId, documents, usageLabel, full }: {
   const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/documents`;
   const inputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const addHeadingRef = useRef<HTMLHeadingElement>(null);
+  const uploadedRef = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,6 +104,14 @@ export function ClubDocuments({ organizationId, documents, usageLabel, full }: {
   const [message, setMessage] = useState("");
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   useUnsavedChangesGuard(file !== null, "You chose a file but haven't uploaded it. Leave this page and discard it?");
+
+  // The form goes away when the upload fills the club, so focus moves to the section heading, which says why.
+  useEffect(() => {
+    if (full && uploadedRef.current) {
+      uploadedRef.current = false;
+      addHeadingRef.current?.focus();
+    }
+  }, [full]);
 
   function pick(next: File | null) {
     setFile(next);
@@ -121,15 +140,22 @@ export function ClubDocuments({ organizationId, documents, usageLabel, full }: {
       const body = new FormData();
       body.append("file", file);
       const response = await fetch(base, { method: "POST", body });
-      if (!response.ok) throw new Error(await readMessage(response, "That file could not be saved."));
+      if (!response.ok) throw await readError(response, "That file could not be saved.");
       setMessage(`Saved. ${file.name} was added to your club's documents.`);
+      uploadedRef.current = true;
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
       router.refresh();
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That file could not be saved."));
+      if (caught instanceof RequestError && caught.code && FILE_PROBLEM_CODES.includes(caught.code)) {
+        setFileError(caught.message);
+        showSummary([{ targetId: "club-document-file", message: summaryMessage("File", caught.message) }]);
+      } else {
+        setError(notSavedMessage(caught instanceof Error ? caught.message : "That file could not be saved."));
+      }
     } finally {
       setBusy(false);
+      restoreFocusAfterSave("club-document-upload");
     }
   }
 
@@ -143,22 +169,22 @@ export function ClubDocuments({ organizationId, documents, usageLabel, full }: {
   return (
     <>
       <section aria-labelledby="club-documents-add-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="club-documents-add-heading">Upload a file</h3>
+        <h3 className={styles.sectionTitle} id="club-documents-add-heading" ref={addHeadingRef} tabIndex={-1}>Upload a file</h3>
         <p className="inline-notice warning">{CLUB_DOCUMENTS_WARNING}</p>
         {full ? <p className="inline-notice error">Your club is at its limit. Delete a file you no longer need before adding another.</p> : (
           <form className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
             {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
             <div className={styles.field}>
               <label htmlFor="club-document-file">File</label>
-              <input accept={CLUB_DOCUMENT_ACCEPT} id="club-document-file" {...fieldErrorProps("club-document-file-error", fileError)} onChange={(event) => pick(event.target.files?.[0] ?? null)} ref={inputRef} type="file" />
+              <input accept={CLUB_DOCUMENT_ACCEPT} id="club-document-file" {...fieldErrorProps("club-document-file-error", fileError, "club-document-file-help")} disabled={busy} onChange={(event) => pick(event.target.files?.[0] ?? null)} ref={inputRef} type="file" />
               <p className={styles.help} id="club-document-file-help">{`${CLUB_DOCUMENT_TYPE_LABEL}, up to ${CLUB_DOCUMENT_MAX_LABEL}.`}</p>
               <FieldError id="club-document-file-error">{fileError}</FieldError>
             </div>
-            <div><SubmitButton icon={<Upload aria-hidden="true" size={16} />} label="Upload file" submitting={busy} submittingLabel="Uploading…" /></div>
-            <FormMessage alwaysMounted message={error || message} tone={error ? "error" : "success"} />
+            <div><SubmitButton id="club-document-upload" icon={<Upload aria-hidden="true" size={16} />} label="Upload file" submitting={busy} submittingLabel="Uploading…" /></div>
+            <FormMessage alwaysMounted className={styles.message} message={error || message} tone={error ? "error" : "success"} />
           </form>
         )}
-        {full && message ? <FormMessage message={message} tone="success" /> : null}
+        {full && message ? <FormMessage className={styles.message} message={message} tone="success" /> : null}
       </section>
       <section aria-labelledby="club-documents-list-heading" className={styles.section}>
         <h3 className={styles.sectionTitle} id="club-documents-list-heading" ref={headingRef} tabIndex={-1}>{`Your documents (${documents.length})`}</h3>

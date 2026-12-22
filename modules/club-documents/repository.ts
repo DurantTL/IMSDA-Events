@@ -21,7 +21,7 @@ import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { eventAssetResponse } from "@/modules/events/asset-response";
 import { ALLOWED_ASSET_TYPES, deleteAsset, isAllowedAssetType, safeDisplayName, writeStoredFile } from "@/modules/events/asset-storage";
 import { FORM_UPLOAD_ALLOWED_TYPES, FormUploadError } from "@/modules/form-uploads/policy";
-import { verifyFormUploadBytes } from "@/modules/form-uploads/repository";
+import { verifyFormUploadBytes } from "@/modules/form-uploads/verify";
 import { formUploadScanner } from "@/modules/form-uploads/scan";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 

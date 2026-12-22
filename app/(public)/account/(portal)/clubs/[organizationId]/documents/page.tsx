@@ -46,8 +46,8 @@ export default async function ClubDocumentsPage({ params }: { params: Promise<{ 
           <h2 id="club-documents-heading">Club documents</h2>
         </div>
         <p className="quiet-copy">
-          Keep your club&apos;s own files here, such as bylaws, budgets and plans. Only your club&apos;s director and deputy can see,
-          download or delete them: no other club, and no one else in your club or at the conference, can. A file stays until you
+          Keep your club&apos;s own files here, such as bylaws, budgets and plans. Only your director and deputy, or conference staff acting as your director, can see,
+          download or delete them: no other club, registrar, reporter or Area Coordinator can. A file stays until you
           delete it. You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; your files are kept.
         </p>
         <ClubDocuments documents={cards} full={full} organizationId={organizationId} usageLabel={usageLabel} />

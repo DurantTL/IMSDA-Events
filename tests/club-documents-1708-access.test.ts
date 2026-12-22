@@ -255,6 +255,8 @@ describe("the documents page", () => {
     expect(html).toContain("Don&#x27;t upload medical or children&#x27;s records");
     expect(html).toContain("9 bytes used of 100 MB");
     expect(html).toContain("Your documents (1)");
+    expect(html).toContain("or conference staff acting as your director");
+    expect(html).not.toContain("no one else in your club or at the conference");
   });
 
   it("shows the page to staff acting as this club's director", async () => {
@@ -294,6 +296,14 @@ describe("the documents screen", () => {
     expect(html).toContain('href="/api/attendee/clubs/club-1/documents/doc-1"');
     expect(html).toContain("Delete");
     expect(html).toContain("Don&#x27;t upload medical or children&#x27;s records");
+  });
+
+  it("links the help text to the file field, and gives the section heading and the upload button something to focus", () => {
+    const html = render();
+    expect(html).toMatch(/<input[^>]*id="club-document-file"[^>]*aria-describedby="club-document-file-help"/);
+    expect(html).toContain('id="club-document-file-help"');
+    expect(html).toMatch(/<button[^>]*id="club-document-upload"/);
+    expect(html).toMatch(/<h3[^>]*id="club-documents-add-heading"[^>]*tabindex="-1"/);
   });
 
   it("says why an empty list is empty and what to do", () => {
