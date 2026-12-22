@@ -65,6 +65,9 @@ describe("sealed column registry (#1516)", () => {
       "ClubRosterMember.sealedBirthDate",
       "HealthRecordField.sealedValue",
       "HealthRecordSnapshotField.sealedValue",
+      "OnlineSession.sealedHostUrl",
+      "OnlineSession.sealedJoinUrl",
+      "OnlineSession.sealedRecordingUrl",
     ]);
     expect(SEALED_COLUMNS.filter((column) => column.keyring === "sign-in")).toHaveLength(SEALED_COLUMNS.length - data.length);
   });
@@ -103,6 +106,9 @@ describe("sealed column registry (#1516)", () => {
     expect(purposeOf("AttendeeStepUpCode.sealedCode", { purpose: "TWO_STEP_RECOVERY" })).toBe("attendee-two-step-recovery");
     expect(purposeOf("AttendeeStepUpCode.sealedCode", { purpose: "REGISTRATION_EDIT" })).toBe("attendee-step-up-code");
     expect(purposeOf("CalendarFeed.sealedUrl", {})).toBe("calendar-feed-url");
+    expect(purposeOf("OnlineSession.sealedJoinUrl", {})).toBe("online-session:join-url");
+    expect(purposeOf("OnlineSession.sealedHostUrl", {})).toBe("online-session:host-url");
+    expect(purposeOf("OnlineSession.sealedRecordingUrl", {})).toBe("online-session:recording-url");
     expect(purposeOf("ClubPaymentConnection.sealedAccessToken", { id: "c1" })).toBe("club-payment:access-token:c1");
     expect(purposeOf("ClubPaymentConnection.sealedRefreshToken", { id: "c1" })).toBe("club-payment:refresh-token:c1");
   });

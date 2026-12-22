@@ -44,6 +44,7 @@ import {
   Wrench,
   CreditCard,
   Download,
+  Video,
 } from "lucide-react";
 import { kitchenCountsPath, type EventPermission } from "@/modules/access/permissions";
 import { canManageClubAssignments } from "@/modules/club-registrations/assignments-access";
@@ -176,6 +177,7 @@ export const staffPageTitles = {
   recognitions: "Recognitions",
   walletPasses: "Wallet passes",
   constituencySession: "Constituency session",
+  onlineSessions: "Online sessions",
   constituencyCheckIn: "Delegate check-in",
   constituencyQuorum: "Quorum dashboard",
   constituencyChurches: "Church setup",
@@ -271,6 +273,7 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
   ["/more/wallet-passes", "prefix", staffPageTitles.walletPasses],
+  ["/more/online-sessions", "prefix", staffPageTitles.onlineSessions],
   ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
   ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
   ["/more/constituency-session/churches", "exact", staffPageTitles.constituencyChurches],
@@ -809,6 +812,7 @@ export function buildMoreDirectoryCards({
     { key: "attendee-configuration", group: "setup", allowed: Boolean(attendeeConfigurationPermission && has(attendeeConfigurationPermission)), href: `/more/attendee-configuration${eventQuery}`, icon: Tags, title: "Attendee setup", description: "Define the attendee types and per-type pricing this event registers.", cta: "Open attendee setup" },
     { key: "tags", group: "setup", allowed: Boolean(tagsPermission && has(tagsPermission)), href: `/more/tags${eventQuery}`, icon: Tag, title: "Tags", description: "Create and color-code the tags staff use to mark and filter registrations.", cta: "Manage tags" },
     { key: "honors", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/honors${eventQuery}`, icon: Award, title: "Honors Weekend classes", description: "Name this site's sessions and set the honor classes, seats, and age limits it offers.", cta: "Set up classes" },
+    { key: "online-sessions", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/online-sessions${eventQuery}`, icon: Video, title: "Online sessions", description: "List the event's online sessions and add their join links for registered attendees.", cta: "Open online sessions" },
     { key: "meals", group: "content-sales", allowed: has("CONFIGURE_EVENT") || has("MANAGE_FINANCE") || has("VIEW_REPORTS"), href: `/more/meals${eventQuery}`, icon: UtensilsCrossed, title: "Meals", description: "Set up meal services, plans and prices, take walk-up orders, and download meal tickets for the café scanner.", cta: "Open meals" },
     { key: "lodging", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/lodging${eventQuery}`, icon: BedDouble, title: "Lodging", description: "See rooms, beds and sites night by night, set capacity, mark units unavailable, and place holds.", cta: "Open lodging" },
     { key: "issued-assets", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/issued-assets${eventQuery}`, icon: KeyRound, title: "Issued assets", description: "Set up keys, keycards, wristbands and welcome packets, add numbered ranges like K-201 to K-260, and see what is in stock.", cta: "Set up assets" },

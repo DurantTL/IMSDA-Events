@@ -47,6 +47,16 @@
 
 .bar .menuButton { display: none; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--card); padding: 0 14px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 800; }
 
+/* A narrow tablet: the wordmark stays on one line, and the bar wraps rather than squeezing it. */
+@media (min-width: 761px) and (max-width: 860px) {
+  .inner { flex-wrap: wrap; column-gap: 10px; padding-inline: 16px; }
+  .nav { column-gap: 10px; }
+  /* When the account buttons don't fit beside the tabs they take a second row, on the right. */
+  .account { margin-left: auto; }
+  .brand { flex-shrink: 0; }
+  .brand :global(.public-registration-brand) strong { font-size: max(var(--type-staff-floor, 0px), 1.4rem); white-space: nowrap; overflow-wrap: normal; }
+}
+
 @media (max-width: 760px) {
   .inner { flex-wrap: wrap; gap: 4px 8px; min-height: 68px; padding: 10px 16px; }
   .brand { flex: 1 1 0; }

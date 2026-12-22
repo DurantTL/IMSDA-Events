@@ -18,6 +18,8 @@ import {
 import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import { AttendeePassGrid } from "@/components/attendee-pass-grid";
 import { BrandLink } from "@/components/brand-link";
+import { OnlineSessionsCard } from "@/components/online-sessions-card";
+import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { attendeeSignInStepPending, requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -123,6 +125,14 @@ export default async function AttendeeEventHubPage({
     hub = attendeeHub;
     attendeeCommunity = await getAttendeeCommunity(attendeeSession.account, eventSlug);
   }
+  // Online sessions (#86). The staff preview shows the schedule with Join disabled.
+  const onlineView = await loadAttendeeOnlineViewSafely({ eventSlug, staffPreview: Boolean(staffPreviewEventId) });
+  const onlineRegistrationId = hub.registrations[0]?.id;
+  const onlineDisabledReason = staffPreviewEventId
+    ? "Staff preview: Join is turned off."
+    : attendeeSession.via !== "attendee"
+      ? "Switch to your attendee account to join."
+      : undefined;
   const hubCopy = resolveEventHubCopy(hub.event);
   // Optional Apple and Google Wallet buttons (#267); every registration here belongs to this one event.
   const walletProviders = hub.registrations[0] ? await walletProvidersForRegistration(hub.registrations[0].id) : [];
@@ -234,6 +244,14 @@ export default async function AttendeeEventHubPage({
               </article>
             ))}
           </section>
+
+          {onlineView && (
+            <OnlineSessionsCard
+              disabledReason={onlineDisabledReason}
+              endpointBase={`/api/attendee/registrations/${encodeURIComponent(onlineRegistrationId ?? "preview")}/online-sessions`}
+              view={onlineView}
+            />
+          )}
 
           <section className="public-manage-card attendee-hub-assignments">
             <div className="public-manage-card-heading">

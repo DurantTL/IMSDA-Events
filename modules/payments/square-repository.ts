@@ -1,5 +1,6 @@
 import "server-only";
 
+import { recordDispute, unmatchedDisputeAlert } from "@/modules/payments/dispute-repository";
 import { systemActor } from "@/modules/ledger/domain";
 import { appendTotalChange } from "@/modules/ledger/entries";
 import { randomUUID } from "node:crypto";
@@ -2146,6 +2147,67 @@ async function applyRefundWebhook(
   };
 }
 
+/** A card dispute is recorded against its payment and nothing else changes (#119). */
+async function applyDisputeWebhook(
+  tx: Prisma.TransactionClient,
+  event: ParsedSquareWebhookEvent,
+  payloadHash: string,
+  configuration: SquareRuntimeConfiguration,
+  receivedAt: Date,
+) {
+  const dispute = event.dispute!;
+  const providerDisputeId = dispute.id ?? dispute.dispute_id ?? null;
+  const providerPaymentId = dispute.disputed_payment?.payment_id ?? null;
+  const ignored = (reason: string) =>
+    storeIgnoredWebhook(tx, event, payloadHash, receivedAt, reason, providerDisputeId);
+  if (dispute.location_id && dispute.location_id !== configuration.locationId) {
+    return ignored("The Square location does not match this application.");
+  }
+  if (!providerDisputeId || !providerPaymentId) {
+    return ignored("The dispute notice does not name a dispute and a payment.");
+  }
+  // A payment made through this environment's checkout, or one Square took outside it (no attempt).
+  const payment = await tx.payment.findFirst({
+    where: {
+      externalReference: providerPaymentId,
+      method: "CARD_REFERENCE",
+      OR: [
+        { paymentAttempt: { is: { provider: "SQUARE", environment: configuration.environment } } },
+        { paymentAttempt: { is: null } },
+      ],
+    },
+    select: { id: true, eventId: true, registration: { select: { confirmationCode: true } } },
+  });
+  if (!payment) {
+    await ignored(`No ${(await loadBranding(tx)).productName} Square payment matches this dispute.`);
+    // Only the first notice of a dispute alerts.
+    const alerts = event.eventType === "dispute.created"
+      ? [unmatchedDisputeAlert(providerDisputeId, dispute.amount_money)]
+      : [];
+    return { status: "IGNORED" as const, duplicate: false, disputeId: providerDisputeId, alerts };
+  }
+  const recorded = await recordDispute(tx, {
+    event,
+    providerDisputeId,
+    environment: configuration.environment,
+    payment,
+  });
+  await tx.squareWebhookEvent.create({
+    data: {
+      eventId: payment.eventId,
+      providerEventId: event.providerEventId,
+      eventType: event.eventType,
+      objectId: providerDisputeId,
+      payloadHash,
+      status: "PROCESSED",
+      occurredAt: event.occurredAt,
+      receivedAt,
+      processedAt: receivedAt,
+    },
+  });
+  return { status: "PROCESSED" as const, duplicate: false, disputeId: recorded.disputeId, alerts: recorded.alerts };
+}
+
 export async function processSquareWebhook(
   event: ParsedSquareWebhookEvent,
   payloadHash: string,
@@ -2183,6 +2245,9 @@ export async function processSquareWebhook(
         null
       );
     }
+    if (event.kind === "DISPUTE") {
+      return applyDisputeWebhook(tx, event, payloadHash, configuration, receivedAt);
+    }
     return event.kind === "PAYMENT"
       ? applyPaymentWebhook(
           tx,
@@ -2208,6 +2273,7 @@ export async function processSquareWebhook(
     "paymentStatus" in result
     && result.paymentStatus === "SUCCEEDED"
     && "registrationId" in result
+    && typeof result.registrationId === "string"
   ) {
     // The balance moved, so withdraw this registration's other open links at Square. Best effort
     // and not waited for: whatever it misses, the sweep deletes.
@@ -2223,6 +2289,8 @@ export async function processSquareWebhook(
       paymentStatus: result.paymentStatus,
     };
   }
+  // The route answers Square with this: the alert text stays here.
+  if ("disputeId" in result) return { status: result.status, duplicate: result.duplicate };
   if ("pendingMessageIds" in result && "refundStatus" in result) {
     return {
       status: result.status,

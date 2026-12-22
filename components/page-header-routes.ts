@@ -31,6 +31,7 @@ export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/more/event-patches" },
   { pattern: "/more/recognitions" },
   { pattern: "/more/wallet-passes" },
+  { pattern: "/more/online-sessions" },
   { pattern: "/more/constituency-session" },
   { pattern: "/more/constituency-session/check-in" },
   { pattern: "/more/constituency-session/quorum" },

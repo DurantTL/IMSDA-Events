@@ -338,11 +338,50 @@ async function main() {
   assert((await reconcilePaymentAllocations(prisma, { eventId })).failing.length === 0, "allocations reconcile with payments");
   for (const event of seededEvents) {
     assert((await reconcilePaymentAllocations(prisma, { eventId: event.id })).failing.length === 0, "seeded payments reconcile with their allocations");
+    const { reconcileRefundAllocations: seededRefunds } = await import("../modules/ledger/reconciliation");
+    assert((await seededRefunds(prisma, { eventId: event.id })).failing.length === 0, "seeded refunds reconcile with their allocations");
   }
   await rejects(prisma.paymentAllocation.create({ data: { eventId, paymentId: payment.id, registrationId: zero.id, amountCents: 1 } }), "allocated", "allocating more than the payment is refused");
   const row = (await allocationsOf(payment.id))[0]!;
   await rejects(prisma.$executeRaw`UPDATE "PaymentAllocation" SET "amountCents" = 1 WHERE id = ${row.id}`, "append-only", "a direct allocation UPDATE is refused");
   await rejects(prisma.$executeRaw`DELETE FROM "PaymentAllocation" WHERE id = ${row.id}`, "append-only", "a direct allocation DELETE is refused");
+
+  // ---- Refund allocations follow the refund and its payment (#119) ----------------------------------------------------
+  const { reconcileRefundAllocations } = await import("../modules/ledger/reconciliation");
+  const refund = await prisma.refund.create({ data: { eventId, paymentId: payment.id, amount: 10, status: "SUCCEEDED" } });
+  const refundHeld = async (registrationId: string) => (await prisma.refundAllocation.findMany({ where: { refundId: refund.id, registrationId } }))
+    .reduce((sum, item) => sum + item.amountCents, 0);
+  assert(await refundHeld(zero.id) === 1_000, "a refund comes off the registration its payment counts toward");
+  await prisma.refund.update({ where: { id: refund.id }, data: { amount: 12 } });
+  assert(await refundHeld(zero.id) === 1_200, "a changed refund appends the difference");
+  const allocationRows = await prisma.refundAllocation.count({ where: { refundId: refund.id } });
+  await prisma.refund.update({ where: { id: refund.id }, data: { amount: 12, status: "SUCCEEDED" } });
+  assert(await prisma.refundAllocation.count({ where: { refundId: refund.id } }) === allocationRows, "a repeated refund notice allocates nothing new");
+  await prisma.payment.update({ where: { id: payment.id }, data: { registrationId: staffPriced.id } });
+  assert(await refundHeld(zero.id) === 0 && await refundHeld(staffPriced.id) === 1_200, "a moved payment takes its refunds with it");
+  assert((await reconcileRefundAllocations(prisma, { eventId })).failing.length === 0, "refund allocations reconcile with refunds");
+  await rejects(prisma.refundAllocation.create({ data: { eventId, refundId: refund.id, registrationId: zero.id, amountCents: 1 } }), "allocated", "allocating more than the refund is refused");
+  await rejects(prisma.$executeRaw`DELETE FROM "RefundAllocation" WHERE "refundId" = ${refund.id}`, "append-only", "a direct refund allocation DELETE is refused");
+
+  // ---- A card dispute is recorded and changes no money (#119) -----------------------------------------------------------
+  const { recordDispute, listEventDisputes } = await import("../modules/payments/dispute-repository");
+  const { parseSquareWebhookEvent } = await import("../modules/payments/square-domain");
+  const notice = (eventName: string, state: string, version: number) => parseSquareWebhookEvent({
+    event_id: `${P}_${state}_${version}`, type: eventName, created_at: "2027-03-01T10:00:00Z",
+    data: { object: { dispute: { id: `${P}_dispute`, state, version, amount_money: { amount: 4_000, currency: "USD" }, disputed_payment: { payment_id: "synthetic" } } } },
+  });
+  const disputed = { id: payment.id, eventId, registration: { confirmationCode: "SYNTHETIC" } };
+  const record = (eventName: string, state: string, version: number) => prisma.$transaction((tx) => recordDispute(tx, {
+    event: notice(eventName, state, version), providerDisputeId: `${P}_dispute`, environment: "sandbox", payment: disputed,
+  }));
+  assert((await record("dispute.created", "EVIDENCE_REQUIRED", 1)).alerts.length === 1, "a new dispute alerts a person");
+  assert((await record("dispute.state.updated", "LOST", 3)).alerts.length === 1, "a lost dispute alerts again");
+  assert((await record("dispute.state.updated", "PROCESSING", 2)).alerts.length === 0, "a late older notice alerts no one");
+  const [savedDispute] = await listEventDisputes(prisma, eventId);
+  assert(savedDispute?.state === "LOST", "a late older notice does not replace the newer state");
+  assert((await prisma.paymentDisputeStateChange.count({ where: { disputeId: savedDispute.id } })) === 3, "every reported state is kept");
+  assert((await prisma.refund.count({ where: { paymentId: payment.id } })) === 1, "a lost dispute creates no refund");
+
   await prisma.payment.delete({ where: { id: payment.id } });
   assert((await allocationsOf(payment.id)).length === 0, "deleting a payment removes its allocations");
 
