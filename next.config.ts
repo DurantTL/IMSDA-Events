@@ -1,8 +1,9 @@
 import type { NextConfig } from "next";
 
 const buildTsconfigPath = process.env.NEXT_BUILD_TSCONFIG?.trim() || "tsconfig.json";
-// Only the Docker image sets this, because the check needs more memory than the
-// production server has. CI type-checks every commit; deploy only green ones.
+// The Docker image sets this because the check needs more memory than the
+// production server has, and the CI workflows set it to save about 3 minutes a
+// build. CI type-checks every pull request in its own job; deploy only green ones.
 const skipBuildTypecheck = process.env.NEXT_SKIP_BUILD_TYPECHECK === "1";
 
 const sharedSecurityHeaders = [
