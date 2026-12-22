@@ -10,7 +10,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
   CLUB_MESSAGE_BODY_MAX,
-  CLUB_MESSAGE_CLASS_LEVELS,
+  clubMessageClassLevelsFor,
   CLUB_MESSAGE_STAFF_TYPES,
   CLUB_MESSAGE_SUBJECT_MAX,
   clubMessageClassLabels,
@@ -42,7 +42,7 @@ function toggled<T>(list: T[], value: T, on: boolean) {
   return on ? [...list.filter((item) => item !== value), value] : list.filter((item) => item !== value);
 }
 
-export function ClubMessages({ organizationId, history, sentToday }: { organizationId: string; history: ClubMessageHistoryRow[]; sentToday: boolean }) {
+export function ClubMessages({ organizationId, history, sentToday, clubKind }: { organizationId: string; history: ClubMessageHistoryRow[]; sentToday: boolean; clubKind?: string | null }) {
   const router = useRouter();
   const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/messages`;
   const [parents, setParents] = useState(true);
@@ -135,7 +135,7 @@ export function ClubMessages({ organizationId, history, sentToday }: { organizat
           <fieldset className={styles.group}>
             <legend className={styles.legend}>Only parents of these classes (optional)</legend>
             <div className={styles.checks}>
-              {CLUB_MESSAGE_CLASS_LEVELS.map((level) => (
+              {clubMessageClassLevelsFor(clubKind).map((level) => (
                 <label className={styles.check} key={level}>
                   <input checked={classLevels.includes(level)} onChange={(event) => { setClassLevels((current) => toggled(current, level, event.target.checked)); edited(); }} type="checkbox" />
                   {clubMessageClassLabels[level]}

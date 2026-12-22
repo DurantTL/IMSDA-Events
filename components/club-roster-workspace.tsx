@@ -26,7 +26,6 @@ import { formEntries, rosterCloseDecision, rosterDialogIsDirty, rosterDiscardPro
 import { complianceFilterLabels, complianceFilterState, type ComplianceFilterValue } from "@/modules/background-checks/display";
 import {
   clubClassLevelLabels,
-  rosterClassLevelLabels,
   rosterTltLabel,
   attendeeTypeAgeHint,
   canBeApprovedDriver,
@@ -45,6 +44,9 @@ import {
   displayRosterRole,
   rosterSectionOf,
   schoolGradeOrder,
+  anyClassLabel,
+  clubOffersTlt,
+  rosterClassOptions,
 } from "@/modules/club-rosters/domain";
 import {
   GUARDIAN_SLOTS,
@@ -568,7 +570,7 @@ function ClubRosterWorkspaceInner({
   /** Each person's accessible name: just the name, or the name with what tells two people of that name apart. */
   const personLabels = rosterPersonLabels(members, {
     typeLabel: (member) => clubRosterAttendeeTypeLabels[member.attendeeType],
-    classLabel: (member) => (member.classLevel ? clubClassLevelLabels[member.classLevel] : null),
+    classLabel: (member) => (anyClassLabel(member.classLevel) || null),
   });
   /** The columns this viewer's table has: only what their role gets today, with the secondary ones opt-in. */
   const columns = rosterColumns({
@@ -589,7 +591,7 @@ function ClubRosterWorkspaceInner({
     birthDate: (member) => birthDates?.[member.id],
     type: (member) => clubRosterAttendeeTypeLabels[member.attendeeType],
     // A flagged TLT with no class sorts as TLT (the class label they would have had); with a class, by that class.
-    class: (member) => (member.classLevel ? clubClassLevelLabels[member.classLevel] : member.isTlt ? clubClassLevelLabels.TLT : null),
+    class: (member) => (anyClassLabel(member.classLevel) || (member.isTlt ? clubClassLevelLabels.TLT : null)),
     grade: (member) => schoolGradeOrder(member.schoolGrade),
     details: (member) => rosterDetailsNeededItems(member).length,
     gender: (member) => (member.gender ? clubRosterGenderLabels[member.gender] : null),
@@ -1346,7 +1348,7 @@ function ClubRosterWorkspaceInner({
                                 );
                                 case "birthDate": return <td {...cardCell("Birth date")} className={tableStyles.cardFact} key={column} translate="no">{birthDates?.[member.id] ?? "—"}</td>;
                                 case "type": return <td {...cardCell("Type")} className={tableStyles.cardPrimary} key={column}>{clubRosterAttendeeTypeLabels[member.attendeeType]}{driverText && <span className={`status-chip ${styles.rosterDriverChip} ${driverText === "Marked Non-Driver" ? "coral" : "green"}`}>{driverText}</span>}</td>;
-                                case "class": return <td {...cardCell("Current class")} className={tableStyles.cardPrimary} key={column}><>{member.classLevel ? clubClassLevelLabels[member.classLevel] : member.isTlt ? null : "—"}{member.isTlt && <span className={member.classLevel ? `status-chip ${styles.rosterTltChip}` : "status-chip"} title={rosterTltLabel}>TLT</span>}{member.isTlt && tltDetails?.[member.id] && <span className={styles.rosterTltDetail}>{tltDetailText(tltDetails[member.id]!)}</span>}</></td>;
+                                case "class": return <td {...cardCell("Current class")} className={tableStyles.cardPrimary} key={column}><>{member.classLevel ? anyClassLabel(member.classLevel) : member.isTlt ? null : "—"}{member.isTlt && <span className={member.classLevel ? `status-chip ${styles.rosterTltChip}` : "status-chip"} title={rosterTltLabel}>TLT</span>}{member.isTlt && tltDetails?.[member.id] && <span className={styles.rosterTltDetail}>{tltDetailText(tltDetails[member.id]!)}</span>}</></td>;
                                 case "grade": return <td {...cardCell("Grade")} className={tableStyles.cardFact} key={column}>{member.schoolGrade ? clubSchoolGradeLabels[member.schoolGrade] : "—"}</td>;
                                 case "school": return <td {...cardCell("School")} className={tableStyles.cardFact} key={column}>{member.schoolType ? clubSchoolTypeLabels[member.schoolType] : "—"}</td>;
                                 case "churchMember": return <td {...cardCell(CHURCH_MEMBER_LABEL)} className={tableStyles.cardFact} key={column}>{member.churchMember ? clubChurchMemberLabels[member.churchMember] : "—"}</td>;
@@ -1546,12 +1548,12 @@ function ClubRosterWorkspaceInner({
             Current class
             <select defaultValue={editing?.classLevel ?? ""} name="classLevel">
               <option value="">None</option>
-              {Object.entries(rosterClassLevelLabels).map(([value, label]) => (
+              {rosterClassOptions(clubKind, formType, editing?.classLevel).map(({ value, label }) => (
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>
           </label>
-          {formType === "YOUTH" && (
+          {formType === "YOUTH" && (clubOffersTlt(clubKind) || editing?.isTlt) && (
             <label className="checkbox-label">
               <input defaultChecked={editing?.isTlt ?? false} name="isTlt" type="checkbox" />
               {rosterTltLabel}
