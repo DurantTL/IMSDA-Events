@@ -362,6 +362,25 @@ export async function listInstructorInvitesForAccount(verifiedEmail: string, now
 }
 
 /**
+ * Whether the club menu shows "Teaching": the account teaches a class, or has an invite waiting to be accepted, on an
+ * event whose roster is still open. It decides only whether to draw the link; the instructor pages check again.
+ */
+export async function hasTeachingAssignment(account: { id: string; verifiedEmail: string }, now = new Date()): Promise<boolean> {
+  const rows = await getPrisma().honorInstructor.findMany({
+    where: {
+      revokedAt: null,
+      classes: { some: {} },
+      OR: [
+        { attendeeAccountId: account.id, acceptedAt: { not: null } },
+        { email: account.verifiedEmail.trim().toLowerCase(), acceptedAt: null },
+      ],
+    },
+    select: { event: { select: { endsAt: true } } },
+  });
+  return rows.some((row) => instructorMarksOpen(row.event.endsAt, now));
+}
+
+/**
  * The invited person accepts, from their own signed-in account. The account's
  * verified email must be the invite's address; nothing else links an account
  * to an instructor row.

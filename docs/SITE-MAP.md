@@ -100,7 +100,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
-| `/account/instructor` | Honors instructors | "Your other roles" on Overview | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
+| `/account/instructor` | Honors instructors | "Your other roles" on Overview, or "Teaching" under Events in the club menu | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
 | `/account/instructor/[offeringId]` | The class's instructor | A class on the instructor's list | One class roster |
 | `/account/visiting-club/[token]` | The account the private link was emailed to | Link in a visiting club email | Bring a visiting club (`docs/VISITING-CLUBS.md`) |
 

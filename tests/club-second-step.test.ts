@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   getCurrentAttendee: vi.fn(),
+  hasTeachingAssignment: vi.fn(async () => false),
   listDirectedClubs: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
@@ -57,6 +58,7 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAtten
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ passkeysConfigured: async () => false, getPasskeySettings: vi.fn() }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/club-features/repository", () => ({ listEnabledClubFeatures: async () => [] }));
+vi.mock("@/modules/honors/instructor-repository", () => ({ hasTeachingAssignment: mocks.hasTeachingAssignment }));
 
 import { PUT as SAVE_REPORT } from "@/app/api/attendee/clubs/[organizationId]/reports/[month]/route";
 import { POST as ADD_NOTE } from "@/app/api/attendee/clubs/[organizationId]/notes/route";
@@ -182,6 +184,12 @@ describe("the club layout while acting as club A's director", () => {
   it("opens club A from the staff session, ignoring the pending attendee cookie", async () => {
     await expect(layout("club-a")).resolves.toBeTruthy();
     expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("never looks up teaching classes for staff acting as a club, even with their own sign-in open", async () => {
+    mocks.hasTeachingAssignment.mockClear();
+    await layout("club-a");
+    expect(mocks.hasTeachingAssignment).not.toHaveBeenCalled();
   });
 
   it("still sends club B (the attendee cookie's club) to /account/two-step", async () => {
