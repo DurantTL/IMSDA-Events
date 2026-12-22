@@ -63,7 +63,7 @@ const ageGroupAttendeeTypes: readonly TemplateAttendeeType[] = [
 ];
 
 /**
- * The Music Festival (#2031) prices and shows questions by these types. Teacher / sponsor is 18 and up so the event has the
+ * The Music Festival (#2031) shows questions by these types. Teacher / sponsor is 18 and up so the event has the
  * adult type publishing requires (#2040) and teachers get scheduled email; student ages vary, so students have no range and
  * stay "age unknown", which scheduled email treats like minors.
  */
@@ -140,7 +140,7 @@ export const starterEventTemplates: readonly StarterEventTemplate[] = [
   {
     starterKey: "music_festival", name: "Iowa-Missouri Music Festival", formTemplateKey: "music_festival", audience: "GENERAL", billingMode: "DEFERRED_ORGANIZATION_INVOICE", collectsShirtSizes: false, checksAdultBackgrounds: false,
     attendeeTypes: musicFestivalAttendeeTypes,
-    description: "Starter set: created from the built-in \"Iowa-Missouri Music Festival\" form (music_festival). A school registers its students and teachers or sponsors, and is billed after the event, so nothing is paid online. The form prices each person by attendee type: $50 for a student staying on campus, $40 for a student not staying in the dorm and $0 for a teacher or sponsor. Review those prices before publishing. Choose Thursday, April 8 to Saturday, April 10, 2027 as the event dates and enter Sunnydale Academy as the location when you create the event. No registration deadline is set. Teacher / sponsor is set as 18 and up, so teachers and sponsors get scheduled email; the student types have no age range and are not emailed directly. This template sets no capacity.",
+    description: "Starter set: created from the built-in \"Iowa-Missouri Music Festival\" form (music_festival). Adventist schools register their students and teachers or sponsors, and public or home school families register their students. Everyone is billed after the event by the Education Department, so nothing is paid online. The form asks for and shows no prices. Choose Thursday, April 8 to Saturday, April 10, 2027 as the event dates and enter Sunnydale Academy as the location when you create the event. No registration deadline is set. Teacher / sponsor is set as 18 and up, so teachers and sponsors get scheduled email; the student types have no age range and are not emailed directly. This template sets no capacity.",
   },
   {
     starterKey: "hispanic_institute", name: "Hispanic Institute of Evangelism", formTemplateKey: "hispanic_institute", audience: "GENERAL", billingMode: "ATTENDEE_PAY", collectsShirtSizes: false, checksAdultBackgrounds: false, hostedPaymentLink: true,

@@ -17,11 +17,13 @@ import {
   showsPerAttendeeQrs,
   type MessageTemplateContext,
   withChurchBilledLinkWording,
+  withBillingNoteWording,
   withChurchBilledPriceWording,
   withGroupBilledWording,
   unescapeTokenUnderscores,
 } from "@/modules/communications/templates";
 import { currentPricingSnapshot, perPersonPriceFromSnapshot, perPersonPriceInline } from "@/modules/club-registrations/per-person-price";
+import { billingNoteOf, hasShownAmount, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import {
   buildHotelInformationBlock,
   buildPaymentStatusBlock,
@@ -353,7 +355,7 @@ async function enqueueTransactionalMessage(
         status: true,
         totalAmount: true,
         contactSnapshot: true,
-        publicFormSubmission: { select: { pricingSnapshot: true } },
+        publicFormSubmission: { select: { pricingSnapshot: true, formVersion: { select: { definition: true } } } },
         // The latest amendment's pricing wins over the original submission's (#621).
         operations: { where: { type: "AMENDMENT" }, orderBy: { createdAt: "desc" }, take: 1, select: { afterSnapshot: true } },
         location: { select: { name: true, address: true } },
@@ -508,24 +510,33 @@ async function enqueueTransactionalMessage(
   // only a church-billed club registrant sees the per-person price alone (#621).
   const billedToGroup = isDeferredOrganizationBilling && Boolean(registration.groupRegistration);
   const churchBilled = isDeferredOrganizationBilling && !billedToGroup;
-  const churchWordedBody = withGroupBilledWording(
-    withChurchBilledPriceWording(
-      withChurchBilledLinkWording(
-        unescapeTokenUnderscores(source?.bodyTemplate ?? fallback.body),
-        isDeferredOrganizationBilling,
-      ),
-      churchBilled,
-    ),
-    billedToGroup,
-  );
-  // A church-billed registrant sees the per-person price only, never a total or balance (#621).
-  const perPersonNotice = churchBilled
-    ? perPersonPriceInline(perPersonPriceFromSnapshot(
+  // A form's own billing wording stands in for the built-in "billed" sentences.
+  const billingNote = churchBilled ? billingNoteOf(registration.publicFormSubmission?.formVersion?.definition) : null;
+  const storedPrice = churchBilled
+    ? perPersonPriceFromSnapshot(
         input.pricingSnapshot ?? currentPricingSnapshot(registration),
         undefined,
         registration.attendees.map((attendee) => attendeeName(attendee)),
-      ))
+      )
     : null;
+  // A church-billed registrant sees the per-person price only, never a total or balance (#621).
+  const perPersonNotice = storedPrice
+    ? perPersonPriceInline(billingNote ? priceWithBillingNote(storedPrice, billingNote) : storedPrice)
+    : null;
+  const churchWordedBody = withBillingNoteWording(
+    withGroupBilledWording(
+      withChurchBilledPriceWording(
+        withChurchBilledLinkWording(
+          unescapeTokenUnderscores(source?.bodyTemplate ?? fallback.body),
+          isDeferredOrganizationBilling,
+        ),
+        churchBilled,
+      ),
+      billedToGroup,
+    ),
+    billingNote,
+    Boolean(storedPrice && hasShownAmount(storedPrice)),
+  );
   // A waitlist email for a club at a location says which location, even when
   // the template (a customized one, or one of the defaults) has no location
   // line of its own (#599).
@@ -614,6 +625,7 @@ async function enqueueTransactionalMessage(
       portalUrl: REGISTRATION_MANAGE_LINK_SENTINEL,
       cancellationNote: input.cancellationNote ?? cancellationPaymentWording({ paidCents, refundedCents }),
       perPersonNotice,
+      billingNote,
       // The confirmation shows the payment due date (#993); other messages do not.
       paymentDueOn: isRegistrationConfirmation(input.templateKey) ? registration.event.paymentDueOn : null,
       // The confirmation carries the event's refund policy (#891); other messages do not.

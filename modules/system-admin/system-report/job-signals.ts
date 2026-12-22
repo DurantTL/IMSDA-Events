@@ -234,6 +234,18 @@ export function monthlyRecordReminderFields(key: string, run: JobRun, readAt: Da
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A club that failed is tried again on the next sweep.` : text);
 }
 
+export function monthlyReportSubmittedFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the Monthly Record submission summary");
+  if (problem) return problem;
+  const status = run.summary?.status;
+  if (status === "NO_RECIPIENTS") return ranFields(key, run, "info", "Off: no addresses are set on the Review monthly records page.");
+  if (status === "NOT_DUE") return ranFields(key, run, "ok", "Not due yet. The summary goes out from 6:00 AM Central.");
+  if (status === "EMAIL_NOT_CONFIGURED") return { ...ranFields(key, run, "attention", "Email isn't set up, so the summary can't go out. Ask a system administrator."), needsSetup: true };
+  const c = counts(run, ["records", "queued", "delivered"]);
+  if (status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  return ranFields(key, run, "ok", `${c.records} records listed, ${c.queued} emails queued, ${c.delivered} delivered.`);
+}
+
 export function clubDraftReminderFields(key: string, run: JobRun, readAt: Date): Fields {
   const problem = runProblem(key, run, readAt, "the club registration reminders");
   if (problem) return problem;
@@ -242,6 +254,15 @@ export function clubDraftReminderFields(key: string, run: JobRun, readAt: Date):
   if (c.events === 0) return ranFields(key, run, "info", "No event has club registration reminders turned on. Nothing is sent until event staff turn them on.");
   const text = `${c.events} ${c.events === 1 ? "event" : "events"} checked, ${c.reminded} registrations reminded, ${c.noRecipient} with nobody to email, ${c.skippedEmailOff} events with email off, ${c.delivered} delivered, ${c.failed} failed.`;
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A reminder that failed is tried again on the next sweep.` : text);
+}
+
+export function parentSignupNoticeFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the held parent sign-up notices");
+  if (problem) return problem;
+  const c = counts(run, ["events", "queued", "failed"]);
+  if (!c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  const text = `${c.events} ended ${c.events === 1 ? "event" : "events"} told, ${c.queued} emails queued, ${c.failed} failed.`;
+  return ranFields(key, run, c.failed > 0 ? "watch" : "ok", text);
 }
 
 export function clubCalendarReminderFields(key: string, run: JobRun, readAt: Date): Fields {
@@ -296,7 +317,10 @@ export function retentionCleanupFields(key: string, run: JobRun, readAt: Date): 
   // Uploaded form files (#151) were added to this row later, so an older run without the count still reads as before.
   const formUploads = num(run.summary, "formUploads");
   const files = formUploads === null ? "" : ` ${formUploads} uploaded form files past their retention year were deleted.`;
-  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}`);
+  // The attendee event tools (#87) were added later still.
+  const tools = counts(run, ["sharedCards", "meetings", "profiles", "reports"]);
+  const events = tools ? ` ${tools.sharedCards} shared cards, ${tools.meetings} meeting requests, ${tools.profiles} networking profiles and ${tools.reports} safety reports were deleted.` : "";
+  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}${events}`);
 }
 
 /** Under 10% free is attention, under 20% is watch. Only a percentage and a size are ever shown, never the path. */

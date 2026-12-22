@@ -41,7 +41,7 @@ function apiError(error: unknown, operation: string) {
   if (error instanceof EventContentError) {
     return Response.json(
       { error: error.code, message: error.message },
-      { status: error.code === "CUSTOM_HTML_FORBIDDEN" ? 403 : 400 },
+      { status: error.code === "CUSTOM_HTML_FORBIDDEN" ? 403 : error.code === "PAGE_NOT_FOUND" ? 404 : 400 },
     );
   }
   logError(`${operation} failed`, error);

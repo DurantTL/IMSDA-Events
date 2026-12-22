@@ -56,6 +56,29 @@ person's name. `tests/honor-instructor-routes.test.ts` and
 The class page also shows the class's limits (places, age, class level, prerequisites), the roster, and each honor's
 requirement text with its credit line (`getInstructorClassInfo`; catalog facts only, nothing about a person).
 
+## Training tracks (Pathfinder Leadership Weekend)
+
+An instructor can also be given **training tracks**: choices of the per-person `training_track` question on the event's
+published registration form (a radio or drop-down asked of each attendee; "N/A" is never offered). Each person keeps one
+track. The invite, acceptance, resend cooldown, removal, second step, Sterling Volunteers warning and 14-day closing are
+the ones above; a track is a row in `HonorInstructorTrack` (instructor, field key, choice) beside `HonorInstructorClass`.
+
+- **Staff** choose tracks on the same Instructors page (`CONFIGURE_EVENT`). Because a Leadership Weekend is a general
+  event without the Honors module, the Event setup page (More) shows **Training track teachers** with a link whenever the
+  published form has tracks or anyone still holds one. A newly given track must be a choice of the published form at the
+  time of saving; a held track the form no longer offers stays listed as "no longer on the form" until staff remove it.
+  The Honors pages strip on the Instructors page follows the event's Honors module.
+- **The teacher** sees each track under **Your classes** and opens `/account/instructor/tracks/[trackId]`: **name and
+  club only**, from registrations that are submitted or confirmed (not cancelled or waitlisted). The club is the one the
+  registrant answered. The page reads the registrations' answers on the server to find the track and club and returns
+  nothing else (`modules/honors/instructor-tracks.ts`). Someone else's track, a removed instructor and an unknown id are
+  the same 404.
+- There is **no attendance or completion marking**, nothing is written to honor records, and **no class list emails** are
+  sent; the email choice is not shown to someone who only has tracks.
+- The invite email and the teacher's pages use the event's name, never "Honors Weekend", for someone with only tracks.
+- The table holds no attendee data, so member erasure has nothing to remove there. It goes with its instructor, so
+  deleting an event removes it; events are never copied with their instructors.
+
 ## Authorization
 
 Every read and write starts from the signed-in account's own assignment

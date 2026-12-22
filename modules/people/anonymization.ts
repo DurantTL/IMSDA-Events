@@ -3,8 +3,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { clearExhibitorLeadsForPerson } from "@/modules/exhibitor-leads/anonymize";
+import { clearNetworkingForPerson } from "@/modules/networking/anonymize";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
+import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
@@ -54,9 +57,9 @@ export type AnonymizePersonInput = {
 /**
  * Anonymizes the declared personal fields of one person. Idempotent: a person
  * already anonymized is returned unchanged with `alreadyAnonymized: true` and
- * writes nothing. Touches only the `Person` row, plus the anonymization record
- * and one audit entry; it never reads or changes payments, the ledger,
- * consent or acknowledgment evidence, registrations or audit rows.
+ * writes nothing to those. Changes only the `Person` row, plus the anonymization record and one audit entry; it never
+ * reads or changes payments, the ledger, consent or acknowledgment evidence or audit rows. Event photos (#314) read the
+ * person's registrations to find the photos and mark them for removal, on a repeat call too.
  *
  * After the commit it also deletes the person's photos, and uploaded form files on registrations with nobody else on them
  * (files on a retention hold, and on shared registrations, are kept); `formFiles` in the result counts them, and is null
@@ -78,9 +81,14 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     }
     const person = await tx.person.findUnique({ where: { id: input.personId }, select: { id: true, anonymizedAt: true } });
     if (!person) throw new PersonAnonymizationError("NOT_FOUND", "That person was not found.");
+    // Before the email address is cleared. Marked here, deleted after the commit and retried by the scheduled sweep (#314).
+    await markEventPhotosForRemoval(tx, person.id);
     if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const };
 
     const anonymizedAt = new Date();
+    // Contact cards this person shared with exhibitors (#87), found before the email is cleared below.
+    await clearExhibitorLeadsForPerson(tx, person.id);
+    await clearNetworkingForPerson(tx, person.id);
     // The guard on anonymizedAt makes two racing requests write once.
     const changed = await tx.person.updateMany({
       where: { id: person.id, anonymizedAt: null },
@@ -117,6 +125,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   // it also runs on a repeat call so a failed cleanup can be retried, and never throws, so a file problem cannot undo or fail the anonymization.
   await removeProfilePhotosForPerson(result.personId);
   await removeMemberPhotosForPerson(result.personId);
+  await removeMarkedEventPhotos();
   const formFiles = await removeFormUploadsForPerson(result.personId, input.approvedByUserId);
   return { ...result, formFiles };
 }

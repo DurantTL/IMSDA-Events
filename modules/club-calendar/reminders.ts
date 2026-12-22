@@ -21,12 +21,14 @@ import {
   calendarPageUrl,
   calendarReminderEmail,
   calendarReminderIdempotencyKey,
+  familyReminderIdempotencyKey,
   conferenceHour,
   conferenceToday,
   reminderDateBounds,
   reminderIsDue,
   type ClubCalendarKind,
 } from "@/modules/club-calendar/domain";
+import { clubFamilyReminderCheck, sendDueClubFamilyReminders } from "@/modules/club-calendar/family-reminders";
 
 /**
  * The club calendar reminder (#1700), run by the scheduled outbox sweep. A club that switched the calendar on AND turned
@@ -52,6 +54,8 @@ export type ClubCalendarReminderResult = {
   noRecipient: number;
   failed: number;
   delivered: number;
+  /** Items whose parents and guardians were reminded by this run (#1999). Counts only. */
+  familyReminded?: number;
 };
 
 function empty(status: ClubCalendarReminderResult["status"]): ClubCalendarReminderResult {
@@ -102,7 +106,24 @@ async function loadRecipients(client: Pick<Client, "clubDirectorGrant">, organiz
   return byClub;
 }
 
+/**
+ * The leaders' reminders, then (#1999) the families' for clubs that switched those on. The two are claimed separately and a
+ * failure of one never stops the other; the family counts are added to `failed` so the sweep's heartbeat shows them.
+ */
 export async function sendDueClubCalendarReminders(options: { now?: Date } = {}): Promise<ClubCalendarReminderResult> {
+  const result = await sendDueLeaderReminders(options);
+  try {
+    const family = await sendDueClubFamilyReminders(options);
+    result.familyReminded = family.reminded;
+    result.failed += family.failed;
+  } catch (error) {
+    result.failed += 1;
+    logError("The club calendar family reminder step failed", error);
+  }
+  return result;
+}
+
+async function sendDueLeaderReminders(options: { now?: Date } = {}): Promise<ClubCalendarReminderResult> {
   const now = options.now ?? new Date();
   if (conferenceHour(now) < REMINDER_START_HOUR) return empty("NOT_DUE");
   if (!isAccountEmailConfigured()) return empty("EMAIL_NOT_CONFIGURED");
@@ -165,7 +186,15 @@ export async function sendDueClubCalendarReminders(options: { now?: Date } = {})
         if (current.date !== item.date || !reminderIsDue(current.date, currentSetting.daysBefore, now)) return [];
         // The registrar and reporter switch may have been turned off since the read above: drop them, and set the item
         // aside (unclaimed) when nobody is left.
-        const sendTo = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
+        const wanted = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
+        // Whoever already has this item's family reminder (a leader who is also a parent) is not sent a second email. A cancelled
+        // (never sent) one does not count, so that person still gets this reminder.
+        const familyQueued = wanted.length === 0 ? [] : await tx.messageOutbox.findMany({
+          where: { idempotencyKey: { in: wanted.map((person) => familyReminderIdempotencyKey(item.id, current.date, person.email)) }, status: { not: "CANCELLED" } },
+          select: { idempotencyKey: true },
+        });
+        const queuedKeys = new Set(familyQueued.map((row) => row.idempotencyKey));
+        const sendTo = wanted.filter((person) => !queuedKeys.has(familyReminderIdempotencyKey(item.id, current.date, person.email)));
         if (sendTo.length === 0) return [];
         // The claim. A second run (or a concurrent one that lost the unique write) writes nothing and queues nothing.
         const claimed = await tx.clubCalendarReminderLog.createMany({
@@ -249,6 +278,10 @@ function metadataFields(metadata: unknown) {
   return { organizationId: text(record.organizationId), itemId: text(record.itemId), itemDate: text(record.itemDate) };
 }
 
+function isFamilyReminder(metadata: unknown) {
+  return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).familyRecipient === true;
+}
+
 /**
  * Whether a queued reminder is still wanted, read as it is now. It is obsolete when the club is no longer an active
  * conference club, the calendar or its reminders are off, the item was deleted, moved to another date or has passed, or
@@ -261,6 +294,8 @@ export async function clubCalendarReminderCheck(
   now: Date,
   client: Client = getPrisma(),
 ): Promise<CalendarReminderCheck> {
+  // A reminder queued for a parent or guardian (#1999) is checked against the family switch and the roster instead.
+  if (isFamilyReminder(message.metadata)) return clubFamilyReminderCheck(message, now, client as unknown as Parameters<typeof clubFamilyReminderCheck>[2]);
   const obsolete: CalendarReminderCheck = { kind: "OBSOLETE", note: CLUB_CALENDAR_REMINDER_OBSOLETE_NOTE };
   const { organizationId, itemId, itemDate } = metadataFields(message.metadata);
   if (!organizationId || !itemId || !itemDate) return obsolete;

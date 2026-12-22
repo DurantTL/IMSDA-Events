@@ -26,6 +26,7 @@ import {
   type ClonePricingSummary,
   type ConfirmEventCloneInput,
   type SourceConfiguration,
+  type SourceContentSection,
   isEmptyAfterClone,
 } from "@/modules/event-clones/domain";
 import { classSlotConflict, normalizeHonorText } from "@/modules/honors/domain";
@@ -65,6 +66,20 @@ function eventDate(value: string) {
   return new Date(`${value}T12:00:00.000Z`);
 }
 
+type StoredCloneSection = Prisma.EventContentSectionGetPayload<{ include: { links: true } }>;
+
+function sourceSection(section: StoredCloneSection): SourceContentSection {
+  return {
+    kind: section.kind as SourceContentSection["kind"],
+    title: section.title, body: section.body, position: section.position,
+    tone: section.tone, placement: section.placement, items: parseEventContentItems(section.items),
+    links: section.links
+      .filter((link) => link.assetId === null && link.url !== null)
+      .map((link) => ({ label: link.label, description: link.description, url: link.url!, position: link.position })),
+    assetLinkCount: section.links.filter((link) => link.assetId !== null || link.url === null).length,
+  };
+}
+
 /**
  * Reads everything a clone can copy from `eventId`, in one deterministic
  * shape (#157). Reads configuration only: no registration, attendee,
@@ -87,6 +102,10 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
     },
   });
   if (!event) return null;
+  const websitePages = await db.eventWebsitePage.findMany({
+    where: { eventId }, orderBy: [{ position: "asc" }, { id: "asc" }],
+    select: { id: true, title: true, slug: true, position: true },
+  });
 
   const [community, sections, forms, attendeeTypes, classifications, messageTemplates, tags, promoCodes, honorSessions, honorOfferings,
     merchandiseProducts, paymentInstructionVersions, messageDeliverySettings, uploadedFiles, locations] = [
@@ -94,6 +113,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
     // Only the original five kinds are cloned. The #816 blocks (banner, photos,
     // schedule, speakers, countdown, embeds, custom HTML...) carry this event's
     // own images, dates and people, so a copy starts without them.
+    // Sections of the event page and of its extra pages (#2312), told apart by `pageId`.
     await db.eventContentSection.findMany({
       where: { eventId, kind: { in: ["RICH_TEXT", "RESOURCE_LINKS", "NOTICE", "STEPS", "CHECKLIST"] } }, orderBy: [{ position: "asc" }, { id: "asc" }],
       include: { links: { orderBy: [{ position: "asc" }, { id: "asc" }] } },
@@ -167,15 +187,15 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       } : {}),
     },
     website: event.website ? { isEnabled: event.website.isEnabled, menu: parseEventWebsiteMenu(event.website.menu) } : null,
-    contentSections: sections.map((section) => ({
-      kind: section.kind as SourceConfiguration["contentSections"][number]["kind"],
-      title: section.title, body: section.body, position: section.position,
-      tone: section.tone, placement: section.placement, items: parseEventContentItems(section.items),
-      links: section.links
-        .filter((link) => link.assetId === null && link.url !== null)
-        .map((link) => ({ label: link.label, description: link.description, url: link.url!, position: link.position })),
-      assetLinkCount: section.links.filter((link) => link.assetId !== null || link.url === null).length,
-    })),
+    contentSections: sections.filter((section) => !section.pageId).map(sourceSection),
+    ...(websitePages.length > 0
+      ? {
+        websitePages: websitePages.map((page) => ({
+          ...page,
+          contentSections: sections.filter((section) => section.pageId === page.id).map(sourceSection),
+        })),
+      }
+      : {}),
     registrationForms: currentForms.map((form) => ({
       formId: form.id, name: form.name, slug: form.slug,
       versionId: form.versions[0]!.id, versionNumber: form.versions[0]!.versionNumber, definition: form.versions[0]!.definition,
@@ -426,24 +446,38 @@ export async function cloneEvent(actorUserId: string, rawInput: unknown) {
       }
 
       if (include.contentSections) {
-        let copiedSections = 0;
-        for (const section of config.contentSections) {
-          if (isEmptyAfterClone(section)) { skipped.assetLinks += section.assetLinkCount; continue; }
-          copiedSections += 1;
+        const copySection = async (section: SourceContentSection, pageId: string | null) => {
+          skipped.assetLinks += section.assetLinkCount;
+          if (isEmptyAfterClone(section)) return false;
           await tx.eventContentSection.create({
             data: {
-              eventId: event.id, kind: section.kind, title: section.title, body: section.body, position: section.position,
+              eventId: event.id, pageId, kind: section.kind, title: section.title, body: section.body, position: section.position,
               tone: section.tone ?? null, placement: section.placement ?? "PUBLIC_PAGE", items: section.items ?? [],
               // Reset: a copied section is hidden until staff publish it.
               isPublished: false,
               links: { create: section.links },
             },
           });
-          skipped.assetLinks += section.assetLinkCount;
+          return true;
+        };
+        let copiedSections = 0;
+        for (const section of config.contentSections) {
+          if (await copySection(section, null)) copiedSections += 1;
         }
         copied.contentSections = copiedSections;
+        // Extra pages (#2312), unpublished; the menu's page items are pointed at the copies.
+        const pageIds = new Map<string, string>();
+        for (const page of config.websitePages ?? []) {
+          const made = await tx.eventWebsitePage.create({
+            data: { eventId: event.id, title: page.title, slug: page.slug, position: page.position, isPublished: false },
+            select: { id: true },
+          });
+          pageIds.set(page.id, made.id);
+          for (const section of page.contentSections) await copySection(section, made.id);
+        }
         if (config.website) {
-          await tx.eventWebsite.create({ data: { eventId: event.id, isEnabled: config.website.isEnabled, menu: config.website.menu } });
+          const menu = config.website.menu.map((item) => (item.type === "PAGE" ? { ...item, value: pageIds.get(item.value) ?? item.value } : item));
+          await tx.eventWebsite.create({ data: { eventId: event.id, isEnabled: config.website.isEnabled, menu } });
         }
       }
 

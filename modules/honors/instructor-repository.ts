@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { anyClubClassLevelLabels } from "@/modules/club-rosters/domain";
 import { getHonorRequirements } from "@/modules/requirements/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { currentCheckStateForPerson, namesAgree } from "@/modules/background-checks/repository";
@@ -15,6 +15,8 @@ import { CLUB_INVITE_RESEND_COOLDOWN_MINUTES, clubInviteSignUpUrl } from "@/modu
 import { getServerEnv } from "@/lib/env";
 import {
   EMAIL_BELONGS_TO_OTHER_MESSAGE,
+  HAS_TEACHING_ASSIGNMENT,
+  STERLING_TRACK_WARNING_MESSAGE,
   INSTRUCTOR_EDIT_GRACE_DAYS,
   ROSTER_CLOSED_MESSAGE,
   STERLING_WARNING_MESSAGE,
@@ -33,6 +35,8 @@ import {
   type BulkMarkAction,
   type InstructorRosterRow,
 } from "@/modules/honors/instructor-domain";
+import { TRACK_NOT_YOURS_MESSAGE, TRAINING_TRACK_FIELD_KEY, type TrackChoice } from "@/modules/honors/instructor-track-domain";
+import { listEventTrackChoices, loadTrackRoster } from "@/modules/honors/instructor-tracks";
 import { type ClassChangeEmailChoice } from "@/modules/honors/class-change-domain";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { WRITE_BACK_TRANSACTION, writeBackInstructorCompletions, type HonorsWeekendWriteBackResult } from "@/modules/honors/weekend-completion-repository";
@@ -51,6 +55,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
 export type HonorInstructorErrorCode =
   | "INVALID_INSTRUCTOR"
   | "CLASS_NOT_FOUND"
+  | "TRACK_NOT_FOUND"
   | "INSTRUCTOR_NOT_FOUND"
   | "NOT_ASSIGNED"
   | "MARKS_CLOSED"
@@ -68,6 +73,7 @@ export type HonorInstructorErrorCode =
 const errorStatus: Record<HonorInstructorErrorCode, number> = {
   INVALID_INSTRUCTOR: 400,
   CLASS_NOT_FOUND: 404,
+  TRACK_NOT_FOUND: 404,
   INSTRUCTOR_NOT_FOUND: 404,
   NOT_ASSIGNED: 404,
   MARKS_CLOSED: 409,
@@ -97,14 +103,42 @@ const ACTIVE_REGISTRATION = { status: { in: ["SUBMITTED" as const, "CONFIRMED" a
 
 // ---------------------------------------------------------------- staff side
 
-export type InstructorInviteSelection = { firstName: string; lastName: string; email: string; offeringIds: string[] };
+export type InstructorInviteSelection = { firstName: string; lastName: string; email: string; offeringIds: string[]; tracks?: string[] };
 
 async function assertOfferingsInEvent(tx: Prisma.TransactionClient, eventId: string, offeringIds: readonly string[]) {
   const unique = [...new Set(offeringIds)];
-  if (unique.length === 0) throw new HonorInstructorError("INVALID_INSTRUCTOR", "Choose at least one class for this instructor.");
+  if (unique.length === 0) return unique;
   const found = await tx.honorOffering.count({ where: { id: { in: unique }, eventId } });
   if (found !== unique.length) throw new HonorInstructorError("CLASS_NOT_FOUND", "One of those classes isn't part of this event.");
   return unique;
+}
+
+/**
+ * A newly given track must be a choice of the event's published form question right now ("N/A" never is). One the
+ * instructor already holds may be kept after the form stops offering it.
+ */
+async function assertTracksInEvent(tx: Prisma.TransactionClient, eventId: string, tracks: readonly string[], held: readonly string[] = []) {
+  const unique = [...new Set(tracks)];
+  const added = unique.filter((track) => !held.includes(track));
+  if (added.length === 0) return unique;
+  const choices = new Set((await listEventTrackChoices(eventId, tx)).map((choice) => choice.value));
+  if (added.some((track) => !choices.has(track))) {
+    throw new HonorInstructorError("TRACK_NOT_FOUND", "One of those tracks isn't on this event's registration form.");
+  }
+  return unique;
+}
+
+function assertSomethingToTeach(offeringIds: readonly string[], tracks: number) {
+  if (offeringIds.length === 0 && tracks === 0) {
+    throw new HonorInstructorError("INVALID_INSTRUCTOR", "Choose at least one class for this instructor.");
+  }
+}
+
+const trackRows = (instructorId: string, tracks: readonly string[]) =>
+  tracks.map((choice) => ({ instructorId, fieldKey: TRAINING_TRACK_FIELD_KEY, choice }));
+
+function trackLabel(choices: readonly TrackChoice[], value: string) {
+  return choices.find((choice) => choice.value === value)?.label ?? value;
 }
 
 function eventInviteLinks(email: string) {
@@ -126,13 +160,15 @@ async function claimInviteSend(tx: Prisma.TransactionClient, instructorId: strin
 }
 
 async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: string; email: string; name: string; eventId: string }) {
-  const [event, classes] = await Promise.all([
+  const [event, classes, tracks] = await Promise.all([
     tx.event.findUnique({ where: { id: instructor.eventId }, select: { name: true } }),
     tx.honorInstructorClass.findMany({
       where: { instructorId: instructor.id },
       select: { offering: { select: { honors: offeringHonorsSelect } } },
     }),
+    tx.honorInstructorTrack.findMany({ where: { instructorId: instructor.id }, orderBy: { createdAt: "asc" }, select: { choice: true } }),
   ]);
+  const trackChoices = tracks.length > 0 ? await listEventTrackChoices(instructor.eventId, tx) : [];
   const branding = await loadBranding(tx);
   const sender = getAccountEmailSender(branding);
   // Names are typed by staff and the body is scanned for `{{...}}` sentinels at delivery: break braces up.
@@ -140,7 +176,11 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
     name: neutralizePlaceholders(instructor.name),
     email: instructor.email,
     eventName: neutralizePlaceholders(event?.name ?? "the event"),
-    classNames: classes.map((row) => neutralizePlaceholders(summarizeOfferingHonors(row.offering.honors).honorName)),
+    classNames: [
+      ...classes.map((row) => neutralizePlaceholders(summarizeOfferingHonors(row.offering.honors).honorName)),
+      ...tracks.map((row) => neutralizePlaceholders(trackLabel(trackChoices, row.choice))),
+    ],
+    trackOnly: classes.length === 0 && tracks.length > 0,
     ...eventInviteLinks(instructor.email),
     branding,
     contacts: await loadInviteContacts(tx),
@@ -183,6 +223,8 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
   const canSend = isAccountEmailConfigured();
   const result = await getPrisma().$transaction(async (tx) => {
     const offeringIds = await assertOfferingsInEvent(tx, eventId, input.offeringIds);
+    const tracks = await assertTracksInEvent(tx, eventId, input.tracks ?? []);
+    assertSomethingToTeach(offeringIds, tracks.length);
     // The person is found by email, but only if the typed name agrees: someone sharing an address (a spouse, say)
     // must not pass on the other's Sterling Volunteers check.
     const found = await tx.person.findUnique({ where: { normalizedEmail: email }, select: { id: true, firstName: true, lastName: true } });
@@ -208,8 +250,12 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
         data: { eventId, personId: person.id, email, name, createdByUserId: actorUserId },
         select: { id: true, email: true, name: true, eventId: true },
       });
-    if (existing?.revokedAt) await tx.honorInstructorClass.deleteMany({ where: { instructorId: instructor.id } });
+    if (existing?.revokedAt) {
+      await tx.honorInstructorClass.deleteMany({ where: { instructorId: instructor.id } });
+      await tx.honorInstructorTrack.deleteMany({ where: { instructorId: instructor.id } });
+    }
     await tx.honorInstructorClass.createMany({ data: offeringIds.map((offeringId) => ({ instructorId: instructor.id, offeringId })), skipDuplicates: true });
+    if (tracks.length > 0) await tx.honorInstructorTrack.createMany({ data: trackRows(instructor.id, tracks), skipDuplicates: true });
     // The same cooldown as Resend: an open invite emailed a moment ago is not emailed again.
     const messageId = canSend && await claimInviteSend(tx, instructor.id, now) ? await queueInviteEmail(tx, instructor) : null;
     await writeAuditLog({
@@ -218,8 +264,8 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
       action: "HONOR_INSTRUCTOR_INVITED",
       entityType: "HonorInstructor",
       entityId: instructor.id,
-      summary: "Invited an instructor to teach Honors Weekend classes.",
-      metadata: { eventId, offeringIds, emailQueued: Boolean(messageId), reinvite: Boolean(existing) },
+      summary: offeringIds.length > 0 ? "Invited an instructor to teach Honors Weekend classes." : "Invited an instructor to teach training tracks.",
+      metadata: { eventId, offeringIds, ...(tracks.length > 0 ? { trackCount: tracks.length } : {}), emailQueued: Boolean(messageId), reinvite: Boolean(existing) },
     }, tx);
     return { instructorId: instructor.id, personId: person.id, emailQueued: Boolean(messageId) };
   });
@@ -227,22 +273,34 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
   return { instructorId: result.instructorId, emailQueued: result.emailQueued };
 }
 
-/** Replaces the classes an instructor teaches. Marks already made stay; the instructor just stops seeing a removed class. */
-export async function setHonorInstructorClasses(eventId: string, instructorId: string, offeringIds: string[], actorUserId: string) {
+/**
+ * Replaces the classes an instructor teaches, and their training tracks when `tracks` is given (left as they are when
+ * it isn't). Marks already made stay; the instructor just stops seeing a removed class or track.
+ */
+export async function setHonorInstructorClasses(eventId: string, instructorId: string, offeringIds: string[], actorUserId: string, tracks?: string[]) {
   await getPrisma().$transaction(async (tx) => {
     const instructor = await tx.honorInstructor.findFirst({ where: { id: instructorId, eventId }, select: { id: true } });
     if (!instructor) throw new HonorInstructorError("INSTRUCTOR_NOT_FOUND", "That instructor could not be found.");
     const keep = await assertOfferingsInEvent(tx, eventId, offeringIds);
+    const held = tracks === undefined ? [] : (await tx.honorInstructorTrack.findMany({ where: { instructorId }, select: { choice: true } })).map((row) => row.choice);
+    const keepTracks = tracks === undefined ? undefined : await assertTracksInEvent(tx, eventId, tracks, held);
+    if (keep.length === 0) {
+      assertSomethingToTeach(keep, keepTracks?.length ?? await tx.honorInstructorTrack.count({ where: { instructorId } }));
+    }
     await tx.honorInstructorClass.deleteMany({ where: { instructorId, offeringId: { notIn: keep } } });
     await tx.honorInstructorClass.createMany({ data: keep.map((offeringId) => ({ instructorId, offeringId })), skipDuplicates: true });
+    if (keepTracks !== undefined) {
+      await tx.honorInstructorTrack.deleteMany({ where: { instructorId, choice: { notIn: keepTracks } } });
+      if (keepTracks.length > 0) await tx.honorInstructorTrack.createMany({ data: trackRows(instructorId, keepTracks), skipDuplicates: true });
+    }
     await writeAuditLog({
       eventId,
       actorUserId,
       action: "HONOR_INSTRUCTOR_CLASSES_CHANGED",
       entityType: "HonorInstructor",
       entityId: instructorId,
-      summary: "Changed the classes an Honors Weekend instructor teaches.",
-      metadata: { eventId, offeringIds: keep },
+      summary: keep.length > 0 ? "Changed the classes an Honors Weekend instructor teaches." : "Changed the training tracks an instructor teaches.",
+      metadata: { eventId, offeringIds: keep, ...(keepTracks === undefined ? {} : { trackCount: keepTracks.length }) },
     }, tx);
   });
 }
@@ -265,7 +323,7 @@ export async function resendHonorInstructorInvite(eventId: string, instructorId:
     await queueInviteEmail(tx, instructor);
     await writeAuditLog({
       eventId, actorUserId, action: "HONOR_INSTRUCTOR_INVITE_RESENT", entityType: "HonorInstructor", entityId: instructor.id,
-      summary: "Resent an Honors Weekend instructor invite.", metadata: { eventId },
+      summary: "Resent an instructor invite.", metadata: { eventId },
     }, tx);
   });
 }
@@ -280,9 +338,10 @@ export async function removeHonorInstructor(eventId: string, instructorId: strin
     if (updated.count === 0) throw new HonorInstructorError("INSTRUCTOR_NOT_FOUND", "That instructor could not be found.");
     // Their classes go with their access, so a later invite can't bring old ones back.
     await tx.honorInstructorClass.deleteMany({ where: { instructorId } });
+    await tx.honorInstructorTrack.deleteMany({ where: { instructorId } });
     await writeAuditLog({
       eventId, actorUserId, action: "HONOR_INSTRUCTOR_REMOVED", entityType: "HonorInstructor", entityId: instructorId,
-      summary: "Removed an Honors Weekend instructor.", metadata: { eventId },
+      summary: "Removed an instructor.", metadata: { eventId },
     }, tx);
   });
 }
@@ -297,23 +356,26 @@ export type StaffInstructorRow = {
   /** CURRENT, FLAGGED ("!" counts as not current here), EXPIRED, MISSING or NOT_COMPLIANT. */
   sterlingState: string;
   offeringIds: string[];
+  /** Training track choices they teach. */
+  tracks: string[];
   /** How the instructor hears about youth joining or leaving their classes (#1098). Staff see it; only the instructor sets it. */
   classChangeEmails: ClassChangeEmailChoice;
 };
 
-export async function listHonorInstructors(eventId: string): Promise<{ instructors: StaffInstructorRow[]; classes: Array<{ id: string; label: string }> }> {
+export async function listHonorInstructors(eventId: string): Promise<{ instructors: StaffInstructorRow[]; classes: Array<{ id: string; label: string }>; tracks: TrackChoice[] }> {
   const prisma = getPrisma();
-  const [rows, offerings] = await Promise.all([
+  const [rows, offerings, tracks] = await Promise.all([
     prisma.honorInstructor.findMany({
       where: { eventId, revokedAt: null },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, email: true, personId: true, sentAt: true, acceptedAt: true, revokedAt: true, classChangeEmails: true, classes: { select: { offeringId: true } } },
+      select: { id: true, name: true, email: true, personId: true, sentAt: true, acceptedAt: true, revokedAt: true, classChangeEmails: true, classes: { select: { offeringId: true } }, tracks: { orderBy: { createdAt: "asc" }, select: { choice: true } } },
     }),
     prisma.honorOffering.findMany({
       where: { eventId },
       orderBy: [{ session: { sortOrder: "asc" } }, { createdAt: "asc" }],
       select: { id: true, span: true, session: { select: { name: true } }, site: { select: { name: true } }, teacherName: true, honors: offeringHonorsSelect },
     }),
+    listEventTrackChoices(eventId),
   ]);
   const instructors = await Promise.all(rows.map(async (row) => {
     const sterlingState = await currentCheckStateForPerson(row.personId);
@@ -326,6 +388,7 @@ export async function listHonorInstructors(eventId: string): Promise<{ instructo
     sterlingCurrent: sterlingIsCurrent(sterlingState),
     sterlingState,
     offeringIds: row.classes.map((entry) => entry.offeringId),
+    tracks: row.tracks.map((entry) => entry.choice),
     classChangeEmails: row.classChangeEmails,
   };
   }));
@@ -336,6 +399,7 @@ export async function listHonorInstructors(eventId: string): Promise<{ instructo
       label: [summarizeOfferingHonors(offering.honors).honorName, offering.span === "ALL_SESSIONS" ? "All sessions" : offering.session?.name, offering.site?.name]
         .filter(Boolean).join(" · "),
     })),
+    tracks,
   };
 }
 
@@ -346,20 +410,28 @@ export type InstructorInviteForAccount = { id: string; eventName: string; classN
 /** Invites waiting on this verified email, for the account page (accepted only by the person themselves). */
 export async function listInstructorInvitesForAccount(verifiedEmail: string, now = new Date()): Promise<InstructorInviteForAccount[]> {
   const rows = await getPrisma().honorInstructor.findMany({
-    where: { email: verifiedEmail.trim().toLowerCase(), acceptedAt: null, revokedAt: null, classes: { some: {} } },
+    where: { email: verifiedEmail.trim().toLowerCase(), acceptedAt: null, revokedAt: null, ...HAS_TEACHING_ASSIGNMENT },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
+      eventId: true,
       event: { select: { name: true, endsAt: true } },
       classes: { select: { offering: { select: { honors: offeringHonorsSelect } } } },
+      tracks: { orderBy: { createdAt: "asc" }, select: { choice: true } },
     },
   });
-  return rows
+  return Promise.all(rows
     .filter((row) => instructorMarksOpen(row.event.endsAt, now))
-    .map((row) => ({
-      id: row.id,
-      eventName: row.event.name,
-      classNames: row.classes.map((entry) => summarizeOfferingHonors(entry.offering.honors).honorName),
+    .map(async (row) => {
+      const choices = row.tracks.length > 0 ? await listEventTrackChoices(row.eventId) : [];
+      return {
+        id: row.id,
+        eventName: row.event.name,
+        classNames: [
+          ...row.classes.map((entry) => summarizeOfferingHonors(entry.offering.honors).honorName),
+          ...row.tracks.map((entry) => trackLabel(choices, entry.choice)),
+        ],
+      };
     }));
 }
 
@@ -371,7 +443,7 @@ export async function hasTeachingAssignment(account: { id: string; verifiedEmail
   const rows = await getPrisma().honorInstructor.findMany({
     where: {
       revokedAt: null,
-      classes: { some: {} },
+      AND: [HAS_TEACHING_ASSIGNMENT],
       OR: [
         { attendeeAccountId: account.id, acceptedAt: { not: null } },
         { email: account.verifiedEmail.trim().toLowerCase(), acceptedAt: null },
@@ -406,7 +478,7 @@ export async function acceptInstructorInvite(instructorId: string, account: { id
       action: "HONOR_INSTRUCTOR_ACCEPTED",
       entityType: "HonorInstructor",
       entityId: invite.id,
-      summary: "An Honors Weekend instructor accepted their invite.",
+      summary: "An instructor accepted their invite.",
       metadata: { eventId: invite.eventId, actorAttendeeAccountId: account.id },
     }, tx);
     return { instructorId: invite.id };
@@ -462,9 +534,14 @@ export async function setInstructorClassChangeEmails(accountId: string, instruct
   return { classChangeEmails: saved.classChangeEmails };
 }
 
-/** Whether this account teaches any class: a cheap check for the account home page. */
-export async function accountIsInstructor(accountId: string) {
-  return (await getPrisma().honorInstructor.count({ where: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null, classes: { some: {} } } })) > 0;
+/**
+ * What this account teaches, a cheap check for the account home page: "classes" when it teaches any class, "tracks"
+ * when it only has training tracks, false when it teaches nothing.
+ */
+export async function accountIsInstructor(accountId: string): Promise<false | "classes" | "tracks"> {
+  const teaching = { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null };
+  if (await getPrisma().honorInstructor.count({ where: { ...teaching, classes: { some: {} } } }) > 0) return "classes";
+  return await getPrisma().honorInstructor.count({ where: { ...teaching, tracks: { some: {} } } }) > 0 ? "tracks" : false;
 }
 
 export type InstructorClassSummary = {
@@ -476,8 +553,23 @@ export type InstructorClassSummary = {
   editable: boolean;
 };
 
-/** The classes this account teaches: class names only, no person data. */
-export async function listInstructorClasses(accountId: string, now = new Date()): Promise<{ classes: InstructorClassSummary[]; sterlingCurrent: boolean | null }> {
+export type InstructorTrackSummary = { trackId: string; name: string; eventName: string; open: boolean };
+
+/** The classes and training tracks this account teaches: names only, no person data. */
+export async function listInstructorClasses(accountId: string, now = new Date()): Promise<{ classes: InstructorClassSummary[]; tracks: InstructorTrackSummary[]; sterlingCurrent: boolean | null }> {
+  const trackRecords = await getPrisma().honorInstructorTrack.findMany({
+    where: { instructor: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null } },
+    orderBy: [{ instructor: { event: { startsAt: "asc" } } }, { createdAt: "asc" }],
+    select: { id: true, choice: true, instructor: { select: { personId: true, eventId: true, event: { select: { name: true, endsAt: true } } } } },
+  });
+  const choicesByEvent = new Map(await Promise.all([...new Set(trackRecords.map((row) => row.instructor.eventId))]
+    .map(async (eventId) => [eventId, await listEventTrackChoices(eventId)] as const)));
+  const tracks = trackRecords.map((row) => ({
+    trackId: row.id,
+    name: trackLabel(choicesByEvent.get(row.instructor.eventId) ?? [], row.choice),
+    eventName: row.instructor.event.name,
+    open: instructorMarksOpen(row.instructor.event.endsAt, now),
+  }));
   const rows = await getPrisma().honorInstructorClass.findMany({
     where: { instructor: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null } },
     orderBy: [{ offering: { event: { startsAt: "asc" } } }, { offering: { session: { sortOrder: "asc" } } }],
@@ -493,7 +585,7 @@ export async function listInstructorClasses(accountId: string, now = new Date())
       },
     },
   });
-  const personIds = [...new Set(rows.map((row) => row.instructor.personId))];
+  const personIds = [...new Set([...rows.map((row) => row.instructor.personId), ...trackRecords.map((row) => row.instructor.personId)])];
   const states = await Promise.all(personIds.map(async (personId) => sterlingIsCurrent(await currentCheckStateForPerson(personId, now))));
   return {
     classes: rows.map((row) => ({
@@ -504,6 +596,7 @@ export async function listInstructorClasses(accountId: string, now = new Date())
       eventName: row.offering.event.name,
       editable: instructorMarksOpen(row.offering.event.endsAt, now),
     })),
+    tracks,
     sterlingCurrent: personIds.length === 0 ? null : states.every(Boolean),
   };
 }
@@ -586,6 +679,30 @@ export async function getInstructorRoster(accountId: string, offeringId: string,
 }
 
 /**
+ * One training track's roster for the signed-in instructor: name and club only, nothing to mark. It starts from the
+ * account's own track row, so a track that isn't theirs is the same 404 as a class that isn't.
+ */
+export async function getInstructorTrackRoster(accountId: string, trackId: string, now = new Date()) {
+  const row = await getPrisma().honorInstructorTrack.findFirst({
+    where: { id: trackId, instructor: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null } },
+    select: { choice: true, instructor: { select: { personId: true, eventId: true, event: { select: { name: true, endsAt: true } } } } },
+  });
+  if (!row) throw new HonorInstructorError("NOT_ASSIGNED", TRACK_NOT_YOURS_MESSAGE);
+  if (!instructorMarksOpen(row.instructor.event.endsAt, now)) throw new HonorInstructorError("ROSTER_CLOSED", "This roster has closed.");
+  const [choices, rows, sterling] = await Promise.all([
+    listEventTrackChoices(row.instructor.eventId),
+    loadTrackRoster(row.instructor.eventId, row.choice),
+    currentCheckStateForPerson(row.instructor.personId, now),
+  ]);
+  return {
+    name: trackLabel(choices, row.choice),
+    eventName: row.instructor.event.name,
+    rows,
+    sterlingWarning: sterlingIsCurrent(sterling) ? null : STERLING_TRACK_WARNING_MESSAGE,
+  };
+}
+
+/**
  * What the instructor is teaching (#833): the class's own limits and, for each honor it teaches, what the honor is and
  * its requirement text. Catalog facts only, nothing about any person; the same assignment check as the roster.
  */
@@ -608,7 +725,7 @@ export async function getInstructorClassInfo(accountId: string, offeringId: stri
   return {
     capacity: offering.capacity,
     minimumAge: offering.minimumAge,
-    minimumClassLevel: offering.minimumClassLevel ? clubClassLevelLabels[offering.minimumClassLevel] : null,
+    minimumClassLevel: offering.minimumClassLevel ? anyClubClassLevelLabels[offering.minimumClassLevel] : null,
     requirementNote: offering.requirementNote,
     prerequisites: offering.prerequisites.map((row) => row.honor.name).sort((a, b) => a.localeCompare(b)),
     honors: await Promise.all(offering.honors.map(async ({ honor }) => ({ ...honor, requirements: await getHonorRequirements(honor.id) }))),

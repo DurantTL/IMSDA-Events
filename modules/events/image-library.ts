@@ -556,7 +556,7 @@ export async function keepHeaderImageInLibrary(eventId: string, assetId: string,
 export async function keepPublishedHeaderImagesForEvent(eventId: string): Promise<void> {
   try {
     const sections = await getPrisma().eventContentSection.findMany({
-      where: { eventId, kind: "HERO", isPublished: true },
+      where: { eventId, pageId: null, kind: "HERO", isPublished: true },
       select: { data: true },
     });
     for (const section of sections) {
@@ -577,7 +577,7 @@ export async function keepPublishedHeaderImagesForEvent(eventId: string): Promis
 export async function syncHeaderImagesToLibrary() {
   const prisma = getPrisma();
   const sections = await prisma.eventContentSection.findMany({
-    where: { kind: "HERO", isPublished: true, event: { isPublished: true, archivedAt: null } },
+    where: { kind: "HERO", pageId: null, isPublished: true, event: { isPublished: true, archivedAt: null } },
     select: { eventId: true, data: true },
   });
   const counts = { added: 0, alreadyThere: 0, skipped: 0 };

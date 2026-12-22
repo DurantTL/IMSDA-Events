@@ -67,6 +67,7 @@ async function loadLanding(
       teamSettings: { select: { eventId: true } },
       generalRegistrationLinkEnabled: true,
       website: { select: { isEnabled: true, menu: true } },
+      websitePages: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, title: true, slug: true, isPublished: true } },
       announcements: {
         where: {
           status: "PUBLISHED",
@@ -190,11 +191,15 @@ async function loadLanding(
 
   // The event website look (#2288). The public page uses it only when it is on; a preview shows it once staff have saved
   // its settings, so it can be checked before it is turned on. The theme is read only then.
-  const website = event.website && (event.website.isEnabled || target.kind === "preview")
+  // Extra pages (#2312): visitors get the published ones; a preview gets all of them, so it shows the website look even
+  // before the settings are first saved.
+  const pages = (event.websitePages ?? []).filter((page) => target.kind === "preview" || page.isPublished);
+  const website = (event.website && (event.website.isEnabled || target.kind === "preview")) || (target.kind === "preview" && pages.length > 0)
     ? {
-      isEnabled: event.website.isEnabled,
-      menu: parseEventWebsiteMenu(event.website.menu),
+      isEnabled: event.website?.isEnabled ?? false,
+      menu: parseEventWebsiteMenu(event.website?.menu),
       theme: await getPublishedThemeRow(event.id),
+      pages,
     }
     : null;
 
@@ -253,6 +258,27 @@ export async function isArchivedPublicEventSlug(slug: string) {
     select: { id: true },
   });
   return event !== null;
+}
+
+/**
+ * One extra page of an event website (#2312) with its published blocks, or null. The caller has already loaded the
+ * event's public landing, which is what says the event is published, not archived and its website on.
+ */
+export async function getPublicEventWebsitePage(eventSlug: string, pageSlug: string) {
+  const page = await getPrisma().eventWebsitePage.findFirst({
+    where: { slug: pageSlug, isPublished: true, event: { slug: eventSlug, isPublished: true, archivedAt: null, website: { isEnabled: true } } },
+    select: { id: true, eventId: true, title: true, slug: true, isPublished: true },
+  });
+  return page ? { ...page, sections: await listPublishedEventContentSections(page.eventId, page.id) } : null;
+}
+
+/** One extra page for a preview link: published or not, with every block. */
+export async function getEventPreviewWebsitePage(eventId: string, pageSlug: string) {
+  const page = await getPrisma().eventWebsitePage.findFirst({
+    where: { eventId, slug: pageSlug },
+    select: { id: true, title: true, slug: true, isPublished: true },
+  });
+  return page ? { ...page, sections: await listEventContentSections(eventId, page.id) } : null;
 }
 
 /** The landing for a private preview link (#1514): the event whether or not it is published, with every section. */

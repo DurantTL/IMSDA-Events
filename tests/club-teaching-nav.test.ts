@@ -41,7 +41,7 @@ describe("hasTeachingAssignment", () => {
     await expect(hasTeachingAssignment(account, now)).resolves.toBe(false);
     expect(findMany.mock.calls[0]![0].where).toEqual({
       revokedAt: null,
-      classes: { some: {} },
+      AND: [{ OR: [{ classes: { some: {} } }, { tracks: { some: {} } }] }],
       OR: [
         { attendeeAccountId: "account-1", acceptedAt: { not: null } },
         { email: "lead@example.org", acceptedAt: null },

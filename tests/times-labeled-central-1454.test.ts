@@ -202,7 +202,7 @@ const allowed: Record<string, string> = {
   "modules/events/event-times.ts": "localClockTime returns a machine HH:MM for time inputs, not a display string",
   "modules/meals/scanner-import.ts": "zoneParts reads wall-clock parts to find the event-local date; never shown",
   "modules/calendar/ics-import.ts": "reads wall-clock parts of an imported ICS instant; never shown",
-  "modules/club-calendar/ics.ts": "reads wall-clock parts to convert a Central time to UTC for the feed; never shown",
+  "modules/club-calendar/local-time.ts": "reads wall-clock parts to convert a Central time to UTC for the feed and family reminders; never shown",
 };
 
 /**

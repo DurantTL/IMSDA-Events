@@ -27,6 +27,8 @@ import { EVENT_GUIDE_STARTER_EVENT } from "@/components/event-content-starter-bu
 import { EventPagePreviewLinkPanel } from "@/components/event-page-preview-link-panel";
 import { EventPageVersionsPanel } from "@/components/event-page-versions-panel";
 import { EventWebsitePanel } from "@/components/event-website-panel";
+import { EventWebsitePagesPanel } from "@/components/event-website-pages-panel";
+import type { EventWebsitePageRecord } from "@/modules/events/website-pages";
 import type { EventWebsiteInput } from "@/modules/events/website";
 import { centralLocalToIso, centralScheduleLabel, isoToCentralLocal } from "@/modules/events/content-schedule";
 import publishing from "@/components/event-page-publishing.module.css";
@@ -292,7 +294,12 @@ export function EventContentWorkspace({
   initialWebsite = { isEnabled: false, menu: [] },
   hasPublishedLook = false,
   websiteSaved = false,
+  initialPages = [],
+  page,
 }: {
+  initialPages?: EventWebsitePageRecord[];
+  /** Set when editing one extra page (#2312): the same section editor, saved to that page alone. */
+  page?: EventWebsitePageRecord;
   initialWebsite?: EventWebsiteInput;
   hasPublishedLook?: boolean;
   /** False until the event website settings have been saved once. */
@@ -338,10 +345,14 @@ export function EventContentWorkspace({
   const dirty = JSON.stringify(sections) !== JSON.stringify(saved);
   // The event website panel keeps its own edits and Save button; the page's leave warning covers both.
   const [websiteDirty, setWebsiteDirty] = useState(false);
+  const [pagesDirty, setPagesDirty] = useState(false);
+  const [pages, setPages] = useState(initialPages);
+  const [websiteEnabled, setWebsiteEnabled] = useState(initialWebsite.isEnabled);
+  const contentUrl = page ? `/api/events/${eventId}/content/pages/${page.id}/content` : `/api/events/${eventId}/content`;
   // Unsaved page edits are backed up in this browser and come back after a reload (#1263).
   const [backupVersion] = useState(() => shortHash(JSON.stringify(initialSections)));
   const editBackup = useLocalEditDraft({
-    storageKey: editDraftKey("event-content", eventId),
+    storageKey: editDraftKey("event-content", page ? `${eventId}:${page.id}` : eventId),
     version: backupVersion,
     value: sections,
     dirty,
@@ -360,7 +371,7 @@ export function EventContentWorkspace({
   // editor to fix it rather than strip it to nothing.
   const deleteBlockedLocally = dirty && (pendingImpact?.emptiedTitles.length ?? 0) > 0;
   const allowNextNavigation = useUnsavedChangesGuard(
-    dirty || websiteDirty,
+    dirty || websiteDirty || pagesDirty,
     "This event page has unsaved changes. Leave and discard them?",
   );
 
@@ -475,7 +486,7 @@ export function EventContentWorkspace({
     setDeleteError("");
     try {
       const savedAtStart = saved;
-      const response = await fetch(`/api/events/${eventId}/assets/${asset.id}`, { method: "DELETE" });
+      const response = await fetch(`/api/events/${eventId}/assets/${asset.id}${page ? `?page=${encodeURIComponent(page.id)}` : ""}`, { method: "DELETE" });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.assets || !result.sections) {
         throw new Error(result.message ?? "That file could not be deleted.");
@@ -526,7 +537,7 @@ export function EventContentWorkspace({
     setNotice("");
     setSiteUpdating(false);
     try {
-      const response = await submitJson(`/api/events/${eventId}/content`, { sections: sections.map(sectionPayload) }, { method: "PUT" });
+      const response = await submitJson(contentUrl, { sections: sections.map(sectionPayload) }, { method: "PUT" });
       // A restart: the page edits stay and Try again saves them (#1263).
       if (response.unavailable) {
         setSiteUpdating(unavailableMessage(response));
@@ -549,7 +560,11 @@ export function EventContentWorkspace({
         .then((assetsResult) => { if (assetsResult?.assets) setAssets(assetsResult.assets); })
         .catch(() => undefined);
       const published = next.filter((section) => section.isPublished).length;
-      setNotice(`Saved. ${published} section${published === 1 ? "" : "s"} visible on the public event page.`);
+      setNotice(!page
+        ? `Saved. ${published} section${published === 1 ? "" : "s"} visible on the public event page.`
+        : page.isPublished && websiteEnabled
+          ? `Saved. ${published} section${published === 1 ? "" : "s"} visible on this page.`
+          : `Saved. ${published} section${published === 1 ? " is" : "s are"} published; visitors see them once the page is published and the event website is on.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The event page could not be saved.");
     } finally {
@@ -626,8 +641,10 @@ export function EventContentWorkspace({
         <div className={`${styles.sectionsHead} ${styles.anchorTarget}`} id="event-content-sections">
           <h2>Sections</h2>
           <p>
-            Speaker bios, seminar descriptions, lodging, schedules, and downloads for {eventName}.
-            Each section publishes on its own, so a half-written one can wait while the rest goes live.
+            {page
+              ? <>What the extra page &quot;{page.title}&quot; says. Each section publishes on its own, and the page itself is published from the event page editor.</>
+              : <>Speaker bios, seminar descriptions, lodging, schedules, and downloads for {eventName}.
+                Each section publishes on its own, so a half-written one can wait while the rest goes live.</>}
           </p>
         </div>
         {sections.map((section, index) => (
@@ -735,7 +752,7 @@ export function EventContentWorkspace({
 
             {isNewBlockKind(section.kind) && section.kind !== "CUSTOM_HTML" && (
               <>
-                {canPlaceOnRegistrationForm(section.kind) && (
+                {!page && canPlaceOnRegistrationForm(section.kind) && (
                   <label>
                     Show this block
                     <select
@@ -757,17 +774,19 @@ export function EventContentWorkspace({
 
             {isInfoCardKind(section.kind) && (
               <>
-                <label>
-                  Show this card
-                  <select
-                    value={section.placement ?? "PUBLIC_PAGE"}
-                    onChange={(event) => updateSection(index, { placement: event.target.value as EventContentPlacement })}
-                  >
-                    <option value="PUBLIC_PAGE">On the public event page</option>
-                    <option value="REGISTRATION_FORM">At the top of the registration form</option>
-                    <option value="BOTH">On both</option>
-                  </select>
-                </label>
+                {!page && (
+                  <label>
+                    Show this card
+                    <select
+                      value={section.placement ?? "PUBLIC_PAGE"}
+                      onChange={(event) => updateSection(index, { placement: event.target.value as EventContentPlacement })}
+                    >
+                      <option value="PUBLIC_PAGE">On the public event page</option>
+                      <option value="REGISTRATION_FORM">At the top of the registration form</option>
+                      <option value="BOTH">On both</option>
+                    </select>
+                  </label>
+                )}
                 <details className="event-info-card-preview">
                   <summary>Preview this card</summary>
                   <EventInfoCards
@@ -875,26 +894,40 @@ export function EventContentWorkspace({
           </div>
         </section>
 
-        <div className={`event-savebar${dirty ? " is-pinned" : ""} ${styles.saveBar}`} role="region" aria-label="Save event page">
+        <div className={`event-savebar${dirty ? " is-pinned" : ""} ${styles.saveBar}`} role="region" aria-label={page ? "Save page" : "Save event page"}>
           <p className={styles.status} aria-live="polite">
             {dirty ? <span className="unsaved-dot">Unsaved changes</span> : "No unsaved changes."}
           </p>
           <button className="primary-button" type="submit" disabled={saving || !dirty}>
-            <Save size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save event page"}
+            <Save size={16} aria-hidden="true" /> {saving ? "Saving…" : page ? "Save page" : "Save event page"}
           </button>
         </div>
       </form>
 
-      <EventWebsitePanel
-        eventId={eventId}
-        initial={initialWebsite}
-        everSaved={websiteSaved}
-        sections={saved}
-        hasPublishedLook={hasPublishedLook}
-        onDirtyChange={setWebsiteDirty}
-      />
-      <EventPagePreviewLinkPanel eventId={eventId} dirty={dirty || websiteDirty} />
-      <EventPageVersionsPanel eventId={eventId} refreshKey={versionsRefresh} dirty={dirty} onRestored={onVersionRestored} />
+      {!page && (
+        <>
+          <EventWebsitePanel
+            eventId={eventId}
+            initial={initialWebsite}
+            everSaved={websiteSaved}
+            sections={saved}
+            pages={pages}
+            hasPublishedLook={hasPublishedLook}
+            onDirtyChange={setWebsiteDirty}
+            onSaved={(next) => setWebsiteEnabled(next.isEnabled)}
+          />
+          <EventWebsitePagesPanel
+            eventId={eventId}
+            eventSlug={eventSlug}
+            pages={pages}
+            websiteEnabled={websiteEnabled}
+            onPagesChange={setPages}
+            onDirtyChange={setPagesDirty}
+          />
+          <EventPagePreviewLinkPanel eventId={eventId} dirty={dirty || websiteDirty} />
+          <EventPageVersionsPanel eventId={eventId} refreshKey={versionsRefresh} dirty={dirty} onRestored={onVersionRestored} />
+        </>
+      )}
 
       <ConfirmDialog
         busy={false}

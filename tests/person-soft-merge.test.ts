@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
@@ -79,6 +80,12 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
       }),
     },
     user: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (fixture.users ?? []).find((u) => u.id === where.id) ?? null) },
+    exhibitorContact: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+    exhibitorLead: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    attendeeAccount: { findMany: vi.fn(async () => []) },
+    networkingProfile: { findMany: vi.fn(async () => []), deleteMany: vi.fn(async () => ({ count: 0 })) },
+    networkingMeeting: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    networkingReport: { updateMany: vi.fn(async () => ({ count: 0 })) },
     personAnonymization: { create: vi.fn(async ({ data }: { data: unknown }) => { anonymizations.push(data); return data; }) },
     personMerge: {
       findMany: vi.fn(async ({ where }: { where: { secondaryPersonId?: { in: string[] }; primaryPersonId?: { in: string[] }; id?: { not: string }; state: string } }) =>

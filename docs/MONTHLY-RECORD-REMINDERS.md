@@ -1,6 +1,6 @@
 # Monthly Record reminders (#1895)
 
-Caleb decided on November 11, 2026 that this reminder is sent automatically, and later added a friendly one before the due date. Every other bulk email still waits for a person.
+Caleb decided on November 11, 2026 that this reminder is sent automatically, and later added a friendly one before the due date. Apart from the office's submission summary (below), every other bulk email still waits for a person.
 
 ## What goes out
 
@@ -49,3 +49,11 @@ reminder, people emailed, time sent; no address or name) and a switch for the cu
 turned back on. Each change is audited (`MONTHLY_RECORD_REMINDER_TURNED_OFF` / `_ON`), and each club's send is audited
 (`MONTHLY_RECORD_REMINDER_SENT`). The switch route is `PUT /api/admin/club-reports/monthly-reminders`; only a system
 administrator or an active Clubs Administrator can use it.
+
+## Submission summary to the office
+
+Asked for by Caleb on December 22, 2026. When clubs submit a Monthly Record, the addresses set on **Review monthly records** get
+one email each morning (the first sweep from 6:00 AM Central), only when something was submitted before 6:00 AM that day.
+Each line has the club, month, on time or late, new or resubmitted and a link to the staff record page. No child or member
+names. No addresses (the start) means nothing is kept or sent. A save by staff "acting as" a director counts as the club's;
+staff's own edits do not. A record reopened before the summary waits until it is submitted again.

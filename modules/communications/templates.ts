@@ -1418,6 +1418,17 @@ export function withGroupBilledWording(body: string, isGroup: boolean) {
   return isGroup ? body.replaceAll(DEFAULT_ORGANIZATION_BILLED_SENTENCE, GROUP_BILLED_SENTENCE) : body;
 }
 
+/**
+ * A form with its own billing wording: it replaces the default organization-billed
+ * sentence, and when nothing is priced the "Price" line goes too, so no message
+ * shows an empty price. Wording staff wrote themselves is left as they wrote it.
+ */
+export function withBillingNoteWording(body: string, note: string | null, hasAmounts: boolean) {
+  if (!note) return body;
+  const worded = body.replaceAll(DEFAULT_ORGANIZATION_BILLED_SENTENCE, note);
+  return hasAmounts ? worded : worded.replace(/^- \*\*Price:\*\* \{\{total_amount\}\}\n?/gm, "");
+}
+
 /** One line of plain text: runs of whitespace (a stray line break included) become one space. */
 function singleLine(value: string) {
   return value.replace(/\s+/g, " ").trim();
