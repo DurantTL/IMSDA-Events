@@ -15,6 +15,7 @@ loadEnvConfig(process.cwd());
 // Synthetic values for this run only, when none are configured.
 process.env.SECRET_ENCRYPTION_KEY ||= "verify-parent-signup-synthetic-key-not-a-secret";
 process.env.APP_BASE_URL ||= "http://localhost:3000";
+process.env.ACCOUNT_EMAIL_SENDER_ADDRESS ||= "events@parent-signup.example.test";
 
 const databaseHost = (() => {
   try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; }
@@ -188,6 +189,13 @@ async function main() {
   const draft = await prisma.clubRegistrationDraft.findFirstOrThrow({ where: { eventId, organizationId: draftClub } });
   const draftText = JSON.stringify(draft);
   assert(draftText.includes(added.id) && draftText.includes(offeringId), "the child and the class are in the draft");
+  const draftAnswers = draft.attendeeResponses as Record<string, { shirt_note?: string } | undefined>;
+  assert(draftAnswers[added.id]?.shirt_note === "Small", "the parent's answer is in the draft under the roster member");
+  assert(!draftAnswers[clubAttendeeClientId(added.id)], "and not under a key the draft drops");
+  assert((draft.honorSelections as Record<string, string[]>)[clubAttendeeClientId(added.id)]?.includes(offeringId), "the class pick is under the attendee key");
+  const { findPlacement } = await import("../modules/parent-signups/apply");
+  const placed = await findPlacement(draftClub, eventId, added.id);
+  assert(placed?.kind === "DRAFT" && placed.responses.shirt_note === "Small" && placed.classOfferingIds.includes(offeringId), "and it reads back");
   assert(JSON.stringify(await billed()) === before, "a draft bills nothing");
 
   const addedItem = await itemFor(registeredClub);
@@ -212,7 +220,10 @@ async function main() {
   assert(waiting.status === "PENDING" && waiting.kind === "UPDATE", "back in the queue as an update");
   const rosterNames = async () => (await prisma.clubRosterMember.findMany({ where: { organizationId: registeredClub }, select: { person: { select: { firstName: true } } } })).map((row) => row.person?.firstName);
   assert(!(await rosterNames()).includes("Renamedkid"), "the registered version is unchanged until approved");
-  console.log("ok  changes: contact applies at once, name waits");
+  const conferenceActor = { kind: "CONFERENCE" as const, userId: staffUserId };
+  await expectCode(review.decideSubmission({ eventId }, waiting.id, { decision: "DECLINE", revision: waiting.revision, reason: "Synthetic override reason" }, conferenceActor, now), "NOT_POSSIBLE", "a change waiting for the director can't be overridden");
+  assert(await seated() === 2, "the approved child stays on the registration");
+  console.log("ok  changes: contact applies at once, name waits, no override while waiting");
 
   // 5. Staff override needs a reason; declining an approved child takes them off the event.
   await review.decideSubmission({ eventId, organizationId: registeredClub }, waiting.id, { decision: "APPROVE", revision: waiting.revision, reason: "" }, director, now);
@@ -228,6 +239,52 @@ async function main() {
   const logged = JSON.stringify(await prisma.auditLog.findMany({ where: { eventId, action: { startsWith: "PARENT_SIGNUP" } } }));
   assert(!logged.includes("2015-05-04") && !logged.includes("Psuchild") && !logged.includes("Small"), "no name, birth date or answer in the audit trail");
   console.log("ok  staff override: reason required, removed, audited");
+
+  // The conference's decline stands: a parent's later change, or sending it again, doesn't put it back in the director's queue.
+  await parents.editParentSignup(statusToken, { ...(await parents.resolveParentStatus(statusToken, now)).values, childFirstName: "Againkid" }, now);
+  assert((await itemFor(registeredClub)).status === "DECLINED", "a later change stays not approved");
+  const counted = await prisma.clubParentSubmission.count({ where: { eventId } });
+  await parents.submitParentSignup(second.token, child(second.key, "Againkid"), now);
+  assert(await prisma.clubParentSubmission.count({ where: { eventId } }) === counted, "sending the child again adds nothing");
+  console.log("ok  conference decline: a parent's change or resend can't reopen it");
+
+  // Sending the same child again emails the private link again to the address on file, no more than every ten minutes.
+  const sent = () => prisma.messageOutbox.count({ where: { recipientEmail: `${P}-parent@example.test`, templateKey: "PARENT_SIGNUP_RECEIVED" } });
+  const beforeResend = await sent();
+  await parents.submitParentSignup(second.token, child(second.key, "Againkid"), now);
+  assert(await sent() === beforeResend, "not twice within ten minutes");
+  await prisma.messageOutbox.updateMany({ where: { recipientEmail: `${P}-parent@example.test` }, data: { createdAt: new Date(Date.now() - 3_600_000) } });
+  await parents.submitParentSignup(second.token, child(second.key, "Againkid"), now);
+  assert(await sent() === beforeResend + 1, "the link is emailed again");
+  console.log("ok  resend: the status link goes to the address on file");
+
+  // A class rule the child doesn't clearly meet is refused before anything is written.
+  await prisma.honorOffering.update({ where: { id: offeringId }, data: { minimumClassLevel: "GUIDE" } });
+  await parents.submitParentSignup(second.token, child(second.key, "Levelkid", picks), now);
+  const levelItem = (await review.getDirectorQueue(registeredClub, eventId)).items.find((item) => item.childName.includes("Levelkid"))!;
+  const writes = async () => JSON.stringify([
+    await seated(),
+    await prisma.clubRosterMember.count({ where: { organizationId: registeredClub } }),
+    await prisma.registrationOperation.count({ where: { eventId } }),
+    await prisma.messageOutbox.count(),
+  ]);
+  const untouched = await writes();
+  await expectCode(review.decideSubmission({ eventId, organizationId: registeredClub }, levelItem.id, { decision: "APPROVE", revision: levelItem.revision, reason: "" }, director, now), "CLASS_RULE", "a class level refuses the approval");
+  assert(await writes() === untouched, "nothing was added, removed or emailed");
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, levelItem.id, { decision: "APPROVE", revision: levelItem.revision, reason: "", skipClassIds: [offeringId] }, director, now);
+  assert(await seated() === 2 && await prisma.honorEnrollment.count({ where: { offeringId, registration: { clubRegistration: { organizationId: registeredClub } } } }) === 0, "approved without the class");
+  await parents.submitParentSignup(second.token, child(second.key, "Confirmkid", picks), now);
+  const confirmItem = (await review.getDirectorQueue(registeredClub, eventId)).items.find((item) => item.childName.includes("Confirmkid"))!;
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, confirmItem.id, { decision: "APPROVE", revision: confirmItem.revision, reason: "", confirmClassIds: [offeringId] }, director, now);
+  assert(await prisma.honorEnrollment.count({ where: { offeringId, levelConfirmedByDirector: true, registration: { clubRegistration: { organizationId: registeredClub } } } }) === 1, "the director's confirmation is recorded");
+  await prisma.honorOffering.update({ where: { id: offeringId }, data: { minimumClassLevel: null } });
+  // Take the two extra children off again so the invitation checks start from one person.
+  for (const id of [levelItem.id, confirmItem.id]) {
+    const item = (await review.getDirectorQueue(registeredClub, eventId)).items.find((entry) => entry.id === id)!;
+    await review.decideSubmission({ eventId }, id, { decision: "DECLINE", revision: item.revision, reason: "Synthetic override reason" }, conference, now);
+  }
+  assert(await seated() === 1, "both taken off again");
+  console.log("ok  class rules: refused before any write, then approved without or with confirmation");
 
   // 6. Completion invitations: one child, one event, one use, and nothing from the roster beyond the first name.
   const invitations = await import("../modules/parent-signups/invitations");

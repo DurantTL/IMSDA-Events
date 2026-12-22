@@ -46,14 +46,17 @@
 
 .list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  margin: 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--line);
@@ -78,8 +81,51 @@
   list-style: none;
 }
 
+.item summary {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.problems {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.field select,
+.field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+/* The shared question inputs: their tick boxes keep a full-size tap target on the parent's form. */
+.form :global(.checkbox-label) {
+  min-height: 44px;
+  align-items: center;
+}
+
+.form :global(.checkbox-label-text small) {
+  display: block;
+  margin: 4px 0 0;
+}
+
+.form :global(.checkbox-label input) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 4px;
   max-width: 32rem;
 }
@@ -95,4 +141,10 @@
   flex: none;
   width: 20px;
   height: 20px;
+}
+
+/* Result messages in the queue and cards stay at the staff text floor. */
+.item > :global(.inline-notice),
+.card > :global(.inline-notice) {
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
 }

@@ -1,15 +1,20 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
+import { FormMessage, savedMessage } from "@/components/form-message";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { BirthDateField } from "@/components/birth-date-field";
 import { FieldInput } from "@/components/club-form-fill-in";
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { HoneypotField } from "@/components/honeypot-field";
+import { PhoneInput } from "@/components/phone-input";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { SubmitButton } from "@/components/submit-button";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
-import { isFieldVisible, typedAnswerProblem, type RegistrationFormDefinition } from "@/modules/forms/definition";
-import { RELATIONSHIPS } from "@/modules/parent-signups/domain";
+import { isFieldRequired, isFieldVisible, typedAnswerProblem, type RegistrationFormDefinition } from "@/modules/forms/definition";
+import { parentContactSchema, RELATIONSHIPS } from "@/modules/parent-signups/domain";
 import type { ParentClassOption } from "@/modules/parent-signups/public";
 import styles from "@/components/parent-signup.module.css";
 
@@ -50,6 +55,8 @@ export function ParentSignupForm(props: Props) {
   const [website, setWebsite] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const summary = useFormErrorSummary();
   const [done, setDone] = useState("");
   const [birthDate, setBirthDate] = useState(values.birthDate);
   const [guardian, setGuardian] = useState(props.mode === "edit");
@@ -58,22 +65,71 @@ export function ParentSignupForm(props: Props) {
   const asksBirthDate = props.mode === "new" || (props.mode === "edit" && !props.invited) || props.needsBirthDate;
   const first = props.mode !== "edit";
   const check = useRef<SecurityCheckHandle>(null);
+  const snapshot = JSON.stringify([values, birthDate, registrationKey, guardian]);
+  const [saved, setSaved] = useState(snapshot);
+  useUnsavedChangesGuard(snapshot !== saved && !(done && first));
 
   const set = <Key extends keyof Values>(key: Key, value: Values[Key]) => setValues((current) => ({ ...current, [key]: value }));
   const sessions = [...new Set(props.classes.map((option) => option.sessionKey))];
 
+  const fields = props.definition.sections.flatMap((section) => section.fields);
+  const targetFor = (key: string) => {
+    const question = fields.find((field) => field.key === key);
+    if (question) return `club-form-${question.id}`;
+    return key === "birthDate" ? "birthDate-input" : `parent-${key}`;
+  };
+
+  /** What the browser can see is missing or wrong, in page order. The server checks everything again. */
+  function findProblems() {
+    const found: Array<{ key: string; label: string; message: string }> = [];
+    const need = (key: string, label: string, value: string, message: string) => {
+      if (!value.trim()) found.push({ key, label, message });
+    };
+    if (props.mode === "new") need("registrationKey", "Registration key", registrationKey, "Enter the registration key.");
+    if (!invited) {
+      need("childFirstName", "First name", values.childFirstName, "Enter the child's first name.");
+      need("childLastName", "Last name", values.childLastName, "Enter the child's last name.");
+    }
+    if (asksBirthDate) need("birthDate", "Birth date", birthDate, "Enter the child's birth date.");
+    if (!invited) need("gender", "Gender", values.gender, "Choose Male or Female.");
+    for (const [key, label] of [["parentName", "Your name"], ["parentEmail", "Email"], ["parentPhone", "Phone"]] as const) {
+      const checked = parentContactSchema.shape[key].safeParse(values[key]);
+      if (!checked.success) found.push({ key, label, message: checked.error.issues[0]!.message });
+    }
+    if (invited) {
+      need("relationship", "Relationship", values.relationship ?? "", "Choose your relationship to the child.");
+      if (!guardian) found.push({ key: "guardian", label: "Parent or guardian", message: "Tick that you are the child's parent or guardian." });
+    }
+    for (const field of fields.filter((entry) => isFieldVisible(entry, values.answers))) {
+      const value = values.answers[field.key];
+      const empty = value === undefined || value === null || value === "" || value === false || (Array.isArray(value) && value.length === 0);
+      const message = isFieldRequired(field, values.answers) && empty ? "Answer this question." : typedAnswerProblem(field, value);
+      if (message) found.push({ key: field.key, label: field.label, message });
+    }
+    return found;
+  }
+
+  function show(found: Array<{ key: string; label: string; message: string }>) {
+    setProblems(Object.fromEntries(found.map((entry) => [entry.key, entry.message])));
+    summary.show(found.map((entry) => ({ targetId: targetFor(entry.key), message: summaryMessage(entry.label, entry.message) })));
+  }
+
   async function send() {
     if (saving) return;
-    if (asksBirthDate && !birthDate) {
-      setError("Enter the child's birth date.");
+    setError("");
+    setDone("");
+    const found = findProblems();
+    if (found.length > 0) {
+      show(found);
       return;
     }
+    setProblems({});
+    summary.clear();
     if (first && !check.current?.require("Send sign-up")) return;
     setSaving(true);
     setError("");
     setDone("");
-    const sections = props.definition.sections.flatMap((section) => section.fields);
-    const answers = Object.fromEntries(sections.filter((field) => isFieldVisible(field, values.answers) && values.answers[field.key] !== undefined).map((field) => [field.key, values.answers[field.key]]));
+    const answers = Object.fromEntries(fields.filter((field) => isFieldVisible(field, values.answers) && values.answers[field.key] !== undefined).map((field) => [field.key, values.answers[field.key]]));
     const contact = { parentName: values.parentName, parentEmail: values.parentEmail, parentPhone: values.parentPhone };
     const payload = invited
       ? { ...contact, birthDate, answers, classOfferingIds: values.classOfferingIds, relationship: values.relationship ?? "", guardian }
@@ -95,18 +151,28 @@ export function ParentSignupForm(props: Props) {
       }
       if (first && !response.ok && check.current?.isRejection(response.body)) return;
       if (!response.ok) {
-        setError(typeof response.body.message === "string" ? response.body.message : "That could not be sent.");
+        const message = typeof response.body.message === "string" ? response.body.message : "That could not be sent.";
+        const issues = Array.isArray(response.body.issues) ? response.body.issues as Array<{ key: string; message: string }> : [];
+        const keyed = response.body.error === "KEY_REFUSED" ? [{ key: "registrationKey", message }] : issues;
+        if (keyed.length > 0) show(keyed.map((issue) => ({ key: issue.key, label: fields.find((field) => field.key === issue.key)?.label ?? "", message: issue.message })));
+        else setError(message);
         return;
       }
+      setSaved(snapshot);
       if (first) {
-        setDone("Your sign-up was sent to the club. Nothing is final until the director approves it. Check your email for a private link to see the status or make a change.");
+        setDone(props.mode === "new"
+          ? "Your sign-up was sent to the club. Nothing is final until the director approves it. Check your email for a private link to see the status or make a change. If this child was already sent in, use the link we emailed."
+          : "Your sign-up was sent to the club. Nothing is final until the director approves it. Check your email for a private link to see the status or make a change.");
         return;
       }
       if (response.body.needsApproval === true) {
         setRevision((current) => current + 1);
-        setDone("Your change was saved. The director has to approve it before it counts.");
+        setDone(savedMessage("The director has to approve your change before it counts."));
+      } else if (response.body.notApproved === true) {
+        setRevision((current) => current + 1);
+        setDone(savedMessage("This sign-up is still not approved. Contact your club's director."));
       } else {
-        setDone("Your change was saved.");
+        setDone(savedMessage());
       }
     } catch {
       setError("That could not be sent. Check your connection and try again.");
@@ -117,27 +183,31 @@ export function ParentSignupForm(props: Props) {
 
   if (done && first) return <div className="inline-notice success" role="status"><strong>{done}</strong></div>;
 
-  const input = (label: string, key: "childFirstName" | "childLastName" | "parentName" | "parentEmail" | "parentPhone", attributes: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+  const input = (label: string, key: "childFirstName" | "childLastName" | "parentName" | "parentEmail", attributes: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label>
       <span>{label}<span aria-hidden="true">{"\u00a0*"}</span></span>
-      <input maxLength={key === "parentEmail" ? 254 : 80} required value={values[key]} onChange={(event) => set(key, event.target.value)} {...attributes} />
+      <input id={`parent-${key}`} maxLength={key === "parentEmail" ? 254 : 80} required value={values[key]} onChange={(event) => set(key, event.target.value)} {...fieldErrorProps(`parent-${key}-problem`, problems[key])} {...attributes} />
+      <FieldError id={`parent-${key}-problem`}>{problems[key]}</FieldError>
     </label>
   );
 
   return (
     <form
-      className="club-form-fill"
+      className={`club-form-fill ${styles.form}`}
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
         void send();
       }}
     >
+      {summary.items.length > 0 && <FormErrorSummary action="sending" items={summary.items} ref={summary.ref} />}
       {props.mode === "new" && (
         <fieldset className="public-manage-card form-stack" disabled={saving}>
           <ClubFormSectionTitle>Registration key</ClubFormSectionTitle>
           <label>
             <span>Key from your club&apos;s director<span aria-hidden="true">{"\u00a0*"}</span></span>
-            <input autoCapitalize="characters" autoComplete="off" maxLength={20} required value={registrationKey} onChange={(event) => setRegistrationKey(event.target.value)} />
+            <input autoCapitalize="characters" autoComplete="off" id="parent-registrationKey" maxLength={20} required value={registrationKey} onChange={(event) => setRegistrationKey(event.target.value)} {...fieldErrorProps("parent-registrationKey-problem", problems.registrationKey)} />
+            <FieldError id="parent-registrationKey-problem">{problems.registrationKey}</FieldError>
           </label>
         </fieldset>
       )}
@@ -145,39 +215,44 @@ export function ParentSignupForm(props: Props) {
         <ClubFormSectionTitle>Your child</ClubFormSectionTitle>
         {input("First name", "childFirstName")}
         {input("Last name", "childLastName")}
-        <BirthDateField defaultValue={values.birthDate} label={"Birth date\u00a0*"} name="birthDate" onParsedChange={setBirthDate} required />
+        <BirthDateField defaultValue={values.birthDate} label={"Birth date\u00a0*"} error={problems.birthDate} name="birthDate" onParsedChange={setBirthDate} required />
         <label>
           <span>Gender<span aria-hidden="true">{"\u00a0*"}</span></span>
-          <select required value={values.gender} onChange={(event) => set("gender", event.target.value)}>
+          <select id="parent-gender" required value={values.gender} onChange={(event) => set("gender", event.target.value)} {...fieldErrorProps("parent-gender-problem", problems.gender)}>
             <option value="">Choose…</option>
             <option value="FEMALE">Female</option>
             <option value="MALE">Male</option>
           </select>
+          <FieldError id="parent-gender-problem">{problems.gender}</FieldError>
         </label>
       </fieldset>}
       {invited && asksBirthDate && (
         <fieldset className="public-manage-card form-stack" disabled={saving}>
           <ClubFormSectionTitle>Your child</ClubFormSectionTitle>
-          <BirthDateField defaultValue={values.birthDate} label={"Birth date\u00a0*"} name="birthDate" onParsedChange={setBirthDate} required />
+          <BirthDateField defaultValue={values.birthDate} label={"Birth date\u00a0*"} error={problems.birthDate} name="birthDate" onParsedChange={setBirthDate} required />
         </fieldset>
       )}
       <fieldset className="public-manage-card form-stack" disabled={saving}>
         <ClubFormSectionTitle>Parent or guardian</ClubFormSectionTitle>
         {input("Your name", "parentName", { autoComplete: "name", maxLength: 120 })}
         {input("Email", "parentEmail", { type: "email", autoComplete: "email" })}
-        {input("Phone", "parentPhone", { type: "tel", autoComplete: "tel", maxLength: 40 })}
+        <label>
+          <span>Phone<span aria-hidden="true">{"\u00a0*"}</span></span>
+          <PhoneInput error={problems.parentPhone} errorId="parent-parentPhone-problem" id="parent-parentPhone" label="Your phone" onValueChange={(value) => set("parentPhone", value)} required stored={props.mode === "edit" ? props.values.parentPhone : null} value={values.parentPhone} />
+        </label>
         {invited && (
           <>
             <label>
               <span>Your relationship to the child<span aria-hidden="true">{"\u00a0*"}</span></span>
-              <select required value={values.relationship ?? ""} onChange={(event) => set("relationship", event.target.value)}>
+              <select id="parent-relationship" required value={values.relationship ?? ""} onChange={(event) => set("relationship", event.target.value)} {...fieldErrorProps("parent-relationship-problem", problems.relationship)}>
                 <option value="">Choose…</option>
                 {RELATIONSHIPS.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
+              <FieldError id="parent-relationship-problem">{problems.relationship}</FieldError>
             </label>
             <label className={styles.confirm}>
-              <input checked={guardian} onChange={(event) => setGuardian(event.target.checked)} required type="checkbox" />
-              <span>I am this child&apos;s parent or guardian.</span>
+              <input checked={guardian} id="parent-guardian" onChange={(event) => setGuardian(event.target.checked)} required type="checkbox" {...fieldErrorProps("parent-guardian-problem", problems.guardian)} />
+              <span>I am this child&apos;s parent or guardian.<FieldError id="parent-guardian-problem">{problems.guardian}</FieldError></span>
             </label>
           </>
         )}
@@ -194,7 +269,7 @@ export function ParentSignupForm(props: Props) {
               lockedDate={false}
               onBlur={() => undefined}
               onChange={(value) => setValues((current) => ({ ...current, answers: { ...current.answers, [field.key]: value } }))}
-              problem={typedAnswerProblem(field, values.answers[field.key]) ?? ""}
+              problem={problems[field.key] ?? typedAnswerProblem(field, values.answers[field.key]) ?? ""}
               value={values.answers[field.key]}
             />
           ))}
@@ -213,9 +288,10 @@ export function ParentSignupForm(props: Props) {
                 <select value={chosen} onChange={(event) => set("classOfferingIds", [...values.classOfferingIds.filter((id) => !options.some((option) => option.id === id)), ...(event.target.value ? [event.target.value] : [])])}>
                   <option value="">No class</option>
                   {options.map((option) => (
-                    <option disabled={option.full && option.id !== chosen} key={option.id} value={option.id}>{option.label}{option.full ? " (full)" : ""}</option>
+                    <option disabled={option.full && option.id !== chosen} key={option.id} value={option.id}>{option.label}{option.rule ? ` (needs ${option.rule})` : ""}{option.full ? " (full)" : ""}</option>
                   ))}
                 </select>
+                {options.find((option) => option.id === chosen)?.rule ? <span className={`field-help ${styles.help}`}>This class needs {options.find((option) => option.id === chosen)!.rule}. The director checks this.</span> : null}
               </label>
             );
           })}
@@ -224,7 +300,7 @@ export function ParentSignupForm(props: Props) {
       {first && <HoneypotField onChange={setWebsite} value={website} />}
       {first && <SecurityCheck action="parent-signup" config={props.securityCheck} handleRef={check} />}
       {error && <p className="inline-notice warning" role="alert">{error}</p>}
-      {done && <p className="inline-notice success" role="status">{done}</p>}
+      {done && <FormMessage message={done} tone="success" />}
       <div className={styles.actions}>
         <SubmitButton label={first ? "Send sign-up" : "Save changes"} submitting={saving} submittingLabel={first ? "Sending…" : "Saving…"} />
       </div>

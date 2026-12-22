@@ -7,6 +7,7 @@ import { BrandLink } from "@/components/brand-link";
 import { ParentSignupForm } from "@/components/parent-signup-form";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 import { resolveParentStatus } from "@/modules/parent-signups/public";
+import { signupStatusLabels, signupStatusTones } from "@/modules/parent-signups/domain";
 import { checkParentSignupRateLimit } from "@/modules/rate-limit/service";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +18,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
   referrer: "no-referrer",
 };
-
-const statusText = {
-  PENDING: "Waiting for the director",
-  APPROVED: "Approved",
-  DECLINED: "Not approved",
-} as const;
 
 export default async function ParentSignupStatusPage({ params }: { params: Promise<{ token: string }> }) {
   await connection();
@@ -61,8 +56,11 @@ export default async function ParentSignupStatusPage({ params }: { params: Promi
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
           <h1>{view.eventName}</h1>
-          <p><strong>{statusText[view.status]}</strong></p>
-          {view.status === "PENDING" && view.approvedBefore && <p>What was approved before stays as it is until the director approves your change.</p>}
+          <p><span className={`status-chip ${signupStatusTones[view.status]}`}>{signupStatusLabels[view.status]}</span></p>
+          {view.status === "PENDING" && !view.approvedBefore && <p>The director hasn&apos;t approved this yet.</p>}
+          {view.status === "PENDING" && view.approvedBefore && <p>{view.attendance === "GOING" ? "Your child is still signed up for this event. What was approved before stays as it is until the director approves your change." : "Your change is waiting for the director."}</p>}
+          {view.status === "APPROVED" && <p>The director approved your sign-up.</p>}
+          {view.status === "DECLINED" && <p>{view.attendance === "GOING" ? "This sign-up was not approved. Your child is still signed up for this event, with what was approved before." : "This sign-up was not approved, and it did not add your child to the event, or your child was taken off."} Contact your club&apos;s director with any questions.</p>}
           {view.status === "DECLINED" && view.declineReason && <p>Reason: {view.declineReason}</p>}
         </div>
       </section>

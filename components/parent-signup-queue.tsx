@@ -2,8 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { ListPager } from "@/components/list-pager";
+import { useConfirm } from "@/components/use-confirm";
+import { paginate } from "@/lib/pagination";
+import { formatCalendarDate } from "@/modules/club-registrations/domain";
+import type { ClassProblem } from "@/modules/parent-signups/errors";
 import type { ReviewItem, TeamChoice } from "@/modules/parent-signups/review";
-import { submissionKindLabels } from "@/modules/parent-signups/domain";
+import { signupStatusLabels, signupStatusTones, submissionKindLabels } from "@/modules/parent-signups/domain";
 import { submitJson } from "@/lib/submit-json";
 import styles from "@/components/parent-signup.module.css";
 
@@ -12,40 +17,67 @@ import styles from "@/components/parent-signup.module.css";
  * director's decision and must give a reason.
  */
 type Props = { items: ReviewItem[] } & (
-  | { mode: "director"; organizationId: string; eventId: string; multipleTeams: boolean; teams: TeamChoice[] }
+  | { mode: "director"; organizationId: string; eventId: string; multipleTeams: boolean; teams: TeamChoice[]; signupOn: boolean }
   | { mode: "staff"; eventId: string; multipleTeams: boolean; teamsByClub: Record<string, TeamChoice[]> }
 );
 
-const statusLabels = { PENDING: "Waiting", APPROVED: "Approved", DECLINED: "Declined" } as const;
+const PAGE_SIZE = 25;
 
 export function ParentSignupQueue(props: Props) {
-  if (props.items.length === 0) return <p className="public-manage-empty">No parent sign-ups yet.</p>;
+  const [page, setPage] = useState(1);
+  if (props.items.length === 0) {
+    return (
+      <p className="public-manage-empty">
+        No parent sign-ups yet. {props.mode === "director" && !props.signupOn
+          ? "Turn on parent sign-up on the event page to get a link for parents."
+          : "Give parents the sign-up link from the event page, or make a completion link below."}
+      </p>
+    );
+  }
+  // Set order: waiting sign-ups first, then newest.
+  const slice = paginate(props.items, page, PAGE_SIZE);
   return (
-    <ul className={styles.list}>
-      {props.items.map((item) => <Entry item={item} key={`${item.id}-${item.revision}-${item.status}`} props={props} />)}
-    </ul>
+    <>
+      <ul className={styles.list}>
+        {slice.items.map((item) => <Entry item={item} key={`${item.id}-${item.revision}-${item.status}`} props={props} />)}
+      </ul>
+      <ListPager label="Parent sign-up pages" noun="sign-ups" nounOne="sign-up" onPage={setPage} slice={slice} />
+    </>
   );
 }
 
 function Entry({ item, props }: { item: ReviewItem; props: Props }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"APPROVE" | "DECLINE" | null>(null);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const [linkMemberId, setLinkMemberId] = useState("");
   const [team, setTeam] = useState("");
+  const [problems, setProblems] = useState<ClassProblem[]>([]);
+  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const { confirm, confirmDialog } = useConfirm();
   const staff = props.mode === "staff";
   const teams = props.mode === "staff" ? props.teamsByClub[item.organizationId] ?? [] : props.teams;
-  const canApprove = staff ? item.decided && item.status !== "APPROVED" : item.status === "PENDING";
-  const canDecline = staff ? item.decided && item.status !== "DECLINED" : item.status === "PENDING";
+  // Staff override a decision; a change waiting for the director again is the director's.
+  const canApprove = staff ? item.status === "DECLINED" && item.decided : item.status === "PENDING";
+  const canDecline = staff ? item.status === "APPROVED" : item.status === "PENDING";
 
-  async function decide(decision: "APPROVE" | "DECLINE") {
+  async function decide(decision: "APPROVE" | "DECLINE", skipClassIds: string[] = []) {
     if (staff && !reason.trim()) {
       setError("Give a reason for the override.");
       return;
     }
+    if (staff && decision === "DECLINE" && !(await confirm({
+      title: `Override and decline ${item.childName}'s sign-up`,
+      body: item.addedToEvent
+        ? `${item.childName} is taken off the event's registration, including their classes. The parent gets an email.`
+        : `The sign-up is cancelled and the parent gets an email. ${item.childName}'s place on the registration doesn't change.`,
+      confirmLabel: item.addedToEvent ? `Remove ${item.childName}` : "Decline sign-up",
+      cancelLabel: "Keep as is",
+      destructive: true,
+    }))) return;
     const chosen = teams.find((option) => (option.teamKey ?? option.draftKey) === team);
-    setBusy(true);
+    setBusy(decision);
     setError("");
     const url = props.mode === "staff"
       ? `/api/events/${encodeURIComponent(props.eventId)}/parent-signups/${encodeURIComponent(item.id)}`
@@ -57,9 +89,12 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
       ...(linkMemberId ? { linkMemberId } : {}),
       ...(chosen?.teamKey !== undefined ? { teamKey: chosen.teamKey } : {}),
       ...(chosen?.draftKey !== undefined ? { draftKey: chosen.draftKey } : {}),
+      ...(confirmed.length > 0 ? { confirmClassIds: confirmed } : {}),
+      ...(skipClassIds.length > 0 ? { skipClassIds } : {}),
     });
-    setBusy(false);
+    setBusy(null);
     if (!response.ok) {
+      setProblems(Array.isArray(response.body.classes) ? response.body.classes as ClassProblem[] : []);
       setError(typeof response.body.message === "string" ? response.body.message : "That could not be saved.");
       return;
     }
@@ -70,10 +105,10 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
     <li className={styles.item}>
       <h3 translate="no">{item.childName}</h3>
       <p className={styles.meta}>
-        <strong>{statusLabels[item.status]}</strong> · {submissionKindLabels[item.kind]}
+        <span className={`status-chip ${signupStatusTones[item.status]}`}>{signupStatusLabels[item.status]}</span> {submissionKindLabels[item.kind]}
         {staff ? <> · <span translate="no">{item.clubName}</span></> : null}
         {item.age !== null ? ` · Age ${item.age}` : ""}
-        {item.birthDate ? ` · Born ${item.birthDate}` : ""}
+        {item.birthDate ? ` · Born ${formatCalendarDate(item.birthDate)}` : ""}
         {item.onRegistration ? " · On the registration" : ""}
       </p>
       <p className={styles.meta}>
@@ -121,14 +156,36 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
             {staff ? "Reason for the override (recorded)" : "Reason if you decline (optional, sent to the parent)"}
             <input maxLength={staff ? 500 : 300} onChange={(event) => setReason(event.target.value)} required={staff} value={reason} />
           </label>
+          {canApprove && problems.length > 0 && (
+            <fieldset className={styles.problems} role="alert">
+              <legend>Classes that can&apos;t be added as they are</legend>
+              {problems.map((problem) => (
+                <div key={problem.id}>
+                  <p className={styles.meta}>{problem.message}</p>
+                  {problem.confirmable && (
+                    <label className={styles.confirm}>
+                      <input checked={confirmed.includes(problem.id)} onChange={(event) => setConfirmed((current) => (event.target.checked ? [...current, problem.id] : current.filter((id) => id !== problem.id)))} type="checkbox" />
+                      <span>I confirm <span translate="no">{item.childName}</span> meets what <span translate="no">{problem.name}</span> asks.</span>
+                    </label>
+                  )}
+                </div>
+              ))}
+              <div className={styles.actions}>
+                <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("APPROVE", problems.map((problem) => problem.id).filter((id) => !confirmed.includes(id)))} type="button">
+                  {busy === "APPROVE" ? "Saving…" : problems.every((problem) => confirmed.includes(problem.id)) ? "Approve with the class" : "Approve without that class"}
+                </button>
+              </div>
+            </fieldset>
+          )}
           <div className={styles.actions}>
-            {canApprove && <button className="primary-button" disabled={busy} onClick={() => void decide("APPROVE")} type="button">{staff ? "Override: approve" : "Approve"}</button>}
-            {canDecline && <button className="secondary-button" disabled={busy} onClick={() => void decide("DECLINE")} type="button">{staff ? "Override: decline" : "Decline"}</button>}
+            {canApprove && <button className="primary-button" disabled={busy !== null} onClick={() => void decide("APPROVE")} type="button">{busy === "APPROVE" ? "Saving…" : staff ? "Override: approve" : "Approve"}</button>}
+            {canDecline && <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("DECLINE")} type="button">{busy === "DECLINE" ? "Saving…" : staff ? "Override: decline" : "Decline"}</button>}
           </div>
         </>
       )}
-      {staff && !item.decided && <p className={styles.meta}>Waiting for the club&apos;s director.</p>}
-      {error && <p className="inline-notice warning" role="alert">{error}</p>}
+      {staff && item.status === "PENDING" && <p className={styles.meta}>Waiting for the club&apos;s director.</p>}
+      {error && !(canApprove && problems.length > 0) && <p className="inline-notice warning" role="alert">{error}</p>}
+      {confirmDialog}
     </li>
   );
 }

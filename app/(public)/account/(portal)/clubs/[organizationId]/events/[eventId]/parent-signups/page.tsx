@@ -20,10 +20,9 @@ export default async function ParentSignupQueuePage({ params }: { params: Promis
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (access.club.role !== "DIRECTOR" || !(await clubMayUseEvent(organizationId, eventId))) notFound();
   const queue = await getDirectorQueue(organizationId, eventId).catch((error: unknown) => {
-    if (error instanceof ClubRegistrationError) return null;
+    if (error instanceof ClubRegistrationError) notFound();
     throw error;
   });
-  if (!queue) notFound();
   const invitations = await getInvitationPanel(organizationId, eventId);
 
   return (
@@ -31,7 +30,7 @@ export default async function ParentSignupQueuePage({ params }: { params: Promis
       <BackLink href={`/account/clubs/${organizationId}/events/${eventId}`}>Back to the event</BackLink>
       <h2>Parent sign-ups</h2>
       <p className="field-help">Approving adds the child to your roster and to this event&apos;s registration.</p>
-      <ParentSignupQueue eventId={eventId} items={queue.items} mode="director" multipleTeams={queue.multipleTeams} organizationId={organizationId} teams={queue.teams} />
+      <ParentSignupQueue eventId={eventId} items={queue.items} mode="director" multipleTeams={queue.multipleTeams} organizationId={organizationId} signupOn={invitations.enabled} teams={queue.teams} />
       <ParentInvitationPanel eventId={eventId} organizationId={organizationId} panel={invitations} />
     </section>
   );

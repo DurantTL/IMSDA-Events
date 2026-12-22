@@ -66,6 +66,15 @@ export function parentFields(definition: RegistrationFormDefinition) {
   return parentFormDefinition(definition).sections.flatMap((section) => section.fields);
 }
 
+/** What a class asks of a child, in words, or "" when it asks nothing. */
+export function classRuleText(rule: { minimumAge: number | null; levelLabel: string | null; prerequisites: readonly string[] }) {
+  return [
+    rule.minimumAge === null ? "" : `ages ${rule.minimumAge} and up`,
+    rule.levelLabel ? `class level ${rule.levelLabel} or higher` : "",
+    rule.prerequisites.length > 0 ? `${rule.prerequisites.join(", ")} completed first` : "",
+  ].filter(Boolean).join("; ");
+}
+
 /**
  * Contact answers (phone, email, address) that cost nothing. A change to one applies without the director approving it
  * again; a change to anything else goes back to the director.
@@ -106,6 +115,10 @@ export function mergeClassChoices(chosen: readonly string[], current: readonly s
     && !taken.has("ALL") && !taken.has(sessionKeyOf(id)) && !(sessionKeyOf(id) === "ALL" && taken.size > 0));
   return [...chosen, ...kept];
 }
+
+/** The shared status words (rule B12), with the shared chip's colour. */
+export const signupStatusLabels = { PENDING: "Pending approval", APPROVED: "Confirmed", DECLINED: "Cancelled" } as const;
+export const signupStatusTones = { PENDING: "gold", APPROVED: "green", DECLINED: "neutral" } as const;
 
 export type SubmissionKind = "NEW" | "UPDATE" | "VERIFICATION";
 export type SubmissionDifference = { label: string; current: string; proposed: string };
@@ -228,6 +241,10 @@ export const directorDecisionSchema = z.object({
   /** On an event where a club enters several teams: the team's key, or the draft being built. */
   teamKey: z.string().max(200).optional(),
   draftKey: z.string().max(64).optional(),
+  /** Classes whose level or prerequisites the director confirms the child meets. */
+  confirmClassIds: z.array(z.string().min(1).max(64)).max(6).optional(),
+  /** Approve the sign-up but leave these classes out. */
+  skipClassIds: z.array(z.string().min(1).max(64)).max(6).optional(),
 }).strict();
 
 export const staffOverrideSchema = directorDecisionSchema.extend({

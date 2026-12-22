@@ -11,7 +11,7 @@ const noStore = { "Cache-Control": "no-store" };
 /** One error shape for every parent sign-up route. Registration, roster and class rules keep their own wording. */
 export function parentSignupApiError(error: unknown, action: string) {
   if (error instanceof ParentSignupError) {
-    return Response.json({ error: error.code, message: error.message, issues: error.issues }, { status: error.status, headers: noStore });
+    return Response.json({ error: error.code, message: error.message, issues: error.issues, classes: error.classes }, { status: error.status, headers: noStore });
   }
   if (error instanceof AccessDeniedError) {
     return Response.json({ error: error.code, message: error.message }, { status: error.status, headers: noStore });

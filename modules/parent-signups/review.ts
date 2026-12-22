@@ -6,10 +6,11 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { publishedClubForm, recordFromJson, requireClubEventForClub, type ClubRegistrationActor } from "@/modules/club-registrations/repository";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { ageOn, clubYearFor } from "@/modules/club-rosters/domain";
+import { matchRosterNames } from "@/modules/club-rosters/repository";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { loadOfferings } from "@/modules/honors/enrollment-repository";
-import { applySubmission, classSessionKeys, findPlacement, matchRosterMember, removeFromEvent } from "@/modules/parent-signups/apply";
+import { applySubmission, classSessionKeys, findPlacement, loadPlacements, removeFromEvent } from "@/modules/parent-signups/apply";
 import {
   classifySubmission,
   comparableAnswer,
@@ -18,7 +19,7 @@ import {
   type SubmissionDifference,
   type SubmissionKind,
 } from "@/modules/parent-signups/domain";
-import { deliverParentEmails, queueParentDeclinedEmail } from "@/modules/parent-signups/email";
+import { deliverParentEmails, queueParentDeclinedEmail, type ChildAttendance } from "@/modules/parent-signups/email";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 
 /** The queue a director works, and the conference override of a director's decision (#485). */
@@ -32,6 +33,8 @@ export type ReviewItem = {
   childName: string;
   birthDate: string | null;
   age: number | null;
+  /** This sign-up put the child on the event, so declining an approval takes them off. */
+  addedToEvent: boolean;
   /** Sent through a completion invitation. */
   invited: boolean;
   relationship: string;
@@ -75,18 +78,30 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
   const classNames = new Map(offerings.map((offering) => [offering.id, offering.sessionName ? `${offering.honorName} (${offering.sessionName})` : offering.honorName]));
   const clubNames = new Map(clubs.map((club) => [club.id, club.name]));
   const sessionKeyOf = await classSessionKeys(eventId);
-
-  return Promise.all(rows.map(async (row) => {
+  const organizationIds = [...new Set(rows.map((row) => row.organizationId))];
+  // Read the rosters, registrations and drafts once, however many sign-ups there are.
+  const roster = await getPrisma().clubRosterMember.findMany({
+    where: { organizationId: { in: organizationIds }, clubYear, status: { not: "REMOVED" } },
+    select: { id: true, organizationId: true, gender: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } } },
+  });
+  const rosterById = new Map(roster.map((member) => [member.id, member]));
+  const matched = rows.map((row) => {
     const supplied = openBirthDateOrNull(row.sealedBirthDate);
-    const match = row.invitationId
-      ? { memberId: row.rosterMemberId, sameName: [] as string[] }
-      : supplied ? await matchRosterMember(row, clubYear, supplied) : { memberId: null, sameName: [] };
-    const members = await getPrisma().clubRosterMember.findMany({
-      where: { id: { in: [...(match.memberId ? [match.memberId] : []), ...match.sameName] } },
-      select: { id: true, gender: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } } },
-    });
-    const member = members.find((candidate) => candidate.id === match.memberId) ?? null;
-    const placement = member ? await findPlacement(row.organizationId, eventId, member.id) : null;
+    const linked = row.rosterMemberId ? rosterById.get(row.rosterMemberId) : undefined;
+    let memberId = linked?.organizationId === row.organizationId ? linked.id : null;
+    let sameName: string[] = [];
+    if (!memberId && !row.invitationId && supplied) {
+      const matches = matchRosterNames(roster.filter((member) => member.organizationId === row.organizationId), row.childFirstName, row.childLastName, supplied);
+      memberId = matches.find((match) => match.exact)?.id ?? null;
+      sameName = memberId ? [] : matches.map((match) => match.id);
+    }
+    return { row, supplied, memberId, sameName };
+  });
+  const placementOf = await loadPlacements(eventId, organizationIds, matched.flatMap((entry) => (entry.memberId ? [entry.memberId] : [])));
+
+  return matched.map(({ row, supplied, memberId, sameName }) => {
+    const member = memberId ? rosterById.get(memberId) ?? null : null;
+    const placement = member ? placementOf(row.organizationId, member.id) : null;
     const answers = recordFromJson(row.answers);
     // An invitation's sign-up holds no roster value: show the roster's own.
     const invited = row.invitationId !== null;
@@ -124,6 +139,7 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
       childName: formatPersonName({ firstName: child.firstName, lastName: child.lastName }),
       birthDate: options.hideBirthDates ? null : birthDate,
       age: birthDate ? ageOn(birthDate, ageDate) : null,
+      addedToEvent: row.addedToEvent,
       invited,
       relationship: row.relationship,
       parentName: row.parentName,
@@ -136,29 +152,29 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
         ? diff.differences.map((difference) => (difference.label === "Birth date" ? { label: difference.label, current: "On file", proposed: "Different" } : difference))
         : diff.differences,
       onRegistration: placement !== null,
-      sameName: members.filter((candidate) => match.sameName.includes(candidate.id)).map((candidate) => ({ id: candidate.id, name: formatPersonName({ firstName: candidate.person?.firstName ?? "", lastName: candidate.person?.lastName ?? "" }) })),
+      sameName: sameName.flatMap((id) => rosterById.get(id) ?? []).map((candidate) => ({ id: candidate.id, name: formatPersonName({ firstName: candidate.person?.firstName ?? "", lastName: candidate.person?.lastName ?? "" }) })),
       decided: row.decidedAt !== null,
       declineReason: row.declineReason,
       staffOverrideReason: row.staffOverrideReason,
       submittedAt: row.createdAt.toISOString(),
     } satisfies ReviewItem;
-  }));
+  });
 }
 
 const pendingFirst = (a: ReviewItem, b: ReviewItem) => Number(a.status !== "PENDING") - Number(b.status !== "PENDING") || b.submittedAt.localeCompare(a.submittedAt);
 
 export type TeamChoice = { teamKey?: string; draftKey?: string; name: string };
 
-/** The teams a new person can be put on, for an event where a club may register several. */
-async function teamChoices(organizationId: string, eventId: string): Promise<TeamChoice[]> {
+/** The teams a new person can be put on, for each club, for an event where a club may register several. */
+async function teamChoices(organizationIds: string[], eventId: string): Promise<Record<string, TeamChoice[]>> {
   const [registered, drafts] = await Promise.all([
-    getPrisma().clubEventRegistration.findMany({ where: { eventId, organizationId, registration: { status: { not: "CANCELLED" } } }, select: { teamKey: true, teamName: true } }),
-    getPrisma().clubRegistrationDraft.findMany({ where: { eventId, organizationId }, select: { draftKey: true, teamName: true } }),
+    getPrisma().clubEventRegistration.findMany({ where: { eventId, organizationId: { in: organizationIds }, registration: { status: { not: "CANCELLED" } } }, select: { organizationId: true, teamKey: true, teamName: true } }),
+    getPrisma().clubRegistrationDraft.findMany({ where: { eventId, organizationId: { in: organizationIds } }, select: { organizationId: true, draftKey: true, teamName: true } }),
   ]);
-  return [
-    ...registered.map((team) => ({ teamKey: team.teamKey, name: team.teamName ?? "Team" })),
-    ...drafts.map((draft) => ({ draftKey: draft.draftKey, name: `${draft.teamName || "Unnamed team"} (not submitted yet)` })),
-  ];
+  return Object.fromEntries(organizationIds.map((organizationId) => [organizationId, [
+    ...registered.filter((team) => team.organizationId === organizationId).map((team) => ({ teamKey: team.teamKey, name: team.teamName ?? "Team" })),
+    ...drafts.filter((draft) => draft.organizationId === organizationId).map((draft) => ({ draftKey: draft.draftKey, name: `${draft.teamName || "Unnamed team"} (not submitted yet)` })),
+  ]]));
 }
 
 /** The director's queue for one club and event. */
@@ -169,7 +185,7 @@ export async function getDirectorQueue(organizationId: string, eventId: string) 
   return {
     items: (await buildItems(rows, eventId)).sort(pendingFirst),
     multipleTeams,
-    teams: multipleTeams ? await teamChoices(organizationId, eventId) : [],
+    teams: multipleTeams ? (await teamChoices([organizationId], eventId))[organizationId]! : [],
   };
 }
 
@@ -177,10 +193,7 @@ export async function getDirectorQueue(organizationId: string, eventId: string) 
 export async function listStaffSubmissions(eventId: string) {
   const rows = await getPrisma().clubParentSubmission.findMany({ where: { eventId }, orderBy: { createdAt: "desc" }, take: 500 });
   const multipleTeams = rows.length > 0 && (await getTeamSettings(eventId))?.allowMultipleTeams === true;
-  const teamsByClub: Record<string, TeamChoice[]> = {};
-  if (multipleTeams) {
-    for (const organizationId of new Set(rows.map((row) => row.organizationId))) teamsByClub[organizationId] = await teamChoices(organizationId, eventId);
-  }
+  const teamsByClub = multipleTeams ? await teamChoices([...new Set(rows.map((row) => row.organizationId))], eventId) : {};
   return { items: (await buildItems(rows, eventId, { hideBirthDates: true })).sort(pendingFirst), multipleTeams, teamsByClub };
 }
 
@@ -191,6 +204,8 @@ export type Decision = {
   linkMemberId?: string;
   teamKey?: string;
   draftKey?: string;
+  confirmClassIds?: string[];
+  skipClassIds?: string[];
 };
 
 export type Decider =
@@ -202,6 +217,7 @@ const CLAIM_MILLISECONDS = 5 * 60_000;
 /**
  * Applies a decision. A director decides a waiting sign-up. Conference staff override a director's decision, always with
  * a reason: approving what was declined, or declining what was approved (which takes the person off the event again).
+ * A change waiting for the director again is the director's to decide, never an override.
  */
 export async function decideSubmission(
   scope: { eventId: string; organizationId?: string },
@@ -218,8 +234,8 @@ export async function decideSubmission(
   if (override) {
     if (!decision.reason.trim()) throw new ParentSignupError("VALIDATION_FAILED", "Give a reason for the override.");
     if (!submission.decidedAt) throw new ParentSignupError("NOT_POSSIBLE", "The club's director hasn't decided this sign-up yet, so there is nothing to override.");
-    const allowed = submission.status === "PENDING" || submission.status === (decision.decision === "APPROVE" ? "DECLINED" : "APPROVED");
-    if (!allowed) throw new ParentSignupError("NOT_POSSIBLE", "That is already the decision on this sign-up.");
+    if (submission.status === "PENDING") throw new ParentSignupError("NOT_POSSIBLE", "A change on this sign-up is waiting for the director, so there is nothing to override yet.");
+    if (submission.status !== (decision.decision === "APPROVE" ? "DECLINED" : "APPROVED")) throw new ParentSignupError("NOT_POSSIBLE", "That is already the decision on this sign-up.");
   } else if (submission.status !== "PENDING") {
     throw new ParentSignupError("NOT_POSSIBLE", "This sign-up has already been decided.");
   }
@@ -236,17 +252,24 @@ export async function decideSubmission(
     : { decidedByAccountId: null, decidedByUserId: actor.userId };
   const messageIds: Array<string | null> = [];
   try {
-    let applied: { memberId: string; appliedClassOfferingIds: string[]; added: boolean } | null = null;
+    let applied: Awaited<ReturnType<typeof applySubmission>> | null = null;
     if (decision.decision === "APPROVE") {
       applied = await applySubmission(submission, actor, {
         conferenceOverride: override,
         ...(decision.linkMemberId ? { linkMemberId: decision.linkMemberId } : {}),
         ...(decision.teamKey ? { teamKey: decision.teamKey } : {}),
         ...(decision.draftKey ? { draftKey: decision.draftKey } : {}),
+        ...(decision.confirmClassIds ? { confirmClassIds: decision.confirmClassIds } : {}),
+        ...(decision.skipClassIds ? { skipClassIds: decision.skipClassIds } : {}),
       }, now);
     } else if (override && submission.addedToEvent && submission.rosterMemberId) {
       await removeFromEvent(submission.organizationId, submission.eventId, submission.rosterMemberId, actor, true, now);
     }
+
+    // What the parent is told about their child, read after any removal above.
+    const attendance: ChildAttendance = decision.decision !== "DECLINE" ? "GOING"
+      : override && submission.addedToEvent ? "REMOVED"
+        : submission.rosterMemberId && await findPlacement(submission.organizationId, submission.eventId, submission.rosterMemberId) ? "GOING" : "NOT_ADDED";
 
     const [club, event] = await Promise.all([
       prisma.organization.findUniqueOrThrow({ where: { id: submission.organizationId }, select: { name: true } }),
@@ -257,7 +280,7 @@ export async function decideSubmission(
       if (applied) {
         await tx.clubParentSubmission.update({
           where: { id: submission.id },
-          data: { rosterMemberId: applied.memberId, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now, addedToEvent: submission.addedToEvent || applied.added },
+          data: { rosterMemberId: applied.memberId, classOfferingIds: applied.classOfferingIds, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now, addedToEvent: submission.addedToEvent || applied.added },
         });
       }
       const settled = await tx.clubParentSubmission.updateMany({
@@ -282,6 +305,7 @@ export async function decideSubmission(
           // A director's reason is theirs to share; a conference override's reason is an internal record.
           reason: override ? "" : decision.reason,
           wasApproved: submission.firstApprovedAt !== null,
+          attendance,
         }));
       }
       await writeAuditLog({

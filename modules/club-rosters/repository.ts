@@ -279,11 +279,21 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
  * date match, the roster's own duplicate rule. A date that is locked counts as no match.
  */
 export async function findRosterNameMatches(organizationId: string, clubYear: string, firstName: string, lastName: string, birthDate: string) {
-  const key = nameKey(firstName, lastName);
   const members = await getPrisma().clubRosterMember.findMany({
     where: { organizationId, clubYear, status: { not: "REMOVED" } },
     select: memberSelect,
   });
+  return matchRosterNames(members, firstName, lastName, birthDate);
+}
+
+/** The same matching over rows a caller has already read, so a list of sign-ups reads the roster once. */
+export function matchRosterNames(
+  members: ReadonlyArray<{ id: string; sealedBirthDate: string | null; person: { firstName: string; lastName: string } | null }>,
+  firstName: string,
+  lastName: string,
+  birthDate: string,
+) {
+  const key = nameKey(firstName, lastName);
   return members
     .filter((member) => member.person && nameKey(member.person.firstName, member.person.lastName) === key)
     .map((member) => ({ id: member.id, exact: member.sealedBirthDate ? openBirthDateOrNull(member.sealedBirthDate) === birthDate : false }));

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CopyApplicationLink } from "@/components/copy-application-link";
+import { useConfirm } from "@/components/use-confirm";
 import type { ParentIntakeView } from "@/modules/parent-signups/intake";
 import { submitJson } from "@/lib/submit-json";
 import styles from "@/components/parent-signup.module.css";
@@ -15,15 +16,29 @@ export function ParentSignupDirectorCard({ organizationId, eventId, initialIntak
   waiting: number;
 }) {
   const [intake, setIntake] = useState(initialIntake);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"ENABLE" | "DISABLE" | "NEW_LINK" | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
   const [error, setError] = useState("");
 
   async function change(action: "ENABLE" | "DISABLE" | "NEW_LINK") {
-    if (action === "NEW_LINK" && !window.confirm("Make a new link and key? The old ones stop working.")) return;
-    setBusy(true);
+    if (action === "NEW_LINK" && !(await confirm({
+      title: "Make a new link and key",
+      body: "The old link, key and any completion links stop working. Sign-ups already sent in stay.",
+      confirmLabel: "Make new link and key",
+      cancelLabel: "Keep the old ones",
+      destructive: true,
+    }))) return;
+    if (action === "DISABLE" && !(await confirm({
+      title: "Turn off parent sign-up",
+      body: "The link, key and any completion links stop working. Sign-ups already sent in stay.",
+      confirmLabel: "Turn off parent sign-up",
+      cancelLabel: "Keep it on",
+      destructive: true,
+    }))) return;
+    setBusy(action);
     setError("");
     const response = await submitJson(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/events/${encodeURIComponent(eventId)}/parent-signups`, { action });
-    setBusy(false);
+    setBusy(null);
     if (!response.ok) {
       setError(typeof response.body.message === "string" ? response.body.message : "That could not be saved.");
       return;
@@ -55,17 +70,18 @@ export function ParentSignupDirectorCard({ organizationId, eventId, initialIntak
       <div className={styles.actions}>
         {intake.enabled ? (
           <>
-            <button className="secondary-button" disabled={busy} onClick={() => void change("NEW_LINK")} type="button">Make a new link and key</button>
-            <button className="secondary-button" disabled={busy} onClick={() => void change("DISABLE")} type="button">Turn off parent sign-up</button>
+            <button className="secondary-button" disabled={busy !== null} onClick={() => void change("NEW_LINK")} type="button">{busy === "NEW_LINK" ? "Saving…" : "Make a new link and key"}</button>
+            <button className="secondary-button" disabled={busy !== null} onClick={() => void change("DISABLE")} type="button">{busy === "DISABLE" ? "Saving…" : "Turn off parent sign-up"}</button>
           </>
         ) : (
-          <button className="secondary-button" disabled={busy} onClick={() => void change("ENABLE")} type="button">Turn on parent sign-up</button>
+          <button className="secondary-button" disabled={busy !== null} onClick={() => void change("ENABLE")} type="button">{busy === "ENABLE" ? "Saving…" : "Turn on parent sign-up"}</button>
         )}
         <Link className="text-button" href={`/account/clubs/${organizationId}/events/${eventId}/parent-signups`}>
           Review sign-ups{waiting > 0 ? ` (${waiting} waiting)` : ""}
         </Link>
       </div>
       {error && <p className="inline-notice warning" role="alert">{error}</p>}
+      {confirmDialog}
     </section>
   );
 }

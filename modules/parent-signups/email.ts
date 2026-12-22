@@ -58,7 +58,7 @@ async function queue(client: Client, input: { templateKey: MessageTemplateKey; e
   return created.id;
 }
 
-export function queueParentReceivedEmail(client: Client, input: { submissionId: string; email: string; name: string; clubName: string; eventName: string }) {
+export function queueParentReceivedEmail(client: Client, input: { submissionId: string; email: string; name: string; clubName: string; eventName: string; resend?: boolean }) {
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);
   return queue(client, {
@@ -66,7 +66,7 @@ export function queueParentReceivedEmail(client: Client, input: { submissionId: 
     email: input.email,
     name: input.name,
     submissionId: input.submissionId,
-    idempotencyKey: `parent-signup-received:${input.submissionId}`,
+    idempotencyKey: `parent-signup-received:${input.submissionId}${input.resend ? `:${randomUUID()}` : ""}`,
     subject: `We received your sign-up for ${eventName}`,
     bodyText: (productName) => [
       "Hello,",
@@ -84,7 +84,16 @@ export function queueParentReceivedEmail(client: Client, input: { submissionId: 
   });
 }
 
-export function queueParentDeclinedEmail(client: Client, input: { submissionId: string; revision: number; email: string; name: string; clubName: string; eventName: string; reason: string; wasApproved: boolean }) {
+/** Whether the child is still going, was taken off, or was never put on by this sign-up. */
+export type ChildAttendance = "GOING" | "REMOVED" | "NOT_ADDED";
+
+export const childAttendanceText: Record<ChildAttendance, string> = {
+  GOING: "Your child is still signed up for this event, with what was approved before.",
+  REMOVED: "Your child has been taken off this event.",
+  NOT_ADDED: "This sign-up did not add your child to the event.",
+};
+
+export function queueParentDeclinedEmail(client: Client, input: { submissionId: string; revision: number; email: string; name: string; clubName: string; eventName: string; reason: string; wasApproved: boolean; attendance: ChildAttendance }) {
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);
   const reason = neutralizePlaceholders(input.reason);
@@ -101,6 +110,8 @@ export function queueParentDeclinedEmail(client: Client, input: { submissionId: 
       input.wasApproved
         ? `${clubName} did not approve your change to the sign-up for ${eventName}, or withdrew the approval.`
         : `${clubName} did not approve your sign-up for ${eventName}.`,
+      "",
+      childAttendanceText[input.attendance],
       ...(reason ? ["", `Reason: ${reason}`] : []),
       "",
       "Contact your club's director if you have questions.",

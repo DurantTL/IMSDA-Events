@@ -19,8 +19,9 @@ import { ageOn, clubYearFor } from "@/modules/club-rosters/domain";
 import { addRosterMember, findRosterNameMatches, removeRosterMember, updateRosterMember } from "@/modules/club-rosters/repository";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
-import { getRegistrationHonorsCatalog, loadOfferings, setClassSelections } from "@/modules/honors/enrollment-repository";
+import { loadOfferings, setClassSelections } from "@/modules/honors/enrollment-repository";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { classProblems } from "@/modules/parent-signups/class-rules";
 import { classSessionKey, comparableAnswer, mergeClassChoices, sameChoices, withoutBlanks } from "@/modules/parent-signups/domain";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 
@@ -36,6 +37,9 @@ export type ApplyOptions = {
   linkMemberId?: string;
   /** Conference staff overriding a director (#485). */
   conferenceOverride?: boolean;
+  /** Classes the director confirms the child meets, and classes to leave out of this approval. */
+  confirmClassIds?: string[];
+  skipClassIds?: string[];
 };
 
 export type SubmissionToApply = {
@@ -79,31 +83,57 @@ export async function matchRosterMember(
 
 export type Placement =
   | { kind: "REGISTRATION"; teamKey: string; teamName: string; attendeeId: string; responses: Record<string, unknown>; classOfferingIds: string[] }
-  | { kind: "DRAFT"; draftKey: string; teamName: string; responses: Record<string, unknown>; classOfferingIds: string[] };
+  | { kind: "DRAFT"; draftKey: string; teamName: string; locationId: string | null; responses: Record<string, unknown>; classOfferingIds: string[] };
 
-/** Where this roster person already is for the event: a submitted registration first, else a draft. */
-export async function findPlacement(organizationId: string, eventId: string, memberId: string): Promise<Placement | null> {
-  const registrations = await getPrisma().clubEventRegistration.findMany({
-    where: { eventId, organizationId, registration: { status: { not: "CANCELLED" } } },
-    select: { teamKey: true, teamName: true, registration: { select: { attendees: { select: { id: true, profileSnapshot: true, formResponses: true } } } } },
-  });
-  for (const row of registrations) {
-    const attendee = row.registration.attendees.find((candidate) => recordFromJson(candidate.profileSnapshot).clubRosterMemberId === memberId);
-    if (!attendee) continue;
-    const picks = await getPrisma().honorEnrollment.findMany({ where: { registrationAttendeeId: attendee.id }, select: { offeringId: true } });
-    return { kind: "REGISTRATION", teamKey: row.teamKey, teamName: row.teamName ?? "", attendeeId: attendee.id, responses: recordFromJson(attendee.formResponses), classOfferingIds: picks.map((pick) => pick.offeringId) };
+/**
+ * Where these roster people already are for the event: a submitted registration first, else a draft. Read once for
+ * everyone asked about. A draft keeps answers under the roster member id and class picks under "member:<id>".
+ */
+export async function loadPlacements(eventId: string, organizationIds: string[], memberIds: string[]) {
+  const found = new Map<string, Placement>();
+  const key = (organizationId: string, memberId: string) => `${organizationId}:${memberId}`;
+  if (memberIds.length > 0) {
+    const wanted = new Set(memberIds);
+    const [registrations, drafts] = await Promise.all([
+      getPrisma().clubEventRegistration.findMany({
+        where: { eventId, organizationId: { in: organizationIds }, registration: { status: { not: "CANCELLED" } } },
+        select: { organizationId: true, teamKey: true, teamName: true, registration: { select: { attendees: { select: { id: true, profileSnapshot: true, formResponses: true } } } } },
+      }),
+      getPrisma().clubRegistrationDraft.findMany({ where: { eventId, organizationId: { in: organizationIds } } }),
+    ]);
+    const seated = registrations.flatMap((row) => row.registration.attendees.flatMap((attendee) => {
+      const memberId = recordFromJson(attendee.profileSnapshot).clubRosterMemberId;
+      return typeof memberId === "string" && wanted.has(memberId) ? [{ row, attendee, memberId }] : [];
+    }));
+    const picks = seated.length > 0
+      ? await getPrisma().honorEnrollment.findMany({ where: { registrationAttendeeId: { in: seated.map((entry) => entry.attendee.id) } }, select: { registrationAttendeeId: true, offeringId: true } })
+      : [];
+    for (const { row, attendee, memberId } of seated) {
+      found.set(key(row.organizationId, memberId), {
+        kind: "REGISTRATION", teamKey: row.teamKey, teamName: row.teamName ?? "", attendeeId: attendee.id, responses: recordFromJson(attendee.formResponses),
+        classOfferingIds: picks.filter((pick) => pick.registrationAttendeeId === attendee.id).map((pick) => pick.offeringId),
+      });
+    }
+    for (const draft of drafts) {
+      for (const memberId of draft.selectedMemberIds) {
+        if (!wanted.has(memberId) || found.has(key(draft.organizationId, memberId))) continue;
+        const chosen = recordFromJson(draft.honorSelections)[clubAttendeeClientId(memberId)];
+        found.set(key(draft.organizationId, memberId), {
+          kind: "DRAFT",
+          draftKey: draft.draftKey,
+          teamName: draft.teamName,
+          locationId: draft.locationId,
+          responses: recordFromJson(recordFromJson(draft.attendeeResponses)[memberId]),
+          classOfferingIds: Array.isArray(chosen) ? chosen.map(String) : [],
+        });
+      }
+    }
   }
-  const draft = await getPrisma().clubRegistrationDraft.findFirst({ where: { eventId, organizationId, selectedMemberIds: { has: memberId } } });
-  if (!draft) return null;
-  const clientId = clubAttendeeClientId(memberId);
-  const picks = recordFromJson(draft.honorSelections)[clientId];
-  return {
-    kind: "DRAFT",
-    draftKey: draft.draftKey,
-    teamName: draft.teamName,
-    responses: recordFromJson(recordFromJson(draft.attendeeResponses)[clientId]),
-    classOfferingIds: Array.isArray(picks) ? picks.map(String) : [],
-  };
+  return (organizationId: string, memberId: string) => found.get(key(organizationId, memberId)) ?? null;
+}
+
+export async function findPlacement(organizationId: string, eventId: string, memberId: string): Promise<Placement | null> {
+  return (await loadPlacements(eventId, [organizationId], [memberId]))(organizationId, memberId);
 }
 
 type RegisteredWorkspace = ClubEventWorkspace & { registration: NonNullable<ClubEventWorkspace["registration"]> };
@@ -149,8 +179,8 @@ function attendeeIdFor(workspace: RegisteredWorkspace, memberId: string) {
   return attendee.attendeeId;
 }
 
-async function setClasses(organizationId: string, eventId: string, actor: ClubRegistrationActor, attendeeId: string, offeringIds: string[], now: Date) {
-  await setClassSelections(organizationId, eventId, actor, { [attendeeId]: offeringIds }, now);
+async function setClasses(organizationId: string, eventId: string, actor: ClubRegistrationActor, attendeeId: string, offeringIds: string[], now: Date, confirmed: string[] = []) {
+  await setClassSelections(organizationId, eventId, actor, { [attendeeId]: offeringIds }, now, { confirmations: { [attendeeId]: confirmed } });
 }
 
 type Person = { memberId: string; firstName: string; lastName: string; age: number };
@@ -178,7 +208,7 @@ async function applyToRegistration(
     if (!classesUsable || submission.classOfferingIds.length === 0) return [];
     const added = await registeredWorkspace(organizationId, eventId, teamKey, now);
     try {
-      await setClasses(organizationId, eventId, actor, attendeeIdFor(added, person.memberId), submission.classOfferingIds, now);
+      await setClasses(organizationId, eventId, actor, attendeeIdFor(added, person.memberId), submission.classOfferingIds, now, options.confirmClassIds);
     } catch (error) {
       // A full or unsuitable class leaves the sign-up waiting: the person comes off again.
       await amend(organizationId, eventId, actor, amendmentInput(added, { remove: person.memberId }), override, now);
@@ -191,7 +221,7 @@ async function applyToRegistration(
   const current = (await getPrisma().honorEnrollment.findMany({ where: { registrationAttendeeId: attendee.attendeeId }, select: { offeringId: true } })).map((row) => row.offeringId);
   const merged = mergeClassChoices(submission.classOfferingIds, current, submission.appliedClassOfferingIds, await classSessionKeys(eventId));
   const wantsClasses = classesUsable && !sameChoices(merged, current);
-  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, now);
+  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, now, options.confirmClassIds);
 
   const changed = attendee.firstName !== person.firstName
     || attendee.lastName !== person.lastName
@@ -201,7 +231,7 @@ async function applyToRegistration(
     try {
       await amend(organizationId, eventId, actor, amendmentInput(await registeredWorkspace(organizationId, eventId, teamKey, now), { responses: { [clientId]: { ...attendee.responses, ...answers } } }), override, now);
     } catch (error) {
-      if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, current, now);
+      if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, current, now, current);
       throw error;
     }
   }
@@ -262,23 +292,13 @@ async function applyToDraft(submission: SubmissionToApply, actor: ClubRegistrati
       selectedMemberIds: selected,
       attendeeResponses: {
         ...(draft?.attendeeResponses ?? {}),
-        [clientId]: { ...prefill, ...(draft?.attendeeResponses[clientId] ?? {}), ...withoutBlanks(recordFromJson(submission.answers)) },
+        // The draft keeps a roster person's answers under their member id (only class picks use "member:<id>").
+        [memberId]: { ...prefill, ...(draft?.attendeeResponses[memberId] ?? {}), ...withoutBlanks(recordFromJson(submission.answers)) },
       },
       honorSelections: picks,
     };
   }, now);
   return submission.classOfferingIds;
-}
-
-async function assertDraftClassesOpen(submission: SubmissionToApply) {
-  const added = submission.classOfferingIds.filter((id) => !submission.appliedClassOfferingIds.includes(id));
-  if (added.length === 0) return;
-  const catalog = await getRegistrationHonorsCatalog(submission.organizationId, submission.eventId);
-  for (const id of added) {
-    const offering = catalog.offerings.find((candidate) => candidate.id === id);
-    if (!offering) throw new ParentSignupError("NOT_POSSIBLE", "A class on this sign-up is no longer offered. Decline it or ask the parent to change the class.");
-    if (offering.seatsTaken >= offering.capacity) throw new ParentSignupError("NOT_POSSIBLE", `${offering.honorName} is full. Ask the parent to choose another class.`);
-  }
 }
 
 /**
@@ -306,9 +326,20 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
   const { organizationId, eventId } = raw;
   const event = await requireClubEventForClub(organizationId, eventId);
   const clubYear = clubYearFor(event.startsAt);
-  const { submission, birthDate } = raw.invitationId
+  const identified = raw.invitationId
     ? await withRosterIdentity(raw, clubYear)
     : { submission: raw, birthDate: openBirthDate(raw.sealedBirthDate!) };
+  const { birthDate } = identified;
+  // A class left out of this approval: what the child already has in that session stays as it is.
+  const skipped = new Set(options.skipClassIds ?? []);
+  const sessionKeyOf = await classSessionKeys(eventId);
+  const skippedSessions = new Set([...skipped].map(sessionKeyOf));
+  const keptApplied = identified.submission.appliedClassOfferingIds.filter((id) => skippedSessions.has(sessionKeyOf(id)));
+  const submission = {
+    ...identified.submission,
+    classOfferingIds: identified.submission.classOfferingIds.filter((id) => !skipped.has(id)),
+    appliedClassOfferingIds: identified.submission.appliedClassOfferingIds.filter((id) => !keptApplied.includes(id)),
+  };
   const settings = await getTeamSettings(eventId);
   const multiple = settings?.allowMultipleTeams === true;
 
@@ -345,7 +376,31 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
   } else {
     if (workspace.problem) throw new ParentSignupError("NOT_POSSIBLE", workspace.problem);
     if (workspace.event.phase !== "OPEN") throw new ParentSignupError("NOT_POSSIBLE", "Registration for this event isn't open, so this can't be approved yet.");
-    await assertDraftClassesOpen(submission);
+  }
+
+  const eventDate = calendarDateInEventTimeZone(event.startsAt, event.timezone);
+  const age = ageOn(birthDate, settings?.ageAsOf ?? eventDate) ?? 0;
+  // Every class rule, before the first write.
+  const seated = workspace.registration?.status === "SUBMITTED" || workspace.registration?.status === "CONFIRMED";
+  if (!multiple && (target.kind === "DRAFT" || seated)) {
+    const current = placement?.classOfferingIds ?? [];
+    const wanted = mergeClassChoices(submission.classOfferingIds, current, submission.appliedClassOfferingIds, sessionKeyOf);
+    const problems = await classProblems({
+      organizationId,
+      eventId,
+      memberId,
+      ageOnEventDate: age,
+      wanted,
+      current,
+      target: target.kind === "REGISTRATION"
+        ? { kind: "REGISTRATION", attendeeId: placement?.kind === "REGISTRATION" ? placement.attendeeId : null }
+        : { kind: "DRAFT", locationId: placement?.kind === "DRAFT" ? placement.locationId : workspace.draft?.locationId ?? null },
+      confirmed: new Set(options.confirmClassIds ?? []),
+      now,
+    });
+    if (problems.length > 0) {
+      throw new ParentSignupError("CLASS_RULE", problems.map((entry) => entry.message).join(" "), [], problems);
+    }
   }
 
   // Roster.
@@ -394,13 +449,17 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
     }
   }
 
-  const eventDate = calendarDateInEventTimeZone(event.startsAt, event.timezone);
-  const person = { memberId, firstName: submission.childFirstName, lastName: submission.childLastName, age: ageOn(birthDate, settings?.ageAsOf ?? eventDate) ?? 0 };
+  const person = { memberId, firstName: submission.childFirstName, lastName: submission.childLastName, age };
   try {
     const appliedClassOfferingIds = target.kind === "REGISTRATION"
       ? await applyToRegistration(submission, actor, target.teamKey, person, options, now)
       : await applyToDraft(submission, actor, target.draftKey, memberId, now);
-    return { memberId, appliedClassOfferingIds, added: placement === null };
+    return {
+      memberId,
+      appliedClassOfferingIds: [...new Set([...appliedClassOfferingIds, ...keptApplied])],
+      classOfferingIds: submission.classOfferingIds,
+      added: placement === null,
+    };
   } catch (error) {
     if (revert) {
       try {
@@ -429,7 +488,7 @@ export async function removeFromEvent(organizationId: string, eventId: string, m
         const picks = { ...(workspace.draft?.honorSelections ?? {}) };
         delete picks[clientId];
         const answers = { ...(workspace.draft?.attendeeResponses ?? {}) };
-        delete answers[clientId];
+        delete answers[memberId];
         return {
           selectedMemberIds: (workspace.draft?.selectedMemberIds ?? []).filter((id) => id !== memberId && rosterIds.has(id)),
           attendeeResponses: answers,
@@ -458,9 +517,8 @@ export async function applyContactAnswers(organizationId: string, eventId: strin
     select: { attendeeResponses: true, revision: true },
   });
   const all = recordFromJson(draft.attendeeResponses);
-  const clientId = clubAttendeeClientId(memberId);
   await getPrisma().clubRegistrationDraft.updateMany({
     where: { eventId, organizationId, draftKey: placement.draftKey, revision: draft.revision },
-    data: { attendeeResponses: { ...all, [clientId]: { ...placement.responses, ...supplied } } as object, revision: { increment: 1 } },
+    data: { attendeeResponses: { ...all, [memberId]: { ...placement.responses, ...supplied } } as object, revision: { increment: 1 } },
   });
 }
