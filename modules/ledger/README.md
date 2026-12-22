@@ -111,9 +111,23 @@ amount; a changed amount or registration appends the difference. The migration a
 deferred constraint refuses allocations above the payment's amount. Status is not copied: a reader counts the
 allocations of succeeded payments. The health view and `test:ledger-shadow` compare the two per registration.
 
-Not built: one payment across several registrations, overpayment credit, and refund allocations (#119). The trigger
+Not built: one payment across several registrations and overpayment credit. The trigger
 allocates the whole payment to `Payment.registrationId`, so a future split appends a minus and a plus row in one
 transaction.
+
+## Refund allocations and disputes (#119)
+
+`RefundAllocation` is the refund side, written by triggers on `Refund` (and moved with its payment), with the same
+append-only rule, limit and health check.
+
+`PaymentDispute` records a card dispute from Square's `dispute.created` and `dispute.state.updated` notices
+(`payments/dispute-repository.ts`), with every reported state in `PaymentDisputeStateChange`. A dispute is not a refund:
+it moves no balance, creates no refund and sends Square nothing. It alerts a person when it opens, when it comes to need evidence and when it is lost, and when a new
+dispute matches no payment here.
+The Square webhook subscription must include the two dispute events.
+
+Not built: recording processor fees as absorbed or passed through (waits on how the treasurer wants them shown), and
+what a lost dispute does to a balance.
 
 ## Why this table cascades (unlike `RegistrationOperation` and the asset ledger)
 

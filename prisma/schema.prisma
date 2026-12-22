@@ -2485,6 +2485,8 @@ model Event {
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
   paymentAllocations          PaymentAllocation[]
+  refundAllocations           RefundAllocation[]
+  paymentDisputes             PaymentDispute[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -4468,6 +4470,7 @@ model Registration {
   memberTransferMovesTo   MemberTransferRegistrationMove[] @relation("MemberTransferMoveTo")
   pdfDocuments            RegistrationPdfDocument[]
   paymentAllocations      PaymentAllocation[]
+  refundAllocations       RefundAllocation[]
 
   @@unique([eventId, confirmationCode])
   @@index([eventId, status])
@@ -4824,6 +4827,7 @@ model Payment {
   paymentAttempt PaymentAttempt?
   closedEventMoneyReview ClosedEventMoneyReview?
   allocations       PaymentAllocation[]
+  disputes          PaymentDispute[]
 
   @@index([eventId, status])
   @@index([registrationId])
@@ -4847,6 +4851,68 @@ model PaymentAllocation {
   @@index([paymentId])
   @@index([registrationId])
   @@index([eventId])
+}
+
+/// How much of one refund comes off one registration, in signed cents (#119). The refund side of `PaymentAllocation`:
+/// append-only, written by database triggers, shadow mode (`Refund` stays authoritative).
+model RefundAllocation {
+  id             String   @id @default(cuid())
+  eventId        String
+  refundId       String
+  registrationId String
+  amountCents    Int
+  createdAt      DateTime @default(now())
+
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  refund       Refund       @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@index([registrationId])
+  @@index([eventId])
+}
+
+/// A card dispute (chargeback) a processor reported against one payment (#119). Recorded only: it is not a refund, moves
+/// no balance and answers nothing to the processor. `state` is the processor's own word, so a new one is never refused.
+model PaymentDispute {
+  id                String    @id @default(cuid())
+  eventId           String
+  paymentId         String
+  provider          String    @default("SQUARE")
+  environment       String
+  providerDisputeId String
+  amountCents       Int
+  currency          String    @default("USD")
+  reason            String?
+  state             String
+  dueAt             DateTime?
+  openedAt          DateTime
+  providerVersion   Int       @default(0)
+  stateChangedAt    DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  event   Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  payment Payment                     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  history PaymentDisputeStateChange[]
+
+  @@unique([provider, environment, providerDisputeId])
+  @@index([eventId])
+  @@index([paymentId])
+}
+
+/// Every state a dispute has been reported in, append-only.
+model PaymentDisputeStateChange {
+  id              String   @id @default(cuid())
+  disputeId       String
+  state           String
+  providerVersion Int      @default(0)
+  occurredAt      DateTime
+  createdAt       DateTime @default(now())
+
+  dispute PaymentDispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+
+  @@unique([disputeId, providerVersion, state])
 }
 
 model PaymentAttempt {
@@ -5224,6 +5290,7 @@ model Refund {
   event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   closedEventMoneyReview ClosedEventMoneyReview?
+  allocations RefundAllocation[]
 
   @@unique([paymentId, externalReference])
   @@unique([paymentId, idempotencyKey])
