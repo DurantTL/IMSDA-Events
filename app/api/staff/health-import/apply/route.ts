@@ -1,7 +1,7 @@
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { requireStaffHealthViewer } from "@/modules/health-records/access";
-import { requireHealthImporter } from "@/modules/health-records/import-access";
+import { requireAuditedHealthImporter } from "@/modules/health-records/import-access";
 import { healthApiError, healthDisabledResponse, healthJson } from "@/modules/health-records/api";
 import { applyHealthImport } from "@/modules/health-records/import-repository";
 import { readHealthImportUpload } from "@/modules/health-records/import-upload";
@@ -19,7 +19,7 @@ async function postHandler(request: Request) {
   if (originError) return originError;
   try {
     // Who may import is decided before the upload is read, so a refused request never has its file parsed.
-    const viewer = requireHealthImporter(await requireStaffHealthViewer());
+    const viewer = await requireAuditedHealthImporter(await requireStaffHealthViewer({ attempted: "IMPORT_APPLY" }), "IMPORT_APPLY");
     const { files, include } = await readHealthImportUpload(request);
     return healthJson({ result: await applyHealthImport(viewer, files, { include }) });
   } catch (error) {

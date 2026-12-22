@@ -198,6 +198,9 @@ const admin: HealthViewer = { kind: "SYSTEM_ADMIN", userId: "admin-1" };
 const coordinator: HealthViewer = { kind: "AREA_COORDINATOR", accountId: "acct-coord", kinds: ["PATHFINDER"] };
 const TOKEN = "T".repeat(43);
 
+/** Each audit row as its action and, for a refusal, the reason. */
+const refusals = () => state.audit.map((entry) => [entry.action, (entry.metadata as { reason?: string }).reason]);
+
 /** An unexpired break-glass grant (default: 24 hours from `now`) for one administrator and person. */
 function grantBreakGlass(userId: string, personId: string, expiresAt = new Date(now.getTime() + 24 * 3_600_000)) {
   const id = `grant-${state.grants.length + 1}`;
@@ -419,10 +422,11 @@ describe("director entry and viewing", () => {
     expect(state.records[0]!.rosterMemberId).toBe("member-2");
   });
 
-  it("denies another club's director as not found, before anything is read or written", async () => {
+  it("denies another club's director as not found, before any record is read or written", async () => {
     await expect(viewHealthRecord(otherLeader, "club-a", "member-1", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     await expect(saveHealthRecord(otherLeader, "club-a", "member-1", syntheticRecord, now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
-    expect(state.audit).toHaveLength(0);
+    expect(refusals()).toEqual([["HEALTH_RECORD_ACCESS_REFUSED", "OTHER_CLUB"], ["HEALTH_RECORD_SAVE_REFUSED", "OTHER_CLUB"]]);
+    expect(state.prismaTouched).not.toHaveBeenCalled();
     expect(state.records).toHaveLength(0);
   });
 
@@ -587,13 +591,13 @@ describe("the Area Coordinator's event-scoped view", () => {
     await expect(viewHealthRecord(coordinator, "club-a", "member-1", now, { eventId: "event-2" })).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     state.eventRegistrations[0]!.status = "CANCELLED";
     await expect(viewHealthRecord(coordinator, "club-a", "member-1", now, { eventId: "event-1" })).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
-    expect(state.audit).toHaveLength(0);
+    expect(refusals()).toEqual(Array(3).fill(["HEALTH_RECORD_ACCESS_REFUSED", "OUTSIDE_EVENT_SCOPE"]));
   });
 
   it("refuses without an event id: there is no general browsing", async () => {
     await expect(viewHealthRecord(coordinator, "club-a", "member-1", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     await expect(healthSummariesForMembers(coordinator, "club-a", ["member-1"], now)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(state.audit).toHaveLength(0);
+    expect(refusals()).toEqual([["HEALTH_RECORD_ACCESS_REFUSED", "OUTSIDE_EVENT_SCOPE"], ["HEALTH_RECORD_ACCESS_REFUSED", "ROLE_NOT_ALLOWED"]]);
   });
 
   it("refuses a registration of another club for the same person", async () => {
@@ -804,7 +808,7 @@ describe("a Registrar can enter a health record but never read one (#923)", () =
     await expect(saveHealthRecord(otherRegistrar, "club-a", "member-1", syntheticRecord, now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     await expect(viewHealthEntryStatus(otherRegistrar, "club-a", "member-1", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     expect(state.records).toHaveLength(0);
-    expect(state.audit).toHaveLength(0);
+    expect(state.audit.map((entry) => entry.action)).toEqual(["HEALTH_RECORD_SAVE_REFUSED", "HEALTH_RECORD_ACCESS_REFUSED"]);
   });
 
   it("never opens a stored value, even to compare, when a typed answer fails validation", async () => {
@@ -1121,5 +1125,74 @@ describe("a record imported from the 2026 online form (#878)", () => {
     state.records = [];
     await saveHealthRecord(leader, "club-a", "member-1", syntheticRecord, now);
     expect((await viewHealthRecord(leader, "club-a", "member-1", now)).importedForReview).toBe(false);
+  });
+});
+
+describe("refused requests are audited", () => {
+  const registrar: HealthViewer = { kind: "CLUB_REGISTRAR", organizationId: "club-a", accountId: "acct-2" };
+
+  beforeEach(async () => {
+    resetState();
+    await saveHealthRecord(leader, "club-a", "member-1", syntheticRecord, now);
+    state.audit = [];
+  });
+
+  function expectNoHealthValues() {
+    for (const marker of healthMarkers) expect(JSON.stringify(state.audit)).not.toContain(marker);
+  }
+
+  it("records each request by another club's director, with ids only", async () => {
+    const cases: Array<[() => Promise<unknown>, string, string]> = [
+      [() => viewHealthRecord(otherLeader, "club-a", "member-1", now), "HEALTH_RECORD_ACCESS_REFUSED", "VIEW_RECORD"],
+      [() => saveHealthRecord(otherLeader, "club-a", "member-1", syntheticRecord, now), "HEALTH_RECORD_SAVE_REFUSED", "SAVE_RECORD"],
+      [() => confirmHealthRecord(otherLeader, "club-a", "member-1", now), "HEALTH_RECORD_SAVE_REFUSED", "CONFIRM_RECORD"],
+      [() => healthSummariesForMembers(otherLeader, "club-a", ["member-1"], now), "HEALTH_RECORD_ACCESS_REFUSED", "VIEW_SUMMARIES"],
+      [() => createHealthRecordLink(otherLeader, { organizationId: "club-a", rosterMemberId: "member-1", recipientEmail: "p@example.test" }, now), "HEALTH_RECORD_ACCESS_REFUSED", "SEND_LINK"],
+      [() => listHealthRecordLinks(otherLeader, "club-a", "member-1", now), "HEALTH_RECORD_ACCESS_REFUSED", "LIST_LINKS"],
+      [() => revokeHealthRecordLink(otherLeader, "club-a", "link-1", now), "HEALTH_RECORD_ACCESS_REFUSED", "REVOKE_LINK"],
+    ];
+    for (const [attempt, action, attempted] of cases) {
+      state.audit = [];
+      await expect(attempt()).rejects.toBeInstanceOf(HealthRecordError);
+      expect(state.audit).toHaveLength(1);
+      expect(state.audit[0]).toMatchObject({ action, metadata: { viewerKind: "CLUB_LEADER", actorAttendeeAccountId: "acct-9", organizationId: "club-a", attempted, reason: "OTHER_CLUB" } });
+      expectNoHealthValues();
+    }
+  });
+
+  it("records a view-only viewer's attempt to change a record", async () => {
+    await expect(saveHealthRecord(admin, "club-a", "member-1", syntheticRecord, now)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(state.audit).toEqual([expect.objectContaining({ actorUserId: "admin-1", action: "HEALTH_RECORD_SAVE_REFUSED", entityId: "member-1" })]);
+    expectNoHealthValues();
+  });
+
+  it("records a member who is not on the club's roster", async () => {
+    await expect(viewHealthRecord(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    await expect(confirmHealthRecord(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    await expect(viewHealthEntryStatus(registrar, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    await expect(listHealthRecordLinks(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    expect(state.audit.map((entry) => (entry.metadata as { reason: string }).reason)).toEqual(Array(4).fill("MEMBER_NOT_IN_CLUB"));
+    expectNoHealthValues();
+  });
+
+  it("records an event-scoped request outside the viewer's events, with the event in the metadata only", async () => {
+    await expect(viewHealthRecord(staff, "club-a", "member-1", now, { eventId: "event-2" })).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    await expect(viewHealthRecord(coordinator, "club-a", "member-1", new Date("2026-11-11T12:00:00Z"), { eventId: "event-1" })).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    expect(state.audit).toHaveLength(2);
+    expect(state.audit[0]).toMatchObject({ actorUserId: "staff-1", metadata: { eventId: "event-2", reason: "OUTSIDE_EVENT_SCOPE" } });
+    expect(state.audit[1]).toMatchObject({ metadata: { actorAttendeeAccountId: "acct-coord", eventId: "event-1", reason: "OUTSIDE_EVENT_SCOPE" } });
+    expect(state.audit[0]).not.toHaveProperty("eventId");
+    expectNoHealthValues();
+  });
+
+  it("never stores caller-supplied text as an id", async () => {
+    await expect(viewHealthRecord(leader, "club-a", "not an id <x>", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    expect(state.audit[0]).toMatchObject({ entityId: "invalid", metadata: { rosterMemberId: "invalid" } });
+  });
+
+  it("writes nothing for a private link that does not work, which has no one to name", async () => {
+    await expect(resolveHealthLinkForFill(TOKEN, now)).rejects.toMatchObject({ code: "LINK_UNAVAILABLE" });
+    await expect(submitHealthRecordViaLink(TOKEN, syntheticRecord, now)).rejects.toMatchObject({ code: "LINK_UNAVAILABLE" });
+    expect(state.audit).toHaveLength(0);
   });
 });

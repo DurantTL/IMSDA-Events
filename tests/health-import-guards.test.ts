@@ -62,7 +62,7 @@ describe("the Cognito health import keeps health data in memory and out of every
   it("asks every route for a system administrator, in this order, before it reads the upload", () => {
     for (const path of importRoutes) {
       const source = read(path);
-      const order = ["healthDisabledResponse()", "rejectCrossOriginRequest(request)", "requireHealthImporter(await requireStaffHealthViewer())", "readHealthImportUpload("].map((needle) => source.indexOf(needle));
+      const order = ["healthDisabledResponse()", "rejectCrossOriginRequest(request)", "requireAuditedHealthImporter(await requireStaffHealthViewer(", "readHealthImportUpload("].map((needle) => source.indexOf(needle));
       expect(order.every((index) => index > 0), path).toBe(true);
       expect([...order].sort((x, y) => x - y), path).toEqual(order);
     }
