@@ -27,6 +27,7 @@ export const notificationKeys = [
   "REGISTRATION_FORM_NOTIFICATIONS",
   "HONOR_INSTRUCTOR_CLASS_EMAILS",
   "HONOR_WATCH_SUMMARIES",
+  "PARENT_SIGNUPS_HELD",
 ] as const;
 
 export type NotificationKey = (typeof notificationKeys)[number];
@@ -249,6 +250,17 @@ export const notificationCatalog: readonly NotificationDefinition[] = [
     sourceNote: "Set on each event's honor classes page, under Honor watches (up to 20 watches, 10 addresses each). Turning this off pauses every watch: nothing is queued, and the changes of those days are reported in the next summary while they are still in the log. The log of who joined or left is deleted after 8 days at the latest, and once an event's roster has closed, so changes made while this was off for longer than that are not reported.",
     sentFrom: "modules/honors/watch-emails.ts",
     switchReadIn: ["modules/honors/watch-emails.ts"],
+    built: true,
+  },
+  {
+    key: "PARENT_SIGNUPS_HELD",
+    name: "Parent sign-ups held after an event",
+    when: "Once, after an event ends with parent sign-ups declined or still waiting for approval, including changes to approved sign-ups. The email names the event and counts them, never a child or a parent.",
+    recipients: "Every active system administrator.",
+    source: { kind: "roles" },
+    sourceNote: "Chosen by role: active system administrators. The sign-ups are kept, not deleted.",
+    sentFrom: "modules/parent-signups/held-notice.ts",
+    switchReadIn: ["modules/parent-signups/held-notice.ts"],
     built: true,
   },
 ];

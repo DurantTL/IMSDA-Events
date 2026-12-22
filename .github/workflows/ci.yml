@@ -184,6 +184,10 @@ jobs:
       # same request id returns the first result and queues nothing more, another club and the next day are not limited, an
       # opted-out and a suppressed address are left out, and the audit entry holds ids and counts only.
       - run: npm run test:club-messages
+      # Real-database check of parent sign-up with director approval (#485): off by default, the link and key work for one club
+      # and event only, waiting sign-ups take no seat and bill nothing, approval into a draft or a submitted registration,
+      # parent changes, and a conference override with a reason.
+      - run: npm run test:parent-signup
       # Real-database check of honor watches (#1099): a watch matches by honor (including the second honor of a class that
       # teaches two) and by class, a join and a leave net out, nothing is sent on a quiet day, each summary is sent once
       # however many sweeps run at once, the staff switch and paused events stop or suppress it, retention never takes a row
