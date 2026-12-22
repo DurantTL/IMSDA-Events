@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LogIn, AlertTriangle } from "lucide-react";
+import { mainSiteHref } from "@/modules/events/event-site-links";
 import { clubDirectorSignInNotice } from "@/modules/club-registrations/club-notices";
 
 /**
@@ -7,7 +8,7 @@ import { clubDirectorSignInNotice } from "@/modules/club-registrations/club-noti
  * pages (#799 G8): near the top, an icon plus text (never colour alone), and a
  * sign-in button. Renders nothing for an event without a club audience.
  */
-export function ClubDirectorSignInNotice({ event }: { event: Parameters<typeof clubDirectorSignInNotice>[0] }) {
+export function ClubDirectorSignInNotice({ event, mainOrigin }: { event: Parameters<typeof clubDirectorSignInNotice>[0]; mainOrigin?: string }) {
   const notice = clubDirectorSignInNotice(event);
   if (!notice) return null;
   return (
@@ -18,7 +19,7 @@ export function ClubDirectorSignInNotice({ event }: { event: Parameters<typeof c
         <p className="club-director-notice-title" id="club-director-sign-in-title"><strong>{notice.title}</strong></p>
         <p>{notice.body}</p>
       </div>
-      <Link className="secondary-button club-director-notice-button" href={notice.href}>
+      <Link className="secondary-button club-director-notice-button" href={mainSiteHref(notice.href, mainOrigin)}>
         <LogIn aria-hidden="true" size={17} /> {notice.buttonLabel}
       </Link>
     </aside>

@@ -37,6 +37,8 @@ page that replaced them.
 | `/events` | Anyone | Header: Events | Events open for registration |
 | `/events/[eventSlug]` | Anyone (published events) | An event card on Events | An event's public page |
 | `/events/[eventSlug]/pages/[pageSlug]` | Anyone, while the event website is on and the page is published | The event website's header menu, or a link staff share | An extra page of an event website |
+| `/event-site/[address]` | Anyone, while the event website is on and has its own address | Only by opening that address (`<address>.<base domain>`); never typed or linked as this path | The event page on the event website's own address |
+| `/event-site/[address]/pages/[pageSlug]` | Anyone, on the same terms, for a published page | The event website's header menu on its own address | An extra page on the event website's own address |
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
 | `/clubs` | Anyone | Header: Club ministry | The club ministry page |

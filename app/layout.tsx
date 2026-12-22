@@ -10,11 +10,13 @@ import { loadBranding } from "@/modules/system-admin/branding";
 import { PublicWebVitals } from "@/components/public-metrics-beacon";
 import { UnsavedChangesDialogHost } from "@/components/unsaved-changes-dialog-host";
 import { getRequestNonce } from "@/modules/security/request-nonce";
+import { isEventSiteRequest } from "@/modules/events/event-site-request";
 import { zodJitlessInitScript } from "@/modules/security/zod-jitless";
 
 // The names, description and icons come from Platform settings (#2026). The layout already renders per request (it reads the nonce).
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await loadBranding();
+  const onEventSite = await isEventSiteRequest();
   return {
     metadataBase: new URL(process.env.APP_BASE_URL ?? "http://localhost:3000"),
     title: {
@@ -26,7 +28,8 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: { icon: "/brand/favicon.ico", apple: branding.logo.appleTouchSrc },
     // The installable web app (#1713). The staff workspace layout replaces the manifest with its own (#1567) and the embed
     // layout removes it, so each page links exactly one manifest, or none inside another site's frame.
-    manifest: SITE_MANIFEST_PATH,
+    // Not on an event website's own address (#2330): the app and its manifest belong to the main site.
+    manifest: onEventSite ? undefined : SITE_MANIFEST_PATH,
     appleWebApp: { capable: true, title: branding.productName, statusBarStyle: "default" },
   };
 }
@@ -41,10 +44,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = await getRequestNonce();
   const branding = await loadBranding();
+  // An event website's own address takes no posts, page timings included (#2330).
+  const onEventSite = await isEventSiteRequest();
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: zodJitlessInitScript }} /></head>
-      <body><BrandingProvider branding={branding}>{children}<PublicWebVitals /><UnsavedChangesDialogHost /></BrandingProvider></body>
+      <body><BrandingProvider branding={branding}>{children}{!onEventSite && <PublicWebVitals />}<UnsavedChangesDialogHost /></BrandingProvider></body>
     </html>
   );
 }

@@ -1831,6 +1831,17 @@ model EventWebsite {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 }
 
+/// The short name of an event website's own address (#2330): `<address>.<EVENT_SITE_BASE_DOMAIN>`. Set by a system
+/// administrator.
+model EventWebsiteAddress {
+  eventId   String   @id
+  address   String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
 /// An extra page of an event website (#2312), at `/events/<slug>/pages/<page slug>`. Its blocks are EventContentSection
 /// rows that name it. Shown publicly only while the event website is on and the page is published.
 model EventWebsitePage {
@@ -2277,6 +2288,7 @@ model Event {
   eventPhotoConsents EventPhotoConsent[]
   website              EventWebsite?
   websitePages         EventWebsitePage[]
+  websiteAddress       EventWebsiteAddress?
   exhibitors     Exhibitor[]
   exhibitorLeads ExhibitorLead[]
   networkingProfiles NetworkingProfile[]
