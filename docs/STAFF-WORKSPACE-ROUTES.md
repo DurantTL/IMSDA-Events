@@ -139,6 +139,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/attendee-configuration` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/attendee-configuration/page.tsx` |
 | `/more/baptism-follow-up` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/baptism-follow-up/page.tsx` |
 | `/more/budget` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/budget/page.tsx` |
+| `/more/camp-store` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/camp-store/page.tsx` |
 | `/more/club-assignments` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/club-assignments/page.tsx` |
 | `/more/club-forms` | More directory | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/more/club-forms/page.tsx` |
 | `/more/club-forms/[submissionId]` | More directory | Admin | Forms | - | More, Areas | Admin menu | - | `app/(workspace)/more/club-forms/[submissionId]/page.tsx` |

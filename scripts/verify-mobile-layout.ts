@@ -473,6 +473,8 @@ const pages: PageSpec[] = [
   staff("issued-assets-checkout", `/check-in/assets?attendee=${P}_reg_attendee_3_0`),
   staff("issued-assets-closeout", "/more/issued-assets/closeout"),
   staff("merchandise", "/more/merchandise"),
+  // The optional Camp store (#94): the items table with its stock actions (switched on in seedCampStore).
+  { ...staff("camp-store", `/more/camp-store?event=${clubEventId}`, "system-admin"), expectText: /Camp store/ },
   staff("kitchen-report", "/more/kitchen-report"),
   staff("kitchen-scanner-import", "/more/kitchen-report/scanner-import"),
   // Meal money closeout (#212): the money table, the exceptions and their review forms.
@@ -1522,6 +1524,20 @@ async function seedBaptismFollowUp(prisma: PrismaClient): Promise<void> {
     where: { eventId_organizationId_normalizedName: { eventId: clubEventId, organizationId: clubB, normalizedName: "ava sample" } },
     create: { eventId: clubEventId, organizationId: clubB, normalizedName: "ava sample", displayName: "Ava Sample", leadNotified: true },
     update: {},
+  });
+}
+
+/** Camp store (#94) switched on for the club weekend with one synthetic low-stock item, so the table and its actions show. */
+async function seedCampStore(prisma: PrismaClient): Promise<void> {
+  await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "camp-store" }], skipDuplicates: true });
+  await prisma.campStoreItem.createMany({
+    data: [{ id: "mobile_camp_store_item", eventId: clubEventId, name: "Synthetic camp mug with a fairly long item name", category: "Souvenirs", priceCents: 850, sku: "SYN-0001", lowStockLevel: 5, onHand: 3 }],
+    skipDuplicates: true,
+  });
+  // The movement that explains the count, so History is not empty.
+  await prisma.campStoreStockMovement.createMany({
+    data: [{ id: "mobile_camp_store_movement", eventId: clubEventId, itemId: "mobile_camp_store_item", type: "RECEIVED", quantityDelta: 3, balanceAfter: 3, clientRequestId: "mobile-camp-store-0001", createdByUserId: "mobile_synthetic_staff" }],
+    skipDuplicates: true,
   });
 }
 
@@ -5439,6 +5455,7 @@ async function main() {
     await seedLeaderDirectory(prisma);
     await seedBaptismFollowUp(prisma);
     await seedRecognitions(prisma);
+    await seedCampStore(prisma);
     await seedEventStaffing(prisma);
     await seedInspections(prisma);
     pages.push(...await seedEventTemplatePages(prisma));
