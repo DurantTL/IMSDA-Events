@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Ban, Copy, Link2, Mail, Plus } from "lucide-react";
 import { EmailInput } from "@/components/email-input";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -68,6 +68,12 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
   const [cancelPlanId, setCancelPlanId] = useState<string | null>(null);
   /** The result of cancelling a plan's unpaid payments, shown by that plan. */
   const [planResult, setPlanResult] = useState<{ planId: string; message: string } | null>(null);
+  // The button that was used goes away with the unpaid parts, so keyboard focus moves to the result. This runs after the
+  // dialog has given focus back.
+  const planResultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (planResult) planResultRef.current?.focus();
+  }, [planResult]);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   // An address only counts while its email form is still on screen.
@@ -261,9 +267,12 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     </li>
   );
 
-  const emailLine = (email: PlanEmailStatus | null, what: "Link" | "Reminder") => {
+  const emailLine = (email: PlanEmailStatus | null, what: "Link" | "Reminder", open: boolean) => {
     if (!email) return null;
-    if (email.state === "UNDELIVERED") return <p className="inline-notice error">{`The ${what === "Link" ? "link" : "reminder"} email couldn't be delivered. Check the address or copy a new link.`}</p>;
+    // Nothing to fix on a part that is paid or cancelled.
+    if (email.state === "UNDELIVERED") {
+      return open ? <p className="inline-notice error">{`The ${what === "Link" ? "link" : "reminder"} email couldn't be delivered. Use Email link to send it to another address. To change the address for later payments, cancel the unpaid payments and make a new plan.`}</p> : null;
+    }
     return <p className={styles.meta}>{email.state === "QUEUED" ? `${what} email queued` : `${what} emailed ${day(email.at)}`}</p>;
   };
 
@@ -283,7 +292,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
       <ol className={styles.list}>
         {plan.parts.map((part) => {
           const label = `Payment ${part.sequence} of ${plan.partCount}`;
-          return chargeItem(part, <h5 className={styles.title}>{`${label}, due ${formatLongDate(part.dueDate)}`}</h5>, `${label} for ${plan.description}`, <>{emailLine(part.dueEmail, "Link")}{emailLine(part.reminderEmail, "Reminder")}</>);
+          return chargeItem(part, <h5 className={styles.title}>{`${label}, due ${formatLongDate(part.dueDate)}`}</h5>, `${label} for ${plan.description}`, <>{emailLine(part.dueEmail, "Link", part.status === "OPEN")}{emailLine(part.reminderEmail, "Reminder", part.status === "OPEN")}</>);
         })}
       </ol>
       {plan.parts.some((part) => part.status === "OPEN") && (
@@ -293,7 +302,11 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
           </button>
         </div>
       )}
-      <FormMessage message={planResult?.planId === plan.id ? planResult.message : ""} tone="success" />
+      {planResult?.planId === plan.id && (
+        <div ref={planResultRef} tabIndex={-1}>
+          <FormMessage message={planResult.message} tone="success" />
+        </div>
+      )}
     </li>
   );
 

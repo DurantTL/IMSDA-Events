@@ -27,7 +27,7 @@ const PART_COUNTS = Array.from({ length: PLAN_PARTS_MAX - PLAN_PARTS_MIN + 1 }, 
 const fieldId = (key: string) => `club-plan-${key.replace(".", "-")}`;
 const labelFor = (key: string) => key.startsWith("dueDates.")
   ? `Due date for payment ${Number(key.split(".")[1]) + 1}`
-  : ({ description: "What it is for", totalCents: "Total", payerEmail: "Payer's email" } as Record<string, string>)[key] ?? "Payment plan";
+  : ({ description: "What the plan is for", totalCents: "Total", payerEmail: "Payer's email" } as Record<string, string>)[key] ?? "Payment plan";
 
 export function ClubPaymentPlanForm({ organizationId, roster, today }: { organizationId: string; roster: { id: string; name: string }[]; today: string }) {
   const router = useRouter();

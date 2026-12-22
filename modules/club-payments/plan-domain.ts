@@ -19,10 +19,22 @@ export const PLAN_EMAIL_RUN_CAP = 100;
 export const PLAN_DUE_DAYS_MAX = 365;
 /** At most this many stuck card payments are looked up in one sweep. */
 export const PLAN_RECONCILE_CAP = 20;
+/** How long one sweep waits for those lookups in all. */
+export const PLAN_RECONCILE_BUDGET_MS = 10_000;
 
 /** What a part has really paid toward its price: nothing unless paid, less whatever was refunded. */
 export function planPartPaidCents(part: { status: ClubChargeStatusKey; amountCents: number; refundedCents: number }): number {
   return part.status === "PAID" ? Math.max(0, part.amountCents - part.refundedCents) : 0;
+}
+
+/** A plan's totals. The refunded figure is what was really refunded, the same amounts the part rows show. */
+export function planTotals(parts: readonly { status: ClubChargeStatusKey; amountCents: number; refundedCents: number }[]) {
+  const sum = (amount: (part: (typeof parts)[number]) => number) => parts.reduce((total, part) => total + amount(part), 0);
+  return {
+    paidCents: sum(planPartPaidCents),
+    refundedCents: sum((part) => part.refundedCents),
+    leftCents: sum((part) => (part.status === "OPEN" ? part.amountCents : 0)),
+  };
 }
 
 /** Equal parts, with the leftover cents on the first. */

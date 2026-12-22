@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { planPartPaidCents } from "@/modules/club-payments/plan-domain";
+import { planTotals } from "@/modules/club-payments/plan-domain";
 import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { formatPersonName } from "@/lib/person-name";
@@ -189,7 +189,6 @@ export async function loadClubChargesPage(
     canCreate: connection?.status === "APPROVED",
     charges: rows.map(toChargeRow),
     plans: planRows.map((plan) => {
-      const sum = (amount: (part: (typeof plan.charges)[number]) => number) => plan.charges.reduce((total, part) => total + amount(part), 0);
       return {
         id: plan.id,
         description: plan.description,
@@ -200,9 +199,7 @@ export async function loadClubChargesPage(
         memberName: plan.rosterMember?.person ? formatPersonName(plan.rosterMember.person) : null,
         createdAt: plan.createdAt.toISOString(),
         cancelledAt: plan.cancelledAt ? plan.cancelledAt.toISOString() : null,
-        paidCents: sum(planPartPaidCents),
-        refundedCents: sum((part) => (part.status === "PAID" ? part.amountCents - planPartPaidCents(part) : 0)),
-        leftCents: sum((part) => (part.status === "OPEN" ? part.amountCents : 0)),
+        ...planTotals(plan.charges),
         parts: plan.charges.map((part) => ({
           ...toChargeRow(part),
           sequence: part.planSequence ?? 0,

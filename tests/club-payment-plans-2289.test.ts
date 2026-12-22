@@ -24,6 +24,7 @@ const db = vi.hoisted(() => ({
 /** Related rows, by the relation name a filter or select uses. */
 function related(row: Row, key: string): unknown {
   if (key === "charge") return db.charges.find((charge) => charge.id === row.chargeId) ?? null;
+  if (key === "connection") return db.connections.find((connection) => connection.id === row.connectionId) ?? null;
   if (key === "plan") return db.plans.find((plan) => plan.id === row.planId) ?? null;
   if (key === "charges") return db.charges.filter((charge) => charge.planId === row.id);
   if (key === "cardAttempts") return db.attempts.filter((attempt) => attempt.chargeId === row.id);
@@ -118,7 +119,7 @@ vi.mock("@/modules/club-payments/provider-readiness", () => ({ clubProviderPayRe
 vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: async ({ chargeId }: { chargeId: string }) => { db.reconciled.push(chargeId); return 0; } }));
 
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import { createClubPaymentPlanSchema, planPartPaidCents, splitPlanTotal } from "@/modules/club-payments/plan-domain";
+import { createClubPaymentPlanSchema, planPartPaidCents, planTotals, splitPlanTotal } from "@/modules/club-payments/plan-domain";
 import { cancelClubPlanEmailIfObsolete, sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
 import { cancelUnpaidPlanParts, createClubPaymentPlan } from "@/modules/club-payments/plan-repository";
 
@@ -319,14 +320,34 @@ describe("a queued email checked as it goes out", () => {
   });
 });
 
+describe("a due email still queued when the reminder has gone", () => {
+  it("does not give the due claim back", async () => {
+    await make();
+    await send();
+    await send(days(7));
+    db.charges[0]!.payTokenHash = "replaced";
+    const due = Object.assign(db.outbox[0]!, { status: "PROCESSING", lockToken: "lock" }) as unknown as { id: string; lockToken: string; metadata: unknown };
+    expect(await cancelClubPlanEmailIfObsolete(due)).toBe(true);
+    expect(db.charges[0]!.dueEmailSentAt).not.toBeNull();
+  });
+});
+
 describe("a part held by an abandoned card payment", () => {
-  const attempt = (over: Row) => db.attempts.push({ id: "stuck", chargeId: db.charges[0]!.id, activeChargeKey: db.charges[0]!.id, status: "PROCESSING", providerPaymentId: null, createdAt: days(-1), lastRequestedAt: days(-1), ...over });
+  const attempt = (over: Row) => db.attempts.push({ id: "stuck", connectionId: "conn-a", chargeId: db.charges[0]!.id, activeChargeKey: db.charges[0]!.id, status: "PROCESSING", providerPaymentId: null, createdAt: days(-1), lastRequestedAt: days(-1), ...over });
 
   it("is looked up at the provider when the attempt has a payment id", async () => {
     await make();
     attempt({ provider: "SQUARE", providerPaymentId: "pay-1" });
     await send();
     expect(db.reconciled).toEqual([db.charges[0]!.id]);
+  });
+
+  it("is not looked up for a club with no live connection", async () => {
+    await make();
+    attempt({ provider: "SQUARE", providerPaymentId: "pay-1" });
+    db.connections[0]!.status = "DISCONNECTED";
+    await send();
+    expect(db.reconciled).toEqual([]);
   });
 
   it.each(["STRIPE", "PAYPAL"])("is freed and emailed when a %s checkout never came back an hour ago", async (provider) => {
@@ -354,6 +375,15 @@ describe("refunds and far dates", () => {
     expect(planPartPaidCents({ status: "PAID", amountCents: 2000, refundedCents: 500 })).toBe(1500);
     expect(planPartPaidCents({ status: "PAID", amountCents: 2000, refundedCents: 2100 })).toBe(0);
     expect(planPartPaidCents({ status: "OPEN", amountCents: 2000, refundedCents: 0 })).toBe(0);
+  });
+
+  it("totals a plan with the refunded amounts the part rows show", () => {
+    expect(planTotals([
+      { status: "PAID", amountCents: 3000, refundedCents: 3121 },
+      { status: "PAID", amountCents: 3000, refundedCents: 500 },
+      { status: "OPEN", amountCents: 3000, refundedCents: 0 },
+      { status: "CANCELLED", amountCents: 3000, refundedCents: 0 },
+    ])).toEqual({ paidCents: 2500, refundedCents: 3621, leftCents: 3000 });
   });
 
   it("refuses a due date more than a year ahead", async () => {

@@ -18,7 +18,7 @@ import { payUrlFor } from "@/modules/club-payments/charge-repository";
 import { STALE_ATTEMPT_MS } from "@/modules/club-payments/charge-domain";
 import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import { PLAN_EMAIL_RUN_CAP, PLAN_RECONCILE_CAP, PLAN_REMINDER_AFTER_DAYS } from "@/modules/club-payments/plan-domain";
+import { PLAN_EMAIL_RUN_CAP, PLAN_RECONCILE_BUDGET_MS, PLAN_RECONCILE_CAP, PLAN_REMINDER_AFTER_DAYS } from "@/modules/club-payments/plan-domain";
 import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
@@ -81,11 +81,19 @@ async function clubsThatCanBePaid(organizationIds: string[]): Promise<Map<string
   return new Map(clubs.filter((club) => ready.has(club.id)).map((club) => [club.id, club.name]));
 }
 
+/** Waits for `work` no longer than `ms`. A lookup still running then finishes on its own; it is safe to repeat. */
+async function withinTime(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); })]);
+  clearTimeout(timer);
+}
+
 /**
  * Frees due parts held by an abandoned card payment, so they can be emailed again. A payment with a provider id is looked
  * up at the provider (`reconcileStaleClubAttempts`). One without an id is closed, by the pay route's own staleness rule,
  * only for Stripe and PayPal: their payer pays on a page whose address we never received, so nothing can have been
- * charged. A Square send without an id may have gone through, so it is left alone here.
+ * charged. A Square send without an id may have gone through, so it is left alone here. Lookups need the attempt's
+ * connection to be live, and together get a short time budget, so a slow provider cannot hold up the sweep.
  */
 async function settleStuckPayments(now: Date): Promise<void> {
   const prisma = getPrisma();
@@ -96,15 +104,21 @@ async function settleStuckPayments(now: Date): Promise<void> {
       activeChargeKey: { not: null },
       createdAt: { lt: before },
       charge: { planId: { not: null }, status: "OPEN", dueDate: { lte: calendarDateIn(now) }, plan: { cancelledAt: null } },
-      OR: [{ providerPaymentId: { not: null } }, { provider: { in: ["STRIPE", "PAYPAL"] } }],
+      OR: [
+        { providerPaymentId: { not: null }, connection: { status: { not: "DISCONNECTED" } } },
+        { providerPaymentId: null, provider: { in: ["STRIPE", "PAYPAL"] } },
+      ],
     },
     orderBy: { createdAt: "asc" },
     take: PLAN_RECONCILE_CAP,
     select: { id: true, chargeId: true, providerPaymentId: true },
   });
+  const deadline = Date.now() + PLAN_RECONCILE_BUDGET_MS;
   for (const attempt of stuck) {
     if (attempt.providerPaymentId) {
-      await reconcileStaleClubAttempts({ chargeId: attempt.chargeId }, { now });
+      const left = deadline - Date.now();
+      // Out of time: the rest are looked up on a later sweep.
+      if (left > 0) await withinTime(reconcileStaleClubAttempts({ chargeId: attempt.chargeId }, { now }), left);
       continue;
     }
     await prisma.clubCardPaymentAttempt.updateMany({
@@ -269,8 +283,8 @@ export async function cancelClubPlanEmailIfObsolete(message: { id: string; lockT
       data: { status: "CANCELLED", lockedAt: null, lockToken: null, lastError: note },
     });
     if (cancelled.count !== 1 || !sendAgain || !chargeId) return;
-    // Only the claim this very message holds is given back.
-    await tx.clubCharge.updateMany({ where: { id: chargeId, dueEmailMessageId: message.id }, data: { dueEmailSentAt: null, dueEmailMessageId: null } });
+    // Only the claim this very message holds is given back, and never the due email's once the reminder has gone.
+    await tx.clubCharge.updateMany({ where: { id: chargeId, dueEmailMessageId: message.id, lateReminderSentAt: null }, data: { dueEmailSentAt: null, dueEmailMessageId: null } });
     await tx.clubCharge.updateMany({ where: { id: chargeId, lateReminderMessageId: message.id }, data: { lateReminderSentAt: null, lateReminderMessageId: null } });
   });
   return true;
