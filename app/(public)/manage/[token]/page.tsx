@@ -46,6 +46,9 @@ import { getRegistrantWaitlistView } from "@/modules/lodging/waitlist-service";
 import { CancellationRequestPanel } from "@/components/cancellation-request-panel";
 import { getRegistrantRequestView } from "@/modules/cancellation-requests/repository";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
+import { formatPersonName } from "@/lib/person-name";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
+import styles from "./archived-notice.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -110,7 +113,7 @@ export default async function PublicManagePage({
   ) ? await authorizeRegistrationAccessToken(token) : null;
   const responsibleAdults = responsibleAdultAccess ? await getRegistrationResponsibleAdultView(responsibleAdultAccess.registrationId) : null;
   // Lodging preferences (#199): only where the event collects them, for an active individual registration.
-  const lodging = responsibleAdultAccess && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
+  const lodging = !view.readOnly && responsibleAdultAccess && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
     ? await getRegistrantLodgingView({ eventId: responsibleAdultAccess.eventId, registrationId: responsibleAdultAccess.registrationId })
     : null;
   // Room assignments (#200): shown only after staff publish them for the event, and the lodging waitlist.
@@ -123,12 +126,12 @@ export default async function PublicManagePage({
     : null;
   // Cancellation requests (#170): offered for a registration the contact pays for, and always shown when one exists so a
   // request can be followed or withdrawn. A failure here must not take the page down.
-  const cancellationAccess = !view.isGroup && !view.isClub && !view.perPerson ? await authorizeRegistrationAccessToken(token) : null;
+  const cancellationAccess = !view.readOnly && !view.isGroup && !view.isClub && !view.perPerson ? await authorizeRegistrationAccessToken(token) : null;
   const cancellationView = cancellationAccess
     ? await getRegistrantRequestView({ registrationId: cancellationAccess.registrationId, eventId: cancellationAccess.eventId }).catch(() => null)
     : null;
   // File questions of the registration's form (#151). A failure here must not take the page down.
-  const uploadAccess = !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
+  const uploadAccess = !view.readOnly && !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
   const uploadFields = uploadAccess
     ? await getRegistrantUploadFields({ registrationId: uploadAccess.registrationId, eventId: uploadAccess.eventId }).catch(() => [])
     : [];
@@ -171,6 +174,10 @@ export default async function PublicManagePage({
 
       <div className="public-manage-layout">
         <div className="public-manage-main">
+          {view.readOnly && (
+            <p className={styles.archivedNotice}>{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>
+          )}
+
           <section className={`public-manage-status-card public-manage-tone-${view.registration.statusTone}`}>
             <span><ShieldCheck size={22} aria-hidden="true" /></span>
             <div>
@@ -245,7 +252,7 @@ export default async function PublicManagePage({
               </p>
             )}
             <div className="public-manage-readonly-note">
-              {view.event.shirtSizesAvailable && (
+              {!view.readOnly && view.event.shirtSizesAvailable && (
                 <>Shirt sizes can be reconfirmed below. </>
               )}
               {view.answerEditing.enabled
@@ -288,7 +295,7 @@ export default async function PublicManagePage({
             </section>
           )}
 
-          {group?.classes && group.classes.offerings.length > 0 && (
+          {!view.readOnly && group?.classes && group.classes.offerings.length > 0 && (
             <ClubClassPicker
               endpoint={`/api/public/manage/${encodeURIComponent(token)}/group/classes`}
               initialWorkspace={group.classes}
@@ -296,7 +303,7 @@ export default async function PublicManagePage({
             />
           )}
 
-          {view.event.shirtSizesAvailable && view.attendees.length > 0 && (
+          {!view.readOnly && view.event.shirtSizesAvailable && view.attendees.length > 0 && (
             view.registration.status === "SUBMITTED"
             || view.registration.status === "CONFIRMED"
             || view.registration.status === "WAITLISTED"
@@ -309,9 +316,9 @@ export default async function PublicManagePage({
 
           {lodging?.enabled && <PublicLodgingPreferences token={token} initialView={lodging} />}
 
-          {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} />}
+          {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} />}
 
-          {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} />}
+          {!view.readOnly && responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} />}
 
           {view.answerEditing.fields.length > 0 && (
             <section className="public-manage-card">
@@ -412,10 +419,24 @@ export default async function PublicManagePage({
         </div>
 
         <aside className="public-manage-side">
-          <PublicRegistrationContactForm
-            initialContact={view.contact}
-            token={token}
-          />
+          {view.readOnly ? (
+            <section className="public-manage-card" aria-labelledby="manage-contact-title">
+              <p className="public-registration-eyebrow">Contact details</p>
+              <h2 id="manage-contact-title">Who we have on file</h2>
+              <p translate="no">
+                {formatPersonName(view.contact)}
+                <br />
+                {view.contact.email}
+                <br />
+                {view.contact.phone}
+              </p>
+            </section>
+          ) : (
+            <PublicRegistrationContactForm
+              initialContact={view.contact}
+              token={token}
+            />
+          )}
 
           <section className="public-manage-help-card">
             <span><CircleHelp size={23} aria-hidden="true" /></span>
@@ -448,8 +469,8 @@ export default async function PublicManagePage({
             <div>
               <strong>Keep this link private</strong>
               <p>
-                Anyone with this link can view this registration and update its
-                contact details{group ? ", people, locations, and classes" : ""}. It expires {expiryLabel(view.access.expiresAt)}.
+                Anyone with this link can view this registration{view.readOnly ? "" : <> and update its
+                contact details{group ? ", people, locations, and classes" : ""}</>}. It expires {expiryLabel(view.access.expiresAt)}.
               </p>
             </div>
           </section>

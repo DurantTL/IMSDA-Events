@@ -23,6 +23,7 @@ import {
   type StationInvalidReason,
   type StationStartProblem,
 } from "@/modules/checkin-stations/domain";
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { hasEventEnded } from "@/modules/events/lifecycle";
 import { findActiveMembership } from "@/modules/events/repository";
 
@@ -46,6 +47,8 @@ export class CheckInStationError extends Error {
 export type ResolvedStation = {
   station: { id: string; eventId: string; label: string; expiresAt: Date };
   eventName: string;
+  /** The event is archived (#159): the station may look people up but saves nothing. */
+  eventReadOnly: boolean;
   starter: { id: string; displayName: string };
   permissions: EventPermission[];
   capabilities: StationCapabilities;
@@ -134,7 +137,7 @@ export async function resolveStationToken(
       lastSeenAt: true,
       revokedAt: true,
       stoppedAt: true,
-      event: { select: { name: true, startsAt: true, endsAt: true, timezone: true } },
+      event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, archivedAt: true, isBillingContainer: true } },
       startedBy: {
         select: {
           id: true,
@@ -187,6 +190,7 @@ export async function resolveStationToken(
     resolved: {
       station: { id: row.id, eventId: row.eventId, label: row.label, expiresAt: row.expiresAt },
       eventName: row.event.name,
+      eventReadOnly: isArchivedReadOnly(row.event),
       starter: { id: user.id, displayName: user.displayName },
       permissions,
       capabilities: stationCapabilities(permissions),

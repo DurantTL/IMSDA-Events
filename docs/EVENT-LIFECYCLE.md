@@ -141,8 +141,23 @@ attendee-side `report-columns` route) is refused with the same 409 even though t
 
 The Area Coordinator and TLT director event routes already refuse archived events (404) through `loadScopedToolEvent`.
 
-Not yet covered: check-in station writes (`/api/check-in-station/...`, the event is not in the path) and attendee
-self-service writes.
+**Self-service and station writes** get the same 409 `EVENT_ARCHIVED`, with wording for the person reading it:
+
+- Private manage links (`/api/public/manage/<token>/...`), signed-in registrations (`/api/attendee/registrations/<id>/...`),
+  club event writes (`/api/attendee/clubs/<org>/events/<eventId>/...`) and honor instructor marks, invites and preferences.
+  As for staff, only a caller who may act on the record is told it is archived.
+- Check-in stations: every write, in `stationPostHandler`. Lookups, the gate mode poll and Stop still work
+  (`allowedWhenArchived`).
+- Staff writes outside `/api/events/`: calendar settings and date decisions, and approving a registration move (skipping
+  one still works, so the list can be cleared).
+
+Private links and My registrations stay view-only: the pages show a notice and offer nothing to change. Public
+registration, invitations, community, coordinator tools and the external API check-in already load only unarchived events.
+Payment provider webhooks are never refused, so money that moved is always recorded. Sending a private link again and
+email unsubscribe still work.
+
+`tests/archived-self-service-159.test.ts` lists every write route that can reach an event and fails when one is neither
+checked nor listed with a reason.
 
 Unarchiving restores everything. The money lock for Closed events (see Closeout) still applies after unarchive.
 
@@ -178,4 +193,4 @@ is a human step.
 ## Follow-ups
 
 Staff UI (state badge, transition buttons, history), preview behaviour for Test, whether test registrations are
-accepted, automatic In progress and Complete, read-only Archived.
+accepted, automatic In progress and Complete, read-only settings forms on an archived event, retention rules.

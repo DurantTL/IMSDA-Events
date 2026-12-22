@@ -45,6 +45,7 @@ import { getSquareConfiguration } from "@/modules/payments/square-config-domain"
 import { currentPricingSnapshot, isChurchBilledBillingMode, perPersonPriceFromSnapshot } from "@/modules/club-registrations/per-person-price";
 import { formatPersonName } from "@/lib/person-name";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 
 export { REGISTRATION_MANAGE_LINK_SENTINEL } from "@/modules/communications/manage-link";
 
@@ -85,6 +86,9 @@ const registrationAccessInclude = {
           collectsShirtSizes: true,
           attendeeEditPolicy: true,
           billingMode: true,
+          // An archived event's private link is view-only (#159).
+          archivedAt: true,
+          isBillingContainer: true,
           seminarPreferenceClosesOn: true,
           seminarPreferenceSelfServiceLocked: true,
           programAssignmentRuns: {
@@ -334,7 +338,8 @@ function serializeRegistrationAccess(
   const promotedWaitlist = registration.waitlistEntry?.status === "PROMOTED";
   // The panel is shown for a promoted registrant even with Square off (to record pay later); the summary only says
   // "pay below" and offers payment when an online payment can actually be taken.
-  const paymentPanelShown = selfPay
+  const readOnly = isArchivedReadOnly(event);
+  const paymentPanelShown = !readOnly && selfPay
     && (promotedWaitlist || (squareReady && Boolean(submissionDefinition?.success && submissionDefinition.data.payment?.enabled)));
   const onlinePaymentOffered = paymentPanelShown && squareReady;
   const paymentSummary = summarizePublicPayment({
@@ -376,7 +381,7 @@ function serializeRegistrationAccess(
         refundedCents: null,
         amountDueCents: null,
       }
-    : { ...paymentSummary, onlinePaymentOffered, paymentPanelShown };
+    : { ...paymentSummary, paymentEligible: paymentSummary.paymentEligible && !readOnly, onlinePaymentOffered, paymentPanelShown };
   const accountHolder = registration.accountHolderPerson;
   const contact = publicContactFromSnapshot(
     registration.contactSnapshot,
@@ -436,7 +441,8 @@ function serializeRegistrationAccess(
     || registration.status === "CONFIRMED"
     || registration.status === "WAITLISTED";
   const answerEditingEnabled = (
-    activeRegistration
+    !readOnly
+    && activeRegistration
     && answerFields.length > 0
     && registration.attendees.some((attendee) => (
       lockedFieldKeys(attendee.id).length < answerFields.length
@@ -496,6 +502,8 @@ function serializeRegistrationAccess(
   } : null;
 
   return {
+    /** The event is archived (#159): everything here can be read and nothing changed. */
+    readOnly,
     access: {
       expiresAt: access.expiresAt.toISOString(),
     },
@@ -537,6 +545,8 @@ function serializeRegistrationAccess(
       enabled: answerEditingEnabled,
       reason: answerEditingEnabled
         ? "Permitted attendee choices can be updated from this private registration link."
+        : readOnly
+          ? EVENT_ARCHIVED_SELF_SERVICE_MESSAGE
         : !activeRegistration
           ? "This registration is read-only. Contact the event team for help."
           : !submission

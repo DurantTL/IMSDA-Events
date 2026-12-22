@@ -3,7 +3,7 @@ import { upcomingRegistrations } from "@/modules/attendee-accounts/account-overv
 import { firstParam } from "@/lib/search-params";
 
 type HistoryRegistration = Pick<AttendeeRegistrationSummary, "id" | "lifecycle" | "balanceCents" | "payment"> & {
-  event: Pick<AttendeeRegistrationSummary["event"], "name" | "startsAt" | "endsAt">;
+  event: Pick<AttendeeRegistrationSummary["event"], "name" | "startsAt" | "endsAt" | "readOnly">;
 };
 
 export const historyFilters = ["all", "upcoming", "past", "cancelled"] as const;
@@ -78,16 +78,19 @@ export function registrationActions(
   },
 ): RegistrationActions {
   const ended = new Date(registration.event.endsAt) < (context.now ?? new Date());
-  const live = registration.lifecycle !== "CANCELLED" && registration.lifecycle !== "DRAFT" && !ended;
+  // An archived event (#159) offers nothing that would change the record.
+  const readOnly = registration.event.readOnly === true;
+  const editable = context.editable && !readOnly;
+  const live = registration.lifecycle !== "CANCELLED" && registration.lifecycle !== "DRAFT" && !ended && !readOnly;
   const cancellation = context.cancellation
     ? context.cancellation.available ? "request" : context.cancellation.requests.length > 0 ? "status" : null
     : null;
   return {
     view: true,
-    continuePayment: context.editable && registration.payment.paymentEligible && registration.balanceCents > 0,
-    editContact: context.editable && live,
-    cancellation: context.editable ? cancellation : null,
-    cancellationUnavailable: context.editable && live && Boolean(context.cancellation?.noPolicy) && !context.cancellation?.available,
+    continuePayment: editable && registration.payment.paymentEligible && registration.balanceCents > 0,
+    editContact: editable && live,
+    cancellation: editable ? cancellation : null,
+    cancellationUnavailable: editable && live && Boolean(context.cancellation?.noPolicy) && !context.cancellation?.available,
     details: (live || registration.lifecycle === "CANCELLED") && registration.answerEditing.fields.length > 0,
     readOnlyHistory: !live,
   };

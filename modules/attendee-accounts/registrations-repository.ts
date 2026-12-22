@@ -34,6 +34,7 @@ import { isChurchBilledStatus, notBilledLabel } from "@/modules/club-registratio
 import { currentPricingSnapshot, perPersonPriceFromSnapshot, type PerPersonPrice } from "@/modules/club-registrations/per-person-price";
 import { GROUP_BILLING_NOTICE } from "@/modules/group-registrations/domain";
 import { formatPersonName } from "@/lib/person-name";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 
 /**
  * Every registration an account may see: those whose contact address is the
@@ -291,6 +292,8 @@ export type AttendeeRegistrationSummary = {
     // (#409): the recorded amount is what the church owes, never an
     // attendee or director balance, so no payment is ever requested here.
     isDeferredOrganizationBilling: boolean;
+    /** The event is archived (#159): the registration can be read and nothing changed. */
+    readOnly?: boolean;
   };
   /**
    * On a church-billed event only (#621): whether the church is billed for this
@@ -378,6 +381,9 @@ export async function listRegistrationsForVerifiedEmail(
           supportContact: true,
           attendeeEditPolicy: true,
           billingMode: true,
+          // An archived event's registrations are view-only (#159).
+          archivedAt: true,
+          isBillingContainer: true,
           seminarPreferenceClosesOn: true,
           seminarPreferenceSelfServiceLocked: true,
           programAssignmentRuns: {
@@ -440,7 +446,9 @@ export async function listRegistrationsForVerifiedEmail(
     const submissionPayment = registration.publicFormSubmission
       ? registrationFormDefinitionSchema.safeParse(registration.publicFormSubmission.formVersion.definition)
       : null;
-    const onlinePaymentOffered = !isDeferredOrganizationBilling
+    const readOnly = isArchivedReadOnly(registration.event);
+    const onlinePaymentOffered = !readOnly
+      && !isDeferredOrganizationBilling
       && !registration.groupRegistration
       && getSquareConfiguration().paymentConfigured
       && (registration.waitlistEntry?.status === "PROMOTED"
@@ -505,7 +513,8 @@ export async function listRegistrationsForVerifiedEmail(
       || registration.status === "CONFIRMED"
       || registration.status === "WAITLISTED";
     const answerEditingEnabled = (
-      activeRegistration
+      !readOnly
+      && activeRegistration
       && answerFields.length > 0
       && registration.attendees.some((attendee) => (
         lockedFieldKeys(attendee.id).length < answerFields.length
@@ -534,6 +543,7 @@ export async function listRegistrationsForVerifiedEmail(
         supportContact: registration.event.supportContact,
         attendeeEditPolicy: registration.event.attendeeEditPolicy,
         isDeferredOrganizationBilling,
+        readOnly,
       },
       groupBilling: isDeferredOrganizationBilling && registration.groupRegistration
         ? {
@@ -569,6 +579,8 @@ export async function listRegistrationsForVerifiedEmail(
         enabled: answerEditingEnabled,
         reason: answerEditingEnabled
           ? "Permitted attendee choices can be updated from your verified account."
+          : readOnly
+            ? EVENT_ARCHIVED_SELF_SERVICE_MESSAGE
           : !activeRegistration
             ? "This registration is read-only. Contact the event team for help."
             : !registration.publicFormSubmission
@@ -598,7 +610,7 @@ export async function listRegistrationsForVerifiedEmail(
         state: paymentSummary.state,
         label: paymentSummary.label,
         detail: paymentSummary.detail,
-        paymentEligible: !isDeferredOrganizationBilling && paymentSummary.paymentEligible,
+        paymentEligible: !readOnly && !isDeferredOrganizationBilling && paymentSummary.paymentEligible,
       },
     };
   });

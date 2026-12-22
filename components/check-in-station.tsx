@@ -138,6 +138,7 @@ export function CheckInStationScreen({
   stationLabel,
   canRecordPayments,
   gateModeEnabled = false,
+  readOnlyNotice,
 }: {
   stationId: string;
   eventId: string;
@@ -146,6 +147,8 @@ export function CheckInStationScreen({
   canRecordPayments: boolean;
   /** Gate mode (#1684) is on for this event: show the Check-in | Gate switch. Off changes nothing on this screen. */
   gateModeEnabled?: boolean;
+  /** Shown when the event is archived (#159): the server refuses anything that would save. */
+  readOnlyNotice?: string;
 }) {
   const [mode, setMode] = useState<StationMode>("check-in");
   // The code box takes focus on first load only; coming back to the Check-in tab by keyboard keeps focus on the tab.
@@ -717,6 +720,8 @@ export function CheckInStationScreen({
           </button>
         </div>
       </header>
+
+      {readOnlyNotice && <p className={styles.cisArchivedNotice}>{readOnlyNotice}</p>}
 
       <div role="status" aria-live="polite" className={styles.cisConnection}>
         {banner && (

@@ -5,46 +5,109 @@ import { findActiveMembership } from "@/modules/events/repository";
 import {
   EVENT_ARCHIVED_CODE,
   EVENT_ARCHIVED_READ_ONLY_MESSAGE,
+  EVENT_ARCHIVED_SELF_SERVICE_MESSAGE,
+  isArchivedReadOnly,
   type ArchivedWriteTarget,
 } from "@/modules/events/archived-read-only";
 
 /**
  * Refuses a write to an archived event (#159) before its route handler runs.
  *
- * Order: the caller is recognised first, then the event is read. Someone who may not act on the event gets what the route
- * gives them today (sign-in or access errors), never the archived answer. The check is made just before the change, so a
- * save already in progress when the event is archived can still finish.
+ * Order: the caller is recognised first, then the event is read. Someone who may not act on the record gets what the route
+ * gives them today (sign-in, access or not-found errors), never the archived answer. The check is made just before the
+ * change, so a save already in progress when the event is archived can still finish.
  *
- * If a read fails the request is refused with 503 rather than let through. An unknown event passes, so the handler
+ * If a read fails the request is refused with 503 rather than let through. An unknown record passes, so the handler
  * answers 404 itself. (No `server-only` import, like `area-pause.ts`: `withRequestContext` loads this on demand and route
  * tests run it.)
  */
 export async function refuseArchivedWriteFor(target: ArchivedWriteTarget): Promise<Response | null> {
+  let eventId: string | null;
   try {
-    if (!(await callerMayActOn(target))) return null;
+    eventId = await eventIdForCaller(target);
   } catch (error) {
     logError("Archived-event caller check failed", error);
     return unavailable();
   }
-  return refuseIfEventArchived(target.eventId);
+  if (!eventId) return null;
+  const staff = target.kind === "event" || target.kind === "registrationMove";
+  return refuseIfEventArchived(eventId, staff ? EVENT_ARCHIVED_READ_ONLY_MESSAGE : EVENT_ARCHIVED_SELF_SERVICE_MESSAGE);
 }
 
-/** Whether the caller holds the access the staff routes require, by the same helpers they use. */
-async function callerMayActOn({ eventId }: ArchivedWriteTarget): Promise<boolean> {
-  const { user } = await getCurrentSession();
-  if (!user) return false;
-  if (user.globalRole === "SYSTEM_ADMIN") return true;
-  const membership = await findActiveMembership(user.id, eventId);
-  return Boolean(membership && membership.status === "ACTIVE");
+/** The event this caller would write to, by the same helpers the routes use, or null when they may not. */
+async function eventIdForCaller(target: ArchivedWriteTarget): Promise<string | null> {
+  switch (target.kind) {
+    case "event": {
+      const { user } = await getCurrentSession();
+      if (!user) return null;
+      if (user.globalRole === "SYSTEM_ADMIN") return target.eventId;
+      const membership = await findActiveMembership(user.id, target.eventId);
+      return membership && membership.status === "ACTIVE" ? target.eventId : null;
+    }
+    case "manageLink": {
+      const { authorizeRegistrationAccessToken } = await import("@/modules/public-access/repository");
+      return (await authorizeRegistrationAccessToken(target.token))?.eventId ?? null;
+    }
+    case "attendeeRegistration": {
+      const account = await signedInAttendee();
+      if (!account) return null;
+      const { authorizeAttendeeRegistration } = await import("@/modules/attendee-accounts/registrations-repository");
+      return (await authorizeAttendeeRegistration(account.verifiedEmail, target.registrationId))?.eventId ?? null;
+    }
+    case "clubEvent": {
+      const { getRosterAccessState } = await import("@/modules/club-rosters/access");
+      if ((await getRosterAccessState(target.organizationId)).state !== "OPEN") return null;
+      const { clubMayUseEvent } = await import("@/modules/club-registrations/event-gate");
+      return (await clubMayUseEvent(target.organizationId, target.eventId)) ? target.eventId : null;
+    }
+    case "instructorClass": {
+      const account = await signedInAttendee();
+      if (!account) return null;
+      const assignment = await getPrisma().honorInstructorClass.findFirst({
+        where: { offeringId: target.offeringId, instructor: { attendeeAccountId: account.id, acceptedAt: { not: null }, revokedAt: null } },
+        select: { offering: { select: { eventId: true } } },
+      });
+      return assignment?.offering.eventId ?? null;
+    }
+    case "instructor": {
+      const account = await signedInAttendee();
+      if (!account) return null;
+      const instructor = await getPrisma().honorInstructor.findFirst({
+        where: { id: target.instructorId, revokedAt: null, OR: [{ attendeeAccountId: account.id }, { email: account.verifiedEmail.trim().toLowerCase() }] },
+        select: { eventId: true },
+      });
+      return instructor?.eventId ?? null;
+    }
+    case "registrationMove": {
+      const { requireStaffRegistrationMoveAccess } = await import("@/modules/club-transfers/access");
+      try {
+        await requireStaffRegistrationMoveAccess();
+      } catch (error) {
+        const { AccessDeniedError } = await import("@/modules/access/authorization");
+        if (error instanceof AccessDeniedError) return null;
+        throw error;
+      }
+      const move = await getPrisma().memberTransferRegistrationMove.findUnique({ where: { id: target.moveId }, select: { eventId: true } });
+      return move?.eventId ?? null;
+    }
+  }
+}
+
+/** The signed-in attendee's own account (never a staff view of it) once nothing is left of their sign-in. */
+async function signedInAttendee() {
+  const { getCurrentAttendee } = await import("@/modules/attendee-accounts/current-attendee");
+  const { account, via } = await getCurrentAttendee();
+  if (!account || via !== "attendee") return null;
+  const { attendeeSignInStepPending } = await import("@/modules/attendee-accounts/portal-second-step");
+  return (await attendeeSignInStepPending()) ? null : account;
 }
 
 /** For a caller that has already passed its own access checks (for example a report handler about to save a layout). */
-export async function refuseIfEventArchived(eventId: string): Promise<Response | null> {
+export async function refuseIfEventArchived(eventId: string, message: string = EVENT_ARCHIVED_READ_ONLY_MESSAGE): Promise<Response | null> {
   try {
     const event = await getPrisma().event.findUnique({ where: { id: eventId }, select: { archivedAt: true, isBillingContainer: true } });
-    // A billing container (#1688) is created archived and can never be unarchived, yet staff finance work runs against it.
-    if (event?.archivedAt && !event.isBillingContainer) {
-      return Response.json({ error: EVENT_ARCHIVED_CODE, message: EVENT_ARCHIVED_READ_ONLY_MESSAGE }, { status: 409 });
+    if (isArchivedReadOnly(event)) {
+      return Response.json({ error: EVENT_ARCHIVED_CODE, message }, { status: 409 });
     }
     return null;
   } catch (error) {

@@ -25,6 +25,7 @@ import {
   listRegistrationsForVerifiedEmail,
   type AttendeeRegistrationSummary,
 } from "@/modules/attendee-accounts/registrations-repository";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
 import { logError } from "@/lib/logger";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { AccountPageBanner } from "@/components/account-page-banner";
@@ -74,6 +75,7 @@ function CardActions({
   const hasAny = actions.continuePayment || actions.editContact || actions.cancellation || actions.details;
   const noPolicyNote = actions.cancellationUnavailable ? <CancellationUnavailableNote supportContact={registration.event.supportContact} /> : null;
   if (!hasAny) {
+    if (registration.event.readOnly) return <p className="attendee-reg-readonly">{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>;
     if (noPolicyNote) return noPolicyNote;
     if (!actions.readOnlyHistory) return null;
     return (
@@ -163,7 +165,7 @@ export default async function AttendeeRegistrationsPage({
   );
   const registrations = loaded.registrations;
   const cancellations = new Map(
-    await Promise.all(registrations.map(async (registration) => [registration.id, await cancellationFor(registration, editable)] as const)),
+    await Promise.all(registrations.map(async (registration) => [registration.id, await cancellationFor(registration, editable && !registration.event.readOnly)] as const)),
   );
 
   const { upcoming, past, cancelled } = splitRegistrationHistory(registrations);

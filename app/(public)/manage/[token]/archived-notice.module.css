@@ -1,0 +1,11 @@
+.archivedNotice {
+  margin: 0;
+  border: 2px solid var(--imsda-navy);
+  border-radius: var(--radius-card);
+  background: var(--imsda-navy-soft);
+  color: var(--ink);
+  padding: 14px 18px;
+  font-size: var(--text-helper-min);
+  font-weight: 600;
+  line-height: 1.5;
+}
