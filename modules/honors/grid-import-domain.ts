@@ -1,5 +1,5 @@
 import { formatPersonName } from "@/lib/person-name";
-import { closeHonor, closeName, honorWords, type NameParts } from "@/modules/honors/grid-match-domain";
+import { closeHonor, closeName, honorWords, partOfLongerTitle, type NameParts } from "@/modules/honors/grid-match-domain";
 import { searchHonors, type HonorSearchable } from "@/modules/honors/honor-search";
 
 /**
@@ -103,6 +103,8 @@ function closeHonorId(typed: string, catalog: CatalogWords) {
   const words = honorWords(typed);
   let found: string | null = null;
   for (const honor of catalog) {
+    // "Leather" may well mean Leather Craft, so nothing else is offered for it.
+    if (partOfLongerTitle(words, honor.words)) return null;
     if (!closeHonor(words, honor.words)) continue;
     if (found) return null;
     found = honor.id;
@@ -224,26 +226,31 @@ function firstWordColumn(body: string[][]) {
 }
 
 /**
- * When no honor title is spelled like the catalog's, a row that says "Name"
- * (or "Honor", for a sheet turned the other way) with marks under it still
- * shows where the grid is, so the titles can be matched by hand or closely.
+ * When no honor title in the whole file is spelled like the catalog's, a row
+ * that says "Name" (or "Honor", for a sheet turned the other way) with marks
+ * under it still shows where the grid is. Of several such rows, the one heading
+ * the most marked columns wins, so a banner above it is passed over.
  */
 function findLabelledGrid(matrix: string[][], turned: string[][]): Candidate | null {
   for (const [grid, labels] of [[matrix, new Set([...NAME_HEADERS, ...FIRST_HEADERS])], [turned, HONOR_HEADERS]] as const) {
+    let best: { row: number; marked: number } | null = null;
     for (let row = 0; row < Math.min(grid.length, HEADER_SEARCH_ROWS); row += 1) {
       if (!grid[row]!.some((cell) => labels.has(normalizeGridText(cell)))) continue;
-      if (grid.slice(row + 1).some((cells) => cells.some(isGridMark))) return { grid, row, score: 0 };
+      const body = grid.slice(row + 1);
+      const marked = grid[row]!.filter((title, column) => title.trim() !== "" && body.some((cells) => isGridMark(cells[column] ?? ""))).length;
+      if (marked > 0 && (!best || marked > best.marked)) best = { row, marked };
     }
+    if (best) return { grid, row: best.row, score: 0 };
   }
   return null;
 }
 
-function readSheet(matrix: string[][], index: Map<string, string[]>, rosterKeys: ReadonlySet<string>): SheetGrid | null {
+function readSheet(matrix: string[][], index: Map<string, string[]>, rosterKeys: ReadonlySet<string>, byLabel: boolean): SheetGrid | null {
   const turned = transpose(matrix);
   const acrossRow = findHonorRow(matrix, index);
   const downRow = findHonorRow(turned, index);
   const chosen = acrossRow.score === 0 && downRow.score === 0
-    ? findLabelledGrid(matrix, turned)
+    ? (byLabel ? findLabelledGrid(matrix, turned) : null)
     : chooseLayout({ grid: matrix, ...acrossRow }, { grid: turned, ...downRow }, rosterKeys);
   if (!chosen) return null;
   const header = chosen.grid[chosen.row]!.map((cell) => cell.trim());
@@ -302,9 +309,11 @@ export function buildHonorsGridPreview(
   const read: GridPreview["sheets"] = [];
   const rows: Array<{ name: string; label: string; tab: number; honorKeys: string[] }> = [];
 
+  // A tab of attendance or dues also has names and marks, so tabs are only read by their labels when no tab names an honor.
+  const byLabel = !sheets.some((sheet) => findHonorRow(sheet.matrix, index).score > 0 || findHonorRow(transpose(sheet.matrix), index).score > 0);
   sheets.forEach((sheet, tab) => {
     if (sheet.matrix.length === 0) return;
-    const grid = readSheet(sheet.matrix, index, rosterKeys);
+    const grid = readSheet(sheet.matrix, index, rosterKeys, byLabel);
     read.push({ name: sheet.name, read: grid !== null });
     if (!grid) return;
     for (const value of grid.otherValues) otherValues.add(value);
@@ -352,10 +361,7 @@ export function buildHonorsGridPreview(
   /** Members another row already matched exactly are not offered to a second, differently spelled one. */
   const taken = new Set([...personByKey.values()].filter((person) => !repeatedNames.has(person.name)).map((person) => matchPerson(person.label, roster).memberId));
 
-  return {
-    sheets: read,
-    honors: [...honorByKey.values()],
-    people: [...personByKey].map(([key, person]) => {
+  const people = [...personByKey].map(([key, person]) => {
       const repeated = repeatedNames.has(person.name);
       const match = matchPerson(person.label, roster);
       const closeId = repeated || match.memberId
@@ -371,7 +377,15 @@ export function buildHonorsGridPreview(
         repeated,
         mergedTabs: !repeated && person.tabs.size > 1 && !person.name.includes(" "),
       };
-    }),
+    });
+  // Two rows close to one member may be two people, so neither is offered for accepting together.
+  const offered = new Map<string, number>();
+  for (const person of people) if (person.closeId) offered.set(person.closeId, (offered.get(person.closeId) ?? 0) + 1);
+
+  return {
+    sheets: read,
+    honors: [...honorByKey.values()],
+    people: people.map((person) => (person.closeId && offered.get(person.closeId)! > 1 ? { ...person, closeId: null } : person)),
     otherValues: [...otherValues].slice(0, MAX_OTHER_VALUES),
   };
 }

@@ -147,6 +147,10 @@ describe("close matches", () => {
     expect(closeName({ first: "katie", last: "example" }, member)).toBe(true);
     expect(closeName({ first: "katherine", last: "exmaple" }, member)).toBe(true);
     expect(closeName({ first: "katie", last: "exmaple" }, member)).toBe(true);
+    for (const [typed, real] of [["mark", "mary"], ["eric", "erica"], ["julia", "julie"], ["daniel", "daniela"], ["beth", "eliza"]]) {
+      expect(closeName({ first: typed!, last: "example" }, { first: real!, last: "example" }), `${typed} ${real}`).toBe(false);
+    }
+    expect(closeName({ first: "john", last: "hall" }, { first: "john", last: "hill" })).toBe(false);
     expect(closeName({ first: "kathrine", last: "exmaple" }, member)).toBe(false);
     expect(closeName({ first: "ana", last: "lee" }, { first: "ava", last: "lee" })).toBe(false);
     expect(closeName({ first: "katie", last: "" }, member)).toBe(false);
@@ -159,6 +163,32 @@ describe("close matches", () => {
     expect(closeHonor(words("bird adv"), words("birds advanced"))).toBe(true);
     expect(closeHonor(words("birds"), words("birds advanced"))).toBe(false);
     expect(closeHonor(words("camping skills 2"), words("camping skills i"))).toBe(false);
+  });
+
+  it("offers nothing for a short title that may mean a longer honor or a different one", () => {
+    const catalog = ["Weather", "Leather Craft", "Waterfalls", "Water Science", "Caving", "Wood Carving", "Woodworking"].map((name) => ({ id: name, code: name, name }));
+    const result = buildHonorsGridPreview([{ name: "S", matrix: [["Name", "Leather", "Water", "Carving", "Wood", "Weathr"], ["Sam Sample", "X", "X", "X", "X", "X"]] }], catalog, roster);
+    expect(result.honors.map((honor) => honor.closeId)).toEqual([null, null, null, null, "Weather"]);
+  });
+
+  it("offers one member to neither of two rows", () => {
+    const list = [{ memberId: "h", firstName: "Katherine", lastName: "Example", honors: [] }];
+    const result = buildHonorsGridPreview([{ name: "S", matrix: [["Name", "Birds"], ["Katie Example", "X"], ["Kathy Example", "X"]] }], honors, list);
+    expect(result.people.map((person) => person.closeId)).toEqual([null, null]);
+  });
+
+  it("leaves an attendance tab alone when another tab names honors", () => {
+    const result = buildHonorsGridPreview([
+      { name: "Honors", matrix: [["Name", "Birds"], ["Sam Sample", "X"]] },
+      { name: "Attendance", matrix: [["Name", "Week 1", "Dues"], ["Riley Test", "X", "X"]] },
+    ], honors, roster);
+    expect(result.honors).toHaveLength(1);
+    expect(result.sheets.map((sheet) => sheet.read)).toEqual([true, false]);
+  });
+
+  it("passes over a banner to the real Name row when no title is spelled exactly", () => {
+    const result = preview([["Pathfinders", "Notes"], ["", "X"], ["Name", "Knot Tyng", "Camping Skill 1"], ["Sam Sample", "X", "X"]]);
+    expect(result.honors.map((honor) => honor.label)).toEqual(["Knot Tyng", "Camping Skill 1"]);
   });
 
   it("offers a close match without choosing it", () => {

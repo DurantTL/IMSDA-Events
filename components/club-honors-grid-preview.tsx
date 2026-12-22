@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { SubmitButton } from "@/components/submit-button";
@@ -22,6 +22,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   const [result, setResult] = useState<Result | null>(null);
   const [personChoices, setPersonChoices] = useState<Record<string, string>>({});
   const [honorChoices, setHonorChoices] = useState<Record<string, string>>({});
+  // Close matches the director has unticked, keyed "honor:…" or "person:…".
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const summaryHeading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -61,6 +64,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     setResult(null);
     setPersonChoices({});
     setHonorChoices({});
+    setUnticked(new Set());
     try {
       const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
       const answer = await response.json().catch(() => ({})) as Partial<Result> & { message?: string };
@@ -83,10 +87,25 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   // Close matches still waiting: one button accepts them all, and each can be changed afterwards.
   const closeHonors = unmatchedHonors.filter((honor) => honor.closeId && honorChoices[honor.key] === undefined);
   const closePeople = unmatchedPeople.filter((person) => person.closeId && personChoices[person.key] === undefined);
-  const closeCount = closeHonors.length + closePeople.length;
+  const closeRows = [
+    ...closeHonors.map((honor) => ({ id: `honor:${honor.key}`, text: `${honor.label} → ${honorNames.get(honor.closeId!)}` })),
+    ...closePeople.map((person) => ({ id: `person:${person.key}`, text: `${person.label} → ${memberNames.get(person.closeId!)}` })),
+  ];
+  const tickedCount = closeRows.filter((row) => !unticked.has(row.id)).length;
+  function toggle(id: string) {
+    setUnticked((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
   function acceptClose() {
-    setHonorChoices((previous) => ({ ...previous, ...Object.fromEntries(closeHonors.map((honor) => [honor.key, honor.closeId!])) }));
-    setPersonChoices((previous) => ({ ...previous, ...Object.fromEntries(closePeople.map((person) => [person.key, person.closeId!])) }));
+    const honors = closeHonors.filter((honor) => !unticked.has(`honor:${honor.key}`));
+    const people = closePeople.filter((person) => !unticked.has(`person:${person.key}`));
+    setHonorChoices((previous) => ({ ...previous, ...Object.fromEntries(honors.map((honor) => [honor.key, honor.closeId!])) }));
+    setPersonChoices((previous) => ({ ...previous, ...Object.fromEntries(people.map((person) => [person.key, person.closeId!])) }));
+    // The button may be gone after this, so the keyboard is left on the new counts.
+    summaryHeading.current?.focus();
   }
   const skippedTabs = result?.preview.sheets.filter((sheet) => !sheet.read) ?? [];
 
@@ -119,7 +138,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
       {result && summary && (
         <>
           <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-summary">
-            <h2 id="honors-grid-summary">What the spreadsheet holds</h2>
+            <h2 id="honors-grid-summary" ref={summaryHeading} tabIndex={-1}>What the spreadsheet holds</h2>
             <div role="status">
               <p>{`${count(result.preview.people.length, "person", "people")}, ${count(result.preview.honors.length, "honor", "honors")} and ${count(summary.totalMarks, "mark", "marks")}.`}</p>
               <ul>
@@ -136,15 +155,21 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
             )}
           </section>
 
-          {closeCount > 0 && (
+          {closeRows.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-close">
-              <h2 id="honors-grid-close">{`Close matches (${closeCount})`}</h2>
-              <p>These look like a different spelling, a nickname or a shortened name. Check them, then accept them together or choose below.</p>
-              <ul>
-                {closeHonors.map((honor) => <li key={honor.key} translate="no">{`${honor.label} → ${honorNames.get(honor.closeId!)}`}</li>)}
-                {closePeople.map((person) => <li key={person.key} translate="no">{`${person.label} → ${memberNames.get(person.closeId!)}`}</li>)}
+              <h2 id="honors-grid-close">{`Close matches (${closeRows.length})`}</h2>
+              <p>These look like a different spelling, a nickname or a shortened name. Untick any that are wrong, then use the rest.</p>
+              <ul className={styles.list}>
+                {closeRows.map((row) => (
+                  <li key={row.id}>
+                    <label className={styles.tick}>
+                      <input checked={!unticked.has(row.id)} onChange={() => toggle(row.id)} type="checkbox" />
+                      <span translate="no">{row.text}</span>
+                    </label>
+                  </li>
+                ))}
               </ul>
-              <button className="primary-button" onClick={acceptClose} type="button">{`Use all ${closeCount === 1 ? "1 close match" : `${closeCount} close matches`}`}</button>
+              <button className="primary-button" disabled={tickedCount === 0} onClick={acceptClose} type="button">{`Use ${tickedCount === 1 ? "1 ticked match" : `${tickedCount} ticked matches`}`}</button>
             </section>
           )}
 
