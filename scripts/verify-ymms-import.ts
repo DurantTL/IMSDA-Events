@@ -12,8 +12,13 @@
  */
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
+import { assertLocalDatabase } from "./support/local-only-guard";
+import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 
 loadEnvConfig(process.cwd());
+// Local-only, before any Prisma client or connection exists.
+assertLocalDatabase(process.env, "run this verification");
+fillBlankSyntheticEnv("SECRET_ENCRYPTION_KEY", "verify-ymms-import-synthetic-key-not-a-secret");
 
 const prisma = new PrismaClient();
 const now = new Date("2026-09-28T15:00:00Z");
