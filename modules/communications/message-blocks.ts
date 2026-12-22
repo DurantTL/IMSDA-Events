@@ -234,7 +234,7 @@ function buildPaymentStatusSection(input: PaymentStatusBlockInput) {
     const lines = [
       "### Payment status",
       "",
-      "**No payment is due online.** This event bills the responsible organization directly. The organization will receive an invoice after the event based on final attendance.",
+      "**No payment is due online.** The cost is added to the responsible organization's account at the conference after the event, based on final attendance.",
       "",
       `**${clean(input.perPersonNotice) ?? "Your church is billed after the event."}**`,
     ];

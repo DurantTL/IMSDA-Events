@@ -358,7 +358,7 @@ describe("registration form definitions", () => {
     expect(JSON.stringify(fields)).not.toMatch(/per-meal/);
   });
 
-  it("resolves the Spring Camporee club and director as the deferred-organization billing identity", () => {
+  it("resolves the Spring Camporee club as billed, and never names the director as billing contact", () => {
     expect(resolveResponsibleOrganization({ club_name: "Test Pathfinders" })).toBe("Test Pathfinders");
     expect(resolveResponsibleOrganization({
       club_name: "Other",
@@ -375,7 +375,7 @@ describe("registration form definitions", () => {
     expect(resolveResponsibleOrganization({ church_name: "Not listed" })).toBeNull();
     expect(resolveResponsibleOrganization({ club_name: "Not listed", club_name_other: "Test Trailblazers", church_name: "Not listed", church_name_other: "Test Fellowship" })).toBe("Test Trailblazers");
 
-    expect(resolveBillingContactName({ director_name: "Jane Doe" })).toBe("Jane Doe");
+    expect(resolveBillingContactName({ director_name: "Jane Doe" })).toBeNull();
     expect(resolveBillingContactName({
       billing_contact_name: "Explicit Contact",
       director_name: "Jane Doe",
@@ -410,7 +410,7 @@ describe("registration form definitions", () => {
     expect(attendeeResult.isValid).toBe(true);
 
     expect(resolveResponsibleOrganization({ club_name: "Test Pathfinders" })).toBe("Test Pathfinders");
-    expect(resolveBillingContactName({ director_name: "Jamie Director" })).toBe("Jamie Director");
+    expect(resolveBillingContactName({ director_name: "Jamie Director" })).toBeNull();
   });
 
   it("calculates Camp Meeting housing nights and separate adult and child meal tickets", () => {
