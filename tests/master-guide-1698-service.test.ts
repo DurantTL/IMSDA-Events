@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const prisma = {
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+    masterGuideRequirementRecord: { count: vi.fn() },
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn(), count: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -207,9 +209,10 @@ describe("changing and removing a candidate", () => {
 
   it("removes an in-progress candidate with an audit entry", async () => {
     mocks.prisma.masterGuideCandidate.findFirst.mockResolvedValue(candidate("IN_PROGRESS"));
+    mocks.prisma.masterGuideRequirementRecord.count.mockResolvedValue(3);
     await removeCandidate("club-1", "cand-1", director);
     expect(mocks.prisma.masterGuideCandidate.deleteMany).toHaveBeenCalledWith({ where: { id: "cand-1", organizationId: "club-1", status: "IN_PROGRESS" } });
-    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "MASTER_GUIDE_CANDIDATE_REMOVED", metadata: { personId: "person-1", fromStatus: "IN_PROGRESS" } });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "MASTER_GUIDE_CANDIDATE_REMOVED", metadata: { personId: "person-1", fromStatus: "IN_PROGRESS", checklistRecordsErased: 3 } });
   });
 
   it("finds a candidate only inside the club in the address, so another club's id is not found", async () => {

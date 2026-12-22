@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const mocks = vi.hoisted(() => {
   const prisma = {
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn() },
     masterGuideCandidate: { findFirst: vi.fn() },
@@ -96,6 +97,11 @@ describe("recording a line", () => {
     const entry = mocks.writeAuditLog.mock.calls[0]![0];
     expect(entry).toMatchObject({ action: "MASTER_GUIDE_REQUIREMENT_RECORDED", entityId: "cand-1", metadata: { itemKey: "pre.baptized-member", completedOn: "2026-12-01" } });
     expect(JSON.stringify(entry)).not.toContain("AB\"");
+  });
+
+  it("locks the candidate row before reading its status, so an approval cannot slip in between", async () => {
+    await recordRequirement("club-1", "cand-1", input, director, now);
+    expect(mocks.prisma.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(mocks.prisma.masterGuideCandidate.findFirst.mock.invocationCallOrder[0]!);
   });
 
   it("clears a line and audits it", async () => {

@@ -32,7 +32,7 @@ async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unk
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error("Check your connection and try again."); });
   if (!response.ok) {
     const result = await response.json().catch(() => ({})) as Result;
     throw new Error(result.message ?? "That could not be saved.");
@@ -149,7 +149,14 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         open={confirmRemove}
         title={`Remove ${row.name} as a Master Guide candidate?`}
       >
-        <p>They come off this list. Their roster entry is not changed. You can add them again later.</p>
+        {row.checklist.records.length > 0 && (
+          <p>
+            {row.checklist.records.length === 1
+              ? "1 recorded checklist item, with its date and initials, is deleted for good."
+              : `${row.checklist.records.length} recorded checklist items, with their dates and initials, are deleted for good.`}
+          </p>
+        )}
+        <p>They come off this list. Their roster entry is not changed. You can add them again later{row.checklist.records.length > 0 ? ", with an empty checklist" : ""}.</p>
       </ConfirmDialog>
     </li>
   );

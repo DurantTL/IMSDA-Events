@@ -35,6 +35,8 @@ const all = (key: string, label: string, text: string, options: RequirementLine[
 const choose = (key: string, label: string, need: number, text: string, options: RequirementChoice[]): RequirementGroup => ({ key, label, text, need, options });
 const one = (key: string, label: string, text: string): RequirementLine => ({ key, label, text });
 
+const NUMBERED_BRACKETS = ["1)", "2)", "3)"];
+
 const beliefs = lines(
   "spirit.teach-beliefs",
   [
@@ -72,7 +74,7 @@ const nad2024: MasterGuideEdition = {
           ["adventurer", "Adventurer Club Basic Staff"],
           ["pathfinder", "Pathfinder Club Basic Staff"],
           ["youth-ministry", "Introduction to Youth Ministry"],
-        ])),
+        ], NUMBERED_BRACKETS)),
       ],
     },
     {
@@ -174,7 +176,9 @@ const nad2024: MasterGuideEdition = {
       title: "IV. Community Development (Favor with Man)",
       short: "IV",
       requirements: [
-        one("community.leadership-book", "1", "Read a current book about \"Leadership Skill\". Have or earn the Personal Evangelism honor."),
+        // The card prints an unclosed quote here (a misprint): `Read a current book about “Leadership Skill 1.` The quote is
+        // closed after "1" so the card's words stay as they are.
+        one("community.leadership-book", "1", "Read a current book about \"Leadership Skill 1\". Have or earn the Personal Evangelism honor."),
         choose("community.honors", "2", 3, "Have or earn three of the following honors:", lines("community.honor", [
           ["cultural-diversity", "Cultural Diversity Appreciation"],
           ["peacemaker", "Peacemaker"],
@@ -184,7 +188,7 @@ const nad2024: MasterGuideEdition = {
         ])),
         one("community.social-events", "3", "Participate in organizing three social or fellowship events with your local church."),
         choose("community.service", "4", 1, "Choose one of the following and, when possible, involve your club or youth group:", lines("community.service", [
-          ["project", "Meet with your local church ACS/ADRA coordinator, a government agency, non-profit or other organization and participate in a community service project."],
+          ["project", "Meet with your local church ACS/ADRA coordinator, local government agency, non-profit or other organization and participate in a community service project."],
           ["outreach", "Work in an outreach initiative with your local ACS/ADRA coordinator for at least three months."],
           ["disaster-response", "Complete Disaster Response Training through the Adventist Learning Community or any other disaster training from ACS/ADRA or your local government."],
         ])),

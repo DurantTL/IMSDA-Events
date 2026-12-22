@@ -47,7 +47,8 @@ function stateOf(checklist: CandidateChecklist, editing: Editing | null): State 
 }
 
 async function send(url: string, method: "PUT" | "DELETE", body: unknown) {
-  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error("Check your connection and try again."); });
   if (!response.ok) {
     const result = await response.json().catch(() => ({})) as { message?: string };
     throw new Error(result.message ?? "That could not be saved.");
@@ -89,6 +90,11 @@ function Missing({ progress }: { progress: ChecklistProgress }) {
   );
 }
 
+/** A card label as printed: "1)" keeps its bracket, the rest get a full stop. */
+function printedLabel(label: string) {
+  return label.endsWith(")") ? label : `${label}.`;
+}
+
 function Line({ line, label, state }: { line: RequirementLine; label: string; state: State }) {
   const router = useRouter();
   const record = state.records.get(line.key);
@@ -100,6 +106,9 @@ function Line({ line, label, state }: { line: RequirementLine; label: string; st
   const [busy, setBusy] = useState<"" | "save" | "clear">("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [error, setError] = useState("");
+  const [initialsError, setInitialsError] = useState("");
+  const initialsId = useId();
+  const initialsErrorId = useId();
   const [clearError, setClearError] = useState("");
   const [notice, setNotice] = useState("");
   const startDate = record?.completedOn ?? editing?.today ?? "";
@@ -110,6 +119,7 @@ function Line({ line, label, state }: { line: RequirementLine; label: string; st
     setCompletedOn(startDate);
     setInitials(startInitials);
     setError("");
+    setInitialsError("");
     setNotice("");
     setOpen(true);
   }
@@ -117,8 +127,15 @@ function Line({ line, label, state }: { line: RequirementLine; label: string; st
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!editing) return;
-    setBusy("save");
     setError("");
+    // `required` lets spaces through, so say it here, on the field.
+    if (!initials.trim()) {
+      setInitialsError("Enter initials.");
+      document.getElementById(initialsId)?.focus();
+      return;
+    }
+    setInitialsError("");
+    setBusy("save");
     try {
       await send(editing.url, "PUT", { itemKey: line.key, completedOn, initials });
       editing.setInitials(initials);
@@ -154,7 +171,7 @@ function Line({ line, label, state }: { line: RequirementLine; label: string; st
   const name = `${label} ${line.text}`;
   return (
     <div className={styles.line}>
-      <p className={styles.text}><span className={styles.number}>{line.label}.</span> {line.text}</p>
+      <p className={styles.text}><span className={styles.number}>{printedLabel(line.label)}</span> {line.text}</p>
       <div className={styles.lineStatus}>
         {record
           ? <p className={styles.done}>Done {formatMasterGuideDate(record.completedOn)}, initials <span translate="no">{record.initials}</span></p>
@@ -171,8 +188,9 @@ function Line({ line, label, state }: { line: RequirementLine; label: string; st
             <input autoFocus max={editing.today} onChange={(event) => setCompletedOn(event.target.value)} required type="date" value={completedOn} />
           </label>
           <label className={styles.field}>Initials
-            <input autoCapitalize="characters" autoComplete="off" maxLength={MASTER_GUIDE_INITIALS_MAX_LENGTH} onChange={(event) => setInitials(event.target.value)} required type="text" value={initials} />
+            <input aria-describedby={initialsError ? initialsErrorId : undefined} aria-invalid={initialsError ? true : undefined} autoCapitalize="characters" autoComplete="off" id={initialsId} maxLength={MASTER_GUIDE_INITIALS_MAX_LENGTH} onChange={(event) => { setInitials(event.target.value); setInitialsError(""); }} required type="text" value={initials} />
           </label>
+          {initialsError && <p className={styles.fieldError} id={initialsErrorId} role="alert">{initialsError}</p>}
           <div className={styles.actions}>
             <SubmitButton label="Save" submitting={busy === "save"} submittingLabel="Saving…" />
             <button className="secondary-button" disabled={busy !== ""} onClick={() => { setOpen(false); restoreFocusAfterSave(buttonId); }} type="button">Cancel</button>
@@ -206,12 +224,12 @@ function Choice({ choice, label, state }: { choice: RequirementChoice; label: st
   const count = groupCount(choice, state.recorded);
   return (
     <div className={styles.group}>
-      <p className={styles.text}><span className={styles.number}>{choice.label}.</span> {choice.text}</p>
+      <p className={styles.text}><span className={styles.number}>{printedLabel(choice.label)}</span> {choice.text}</p>
       <p className={choiceDone(choice, state.recorded) ? styles.done : styles.open}>
         {choiceDone(choice, state.recorded) ? "Done: " : ""}{Math.min(count, choice.need)} of {choice.need} needed
       </p>
       <ul className={styles.options}>
-        {choice.options.map((option) => <li key={option.key}><Choice choice={option} label={`${label}${option.label}`} state={state} /></li>)}
+        {choice.options.map((option) => <li key={option.key}><Choice choice={option} label={option.label.endsWith(")") ? `${label} ${option.label}` : `${label}${option.label}`} state={state} /></li>)}
       </ul>
     </div>
   );

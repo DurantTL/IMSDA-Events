@@ -32,7 +32,7 @@ import {
   BIRTH_DATE_UNREADABLE_MESSAGE,
   type RosterBirthDate,
 } from "@/modules/master-guide/domain";
-import { checklistProgress, findRequirementLine, type ChecklistRecord } from "@/modules/master-guide/requirements";
+import { checklistProgress, CURRENT_MASTER_GUIDE_EDITION, findRequirementLine, type ChecklistRecord } from "@/modules/master-guide/requirements";
 import { hasInvestitureFilters, type InvestitureFilters, type InvestitureRow } from "@/modules/master-guide/investiture-domain";
 
 /**
@@ -280,6 +280,7 @@ export async function addCandidate(
           startedOn: new Date(`${input.startedOn}T00:00:00.000Z`),
           mentorName: input.mentorName ?? null,
           status: "IN_PROGRESS",
+          requirementEdition: CURRENT_MASTER_GUIDE_EDITION,
           ...attributionData(actor),
         },
         select: { id: true },
@@ -301,6 +302,14 @@ export async function addCandidate(
     }
     throw error;
   }
+}
+
+/**
+ * Holds the candidate's row until the transaction ends, so a checklist write or a removal cannot interleave with an
+ * approval (which updates that row). Read the status after this, never before.
+ */
+async function lockCandidate(db: Db, organizationId: string, candidateId: string) {
+  await db.$queryRaw`SELECT "id" FROM "MasterGuideCandidate" WHERE "id" = ${candidateId} AND "organizationId" = ${organizationId} FOR UPDATE`;
 }
 
 async function loadOwnCandidate(db: Db, organizationId: string, candidateId: string) {
@@ -362,8 +371,11 @@ export async function updateCandidate(
 export async function removeCandidate(organizationId: string, candidateId: string, actor: MasterGuideClubActor) {
   await getPrisma().$transaction(async (tx) => {
     await assertClubAndFeature(tx, organizationId);
+    await lockCandidate(tx, organizationId, candidateId);
     const candidate = await loadOwnCandidate(tx, organizationId, candidateId);
     if (!isEditable(candidate.status)) throw new MasterGuideError("WRONG_STATUS", "Only a candidate still in progress can be removed.");
+    // Counted before the delete, which takes the checklist records with it.
+    const checklistRecordsErased = await tx.masterGuideRequirementRecord.count({ where: { candidateId } });
     const result = await tx.masterGuideCandidate.deleteMany({ where: { id: candidateId, organizationId, status: "IN_PROGRESS" } });
     if (result.count === 0) throw new MasterGuideError("WRONG_STATUS", "Only a candidate still in progress can be removed.");
     const who = auditActor(actor);
@@ -373,7 +385,7 @@ export async function removeCandidate(organizationId: string, candidateId: strin
       entityType: "MasterGuideCandidate",
       entityId: candidateId,
       summary: "Removed a Master Guide candidate.",
-      metadata: { organizationId, personId: candidate.personId, fromStatus: "IN_PROGRESS", ...who.metadata },
+      metadata: { organizationId, personId: candidate.personId, fromStatus: "IN_PROGRESS", checklistRecordsErased, ...who.metadata },
     }, tx);
   });
 }
@@ -563,7 +575,7 @@ export async function approveForConference(candidateId: string, actor: MasterGui
   });
 }
 
-/** Every conference-approved candidate in a conference club that has the feature on. Name, club, ministry, dates and mentor only. */
+/** Every conference-approved candidate in a conference club that has the feature on. Name, club, ministry, dates, mentor and the checklist count only. */
 export async function listInvestitureRows(): Promise<InvestitureRow[]> {
   const candidates = await getPrisma().masterGuideCandidate.findMany({
     where: {
@@ -610,6 +622,7 @@ export async function loadCandidateChecklist(organizationId: string, candidateId
 
 async function loadChecklistTarget(db: Db, organizationId: string, candidateId: string, itemKey: string) {
   await assertClubAndFeature(db, organizationId);
+  await lockCandidate(db, organizationId, candidateId);
   const candidate = await db.masterGuideCandidate.findFirst({
     where: { id: candidateId, organizationId },
     select: { id: true, personId: true, status: true, requirementEdition: true },
