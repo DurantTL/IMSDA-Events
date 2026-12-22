@@ -70,6 +70,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/account/verify-email", "/account/verify-email"),
   route("/account/two-step", "/account/two-step(/recover)?"),
   route("/account/events/[slug]", `/account/events/${seg}`),
+  route("/account/events/[slug]/photos", `/account/events/${seg}/photos`),
 ];
 
 const cleanPath = (path: string) => {

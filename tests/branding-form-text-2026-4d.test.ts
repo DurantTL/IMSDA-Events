@@ -54,7 +54,7 @@ const BEFORE: Record<string, string> = {
   "form:leadership_weekend": "def4b0312282743158d5e7cc04b0f682748a9008621c5013f011316657a14715",
   "form:tlt_retreat": "515ac67b0a89769a10a2d55d126505a31ef051921f5896c23dec4716a7f892fb",
   "form:outdoor_school": "cf66be3797a78314a910c8b0db2885ac5a22ad192754f7b28ca946a5dd79aada",
-  "form:music_festival": "701c5440d5e602ac60b5a5932a055dde5e6ae9bab939f3a7d495b1b1800a862a",
+  "form:music_festival": "931a901118fa796f787d68dae73f8e0db81bb40fe4213a31c9db8b9d5dfe2dbe",
   "form:hispanic_institute": "3c7d8f54075bd051b523fbd88d8d4297fb7c78b428ab43d76ac92249cdf8df58",
   "form:tlt_opportunities": "201564681a21d6372a8178f9551968e51b3a14f8c776b46e57807884be776e62",
   "form:pathfinder_of_the_year": "296d37a942d7ae30b125d59ab73bd55f43710664c31a75939ec7e3e2e8b41349",

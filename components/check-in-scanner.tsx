@@ -20,6 +20,7 @@ import {
   type FormEvent,
 } from "react";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
+import { NameLabelLink } from "@/components/name-label-link";
 import { BackgroundCheckBadge } from "@/components/background-check-flags";
 import { SterlingCheckInOverride } from "@/components/sterling-check-in-override";
 import {
@@ -898,6 +899,7 @@ export function CheckInScanner({
                                 : "Confirm check-in"}
                           </button>
                         )}
+                        <NameLabelLink attendeeId={attendee.id} eventId={eventId} name={formatPersonName(attendee)} />
                       </article>
                     );
                   })}
