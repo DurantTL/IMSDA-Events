@@ -45,7 +45,7 @@ const registrationSelect = {
   submittedAt: true,
   contactSnapshot: true,
   accountHolderPerson: { select: { firstName: true, lastName: true } },
-  event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, location: true, billingMode: true } },
+  event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, location: true, billingMode: true, attendeeTypes: { orderBy: { sortOrder: "asc" as const }, select: { code: true, label: true } } } },
   location: { select: { name: true, address: true } },
   publicFormSubmission: { select: { formVersionId: true, responses: true, pricingSnapshot: true, formVersion: { select: { definition: true } } } },
   operations: { where: { type: "AMENDMENT" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { afterSnapshot: true } },
@@ -138,7 +138,16 @@ export async function loadRegistrationPdfSource(
   // An older stored definition that no longer parses gets no PDF, never an error (the registration is unaffected).
   const parsedDefinition = registrationFormDefinitionSchema.safeParse(submission.formVersion.definition);
   if (!parsedDefinition.success) return null;
-  const definition = parsedDefinition.data;
+  // Attendee types are stored as codes, and the form keeps no choice names for them: take the names from the event, so
+  // the PDF prints what the registrant picked. A type turned off since then keeps its name.
+  const typeNames = Object.fromEntries((registration.event.attendeeTypes ?? []).map((type) => [type.code, type.label]));
+  const definition = {
+    ...parsedDefinition.data,
+    sections: parsedDefinition.data.sections.map((section) => ({
+      ...section,
+      fields: section.fields.map((field) => field.optionSource === "ATTENDEE_TYPES" ? { ...field, optionLabels: { ...field.optionLabels, ...typeNames } } : field),
+    })),
+  };
   const latestResponses = record(record(registration.operations[0]?.afterSnapshot).registrationResponses);
   const registrationResponses = overrides.registrationResponses
     ?? (Object.keys(latestResponses).length > 0 ? latestResponses : record(submission.responses));

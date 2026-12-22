@@ -11,10 +11,8 @@ vi.mock("server-only", () => ({}));
 
 const raw = structuredClone(template.definition);
 const sections = raw.sections as Array<{ fields: Array<Record<string, unknown>> }>;
-const fee = sections.flatMap((section) => section.fields).find((entry) => entry.key === "registration_fee")!;
-// The template hides the fee on the public path too; a flat price shown to everyone proves the base price still applies.
-delete fee.conditional;
-fee.priceCents = 4000;
+// The template has no prices; a flat fee shown to everyone proves the base price still applies without a type.
+sections.at(-1)!.fields.push({ id: "test_fee", key: "test_fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 4000 });
 
 const types = ["STUDENT_DORM", "STUDENT_DAY", "TEACHER_SPONSOR"].map((code, index) => ({ id: `type-${code}`, code, label: code, description: "", sortOrder: index, isActive: true }));
 const definition = withAttendeeTypeOptions(registrationFormDefinitionSchema.parse(raw), types as never);

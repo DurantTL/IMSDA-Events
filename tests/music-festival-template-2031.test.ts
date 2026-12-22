@@ -5,7 +5,6 @@ import { eventTemplatePayloadSchema } from "@/modules/event-templates/domain";
 import { starterDescription, starterEventTemplates, starterPayload } from "@/modules/event-templates/starters";
 import { unpricedFeeFieldLabels } from "@/modules/events/readiness";
 import {
-  calculateRosterLineItems,
   calculateRosterTotal,
   formTemplates,
   getFormTemplate,

@@ -58,7 +58,7 @@ export function BuilderConfirmationEditor({ billing = true }: { billing?: boolea
       <label>Confirmation message<textarea autoComplete="off" name="builder-rb-note-19" disabled={!canEdit} value={definition.confirmationMessage} rows={3} maxLength={500} onChange={(event) => replaceDefinition({ ...definition, confirmationMessage: event.target.value })} /></label>
       {billing && (
         <label className={styles.billingNote}>Billing wording (events billed afterwards)
-          <textarea autoComplete="off" name="builder-rb-billing-note" disabled={!canEdit} value={definition.billingNote ?? ""} rows={2} maxLength={300} onChange={(event) => replaceDefinition({ ...definition, billingNote: event.target.value || undefined })} />
+          <textarea autoComplete="off" name="builder-rb-billing-note" disabled={!canEdit} value={definition.billingNote ?? ""} rows={2} maxLength={300} onChange={(event) => replaceDefinition({ ...definition, billingNote: event.target.value.trim() ? event.target.value : undefined })} />
           <small>Optional. Says who sends the invoice and when. It replaces “The church or school is billed” wherever the registrant sees it. Leave empty for the usual wording.</small>
         </label>
       )}

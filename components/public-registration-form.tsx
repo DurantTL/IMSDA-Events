@@ -3126,7 +3126,9 @@ export function PublicRegistrationForm({
       ) {
         return [];
       }
-      const answer = formatPublicRegistrationAnswer(values[field.key]);
+      // Choices with their own names (attendee types) are stored as codes: show the name the registrant picked.
+      const value = values[field.key];
+      const answer = formatPublicRegistrationAnswer(typeof value === "string" ? field.optionLabels?.[value] ?? value : value);
       return answer ? [{ field, answer }] : [];
     });
   }
@@ -4171,7 +4173,7 @@ export function PublicRegistrationForm({
 
           {currentStep.isReview && (<>
             <section className="public-registration-submit-card">
-              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
+              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : invoiceOnly ? "Remaining capacity is checked again when you submit." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
               {cardSelected && !joiningWaitlist && !deferredOrganizationBilling && <p>Submitting saves the registration first. Your private registration page will then offer secure Square checkout when online payments are configured.</p>}
               {!club && !staffSubmit && <SecurityCheck config={securityCheck} action={securityCheckAction} handleRef={securityCheckRef} />}
               <SubmitButton
