@@ -15,6 +15,9 @@ import { instructorDesigned } from "@/modules/communications/designed-invite-ema
 import type { InviteContacts } from "@/modules/communications/invite-contacts";
 import { DEFAULT_BRANDING, type Branding } from "@/modules/system-admin/branding-domain";
 
+/** An instructor row that teaches something: a class, or a training track. */
+export const HAS_TEACHING_ASSIGNMENT = { OR: [{ classes: { some: {} } }, { tracks: { some: {} } }] };
+
 /** Marks may change until this many days after the event ends. */
 export const INSTRUCTOR_EDIT_GRACE_DAYS = 14;
 
@@ -41,6 +44,11 @@ export function instructorMarksOpen(eventEndsAt: Date, now: Date) {
 /** Shown to the instructor, above a roster they can still see and mark, when their Sterling Volunteers check isn't current. */
 export const STERLING_WARNING_MESSAGE =
   "Your Sterling Volunteers check isn't current on file. You can still see your class roster and mark attendance. "
+  + "Please contact the conference office so it can be updated or matched to you.";
+
+/** The same warning for an instructor who only has training tracks, where there is nothing to mark. */
+export const STERLING_TRACK_WARNING_MESSAGE =
+  "Your Sterling Volunteers check isn't current on file. You can still see your roster. "
   + "Please contact the conference office so it can be updated or matched to you.";
 
 /**
@@ -153,6 +161,8 @@ export type InstructorInviteInput = {
   email: string;
   eventName: string;
   classNames: readonly string[];
+  /** The instructor has training tracks and no classes: nothing to mark, and the list is of tracks. */
+  trackOnly?: boolean;
   signUpUrl: string;
   signInUrl: string;
   /** The organization's names (#2026); the neutral defaults when absent. */
@@ -177,6 +187,7 @@ export function instructorInviteEmail(input: InstructorInviteInput) {
       email: input.email,
       eventName: input.eventName,
       classNames: input.classNames,
+      trackOnly: input.trackOnly,
       invitedBy: `${conferenceRef(branding, { capital: true })} has invited you to teach at ${input.eventName}.`,
       signUpUrl: input.signUpUrl,
       signInUrl: input.signInUrl,

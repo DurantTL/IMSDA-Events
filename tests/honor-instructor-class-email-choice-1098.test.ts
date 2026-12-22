@@ -21,6 +21,7 @@ function database(row: Record<string, unknown> | null) {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     honorOffering: { findMany: vi.fn().mockResolvedValue([]) },
+    registrationFormVersion: { findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(db)),
   };
   mocks.getPrisma.mockReturnValue(db);
@@ -126,7 +127,7 @@ describe("the instructor's page and the staff list (#1098)", () => {
     const db = database(null);
     db.honorInstructor.findMany.mockResolvedValue([{
       id: "ins-1", name: "Ira Instructor", email: "ira@imsda-events.test", personId: "person-1", sentAt: null, acceptedAt: now, revokedAt: null,
-      classChangeEmails: "IMMEDIATE", classes: [{ offeringId: "class-1" }],
+      classChangeEmails: "IMMEDIATE", classes: [{ offeringId: "class-1" }], tracks: [],
     }]);
     const { currentCheckStateForPerson } = await import("@/modules/background-checks/repository");
     (currentCheckStateForPerson as ReturnType<typeof vi.fn>).mockResolvedValue("CURRENT");
