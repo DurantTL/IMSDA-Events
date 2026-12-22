@@ -14,7 +14,8 @@ export const MAY_BE_FAST = [
   /^components\//,
   /^app\/(?!api\/).*\.(tsx|css)$/,
   /^public\//,
-  /^modules\/(help|setup-help|event-info-cards)\//,
+  /^modules\/(help|setup-help)\//,
+  /^modules\/event-info-cards\/domain\.ts$/,
   /^lib\/(list-sort|format-date-time|pluralize)\.ts$/,
 ];
 

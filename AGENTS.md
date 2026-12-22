@@ -54,7 +54,7 @@ Then `npm run dev`.
   `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit -p .`. Typecheck
   runs out of memory without the larger heap. Run `npx prisma generate` first
   if the client is missing.
-- **Check once** (Caleb, December 22, 2026): CI runs the full set on every pull
+- **Check once** (owner decision, December 22, 2026): CI runs the full set on every pull
   request, so don't repeat it locally. Before a PR, run eslint, tsc and the tests
   for what changed (`npx vitest related --run <changed files>` plus any guard
   test named here).

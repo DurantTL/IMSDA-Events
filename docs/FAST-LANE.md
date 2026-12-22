@@ -1,6 +1,6 @@
 # Fast lane for urgent fixes
 
-For a small fix that should reach the live site today (Caleb, December 22, 2026).
+For a small fix that should reach the live site today (owner decision, December 22, 2026).
 
 ## Mark it
 
