@@ -5,6 +5,7 @@ import { BoothLeadFollowUp } from "@/components/booth-lead-follow-up";
 import { EmptyState } from "@/components/empty-state";
 import styles from "@/components/exhibitor-leads.module.css";
 import { ExportLink } from "@/components/export-link";
+import { SHARED_CARD_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -34,6 +35,7 @@ export default async function BoothLeadsPage() {
           </section>
         ) : (
           <>
+            <p>{SHARED_CARD_RETENTION_TEXT} Download anything you need before then.</p>
             <div className={styles.actions}>
               <ExportLink className="secondary-button" href="/api/attendee/booth-leads/export" />
             </div>

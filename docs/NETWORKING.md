@@ -52,4 +52,18 @@ Only other opted-in adults at the same event see it. There are no suggestions an
 
 ## Retention
 
-How long profiles, meetings and reports are kept has not been decided.
+Deleted automatically (owner decision, 2026-12-22):
+
+| What | Deleted |
+| --- | --- |
+| Profiles and meeting requests, with the names on them and staff-removal marks | 30 days after the event ends |
+| Safety reports, open ones too | 1 year after the later of the event's end and the day of the report |
+| Blocks | When the account is deleted |
+
+A report about or by a person, or at an event, under an active retention hold is kept until the hold is lifted. After 30
+days nobody can report from the event and staff have nothing left to remove. The staff counts go to zero with the records.
+
+The scheduled outbox sweep (`POST /api/internal/outbox/sweep`, run every few minutes by the `outbox-sweeper` container,
+`docs/DEPLOY-DOCKER.md`) does this with the module on or off, in batches, logging and auditing counts only. Its result is
+on the **retention clean-ups** row of the System report. Nothing new needs setting up. Database backups keep their own
+schedule.

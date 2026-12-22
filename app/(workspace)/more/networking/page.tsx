@@ -5,6 +5,7 @@ import { NetworkingAdmin } from "@/components/networking-admin";
 import styles from "@/components/networking.module.css";
 import { PageHeader } from "@/components/page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
+import { NETWORKING_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
 import { NETWORKING_MODULE_KEY } from "@/modules/networking/domain";
@@ -26,7 +27,7 @@ export default async function NetworkingStaffPage({ searchParams }: { searchPara
     );
   }
   const enabled = await isModuleEnabled(event.id, NETWORKING_MODULE_KEY);
-  const { spots, reports, counts } = await loadStaffNetworking(event.id);
+  const { spots, reports, counts, canRemove } = await loadStaffNetworking(event.id);
   if (!enabled) {
     return (
       <div className={styles.stack}>
@@ -37,7 +38,7 @@ export default async function NetworkingStaffPage({ searchParams }: { searchPara
             ? <p><Link className="secondary-button" href={`/more/features?event=${encodeURIComponent(event.id)}`}>Set up</Link></p>
             : <p>Ask a system administrator to turn on Attendee networking for this event.</p>}
         </section>
-        {reports.length > 0 && <NetworkingAdmin eventId={event.id} reports={reports} />}
+        {reports.length > 0 && <NetworkingAdmin canRemove={canRemove} eventId={event.id} reports={reports} />}
       </div>
     );
   }
@@ -46,13 +47,14 @@ export default async function NetworkingStaffPage({ searchParams }: { searchPara
       <PageHeader description="Meeting spots and reports for attendee networking. Who meets whom is not listed." title={staffPageTitles.networking} />
       <section className="panel">
         <h2>Counts</h2>
+        <p>{NETWORKING_RETENTION_TEXT} The counts drop with them.</p>
         <dl className={styles.counts}>
           <div><dt>Profiles</dt><dd>{counts.profiles}</dd></div>
           <div><dt>Meeting requests</dt><dd>{counts.requests}</dd></div>
           <div><dt>Accepted meetings</dt><dd>{counts.accepted}</dd></div>
         </dl>
       </section>
-      <NetworkingAdmin eventId={event.id} reports={reports} spots={spots} />
+      <NetworkingAdmin canRemove={canRemove} eventId={event.id} reports={reports} spots={spots} />
     </div>
   );
 }

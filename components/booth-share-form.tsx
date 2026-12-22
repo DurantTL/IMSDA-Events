@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import styles from "@/components/exhibitor-leads.module.css";
 import { submitJson } from "@/lib/submit-json";
+import { SHARED_CARD_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { LEAD_CHURCH_MAX } from "@/modules/exhibitor-leads/domain";
 
 type Card = { name: string; email: string; phone: string };
@@ -99,7 +100,7 @@ export function BoothShareForm({ token, exhibitorName, card, shared }: { token: 
           <input autoComplete="off" maxLength={LEAD_CHURCH_MAX} onChange={(event) => { setChurch(event.target.value); setDirty(true); }} type="text" value={church} />
         </label>
       )}
-      <p className={`field-help ${styles.help}`}>Nothing else from your registration is shared. You can stop sharing at any time.</p>
+      <p className={`field-help ${styles.help}`}>Nothing else from your registration is shared. You can stop sharing at any time. {SHARED_CARD_RETENTION_TEXT}</p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : shared ? "Update what I share" : "Share my card"}</button>
         {shared && <button className="secondary-button" disabled={busy} onClick={() => { void withdraw(); }} type="button">Stop sharing</button>}

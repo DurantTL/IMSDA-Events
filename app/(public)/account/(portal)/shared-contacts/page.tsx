@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { EmptyState } from "@/components/empty-state";
 import { SharedContactsList } from "@/components/shared-contacts-list";
+import { SHARED_CARD_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -23,6 +24,7 @@ export default async function SharedContactsPage() {
       <div className="account-page-body">
         <section className="public-manage-card">
           <h2>Exhibitors who can see your card</h2>
+          <p>{SHARED_CARD_RETENTION_TEXT}</p>
           {shares.length === 0
             ? <EmptyState action={{ label: "Back to Overview", href: "/account" }} actionClass="secondary-button" announce={false} canCreate title="You aren't sharing your card with anyone">Scan an exhibitor&apos;s booth code at an event to share it.</EmptyState>
             : <SharedContactsList shares={shares} />}

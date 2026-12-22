@@ -57,3 +57,10 @@ downloaded cannot be recalled.
 ## Retention
 
 How long cards are kept has not been decided.
+
+## How long it is kept
+
+Shared cards, with the follow-up note and status, are deleted 90 days after the event ends (owner decision,
+2026-12-22). The booth link stops taking cards then, and the staff page's share count drops to zero. A CSV an exhibitor
+already downloaded is theirs. The scheduled outbox sweep does the deleting, module on or off, and records counts only
+(see "Retention" in `NETWORKING.md`).

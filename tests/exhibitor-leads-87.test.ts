@@ -174,7 +174,7 @@ describe("sharing", () => {
     db.exhibitor.findFirst.mockResolvedValue(null);
     await expect(shareContactCard(account, input)).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(loadBooth(account, token)).resolves.toBeNull();
-    expect(db.exhibitor.findFirst.mock.calls[0]![0].where).toEqual({ boothToken: token, isActive: true, linkActive: true, event: { modules: { some: { moduleKey: "exhibitor-leads" } } } });
+    expect(db.exhibitor.findFirst.mock.calls[0]![0].where).toEqual({ boothToken: token, isActive: true, linkActive: true, event: { modules: { some: { moduleKey: "exhibitor-leads" } }, endsAt: { gt: expect.any(Date) } } });
   });
 
   it("still lets the person see and take back their shares when the module is off", async () => {

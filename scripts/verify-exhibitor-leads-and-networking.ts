@@ -8,7 +8,9 @@
  *   relative who shares their email;
  * - meetings can't overlap, even when two answers arrive at once;
  * - a report works after either person left or was blocked, and can be acted on with the module off;
- * - a staff removal covers every account of the person, and a block outlives its event.
+ * - a staff removal covers every account of the person, and a block outlives its event;
+ * - the sweep deletes cards at 90 days, profiles and meetings at 30 and reports at a year, keeps blocks and held
+ *   reports, and can run again.
  *
  * Uses fictitious rows it creates and removes itself.
  *
@@ -24,6 +26,7 @@ import { createExhibitor, updateExhibitor } from "../modules/exhibitor-leads/sta
 import { blockOrReport, hubNetworking, loadNetworking, requestMeeting, respondToMeeting, saveProfile, withdrawProfile } from "../modules/networking/account-repository";
 import { actOnReport, createSpot, loadStaffNetworking } from "../modules/networking/staff-repository";
 import { anonymizePerson } from "../modules/people/anonymization";
+import { applyAttendeeToolRetention } from "../modules/attendee-event-retention/sweep";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase(process.env, "run this verification");
@@ -86,6 +89,50 @@ async function adultAt(label: string, eventId = events[0]!) {
 }
 
 const profileIdOf = async (accountId: string, eventId = events[0]!) => (await prisma.networkingProfile.findUniqueOrThrow({ where: { eventId_attendeeAccountId: { eventId, attendeeAccountId: accountId } }, select: { id: true } })).id;
+
+/** Moves the first event's end back to show each keep time in turn. Runs last: it deletes what the checks above made. */
+async function verifyRetention() {
+  const eventId = events[0]!;
+  const counts = () => Promise.all([
+    prisma.exhibitorLead.count({ where: { eventId } }),
+    prisma.networkingProfile.count({ where: { eventId } }),
+    prisma.networkingMeeting.count({ where: { eventId } }),
+    prisma.networkingReport.count({ where: { eventId } }),
+    prisma.networkingBlock.count({ where: { blockerAccountId: like } }),
+  ]);
+  const endedDaysAgo = (days: number) => prisma.event.update({ where: { id: eventId }, data: { startsAt: new Date(Date.now() - (days + 2) * 86_400_000), endsAt: new Date(Date.now() - days * 86_400_000) } });
+  await prisma.eventModule.deleteMany({ where: { eventId } });
+  const [cards, profiles, meetings, reports, blocks] = await counts();
+  assert(cards > 0 && profiles > 0 && meetings > 0 && reports > 0 && blocks > 0, "there is something of each kind to delete");
+
+  await endedDaysAgo(29);
+  await applyAttendeeToolRetention();
+  assert(String(await counts()) === String([cards, profiles, meetings, reports, blocks]), "nothing is deleted before its time");
+
+  await endedDaysAgo(31);
+  await applyAttendeeToolRetention(new Date(), 1);
+  assert(String(await counts()) === String([cards, 0, 0, reports, blocks]), "profiles and meetings go at 30 days, in batches");
+
+  await endedDaysAgo(91);
+  await applyAttendeeToolRetention();
+  assert(String(await counts()) === String([0, 0, 0, reports, blocks]), "cards go at 90 days");
+
+  // A year after the event, a report made then stays, and so does one under a hold.
+  await endedDaysAgo(400);
+  await applyAttendeeToolRetention();
+  assert((await counts())[3] === reports, "a report made this year stays");
+  await prisma.networkingReport.updateMany({ where: { eventId }, data: { createdAt: new Date(Date.now() - 400 * 86_400_000) } });
+  const hold = await prisma.healthSnapshotHold.create({ data: { scope: "EVENT", eventId, reason: "Synthetic hold for verification", placedByUserId: staffId } });
+  await applyAttendeeToolRetention();
+  assert((await counts())[3] === reports, "a held report stays");
+  await prisma.healthSnapshotHold.delete({ where: { id: hold.id } });
+  await applyAttendeeToolRetention();
+  assert(String(await counts()) === String([0, 0, 0, 0, blocks]), "reports go after a year and blocks stay");
+  const again = await applyAttendeeToolRetention();
+  assert(Object.values(again).every((count) => count === 0), "running again deletes nothing");
+  const audits = await prisma.auditLog.findMany({ where: { action: "ATTENDEE_TOOL_RECORDS_EXPIRED" }, select: { metadata: true } });
+  assert(audits.length > 0 && !JSON.stringify(audits).includes("@"), "deletions are audited as counts");
+}
 
 async function cleanup() {
   await prisma.personAnonymization.deleteMany({ where: { personId: like } });
@@ -250,6 +297,8 @@ async function main() {
   assert(await prisma.exhibitorLead.count({ where: { attendeeAccountId: adultAccount.id, withdrawnAt: null } }) === 1, "another person's share is untouched");
 
   await verifyNetworking(adultAccount, adult.id, booksContact.verifiedEmail);
+
+  await verifyRetention();
 
   console.log("Exhibitor leads and networking verification passed.");
 }

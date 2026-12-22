@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { PrintReportButton } from "@/components/print-report-button";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { getServerEnv } from "@/lib/env";
+import { SHARED_CARD_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { renderBoothQrSvg } from "@/modules/checkin/pass-qr-image";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -72,7 +73,7 @@ export default async function ExhibitorsPage({ searchParams }: { searchParams: P
   }
   return (
     <>
-      <PageHeader description="Booth signs for exhibitors. Attendees choose to share their contact card; nobody scans them." title={staffPageTitles.exhibitors} />
+      <PageHeader description={`Booth signs for exhibitors. Attendees choose to share their contact card; nobody scans them. ${SHARED_CARD_RETENTION_TEXT}`} title={staffPageTitles.exhibitors} />
       <ExhibitorsAdmin
         eventId={event.id}
         eventQuery={eventQuery}

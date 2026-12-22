@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { phoneToStore } from "@/lib/field-validation";
+import { sharedCardCutoff } from "@/modules/attendee-event-retention/periods";
 import { findAdultSelfAtEvent } from "@/modules/event-adults/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { CLEARED_LEAD_VALUES } from "@/modules/exhibitor-leads/anonymize";
@@ -30,7 +31,8 @@ function ownExhibitors(verifiedEmail: string) {
 async function liveBooth(token: string, client: Prisma.TransactionClient = getPrisma()) {
   if (!boothTokenSchema.safeParse(token).success) return null;
   return client.exhibitor.findFirst({
-    where: { boothToken: token, isActive: true, linkActive: true, event: moduleOn },
+    // Closed once shared cards for the event are due for deletion.
+    where: { boothToken: token, isActive: true, linkActive: true, event: { ...moduleOn, endsAt: { gt: sharedCardCutoff(new Date()) } } },
     select: { id: true, name: true, eventId: true, event: { select: { name: true } } },
   });
 }

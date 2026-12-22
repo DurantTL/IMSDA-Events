@@ -8,6 +8,7 @@ import styles from "@/components/networking.module.css";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
+import { SAFETY_REPORT_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { meetingLengths, REPORT_REASON_MAX } from "@/modules/networking/domain";
 
 type Message = { tone: "success" | "error"; text: string } | null;
@@ -165,7 +166,7 @@ export function SafetyActions({ eventId, target, name, reportOnly = false }: { e
           <input checked={alsoBlock} onChange={(event) => setAlsoBlock(event.target.checked)} type="checkbox" />
           Also block this person
         </label>
-        <p className={`field-help ${styles.help}`}>The event team sees your report and both names. If someone is in danger, call 911.</p>
+        <p className={`field-help ${styles.help}`}>The event team sees your report and both names. If someone is in danger, call 911. {SAFETY_REPORT_RETENTION_TEXT}</p>
         <div className={styles.actions}>
           <button className="primary-button" disabled={busy} type="submit">{busy ? "Sending…" : "Send report"}</button>
           {!reportOnly && <button className="secondary-button" disabled={busy} onClick={() => { void block(); }} type="button">Block</button>}

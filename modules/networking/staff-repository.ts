@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { networkingCutoff } from "@/modules/attendee-event-retention/periods";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { isModuleEnabled } from "@/modules/event-modules/service";
@@ -40,10 +41,13 @@ export async function loadStaffNetworking(eventId: string) {
     client.networkingMeeting.count({ where: { eventId } }),
     client.networkingMeeting.count({ where: { eventId, status: "ACCEPTED" } }),
   ]);
+  // Once networking records are due for deletion there is nothing left to remove anyone from.
+  const canRemove = Boolean(await client.event.findFirst({ where: { id: eventId, endsAt: { gt: networkingCutoff(new Date()) } }, select: { id: true } }));
   const removed = new Set((await client.networkingProfile.findMany({ where: { eventId, removedAt: { not: null } }, select: { attendeeAccountId: true } })).map((row) => row.attendeeAccountId));
   return {
     spots,
     counts: { profiles, requests, accepted },
+    canRemove,
     reports: reports.map((report) => ({
       id: report.id,
       reportedOn: formatInConferenceTime(report.createdAt, { dateStyle: "medium", timeStyle: "short" }),

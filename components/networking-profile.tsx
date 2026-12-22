@@ -8,6 +8,7 @@ import styles from "@/components/networking.module.css";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
+import { BLOCK_RETENTION_TEXT, NETWORKING_RETENTION_TEXT, SAFETY_REPORT_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { CHURCH_MAX, DISPLAY_NAME_MAX, HEADLINE_MAX, INTERESTS_MAX } from "@/modules/networking/domain";
 
 type Profile = { displayName: string; headline: string; interests: string; church: string };
@@ -67,7 +68,7 @@ export function NetworkingProfileForm({ eventId, profile }: { eventId: string; p
         <input checked={agreed} id="networking-agree" onChange={(event) => { setAgreed(event.target.checked); clearSummary(); }} type="checkbox" />
         Show these to other adults who joined networking for this event
       </label>
-      <p className={`field-help ${styles.help}`}>Your email, phone, photo, room and registration are never shown.</p>
+      <p className={`field-help ${styles.help}`}>Your email, phone, photo, room and registration are never shown. {NETWORKING_RETENTION_TEXT} {SAFETY_REPORT_RETENTION_TEXT} {BLOCK_RETENTION_TEXT}</p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : profile ? "Save profile" : "Join networking"}</button>
       </div>

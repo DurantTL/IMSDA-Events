@@ -9,6 +9,7 @@ import styles from "@/components/networking.module.css";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
+import { SAFETY_REPORT_RETENTION_TEXT } from "@/modules/attendee-event-retention/periods";
 import { SPOT_NAME_MAX } from "@/modules/networking/domain";
 
 export type StaffSpot = { id: string; name: string; isActive: boolean };
@@ -16,7 +17,7 @@ export type StaffReport = { id: string; reportedOn: string; reporterName: string
 
 /** Meeting spots and reports (#87). There is no list of profiles or meetings here on purpose. */
 /** With the module off, only the reports are shown (no `spots`). */
-export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; spots?: StaffSpot[]; reports: StaffReport[] }) {
+export function NetworkingAdmin({ eventId, spots, reports, canRemove = true }: { eventId: string; spots?: StaffSpot[]; reports: StaffReport[]; canRemove?: boolean }) {
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<StaffSpot | null>(null);
@@ -61,6 +62,7 @@ export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; 
       <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />
       <section className="panel">
         <h2>Reports</h2>
+        <p>{SAFETY_REPORT_RETENTION_TEXT}</p>
         {reports.length === 0 ? (
           <EmptyState announce={false} title="No reports">Reports from attendees appear here.</EmptyState>
         ) : (
@@ -73,7 +75,7 @@ export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; 
                 <p>{report.removed ? "Removed from networking" : report.resolved ? "Handled" : "Needs a look"}</p>
                 <div className={styles.actions}>
                   {!report.resolved && <button className="secondary-button" disabled={busy} onClick={() => { void act(report, "resolve"); }} type="button">Mark handled</button>}
-                  {!report.removed && <button className="secondary-button" disabled={busy} onClick={() => { void act(report, "remove"); }} type="button">Remove from networking</button>}
+                  {canRemove && !report.removed && <button className="secondary-button" disabled={busy} onClick={() => { void act(report, "remove"); }} type="button">Remove from networking</button>}
                 </div>
               </li>
             ))}
