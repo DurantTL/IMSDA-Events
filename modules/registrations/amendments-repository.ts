@@ -1016,6 +1016,7 @@ function visibleResponses(
       .filter((field) => (
         field.scope === scope
         && field.type !== "INFORMATION"
+        && field.type !== "FILE"
         && !ignoredKeys.has(field.key)
         && isFieldVisible(field, { ...registrationResponses, ...responses })
         && Object.hasOwn(responses, field.key)

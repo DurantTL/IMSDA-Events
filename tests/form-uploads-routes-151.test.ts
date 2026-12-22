@@ -102,8 +102,13 @@ describe("uploads stay out of everything general (#151)", () => {
       /^app\/api\/events\/\[eventId\]\/forms\/\[formId\]\/upload-settings\//,
       /^modules\/events\/deletion-repository\.ts$/,
       /^app\/api\/internal\/outbox\/sweep\/route\.ts$/,
+      // The registrant's and staff file panels and the public form's note (#151) use the registrant module, never the rows.
+      /^app\/api\/public\/manage\/\[token\]\/uploads\//,
+      /^app\/\(public\)\/manage\/\[token\]\/page\.tsx$/,
+      /^modules\/forms\/public-repository\.ts$/,
+      /^components\/public-registration-files\.tsx$/,
     ];
-    const offenders = files.filter((file) => !allowed.some((pattern) => pattern.test(file)) && /\bformUpload(?:FieldSetting)?\b|form-uploads\/repository/.test(readFileSync(path.join(root, file), "utf8")));
+    const offenders = files.filter((file) => !allowed.some((pattern) => pattern.test(file)) && /\bformUpload(?:FieldSetting)?\b|form-uploads\/(?:repository|registrant)/.test(readFileSync(path.join(root, file), "utf8")));
     expect(offenders).toEqual([]);
   });
 });

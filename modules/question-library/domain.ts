@@ -32,6 +32,10 @@ export const questionLibraryFragmentSchema = z.object({
     if (field.type === "MEMBER_LIST") {
       context.addIssue({ code: "custom", path: ["fields", index, "type"], message: `"${field.label}" is a member list, which only an information form can use, so it cannot be saved to the library.` });
     }
+    // A file upload (#151) is set up on one event's form, with its own settings, so it is never copied from the library.
+    if (field.type === "FILE") {
+      context.addIssue({ code: "custom", path: ["fields", index, "type"], message: `"${field.label}" is a file upload, which is set up on each form, so it cannot be saved to the library.` });
+    }
     // An Information block (#284) is text on one form, not a question: it is never saved to the library.
     if (field.type === "INFORMATION") {
       context.addIssue({ code: "custom", path: ["fields", index, "type"], message: `"${field.label}" is an information block, which is not a question, so it cannot be saved to the library.` });
