@@ -1,8 +1,10 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
   const counter = () => ({ count: vi.fn(async () => 0) });
   return {
+    registration: counter(),
     registrationForm: { findFirst: vi.fn(), delete: vi.fn() },
     registrationFormVersion: counter(),
     publicRegistrationSubmission: counter(),
@@ -23,6 +25,12 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ ...db, $transaction: async 
 
 vi.mock("server-only", () => ({}));
 
+const access = vi.hoisted(() => ({ requirePermission: vi.fn() }));
+vi.mock("@/modules/access/authorization", async (actual) => ({ ...(await actual<object>()), requirePermission: access.requirePermission }));
+vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: async () => undefined }));
+
+import { DELETE, GET } from "@/app/api/events/[eventId]/forms/[formId]/deletion/route";
+import { AccessDeniedError } from "@/modules/access/authorization";
 import { deleteRegistrationForm, getRegistrationFormDeletionBlocker } from "@/modules/forms/form-deletion";
 
 const form = (status: string, publishedAt: Date | null) => ({
@@ -59,6 +67,10 @@ describe("deleting a registration form", () => {
     ["acknowledgmentEvidence", /signed records/],
     ["clubParentSubmission", /parent sign-ups/],
     ["formUpload", /uploaded files/],
+    ["registration", /2 registrations/],
+    ["signatureEvidence", /signed records/],
+    ["registrationCapacityReservation", /2 registrations/],
+    ["programAssignmentRun", /assignment runs/],
   ] as const)("keeps a form that has %s rows", async (model, reason) => {
     db[model].count.mockResolvedValue(2);
     await expect(deleteRegistrationForm("event-1", "form-1", "user-1")).rejects.toMatchObject({ code: "FORM_IN_USE", message: expect.stringMatching(reason) });
@@ -76,5 +88,40 @@ describe("deleting a registration form", () => {
   it("lets a never-published form go while the event has club drafts", async () => {
     db.clubRegistrationDraft.count.mockResolvedValue(3);
     await expect(getRegistrationFormDeletionBlocker("event-1", "form-1")).resolves.toBeNull();
+  });
+});
+
+describe("the delete route", () => {
+  const context = { params: Promise.resolve({ eventId: "event-1", formId: "form-1" }) };
+  const request = (method: string, origin = "http://localhost") =>
+    new Request("http://localhost/api/events/event-1/forms/form-1/deletion", { method, headers: { origin } });
+
+  beforeEach(() => { access.requirePermission.mockResolvedValue({ user: { id: "user-1" } }); });
+
+  it("refuses someone without MANAGE_FORMS", async () => {
+    access.requirePermission.mockRejectedValue(new AccessDeniedError("No.", 403, "PERMISSION_DENIED"));
+    expect((await GET(request("GET"), context)).status).toBe(403);
+    expect((await DELETE(request("DELETE"), context)).status).toBe(403);
+    expect(db.registrationForm.delete).not.toHaveBeenCalled();
+    expect(access.requirePermission).toHaveBeenCalledWith(undefined, "event-1", "MANAGE_FORMS", expect.any(Function));
+  });
+
+  it("refuses a cross-origin delete", async () => {
+    expect((await DELETE(request("DELETE", "https://elsewhere.example"), context)).status).toBe(403);
+    expect(db.registrationForm.delete).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 with the plain reason, and 404 for another event's form", async () => {
+    db.publicRegistrationSubmission.count.mockResolvedValue(1);
+    const held = await DELETE(request("DELETE"), context);
+    expect(held.status).toBe(409);
+    await expect(held.json()).resolves.toMatchObject({ message: expect.stringMatching(/1 registration/) });
+    db.registrationForm.findFirst.mockResolvedValue(null);
+    expect((await DELETE(request("DELETE"), context)).status).toBe(404);
+  });
+
+  it("says plainly when the database refuses because the form was just used", async () => {
+    db.registrationForm.delete.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("fk", { code: "P2003", clientVersion: "test" }));
+    await expect(deleteRegistrationForm("event-1", "form-1", "user-1")).rejects.toMatchObject({ code: "FORM_IN_USE" });
   });
 });

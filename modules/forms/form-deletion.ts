@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma, RegistrationFormStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { countFormUploads } from "@/modules/form-uploads/usage";
 import { formDeletionBlocker } from "@/modules/forms/form-deletion-domain";
 import { FormOperationError, formWriteTransaction } from "@/modules/forms/repository";
 
@@ -15,13 +16,22 @@ async function readDeletionState(db: Reader, eventId: string, formId: string) {
   if (!form) throw new FormOperationError("FORM_NOT_FOUND", "That registration form was not found.");
   const versionIds = form.versions.map((version) => version.id);
   const onVersion = { formVersionId: { in: versionIds } };
-  const registrations = await db.publicRegistrationSubmission.count({ where: onVersion });
+  const submissions = await db.publicRegistrationSubmission.count({ where: onVersion });
   const acknowledgments = await db.acknowledgmentEvidence.count({ where: onVersion });
   const signatures = await db.signatureEvidence.count({ where: onVersion });
   const reservations = await db.registrationCapacityReservation.count({ where: { formId } });
+  // People registered through a personal staff invitation have no public submission: the only link back to the form is the
+  // version id kept on each attendee's snapshot.
+  const invited = versionIds.length === 0 ? 0 : await db.registration.count({
+    where: {
+      eventId,
+      publicFormSubmission: { is: null },
+      attendees: { some: { OR: versionIds.map((id) => ({ profileSnapshot: { path: ["formVersionId"], equals: id } })) } },
+    },
+  });
   const staffDrafts = await db.staffRegistrationDraft.count({ where: { formId } });
   const parentSignUps = await db.clubParentSubmission.count({ where: { eventId, ...onVersion } });
-  const uploadedFiles = await db.formUpload.count({ where: { eventId, registrationFormId: formId } });
+  const uploadedFiles = await countFormUploads(db, eventId, formId);
   const assignmentRuns = await db.programAssignmentRun.count({ where: { formId } });
   // A club's saved draft names no form: club registration opens whichever published form is oldest. So a draft holds only
   // a form that was once offered, and only while no other form is published for the draft to open in.
@@ -34,7 +44,7 @@ async function readDeletionState(db: Reader, eventId: string, formId: string) {
   }
   const blockedReason = formDeletionBlocker({
     isPublished: form.versions.some((version) => version.status === RegistrationFormStatus.PUBLISHED),
-    registrations: Math.max(registrations, reservations),
+    registrations: Math.max(submissions, reservations) + invited,
     signedRecords: acknowledgments + signatures,
     staffDrafts,
     strandedClubDrafts,
