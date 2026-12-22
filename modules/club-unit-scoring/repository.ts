@@ -275,10 +275,3 @@ export async function scoreCountsByMeeting(organizationId: string, noteIds: read
   const rows = await getPrisma().clubUnitScore.groupBy({ by: ["meetingNoteId"], where: { organizationId, meetingNoteId: { in: [...noteIds] } }, _count: { _all: true } });
   return Object.fromEntries(rows.map((row) => [row.meetingNoteId, row._count._all]));
 }
-
-/** The number of scores that would be deleted with each of these units, by unit id. Only units that have scores are listed. */
-export async function scoreCountsByUnit(organizationId: string, unitIds: readonly string[]): Promise<Record<string, number>> {
-  if (unitIds.length === 0) return {};
-  const rows = await getPrisma().clubUnitScore.groupBy({ by: ["unitId"], where: { organizationId, unitId: { in: [...unitIds] } }, _count: { _all: true } });
-  return Object.fromEntries(rows.map((row) => [row.unitId, row._count._all]));
-}

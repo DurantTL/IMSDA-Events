@@ -28,7 +28,6 @@ import {
   loadClubUnitScoring,
   saveClubMeetingScores,
   scoreCountsByMeeting,
-  scoreCountsByUnit,
   updateClubScoringItem,
 } from "@/modules/club-unit-scoring/repository";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -259,12 +258,10 @@ describe("the page and the tile", () => {
     expect(p.clubUnitScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ unit: { clubYear: "2026-27" } }) }));
   });
 
-  it("counts the scores a meeting or a unit would take with it, for this club only, listing only those that have some", async () => {
+  it("counts the scores a meeting would take with it, for this club only, listing only those that have some", async () => {
     p.clubUnitScore.groupBy.mockResolvedValueOnce([{ meetingNoteId: "n1", _count: { _all: 6 } }]);
     expect(await scoreCountsByMeeting("club-1", ["n1", "n2"])).toEqual({ n1: 6 });
     expect(p.clubUnitScore.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: "club-1", meetingNoteId: { in: ["n1", "n2"] } } }));
-    p.clubUnitScore.groupBy.mockResolvedValueOnce([{ unitId: "u1", _count: { _all: 3 } }]);
-    expect(await scoreCountsByUnit("club-1", ["u1"])).toEqual({ u1: 3 });
     expect(await scoreCountsByMeeting("club-1", [])).toEqual({});
   });
 });

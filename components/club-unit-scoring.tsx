@@ -7,7 +7,7 @@ import { Plus, Save, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
-import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { cardCell } from "@/components/table-card-labels";
 import { guardedNavigate } from "@/components/unsaved-changes-registry";
@@ -98,6 +98,7 @@ function ItemForm({ idBase, initial, existing, submitLabel, submittingLabel, onS
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
       setBusy(false);
+      restoreFocusAfterSave(`${idBase}-save`);
     }
   }
 
@@ -116,13 +117,13 @@ function ItemForm({ idBase, initial, existing, submitLabel, submittingLabel, onS
           <FieldError id={`${idBase}-points-error`}>{pointsError}</FieldError>
         </div>
       </div>
-      <div><SubmitButton icon={resetOnSave ? <Plus aria-hidden="true" size={16} /> : undefined} label={submitLabel} submitting={busy} submittingLabel={submittingLabel} /></div>
+      <div><SubmitButton id={`${idBase}-save`} icon={resetOnSave ? <Plus aria-hidden="true" size={16} /> : undefined} label={submitLabel} submitting={busy} submittingLabel={submittingLabel} /></div>
       <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
     </form>
   );
 }
 
-function ItemCard({ base, item, others, onDeleted }: { base: string; item: ClubScoringItemView; others: ReadonlyArray<{ name: string }>; onDeleted: (name: string) => void }) {
+function ItemCard({ base, item, others, onDeleted, onChange }: { base: string; item: ClubScoringItemView; others: ReadonlyArray<{ name: string }>; onDeleted: (name: string) => void; onChange: () => void }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -131,6 +132,7 @@ function ItemCard({ base, item, others, onDeleted }: { base: string; item: ClubS
     setBusy(true);
     setError("");
     try {
+      onChange();
       await request(`${base}/items/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       setConfirming(false);
       onDeleted(item.name);
@@ -151,7 +153,7 @@ function ItemCard({ base, item, others, onDeleted }: { base: string; item: ClubS
           existing={others}
           idBase={`item-${item.id}`}
           initial={{ name: item.name, points: String(item.points) }}
-          onSubmit={async (body) => { await request(`${base}/items/${encodeURIComponent(item.id)}`, { method: "PATCH", body: JSON.stringify(body) }); router.refresh(); }}
+          onSubmit={async (body) => { onChange(); await request(`${base}/items/${encodeURIComponent(item.id)}`, { method: "PATCH", body: JSON.stringify(body) }); router.refresh(); }}
           resetOnSave={false}
           submitLabel="Save item"
           submittingLabel="Saving…"
@@ -181,9 +183,19 @@ function ItemCard({ base, item, others, onDeleted }: { base: string; item: ClubS
 
 function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScoringPage; meetingId: string }) {
   const router = useRouter();
-  const initial = Object.fromEntries(page.units.flatMap((unit) => page.items.map((item) => [scoreKey(unit.id, item.id), String(page.scores[scoreKey(unit.id, item.id)] ?? "")])));
-  const [values, setValues] = useState<Record<string, string>>(initial);
-  const [baseline, setBaseline] = useState<Record<string, string>>(initial);
+  const fresh = Object.fromEntries(page.units.flatMap((unit) => page.items.map((item) => [scoreKey(unit.id, item.id), String(page.scores[scoreKey(unit.id, item.id)] ?? "")])));
+  const [values, setValues] = useState<Record<string, string>>(fresh);
+  const [baseline, setBaseline] = useState<Record<string, string>>(fresh);
+  // A refresh (after adding or deleting an item, or saving) hands this grid new scores without remounting it, so typed scores and the
+  // message stay: a cell the person has not touched takes the new value, a cell they changed keeps what they typed. The grid is the
+  // same for the whole meeting, so a different meeting is a different grid (keyed by meeting id).
+  const freshSignature = JSON.stringify(fresh);
+  const [signatureFrom, setSignatureFrom] = useState(freshSignature);
+  if (signatureFrom !== freshSignature) {
+    setSignatureFrom(freshSignature);
+    setValues((current) => Object.fromEntries(Object.keys(fresh).map((key) => [key, (current[key] ?? "") !== (baseline[key] ?? "") ? current[key]! : fresh[key]!])));
+    setBaseline(fresh);
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -218,16 +230,19 @@ function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScor
     setErrors(next);
     if (found.length > 0) { showSummary(found); return; }
     if (scores.length === 0) { setSaved("No changes to save."); return; }
+    const submitted = values;
     setBusy(true);
     try {
       await request(`${base}/meetings/${encodeURIComponent(meetingId)}`, { method: "PUT", body: JSON.stringify({ scores }) });
-      setBaseline(values);
+      // Only the cells that were sent are now saved; a box edited while the save ran stays unsaved.
+      setBaseline((current) => ({ ...current, ...Object.fromEntries(scores.map((entry) => { const key = scoreKey(entry.unitId, entry.itemId); return [key, submitted[key] ?? ""]; })) }));
       setSaved(savedMessage());
       router.refresh();
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
       setBusy(false);
+      restoreFocusAfterSave("score-save-button");
     }
   }
 
@@ -258,7 +273,7 @@ function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScor
           </div>
         </fieldset>
       ))}
-      <div><SubmitButton icon={<Save aria-hidden="true" size={16} />} label="Save scores" submitting={busy} submittingLabel="Saving…" /></div>
+      <div><SubmitButton id="score-save-button" icon={<Save aria-hidden="true" size={16} />} label="Save scores" submitting={busy} submittingLabel="Saving…" /></div>
       <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
     </form>
   );
@@ -300,6 +315,7 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
   async function addSuggestion(suggestion: { name: string; points: number }) {
     setSuggesting(suggestion.name);
     setSuggestError("");
+    setNotice("");
     try {
       await request(`${base}/items`, { method: "POST", body: JSON.stringify(suggestion) });
       router.refresh();
@@ -358,7 +374,7 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
               <>
                 <MeetingPicker base={clubBase} page={page} />
                 <p className={styles.meta}>{`A unit can earn up to ${countLabel(page.maxPerMeeting, "point")} at one meeting. Leave a box blank for no score. Only the boxes you change are saved.`}</p>
-                {canScore && page.selectedMeetingId ? <ScoreGrid base={base} key={`${page.selectedMeetingId}:${JSON.stringify(page.scores)}`} meetingId={page.selectedMeetingId} page={page} /> : null}
+                {canScore && page.selectedMeetingId ? <ScoreGrid base={base} key={page.selectedMeetingId} meetingId={page.selectedMeetingId} page={page} /> : null}
               </>
             )}
       </section>
@@ -383,13 +399,13 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
         )}
         {page.items.length === 0
           ? <p className="inline-notice">Nothing yet. Add a suggestion above or your own below.</p>
-          : <ul className={styles.list}>{page.items.map((item) => <ItemCard base={base} item={item} key={item.id} onDeleted={(name) => announce(`Deleted ${name}.`)} others={page.items.filter((other) => other.id !== item.id)} />)}</ul>}
+          : <ul className={styles.list}>{page.items.map((item) => <ItemCard base={base} item={item} key={item.id} onChange={() => setNotice("")} onDeleted={(name) => announce(`Deleted ${name}.`)} others={page.items.filter((other) => other.id !== item.id)} />)}</ul>}
         <h4 className={styles.cardTitle}>Add your own</h4>
         <ItemForm
           existing={page.items}
           idBase="scoring-new"
           initial={{ name: "", points: "5" }}
-          onSubmit={async (body) => { await request(`${base}/items`, { method: "POST", body: JSON.stringify(body) }); router.refresh(); }}
+          onSubmit={async (body) => { setNotice(""); await request(`${base}/items`, { method: "POST", body: JSON.stringify(body) }); router.refresh(); }}
           resetOnSave
           submitLabel="Add item"
           submittingLabel="Adding…"

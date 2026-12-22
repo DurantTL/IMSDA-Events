@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -107,7 +107,65 @@ describe("saving scores", () => {
   });
 });
 
+describe("a refresh while the grid is open", () => {
+  const rerender = async (value: ClubUnitScoringPage) => { await act(async () => { mounted.root.render(createElement(ClubUnitScoring, { organizationId: "club-1", page: value })); }); };
+
+  it("keeps a score typed but not saved, and takes the new value for a box that was not touched", async () => {
+    await render();
+    await typeInto(field("score-u2:i1"), "3");
+    // Someone else scored Alpha Eagles' Bible box, and an item was added elsewhere on the page: new props, no remount.
+    await rerender({ ...page, scores: { "u1:i1": 4, "u1:i2": 5 }, items: [...page.items, { id: "i3", name: "Punctuality", points: 5 }] });
+    expect(field("score-u2:i1").value).toBe("3");
+    expect(field("score-u1:i2").value).toBe("5");
+    expect(field("score-u1:i3")).not.toBeNull();
+    // Still dirty: leaving the meeting still asks.
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await choose(field("scoring-meeting") as unknown as HTMLSelectElement, "n1");
+    await flush();
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Saved message after the save's own refresh, and sends only the new cell on the next save", async () => {
+    await render();
+    await typeInto(field("score-u2:i2"), "2");
+    await click(mounted.container.querySelector("button[type=submit]")!);
+    await flush();
+    expect(mounted.container.textContent).toContain("Saved");
+    await rerender({ ...page, scores: { "u1:i1": 4, "u2:i2": 2 } });
+    expect(mounted.container.textContent).toContain("Saved");
+    expect(field("score-u2:i2").value).toBe("2");
+    await typeInto(field("score-u1:i2"), "1");
+    await click(mounted.container.querySelector("button[type=submit]")!);
+    await flush();
+    const calls = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/meetings/n2"));
+    expect(JSON.parse(String(calls[1]![1]?.body))).toEqual({ scores: [{ unitId: "u1", itemId: "i2", points: 1 }] });
+  });
+
+  it("puts focus back on the Save scores button after a save", async () => {
+    await render();
+    await typeInto(field("score-u2:i2"), "2");
+    await click(mounted.container.querySelector("button[type=submit]")!);
+    await flush(30);
+    expect(document.activeElement?.id).toBe("score-save-button");
+  });
+});
+
 describe("items: messages and focus", () => {
+  it("clears an old Added message when the next item is added, and puts focus back on that form's button", async () => {
+    await render({ ...page, items: [] });
+    const add = [...mounted.container.querySelectorAll("button")].find((button) => button.textContent?.includes("Add Attendance"))!;
+    await click(add);
+    await flush(80);
+    expect(mounted.container.textContent).toContain("Added Attendance.");
+    await typeInto(field("scoring-new-name"), "Neatness");
+    const save = field("scoring-new-save") as unknown as HTMLElement;
+    save.focus(); // a real click focuses the button, which is then disabled while saving
+    await click(save);
+    await flush(30);
+    expect(mounted.container.textContent).not.toContain("Added Attendance.");
+    expect(document.activeElement?.id).toBe("scoring-new-save");
+  });
+
   it("says what was added after a suggestion, and moves focus to that message", async () => {
     vi.useFakeTimers();
     try {
