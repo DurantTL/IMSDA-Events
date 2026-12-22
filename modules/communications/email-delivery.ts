@@ -39,6 +39,7 @@ import {
   appendEmailPlainTextFooter,
   emailIsClubLinked,
   emailIsClubEmail,
+  CLUB_CALENDAR_FAMILY_WHY_LINE,
   CLUB_CALENDAR_STAFF_WHY_LINE,
   emailLayoutContent,
   plainTextToEmailBodyHtml,
@@ -114,6 +115,10 @@ import {
   unsubscribePagePath,
   type AnnouncementOptOutScope,
 } from "@/modules/communications/email-preferences";
+import {
+  CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY,
+  CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY,
+} from "@/modules/club-payments/charge-email";
 import { youthDirectorMessageConsentCheck } from "@/modules/youth-directory/message-consent";
 import { findAnnouncementOptOut, issueUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
 import { isScheduledEmailMetadata } from "@/modules/communications/retry-failed-domain";
@@ -727,6 +732,23 @@ async function cancelIfClubCalendarReminderObsolete(
 }
 
 /**
+ * A payment plan email (#2289) is checked again immediately before it goes out, so a replaced link or a part that cannot be
+ * paid right now is not sent. Such a message ends CANCELLED with a plain note. When the check itself fails the attempt is
+ * retried after the usual backoff.
+ */
+async function cancelIfClubPlanEmailObsolete(prisma: DeliveryPrisma, message: ClaimedMessage, at: Date) {
+  if (message.templateKey !== CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY && message.templateKey !== CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY) return false;
+  try {
+    const { cancelClubPlanEmailIfObsolete } = await import("@/modules/club-payments/plan-emails");
+    return await cancelClubPlanEmailIfObsolete(message);
+  } catch (error) {
+    logError("Unable to check whether a payment plan email was still wanted; it will be retried.", error);
+    await finalizeFailedAttempt(prisma, message, { code: "CLUB_PLAN_EMAIL_CHECK_FAILED", message: "Could not confirm the payment was still waiting, so the email was not sent.", retryable: true }, at, true);
+    return true;
+  }
+}
+
+/**
  * A youth director message (#1685) goes only while a youth behind the address still has direct contact Agreed on an active
  * roster, read now. A retry after consent was removed is skipped, with its own audit entry (no address, name or text).
  */
@@ -764,6 +786,11 @@ async function skipIfYouthConsentRemoved(prisma: DeliveryPrisma, message: Claime
 /** A club calendar reminder queued for a registrar or reporter (#1999); only the server writes this metadata. */
 function isStaffCalendarReminder(metadata: unknown) {
   return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).staffRecipient === true;
+}
+
+/** A club calendar reminder queued for a parent or guardian (#1999); only the server writes this metadata. */
+function isFamilyCalendarReminder(metadata: unknown) {
+  return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).familyRecipient === true;
 }
 
 function announcementIdOf(metadata: unknown) {
@@ -1638,6 +1665,7 @@ async function runDeliveryLoop(
     if (await cancelIfLodgingStale(prisma, message, now())) continue;
     if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
     if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+    if (await cancelIfClubPlanEmailObsolete(prisma, message, now())) continue;
     if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
     if (await suppressIfAnnouncementOptedOut(prisma, message, announcementPolicy, now())) continue;
     // A suppressed address (hard bounce or complaint, #863) receives nothing, of any kind. Checked before the body is
@@ -1691,6 +1719,7 @@ async function runDeliveryLoop(
       if (await cancelIfScheduledEmailObsolete(prisma, message, now(), preparedBody)) continue;
       if (await cancelIfClubDraftReminderObsolete(prisma, message, now())) continue;
       if (await cancelIfClubCalendarReminderObsolete(prisma, message, now())) continue;
+      if (await cancelIfClubPlanEmailObsolete(prisma, message, now())) continue;
       if (await skipIfYouthConsentRemoved(prisma, message, now())) continue;
       // And the opt-out again (#838): someone may have unsubscribed while the message was being prepared. An essential
       // announcement still goes. The private link minted for the body is unused, so it is withdrawn.
@@ -1726,7 +1755,7 @@ async function runDeliveryLoop(
         recipientEmail: message.recipientEmail,
         replyToEmail: message.replyToEmailSnapshot,
         eventScoped: message.eventId !== null,
-        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY && isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null,
+        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? (isFamilyCalendarReminder(message.metadata) ? CLUB_CALENDAR_FAMILY_WHY_LINE : isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null) : null,
       });
       // Only a row with an HTML snapshot is flattened; a pre-HTML text-only row goes out word for word. Every text part
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.

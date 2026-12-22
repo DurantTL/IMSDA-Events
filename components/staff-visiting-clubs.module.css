@@ -27,6 +27,11 @@
 @media (max-width: 640px) { .open { justify-self: stretch; } }
 .emptyLink { display: inline-flex; align-items: center; min-height: 44px; }
 
+.table :global(.secondary-button) { min-height: 44px; min-width: 44px; white-space: nowrap; }
+.sharedUrl { min-width: 0; overflow-wrap: anywhere; }
+.sharedUrl code { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.sharedUrl button { min-height: 44px; min-width: 44px; }
+
 .record { display: grid; gap: 14px; min-width: 0; }
 .card { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-info); background: var(--card); padding: 16px; }
 .cardHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }

@@ -24,7 +24,7 @@ export function CopyApplicationLink({ url, label = "Copy application link", show
       <button className="secondary-button" onClick={() => void copy()} type="button">
         {state === "copied" ? <Check aria-hidden="true" size={14} /> : <Copy aria-hidden="true" size={14} />} {state === "copied" ? "Link copied" : label}
       </button>
-      {showAddress && <code>{url}</code>}
+      {showAddress && <code translate="no">{url}</code>}
       <span aria-live="polite" className={state === "failed" ? "field-help" : "sr-only"} role="status">
         {state === "copied" ? `The ${noun} was copied.` : state === "failed" ? "Copying didn't work here. Select the address above and copy it." : ""}
       </span>

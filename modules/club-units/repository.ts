@@ -45,6 +45,8 @@ export type ClubUnitView = {
   captain: ClubUnitPerson | null;
   scribe: ClubUnitPerson | null;
   members: ClubUnitPerson[];
+  /** Unit scores (#494) that deleting this unit would also delete; 0 for a club that never scored. */
+  scoreCount: number;
 };
 export type ClubUnitList = {
   clubYear: string;
@@ -95,13 +97,15 @@ export async function loadClubUnits(organizationId: string, capabilities: Pick<C
   if (!(await clubUnitsAvailable(organizationId, capabilities))) return null;
   const clubYear = clubYearFor(now);
   const prisma = getPrisma();
-  const [units, members] = await Promise.all([
+  const [units, members, scoreCounts] = await Promise.all([
     prisma.clubUnit.findMany({
       where: { organizationId, clubYear },
       select: { id: true, name: true, counselorMemberId: true, captainMemberId: true, scribeMemberId: true },
     }),
     prisma.clubRosterMember.findMany({ where: { organizationId, clubYear, status: { not: "REMOVED" } }, select: personSelect }),
+    prisma.clubUnitScore.groupBy({ by: ["unitId"], where: { organizationId, unit: { clubYear } }, _count: { _all: true } }),
   ]);
+  const scoreCountByUnit = new Map(scoreCounts.map((row) => [row.unitId, row._count._all]));
   const people = members.map((row) => ({ row, person: toPerson(row as PersonRow) })).sort((a, b) => byName(a.person, b.person));
   const personById = new Map(people.map(({ person }) => [person.id, person]));
   // Only this year's units count: a leftover link to another year's unit reads as unplaced. Inactive people are in no list here.
@@ -115,6 +119,7 @@ export async function loadClubUnits(organizationId: string, capabilities: Pick<C
       captain: (unit.captainMemberId && personById.get(unit.captainMemberId)) || null,
       scribe: (unit.scribeMemberId && personById.get(unit.scribeMemberId)) || null,
       members: placed(unit.id),
+      scoreCount: scoreCountByUnit.get(unit.id) ?? 0,
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   return {
@@ -239,9 +244,11 @@ export async function deleteClubUnit(organizationId: string, unitId: string, act
     await requireFeature(tx, organizationId);
     const unit = await findUnit(tx, organizationId, unitId, clubYear);
     const unassigned = await tx.clubRosterMember.count({ where: { organizationId, unitId: unit.id, status: "ACTIVE" } });
+    // Unit scores (#494) go with the unit: counted so the audit says how many were lost (0 for a club that never scored).
+    const scoresDeleted = await tx.clubUnitScore.count({ where: { unitId: unit.id } });
     const removed = await tx.clubUnit.deleteMany({ where: { id: unit.id, organizationId } });
     if (removed.count === 0) throw unitNotFound();
-    await recordAudit(tx, actor, "CLUB_UNIT_DELETED", unit.id, "Deleted a unit of the club.", { organizationId, clubYear, membersUnassigned: unassigned });
+    await recordAudit(tx, actor, "CLUB_UNIT_DELETED", unit.id, "Deleted a unit of the club.", { organizationId, clubYear, membersUnassigned: unassigned, ...(scoresDeleted > 0 ? { scoresDeleted } : {}) });
     return { unassigned };
   });
 }

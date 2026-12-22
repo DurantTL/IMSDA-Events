@@ -40,12 +40,17 @@ function cleanEmail(value: string | null | undefined) {
  *
  * The roster is read for this club only, by its id; the caller has already checked that the actor leads this club.
  * `audience.unitIds` is the hook for units, which do not exist yet: it is ignored.
+ *
+ * `options.calendar` (#1999) honours the club's calendar-reminder opt-out instead of its message opt-out, for the family
+ * calendar reminders. `options.excludeAnonymized` leaves out every member whose person record was anonymized, so nothing
+ * is sent about, or to the guardians of, a person who asked to be forgotten; a member with no person record stays in.
  */
 export async function resolveClubMessageAudience(
   client: Client,
   organizationId: string,
   audience: ClubMessageAudience,
   now: Date,
+  options: { calendar?: boolean; excludeAnonymized?: boolean } = {},
 ): Promise<ClubMessageAudienceResult> {
   const staffTypes: ClubMessageStaffType[] = audience.staffTypes.length > 0 ? audience.staffTypes : ["STAFF", "ADULT"];
   const or: Prisma.ClubRosterMemberWhereInput[] = [];
@@ -60,7 +65,13 @@ export async function resolveClubMessageAudience(
   if (or.length === 0) return { recipients: [], skipped: 0, skippedEmails: [], parentEmails: [], groups: { parents: 0, staff: 0 } };
 
   const members = await client.clubRosterMember.findMany({
-    where: { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", OR: or },
+    where: {
+      organizationId,
+      clubYear: clubYearFor(now),
+      status: "ACTIVE",
+      OR: or,
+      ...(options.excludeAnonymized ? { AND: [{ OR: [{ personId: null }, { person: { is: { anonymizedAt: null } } }] }] } : {}),
+    },
     orderBy: { id: "asc" },
     select: {
       attendeeType: true,
@@ -93,13 +104,13 @@ export async function resolveClubMessageAudience(
 
   // An event-less message honours an opt-out of ALL announcements and this club's own (#2085), nothing else.
   const [optOuts, suppressed] = await Promise.all([
-    loadAnnouncementOptOuts(client, emails, "", organizationId),
+    loadAnnouncementOptOuts(client, emails, "", organizationId, options.calendar === true),
     findActiveAddressSuppressions(client, emails),
   ]);
   const recipients: ClubMessageRecipient[] = [];
   const skippedEmails: string[] = [];
   for (const email of emails) {
-    if (announcementOptOutFor(optOuts, email, "", organizationId) !== null || suppressed.has(email)) {
+    if (announcementOptOutFor(optOuts, email, "", organizationId, options.calendar === true) !== null || suppressed.has(email)) {
       skippedEmails.push(email);
       continue;
     }

@@ -29,6 +29,9 @@ export const visitingClubSourceOrgType: Record<VisitingClubTypeValue, string> = 
 export const VISITING_CLUB_INVITE_LIFETIME_DAYS = 30;
 export const VISITING_DECLINE_REASON_MAX = 500;
 
+/** How many requests one account may have waiting at once, through the shared link (#2292). */
+export const VISITING_PENDING_PER_ACCOUNT_MAX = 5;
+
 /**
  * How long a visiting club's roles keep working after its event ends: 30 days, long enough to settle the registration
  * and read the event's emails, then the sweep ends them (Caleb, November 12, 2026).
@@ -102,6 +105,13 @@ export const visitingClubDecisionSchema = z.discriminatedUnion("decision", [
   }),
 ]);
 export type VisitingClubDecision = z.infer<typeof visitingClubDecisionSchema>;
+
+/** What staff send to manage an event's shared sign-up link (#2292). */
+export const visitingSharedLinkInputSchema = z.strictObject({
+  eventId: z.string().trim().min(1, "Choose the event.").max(100),
+  action: z.enum(["on", "replace", "off"]),
+});
+export type VisitingSharedLinkAction = z.infer<typeof visitingSharedLinkInputSchema>["action"];
 
 export type VisitingClubInviteState = "OPEN" | "USED" | "CANCELLED" | "EXPIRED";
 

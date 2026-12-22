@@ -13,7 +13,16 @@
 .eventPage :global(.public-event-help-section) { margin-bottom: 0; padding-block: 24px; }
 .eventPage :global(.public-registration-loading), .eventPage :global(.public-registration-not-found) { border: 1px solid var(--line); border-radius: var(--radius-modal); background: var(--card); box-shadow: none; }
 .backLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* The event website (#2288): the look's content width, its header photo inside the page gutter, and menu targets. */
+.website :global(.public-event-container) { width: min(100% - 32px, var(--reg-theme-max-width, 1180px)); max-width: var(--reg-theme-max-width, 1180px); }
+.websitePhoto > div:first-child { width: 100%; margin: 0 0 16px; }
+.website :global([id^="page-section-"]), .website :global(#registration-options), .website :global(#event-status-title), .website :global(#public-event-help-title), .website :global(#auto-info-help-title) { scroll-margin-top: 16px; }
 @media (max-width: 760px) {
   .eventPage :global(.public-event-hero), .eventPage :global(.auto-info-header) { padding: 26px 22px; }
   .eventPage :global(.public-event-status-block) { padding: 18px; }
 }
+.online { margin-block: 24px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); padding: 22px 24px; }
+.online h2 { margin: 0 0 8px; font-size: max(var(--type-staff-floor, 0px), 1.25rem); }
+.online p { margin: 0; }
+.online ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.online li { display: flex; flex-wrap: wrap; gap: 4px 12px; overflow-wrap: anywhere; }

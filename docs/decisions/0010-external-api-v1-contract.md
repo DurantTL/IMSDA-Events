@@ -1,9 +1,33 @@
 # ADR 0010: External API v1 audience, resource, and webhook contract
 
-Status: **Proposed — draft for review.** Not yet Accepted. Deliverable for
-#237. Until Accepted, #238–#241 stay unclaimable (per roadmap #98: "remain
-unclaimable until #237 approves the exact allowlisted contract"), and
-production partner activation stays blocked behind #269 regardless.
+Status: **Accepted in part (owner decision, December 22, 2026).** The resource
+API (#238) may be built as recorded below; where that section differs from the
+draft that follows it, it wins. Webhooks and the other items listed as open are
+not decided, so #239–#241 stay unclaimable, and production partner activation
+stays blocked behind #269.
+
+## Owner decision (December 22, 2026)
+
+- **Two-way, for non-health data only.** Outside systems read events and their
+  schedule, sign-ups and check-ins, and send check-ins in. They do not create or
+  change sign-ups. This replaces the draft's "read-only, no external write
+  operations".
+- **Children are named.** Attendees under 18 are included by name, like adults.
+  No contact details, birth date or age, form answers, money, notes, lodging,
+  health, church or guardian data. The exact fields are in
+  `docs/EXTERNAL-API.md`; adding one is a new decision.
+- **System administrators issue keys**, per partner, per event and per action,
+  expiring within a year. No organization-wide keys.
+- **After a check-in, the same record step as the desk.** An API check-in does
+  the after-check-in record step that a desk check-in does: it seals the same
+  internal health copy (#924), for club members as for anyone. Nothing
+  health-related is sent to partners.
+- **No partner is named yet.**
+
+Still open: webhooks (events, payloads, backfill), version deprecation notice
+and any sunset date, the named support and incident-response contacts, partner
+terms of use, and report or export job status (not built). The rate limit is
+120 requests a minute per key until a support decision changes it.
 
 Date: 2026-08-09
 

@@ -16,6 +16,7 @@ import { sendDueHonorWatchSummaries } from "@/modules/honors/watch-emails";
 import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-reminders";
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
+import { sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
 import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
@@ -40,6 +41,7 @@ import {
   MONTHLY_RECORD_REMINDERS_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
+  CLUB_PAYMENT_PLAN_EMAILS_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
   RETENTION_CLEANUP_JOB,
@@ -47,6 +49,7 @@ import {
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
 import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
+import { applyAttendeeToolRetention } from "@/modules/attendee-event-retention/sweep";
 import { sweepMessageFiles } from "@/modules/communications/message-file-sweep";
 import { messageFileSweepDeletes } from "@/modules/communications/message-file-config";
 
@@ -123,20 +126,27 @@ async function postHandler(request: Request) {
       logError("The form upload retention sweep failed after a successful outbox sweep", error);
       return null;
     });
-    // One row for the four clean-ups: succeeded only when all four did (and every due upload was deleted), with each
+    // Attendee event tools (#87): shared cards, networking profiles and meetings, and safety reports past their keep
+    // time are deleted, whether or not the modules are on. Counts only. Its failure counts against the row below.
+    const eventToolRetention = await applyAttendeeToolRetention().catch((error) => {
+      logError("The attendee event tool retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    // One row for the five clean-ups: succeeded only when all five did (and every due upload was deleted), with each
     // one's deleted count (nothing for a run where one failed).
     const retentionSucceeded =
       communityRetention !== null &&
       alertFeedRetention !== null &&
       publicMetricsRetention !== null &&
       formUploadRetention !== null &&
+      eventToolRetention !== null &&
       formUploadRetention.remaining === 0;
     await recordStep(
       RETENTION_CLEANUP_JOB,
       "retention clean-up",
       retentionSucceeded,
       retentionSucceeded
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted }
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, ...eventToolRetention }
         : undefined,
     );
     // The daily location waitlist digest to Area Coordinators and event staff
@@ -359,6 +369,27 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Club payment plans (#2289): from 8 a.m. Central, emails each due part's pay link once, and one reminder 7 days later
+    // for a part still unpaid. Each send is claimed on the charge with the email, so running it on every sweep is safe. Its
+    // failure must not make a successful sweep look failed.
+    const clubPaymentPlanEmails = await sendDueClubPaymentPlanEmails().catch((error) => {
+      logError("The club payment plan email step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      CLUB_PAYMENT_PLAN_EMAILS_JOB,
+      "club payment plan email",
+      clubPaymentPlanEmails !== null && clubPaymentPlanEmails.failed === 0,
+      clubPaymentPlanEmails
+        ? {
+            status: clubPaymentPlanEmails.status,
+            dueSent: clubPaymentPlanEmails.dueSent,
+            reminded: clubPaymentPlanEmails.reminded,
+            failed: clubPaymentPlanEmails.failed,
+            delivered: clubPaymentPlanEmails.delivered,
+          }
+        : undefined,
+    );
     // Sealed health copies (#924): the event-start copies that are due, and the daily deletion of copies whose
     // keep-until date has passed (never one under a legal hold). A no-op with HEALTH_RECORDS_ENABLED off, safe on
     // every sweep, and it reports counts only. Its failure must not make a successful sweep look failed.
@@ -472,6 +503,7 @@ async function postHandler(request: Request) {
       communityRetention,
       alertFeedRetention,
       publicMetricsRetention,
+      eventToolRetention,
       calendarFeeds,
       deadlineReminders,
       hostedLinks,
@@ -482,6 +514,7 @@ async function postHandler(request: Request) {
       monthlyRecordReminders,
       clubDraftReminders,
       clubCalendarReminders,
+      clubPaymentPlanEmails,
       healthSnapshots,
       healthAnswerRetention,
       clubLedgerReceipts,

@@ -57,6 +57,16 @@ export async function setClubFeature(organizationId: string, featureKey: ClubOpt
       ? (await tx.clubOptionalFeature.createMany({ data: [{ organizationId, featureKey, ...who }], skipDuplicates: true })).count > 0
       : (await tx.clubOptionalFeature.deleteMany({ where: { organizationId, featureKey } })).count > 0;
     if (!changed) return;
+    // Family calendar reminders (#1999) must never reach back across a period the calendar was off: switching the calendar
+    // off clears when they went live, and switching it on starts that moment again (when reminders and the family switch
+    // are both on), so items that came due while it was off are not sent.
+    if (featureKey === "club-calendar") {
+      await tx.clubCalendarReminderSetting.updateMany({
+        where: { organizationId },
+        data: { familiesActiveSince: null, familiesPreviousDays: null, familiesDaysChangedAt: null },
+      });
+      if (enabled) await tx.clubCalendarReminderSetting.updateMany({ where: { organizationId, enabled: true, includeFamilies: true }, data: { familiesActiveSince: new Date() } });
+    }
     await writeAuditLog({
       ...("userId" in actor ? { actorUserId: actor.userId } : {}),
       action: enabled ? "CLUB_FEATURE_ENABLED" : "CLUB_FEATURE_DISABLED",

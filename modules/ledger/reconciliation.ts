@@ -73,7 +73,7 @@ export async function reconcileRegistrationLedger(
 
 /**
  * The same check for payments (#118): for each registration, what its counted payments are worth against what their
- * allocations say belongs to it. Refunds come off both sides alike until refund allocations exist (#119).
+ * allocations say belongs to it. Refunds are checked separately, below.
  */
 export type AllocationDiscrepancy = {
   registrationId: string;
@@ -100,10 +100,23 @@ export async function reconcilePaymentAllocations(
       select: { registrationId: true, amountCents: true },
     }),
   ]);
+  return differingRegistrations(
+    client,
+    scope.eventId,
+    payments.map((payment) => ({ registrationId: payment.registrationId, cents: moneyToCents(payment.amount) })),
+    allocations,
+  );
+}
+
+/** Registrations where the recorded money and the allocations add up differently. */
+async function differingRegistrations(
+  client: Pick<PrismaClient, "registration">,
+  eventId: string,
+  recorded: ReadonlyArray<{ registrationId: string; cents: number }>,
+  allocations: ReadonlyArray<{ registrationId: string; amountCents: number }>,
+): Promise<{ failing: AllocationDiscrepancy[] }> {
   const paid = new Map<string, number>();
-  for (const payment of payments) {
-    paid.set(payment.registrationId, (paid.get(payment.registrationId) ?? 0) + moneyToCents(payment.amount));
-  }
+  for (const row of recorded) paid.set(row.registrationId, (paid.get(row.registrationId) ?? 0) + row.cents);
   const allocated = new Map<string, number>();
   for (const allocation of allocations) {
     allocated.set(allocation.registrationId, (allocated.get(allocation.registrationId) ?? 0) + allocation.amountCents);
@@ -112,7 +125,7 @@ export async function reconcilePaymentAllocations(
     .filter((id) => (paid.get(id) ?? 0) !== (allocated.get(id) ?? 0));
   if (differing.length === 0) return { failing: [] };
   const registrations = await client.registration.findMany({
-    where: { eventId: scope.eventId, id: { in: differing } },
+    where: { eventId, id: { in: differing } },
     select: { id: true, confirmationCode: true },
     orderBy: [{ confirmationCode: "asc" }, { id: "asc" }],
   });
@@ -129,4 +142,29 @@ export async function reconcilePaymentAllocations(
       };
     }),
   };
+}
+
+/** The refund side (#119): each registration's counted refunds against what their allocations say came off it. */
+export async function reconcileRefundAllocations(
+  client: Pick<PrismaClient, "refund" | "refundAllocation" | "registration">,
+  scope: { eventId: string },
+): Promise<{ failing: AllocationDiscrepancy[] }> {
+  // The same filter as the balance: a succeeded refund of a succeeded payment.
+  const counted = { status: "SUCCEEDED" as const, payment: { status: "SUCCEEDED" as const } };
+  const [refunds, allocations] = await Promise.all([
+    client.refund.findMany({
+      where: { eventId: scope.eventId, ...counted },
+      select: { amount: true, payment: { select: { registrationId: true } } },
+    }),
+    client.refundAllocation.findMany({
+      where: { eventId: scope.eventId, refund: counted },
+      select: { registrationId: true, amountCents: true },
+    }),
+  ]);
+  return differingRegistrations(
+    client,
+    scope.eventId,
+    refunds.map((refund) => ({ registrationId: refund.payment.registrationId, cents: moneyToCents(refund.amount) })),
+    allocations,
+  );
 }

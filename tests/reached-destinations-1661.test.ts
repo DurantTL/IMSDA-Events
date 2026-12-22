@@ -76,6 +76,7 @@ describe("the registry", () => {
       "/home/shared-forms": `${notSearchable}: listed on Home only while a club has shared a form with this person (#2099)`,
       "/admin/people/invite-lookup": `${notSearchable}: reached from Invite a person with an email and a role chosen`,
       "/admin/club-forms/made-form-samples": `${notSearchable}: system administrators only, reached from Club forms (#2099)`,
+      "/check-in/name-label": `${notSearchable}: opened for one person from the check-in desk or a scanner result`,
       "/more/constituency-session/check-in": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/more/constituency-session/quorum": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/more/constituency-session/churches": `${notSearchable}: opened from the Constituency session page, which search already lists`,

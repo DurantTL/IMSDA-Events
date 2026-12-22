@@ -8,6 +8,7 @@ import { ClubBannerYear } from "@/components/club-banner-year";
 import { ClubPortalNav } from "@/components/club-portal-nav";
 import { ClubBannerTools, ClubPortalSearch } from "@/components/club-portal-search";
 import searchStyles from "@/components/club-portal-search.module.css";
+import { showsTeachingLink } from "@/modules/honors/club-teaching";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-second-step";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
@@ -50,8 +51,9 @@ export default async function ClubLayout({
   // The Club tools tab and the turned-on feature pages in the search (#2104): only features this role can already open.
   const enabledFeatures = access.state === "OPEN" ? await listEnabledClubFeatures(organizationId) : [];
   const toolSearchPages = access.state === "OPEN" ? clubToolSearchPages(base, enabledFeatures, access.capabilities) : [];
+  const teaching = access.state === "OPEN" ? await showsTeachingLink(access.actor.kind) : false;
   const navItems = access.state === "OPEN"
-    ? clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities, clubTools: clubToolsTabVisible(enabledFeatures, access.capabilities) })
+    ? clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities, clubTools: clubToolsTabVisible(enabledFeatures, access.capabilities), teaching })
     : access.state === "NO_ROSTER"
       ? clubReporterNavItems({ base, capabilities: access.capabilities })
       : "club" in access && clubCapabilities(access.club.role).submitReports
