@@ -57,7 +57,7 @@ export function InvoiceSendView({ preview, viewerName, settlement = null }: { pr
       )}
       {!currentContact && !preview.contactChanged && (
         <section className="panel billing-settings" role="status" aria-label="No billing contact">
-          <p><strong>This church has no active billing contact.</strong> Add one under Billing responsibility to include them.</p>
+          <p><strong>This church has no active billing contact.</strong> A system administrator can add one, to include them.</p>
         </section>
       )}
 

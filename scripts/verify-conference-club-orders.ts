@@ -298,6 +298,12 @@ async function main() {
     assert(versionsA.length === 2 && versionsA[0]!.status === "FINALIZED" && versionsA[0]!.amountDueCents === 4875 && versionsA[1]!.status === "DRAFT" && versionsA[1]!.revision === 1 && versionsA[1]!.amountDueCents === 4875 + 125 + 75, "the finalized version is untouched and the revision draft has the new total");
     assert(await prisma.invoiceReceivable.count({ where: { invoiceId: invoiceA.id } }) === 1, "still one receivable: the revision is not finalized for anyone");
 
+    // A church with no billing contact is finalized too: the charge goes to its account at the conference.
+    const draftB = await prisma.invoiceVersion.findFirstOrThrow({ where: { invoiceId: otherFilled.invoiceId!, status: "DRAFT" } });
+    assert(draftB.contactName === null, "the other church has no billing contact");
+    const doneB = await invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftB.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-finB`, confirm: true, canFinalizeInvoices: true });
+    assert(doneB.changed && doneB.number, "and it gets a number");
+
     // -------------------------------------------------------------- 7. staff cancel with a reason
     const toCancel = await repo.submitConferenceOrder(ids.clubMain, { quantities: { [ids.conf2]: 1 } }, director, NOW);
     assert(codeOf(await failure(repo.cancelConferenceOrderAsStaff(toCancel.id, "  ", staff))) === "REASON_REQUIRED", "a staff cancellation needs a reason");

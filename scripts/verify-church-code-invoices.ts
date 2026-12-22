@@ -383,7 +383,7 @@ async function main() {
   assert(fresh.outcome === "CREATED" && fresh.versionId !== discardable.versionId, "after a discard, preparing makes a fresh draft");
   // A contact added to a church that had none makes its draft stale until it is refreshed.
   await setOrganizationBillingContact({ organizationId: ids.churchB, contact: { name: "Bea Bookkeeper", email: `${P}.bea@contact.test`, phone: null, roleLabel: "Treasurer" }, actor: { id: ids.staff, globalRole: "SYSTEM_ADMIN" } });
-  assert(["CONTACT_STALE", "DRAFT_STALE"].includes(code(await failure(finalize(fresh.versionId)))), "a draft made before the contact was added is not finalized");
+  assert(code(await failure(finalize(fresh.versionId))) === "CONTACT_STALE", "a draft made before the contact was added is not finalized");
   const withContact = await prepare(ids.churchB);
   assert(withContact.outcome === "REFRESHED" && (await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: fresh.versionId } })).contactName === "Bea Bookkeeper", "refreshing picks up the new contact");
   assert((await getChurchCodeReport(ids.other)).rows.every((row) => row.invoicedCents === 0 && row.coveredCents === 0), "the other event's report is its own");
