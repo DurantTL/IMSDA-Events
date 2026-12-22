@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { ExternalLink, Menu, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openDialogCount } from "@/components/use-accessible-dialog";
 import styles from "@/components/shared-top-bar.module.css";
@@ -77,7 +77,13 @@ export function SharedTopBar({
       {links.map((link, index) => {
         const mark = link.current ? ({ "aria-current": link.current } as const) : {};
         const key = `${index}-${link.href}`;
-        if (link.external) return <a key={key} href={link.href} target="_blank" rel="noopener noreferrer">{link.label}</a>;
+        if (link.external) {
+          return (
+            <a key={key} href={link.href} target="_blank" rel="noopener noreferrer">
+              {link.label} <ExternalLink aria-hidden="true" size={14} /><span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          );
+        }
         return link.plain
           ? <a key={key} href={link.href} {...mark}>{link.label}</a>
           : <Link key={key} href={link.href} {...mark}>{link.label}</Link>;

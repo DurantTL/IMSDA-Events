@@ -291,9 +291,12 @@ export function EventContentWorkspace({
   initialAssets,
   initialWebsite = { isEnabled: false, menu: [] },
   hasPublishedLook = false,
+  websiteSaved = false,
 }: {
   initialWebsite?: EventWebsiteInput;
   hasPublishedLook?: boolean;
+  /** False until the event website settings have been saved once. */
+  websiteSaved?: boolean;
   initialSanitizedHtml: Record<string, SanitizedHtml>;
   eventId: string;
   eventName: string;
@@ -885,6 +888,7 @@ export function EventContentWorkspace({
       <EventWebsitePanel
         eventId={eventId}
         initial={initialWebsite}
+        everSaved={websiteSaved}
         sections={saved}
         hasPublishedLook={hasPublishedLook}
         onDirtyChange={setWebsiteDirty}

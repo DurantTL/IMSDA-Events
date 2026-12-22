@@ -7,13 +7,13 @@ import {
   type EventWebsiteInput,
 } from "@/modules/events/website";
 
-/** The saved settings, or the defaults (off, no menu) when staff have never saved them. */
+/** The saved settings, or the defaults (off, no menu) when staff have never saved them (`isSaved` false). */
 export async function getEventWebsiteSettings(eventId: string) {
   const row = await getPrisma().eventWebsite.findUnique({
     where: { eventId },
     select: { isEnabled: true, menu: true },
   });
-  return { isEnabled: row?.isEnabled ?? false, menu: parseEventWebsiteMenu(row?.menu) };
+  return { isSaved: Boolean(row), isEnabled: row?.isEnabled ?? false, menu: parseEventWebsiteMenu(row?.menu) };
 }
 
 export class EventWebsiteError extends Error {
@@ -25,14 +25,20 @@ export class EventWebsiteError extends Error {
 
 export async function saveEventWebsiteSettings(eventId: string, input: EventWebsiteInput, actorUserId: string) {
   await getPrisma().$transaction(async (tx) => {
-    // A menu item may name a draft section (it shows once published), but not one the page does not have.
-    const sections = await tx.eventContentSection.findMany({ where: { eventId }, select: { kind: true, title: true, placement: true } });
-    const titles = new Set(sections.filter(canBeMenuSection).map((section) => section.title));
-    input.menu.forEach((item, index) => {
-      if (item.type === "SECTION" && !titles.has(item.value)) {
-        throw new EventWebsiteError("That section is no longer on the event page. Save the page, then choose it again.", index);
-      }
-    });
+    // Turning the website off always saves. While on, a menu item may name a draft section (it shows once published),
+    // but a newly chosen one must be on the page. A stored item whose section was since renamed or removed does not
+    // block the save; the page leaves it out.
+    if (input.isEnabled) {
+      const sections = await tx.eventContentSection.findMany({ where: { eventId }, select: { kind: true, title: true, placement: true } });
+      const titles = new Set(sections.filter(canBeMenuSection).map((section) => section.title));
+      const stored = await tx.eventWebsite.findUnique({ where: { eventId }, select: { menu: true } });
+      const kept = new Set(parseEventWebsiteMenu(stored?.menu).filter((item) => item.type === "SECTION").map((item) => item.value));
+      input.menu.forEach((item, index) => {
+        if (item.type === "SECTION" && !titles.has(item.value) && !kept.has(item.value)) {
+          throw new EventWebsiteError("That section is no longer on the event page. Choose another section or remove the item.", index);
+        }
+      });
+    }
     await tx.eventWebsite.upsert({
       where: { eventId },
       create: { eventId, isEnabled: input.isEnabled, menu: input.menu },
@@ -47,7 +53,7 @@ export async function saveEventWebsiteSettings(eventId: string, input: EventWebs
         entityId: eventId,
         correlationId: `event-website:${eventId}:${Date.now()}`,
         summary: `Saved the event website (${input.isEnabled ? "on" : "off"}) with ${input.menu.length} menu item${input.menu.length === 1 ? "" : "s"}.`,
-        metadata: { isEnabled: input.isEnabled, menuItemCount: input.menu.length, labels: input.menu.map((item) => item.label) },
+        metadata: { isEnabled: input.isEnabled, menuItemCount: input.menu.length, items: input.menu.map(({ label, type, value }) => ({ label, type, value })) },
       },
     });
   });

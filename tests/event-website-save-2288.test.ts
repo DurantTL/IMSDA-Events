@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   audit: vi.fn(),
   sections: [] as Array<{ kind: string; title: string; placement: string }>,
   requirePermission: vi.fn(),
+  stored: null as null | { menu: unknown },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -12,7 +13,7 @@ vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     $transaction: async (run: (tx: unknown) => Promise<void>) => run({
       eventContentSection: { findMany: async () => state.sections },
-      eventWebsite: { upsert: state.upsert },
+      eventWebsite: { upsert: state.upsert, findUnique: async () => state.stored },
       auditLog: { create: state.audit },
     }),
     eventWebsite: { findUnique: async () => null },
@@ -37,6 +38,7 @@ const put = (body: unknown) => PUT(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.stored = null;
   state.sections = [{ kind: "RICH_TEXT", title: "Schedule", placement: "PUBLIC_PAGE" }];
   state.requirePermission.mockResolvedValue({ user: { id: "user-1" } });
 });
@@ -54,7 +56,10 @@ describe("saving the event website (#2288)", () => {
     const menu = [{ label: "Plan", type: "SECTION", value: "Schedule" }];
     expect((await put({ isEnabled: true, menu })).status).toBe(200);
     expect(state.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { eventId: "event-1" }, update: { isEnabled: true, menu } }));
-    expect(state.audit).toHaveBeenCalledWith({ data: expect.objectContaining({ eventId: "event-1", actorUserId: "user-1", action: "EVENT_WEBSITE_UPDATED" }) });
+    expect(state.audit).toHaveBeenCalledWith({ data: expect.objectContaining({
+      eventId: "event-1", actorUserId: "user-1", action: "EVENT_WEBSITE_UPDATED",
+      metadata: { isEnabled: true, menuItemCount: 1, items: menu },
+    }) });
   });
 
   it("refuses an unsafe link and a section the page does not have", async () => {
@@ -63,5 +68,22 @@ describe("saving the event website (#2288)", () => {
     expect(response.status).toBe(400);
     expect((await response.json()).issues[0].path).toEqual(["menu", 0, "value"]);
     expect(state.upsert).not.toHaveBeenCalled();
+  });
+
+  const gone = [{ label: "Gone", type: "SECTION", value: "Renamed" }];
+
+  it("always saves when turning the website off", async () => {
+    expect((await put({ isEnabled: false, menu: gone })).status).toBe(200);
+    expect(state.upsert).toHaveBeenCalled();
+  });
+
+  it("does not block on a stored item whose section was renamed, and says what to do for a new one", async () => {
+    state.stored = { menu: gone };
+    expect((await put({ isEnabled: true, menu: gone })).status).toBe(200);
+    const response = await put({ isEnabled: true, menu: [...gone, { label: "New", type: "SECTION", value: "Nowhere" }] });
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.message).toContain("Choose another section or remove the item.");
+    expect(body.issues[0].path).toEqual(["menu", 1, "value"]);
   });
 });

@@ -8,10 +8,13 @@ import {
   EVENT_WEBSITE_LABEL_MAX,
   EVENT_WEBSITE_MENU_LIMIT,
   eventWebsiteInputSchema,
+  menuSectionNote,
   type EventWebsiteInput,
   type EventWebsiteMenuType,
+  type EventWebsiteSection,
 } from "@/modules/events/website";
-import type { EventContentKind } from "@/modules/events/content-schemas";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import styles from "@/components/event-website-panel.module.css";
 
@@ -25,20 +28,25 @@ const typeLabels: Record<EventWebsiteMenuType, string> = {
 type Item = EventWebsiteInput["menu"][number];
 type Issues = Record<string, string>;
 
+const fieldId = (index: number, field: "label" | "value") => `website-menu-${index}-${field}`;
+
 const issueKey = (path: ReadonlyArray<PropertyKey>) => path.map(String).join(".");
 
 /** The event website switch and menu (#2288), saved on their own, apart from the page sections. */
 export function EventWebsitePanel({
   eventId,
   initial,
+  everSaved,
   sections,
   hasPublishedLook,
   onDirtyChange,
 }: {
   eventId: string;
   initial: EventWebsiteInput;
+  /** False until the settings have been saved once: the first save is allowed with nothing changed, so it can be previewed. */
+  everSaved: boolean;
   /** The saved page sections, which a menu item can point at. */
-  sections: Array<{ kind: EventContentKind; title: string; placement?: string; isPublished: boolean }>;
+  sections: Array<EventWebsiteSection & { isPublished: boolean }>;
   hasPublishedLook: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }) {
@@ -48,6 +56,8 @@ export function EventWebsitePanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [issues, setIssues] = useState<Issues>({});
+  const [stored, setStored] = useState(everSaved);
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary } = useFormErrorSummary();
   const dirty = JSON.stringify(value) !== JSON.stringify(saved);
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
 
@@ -58,6 +68,7 @@ export function EventWebsitePanel({
     setError("");
     setNotice("");
     setIssues({});
+    clearSummary();
   }
   const setItem = (index: number, patch: Partial<Item>) => (
     change({ ...value, menu: value.menu.map((item, at) => (at === index ? { ...item, ...patch } : item)) })
@@ -69,9 +80,19 @@ export function EventWebsitePanel({
     change({ ...value, menu });
   }
 
+  /** Field problems go in the linked summary at the top (B7); anything else is a plain message. */
   function refuse(found: Array<{ path: ReadonlyArray<PropertyKey>; message: string }>, message: string) {
     setIssues(Object.fromEntries(found.map((issue) => [issueKey(issue.path), issue.message])));
-    setError(message);
+    if (found.length === 0) {
+      setError(message);
+      return;
+    }
+    showSummary(found.map((issue) => {
+      const [, index, field] = issue.path;
+      if (typeof field === "undefined") return { targetId: null, message: issue.message };
+      const key = String(field) === "label" ? "label" : "value";
+      return { targetId: fieldId(Number(index), key), message: summaryMessage(`Menu item ${Number(index) + 1}`, issue.message) };
+    }));
   }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -80,9 +101,10 @@ export function EventWebsitePanel({
     setError("");
     setNotice("");
     setIssues({});
+    clearSummary();
     const parsed = eventWebsiteInputSchema.safeParse(value);
     if (!parsed.success) {
-      refuse(parsed.error.issues, "Check the menu items marked below.");
+      refuse(parsed.error.issues, "Check the menu items.");
       return;
     }
     setSaving(true);
@@ -99,6 +121,7 @@ export function EventWebsitePanel({
       }
       const next = { isEnabled: result.isEnabled === true, menu: result.menu };
       setSaved(next);
+      setStored(true);
       setValue(next);
       setNotice(next.isEnabled ? "Saved. The public event page now shows the event website." : "Saved. The event website is off.");
     } catch (caught) {
@@ -128,9 +151,10 @@ export function EventWebsitePanel({
           {hasPublishedLook ? "Change the registration look" : "Set up the registration look"}
         </Link>
       </p>
-      {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="inline-notice" role="status">{notice}</p>}
       <form className="form-stack" onSubmit={save} noValidate>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} />}
         <label className="message-enabled-toggle">
           <input type="checkbox" checked={value.isEnabled} onChange={(event) => change({ ...value, isEnabled: event.target.checked })} />
           <span>
@@ -147,12 +171,13 @@ export function EventWebsitePanel({
             const labelError = fieldError(index, "label");
             const valueError = fieldError(index, "value");
             const missing = item.type === "SECTION" && item.value !== "" && !choices.some((section) => section.title === item.value);
+            const note = item.type === "SECTION" && item.value !== "" ? menuSectionNote(item.value, sections) : null;
             return (
               <li className={styles.item} key={index}>
                 <label>
                   Label
-                  <input value={item.label} maxLength={EVENT_WEBSITE_LABEL_MAX} aria-invalid={labelError ? true : undefined} onChange={(event) => setItem(index, { label: event.target.value })} />
-                  {labelError && <span className={styles.error}>{labelError}</span>}
+                  <input {...fieldErrorProps(`${fieldId(index, "label")}-error`, labelError)} id={fieldId(index, "label")} value={item.label} maxLength={EVENT_WEBSITE_LABEL_MAX} onChange={(event) => setItem(index, { label: event.target.value })} />
+                  <FieldError id={`${fieldId(index, "label")}-error`}>{labelError}</FieldError>
                 </label>
                 <label>
                   Goes to
@@ -163,22 +188,23 @@ export function EventWebsitePanel({
                 {item.type === "SECTION" && (
                   <label>
                     Section
-                    <select value={item.value} aria-invalid={valueError ? true : undefined} onChange={(event) => setItem(index, { value: event.target.value })}>
+                    <select {...fieldErrorProps(`${fieldId(index, "value")}-error`, valueError, note ? `${fieldId(index, "value")}-note` : undefined)} id={fieldId(index, "value")} value={item.value} onChange={(event) => setItem(index, { value: event.target.value })}>
                       <option value="">Choose a section</option>
                       {missing && <option value={item.value}>{item.value} (not on the page)</option>}
                       {choices.map((section, at) => (
                         <option key={at} value={section.title}>{section.title}{section.isPublished ? "" : " (not published yet)"}</option>
                       ))}
                     </select>
-                    {valueError && <span className={styles.error}>{valueError}</span>}
+                    <FieldError id={`${fieldId(index, "value")}-error`}>{valueError}</FieldError>
+                    {note && <small className={styles.note} id={`${fieldId(index, "value")}-note`}>{note}</small>}
                     {choices.length === 0 && <small>Add and save a section above first.</small>}
                   </label>
                 )}
                 {item.type === "URL" && (
                   <label>
                     Web address
-                    <input type="url" value={item.value} placeholder="https://example.org" maxLength={500} aria-invalid={valueError ? true : undefined} onChange={(event) => setItem(index, { value: event.target.value })} />
-                    {valueError && <span className={styles.error}>{valueError}</span>}
+                    <input {...fieldErrorProps(`${fieldId(index, "value")}-error`, valueError)} id={fieldId(index, "value")} type="url" value={item.value} placeholder="https://example.org" maxLength={500} onChange={(event) => setItem(index, { value: event.target.value })} />
+                    <FieldError id={`${fieldId(index, "value")}-error`}>{valueError}</FieldError>
                   </label>
                 )}
                 <div className={styles.actions}>
@@ -199,8 +225,8 @@ export function EventWebsitePanel({
           >
             <Plus size={15} aria-hidden="true" /> Add a menu item
           </button>
-          <p className={styles.help} aria-live="polite">{dirty ? <span className="unsaved-dot">Unsaved changes</span> : "No unsaved changes."}</p>
-          <button className="secondary-button" type="submit" disabled={saving || !dirty}>
+          <p className={styles.help} aria-live="polite">{dirty ? <span className="unsaved-dot">Unsaved changes</span> : stored ? "No unsaved changes." : "Not saved yet. Save once to see it in the preview."}</p>
+          <button className="secondary-button" type="submit" disabled={saving || (!dirty && stored)}>
             <Save size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save event website"}
           </button>
         </div>

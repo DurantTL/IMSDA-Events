@@ -70,7 +70,7 @@ export function canBeMenuSection(section: Pick<EventWebsiteSection, "kind" | "pl
 }
 
 /** Whether the page actually draws this section, so a menu link never points at nothing. */
-function isDrawn(section: EventWebsiteSection) {
+export function isMenuSectionDrawn(section: EventWebsiteSection) {
   if (!canBeMenuSection(section)) return false;
   if (section.kind === "RICH_TEXT" || section.kind === "FORMATTED_TEXT" || section.kind === "CUSTOM_HTML") return section.body.trim().length > 0;
   if (section.kind === "RESOURCE_LINKS") return (section.links?.length ?? 0) > 0;
@@ -82,6 +82,16 @@ function isDrawn(section: EventWebsiteSection) {
 /** The element id the public page gives a section while the event website is shown. */
 export function eventWebsiteAnchorId(sectionId: string) {
   return `page-section-${sectionId}`;
+}
+
+/** Why a section item will not show on the public page, for the staff editor; null when it will. */
+export function menuSectionNote(title: string, sections: Array<EventWebsiteSection & { isPublished: boolean }>) {
+  const named = sections.filter((section) => section.title === title && canBeMenuSection(section));
+  if (named.length === 0) return "Not on the page, so this item won't appear. Choose another section or remove the item.";
+  if (named.some((section) => section.isPublished && isMenuSectionDrawn(section))) return null;
+  return named.some((section) => section.isPublished)
+    ? "Won't appear yet: the section has nothing to show."
+    : "Won't appear until the section is published.";
 }
 
 export type EventWebsiteLink = { label: string; href: string; external: boolean };
@@ -99,7 +109,7 @@ export function resolveEventWebsiteMenu(
     if (item.type === "URL") return [{ label: item.label, href: item.value, external: true }];
     if (item.type === "REGISTER") return [{ label: item.label, href: targets.registerHref, external: false }];
     if (item.type === "HELP") return targets.helpHref ? [{ label: item.label, href: targets.helpHref, external: false }] : [];
-    const section = sections.find((entry) => entry.title === item.value && isDrawn(entry));
+    const section = sections.find((entry) => entry.title === item.value && isMenuSectionDrawn(entry));
     return section ? [{ label: item.label, href: `#${eventWebsiteAnchorId(section.id)}`, external: false }] : [];
   });
 }

@@ -121,7 +121,8 @@ export function PublicEventLandingView({
   const menu = website
     ? resolveEventWebsiteMenu(website.menu, landing.contentSections, {
       registerHref: showPaths ? "#registration-options" : "#event-status-title",
-      helpHref: helpShown ? "#public-event-help-title" : null,
+      // A club event's own "Need help?" card carries the contact, so it wins.
+      helpHref: autoCards?.help ? "#auto-info-help-title" : helpShown ? "#public-event-help-title" : null,
     })
     : [];
   const anchors = website !== null;

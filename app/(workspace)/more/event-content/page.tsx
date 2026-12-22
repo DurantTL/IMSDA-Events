@@ -35,7 +35,7 @@ export default async function EventContentPage({
     );
   }
   const sections = await listEventContentSections(event.id);
-  const website = await getEventWebsiteSettings(event.id);
+  const { isSaved: websiteSaved, ...website } = await getEventWebsiteSettings(event.id);
   const themeRow = await getPublishedThemeRow(event.id);
   return (
     <>
@@ -76,6 +76,7 @@ export default async function EventContentPage({
         initialSanitizedHtml={sanitizedHtmlBySection(sections)}
         initialAssets={await listEventAssets(event.id)}
         initialWebsite={website}
+        websiteSaved={websiteSaved}
         hasPublishedLook={themeRow !== null}
       />
     </>
