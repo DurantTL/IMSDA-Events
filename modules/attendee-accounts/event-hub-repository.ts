@@ -45,7 +45,7 @@ const eventHubEventSelect = {
     },
   },
   contentSections: {
-    where: { isPublished: true },
+    where: { pageId: null, isPublished: true },
     orderBy: { position: "asc" as const },
     select: {
       id: true,

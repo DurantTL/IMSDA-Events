@@ -383,7 +383,12 @@ describe("findPublishedEventAsset", () => {
     expect(query.where.event).toEqual({ slug: "event-a", isPublished: true, archivedAt: null });
     const sectionBranch = query.where.OR.find((clause) => "links" in clause)!;
     expect(sectionBranch.links.some).toEqual({
-      section: { isPublished: true, event: { slug: "event-a" } },
+      section: {
+        isPublished: true,
+        event: { slug: "event-a" },
+        // The event page, or a published extra page while the event website is on (#2312).
+        OR: [{ pageId: null }, { page: { isPublished: true, event: { website: { isEnabled: true } } } }],
+      },
     });
     const merchandiseBranch = query.where.OR.find((clause) => "merchandiseArtworkProducts" in clause)!;
     expect(merchandiseBranch.merchandiseArtworkProducts.some).toMatchObject({

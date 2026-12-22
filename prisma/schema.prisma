@@ -1773,16 +1773,21 @@ model EventContentSection {
   /// sweep publishes the section and keeps the time on that row until the next save, so a save from an editor opened
   /// before the sweep is recognised as the same section. Never copied when an event is cloned.
   scheduledPublishAt DateTime?
+  /// Set for a block of an extra page (#2312); null for the event page itself. Every query for the event page filters on
+  /// null. Removing the page removes its blocks.
+  pageId      String?
   createdAt   DateTime                @default(now())
   updatedAt   DateTime                @updatedAt
 
   event  Event                      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  page   EventWebsitePage?          @relation(fields: [pageId], references: [id], onDelete: Cascade)
   links  EventContentLink[]
   assets EventContentSectionAsset[]
 
   @@index([eventId, position])
   @@index([eventId, isPublished])
   @@index([isPublished, scheduledPublishAt])
+  @@index([pageId])
 }
 
 /// An event's own website look on its public page (#2288). One row per event, made when staff first save the settings.
@@ -1797,6 +1802,25 @@ model EventWebsite {
   updatedAt DateTime @updatedAt
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// An extra page of an event website (#2312), at `/events/<slug>/pages/<page slug>`. Its blocks are EventContentSection
+/// rows that name it. Shown publicly only while the event website is on and the page is published.
+model EventWebsitePage {
+  id          String   @id @default(cuid())
+  eventId     String
+  title       String
+  slug        String
+  position    Int
+  isPublished Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  sections EventContentSection[]
+
+  @@unique([eventId, slug])
+  @@index([eventId, position])
 }
 
 /// A private link to an event page's unpublished changes (#1514). Only the hash of the token is stored. At most one
@@ -2222,6 +2246,7 @@ model AdminAlertFeedReceipt {
 
 model Event {
   website              EventWebsite?
+  websitePages         EventWebsitePage[]
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]

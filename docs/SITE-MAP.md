@@ -36,6 +36,7 @@ page that replaced them.
 | `/` | Anyone | Header: Home | The public front page |
 | `/events` | Anyone | Header: Events | Events open for registration |
 | `/events/[eventSlug]` | Anyone (published events) | An event card on Events | An event's public page |
+| `/events/[eventSlug]/pages/[pageSlug]` | Anyone, while the event website is on and the page is published | The event website's header menu, or a link staff share | An extra page of an event website |
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
 | `/clubs` | Anyone | Header: Club ministry | The club ministry page |
@@ -54,6 +55,7 @@ page that replaced them.
 | `/register/[eventSlug]/group` | Anyone, while registration is open | The event's group registration link | Register a group |
 | `/register/finish/[token]` | The registrant staff started a registration for | Private link in an email from staff | Finish a registration staff started (the public form, prefilled) |
 | `/event-preview/[token]` | The person given the private link, until it expires or is turned off | Preview link made on the event page editor | Preview of an event page with its unpublished changes |
+| `/event-preview/[token]/pages/[pageSlug]` | The person given the private link, until it expires or is turned off | The preview banner and header menu of an event preview | Preview of an extra event website page, published or not |
 | `/manage/[token]` | The person given the registration's private link | Link in registration emails | Manage one registration |
 | `/recover-registration` | Anyone | "Find a registration made with another email" | Find a registration or get its link again |
 | `/pay/club/[token]` | The person given the private link | Private link from the club | Pay a club charge by card into the club's own account, with no sign-in |

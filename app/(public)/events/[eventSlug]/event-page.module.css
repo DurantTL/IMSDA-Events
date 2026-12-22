@@ -6,6 +6,9 @@
 .eventPage :global(.public-event-hero) h1 { max-width: 22ch; font-size: clamp(2.3rem, 4vw, 3.5rem); line-height: 1.08; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .eventPage :global(.auto-info-header) { border-radius: var(--radius-modal); background: var(--card); padding: 28px 32px; }
 .eventPage :global(.auto-info-header) h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; overflow-wrap: anywhere; }
+.eventPage .pageTitle { font-weight: 700; }
+.pageSections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-bottom: 24px; }
+.eventPage .pageSections > * { width: auto; max-width: none; margin: 0; }
 .eventPage :global(.public-event-status-block) { border-radius: var(--radius-info); margin-block: 24px; padding: 22px 24px; }
 .eventPage :global(.public-event-form-card) { border-radius: var(--radius-card); background: var(--card); box-shadow: none; }
 .eventPage :global(.event-schedule-day) { overflow-wrap: anywhere; }
@@ -21,3 +24,5 @@
   .eventPage :global(.public-event-hero), .eventPage :global(.auto-info-header) { padding: 26px 22px; }
   .eventPage :global(.public-event-status-block) { padding: 18px; }
 }
+/* An extra page's own title (#2312), when it has no header banner. */
+.pageTitle { margin: 0 0 16px; color: var(--imsda-navy); font-size: var(--type-public-title); line-height: 1.15; overflow-wrap: anywhere; }

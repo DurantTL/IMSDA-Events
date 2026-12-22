@@ -26,7 +26,7 @@ import { recordPageVersionIfChanged, type PageVersionSource } from "@/modules/ev
 /** Thrown when a content save cannot be honored as written. */
 export class EventContentError extends Error {
   constructor(
-    public readonly code: "ASSET_NOT_IN_EVENT" | "ASSET_NOT_AN_IMAGE" | "CUSTOM_HTML_FORBIDDEN" | "INVALID_CONTACT" | "SCHEDULE_NOT_FUTURE",
+    public readonly code: "ASSET_NOT_IN_EVENT" | "ASSET_NOT_AN_IMAGE" | "CUSTOM_HTML_FORBIDDEN" | "INVALID_CONTACT" | "SCHEDULE_NOT_FUTURE" | "PAGE_NOT_FOUND",
     message: string,
   ) {
     super(message);
@@ -96,12 +96,13 @@ function toRecord(section: StoredSection): EventContentSectionRecord {
   };
 }
 
-/** Every section, published or not. For staff. */
+/** Every section of the event page (or of one extra page, #2312), published or not. For staff. */
 export async function listEventContentSections(
   eventId: string,
+  pageId: string | null = null,
 ): Promise<EventContentSectionRecord[]> {
   const rows = await getPrisma().eventContentSection.findMany({
-    where: { eventId },
+    where: { eventId, pageId },
     orderBy: { position: "asc" },
     select: sectionSelect,
   });
@@ -117,9 +118,10 @@ export async function listEventContentSections(
  */
 export async function listPublishedEventContentSections(
   eventId: string,
+  pageId: string | null = null,
 ): Promise<EventContentSectionRecord[]> {
   const rows = await getPrisma().eventContentSection.findMany({
-    where: { eventId, isPublished: true },
+    where: { eventId, pageId, isPublished: true },
     orderBy: { position: "asc" },
     select: sectionSelect,
   });
@@ -137,6 +139,7 @@ export async function listPublishedRegistrationInfoCards(
   const rows = await getPrisma().eventContentSection.findMany({
     where: {
       event: { slug: eventSlug, isPublished: true, archivedAt: null },
+      pageId: null,
       isPublished: true,
       kind: { in: [...registrationFormKinds] },
       placement: { in: ["REGISTRATION_FORM", "BOTH"] },
@@ -148,7 +151,7 @@ export async function listPublishedRegistrationInfoCards(
 }
 
 /**
- * Replaces the page in one transaction.
+ * Replaces the event page, or one extra page (`options.pageId`, #2312), in one transaction.
  *
  * Whole-page rather than per-section: staff reorder and edit together, and a
  * partial save would leave the page in a state nobody chose. Sections are
@@ -162,6 +165,8 @@ export async function replaceEventContent(
   actorUserId: string,
   options: {
     isSystemAdmin?: boolean;
+    /** An extra page's id; omit for the event page. Only that page's blocks are read and replaced. */
+    pageId?: string | null;
     source?: PageVersionSource;
     restoredFromId?: string | null;
     /** An audit row written in the same transaction as the save (a rollback's own entry, #1514). */
@@ -170,12 +175,15 @@ export async function replaceEventContent(
 ) {
   const prisma = getPrisma();
   const isSystemAdmin = options.isSystemAdmin === true;
+  const pageId = options.pageId ?? null;
+  // An extra page has no place on the registration form.
+  const sectionInputs = pageId ? input.sections.map((section) => ({ ...section, placement: "PUBLIC_PAGE" as const })) : input.sections;
 
   // Everything that reaches the database is prepared here, once. Custom HTML
   // is sanitized here (and again whenever it renders); block data is re-parsed
   // so only the schema's own fields are stored, never extra keys a client sent.
   // The header banner is always first, whatever order the client sent.
-  const orderedSections = [...input.sections].sort(
+  const orderedSections = [...sectionInputs].sort(
     (a, b) => Number(b.kind === "HERO") - Number(a.kind === "HERO"),
   );
   const prepared = orderedSections.map((section) => {
@@ -202,6 +210,11 @@ export async function replaceEventContent(
   const assetsToCheck = [...new Set([...linkedAssetIds, ...imageAssetIds])];
   try {
     await prisma.$transaction(async (tx) => {
+      // The page is read inside the save, so a page removed meanwhile (or another event's) is refused.
+      const page = pageId
+        ? await tx.eventWebsitePage.findFirst({ where: { id: pageId, eventId }, select: { title: true } })
+        : null;
+      if (pageId && !page) throw new EventContentError("PAGE_NOT_FOUND", "That page is no longer on the event website.");
       // A publish time must be in the future when it is newly entered. The editor sends back the time already stored, and
       // between that time and the next sweep it is in the past: that section is due, so this save publishes it (#1514).
       // An editor left open while the sweep published the section sends it back as a draft with its old time; the sweep
@@ -213,7 +226,7 @@ export async function replaceEventContent(
       });
       if (pastSchedules.length > 0) {
         const candidates = await tx.eventContentSection.findMany({
-          where: { eventId, scheduledPublishAt: { not: null } },
+          where: { eventId, pageId, scheduledPublishAt: { not: null } },
           select: { kind: true, title: true, isPublished: true, scheduledPublishAt: true },
         });
         for (const entry of pastSchedules) {
@@ -237,7 +250,7 @@ export async function replaceEventContent(
       // is stored now.
       if (!isSystemAdmin) {
         const stored = await tx.eventContentSection.findMany({
-          where: { eventId, kind: "CUSTOM_HTML" },
+          where: { eventId, pageId, kind: "CUSTOM_HTML" },
           select: { title: true, body: true, isPublished: true, scheduledPublishAt: true },
         });
         // The schedule counts as part of the block (#1514): setting, moving or clearing it is a change.
@@ -263,7 +276,7 @@ export async function replaceEventContent(
       // (#1193), so saving the page never fails on an old contact nobody touched. Judged against the stored rows, here, inside
       // the transaction; the browser's own check only guides. Valid phones are stored in one form. No message carries a value.
       if (prepared.some((entry) => entry.section.kind === "CONTACT")) {
-        const storedContacts = await tx.eventContentSection.findMany({ where: { eventId, kind: "CONTACT" }, orderBy: { position: "asc" }, select: { data: true } });
+        const storedContacts = await tx.eventContentSection.findMany({ where: { eventId, pageId, kind: "CONTACT" }, orderBy: { position: "asc" }, select: { data: true } });
         let ordinal = 0;
         for (const entry of prepared) {
           if (entry.section.kind !== "CONTACT" || !entry.data) continue;
@@ -311,12 +324,13 @@ export async function replaceEventContent(
       }
 
       // Links and image references go with their section: the foreign keys cascade on delete.
-      await tx.eventContentSection.deleteMany({ where: { eventId } });
+      await tx.eventContentSection.deleteMany({ where: { eventId, pageId } });
       for (const [position, entry] of prepared.entries()) {
         const { section, body, data, blockAssets, publishNow } = entry;
         await tx.eventContentSection.create({
           data: {
             eventId,
+            pageId,
             kind: section.kind,
             title: section.title,
             body: ["RICH_TEXT", "NOTICE", "FORMATTED_TEXT", "IMAGE", "CUSTOM_HTML"].includes(section.kind) ? body : "",
@@ -350,22 +364,25 @@ export async function replaceEventContent(
           },
         });
       }
-      await recordPageVersionIfChanged(tx, eventId, {
-        source: options.source ?? "SAVE",
-        actorUserId,
-        restoredFromId: options.restoredFromId ?? null,
-      });
+      // Published versions are the event page's history only.
+      if (!pageId) {
+        await recordPageVersionIfChanged(tx, eventId, {
+          source: options.source ?? "SAVE",
+          actorUserId,
+          restoredFromId: options.restoredFromId ?? null,
+        });
+      }
       const publishedCount = prepared.filter((entry) => entry.section.isPublished || entry.publishNow).length;
       const customHtmlCount = input.sections.filter((section) => section.kind === "CUSTOM_HTML").length;
       await tx.auditLog.create({
         data: {
           eventId,
           actorUserId,
-          action: "EVENT_CONTENT_REPLACED",
-          entityType: "EventContentSection",
-          entityId: eventId,
+          action: pageId ? "EVENT_WEBSITE_PAGE_CONTENT_SAVED" : "EVENT_CONTENT_REPLACED",
+          entityType: pageId ? "EventWebsitePage" : "EventContentSection",
+          entityId: pageId ?? eventId,
           correlationId: `event-content:${eventId}:${Date.now()}`,
-          summary: `Saved ${input.sections.length} content section${input.sections.length === 1 ? "" : "s"}, ${publishedCount} published.`,
+          summary: `Saved ${input.sections.length} content section${input.sections.length === 1 ? "" : "s"}${page ? ` on the page "${page.title}"` : ""}, ${publishedCount} published.`,
           metadata: {
             sectionCount: input.sections.length,
             publishedCount,
@@ -409,9 +426,9 @@ export async function replaceEventContent(
   }
   // Every published header image is kept in the shared library (#1913). After the save has committed; never fails it.
   for (const entry of prepared) {
-    if (entry.section.kind !== "HERO" || !(entry.section.isPublished || entry.publishNow)) continue;
+    if (pageId || entry.section.kind !== "HERO" || !(entry.section.isPublished || entry.publishNow)) continue;
     const hero = entry.data as { assetId?: string; alt?: string } | null;
     if (hero?.assetId) await keepHeaderImageInLibrary(eventId, hero.assetId, hero.alt ?? "");
   }
-  return listEventContentSections(eventId);
+  return listEventContentSections(eventId, pageId);
 }

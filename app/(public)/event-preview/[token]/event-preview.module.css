@@ -10,3 +10,19 @@
   font-size: max(var(--type-staff-floor, 0px), 0.9375rem);
   text-align: center;
 }
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0 16px;
+}
+
+.pages a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+}
