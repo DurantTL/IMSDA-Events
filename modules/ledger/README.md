@@ -13,7 +13,7 @@ and a health view proves the two agree. Later slices (payments, allocations, ref
 | `amountCents` | Integer cents, **signed**: `CHARGE >= 0`, `DISCOUNT <= 0`, `CREDIT <= 0` (a database `CHECK`). A registration's total is the plain sum of its entries. |
 | `currency` | `USD` unless the form says otherwise. |
 | `pricingSnapshot` | Required JSON: the **money-only** pricing facts behind the entry (line key, amount, pricing label and attendee position, never the free-text line label, which names the attendee; totals; the promo rule; before and after totals for an amendment). Built by `moneyOnlyPricingSnapshot` on both the live and backfill paths. Names, attendee labels and contact details never reach a row, because a row can never be erased (`stripPersonalKeys` is a backstop at the write). |
-| `sourceType`, `sourceId` | `REGISTRATION_SUBMISSION` (the registration id), `AMENDMENT` (the `RegistrationOperation` id), `PROMO_REDEMPTION` (the `PromoCodeRedemption` id) or `STAFF_PRICE_OVERRIDE` (the price-override `RegistrationAdjustment` id, or the id of its reversal; #1509). |
+| `sourceType`, `sourceId` | See also "Every other change to a total" below. `REGISTRATION_SUBMISSION` (the registration id), `AMENDMENT` (the `RegistrationOperation` id), `PROMO_REDEMPTION` (the `PromoCodeRedemption` id) or `STAFF_PRICE_OVERRIDE` (the price-override `RegistrationAdjustment` id, or the id of its reversal; #1509). |
 | `origin` | `LIVE` (written with the change) or `BACKFILL` (reconstructed by the script). |
 | `actorType`, `actorId`, `actorNameSnapshot` | An immutable snapshot of who made the change. **No foreign keys**: `SET NULL` would be an UPDATE, and removing a user must not rewrite history. Only a staff member's name is kept; a director or group contact is an id only. |
 | `reason`, `createdAt` | Optional short reason (not used for amendments: their free-text reason stays on the operation) and the time. |
@@ -83,19 +83,51 @@ the failing ones (expected, ledger, difference, entry count, and whether it has 
 `scripts/verify-ledger-shadow.ts` (`npm run test:ledger-shadow`, CI) and the read-only page
 `/more/ledger-health` ("Ledger check"), which needs the same permission as Payments (`MANAGE_FINANCE`).
 
-## Not covered yet (will show as discrepancies until slices 2 to 5)
+## Every other change to a total
 
-These still change `Registration.totalAmount` without writing an entry:
+`appendTotalChange` records the difference in the same transaction as the write: `CHARGE` up, `CREDIT` down
+(`DISCOUNT` for a discount, scholarship, sponsorship or promo-code line). It skips a repeated key instead of throwing;
+a gap shows on the Ledger check page. Any other database error rolls back the change with it.
 
-- staff adjustments, including a promo code applied after submission (`registrations/adjustments.ts`, #396);
-- card surcharge increments and decrements (`payments/square-repository.ts`);
-- payment-choice repricing (`payments/payment-choice-repository.ts`);
-- club member transfers (`club-transfers/repository.ts`); a transfer moves a price-override adjustment line with the person but not its ledger entry;
-- staff direct total edit (`registrations/repository.ts`, `updateRegistration`);
-- an import that updates an existing registration (`imports/repository.ts`).
+| Change | `sourceType` | `sourceId` |
+| --- | --- | --- |
+| Staff, meal and issued-item lines, and reversals (`registrations/adjustments.ts`) | `STAFF_ADJUSTMENT` | the adjustment line (price overrides keep `STAFF_PRICE_OVERRIDE`) |
+| Card fee added or taken back (`payments/square-repository.ts`) | `CARD_SURCHARGE` | the payment attempt, or the refund |
+| Card or pay later after a waitlist promotion (`payments/payment-choice-repository.ts`) | `PAYMENT_CHOICE` | the choice operation |
+| A person moving between clubs (`club-transfers/repository.ts`) | `MEMBER_TRANSFER` | move and registration |
+| Staff editing the total (`registrations/repository.ts`) | `STAFF_TOTAL_EDIT` | a new id |
+| Import updating a registration (`imports/repository.ts`) | `IMPORT_UPDATE` | the import record |
 
-Club registrations made through the club form (`club-registrations/`) go through the public submission transaction
-and are covered.
+`tests/ledger-append-only-guard.test.ts` fails if a module writes `totalAmount` without importing the ledger.
+
+Changes made **before** these writers shipped stay as differences on the health view. The backfill never plugs them;
+whether to post opening balancing entries is an accounting decision.
+
+## Payment allocations (`PaymentAllocation`, #118)
+
+How much of each payment counts toward which registration, in signed cents, append-only. Database triggers on
+`Payment` write them, so every payment path (Square, staff entry, import, seed) is covered: an insert allocates the full
+amount; a changed amount or registration appends the difference. The migration allocates every existing payment. A
+deferred constraint refuses allocations above the payment's amount. Status is not copied: a reader counts the
+allocations of succeeded payments. The health view and `test:ledger-shadow` compare the two per registration.
+
+Not built: one payment across several registrations and overpayment credit. The trigger
+allocates the whole payment to `Payment.registrationId`, so a future split appends a minus and a plus row in one
+transaction.
+
+## Refund allocations and disputes (#119)
+
+`RefundAllocation` is the refund side, written by triggers on `Refund` (and moved with its payment), with the same
+append-only rule, limit and health check.
+
+`PaymentDispute` records a card dispute from Square's `dispute.created` and `dispute.state.updated` notices
+(`payments/dispute-repository.ts`), with every reported state in `PaymentDisputeStateChange`. A dispute is not a refund:
+it moves no balance, creates no refund and sends Square nothing. It alerts a person when it opens, when it comes to need evidence and when it is lost, and when a new
+dispute matches no payment here.
+The Square webhook subscription must include the two dispute events.
+
+Not built: recording processor fees as absorbed or passed through (waits on how the treasurer wants them shown), and
+what a lost dispute does to a balance.
 
 ## Why this table cascades (unlike `RegistrationOperation` and the asset ledger)
 

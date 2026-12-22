@@ -1,0 +1,4 @@
+.brand { display: inline-flex; align-items: center; min-width: 0; min-height: 44px; max-width: 320px; color: var(--imsda-navy); text-decoration: none; }
+.brand:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.logo { display: block; width: auto; max-width: 100%; height: auto; max-height: 56px; border-radius: var(--radius-element); background: var(--logo-tile-background, white); object-fit: contain; }
+.name { min-width: 0; overflow-wrap: anywhere; font-family: var(--reg-theme-font-heading, inherit); font-size: var(--heading-section); font-weight: 800; line-height: 1.2; }

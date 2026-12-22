@@ -20,6 +20,8 @@ import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
 import { EventRefundPolicy } from "@/components/event-refund-policy";
 import { PublicAttendeePasses } from "@/components/public-attendee-passes";
+import { OnlineSessionsCard } from "@/components/online-sessions-card";
+import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { PublicRegistrationContactForm } from "@/components/public-registration-contact-form";
 import { PublicShirtSizeConfirmation } from "@/components/public-shirt-size-confirmation";
 import { AttendeeRegistrationAnswersForm } from "@/components/attendee-registration-answers-form";
@@ -32,6 +34,7 @@ import { ClubClassPicker } from "@/components/club-class-picker";
 import { GroupRegistrationEditor } from "@/components/group-registration-editor";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import { getGroupRegistrationWorkspace } from "@/modules/group-registrations/repository";
+import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { authorizeRegistrationAccessToken, resolveRegistrationAccessToken } from "@/modules/public-access/repository";
 import { getRegistrationResponsibleAdultView } from "@/modules/guardian-authority/repository";
 import { PublicRegistrationFiles } from "@/components/public-registration-files";
@@ -135,6 +138,15 @@ export default async function PublicManagePage({
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
   ) && view.event.attendeePassesAvailable;
+  // Optional Apple and Google Wallet buttons (#267), only where the event offers them.
+  const walletAccess = attendeePassesAvailable ? await authorizeRegistrationAccessToken(token) : null;
+  const walletProviders = walletAccess ? await walletProvidersForRegistration(walletAccess.registrationId) : [];
+
+  // Online sessions (#86): for a Submitted or Confirmed registration only, when the module is on for a published event.
+  const onlineAccess = view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED"
+    ? await authorizeRegistrationAccessToken(token)
+    : null;
+  const onlineView = onlineAccess ? await loadAttendeeOnlineViewSafely({ eventId: onlineAccess.eventId }) : null;
 
   return (
     <main className="public-registration-page public-manage-page">
@@ -329,8 +341,11 @@ export default async function PublicManagePage({
               attendees={view.attendees}
               confirmationCode={view.registration.confirmationCode}
               token={token}
+              walletProviders={walletProviders}
             />
           )}
+
+          {onlineView && <OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} />}
 
           <section className="public-manage-card public-manage-payment-card">
             <div className="public-manage-card-heading">

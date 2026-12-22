@@ -2,15 +2,15 @@ import { parseSortParams, sortRows, type SortState, type SortValue } from "@/lib
 import {
   clubChurchMemberLabels,
   clubDirectContactLabels,
-  clubClassLevelLabels,
+  anyClubClassLevelLabels,
   clubSchoolGradeLabels,
   clubSchoolGrades,
   clubSchoolTypeLabels,
   clubSchoolTypes,
   clubChurchMembers,
-  clubClassLevels,
+  anyClubClassLevels,
   type ClubChurchMember,
-  type ClubClassLevel,
+  type AnyClubClassLevel,
   type ClubDirectContact,
   type ClubSchoolGrade,
   type ClubSchoolType,
@@ -37,7 +37,7 @@ export type YouthDirectoryRow = {
   grade: ClubSchoolGrade | null;
   schoolType: ClubSchoolType | null;
   churchMember: ClubChurchMember | null;
-  classLevel: ClubClassLevel | null;
+  classLevel: AnyClubClassLevel | null;
   /** Whether the family agreed that the youth director may contact them directly. Null: never asked. */
   directContact: ClubDirectContact | null;
 };
@@ -52,7 +52,7 @@ export type YouthFilters = {
   grade: ClubSchoolGrade | typeof NOT_GIVEN | null;
   schoolType: ClubSchoolType | typeof NOT_GIVEN | null;
   churchMember: ClubChurchMember | typeof NOT_GIVEN | null;
-  classLevel: ClubClassLevel | typeof NOT_GIVEN | null;
+  classLevel: AnyClubClassLevel | typeof NOT_GIVEN | null;
   /** AGREED, DECLINED (declined or removed), or "none" (never asked). */
   directContact: DirectContactFilter | typeof NOT_GIVEN | null;
   /** A club's organization id. */
@@ -91,7 +91,7 @@ export function parseYouthQuery(params: Params): YouthQuery {
       grade: oneOf(first(params.grade), clubSchoolGrades),
       schoolType: oneOf(first(params.schoolType), clubSchoolTypes),
       churchMember: oneOf(first(params.churchMember), clubChurchMembers),
-      classLevel: oneOf(first(params.classLevel), clubClassLevels),
+      classLevel: oneOf(first(params.classLevel), anyClubClassLevels),
       directContact: oneOf(first(params.directContact), directContactFilters),
       // A club id is a short opaque token; anything else is ignored, so no free text reaches a filter, a link or an audit entry.
       club: /^[A-Za-z0-9_-]{1,64}$/.test(club) ? club : null,
@@ -239,7 +239,7 @@ export function youthCsvRows(rows: readonly YouthDirectoryRow[]): Array<Array<st
       row.grade ? clubSchoolGradeLabels[row.grade] : "",
       row.schoolType ? clubSchoolTypeLabels[row.schoolType] : "",
       row.churchMember ? clubChurchMemberLabels[row.churchMember] : "",
-      row.classLevel ? clubClassLevelLabels[row.classLevel] : "",
+      row.classLevel ? anyClubClassLevelLabels[row.classLevel] : "",
       directContactLabel(row.directContact),
     ]),
   ];
@@ -248,6 +248,6 @@ export function youthCsvRows(rows: readonly YouthDirectoryRow[]): Array<Array<st
 export const gradeLabel = (grade: ClubSchoolGrade | null) => (grade ? clubSchoolGradeLabels[grade] : "Not given");
 export const schoolTypeLabel = (type: ClubSchoolType | null) => (type ? clubSchoolTypeLabels[type] : "Not given");
 export const churchMemberLabel = (value: ClubChurchMember | null) => (value ? clubChurchMemberLabels[value] : "Not given");
-export const classLevelLabel = (level: ClubClassLevel | null) => (level ? clubClassLevelLabels[level] : "Not given");
+export const classLevelLabel = (level: AnyClubClassLevel | null) => (level ? anyClubClassLevelLabels[level] : "Not given");
 /** "Agreed", "Declined or removed" or "Not asked" (a youth whose family was never asked, such as one added before the box existed). */
 export const directContactLabel = (value: ClubDirectContact | null) => (value ? clubDirectContactLabels[value] : "Not asked");

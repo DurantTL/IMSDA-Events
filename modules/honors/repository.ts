@@ -8,7 +8,7 @@ import type { HonorImportStep } from "@/modules/honors/catalog-csv";
 import { isRoomBookedIndex, isRoomCapacityRefusal } from "@/modules/honors/room-errors";
 import { eventHasActiveLocations, offeringSiteId } from "@/modules/honors/locations";
 import { countEnrolledYouthNotMeeting, liveWaitlistOffer, seatHoldingEnrollment } from "@/modules/honors/enrollment-repository";
-import { clubClassLevels } from "@/modules/club-rosters/domain";
+import { clubClassLevels, pathfinderClassLevel } from "@/modules/club-rosters/domain";
 import {
   classSlotConflict,
   normalizeHonorCode,
@@ -1032,8 +1032,9 @@ export async function updateHonorOffering(
       }
       if (nextPrerequisiteIds !== undefined) await writePrerequisiteRows(tx, offeringId, prerequisiteIds);
       // Adding or raising a requirement doesn't remove anyone: they keep their seats. Staff are told how many don't meet it (#832).
-      const newLevel = details.minimumClassLevel !== undefined ? details.minimumClassLevel : existing.minimumClassLevel;
-      const levelRaised = newLevel !== null && (existing.minimumClassLevel === null || clubClassLevels.indexOf(newLevel) > clubClassLevels.indexOf(existing.minimumClassLevel));
+      const newLevel = pathfinderClassLevel(details.minimumClassLevel !== undefined ? details.minimumClassLevel : existing.minimumClassLevel);
+      const oldLevel = pathfinderClassLevel(existing.minimumClassLevel);
+      const levelRaised = newLevel !== null && (oldLevel === null || clubClassLevels.indexOf(newLevel) > clubClassLevels.indexOf(oldLevel));
       const addedPrerequisiteIds = prerequisiteIds.filter((honorId) => !currentPrerequisiteIds.includes(honorId));
       if (levelRaised || addedPrerequisiteIds.length > 0) {
         unmetCount = await countEnrolledYouthNotMeeting(tx, offeringId, eventId, { raisedLevel: levelRaised ? newLevel : null, addedPrerequisiteIds });

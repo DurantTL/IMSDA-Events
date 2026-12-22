@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { ExternalLink, Menu, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openDialogCount } from "@/components/use-accessible-dialog";
 import styles from "@/components/shared-top-bar.module.css";
@@ -16,6 +16,8 @@ export type SharedTopBarLink = {
   current?: "page" | "location";
   /** A plain `<a>` instead of the client router (a page with its own Content-Security-Policy, such as /calendar, #1212). */
   plain?: boolean;
+  /** An address on another site: a plain link that opens in a new tab (the event website menu, #2288). */
+  external?: boolean;
 };
 
 /**
@@ -37,6 +39,7 @@ export function SharedTopBar({
   account,
   menuLabel = "Menu",
   shell = false,
+  wrap = false,
 }: {
   brand: ReactNode;
   brandAddon?: ReactNode;
@@ -48,6 +51,8 @@ export function SharedTopBar({
   menuLabel?: string;
   /** The account shell (family account, club portal, Area Coordinator): its `account` slot draws its own buttons, so the public session-link look is not applied to it. */
   shell?: boolean;
+  /** Let long tabs wrap onto more lines (tabs staff name themselves, as on an event website, #2288). */
+  wrap?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -69,11 +74,19 @@ export function SharedTopBar({
 
   const tabs = (className: string) => links.length > 0 && (
     <nav aria-label={navLabel} className={className} onClick={() => setOpen(false)}>
-      {links.map((link) => {
+      {links.map((link, index) => {
         const mark = link.current ? ({ "aria-current": link.current } as const) : {};
+        const key = `${index}-${link.href}`;
+        if (link.external) {
+          return (
+            <a key={key} href={link.href} target="_blank" rel="noopener noreferrer">
+              {link.label} <ExternalLink aria-hidden="true" size={14} /><span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          );
+        }
         return link.plain
-          ? <a key={link.href} href={link.href} {...mark}>{link.label}</a>
-          : <Link key={link.href} href={link.href} {...mark}>{link.label}</Link>;
+          ? <a key={key} href={link.href} {...mark}>{link.label}</a>
+          : <Link key={key} href={link.href} {...mark}>{link.label}</Link>;
       })}
     </nav>
   );
@@ -82,7 +95,7 @@ export function SharedTopBar({
   // Help, Menu, then the open panel right after its button. The tabs are drawn twice (the wide copy and the phone panel copy);
   // CSS shows one, and the hidden copy is `display: none`, so it is neither read nor tabbed to.
   return (
-    <header className={styles.bar} data-shared-top-bar="">
+    <header className={styles.bar} data-shared-top-bar="" data-wrap={wrap ? "" : undefined}>
       <a className={`skip-link ${styles.skip}`} href={`#${MAIN_CONTENT_ID}`}>Skip to main content</a>
       <div className={styles.inner}>
         <div className={styles.brand}>

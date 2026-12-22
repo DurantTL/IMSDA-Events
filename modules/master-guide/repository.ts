@@ -8,7 +8,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { DataKeyUnavailableError } from "@/lib/secret-box";
 import { openBirthDate } from "@/modules/club-rosters/birth-dates";
-import { ageOn, calendarDateOf, clubYearFor } from "@/modules/club-rosters/domain";
+import { ageOn, calendarDateOf, clubYearFor, parseCalendarDate } from "@/modules/club-rosters/domain";
 import type { MasterGuideAreaActor, MasterGuideClubActor, MasterGuideConferenceActor } from "@/modules/master-guide/access";
 import { areaClubWhere, conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { coordinatorMinistriesForAccount } from "@/modules/organizations/area-coordinators";
@@ -21,6 +21,7 @@ import {
   areaCoordinatorMayApproveForClub,
   canTransition,
   clubApprovalProblem,
+  isChecklistEditable,
   isEditable,
   isMasterGuideStatus,
   masterGuideWindow,
@@ -31,6 +32,7 @@ import {
   BIRTH_DATE_UNREADABLE_MESSAGE,
   type RosterBirthDate,
 } from "@/modules/master-guide/domain";
+import { checklistProgress, CURRENT_MASTER_GUIDE_EDITION, findRequirementLine, type ChecklistRecord } from "@/modules/master-guide/requirements";
 import { hasInvestitureFilters, type InvestitureFilters, type InvestitureRow } from "@/modules/master-guide/investiture-domain";
 
 /**
@@ -40,6 +42,23 @@ import { hasInvestitureFilters, type InvestitureFilters, type InvestitureRow } f
  */
 
 type Db = Prisma.TransactionClient;
+
+/** The candidate's edition and recorded lines, as every reader of the checklist selects them. */
+const checklistSelect = {
+  requirementEdition: true,
+  requirementRecords: { select: { edition: true, itemKey: true, completedOn: true, initials: true } },
+} satisfies Prisma.MasterGuideCandidateSelect;
+
+export type CandidateChecklist = { edition: string; records: ChecklistRecord[] };
+
+function toChecklist(candidate: Prisma.MasterGuideCandidateGetPayload<{ select: typeof checklistSelect }>): CandidateChecklist {
+  return {
+    edition: candidate.requirementEdition,
+    records: candidate.requirementRecords
+      .filter((record) => record.edition === candidate.requirementEdition)
+      .map((record) => ({ itemKey: record.itemKey, completedOn: calendarDateOf(record.completedOn), initials: record.initials })),
+  };
+}
 
 export type MasterGuideRow = {
   id: string;
@@ -54,6 +73,7 @@ export type MasterGuideRow = {
   conferenceApprovedOn: string | null;
   /** Why the club cannot approve right now (age, missing birth date), or null when it can. Only while in progress. */
   approvalProblem: string | null;
+  checklist: CandidateChecklist;
 };
 
 export type MasterGuideEligible = { personId: string; name: string };
@@ -78,6 +98,7 @@ export type AreaApprovalRow = {
   mentorName: string | null;
   clubApprovedOn: string | null;
   window: MasterGuideWindow | null;
+  checklist: CandidateChecklist;
 };
 
 /** Opens a sealed birth date. A sealed value that cannot be opened (a key or setup problem) is "unreadable", not "missing"; the error is logged, never the value. */
@@ -161,6 +182,7 @@ export async function loadMasterGuide(organizationId: string, now = new Date()):
       select: {
         id: true, personId: true, startedOn: true, mentorName: true, status: true, clubApprovedAt: true, areaApprovedAt: true, conferenceApprovedAt: true,
         person: { select: { firstName: true, lastName: true } },
+        ...checklistSelect,
       },
     }),
     prisma.clubRosterMember.findMany({
@@ -195,6 +217,7 @@ export async function loadMasterGuide(organizationId: string, now = new Date()):
         areaApprovedOn: candidate.areaApprovedAt ? calendarDateOf(candidate.areaApprovedAt) : null,
         conferenceApprovedOn: candidate.conferenceApprovedAt ? calendarDateOf(candidate.conferenceApprovedAt) : null,
         approvalProblem: status === "IN_PROGRESS" ? clubApprovalProblem(birthByPerson.get(candidate.personId) ?? (unreadable.has(candidate.personId) ? BIRTH_DATE_UNREADABLE : null), today) : null,
+        checklist: toChecklist(candidate),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -257,6 +280,7 @@ export async function addCandidate(
           startedOn: new Date(`${input.startedOn}T00:00:00.000Z`),
           mentorName: input.mentorName ?? null,
           status: "IN_PROGRESS",
+          requirementEdition: CURRENT_MASTER_GUIDE_EDITION,
           ...attributionData(actor),
         },
         select: { id: true },
@@ -278,6 +302,14 @@ export async function addCandidate(
     }
     throw error;
   }
+}
+
+/**
+ * Holds the candidate's row until the transaction ends, so a checklist write or a removal cannot interleave with an
+ * approval (which updates that row). Read the status after this, never before.
+ */
+async function lockCandidate(db: Db, organizationId: string, candidateId: string) {
+  await db.$queryRaw`SELECT "id" FROM "MasterGuideCandidate" WHERE "id" = ${candidateId} AND "organizationId" = ${organizationId} FOR UPDATE`;
 }
 
 async function loadOwnCandidate(db: Db, organizationId: string, candidateId: string) {
@@ -339,8 +371,11 @@ export async function updateCandidate(
 export async function removeCandidate(organizationId: string, candidateId: string, actor: MasterGuideClubActor) {
   await getPrisma().$transaction(async (tx) => {
     await assertClubAndFeature(tx, organizationId);
+    await lockCandidate(tx, organizationId, candidateId);
     const candidate = await loadOwnCandidate(tx, organizationId, candidateId);
     if (!isEditable(candidate.status)) throw new MasterGuideError("WRONG_STATUS", "Only a candidate still in progress can be removed.");
+    // Counted before the delete, which takes the checklist records with it.
+    const checklistRecordsErased = await tx.masterGuideRequirementRecord.count({ where: { candidateId } });
     const result = await tx.masterGuideCandidate.deleteMany({ where: { id: candidateId, organizationId, status: "IN_PROGRESS" } });
     if (result.count === 0) throw new MasterGuideError("WRONG_STATUS", "Only a candidate still in progress can be removed.");
     const who = auditActor(actor);
@@ -350,7 +385,7 @@ export async function removeCandidate(organizationId: string, candidateId: strin
       entityType: "MasterGuideCandidate",
       entityId: candidateId,
       summary: "Removed a Master Guide candidate.",
-      metadata: { organizationId, personId: candidate.personId, fromStatus: "IN_PROGRESS", ...who.metadata },
+      metadata: { organizationId, personId: candidate.personId, fromStatus: "IN_PROGRESS", checklistRecordsErased, ...who.metadata },
     }, tx);
   });
 }
@@ -406,6 +441,7 @@ export async function listAreaApprovalQueue(ministries: readonly ClubKindValue[]
       id: true, organizationId: true, startedOn: true, mentorName: true, clubApprovedAt: true,
       person: { select: { firstName: true, lastName: true } },
       organization: { select: { name: true, clubKind: true } },
+      ...checklistSelect,
     },
   });
   return candidates
@@ -422,6 +458,7 @@ export async function listAreaApprovalQueue(ministries: readonly ClubKindValue[]
         mentorName: candidate.mentorName,
         clubApprovedOn,
         window: masterGuideWindow(startedOn, today, clubApprovedOn),
+        checklist: toChecklist(candidate),
       };
     })
     .sort((a, b) => a.clubName.localeCompare(b.clubName) || a.name.localeCompare(b.name));
@@ -468,6 +505,7 @@ export type ConferenceApprovalRow = {
   clubApprovedOn: string | null;
   areaApprovedOn: string | null;
   window: MasterGuideWindow | null;
+  checklist: CandidateChecklist;
 };
 
 /** Candidates the Area Coordinator approved and the conference has not yet, in clubs with the feature on, for the staff page. */
@@ -482,6 +520,7 @@ export async function listConferenceApprovalQueue(now = new Date()): Promise<Con
       id: true, startedOn: true, mentorName: true, clubApprovedAt: true, areaApprovedAt: true,
       person: { select: { firstName: true, lastName: true } },
       organization: { select: { name: true, clubKind: true } },
+      ...checklistSelect,
     },
   });
   return candidates
@@ -498,6 +537,7 @@ export async function listConferenceApprovalQueue(now = new Date()): Promise<Con
         clubApprovedOn,
         areaApprovedOn: candidate.areaApprovedAt ? calendarDateOf(candidate.areaApprovedAt) : null,
         window: masterGuideWindow(startedOn, today, clubApprovedOn),
+        checklist: toChecklist(candidate),
       };
     })
     .sort((a, b) => a.clubName.localeCompare(b.clubName) || a.name.localeCompare(b.name));
@@ -535,7 +575,7 @@ export async function approveForConference(candidateId: string, actor: MasterGui
   });
 }
 
-/** Every conference-approved candidate in a conference club that has the feature on. Name, club, ministry, dates and mentor only. */
+/** Every conference-approved candidate in a conference club that has the feature on. Name, club, ministry, dates, mentor and the checklist count only. */
 export async function listInvestitureRows(): Promise<InvestitureRow[]> {
   const candidates = await getPrisma().masterGuideCandidate.findMany({
     where: {
@@ -547,6 +587,7 @@ export async function listInvestitureRows(): Promise<InvestitureRow[]> {
       id: true, organizationId: true, startedOn: true, mentorName: true, conferenceApprovedAt: true,
       person: { select: { firstName: true, lastName: true } },
       organization: { select: { name: true, clubKind: true } },
+      ...checklistSelect,
     },
   });
   return candidates.map((candidate): InvestitureRow => ({
@@ -559,7 +600,105 @@ export async function listInvestitureRows(): Promise<InvestitureRow[]> {
     approvedOn: calendarDateOf(candidate.conferenceApprovedAt!),
     startedOn: calendarDateOf(candidate.startedOn),
     mentorName: candidate.mentorName,
+    checklist: checklistSummary(toChecklist(candidate)),
   }));
+}
+
+function checklistSummary(checklist: CandidateChecklist): string {
+  const progress = checklistProgress(checklist.edition, checklist.records.map((record) => record.itemKey));
+  return `${progress.done} of ${progress.total}`;
+}
+
+/** One candidate's checklist for the club's own page, or null when the feature is off or the candidate is not this club's. */
+export async function loadCandidateChecklist(organizationId: string, candidateId: string) {
+  if (!(await masterGuideAvailable(organizationId))) return null;
+  const candidate = await getPrisma().masterGuideCandidate.findFirst({
+    where: { id: candidateId, organizationId },
+    select: { id: true, status: true, person: { select: { firstName: true, lastName: true } }, ...checklistSelect },
+  });
+  if (!candidate || !isMasterGuideStatus(candidate.status)) return null;
+  return { id: candidate.id, name: formatPersonName(candidate.person), status: candidate.status, checklist: toChecklist(candidate) };
+}
+
+async function loadChecklistTarget(db: Db, organizationId: string, candidateId: string, itemKey: string) {
+  await assertClubAndFeature(db, organizationId);
+  await lockCandidate(db, organizationId, candidateId);
+  const candidate = await db.masterGuideCandidate.findFirst({
+    where: { id: candidateId, organizationId },
+    select: { id: true, personId: true, status: true, requirementEdition: true },
+  });
+  if (!candidate) throw new MasterGuideError("NOT_FOUND", "That candidate could not be found.");
+  if (!isMasterGuideStatus(candidate.status) || !isChecklistEditable(candidate.status)) {
+    throw new MasterGuideError("WRONG_STATUS", "The conference has approved this candidate, so the checklist can no longer change.");
+  }
+  if (!findRequirementLine(candidate.requirementEdition, itemKey)) {
+    throw new MasterGuideError("UNKNOWN_ITEM", "That item is not on this candidate's requirement card.");
+  }
+  return candidate;
+}
+
+/** Records or corrects the date and initials on one checklist line. The audit entry holds no initials. */
+export async function recordRequirement(
+  organizationId: string,
+  candidateId: string,
+  input: ChecklistRecord,
+  actor: MasterGuideClubActor,
+  now = new Date(),
+) {
+  if (!parseCalendarDate(input.completedOn) || input.completedOn > calendarDateOf(now)) {
+    throw new MasterGuideError("INVALID_DATE", "Enter a real date, today or earlier.");
+  }
+  await getPrisma().$transaction(async (tx) => {
+    const candidate = await loadChecklistTarget(tx, organizationId, candidateId, input.itemKey);
+    const key = { candidateId, edition: candidate.requirementEdition, itemKey: input.itemKey };
+    const values = {
+      completedOn: new Date(`${input.completedOn}T00:00:00.000Z`),
+      initials: input.initials,
+      recordedByAccountId: "accountId" in actor ? actor.accountId : null,
+      recordedByUserId: "accountId" in actor ? null : actor.userId,
+    };
+    const existing = await tx.masterGuideRequirementRecord.findUnique({ where: { candidateId_edition_itemKey: key }, select: { id: true, completedOn: true } });
+    await tx.masterGuideRequirementRecord.upsert({
+      where: { candidateId_edition_itemKey: key },
+      create: { ...key, ...values },
+      update: values,
+    });
+    const who = auditActor(actor);
+    await writeAuditLog({
+      ...("actorUserId" in who ? { actorUserId: who.actorUserId } : {}),
+      action: existing ? "MASTER_GUIDE_REQUIREMENT_CHANGED" : "MASTER_GUIDE_REQUIREMENT_RECORDED",
+      entityType: "MasterGuideCandidate",
+      entityId: candidateId,
+      summary: existing ? "Changed a Master Guide checklist item." : "Recorded a Master Guide checklist item.",
+      metadata: {
+        organizationId,
+        personId: candidate.personId,
+        edition: key.edition,
+        itemKey: key.itemKey,
+        completedOn: input.completedOn,
+        ...(existing ? { fromCompletedOn: calendarDateOf(existing.completedOn) } : {}),
+        ...who.metadata,
+      },
+    }, tx);
+  });
+}
+
+/** Takes one checklist line back off, for a mistake. */
+export async function clearRequirement(organizationId: string, candidateId: string, itemKey: string, actor: MasterGuideClubActor) {
+  await getPrisma().$transaction(async (tx) => {
+    const candidate = await loadChecklistTarget(tx, organizationId, candidateId, itemKey);
+    const result = await tx.masterGuideRequirementRecord.deleteMany({ where: { candidateId, edition: candidate.requirementEdition, itemKey } });
+    if (result.count === 0) return;
+    const who = auditActor(actor);
+    await writeAuditLog({
+      ...("actorUserId" in who ? { actorUserId: who.actorUserId } : {}),
+      action: "MASTER_GUIDE_REQUIREMENT_CLEARED",
+      entityType: "MasterGuideCandidate",
+      entityId: candidateId,
+      summary: "Cleared a Master Guide checklist item.",
+      metadata: { organizationId, personId: candidate.personId, edition: candidate.requirementEdition, itemKey, ...who.metadata },
+    }, tx);
+  });
 }
 
 /**

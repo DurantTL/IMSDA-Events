@@ -140,7 +140,7 @@ describe("every CSV download is named and sent the same way, rule B11 (#1458)", 
   });
 
   it("no route builds a Content-Disposition for a CSV by hand", () => {
-    const handBuilt = server.filter((file) => /Content-Disposition/.test(read(file)) && !/\.(ics|pdf|png|svg)\b/.test(read(file)) && !(rel(file) in csvResponseAllowlist)).map(rel);
+    const handBuilt = server.filter((file) => /Content-Disposition/.test(read(file)) && !/\.(ics|pdf|png|svg|pkpass)\b/.test(read(file)) && !(rel(file) in csvResponseAllowlist)).map(rel);
     expect(handBuilt.filter((file) => !/qr|pdf|\.ics|assets|asset-/.test(file))).toEqual([]);
   });
 

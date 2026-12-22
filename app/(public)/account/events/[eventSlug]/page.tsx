@@ -18,6 +18,8 @@ import {
 import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import { AttendeePassGrid } from "@/components/attendee-pass-grid";
 import { BrandLink } from "@/components/brand-link";
+import { OnlineSessionsCard } from "@/components/online-sessions-card";
+import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { attendeeSignInStepPending, requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -29,11 +31,13 @@ import {
   getStaffEventHubPreview,
   type AttendeeEventHub,
 } from "@/modules/attendee-accounts/event-hub-repository";
+import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { resolveEventHubCopy } from "@/modules/attendee-accounts/event-hub-copy";
 import {
   getAttendeeCommunity,
   getStaffCommunity,
 } from "@/modules/community/repository";
+import { hubNetworking } from "@/modules/networking/account-repository";
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
 import { formatInConferenceTime, formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
@@ -103,6 +107,7 @@ export default async function AttendeeEventHubPage({
   let hub: AttendeeEventHub;
   let staffPreviewEventId: string | null = null;
   let attendeeCommunity: NonNullable<Awaited<ReturnType<typeof getAttendeeCommunity>>> | null = null;
+  let networking: Awaited<ReturnType<typeof hubNetworking>> = null;
   let staffCommunity: NonNullable<Awaited<ReturnType<typeof getStaffCommunity>>> | null = null;
   if (staffPreview && staffSession.user) {
     const preview = await getStaffEventHubPreview(staffSession.user, eventSlug);
@@ -121,8 +126,19 @@ export default async function AttendeeEventHubPage({
     if (!attendeeHub) notFound();
     hub = attendeeHub;
     attendeeCommunity = await getAttendeeCommunity(attendeeSession.account, eventSlug);
+    networking = await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
   }
+  // Online sessions (#86). The staff preview shows the schedule with Join disabled.
+  const onlineView = await loadAttendeeOnlineViewSafely({ eventSlug, staffPreview: Boolean(staffPreviewEventId) });
+  const onlineRegistrationId = hub.registrations[0]?.id;
+  const onlineDisabledReason = staffPreviewEventId
+    ? "Staff preview: Join is turned off."
+    : attendeeSession.via !== "attendee"
+      ? "Switch to your attendee account to join."
+      : undefined;
   const hubCopy = resolveEventHubCopy(hub.event);
+  // Optional Apple and Google Wallet buttons (#267); every registration here belongs to this one event.
+  const walletProviders = hub.registrations[0] ? await walletProvidersForRegistration(hub.registrations[0].id) : [];
   const textSections = hub.contentSections.filter((section) => section.kind === "RICH_TEXT");
   const resourceSections = hub.contentSections.filter((section) => section.kind === "RESOURCE_LINKS");
   const staffTimeline = staffCommunity
@@ -225,11 +241,20 @@ export default async function AttendeeEventHubPage({
                     attendees={registration.attendees}
                     registrationId={registration.id}
                     via={attendeeSession.via}
+                    walletProviders={walletProviders}
                   />
                 </details>
               </article>
             ))}
           </section>
+
+          {onlineView && (
+            <OnlineSessionsCard
+              disabledReason={onlineDisabledReason}
+              endpointBase={`/api/attendee/registrations/${encodeURIComponent(onlineRegistrationId ?? "preview")}/online-sessions`}
+              view={onlineView}
+            />
+          )}
 
           <section className="public-manage-card attendee-hub-assignments">
             <div className="public-manage-card-heading">
@@ -257,6 +282,25 @@ export default async function AttendeeEventHubPage({
               <p className="public-manage-empty">Session assignments will appear here after the event team publishes the reviewed assignment runs.</p>
             )}
           </section>
+
+          {networking && (
+            <section className="public-manage-card">
+              <div className="public-manage-card-heading">
+                <p className="public-registration-eyebrow">Networking</p>
+                <h2>Your meetings</h2>
+              </div>
+              {networking.meetings.length > 0 ? (
+                <ul>
+                  {networking.meetings.map((meeting) => (
+                    <li key={meeting.id}><span translate="no">{meeting.withName}</span>: {meeting.when} · {meeting.spot}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="public-manage-empty">{networking.joined ? "Accepted meetings appear here." : "Adults can join to find each other and ask to meet."}</p>
+              )}
+              <Link className="secondary-button" href={`/account/networking/${encodeURIComponent(networking.eventId)}`}>{networking.joined ? "Open networking" : "Join networking"}</Link>
+            </section>
+          )}
 
           {attendeeCommunity && (
             <AttendeeCommunityBoard

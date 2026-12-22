@@ -281,6 +281,32 @@ describe("completing a transfer", () => {
   });
 });
 
+describe("moving to a club of the other kind (#841)", () => {
+  it.each([
+    ["ADVENTURER", "FRIEND", true, null, false],
+    ["PATHFINDER", "BUSY_BEE", false, null, false],
+    ["PATHFINDER", "FRIEND", true, "FRIEND", true],
+    ["ADVENTURER", "BUSY_BEE", false, "BUSY_BEE", false],
+  ])("to a %s club, class %s arrives as that club allows", async (clubKind, classLevel, isTlt, movedClass, movedTlt) => {
+    db.memberTransfer.findUnique.mockResolvedValue(pendingTransfer);
+    db.memberTransfer.updateMany.mockResolvedValue({ count: 1 });
+    db.memberTransfer.findFirst.mockResolvedValue(null);
+    db.organization.findUnique.mockResolvedValue({ clubKind });
+    db.clubRosterMember.findUnique.mockResolvedValue({
+      id: "row-ada", organizationId: "club-a", clubYear: "2026-27", personId: "person-ada", attendeeType: "YOUTH", role: "Youth",
+      classLevel, isTlt, reportedAge: null, gender: "FEMALE", sealedBirthDate: "v1.sealed", status: "ACTIVE",
+    });
+    db.clubRosterMember.findFirst.mockResolvedValue(null);
+    db.clubRosterMember.create.mockResolvedValue({ id: "row-new" });
+    db.registrationAttendee.findMany.mockResolvedValue([]);
+    db.memberTransferRegistrationMove.findMany.mockResolvedValue([]);
+    await acceptTransfer("club-a", "transfer-1", directorA, now);
+    expect(db.clubRosterMember.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ classLevel: movedClass, isTlt: movedTlt }),
+    }));
+  });
+});
+
 describe("the transfer notices' switches (#1016)", () => {
   const completeSetup = () => {
     db.memberTransfer.findUnique.mockResolvedValue(pendingTransfer);
@@ -393,6 +419,7 @@ describe("registration moves (staff approve each one)", () => {
     // The person's class picks, locked before the move is checked (#2071): one class.
     db.honorEnrollment.findMany.mockResolvedValue([{ offeringId: "class-1" }]);
     // No active meal selections (#210): a person with one is not moved until it is cancelled.
+    db.registrationLedgerEntry.createMany.mockResolvedValue({ count: 1 });
     db.eventMealSelection.count.mockResolvedValue(0);
     for (const name of ["registrationAdjustment", "honorEnrollment", "registrationCapacityReservation"]) {
       db[name]!.updateMany!.mockResolvedValue({ count: 1 });

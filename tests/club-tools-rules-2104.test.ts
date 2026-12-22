@@ -13,6 +13,7 @@ import { clubUnitsAvailable } from "@/modules/club-units/repository";
 import { rosterChartsAvailable } from "@/modules/club-roster-charts/repository";
 import { staffTrainingAvailable } from "@/modules/staff-training/repository";
 import { clubEquipmentAvailable } from "@/modules/club-equipment/repository";
+import { clubUnitScoringAvailable } from "@/modules/club-unit-scoring/repository";
 import { clubLedgerAvailable } from "@/modules/club-ledger/repository";
 import { canManageMasterGuide } from "@/modules/master-guide/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
@@ -44,5 +45,6 @@ describe("Club tools rules match each feature's own rule", () => {
     expect(clubToolRoleAllows("card-payments", caps)).toBe(caps.editProfile);
     expect(clubToolRoleAllows("club-ledger", caps)).toBe(await clubLedgerAvailable("club-1", caps));
     expect(clubToolRoleAllows("club-equipment", caps)).toBe(await clubEquipmentAvailable("club-1", caps));
+    expect(clubToolRoleAllows("club-unit-scoring", caps)).toBe(await clubUnitScoringAvailable("club-1", caps));
   });
 });

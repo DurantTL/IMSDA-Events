@@ -25,7 +25,9 @@ export type SealedModel =
   | "clubPaymentConnection"
   | "healthRecordField"
   | "healthRecordSnapshotField"
-  | "platformSettings";
+  | "platformSettings"
+  | "walletProviderSetting"
+  | "onlineSession";
 
 export type SealedRowFields = Record<string, unknown>;
 
@@ -278,6 +280,58 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     purposeColumns: [],
     purpose: () => "openai-image-key",
     sourceFiles: ["modules/image-generation/key-settings.ts"],
+  },
+  {
+    // Wallet pass signing certificate or service account (#267). A secret, not personal data, so the sign-in key.
+    label: "WalletProviderSetting.sealedCredentials",
+    keyring: "sign-in",
+    model: "walletProviderSetting",
+    schemaModel: "WalletProviderSetting",
+    preserve: ["updatedAt"],
+    column: "sealedCredentials",
+    nullable: true,
+    purposeColumns: [],
+    purpose: (row) => `wallet-provider:${text(row, "id")}`,
+    sourceFiles: ["modules/wallet/settings.ts"],
+  },
+  {
+    // An online session's link (#86), sealed with the personal-data key; only the host name is stored in the clear.
+    label: "OnlineSession.sealedJoinUrl",
+    keyring: "data",
+    model: "onlineSession",
+    schemaModel: "OnlineSession",
+    preserve: ["updatedAt"],
+    column: "sealedJoinUrl",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "online-session:join-url",
+    sourceFiles: ["modules/online-sessions/links.ts"],
+  },
+  {
+    // An online session's link (#86), sealed with the personal-data key; only the host name is stored in the clear.
+    label: "OnlineSession.sealedHostUrl",
+    keyring: "data",
+    model: "onlineSession",
+    schemaModel: "OnlineSession",
+    preserve: ["updatedAt"],
+    column: "sealedHostUrl",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "online-session:host-url",
+    sourceFiles: ["modules/online-sessions/links.ts"],
+  },
+  {
+    // An online session's link (#86), sealed with the personal-data key; only the host name is stored in the clear.
+    label: "OnlineSession.sealedRecordingUrl",
+    keyring: "data",
+    model: "onlineSession",
+    schemaModel: "OnlineSession",
+    preserve: ["updatedAt"],
+    column: "sealedRecordingUrl",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "online-session:recording-url",
+    sourceFiles: ["modules/online-sessions/links.ts"],
   },
 ];
 

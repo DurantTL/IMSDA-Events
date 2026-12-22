@@ -1,9 +1,12 @@
 import "server-only";
 
+import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
+import { countFormUploadsForPerson, countFormUploadsOnRegistrationsOf, type RegistrationToCheck } from "@/modules/form-uploads/repository";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
+import { listMergedRecordIds } from "@/modules/people/person-merge-repository";
 
 /**
  * The system administrator screen for an approved anonymization request (#1519). The caller has already passed
@@ -24,7 +27,22 @@ export type AnonymizationPreview = {
   current: { name: string; email: string | null; phone: string | null };
   /** Registrations attached to this person; they stay. */
   registrationCount: number;
+  /** Uploaded form files that will be deleted, those a retention hold keeps, and those on shared registrations. */
+  formFiles: { toDelete: number; keptOnHold: number; onSharedRegistrations: number; registrationsToCheck: RegistrationToCheck[] };
+  /** Records merged with this one that are not anonymized yet; nothing of theirs is changed here. */
+  mergedRecords: MergedRecords;
 };
+
+export type MergedRecords = { count: number; formFiles: number };
+
+/** Other records merged with this person that still need anonymizing, and how many files are on their registrations. */
+async function mergedRecordsToAnonymize(personId: string): Promise<MergedRecords> {
+  const others = (await listMergedRecordIds(personId)).filter((id) => id !== personId);
+  if (others.length === 0) return { count: 0, formFiles: 0 };
+  const remaining = await getPrisma().person.findMany({ where: { id: { in: others }, anonymizedAt: null }, select: { id: true } });
+  if (remaining.length === 0) return { count: 0, formFiles: 0 };
+  return { count: remaining.length, formFiles: await countFormUploadsOnRegistrationsOf(remaining.map((row) => row.id)) };
+}
 
 export class AnonymizationScreenError extends Error {
   constructor(readonly code: "NOT_FOUND" | "CONFIRMATION_MISMATCH" | "INVALID_REASON", message: string) {
@@ -92,6 +110,8 @@ export async function openPersonForAnonymization(actorUserId: string, personId: 
     anonymized: row.anonymizedAt !== null,
     current: { name: formatPersonName(row), email: row.normalizedEmail, phone: row.phone },
     registrationCount: row._count.heldRegistrations,
+    formFiles: await countFormUploadsForPerson(row.id),
+    mergedRecords: await mergedRecordsToAnonymize(row.id),
   };
 }
 
@@ -108,7 +128,15 @@ export async function anonymizePersonFromScreen(input: { actorUserId: string; pe
   if (input.confirmation.trim() !== ANONYMIZATION_CONFIRMATION_WORD) {
     throw new AnonymizationScreenError("CONFIRMATION_MISMATCH", `Type ${ANONYMIZATION_CONFIRMATION_WORD} exactly to confirm.`);
   }
-  return anonymizePerson({ personId: input.personId, approvedByUserId: input.actorUserId, approvalReference: reason });
+  const result = await anonymizePerson({ personId: input.personId, approvedByUserId: input.actorUserId, approvalReference: reason });
+  // The anonymization has committed, so a failed lookup must not report it as failed.
+  let mergedRecords: MergedRecords | null = null;
+  try {
+    mergedRecords = await mergedRecordsToAnonymize(result.personId);
+  } catch (error) {
+    logError("Could not check merged records after anonymization", error);
+  }
+  return { ...result, mergedRecords };
 }
 
 export { PersonAnonymizationError };

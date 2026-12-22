@@ -27,6 +27,8 @@ vi.mock("@/modules/audit/audit-service", () => ({ listRecentAuditActivity: mocks
 vi.mock("@/modules/operations/repository", () => ({ getOperationalHealth: mocks.getOperationalHealth }));
 vi.mock("@/components/event-activity-panel", () => ({ EventActivityPanel: () => createElement("div", { "data-panel": "activity" }) }));
 
+vi.mock("@/modules/wallet/settings", () => ({ readyWalletProviders: async () => [] }));
+
 import MorePage from "@/app/(workspace)/more/page";
 import { buildEventModulesView, healthStripState } from "@/components/event-modules-page-model";
 import { buildMoreDirectoryCards } from "@/components/staff-navigation";

@@ -12,7 +12,8 @@ import { fundAwardSchema } from "@/modules/scholarship-funds/domain";
 import { recordFundAward } from "@/modules/scholarship-funds/repository";
 import { formatPersonName } from "@/lib/person-name";
 import { attendeePriceCents, attendeeShareCentsFrom } from "@/modules/registrations/person-price";
-import { appendLedgerEntry, staffLedgerActor } from "@/modules/ledger/entries";
+import { appendLedgerEntry, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
+import { systemActor } from "@/modules/ledger/domain";
 import type { LedgerEntryKind } from "@/modules/ledger/domain";
 
 /**
@@ -153,6 +154,29 @@ async function appendPriceOverrideLedgerEntry(
     // A ledger row is permanent and keeps no free text; the reason stays on the adjustment line.
     actor: await staffLedgerActor(tx, input.actorUserId),
     reason: null,
+  });
+}
+
+const discountAdjustmentKinds = new Set<string>(["DISCOUNT", "SCHOLARSHIP", "SPONSORSHIP", "PROMO_CODE"]);
+
+/** The ledger entry for one adjustment line that changed the total (price overrides write their own, above). */
+async function appendAdjustmentLedgerEntry(
+  tx: Client,
+  input: {
+    eventId: string; registrationId: string; actorUserId: string | null; adjustmentId: string;
+    adjustmentKind: string; previousTotalCents: number; finalTotalCents: number;
+  },
+) {
+  await appendTotalChange(tx, {
+    eventId: input.eventId,
+    registrationId: input.registrationId,
+    previousTotalCents: input.previousTotalCents,
+    finalTotalCents: input.finalTotalCents,
+    sourceType: "STAFF_ADJUSTMENT",
+    sourceId: input.adjustmentId,
+    actor: input.actorUserId ? await staffLedgerActor(tx, input.actorUserId) : systemActor("Meal ledger"),
+    discount: discountAdjustmentKinds.has(input.adjustmentKind),
+    pricingSnapshot: { adjustmentKind: input.adjustmentKind },
   });
 }
 
@@ -391,6 +415,12 @@ export async function createRegistrationAdjustment(
       where: { id: registrationId },
       data: { totalAmount: nextTotal / 100 },
     });
+    if (!priceOverride) {
+      await appendAdjustmentLedgerEntry(tx, {
+        eventId, registrationId, actorUserId, adjustmentId: adjustment.id, adjustmentKind: kind,
+        previousTotalCents: registration.totalCents, finalTotalCents: nextTotal,
+      });
+    }
     if (input.kind === "SCHOLARSHIP" && input.fundAward) {
       // Draws on the event's fund inside this same SERIALIZABLE transaction: a refused draw rolls the line back too.
       await recordFundAward(tx, {
@@ -477,6 +507,10 @@ export async function postMealAdjustment(
     },
   });
   await tx.registration.update({ where: { id: input.registrationId }, data: { totalAmount: nextTotal / 100 } });
+  await appendAdjustmentLedgerEntry(tx, {
+    eventId: input.eventId, registrationId: input.registrationId, actorUserId: input.actorUserId, adjustmentId: adjustment.id,
+    adjustmentKind: "MEAL", previousTotalCents: registration.totalCents, finalTotalCents: nextTotal,
+  });
   await writeAuditLog({
     eventId: input.eventId,
     actorUserId: input.actorUserId ?? undefined,
@@ -515,6 +549,10 @@ export async function postAssetAdjustment(
     },
   });
   await tx.registration.update({ where: { id: input.registrationId }, data: { totalAmount: nextTotal / 100 } });
+  await appendAdjustmentLedgerEntry(tx, {
+    eventId: input.eventId, registrationId: input.registrationId, actorUserId: input.actorUserId, adjustmentId: adjustment.id,
+    adjustmentKind: "ASSET", previousTotalCents: registration.totalCents, finalTotalCents: nextTotal,
+  });
   await writeAuditLog({
     eventId: input.eventId,
     actorUserId: input.actorUserId,
@@ -598,6 +636,11 @@ export async function reverseRegistrationAdjustment(
       await appendPriceOverrideLedgerEntry(tx, {
         eventId, registrationId, actorUserId, adjustmentId: reversal.id,
         attendeeIndex: overrideAttendeeIndex, previousPriceCents, newPriceCents: previousPriceCents + changeCents,
+      });
+    } else {
+      await appendAdjustmentLedgerEntry(tx, {
+        eventId, registrationId, actorUserId, adjustmentId: reversal.id, adjustmentKind: original.kind,
+        previousTotalCents: registration.totalCents, finalTotalCents: nextTotal,
       });
     }
     await writeAuditLog({

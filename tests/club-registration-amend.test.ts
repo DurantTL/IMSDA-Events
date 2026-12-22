@@ -246,6 +246,7 @@ function fixture({
     attendeeAccount: { findUnique: vi.fn(async () => ({ displayName: "Test Director" })) },
     registration: {
       findFirst: vi.fn(async () => structuredClone(registration)),
+      findUnique: vi.fn(async () => ({ totalAmount: registration.totalAmount })),
       update: vi.fn(async ({ data }: { data: { totalAmount: number } }) => {
         registration.totalAmount = data.totalAmount;
         registration.updatedAt = new Date("2026-10-15T13:00:00.000Z");

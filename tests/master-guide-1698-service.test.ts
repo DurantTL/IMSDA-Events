@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const prisma = {
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
+    masterGuideRequirementRecord: { count: vi.fn() },
     organization: { findUnique: vi.fn() },
     clubOptionalFeature: { findUnique: vi.fn(), count: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -207,9 +209,10 @@ describe("changing and removing a candidate", () => {
 
   it("removes an in-progress candidate with an audit entry", async () => {
     mocks.prisma.masterGuideCandidate.findFirst.mockResolvedValue(candidate("IN_PROGRESS"));
+    mocks.prisma.masterGuideRequirementRecord.count.mockResolvedValue(3);
     await removeCandidate("club-1", "cand-1", director);
     expect(mocks.prisma.masterGuideCandidate.deleteMany).toHaveBeenCalledWith({ where: { id: "cand-1", organizationId: "club-1", status: "IN_PROGRESS" } });
-    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "MASTER_GUIDE_CANDIDATE_REMOVED", metadata: { personId: "person-1", fromStatus: "IN_PROGRESS" } });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "MASTER_GUIDE_CANDIDATE_REMOVED", metadata: { personId: "person-1", fromStatus: "IN_PROGRESS", checklistRecordsErased: 3 } });
   });
 
   it("finds a candidate only inside the club in the address, so another club's id is not found", async () => {
@@ -350,7 +353,7 @@ describe("the Area Coordinator's approval", () => {
   it("lists only candidates the club approved, in active conference clubs of the coordinator's ministries with the feature on", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([{
       id: "cand-1", organizationId: "club-1", startedOn: new Date("2025-11-01T00:00:00.000Z"), mentorName: null, clubApprovedAt: new Date("2026-11-01T12:00:00.000Z"),
-      person: { firstName: "Casey", lastName: "Sample" }, organization: { name: "Test Pathfinders", clubKind: "PATHFINDER" },
+      person: { firstName: "Casey", lastName: "Sample" }, organization: { name: "Test Pathfinders", clubKind: "PATHFINDER" }, requirementEdition: "nad-2024", requirementRecords: [],
     }]);
     const rows = await listAreaApprovalQueue(["PATHFINDER"], now);
     expect(mocks.prisma.masterGuideCandidate.findMany.mock.calls[0]![0].where).toEqual({
@@ -367,7 +370,7 @@ describe("the club's list", () => {
   it("shows candidates with their window and lists who can be added: 16 or older with a birth date, and who needs one", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([{
       id: "cand-1", personId: "person-1", startedOn: new Date("2025-11-01T00:00:00.000Z"), mentorName: "Sam Sample", status: "IN_PROGRESS", clubApprovedAt: null, areaApprovedAt: null,
-      person: { firstName: "Casey", lastName: "Sample" },
+      person: { firstName: "Casey", lastName: "Sample" }, requirementEdition: "nad-2024", requirementRecords: [],
     }]);
     const member = (personId: string, firstName: string, birth: string | null, clubYear = "2026-27") => ({
       personId, clubYear, sealedBirthDate: birth ? `sealed:${birth}` : null, person: { firstName, lastName: "Roster" },

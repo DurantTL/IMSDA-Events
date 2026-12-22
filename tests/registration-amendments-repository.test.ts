@@ -261,7 +261,10 @@ function repositoryFixture() {
     eventAttendeeType: {
       findMany: vi.fn(async () => []),
     },
-    registrationLedgerEntry: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data) },
+    registrationLedgerEntry: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => data),
+      createMany: vi.fn(async () => ({ count: 1 })),
+    },
     registrationOperation: {
       findUnique: vi.fn(async ({ where }: { where: { eventId_clientRequestId: { clientRequestId: string } } }) => (
         operations.get(where.eventId_clientRequestId.clientRequestId) ?? null
@@ -278,6 +281,7 @@ function repositoryFixture() {
     },
     registration: {
       findFirst: vi.fn(async () => structuredClone(registration)),
+      findUnique: vi.fn(async () => ({ totalAmount: registration.totalAmount })),
       update: vi.fn(async ({ data }: { data: { totalAmount: number } }) => {
         registration.totalAmount = data.totalAmount;
         registration.updatedAt = new Date("2026-08-04T13:00:00.000Z");
@@ -963,6 +967,12 @@ describe("registration amendments repository", () => {
       await amendRegistration("event-1", "registration-1", { ...input, previewOnly: false as const, quoteFingerprint: preview.quoteFingerprint }, actor, new Date("2026-08-04T13:00:00.000Z"));
       expect((tx.registrationAdjustment as unknown as { create: ReturnType<typeof vi.fn> }).create).toHaveBeenCalledWith({ data: expect.objectContaining({ kind: "MEAL", amountCents: -800 }) });
       expect(registration.totalAmount).toBe(122);
+      // The ledger counts the meal credit once: the line records it, and the amendment records the rest of the change.
+      const ledger = tx.registrationLedgerEntry as unknown as { create: ReturnType<typeof vi.fn>; createMany: ReturnType<typeof vi.fn> };
+      const meal = ledger.createMany.mock.calls[0]![0].data[0];
+      const amendment = ledger.create.mock.calls[0]![0].data;
+      expect(meal).toMatchObject({ sourceType: "STAFF_ADJUSTMENT", amountCents: -800 });
+      expect(meal.amountCents + amendment.amountCents).toBe(12_200 - 10_000);
       const changeLog = (tx as unknown as { honorClassChange: { createManyAndReturn: ReturnType<typeof vi.fn> } }).honorClassChange.createManyAndReturn;
       expect(changeLog).toHaveBeenCalledTimes(1);
       expect(changeLog.mock.calls[0]![0].data).toEqual([expect.objectContaining({

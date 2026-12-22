@@ -2418,6 +2418,7 @@ table.table-cards-corner td:not([data-label]) > :is(button, a).secondary-button 
 .attention-popover .alert-feed-action:focus-visible { outline: 2px solid var(--imsda-purple); outline-offset: 2px; }
 .attention-popover .alert-feed-action:disabled { opacity: 0.6; cursor: default; }
 .sterling-check-in-override .status-chip { white-space: normal; }
+.attendee-event-hub .public-registration-header-inner > .text-button { margin-left: auto; }
 @media (max-width: 420px) {
 .public-registration-header-inner:has(> .back-link) .public-registration-brand > span small { display: none; }
 }
@@ -2965,11 +2966,20 @@ html[data-keyboard="open"] .mobile-nav { transform: translateY(calc(100% + 12px)
 .shared-top-bar__help { display: flex; align-items: center; }
 .shared-top-bar__brand + .shared-top-bar__help { margin-left: auto; }
 .shared-top-bar__account { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-shrink: 0; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__nav { flex: 1 1 280px; flex-wrap: wrap; justify-content: flex-end; min-width: min(100%, 280px); }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__account { margin-left: auto; }
 .shared-top-bar__nav a:focus-visible, .shared-top-bar__panelNav a:focus-visible, .shared-top-bar__account a:focus-visible, .shared-top-bar__menuButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .shared-top-bar__bar .shared-top-bar__helpButton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-element); background: none; padding: 0 10px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .shared-top-bar__bar .shared-top-bar__helpButton:hover { text-decoration: underline; }
 .shared-top-bar__bar .shared-top-bar__helpButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .shared-top-bar__bar .shared-top-bar__menuButton { display: none; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--card); padding: 0 14px; color: var(--imsda-navy); cursor: pointer; font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 800; }
+@media (min-width: 761px) and (max-width: 860px) {
+.shared-top-bar__inner { flex-wrap: wrap; column-gap: 10px; padding-inline: 16px; }
+.shared-top-bar__nav { column-gap: 10px; }
+.shared-top-bar__account { margin-left: auto; }
+.shared-top-bar__brand { flex-shrink: 0; }
+.shared-top-bar__brand .public-registration-brand strong { font-size: max(var(--type-staff-floor, 0px), 1.4rem); white-space: nowrap; overflow-wrap: normal; }
+}
 @media (max-width: 760px) {
 .shared-top-bar__inner { flex-wrap: wrap; gap: 4px 8px; min-height: 68px; padding: 10px 16px; }
 .shared-top-bar__brand { flex: 1 1 0; }
@@ -2991,6 +3001,16 @@ html[data-keyboard="open"] .mobile-nav { transform: translateY(calc(100% + 12px)
 @media (max-width: 380px) {
 .shared-top-bar__brand { flex-wrap: wrap; row-gap: 0; }
 .shared-top-bar__brand .public-registration-secure { margin-left: 54px; }
+}
+@media (max-width: 1023px) {
+.shared-top-bar__bar[data-wrap] .shared-top-bar__inner { flex-wrap: wrap; gap: 4px 8px; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__brand { flex: 1 1 0; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__nav { display: none; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__help { margin-left: auto; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__menuButton { display: inline-flex; flex: 0 0 auto; width: auto; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__panel { display: none; flex: 0 0 100%; flex-direction: column; align-items: stretch; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__panel[data-open="true"] { display: flex; }
+.shared-top-bar__bar[data-wrap] .shared-top-bar__account { justify-content: flex-start; margin-left: 0; padding: 4px 0 6px; }
 }
 
 /* ===== components/coordinator-monthly-records.module.css (MonthlyRecordsGrid) ===== */

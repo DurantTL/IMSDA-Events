@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CLUB_MESSAGE_BODY_MAX,
+  ADVENTURER_MESSAGE_CLASS_LEVELS,
   CLUB_MESSAGE_CLASS_LEVELS,
   CLUB_MESSAGE_REQUEST_ID_MAX,
   CLUB_MESSAGE_STAFF_TYPES,
@@ -14,7 +15,7 @@ import {
 export const clubMessageAudienceSchema = z.object({
   parents: z.boolean({ error: "Choose who to send to." }),
   staff: z.boolean({ error: "Choose who to send to." }),
-  classLevels: z.array(z.enum(CLUB_MESSAGE_CLASS_LEVELS, { error: "Choose a class from the list." })).max(CLUB_MESSAGE_CLASS_LEVELS.length).default([]),
+  classLevels: z.array(z.enum([...CLUB_MESSAGE_CLASS_LEVELS, ...ADVENTURER_MESSAGE_CLASS_LEVELS], { error: "Choose a class from the list." })).max(CLUB_MESSAGE_CLASS_LEVELS.length + ADVENTURER_MESSAGE_CLASS_LEVELS.length).default([]),
   staffTypes: z.array(z.enum(CLUB_MESSAGE_STAFF_TYPES, { error: "Choose club staff or other adults." })).max(CLUB_MESSAGE_STAFF_TYPES.length).default([]),
   unitIds: z.array(z.string()).max(0, "Units are not available yet.").default([]),
 }).strict().refine((value) => value.parents || value.staff, { message: "Choose parents or guardians, club staff, or both.", path: ["parents"] })

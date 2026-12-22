@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   adjustmentFindMany: vi.fn(),
   adjustmentCreate: vi.fn(),
   ledgerCreate: vi.fn(),
+  ledgerCreateMany: vi.fn(async () => ({ count: 1 })),
   userFindUnique: vi.fn(),
   writeAuditLog: vi.fn(),
   getRegistrationById: vi.fn(),
@@ -23,7 +24,7 @@ const mocks = vi.hoisted(() => ({
 const tx = {
   registration: { findFirst: mocks.registrationFindFirst, update: mocks.registrationUpdate },
   registrationAdjustment: { aggregate: mocks.adjustmentAggregate, findFirst: mocks.adjustmentFindFirst, findMany: mocks.adjustmentFindMany, create: mocks.adjustmentCreate },
-  registrationLedgerEntry: { create: mocks.ledgerCreate },
+  registrationLedgerEntry: { create: mocks.ledgerCreate, createMany: mocks.ledgerCreateMany },
   promoCode: { updateMany: vi.fn(), findMany: vi.fn() },
   user: { findUnique: mocks.userFindUnique },
 };
@@ -200,11 +201,14 @@ describe("reversing a price override", () => {
     expect(mocks.ledgerCreate.mock.calls[0]![0].data).toMatchObject({ kind: "DISCOUNT", amountCents: -2500, sourceId: "adj-2" });
   });
 
-  it("another kind of adjustment writes no ledger entry when reversed", async () => {
+  it("another kind of adjustment is recorded as a staff adjustment, not a price override, when reversed", async () => {
     mocks.registrationFindFirst.mockResolvedValue(registration({ totalAmount: 245 }));
     mocks.adjustmentFindFirst.mockResolvedValue(line({ kind: "DISCOUNT" }));
     await reverseRegistrationAdjustment("event-1", "reg-1", "adj-1", "user-1", "Entered by mistake");
     expect(mocks.ledgerCreate).not.toHaveBeenCalled();
+    expect(mocks.ledgerCreateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({ sourceType: "STAFF_ADJUSTMENT" })],
+    }));
   });
 });
 

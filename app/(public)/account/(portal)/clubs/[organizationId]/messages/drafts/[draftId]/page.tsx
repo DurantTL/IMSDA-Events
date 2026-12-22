@@ -51,7 +51,7 @@ export default async function ClubMessageDraftPage({ params }: { params: Promise
         listHref={`${base}/drafts`}
         nameLabel="Draft name (only club leaders see it)"
         ownAddress={access.tester.email}
-        clubSend={{ clubName: access.clubName, sentAt: draft.sentAt }}
+        clubSend={{ clubName: access.clubName, clubKind: role.club.clubKind, sentAt: draft.sentAt }}
       />
     </>
   );

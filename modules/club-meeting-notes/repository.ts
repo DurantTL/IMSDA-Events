@@ -317,6 +317,8 @@ export async function updateClubMeetingNote(organizationId: string, noteId: stri
 
 export async function deleteClubMeetingNote(organizationId: string, noteId: string, actor: ClubMeetingNoteActor) {
   const { prisma } = await findOwnNote(organizationId, noteId);
+  // Unit scores (#494) go with the note: counted so the audit says how many were lost.
+  const scoresDeleted = await prisma.clubUnitScore.count({ where: { meetingNoteId: noteId } });
   await prisma.clubMeetingNote.delete({ where: { id: noteId } });
   await writeAuditLog({
     ...("userId" in actor ? { actorUserId: actor.userId } : {}),
@@ -327,6 +329,7 @@ export async function deleteClubMeetingNote(organizationId: string, noteId: stri
     metadata: {
       organizationId,
       noteId,
+      ...(scoresDeleted > 0 ? { scoresDeleted } : {}),
       ...("accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : { actAsId: actor.actAsId }),
     },
   });

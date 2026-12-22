@@ -256,6 +256,17 @@ export function clubCalendarReminderFields(key: string, run: JobRun, readAt: Dat
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A reminder that failed is tried again on the next sweep.` : text);
 }
 
+export function clubPaymentPlanEmailFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the payment plan emails");
+  if (problem) return problem;
+  const c = counts(run, ["dueSent", "reminded", "failed", "delivered"]);
+  if (run.summary?.status === "EMAIL_NOT_CONFIGURED") return { ...ranFields(key, run, "attention", "Email isn't set up, so payment plan links can't go out. Ask a system administrator."), needsSetup: true };
+  if (run.summary?.status === "NOT_DUE") return ranFields(key, run, "info", "Checked before 8 a.m. Central, when payment plan emails do not go out.");
+  if (run.summary?.status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  const text = `${c.dueSent} due ${c.dueSent === 1 ? "payment" : "payments"} emailed, ${c.reminded} reminders, ${c.delivered} delivered, ${c.failed} failed.`;
+  return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} An email that failed is tried again on the next sweep.` : text);
+}
+
 /**
  * Sealed health copies. With health records switched off nothing new is sealed, which is a choice and not a problem, so
  * the row reads "Off" as a count-only note (never OK, never a warning). The sweep still deletes expired copies while off,
@@ -285,7 +296,10 @@ export function retentionCleanupFields(key: string, run: JobRun, readAt: Date): 
   // Uploaded form files (#151) were added to this row later, so an older run without the count still reads as before.
   const formUploads = num(run.summary, "formUploads");
   const files = formUploads === null ? "" : ` ${formUploads} uploaded form files past their retention year were deleted.`;
-  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}`);
+  // The attendee event tools (#87) were added later still.
+  const tools = counts(run, ["sharedCards", "meetings", "profiles", "reports"]);
+  const events = tools ? ` ${tools.sharedCards} shared cards, ${tools.meetings} meeting requests, ${tools.profiles} networking profiles and ${tools.reports} safety reports were deleted.` : "";
+  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}${events}`);
 }
 
 /** Under 10% free is attention, under 20% is watch. Only a percentage and a size are ever shown, never the path. */

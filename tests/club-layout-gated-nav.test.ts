@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Gated clubs never look up teaching classes; these keep the imports out of the database.
+vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: vi.fn() }));
+vi.mock("@/modules/honors/instructor-repository", () => ({ hasTeachingAssignment: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`); },
   notFound: () => { throw new Error("NOT_FOUND"); },

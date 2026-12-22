@@ -31,6 +31,7 @@ import {
 } from "@/modules/club-reports/year-end-domain";
 import { listYearEndReportsForClub } from "@/modules/club-reports/year-end-repository";
 import { getClubRoleAccessForPage, getRosterAccessState } from "@/modules/club-rosters/access";
+import { scoreCountsByMeeting } from "@/modules/club-unit-scoring/repository";
 import { clubYearChoices, clubYearFor } from "@/modules/club-rosters/domain";
 import { clubMemberNoun } from "@/modules/organizations/club-kind";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -78,6 +79,7 @@ export default async function ClubRecordsPage({
     getItemDecisionsForRecord(organizationId, month),
     returnedReportMonths(organizationId, clubYear),
   ]);
+  const scoreCounts = await scoreCountsByMeeting(organizationId, notes.map((note) => note.id));
   const reportsByMonth = new Map(reportYear.reports.map((entry) => [entry.reportMonth, entry]));
   // A club made this month is not behind on earlier ones (#1410). A month the club did file anyway stays listed.
   // Any month with a report, a draft included, stays listed whatever the join day (the staff overview does the same).
@@ -182,6 +184,7 @@ export default async function ClubRecordsPage({
         organizationId={organizationId}
         roster={roster}
         rosterClubYear={clubYear}
+        scoreCounts={scoreCounts}
       />
 
       <ClubReportForm

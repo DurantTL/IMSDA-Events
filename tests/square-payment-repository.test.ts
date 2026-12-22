@@ -1,6 +1,8 @@
+import { parseSquareWebhookEvent } from "@/modules/payments/square-domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dependencies = vi.hoisted(() => ({
+  dispatchAlerts: vi.fn(),
   getPrisma: vi.fn(),
   authorizeRegistrationAccessToken: vi.fn(),
   enqueuePaymentReceiptMessage: vi.fn(),
@@ -9,6 +11,7 @@ const dependencies = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/operations/alerting", () => ({ dispatchAlerts: dependencies.dispatchAlerts }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
 vi.mock("@/modules/public-access/repository", () => ({
   authorizeRegistrationAccessToken:
@@ -188,6 +191,7 @@ function transactionClient() {
       findUnique: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    registrationLedgerEntry: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     auditLog: {
       create: vi.fn().mockResolvedValue({}),
     },
@@ -1197,5 +1201,78 @@ describe("Square payment repository", () => {
         action: "SQUARE_REFUND_COMPLETED",
       }),
     });
+  });
+});
+
+describe("card dispute notices (#119)", () => {
+  const notice = (type: string, overrides: Record<string, unknown> = {}) => parseSquareWebhookEvent({
+    event_id: "event-dispute-1",
+    type,
+    created_at: "2027-03-01T10:00:00Z",
+    data: { object: { dispute: {
+      id: "dispute-1", state: "EVIDENCE_REQUIRED", version: 1, location_id: "sandbox-location",
+      // Extra fields must not reject the notice.
+      amount_money: { amount: 4_000, currency: "USD", extra: true },
+      disputed_payment: { payment_id: "square-payment-1" },
+      ...overrides,
+    } } },
+  });
+
+  function setup(payment: unknown) {
+    const tx = transactionClient() as ReturnType<typeof transactionClient> & Record<string, unknown>;
+    const disputes = {
+      paymentDispute: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "row-1" }), update: vi.fn().mockResolvedValue({ id: "row-1" }) },
+      paymentDisputeStateChange: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    };
+    Object.assign(tx, disputes);
+    tx.payment.findFirst.mockResolvedValue(payment);
+    dependencies.getPrisma.mockReturnValue(prismaFor(tx));
+    return { tx, ...disputes };
+  }
+  const matched = { id: "payment-1", eventId: "event-1", registration: { confirmationCode: "REG-ONE" } };
+
+  beforeEach(() => dependencies.dispatchAlerts.mockReset());
+
+  it("reads the two dispute events", () => {
+    expect(notice("dispute.created").kind).toBe("DISPUTE");
+    expect(notice("dispute.state.updated").kind).toBe("DISPUTE");
+  });
+
+  it("records a matched dispute, changes no money and tells Square nothing about it", async () => {
+    const { tx, paymentDispute } = setup(matched);
+    const result = await processSquareWebhook(notice("dispute.created"), "d".repeat(64), { configuration });
+    expect(result).toEqual({ status: "PROCESSED", duplicate: false });
+    expect(paymentDispute.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ providerDisputeId: "dispute-1", environment: "sandbox", amountCents: 4_000, paymentId: "payment-1" }),
+    }));
+    expect(tx.payment.update).not.toHaveBeenCalled();
+    expect(tx.refund.create).not.toHaveBeenCalled();
+    expect(tx.registration.update).not.toHaveBeenCalled();
+    expect(dependencies.dispatchAlerts).toHaveBeenCalledWith([expect.objectContaining({ key: "payments.dispute.dispute-1", severity: "URGENT" })]);
+  });
+
+  it("alerts when an inquiry comes to need evidence, and not for a dispute first seen as already won", async () => {
+    const inquiry = setup(matched);
+    inquiry.paymentDispute.findUnique.mockResolvedValue({ id: "row-1", state: "INQUIRY_EVIDENCE_REQUIRED", providerVersion: 1 });
+    await processSquareWebhook(notice("dispute.state.updated", { version: 2 }), "f".repeat(64), { configuration });
+    expect(dependencies.dispatchAlerts).toHaveBeenCalledWith([expect.objectContaining({ key: "payments.dispute.dispute-1.evidence" })]);
+
+    dependencies.dispatchAlerts.mockClear();
+    setup(matched);
+    await processSquareWebhook(notice("dispute.created", { state: "WON" }), "a".repeat(64), { configuration });
+    expect(dependencies.dispatchAlerts).not.toHaveBeenCalled();
+  });
+
+  it("ignores a dispute that matches no payment, or another location", async () => {
+    for (const [payment, overrides] of [[null, {}], [matched, { location_id: "other-location" }]] as const) {
+      const { tx, paymentDispute } = setup(payment);
+      const result = await processSquareWebhook(notice("dispute.created", overrides), "e".repeat(64), { configuration });
+      expect(result).toEqual({ status: "IGNORED", duplicate: false });
+      expect(paymentDispute.create).not.toHaveBeenCalled();
+      // An unmatched dispute still reaches a person; another location's does not.
+      expect(dependencies.dispatchAlerts).toHaveBeenCalledTimes(payment ? 0 : 1);
+      dependencies.dispatchAlerts.mockClear();
+      expect(tx.squareWebhookEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "IGNORED" }) }));
+    }
   });
 });

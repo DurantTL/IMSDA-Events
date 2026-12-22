@@ -9,6 +9,7 @@ import {
   systemActor,
   type LedgerActor,
   type LedgerEntryDraft,
+  type LedgerSourceType,
   stripPersonalKeys,
 } from "@/modules/ledger/domain";
 
@@ -152,9 +153,12 @@ export async function appendAmendmentDelta(
     pricingSnapshot: Record<string, unknown>;
     currency?: string;
     reason?: string | null;
+    /** Write a zero CHARGE when the total did not move, to mark the operation as recorded. */
+    recordZero?: boolean;
   },
 ) {
-  const delta = amendmentDeltaEntry(input.previousTotalCents, input.finalTotalCents);
+  const delta = amendmentDeltaEntry(input.previousTotalCents, input.finalTotalCents)
+    ?? (input.recordZero ? { kind: "CHARGE" as const, amountCents: 0 } : null);
   if (!delta) return null;
   return appendLedgerEntry(tx, {
     eventId: input.eventId,
@@ -174,4 +178,47 @@ export async function appendAmendmentDelta(
     actor: input.actor,
     reason: input.reason ?? null,
   });
+}
+
+/**
+ * Any other change to a stored total (a staff adjustment, a card fee, a transfer, a direct edit, an import) as a CHARGE
+ * when it went up, or a DISCOUNT or CREDIT when it came down. No change, no entry. Money only: the free-text reason
+ * stays on the source record. It skips a repeated (sourceType, sourceId, kind) instead of throwing, so a repeat never
+ * rolls back the change around it; a real gap shows on the Ledger check page.
+ */
+export async function appendTotalChange(
+  tx: Tx,
+  input: {
+    eventId: string;
+    registrationId: string;
+    previousTotalCents: number;
+    finalTotalCents: number;
+    sourceType: LedgerSourceType;
+    sourceId: string;
+    actor: LedgerActor;
+    /** A reduction that is a discount (discount, scholarship, sponsorship, promo code) and not a credit. */
+    discount?: boolean;
+    pricingSnapshot?: Record<string, unknown>;
+  },
+) {
+  const delta = amendmentDeltaEntry(input.previousTotalCents, input.finalTotalCents);
+  if (!delta) return 0;
+  return appendLedgerEntriesIdempotent(tx, [{
+    eventId: input.eventId,
+    registrationId: input.registrationId,
+    kind: delta.kind === "CREDIT" && input.discount ? "DISCOUNT" : delta.kind,
+    amountCents: delta.amountCents,
+    currency: "USD",
+    pricingSnapshot: {
+      previousTotalCents: Math.round(input.previousTotalCents),
+      totalCents: Math.round(input.finalTotalCents),
+      deltaCents: delta.amountCents,
+      ...input.pricingSnapshot,
+    },
+    sourceType: input.sourceType,
+    sourceId: input.sourceId,
+    origin: "LIVE",
+    actor: input.actor,
+    reason: null,
+  }]);
 }

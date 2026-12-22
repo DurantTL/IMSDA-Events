@@ -14,7 +14,7 @@ import {
   lockClubOrders,
   removeDepartedMemberNeeds,
 } from "@/modules/club-orders/repository";
-import { type ClubClassLevel, clubClassLevelLabels, clubYearFor } from "@/modules/club-rosters/domain";
+import { anyClassLabel, pathfinderClassLevel, type ClubClassLevel, clubClassLevelLabels, clubYearFor } from "@/modules/club-rosters/domain";
 import { clubSupplySectionLabels } from "@/modules/club-supplies/domain";
 import {
   AWARD_SECTIONS,
@@ -383,6 +383,9 @@ function requireNotFuture(completedOn: string, now: Date) {
   }
 }
 
+/** Class completions are only ever written with Pathfinder classes (`memberClassLevelParamSchema`). */
+const pathfinderCompletions = <Row extends { classLevel: unknown }>(rows: Row[]) => rows as Array<Row & { classLevel: ClubClassLevel }>;
+
 /** Class insignia needs of one person and class: the ones keyed `class:<person>:<level>:<item>`. */
 const classNeedWhere = (organizationId: string, personId: string, classLevel: ClubClassLevel) => ({
   organizationId,
@@ -525,7 +528,7 @@ async function insigniaCatalog(db: Db) {
 async function insigniaSuggestions(db: Db, organizationId: string, now: Date, only?: { completionIds: readonly string[] }) {
   const active = await activeMemberIds(db, organizationId, now);
   if (active.length === 0) return [];
-  const completions = await db.memberClassCompletion.findMany({
+  const completions = pathfinderCompletions(await db.memberClassCompletion.findMany({
     where: {
       organizationId,
       insigniaDismissedAt: null,
@@ -534,7 +537,7 @@ async function insigniaSuggestions(db: Db, organizationId: string, now: Date, on
     },
     orderBy: [{ completedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     select: { id: true, personId: true, classLevel: true, completedOn: true },
-  });
+  }));
   if (completions.length === 0) return [];
   const catalog = (await insigniaCatalog(db)).map((row) => ({ itemId: row.id, section: row.section, name: row.name, catalogNumber: row.catalogNumber }));
   const planned = completions.map((completion) => ({ completion, set: matchInsigniaSet(completion.classLevel, catalog) }));
@@ -583,10 +586,10 @@ export async function confirmInsignia(
   return getPrisma().$transaction(async (tx) => {
     await lockClubOrders(tx, organizationId);
     const completionIds = confirmations.map((entry) => entry.completionId);
-    const completions = await tx.memberClassCompletion.findMany({
+    const completions = pathfinderCompletions(await tx.memberClassCompletion.findMany({
       where: { id: { in: completionIds }, organizationId, insigniaDismissedAt: null },
       select: { id: true, personId: true, classLevel: true, completedOn: true },
-    });
+    }));
     const byId = new Map(completions.map((completion) => [completion.id, completion]));
     if (completions.length !== new Set(completionIds).size) {
       throw new ClubOrderError("NOT_SUGGESTED", "One of those classes isn't waiting for its insignia to be confirmed.");
@@ -1144,7 +1147,7 @@ export async function loadEarnedAwardsWorkspace(
     personId: row.person.id,
     firstName: row.person.firstName,
     lastName: row.person.lastName,
-    classLabel: row.classLevel ? clubClassLevelLabels[row.classLevel] : "",
+    classLabel: anyClassLabel(row.classLevel),
     completed: completedBy.get(row.person.id) ?? {},
   }] as const] : []))).values()].sort(byName);
   return {
@@ -1228,7 +1231,8 @@ export async function loadMemberClassHistory(organizationId: string, personId: s
     personId,
     firstName: person.firstName,
     lastName: person.lastName,
-    entries: buildClassHistory(completions, current?.classLevel ?? null),
+    // Class history is Pathfinder classes; an Adventurer class is not part of it (#841).
+    entries: buildClassHistory(pathfinderCompletions(completions), pathfinderClassLevel(current?.classLevel)),
     insigniaOnOrder: levelsOf(classNeeds.filter((need) => need.status !== "NEEDED")),
     insigniaPending: levelsOf(classNeeds.filter((need) => need.status === "NEEDED")),
     activeThisClubYear: Boolean(current),
