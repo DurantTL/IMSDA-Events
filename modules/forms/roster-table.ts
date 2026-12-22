@@ -193,12 +193,15 @@ export type RosterPasteResult<Attendee extends RosterTableAttendee> = {
   replaced: number;
   /** Answers that were already there and were cleared because the question no longer applies. */
   removed: number;
+  /** A single column with a blank line that runs past the last row: nothing was pasted. */
+  blankPastEnd: boolean;
 };
 
 /**
  * Fills rightwards and downwards from one cell, adding rows up to the maximum. Values go into the columns on screen when
  * the paste happened, so a column that appears because of a pasted type does not shift anything. A blank pasted cell
- * changes nothing; a value that can't be matched, or a choice that is full, leaves the cell as it was and is reported.
+ * changes nothing. In a block of several columns a fully blank line is left out; in a single column it holds its place,
+ * and when such a column would also run past the last row nothing is pasted, because who each value belongs to is unclear. a value that can't be matched, or a choice that is full, leaves the cell as it was and is reported.
  * Calculated columns are not typed, so they take no pasted value.
  */
 export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
@@ -230,15 +233,23 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
   let valuesLeftOut = 0;
   let replaced = 0;
   let removed = 0;
-  const result = () => ({ attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut, replaced, removed });
+  let blankPastEnd = false;
+  const result = () => ({ attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut, replaced, removed, blankPastEnd });
   if (startColumn < 0) return result();
+  const isBlank = (cells: string[]) => !cells.some((cell) => cell.trim());
+  const rows = parseClipboardTable(input.text);
+  while (rows.length > 0 && isBlank(rows[rows.length - 1]!)) rows.pop();
+  const singleColumn = rows.every((cells) => cells.length === 1);
+  if (singleColumn && rows.some(isBlank) && startRow + rows.length > attendees.length) {
+    blankPastEnd = true;
+    return result();
+  }
   // The table row the next pasted row goes to.
   let rowIndex = startRow;
-  for (const cells of parseClipboardTable(input.text)) {
-    const blank = !cells.some((cell) => cell.trim());
-    if (blank) {
-      // A blank line leaves an existing row alone; past the end of the list it adds no empty person.
-      if (rowIndex < attendees.length) rowIndex += 1;
+  for (const cells of rows) {
+    if (isBlank(cells)) {
+      // Only a single column is lined up row by row, so only there does a blank line pass over a row.
+      if (singleColumn) rowIndex += 1;
       continue;
     }
     if (rowIndex >= maxAttendees) {

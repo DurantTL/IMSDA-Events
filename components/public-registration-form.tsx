@@ -769,7 +769,7 @@ export function PublicRegistrationForm({
   );
   const [preferCards, setPreferCards] = useState(false);
   // The last paste: what it reported, and the rows before and after it for "Undo paste".
-  const [pasteReport, setPasteReport] = useState<(Omit<RosterTablePasteReport, "canUndo"> & { before: RosterAttendee[]; after: RosterAttendee[] }) | null>(null);
+  const [pasteReport, setPasteReport] = useState<(Omit<RosterTablePasteReport, "canUndo"> & { before: RosterAttendee[]; after: RosterAttendee[]; startCellId?: string }) | null>(null);
   const pasteCountRef = useRef(0);
   const phoneSheetActive = useSheet && sheetOpen && !confirmation
     && rosterEnabled && roster.maxAttendees > 1
@@ -1728,6 +1728,10 @@ export function PublicRegistrationForm({
       maxAttendees: roster.maxAttendees,
       createId: () => crypto.randomUUID(),
     });
+    if (result.blankPastEnd) {
+      reportRefusedPaste("blank-past-end");
+      return;
+    }
     setDraftDirty(true);
     setIdempotencyKey(null);
     setAttendees(result.attendees);
@@ -1739,13 +1743,17 @@ export function PublicRegistrationForm({
     }));
     setError("");
     pasteCountRef.current += 1;
-    setPasteReport({ ...result, id: pasteCountRef.current, before: attendees, after: result.attendees });
+    const startField = tableFields.find((field) => field.key === key);
+    const startCellId = startField && attendees[attendeeIndex]
+      ? controlId(startField, `attendee_${attendees[attendeeIndex].clientId}`)
+      : undefined;
+    setPasteReport({ ...result, id: pasteCountRef.current, before: attendees, after: result.attendees, startCellId });
   }
 
-  function reportUnclearPaste() {
+  function reportRefusedPaste(refused: "unclear" | "blank-past-end") {
     pasteCountRef.current += 1;
     setPasteReport({
-      id: pasteCountRef.current, unclear: true, added: 0, skipped: [], rowsLeftOut: 0, valuesLeftOut: 0,
+      id: pasteCountRef.current, refused, added: 0, skipped: [], rowsLeftOut: 0, valuesLeftOut: 0,
       replaced: 0, removed: 0, before: attendees, after: [],
     });
   }
@@ -1759,6 +1767,9 @@ export function PublicRegistrationForm({
     setError("");
     setPasteReport(null);
     setRosterAnnouncement("Paste undone.");
+    // The Undo button goes away with the report, so focus returns to the cell the paste started in.
+    const { startCellId } = pasteReport;
+    if (startCellId) window.requestAnimationFrame(() => document.getElementById(startCellId)?.focus());
   }
 
   function tableCell(attendeeIndex: number, field: RegistrationFormField): RosterTableCell {
@@ -2784,7 +2795,7 @@ export function PublicRegistrationForm({
             onChange={(index, key, value) => setAttendeeFieldValue(index, key, value)}
             onBlur={(id) => setTypedTouched((current) => (current[id] ? current : { ...current, [id]: true }))}
             onPaste={(index, key, text) => pasteIntoTable(stepTableFields.map((field) => field.key), index, key, text)}
-            onPasteUnclear={reportUnclearPaste}
+            onPasteUnclear={() => reportRefusedPaste("unclear")}
             onUndoPaste={undoPaste}
             onRemove={removeAttendee}
           />

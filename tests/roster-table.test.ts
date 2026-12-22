@@ -207,16 +207,30 @@ describe("paste rows and report", () => {
     { clientId, responses: { participant_type: "STUDENT_DORM", ...extra } }
   );
 
-  it("passes over a blank line past the end of the list", () => {
-    const result = paste([person("a")], "first_name", "Ana\n\nBo\n\nCy");
-    expect(result.attendees.map((attendee) => attendee.responses.first_name)).toEqual(["Ana", "Bo", "Cy"]);
-    const skipped = paste([person("a")], "shirt_size", "M\n\nHuge");
-    expect(skipped.skipped.map((item) => item.row)).toEqual([2]);
+  const names = "Ana\tLee\n\nBo\tRay\nCy\tDay";
+  const fullNames = (attendees: RosterTableAttendee[]) => attendees.map((attendee) => `${attendee.responses.first_name} ${attendee.responses.last_name}`);
+
+  it("leaves a blank line out of a block of several columns, and pasting it again changes nothing", () => {
+    const once = paste([person("a")], "first_name", names);
+    expect(fullNames(once.attendees)).toEqual(["Ana Lee", "Bo Ray", "Cy Day"]);
+    const twice = paste(once.attendees, "first_name", names);
+    expect(twice.attendees).toEqual(once.attendees);
+    expect(twice).toMatchObject({ added: 0, replaced: 0, blankPastEnd: false });
   });
 
-  it("leaves an existing row alone for a blank line", () => {
-    const result = paste([person("a"), person("b", { first_name: "Keep" }), person("c")], "first_name", "Ana\n\nCy");
+  it("pastes nothing when a single column with a blank line runs past the last row", () => {
+    const rows = paste([person("a")], "first_name", names).attendees;
+    const result = paste(rows, "shirt_size", "S\n\nM\nL");
+    expect(result).toMatchObject({ blankPastEnd: true, added: 0, changedIds: [] });
+    expect(result.attendees).toEqual(rows);
+  });
+
+  it("holds a blank line's place in a single column that fits", () => {
+    const rows = [person("a"), person("b", { first_name: "Keep" }), person("c")];
+    const result = paste(rows, "first_name", "Ana\n\nCy\n\n");
     expect(result.attendees.map((attendee) => attendee.responses.first_name)).toEqual(["Ana", "Keep", "Cy"]);
+    expect(result.blankPastEnd).toBe(false);
+    expect(paste(rows, "shirt_size", "M\n\nHuge").skipped.map((item) => item.row)).toEqual([3]);
   });
 
   it("counts answers it replaced and removed", () => {

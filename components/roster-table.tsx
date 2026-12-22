@@ -28,8 +28,8 @@ export type RosterTableCell = {
 export type RosterTablePasteReport = Pick<RosterPasteResult<RosterTableAttendee>, "added" | "skipped" | "rowsLeftOut" | "valuesLeftOut" | "replaced" | "removed"> & {
   /** New for every paste, so the message is drawn afresh (a translated page never keeps old words). */
   id: number;
-  /** The rows could not be told apart, so nothing was pasted. */
-  unclear?: boolean;
+  /** Why nothing was pasted: the rows could not be told apart, or a column with a blank line ran past the list. */
+  refused?: "unclear" | "blank-past-end";
   canUndo: boolean;
 };
 
@@ -38,7 +38,8 @@ const SKIPPED_REASONS = { "no-match": "didn’t match.", "not-asked": "is not as
 const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`;
 
 function pasteSummary(report: RosterTablePasteReport) {
-  if (report.unclear) return "Nothing was pasted: the rows in that copy could not be told apart. Please paste one cell at a time.";
+  if (report.refused === "unclear") return "Nothing was pasted: the rows in that copy could not be told apart. Please paste one cell at a time.";
+  if (report.refused === "blank-past-end") return "Nothing was pasted: the column has a blank line and runs past the last row, so it is not clear who each value belongs to. Add the rows first, or take out the blank line, then paste again.";
   return [
     "Pasted.",
     report.added > 0 ? `${count(report.added, "row", "rows")} added.` : "",
