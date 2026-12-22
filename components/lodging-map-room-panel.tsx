@@ -24,7 +24,8 @@ import type { AssignmentWorkspaceView, OccupantCard, PersonCard, UnitCard } from
 export type RoomGroup = { key: string; name: string; units: UnitCard[] };
 
 const shortNight = (night: string) => new Date(`${night}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const range = (first: string, last: string) => (first === last ? shortNight(first) : `${shortNight(first)} to ${shortNight(last)}`);
+/** "Jun 2" or "Jun 2 to Jun 5". */
+export const nightRange = (first: string, last: string) => (first === last ? shortNight(first) : `${shortNight(first)} to ${shortNight(last)}`);
 
 /** How the Assignments page lists a person in its pickers. */
 const personLabel = (person: PersonCard) => `${person.name}${person.registrationCode ? ` (${person.registrationCode})` : " (expected)"}${person.people > 1 ? ` x${person.people}` : ""}`;
@@ -46,13 +47,14 @@ export type RoomTools = {
   setHeading: (unitId: string, element: HTMLElement | null) => void;
 };
 
-function Occupant({ occupant, unit, tools }: { occupant: OccupantCard; unit: UnitCard; tools: RoomTools }) {
+function Occupant({ occupant, unit, tools, found }: { occupant: OccupantCard; unit: UnitCard; tools: RoomTools; found: boolean }) {
   const moving = tools.form?.kind === "move" && tools.form.assignmentId === occupant.assignmentId;
   const fieldId = `move-${occupant.assignmentId}`;
   return (
-    <li>
+    <li className={found ? styles.foundPerson : undefined}>
+      {found ? <span className="sr-only">Found: </span> : null}
       {occupant.name}
-      {occupant.registrationCode ? ` (${occupant.registrationCode})` : " (expected guest)"}, {range(occupant.firstNight, occupant.lastNight)}
+      {occupant.registrationCode ? ` (${occupant.registrationCode})` : " (expected guest)"}, {nightRange(occupant.firstNight, occupant.lastNight)}
       {occupant.people > 1 ? `, ${occupant.people} people` : ""}
       {occupant.inactive ? ", registration not active" : ""}
       {occupant.groundFloorNeeded || occupant.accessibleRoomNeeded ? ", needs ground floor" : ""}
@@ -100,11 +102,11 @@ export function unitLabel(groups: readonly RoomGroup[], unit: UnitCard): string 
   return own ? `${own.name} ${unit.name}` : unit.name;
 }
 
-export function Room({ unit, eventId, tools, title = unit.name }: { unit: UnitCard; eventId: string; tools: RoomTools; /** What the room is called in its heading and buttons; the name alone when the panel already says which building. */ title?: string }) {
+export function Room({ unit, eventId, tools, title = unit.name, foundKey = null }: { unit: UnitCard; eventId: string; tools: RoomTools; /** The guest that was searched for. */ foundKey?: string | null; /** What the room is called in its heading and buttons; the name alone when the panel already says which building. */ title?: string }) {
   const placing = tools.form?.kind === "place" && tools.form.unitId === unit.eventUnitId;
   const unplaced = tools.people.filter(isUnplacedActive);
   return (
-    <li className={styles.room}>
+    <li className={styles.room} data-unit={unit.eventUnitId}>
       <h3 ref={(element) => tools.setHeading(unit.eventUnitId, element)} tabIndex={-1}>{title}</h3>
       <ul className={styles.facts}>
         <li>{unit.beds || "No beds listed"}</li>
@@ -113,7 +115,7 @@ export function Room({ unit, eventId, tools, title = unit.name }: { unit: UnitCa
       </ul>
       {unit.holdReasons.length > 0 ? <p className={styles.holds}>Hold: {unit.holdReasons.join("; ")}</p> : null}
       {unit.unavailableReason ? <p className={styles.holds}>Unavailable: {unit.unavailableReason}</p> : null}
-      {unit.occupants.length > 0 ? <ul className={styles.people} aria-label={`Placed in ${title}`}>{unit.occupants.map((occupant) => <Occupant key={occupant.assignmentId} occupant={occupant} unit={unit} tools={tools} />)}</ul> : <p className={styles.noOne}>No one placed for this event.</p>}
+      {unit.occupants.length > 0 ? <ul className={styles.people} aria-label={`Placed in ${title}`}>{unit.occupants.map((occupant) => <Occupant key={occupant.assignmentId} occupant={occupant} unit={unit} tools={tools} found={occupant.occupantKey === foundKey} />)}</ul> : <p className={styles.noOne}>No one placed for this event.</p>}
       {!isBlocked(unit) ? (
         <div className={styles.tools}>
           <button type="button" className={`secondary-button ${styles.action}`} disabled={tools.busy || unplaced.length === 0} aria-expanded={placing} onClick={(event) => (placing ? tools.close() : tools.open({ kind: "place", unitId: unit.eventUnitId }, event.currentTarget))}>
