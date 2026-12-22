@@ -80,7 +80,7 @@ export function BuilderFieldSettings({ section, field, sectionIndex, fieldIndex,
           <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => updateField(sectionIndex, fieldIndex, { type: event.target.value as RegistrationFormField["type"] })}><option value="FILE">{fieldTypeLabels.FILE}</option><option value="TEXT">{fieldTypeLabels.TEXT}</option></select></label>
           {variant === "inline" && <BuilderHelpTextInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
         </div>
-        <BuilderFileUploadSettings key={field.key} field={field} />
+        <BuilderFileUploadSettings key={field.id} field={field} />
       </div>
     );
   }

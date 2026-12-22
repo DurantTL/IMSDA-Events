@@ -36,6 +36,8 @@ export function RegistrationFilesPanel({ eventId, registrationId }: { eventId: s
   }, [base, registrationId]);
 
   async function act(id: string, run: () => Promise<void>) {
+    // The buttons stay focusable while working (aria-disabled), so a second press is ignored here.
+    if (busy !== null) return;
     setBusy(id);
     setError("");
     try {
@@ -76,13 +78,14 @@ export function RegistrationFilesPanel({ eventId, registrationId }: { eventId: s
         <strong>{listing.files.length}</strong>
       </header>
       <div className="registration-related-list">
+        <p className={styles.note}>These files have not been scanned for viruses. Open only files you expect.</p>
         {listing.files.map((file) => (
           <article key={file.id} className={styles.file}>
             <p><strong>{file.fieldLabel}</strong></p>
             <p><span translate="no">{file.fileName}</span> · {sizeLabel(file.byteSize)} · {file.held ? "On a retention hold" : `Kept through ${file.retentionYear}`}</p>
             <div className={styles.actions}>
-              <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => open(file)} aria-label={`Download ${file.fileName}`}>Download</button>
-              {listing.canHold && <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => hold(file)} aria-label={`${file.held ? "Release the hold on" : "Place a hold on"} ${file.fileName}`}>{file.held ? "Release hold" : "Place hold"}</button>}
+              <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => open(file)} aria-label={`Download ${file.fileName}`}>Download</button>
+              {listing.canHold && <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => hold(file)} aria-label={`${file.held ? "Release the hold on" : "Place a hold on"} ${file.fileName}`}>{file.held ? "Release hold" : "Place hold"}</button>}
             </div>
           </article>
         ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/use-confirm";
 import type { RegistrantUploadField } from "@/modules/form-uploads/registrant";
 import styles from "@/components/public-registration-files.module.css";
@@ -20,21 +20,35 @@ export function PublicRegistrationFiles({ token, initialFields }: { token: strin
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ fieldKey: string; text: string; failed: boolean } | null>(null);
   const { confirm, confirmDialog } = useConfirm();
+  // Where focus goes after a change: the first of these ids that is on the page and can take it (#151).
+  const [focusIds, setFocusIds] = useState<readonly string[] | null>(null);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!focusIds) return;
+    focusIds.map((id) => document.getElementById(id)).find((element) => element && !element.matches(":disabled"))?.focus();
+  }, [focusIds]);
   const base = `/api/public/manage/${encodeURIComponent(token)}/uploads`;
 
-  async function send(fieldKey: string, url: string, init: RequestInit, done: string) {
+  async function send(fieldKey: string, url: string, init: RequestInit, done: string, retryId?: string) {
     setBusy(fieldKey);
     setMessage(null);
+    setNotice("");
+    let failed = false;
     try {
       const response = await fetch(url, init);
       const body = await response.json().catch(() => ({})) as { fields?: RegistrantUploadField[]; message?: string };
       if (!response.ok || !body.fields) throw new Error(body.message ?? "That didn't work. Try again in a moment.");
       setFields(body.fields);
       setMessage({ fieldKey, text: done, failed: false });
+      // A closed question leaves the list with its last file, so its own status goes with it.
+      if (!body.fields.some((field) => field.fieldKey === fieldKey)) setNotice(done);
     } catch (error) {
+      failed = true;
       setMessage({ fieldKey, text: error instanceof TypeError ? "Check your connection and try again." : (error as Error).message, failed: true });
     } finally {
       setBusy(null);
+      // The control used is disabled while working and may be gone afterwards, which would drop focus to the page.
+      setFocusIds([...(failed && retryId ? [retryId] : []), `upload-${fieldKey}`, `upload-${fieldKey}-status`, "registration-files-title"]);
     }
   }
 
@@ -51,51 +65,58 @@ export function PublicRegistrationFiles({ token, initialFields }: { token: strin
 
   async function remove(field: RegistrantUploadField, id: string, fileName: string) {
     if (!(await confirm({ title: "Remove this file?", body: `${fileName} will be deleted from your registration.`, confirmLabel: "Remove file", destructive: true }))) return;
-    await send(field.fieldKey, `${base}/${encodeURIComponent(id)}`, { method: "DELETE" }, "File removed.");
+    await send(field.fieldKey, `${base}/${encodeURIComponent(id)}`, { method: "DELETE" }, "File removed.", `remove-${id}`);
   }
 
   return (
     <section className="public-manage-card" aria-labelledby="registration-files-title">
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Files</p>
-        <h2 id="registration-files-title">Add your files</h2>
+        <h2 id="registration-files-title" tabIndex={-1}>{fields.some((field) => field.canAdd) ? "Add your files" : "Your files"}</h2>
         <p>Don&apos;t upload insurance cards or medical documents here.</p>
       </div>
+      <p className={styles.note} role="status">{notice}</p>
       <ul className={styles.fields}>
         {fields.map((field) => {
           const inputId = `upload-${field.fieldKey}`;
           const full = field.files.length >= field.maxFiles;
           return (
             <li key={field.fieldKey} className={styles.field}>
-              <label htmlFor={inputId} className={styles.label}>{field.label}</label>
+              {field.canAdd ? <label htmlFor={inputId} className={styles.label}>{field.label}</label> : <p className={styles.label}>{field.label}</p>}
               {field.helpText && <p className={styles.note}>{field.helpText}</p>}
               {field.files.length > 0 && (
                 <ul className={styles.files}>
                   {field.files.map((file) => (
                     <li key={file.id}>
                       <span translate="no">{file.fileName} <small>{sizeLabel(file.byteSize)}</small></span>
-                      <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}`}>Remove</button>
+                      <button id={`remove-${file.id}`} type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}`}>Remove</button>
                     </li>
                   ))}
                 </ul>
               )}
-              <input
-                id={inputId}
-                className={styles.input}
-                type="file"
-                accept={field.allowedTypes.join(",")}
-                disabled={busy !== null || full}
-                aria-describedby={`${inputId}-rules`}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void add(field, file);
-                }}
-              />
-              <p className={styles.note} id={`${inputId}-rules`}>
-                {field.allowedTypes.map((type) => typeNames[type] ?? type).join(", ")}, up to {sizeLabel(field.maxBytes)} each. {full ? `You have added ${field.maxFiles}; remove one to add another.` : `Up to ${field.maxFiles} files.`}
-              </p>
-              <p className={message?.failed && message.fieldKey === field.fieldKey ? "form-error" : styles.note} role="status">
+              {field.canAdd ? (
+                <>
+                  <input
+                    id={inputId}
+                    className={styles.input}
+                    type="file"
+                    accept={field.allowedTypes.join(",")}
+                    disabled={busy !== null || full}
+                    aria-describedby={`${inputId}-rules`}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void add(field, file);
+                    }}
+                  />
+                  <p className={styles.note} id={`${inputId}-rules`}>
+                    {field.allowedTypes.map((type) => typeNames[type] ?? type).join(", ")}, up to {sizeLabel(field.maxBytes)} each. {full ? `You have added ${field.maxFiles}; remove one to add another.` : `Up to ${field.maxFiles} files.`}
+                  </p>
+                </>
+              ) : (
+                <p className={styles.note}>You can&apos;t add more files to this question. You can still remove yours.</p>
+              )}
+              <p id={`${inputId}-status`} tabIndex={-1} className={message?.failed && message.fieldKey === field.fieldKey ? "form-error" : styles.note} role="status">
                 {busy === field.fieldKey ? "Working…" : message?.fieldKey === field.fieldKey ? message.text : ""}
               </p>
             </li>

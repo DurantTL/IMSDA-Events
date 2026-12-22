@@ -13,7 +13,7 @@ insurance cards and medical documents are refused.
 ## Where files are added and opened
 
 - Registrants add files after registering, on their private registration page (up to three for each question), and may
-  remove their own. Registrations made with a published form only; not club or group registrations.
+  remove their own, even after uploads are turned off for a question. Registrations made with a published form only; not club or group registrations.
 - Staff with a chosen role (or a system administrator) see them on the registration under People, and download them
   there. A system administrator or Event Admin can place a retention hold.
 

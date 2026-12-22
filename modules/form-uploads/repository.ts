@@ -12,6 +12,7 @@ import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-up
 import {
   FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FormUploadError,
+  fileQuestionBlock,
   PROTECTED_FORM_UPLOAD_PURPOSES,
   formFieldIsHealthField,
   formUploadRetention,
@@ -91,7 +92,8 @@ async function requireNonHealthFormField(
   });
   const found = versions.flatMap((version) => fieldsOfDefinition(version.definition).filter((entry) => entry.field.key === fieldKey));
   if (found.length === 0) throw new FormUploadError("FIELD_NOT_FOUND");
-  if (found.some((entry) => formFieldIsHealthField(entry.field, entry.sectionTitle))) throw new FormUploadError("PURPOSE_PROTECTED");
+  const block = found.map((entry) => fileQuestionBlock(entry.field, entry.sectionTitle)).find(Boolean);
+  if (block) throw new FormUploadError("PURPOSE_PROTECTED", block);
   const fileField = found.find((entry) => entry.field.type === "FILE");
   if (!fileField) throw new FormUploadError("FIELD_NOT_FOUND");
   return fileField.field;
@@ -149,6 +151,12 @@ export async function saveFormUploadFieldSetting(
     updatedByUserId: actorUserId,
   };
   return client.$transaction(async (tx) => {
+    const previous = await tx.formUploadFieldSetting.findUnique({
+      where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },
+    });
+    const accessFacts = (row: { authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number }) =>
+      ({ authorizedRoles: row.authorizedRoles, allowedTypes: row.allowedTypes, maxBytes: row.maxBytes });
+    const before = previous ? accessFacts(previous) : null;
     const saved = await tx.formUploadFieldSetting.upsert({
       where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },
       create: { ...data, eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey },
@@ -161,7 +169,7 @@ export async function saveFormUploadFieldSetting(
       entityType: "FormUploadFieldSetting",
       entityId: saved.id,
       summary: input.enabled ? "Turned on file uploads for a form field." : "Saved file upload settings for a form field (off).",
-      metadata: { eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey, purpose: setting.purpose, enabled: input.enabled },
+      metadata: { eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey, purpose: setting.purpose, enabled: input.enabled, before, after: accessFacts(data) },
     }, tx);
     return saved;
   });
@@ -216,7 +224,7 @@ export async function storeFormUpload(input: {
   await requireNonHealthFormField(client, input.registrationFormId, input.fieldKey, ["PUBLISHED"]);
   const type = verifyFormUploadBytes(input.upload.bytes, input.upload.claimedType, setting);
   const perField = input.registrationId
-    ? { registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey }
+    ? { eventId: input.eventId, registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey }
     : null;
   if (perField && await client.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
   const scan = await scanUpload(input.upload.bytes, type);

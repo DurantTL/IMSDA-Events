@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { eventRoleText } from "@/modules/access/role-descriptions";
 import {
   FORM_UPLOAD_ALLOWED_TYPES,
@@ -9,9 +8,11 @@ import {
   FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FORM_UPLOAD_PURPOSES,
   FORM_UPLOAD_ROLE_CHOICES,
+  fileQuestionBlock,
 } from "@/modules/form-uploads/policy";
-import type { RegistrationFormField } from "@/modules/forms/definition";
+import type { RegistrationFormDefinition, RegistrationFormField } from "@/modules/forms/definition";
 import { useLoadedBuilder } from "./builder-context";
+import type { UploadSetting } from "./builder-types";
 import styles from "./builder-file-upload.module.css";
 
 /** The patch when a field's type changes to a file upload: it is asked once, never required, and carries nothing else. */
@@ -26,58 +27,83 @@ export function fileTypePatch(nextType: RegistrationFormField["type"]): Partial<
   };
 }
 
-type Setting = { fieldKey: string; enabled: boolean; purpose: string; authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number };
-
 const typeNames: Record<string, string> = { "application/pdf": "PDF", "image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WebP" };
 const megabyte = 1024 * 1024;
 
-const startingSetting = (fieldKey: string): Setting => ({ fieldKey, enabled: false, purpose: "", authorizedRoles: [], allowedTypes: [...FORM_UPLOAD_ALLOWED_TYPES], maxBytes: FORM_UPLOAD_MAX_BYTES });
+const startingSetting = (fieldKey: string): UploadSetting => ({ fieldKey, enabled: false, purpose: "", authorizedRoles: [], allowedTypes: [...FORM_UPLOAD_ALLOWED_TYPES], maxBytes: FORM_UPLOAD_MAX_BYTES });
+
+/** The file question with this id in each saved draft or published version, newest first, with its section title. */
+function savedCopies(versions: ReadonlyArray<{ status: string; definition: RegistrationFormDefinition }>, fieldId: string) {
+  return versions
+    .filter((version) => version.status === "DRAFT" || version.status === "PUBLISHED")
+    .flatMap((version) => version.definition.sections.flatMap((section) => section.fields
+      .filter((entry) => entry.id === fieldId && entry.type === "FILE")
+      .map((entry) => ({ field: entry, sectionTitle: section.title }))));
+}
 
 /**
  * Whether one file question accepts files, what for, how big and what type, and which roles may open them (#151). Saved on
- * its own, not with the form draft, and off until saved on. The server refuses health purposes and wording.
+ * its own, not with the form draft, and off until saved on. It opens once the question is in a saved draft. Unsaved
+ * changes are held by the builder (`uploadDrafts`). The server refuses health purposes and wording.
  */
 export function BuilderFileUploadSettings({ field }: { field: RegistrationFormField }) {
-  const { eventId, selectedForm, canEdit } = useLoadedBuilder();
+  const { eventId, selectedForm, canEdit, definition, updateField, uploadDrafts, setUploadDrafts } = useLoadedBuilder();
   const url = eventId ? `/api/events/${encodeURIComponent(eventId)}/forms/${encodeURIComponent(selectedForm.id)}/upload-settings` : null;
-  const [setting, setSetting] = useState<Setting | null>(null);
+  const copies = savedCopies(selectedForm.versions, field.id);
+  const saved = copies[0]?.field ?? null;
+  const savedKey = saved?.key ?? null;
+  const draftKey = `${selectedForm.id}:${field.id}`;
+  const [stored, setStored] = useState<UploadSetting | null>(null);
   const [status, setStatus] = useState<{ text: string; failed: boolean }>({ text: "", failed: false });
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  useUnsavedChangesGuard(dirty, "The upload settings are not saved. Leave and discard them?");
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || !savedKey) return;
     let live = true;
     fetch(url, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("not ok");
-        return await response.json() as { settings: Setting[] };
+        return await response.json() as { settings: UploadSetting[] };
       })
-      .then((data) => { if (live) setSetting(data.settings.find((row) => row.fieldKey === field.key) ?? startingSetting(field.key)); })
+      .then((data) => { if (live) setStored(data.settings.find((row) => row.fieldKey === savedKey) ?? startingSetting(savedKey)); })
       .catch(() => { if (live) setStatus({ text: "The upload settings could not be loaded.", failed: true }); });
     return () => { live = false; };
-  }, [url, field.key]);
+  }, [url, savedKey]);
 
   if (!url) return <p className={styles.note}>Uploads are turned on in each event&apos;s own form.</p>;
-  if (!setting) return <p className={status.failed ? "form-error" : styles.note} role="status">{status.text || "Loading upload settings…"}</p>;
+  const sectionIndex = definition.sections.findIndex((section) => section.fields.some((entry) => entry.id === field.id));
+  const section = definition.sections[sectionIndex];
+  const blocked = fileQuestionBlock(field, section?.title ?? "");
+  const savedBlocked = !blocked && copies.some((copy) => fileQuestionBlock(copy.field, copy.sectionTitle));
+  const warnings = (
+    <>
+      {blocked && <p className="form-error" role="status">{blocked}</p>}
+      {savedBlocked && <p className="form-error" role="status">A saved version of this form still blocks uploads. Save the draft, and publish it if the published form is the one blocking.</p>}
+      {field.sensitive === true && (
+        <label className={styles.choice}><input type="checkbox" checked disabled={!canEdit} onChange={() => updateField(sectionIndex, section!.fields.findIndex((entry) => entry.id === field.id), { sensitive: false })} /> Sensitive</label>
+      )}
+    </>
+  );
+  const setting = saved ? uploadDrafts[draftKey] ?? stored : startingSetting(field.key);
+  if (!setting) return <><p className={status.failed ? "form-error" : styles.note} role="status">{status.text || "Loading upload settings…"}</p>{warnings}</>;
 
-  const change = (patch: Partial<Setting>) => { setSetting({ ...setting, ...patch }); setDirty(true); setStatus({ text: "", failed: false }); };
+  const change = (patch: Partial<UploadSetting>) => { setUploadDrafts((current) => ({ ...current, [draftKey]: { ...setting, ...patch } })); setStatus({ text: "", failed: false }); };
   const toggle = (list: string[], value: string, on: boolean) => on ? [...list, value] : list.filter((entry) => entry !== value);
 
   async function save() {
-    if (!setting) return;
+    if (!setting || !saved) return;
     setSaving(true);
     setStatus({ text: "", failed: false });
     try {
       const response = await fetch(url!, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fieldKey: field.key, fieldLabel: field.label, enabled: setting.enabled, purpose: setting.purpose, retentionRule: "SAME_YEAR", authorizedRoles: setting.authorizedRoles, allowedTypes: setting.allowedTypes, maxBytes: setting.maxBytes }),
+        body: JSON.stringify({ fieldKey: saved.key, fieldLabel: saved.label, enabled: setting.enabled, purpose: setting.purpose, retentionRule: "SAME_YEAR", authorizedRoles: setting.authorizedRoles, allowedTypes: setting.allowedTypes, maxBytes: setting.maxBytes }),
       });
       const body = await response.json().catch(() => ({})) as { message?: string };
-      if (!response.ok) throw new Error(response.status === 404 ? "Save the form draft first, then save the upload settings." : body.message ?? "The upload settings could not be saved.");
-      setDirty(false);
+      if (!response.ok) throw new Error(body.message ?? "The upload settings could not be saved.");
+      setStored({ ...setting, fieldKey: saved.key });
+      setUploadDrafts((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== draftKey)));
       setStatus({ text: setting.enabled ? "Saved. This question accepts files." : "Saved. Uploads are off for this question.", failed: false });
     } catch (error) {
       setStatus({ text: error instanceof TypeError ? "Check your connection and try again." : (error as Error).message, failed: true });
@@ -85,9 +111,11 @@ export function BuilderFileUploadSettings({ field }: { field: RegistrationFormFi
       setSaving(false);
     }
   }
-
   return (
-    <fieldset className={styles.settings} disabled={!canEdit || saving}>
+    <>
+    {warnings}
+    {!saved && <p className={styles.note} role="status">Save the draft first to set up uploads.</p>}
+    <fieldset className={styles.settings} disabled={!canEdit || saving || !saved}>
       <legend>Uploads</legend>
       <p className={styles.note}>Never ask for insurance cards or medical documents. Files are deleted after the year the event ends. These settings have their own Save button.</p>
       <label className={styles.choice}><input type="checkbox" checked={setting.enabled} onChange={(event) => change({ enabled: event.target.checked })} /> Accept files</label>
@@ -111,11 +139,13 @@ export function BuilderFileUploadSettings({ field }: { field: RegistrationFormFi
         ))}
       </fieldset>
       <label className={styles.stack}>Largest file (MB)
-        <input type="number" min={1} max={FORM_UPLOAD_MAX_BYTES / megabyte} step={1} value={Math.round(setting.maxBytes / megabyte) || ""} onChange={(event) => change({ maxBytes: Math.round(Number(event.target.value)) * megabyte })} />
+        {/* Uncontrolled, so a part-typed "2." is not rewritten; keyed to reload when the stored value arrives. */}
+        <input key={saved ? "saved" : "new"} type="number" min={0.1} max={FORM_UPLOAD_MAX_BYTES / megabyte} step="any" defaultValue={Math.round((setting.maxBytes / megabyte) * 100) / 100 || ""} onChange={(event) => change({ maxBytes: Math.round(Number(event.target.value) * megabyte) })} />
       </label>
       <p className={styles.note}>Each registration can add up to {FORM_UPLOAD_MAX_FILES_PER_FIELD} files.</p>
       <button type="button" className="secondary-button" onClick={save}>{saving ? "Saving…" : "Save upload settings"}</button>
-      <p className={status.failed ? "form-error" : styles.note} role="status">{status.text}</p>
+      <p className={status.failed ? "form-error" : styles.note} role="status">{status.text || (uploadDrafts[draftKey] ? "Not saved yet." : "")}</p>
     </fieldset>
+    </>
   );
 }

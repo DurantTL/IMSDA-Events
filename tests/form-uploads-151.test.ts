@@ -108,7 +108,7 @@ import {
   verifyFormUploadBytes,
   listRegistrationFormUploads,
 } from "@/modules/form-uploads/repository";
-import { addRegistrantUpload, getRegistrantUploadFields, removeRegistrantUpload } from "@/modules/form-uploads/registrant";
+import { addRegistrantUpload, getRegistrantUploadFields, listEnabledUploadFieldKeys, removeRegistrantUpload } from "@/modules/form-uploads/registrant";
 import { formUploadScanner, noScanner } from "@/modules/form-uploads/scan";
 
 const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(200, 1)]);
@@ -247,6 +247,23 @@ describe("setting validation", () => {
     await expect(submit()).rejects.toMatchObject({ code: "UPLOADS_OFF" });
     expect(storedFiles()).toHaveLength(0);
     expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_SETTING_SAVED" });
+  });
+
+  it("audits who may open, which types and what size, before and after a change", async () => {
+    await enabledField();
+    expect(db.audits.at(-1)).toMatchObject({ metadata: { before: null, after: { authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 } } });
+    await saveFormUploadFieldSetting({ ...goodSetting, authorizedRoles: ["EVENT_ADMIN"], allowedTypes: ["application/pdf"], maxBytes: 2048, eventId: "event_1", registrationFormId: "form_1", enabled: true }, "user_staff");
+    expect(db.audits.at(-1)).toMatchObject({ metadata: {
+      before: { authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 },
+      after: { authorizedRoles: ["EVENT_ADMIN"], allowedTypes: ["application/pdf"], maxBytes: 2048 },
+    } });
+  });
+
+  it("tells staff to reword the question when its wording blocks uploads", async () => {
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ ...releaseField, helpText: "A copy of the vaccination card." }));
+    await expect(enabledField()).rejects.toThrow(/label, help text or section title reads as health-related.*Reword it/);
+    expect(db.settings).toHaveLength(0);
   });
 
   it("refuses a form that belongs to another event", async () => {
@@ -531,6 +548,34 @@ describe("registrant uploads from a private link (#151)", () => {
   it("offers nothing after the year the event ends in", async () => {
     await enabledField();
     expect(await getRegistrantUploadFields(access, new Date("2028-02-01T00:00:00Z"))).toEqual([]);
+  });
+
+  it.each([
+    ["uploads are turned off", () => { db.settings[0]!.enabled = false; }],
+    ["the question left the form", () => { db.versions.length = 0; db.versions.push(...formVersions({ ...releaseField, key: "another_file" })); }],
+    ["the wording now reads as health-related", () => { db.versions.length = 0; db.versions.push(...formVersions({ ...releaseField, label: "Proof of insurance" })); }],
+  ])("still lists and removes existing files, but adds none, when %s", async (_name, change) => {
+    await enabledField();
+    await add();
+    change();
+    const fields = await getRegistrantUploadFields(access, now);
+    expect(fields).toMatchObject([{ fieldKey: "signed_release", label: "Signed release form", canAdd: false, files: [{ id: "upload_1" }] }]);
+    await expect(add()).rejects.toMatchObject({ code: "UPLOADS_OFF" });
+    expect(await removeRegistrantUpload(access, "upload_1", now)).toEqual([]);
+    expect(storedFiles()).toHaveLength(0);
+  });
+
+  it("names the same questions on the public form as the private page takes files for", async () => {
+    await enabledField();
+    const openOnPage = async () => (await getRegistrantUploadFields(access, now)).filter((field) => field.canAdd).map((field) => field.fieldKey);
+    expect(await listEnabledUploadFieldKeys("event_1", "form_1")).toEqual(["signed_release"]);
+    expect(await openOnPage()).toEqual(["signed_release"]);
+    for (const patch of [{ label: "Proof of insurance" }, { helpText: "Your immunization record" }, { sensitive: true }, { type: "TEXT" }]) {
+      db.versions.length = 0;
+      db.versions.push(...formVersions({ ...releaseField, ...patch }));
+      expect(await listEnabledUploadFieldKeys("event_1", "form_1"), JSON.stringify(patch)).toEqual([]);
+      expect(await openOnPage(), JSON.stringify(patch)).toEqual([]);
+    }
   });
 
   it("accepts files only for a file question", async () => {

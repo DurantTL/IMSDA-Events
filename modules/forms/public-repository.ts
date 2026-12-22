@@ -5,6 +5,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, RegistrationFormStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { listEnabledUploadFieldKeys } from "@/modules/form-uploads/registrant";
 import { depositOptionSelected } from "@/modules/payments/deposit-domain";
 import { getSquareConfiguration } from "@/modules/payments/square-config-domain";
 import { definitionWithoutCardOption, onlineCardPaymentPossible, onlinePaymentOptionValues, withoutDeferredCardFee } from "@/modules/payments/online-card-fee";
@@ -2407,4 +2408,3 @@ export async function checkPublicRegistration(
   }
   throw new PublicRegistrationError("SUBMISSION_CONFLICT", "Another registration changed availability at the same time. Try the check again.");
 }
-import { listEnabledUploadFieldKeys } from "@/modules/form-uploads/registrant";

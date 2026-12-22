@@ -69,7 +69,7 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
         </div>
       )}
       {!isFile && <BuilderShowWhen field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
-      {isFile && <BuilderFileUploadSettings key={field.key} field={field} />}
+      {isFile && <BuilderFileUploadSettings key={field.id} field={field} />}
       {!isInformationBlock && !isFile && <details className="fb-advanced">
         <summary>Advanced</summary>
         <div className="fb-advanced-body">

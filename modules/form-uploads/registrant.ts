@@ -3,8 +3,8 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset } from "@/modules/events/asset-storage";
-import { FORM_UPLOAD_MAX_FILES_PER_FIELD, FormUploadError, formUploadRetention, type FormUploadType } from "@/modules/form-uploads/policy";
-import { listFormUploadSettings, publishedFileFields, storeFormUpload } from "@/modules/form-uploads/repository";
+import { FORM_UPLOAD_MAX_FILES_PER_FIELD, FormUploadError, PROTECTED_FORM_UPLOAD_PURPOSES, formUploadRetention, readsAsHealthDocument, type FormUploadType } from "@/modules/form-uploads/policy";
+import { publishedFileFields, storeFormUpload } from "@/modules/form-uploads/repository";
 
 /**
  * The registrant's side of form file uploads (#151): from their private registration link they may add files to the file
@@ -19,6 +19,8 @@ export type RegistrantUploadField = {
   fieldKey: string;
   label: string;
   helpText: string;
+  /** False when the question no longer takes files: what was added can still be seen and removed. */
+  canAdd: boolean;
   allowedTypes: FormUploadType[];
   maxBytes: number;
   maxFiles: number;
@@ -28,12 +30,26 @@ export type RegistrantUploadField = {
 const ACTIVE_STATUSES = new Set(["SUBMITTED", "CONFIRMED", "WAITLISTED"]);
 
 /**
- * The registration's file questions that accept files right now, or an empty list: an active registration made with a
- * published form (not a club's, which the director manages in the club portal), before the end of the retention year.
+ * The file questions of one form that accept files right now, in the published form's order: uploads on, a non-health
+ * purpose and wording. The public form's note and the private page both read this, so they agree.
  */
-export async function getRegistrantUploadFields(access: RegistrantUploadAccess, now: Date = new Date()): Promise<RegistrantUploadField[]> {
-  const client = getPrisma();
-  const registration = await client.registration.findFirst({
+async function openUploadFields(eventId: string, registrationFormId: string) {
+  const settings = await getPrisma().formUploadFieldSetting.findMany({
+    where: { eventId, registrationFormId, enabled: true },
+    select: { fieldKey: true, fieldLabel: true, purpose: true, allowedTypes: true, maxBytes: true },
+  });
+  if (settings.length === 0) return [];
+  const fields = await publishedFileFields(registrationFormId);
+  return fields.flatMap((field) => {
+    const setting = settings.find((row) => row.fieldKey === field.key);
+    if (!setting || (PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(setting.purpose) || readsAsHealthDocument(setting.fieldKey, setting.fieldLabel)) return [];
+    return [{ field, setting }];
+  });
+}
+
+/** The registration's form, or null when this registration has no files page: club, inactive, or past the retention year. */
+async function uploadFormId(access: RegistrantUploadAccess, now: Date) {
+  const registration = await getPrisma().registration.findFirst({
     where: { id: access.registrationId, eventId: access.eventId },
     select: {
       status: true,
@@ -43,33 +59,52 @@ export async function getRegistrantUploadFields(access: RegistrantUploadAccess, 
     },
   });
   const formId = registration?.publicFormSubmission?.formVersion.formId;
-  if (!registration || !formId || registration.clubRegistration || !ACTIVE_STATUSES.has(registration.status)) return [];
-  if (formUploadRetention(registration.event.endsAt, registration.event.timezone).expiresAt <= now) return [];
-  const settings = await client.formUploadFieldSetting.findMany({
-    where: { eventId: access.eventId, registrationFormId: formId, enabled: true },
-    select: { fieldKey: true, allowedTypes: true, maxBytes: true },
-  });
-  if (settings.length === 0) return [];
-  // The published form decides which questions are shown, in its order; a question reading as a health field is left out.
-  const fields = await publishedFileFields(formId);
+  if (!registration || !formId || registration.clubRegistration || !ACTIVE_STATUSES.has(registration.status)) return null;
+  if (formUploadRetention(registration.event.endsAt, registration.event.timezone).expiresAt <= now) return null;
+  return formId;
+}
+
+/**
+ * The file questions this registration can add files to, then any other question it already has files on (uploads turned
+ * off, or the question changed), which only allows removing them. Empty for a registration that has no files page.
+ */
+export async function getRegistrantUploadFields(access: RegistrantUploadAccess, now: Date = new Date()): Promise<RegistrantUploadField[]> {
+  const formId = await uploadFormId(access, now);
+  if (!formId) return [];
+  const client = getPrisma();
+  const open = await openUploadFields(access.eventId, formId);
   const uploads = await client.formUpload.findMany({
     where: { eventId: access.eventId, registrationId: access.registrationId, registrationFormId: formId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, fieldKey: true, displayName: true, byteSize: true },
   });
-  return fields.flatMap((field) => {
-    const setting = settings.find((row) => row.fieldKey === field.key);
-    if (!setting) return [];
-    return [{
-      fieldKey: field.key,
-      label: field.label,
-      helpText: field.helpText ?? "",
-      allowedTypes: setting.allowedTypes as FormUploadType[],
-      maxBytes: setting.maxBytes,
-      maxFiles: FORM_UPLOAD_MAX_FILES_PER_FIELD,
-      files: uploads.filter((upload) => upload.fieldKey === field.key).map((upload) => ({ id: upload.id, fileName: upload.displayName, byteSize: upload.byteSize })),
-    }];
+  const filesOf = (fieldKey: string) => uploads.filter((upload) => upload.fieldKey === fieldKey).map((upload) => ({ id: upload.id, fileName: upload.displayName, byteSize: upload.byteSize }));
+  const result: RegistrantUploadField[] = open.map(({ field, setting }) => ({
+    fieldKey: field.key,
+    label: field.label,
+    helpText: field.helpText ?? "",
+    canAdd: true,
+    allowedTypes: setting.allowedTypes as FormUploadType[],
+    maxBytes: setting.maxBytes,
+    maxFiles: FORM_UPLOAD_MAX_FILES_PER_FIELD,
+    files: filesOf(field.key),
+  }));
+  const closedKeys = [...new Set(uploads.map((upload) => upload.fieldKey))].filter((key) => !result.some((field) => field.fieldKey === key));
+  if (closedKeys.length === 0) return result;
+  const settings = await client.formUploadFieldSetting.findMany({
+    where: { eventId: access.eventId, registrationFormId: formId },
+    select: { fieldKey: true, fieldLabel: true },
   });
+  return [...result, ...closedKeys.map((fieldKey) => ({
+    fieldKey,
+    label: settings.find((row) => row.fieldKey === fieldKey)?.fieldLabel ?? "Uploaded file",
+    helpText: "",
+    canAdd: false,
+    allowedTypes: [],
+    maxBytes: 0,
+    maxFiles: FORM_UPLOAD_MAX_FILES_PER_FIELD,
+    files: filesOf(fieldKey),
+  }))];
 }
 
 /** Adds one file to one of the registration's open file questions. Every rule of `storeFormUpload` applies. */
@@ -78,14 +113,8 @@ export async function addRegistrantUpload(
   input: { fieldKey: string; bytes: Uint8Array; claimedType: string; fileName: string },
   now: Date = new Date(),
 ) {
-  const fields = await getRegistrantUploadFields(access, now);
-  if (!fields.some((field) => field.fieldKey === input.fieldKey)) throw new FormUploadError("UPLOADS_OFF");
-  const registration = await getPrisma().registration.findFirst({
-    where: { id: access.registrationId, eventId: access.eventId },
-    select: { publicFormSubmission: { select: { formVersion: { select: { formId: true } } } } },
-  });
-  const formId = registration?.publicFormSubmission?.formVersion.formId;
-  if (!formId) throw new FormUploadError("UPLOADS_OFF");
+  const formId = await uploadFormId(access, now);
+  if (!formId || !(await openUploadFields(access.eventId, formId)).some(({ field }) => field.key === input.fieldKey)) throw new FormUploadError("UPLOADS_OFF");
   await storeFormUpload({
     eventId: access.eventId,
     registrationFormId: formId,
@@ -126,5 +155,5 @@ export async function removeRegistrantUpload(access: RegistrantUploadAccess, upl
 
 /** The field keys of one form that accept files, for the public form's note about adding them after registering. */
 export async function listEnabledUploadFieldKeys(eventId: string, registrationFormId: string) {
-  return (await listFormUploadSettings(eventId, registrationFormId)).filter((setting) => setting.enabled).map((setting) => setting.fieldKey);
+  return (await openUploadFields(eventId, registrationFormId)).map(({ field }) => field.key);
 }

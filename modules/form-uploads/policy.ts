@@ -85,6 +85,18 @@ export function formFieldIsHealthField(field: FormUploadFieldFacts, sectionTitle
   return readsAsHealthDocument(field.key, field.label, [field.helpText ?? "", sectionTitle]);
 }
 
+export const FIELD_WORDING_MESSAGE = "This question's label, help text or section title reads as health-related, so it can't take files. Reword it.";
+const FIELD_NAME_MESSAGE = "This question was first named with health-related wording, so it can't take files. Remove it and add a new File upload question.";
+const FIELD_SENSITIVE_MESSAGE = "This question is marked Sensitive, so it can't take files.";
+
+/** Why a form field can't take files, in words staff can act on, or null when nothing blocks it (`formFieldIsHealthField`). */
+export function fileQuestionBlock(field: FormUploadFieldFacts, sectionTitle = ""): string | null {
+  const unflagged = { ...field, sensitive: undefined };
+  if (formFieldIsHealthField({ ...unflagged, key: "file_question" }, sectionTitle)) return FIELD_WORDING_MESSAGE;
+  if (formFieldIsHealthField(unflagged, sectionTitle)) return FIELD_NAME_MESSAGE;
+  return field.sensitive === true ? FIELD_SENSITIVE_MESSAGE : null;
+}
+
 export const FORM_UPLOAD_RETENTION_RULES = ["SAME_YEAR"] as const;
 export type FormUploadRetentionRule = (typeof FORM_UPLOAD_RETENTION_RULES)[number];
 
@@ -156,8 +168,8 @@ export const formUploadMessages: Record<FormUploadErrorCode, string> = {
 };
 
 export class FormUploadError extends Error {
-  constructor(public readonly code: FormUploadErrorCode) {
-    super(formUploadMessages[code]);
+  constructor(public readonly code: FormUploadErrorCode, message: string = formUploadMessages[code]) {
+    super(message);
     this.name = "FormUploadError";
   }
 }
@@ -184,9 +196,8 @@ export type ValidatedFormUploadSetting = {
 
 /** The setting a staff member asked for, or the first reason it is refused. Health purposes are refused before anything else. */
 export function validateFormUploadSetting(input: FormUploadSettingInput): ValidatedFormUploadSetting {
-  if ((PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(input.purpose) || readsAsHealthDocument(input.fieldKey, input.fieldLabel)) {
-    throw new FormUploadError("PURPOSE_PROTECTED");
-  }
+  if ((PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(input.purpose)) throw new FormUploadError("PURPOSE_PROTECTED");
+  if (readsAsHealthDocument(input.fieldKey, input.fieldLabel)) throw new FormUploadError("PURPOSE_PROTECTED", FIELD_WORDING_MESSAGE);
   if (!isFormUploadPurpose(input.purpose)) throw new FormUploadError("PURPOSE_NOT_ALLOWED");
   if (!(FORM_UPLOAD_RETENTION_RULES as readonly string[]).includes(input.retentionRule)) throw new FormUploadError("RETENTION_RULE_NOT_ALLOWED");
   const roles = [...new Set(input.authorizedRoles)];
