@@ -100,8 +100,8 @@ lock, it:
 1. checks the draft is still current: for an original or an amount-changing revision, the approved
    reconciliation is the one the draft was built on, is not FACTS_CHANGED, billing responsibility has no
    blockers, and the amounts rebuilt from it equal the draft's; for every version, the billing contact is
-   still the contact on the draft (a changed contact means regenerate) and exists (a finalized invoice
-   needs someone to be addressed to; an unverified contact is allowed and shown as unverified);
+   still the contact on the draft (a changed contact means regenerate). An organization may have none; a
+   person billed for a group must have one. An unverified contact is allowed and shown as unverified;
 2. assigns the number (below) exactly once;
 3. marks the version it revises SUPERSEDED and its receivable SUPERSEDED (revisions only);
 4. freezes the draft with a compare-and-set DRAFT to FINALIZED, recording the approver, the time and the
@@ -373,9 +373,9 @@ Database triggers (not only application code) enforce, and `npm run test:invoice
 - **A printable web view** and any accounting-system export or API (the treasurer CSV below is the only export). Sending
   is built (#168) and is only ever a staff action: nothing is sent or scheduled automatically.
 - **Void.** A $0 invoice is finalized, not voided. (An open draft can be discarded: see Drafts.) A finalized invoice is corrected by a revision, including one that brings it to $0.
-- **A finalized invoice needs a billing contact**, so it has someone to be sent to. A group with none
-  cannot be finalized until staff add one (Billing responsibility) and regenerate the draft. This is a
-  stricter rule than the issue states; relax it if the conference wants contact-less invoices.
+- **A church or other organization can be finalized without a billing contact** (Caleb, December 2026):
+  the charge goes to its account at the conference. A contact is only needed to email the invoice. A person
+  billed for a group still needs one.
 - **An invoice for registrations that left the reconciliation.** If a group disappears from the approved
   reconciliation, only a revision can bring its finalized invoice to $0; an unfinalized draft for it cannot
   be finalized.

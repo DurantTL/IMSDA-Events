@@ -23,6 +23,8 @@ import {
 } from "@/components/platform-settings-impact";
 import { DiscordAlertsPanel } from "@/components/discord-alerts-panel";
 import { AiImageSettingsPanel } from "@/components/ai-image-settings-panel";
+import { WalletSettingsPanel } from "@/components/wallet-settings-panel";
+import type { WalletSettingsView } from "@/modules/wallet/settings";
 import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
@@ -132,6 +134,7 @@ export function PlatformSettingsWorkspace({
   initialClubMemberPhotos,
   initialDiscordAlerts,
   initialAiImages,
+  initialWallet,
   initialMinistries,
   environmentStatus = null,
   initialTab = "organization",
@@ -141,6 +144,7 @@ export function PlatformSettingsWorkspace({
   initialClubMemberPhotos: ClubMemberPhotosSwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
   initialAiImages?: AiImageSettingsView;
+  initialWallet?: WalletSettingsView;
   initialMinistries: { ministries: HomepageMinistry[]; updatedAt: string | null; updatedByName: string | null };
   /** Computed on the server for a system administrator: configured / not configured / unknown, never a value. */
   environmentStatus?: EnvironmentStatus | null;
@@ -408,6 +412,8 @@ export function PlatformSettingsWorkspace({
       <div><DiscordAlertsPanel initial={initialDiscordAlerts} /></div>
 
       {initialAiImages && <AiImageSettingsPanel initial={initialAiImages} />}
+
+      {initialWallet && <div hidden={tab !== "alerts"}><WalletSettingsPanel initial={initialWallet} /></div>}
 
       <form className="form-stack" onSubmit={save}>
         <fieldset className="form-stack settings-fields" disabled={saving}>

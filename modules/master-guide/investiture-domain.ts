@@ -21,6 +21,8 @@ export type InvestitureRow = {
   approvedOn: string;
   startedOn: string;
   mentorName: string | null;
+  /** How many of the card's requirements are recorded, like "12 of 27". Shown on the page, not exported. */
+  checklist: string;
 };
 
 export type InvestitureFilters = { clubYear: string | null; from: string | null; to: string | null };

@@ -26,6 +26,7 @@ export const eventModuleKeys = [
   "baptism-follow-up",
   "recognitions",
   "constituency-session",
+  "wallet-passes",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -269,6 +270,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/constituency-session"],
     features: ["constituency-delegate-list"],
+  },
+  {
+    key: "wallet-passes",
+    cardKey: "wallet-passes",
+    title: "Wallet passes",
+    description: "An optional Add to Apple Wallet or Google Wallet button beside each ticket's QR code. Nothing shows until a system administrator has added an account on Platform settings. Email, printing and name lookup at check-in work as before.",
+    appliesTo: "any",
+    launcherGroup: "content-sales",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/wallet-passes"],
+    features: ["wallet-pass-buttons"],
   },
 ];
 
