@@ -1,5 +1,6 @@
+import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { SERVICES, checkService, describeShape, serviceUrl } from "../scripts/eadventist-check.mjs";
+import { SERVICES, askSignIn, checkService, describeShape, serviceUrl } from "../scripts/eadventist-check.mjs";
 
 const credentials = { email: "sample@example.org", password: "Sample:password-1", mask: "ANZZ" };
 const answer = (body: string, status = 200) => vi.fn(async () => new Response(body, { status }));
@@ -47,5 +48,28 @@ describe("eAdventist connection check (#246)", () => {
     expect(describeShape({ "person@example.org": 1 })[0].path).toBe("(hidden key)");
     const byName = Object.fromEntries(Array.from({ length: 90 }, (_, index) => [`Name${index}`, 1]));
     expect(describeShape(byName).map((field: { path: string }) => field.path)).toEqual(["(hidden key)"]);
+  });
+
+  it("hides a small set of records keyed by name", () => {
+    const paths = describeShape({ smith: { email: "a@example.org" }, jdoe: { email: "b@example.org" } })
+      .map((field: { path: string }) => field.path);
+    expect(paths).toEqual(["(hidden key)", "(hidden key).email"]);
+  });
+
+  it("stops after a refused sign-in", async () => {
+    expect((await checkService(SERVICES[0], credentials, answer("", 401))).stop).toBe(true);
+    expect((await checkService(SERVICES[0], credentials, answer("", 403))).stop).toBe(false);
+  });
+
+  it("never echoes the password, even when both lines arrive together", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    let shown = "";
+    output.on("data", (chunk) => { shown += String(chunk); });
+    const signIn = askSignIn(input, output);
+    input.write("sample@example.org\rSample:password-1\r");
+    await expect(signIn).resolves.toEqual({ email: "sample@example.org", password: "Sample:password-1" });
+    expect(shown).toContain("sample@example.org");
+    expect(shown).not.toContain("password-1");
   });
 });
