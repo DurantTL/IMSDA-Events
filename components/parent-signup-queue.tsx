@@ -61,6 +61,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
   // Staff override a decision; a change waiting for the director again is the director's.
   const canApprove = staff ? item.status === "DECLINED" && item.decided : item.status === "PENDING";
   const canDecline = staff ? item.status === "APPROVED" : item.status === "PENDING";
+  const settledByTick = (problem: ClassProblem) => problem.confirmable && confirmed.includes(problem.id);
 
   async function decide(decision: "APPROVE" | "DECLINE", skipClassIds: string[] = []) {
     if (staff && !reason.trim()) {
@@ -73,6 +74,15 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
         ? `${item.childName} is taken off the event's registration, including their classes. The parent gets an email.`
         : `The sign-up is cancelled and the parent gets an email. ${item.childName}'s place on the registration doesn't change.`,
       confirmLabel: item.addedToEvent ? `Remove ${item.childName}` : "Decline sign-up",
+      cancelLabel: "Keep as is",
+      destructive: true,
+    }))) return;
+    if (!staff && decision === "DECLINE" && !(await confirm({
+      title: `Decline ${item.childName}'s sign-up`,
+      body: item.onRegistration
+        ? `The parent gets an email. ${item.childName} stays on the registration as it is now.`
+        : `The parent gets an email. ${item.childName} is not added to the event.`,
+      confirmLabel: "Decline sign-up",
       cancelLabel: "Keep as is",
       destructive: true,
     }))) return;
@@ -94,7 +104,10 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
     });
     setBusy(null);
     if (!response.ok) {
-      setProblems(Array.isArray(response.body.classes) ? response.body.classes as ClassProblem[] : []);
+      const found = Array.isArray(response.body.classes) ? response.body.classes as ClassProblem[] : [];
+      setProblems(found);
+      // A confirmation the server can't accept is dropped. One it accepted isn't listed again, so it stays.
+      setConfirmed((current) => current.filter((id) => !found.some((problem) => problem.id === id && !problem.confirmable)));
       setError(typeof response.body.message === "string" ? response.body.message : "That could not be saved.");
       return;
     }
@@ -171,8 +184,8 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
                 </div>
               ))}
               <div className={styles.actions}>
-                <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("APPROVE", problems.map((problem) => problem.id).filter((id) => !confirmed.includes(id)))} type="button">
-                  {busy === "APPROVE" ? "Saving…" : problems.every((problem) => confirmed.includes(problem.id)) ? "Approve with the class" : "Approve without that class"}
+                <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("APPROVE", problems.filter((problem) => !settledByTick(problem)).map((problem) => problem.id))} type="button">
+                  {busy === "APPROVE" ? "Saving…" : problems.every(settledByTick) ? "Approve with the class" : "Approve without that class"}
                 </button>
               </div>
             </fieldset>

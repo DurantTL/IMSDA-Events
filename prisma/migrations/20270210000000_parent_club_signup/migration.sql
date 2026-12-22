@@ -38,6 +38,7 @@ CREATE TABLE "ClubParentSubmission" (
   "answers" JSONB NOT NULL DEFAULT '{}',
   "classOfferingIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
   "appliedClassOfferingIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
+  "leftOutClassOfferingIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
   "invitationId" TEXT,
   "relationship" TEXT NOT NULL DEFAULT '',
   "channel" "ClubParentAnswerChannel" NOT NULL DEFAULT 'PARENT_LINK',

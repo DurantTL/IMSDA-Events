@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { LockKeyhole } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
 import { ParentSignupForm } from "@/components/parent-signup-form";
+import styles from "@/components/parent-signup.module.css";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 import { resolveParentStatus } from "@/modules/parent-signups/public";
 import { signupStatusLabels, signupStatusTones } from "@/modules/parent-signups/domain";
@@ -56,7 +57,7 @@ export default async function ParentSignupStatusPage({ params }: { params: Promi
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
           <h1>{view.eventName}</h1>
-          <p><span className={`status-chip ${signupStatusTones[view.status]}`}>{signupStatusLabels[view.status]}</span></p>
+          <p><span className={`status-chip ${signupStatusTones[view.status]} ${styles.heroChip}`}>{signupStatusLabels[view.status]}</span></p>
           {view.status === "PENDING" && !view.approvedBefore && <p>The director hasn&apos;t approved this yet.</p>}
           {view.status === "PENDING" && view.approvedBefore && <p>{view.attendance === "GOING" ? "Your child is still signed up for this event. What was approved before stays as it is until the director approves your change." : "Your change is waiting for the director."}</p>}
           {view.status === "APPROVED" && <p>The director approved your sign-up.</p>}
@@ -65,6 +66,11 @@ export default async function ParentSignupStatusPage({ params }: { params: Promi
         </div>
       </section>
       <div className="public-manage-layout club-form-public">
+        {view.status !== "DECLINED" && view.leftOutClasses.length > 0 && (
+          <p className="inline-notice warning">
+            Not added to your child&apos;s classes: <span translate="no">{view.leftOutClasses.join(", ")}</span>. Contact your club&apos;s director with any questions.
+          </p>
+        )}
         {view.editable ? (
           <ParentSignupForm
             classes={view.classes}

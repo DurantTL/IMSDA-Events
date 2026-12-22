@@ -148,3 +148,10 @@
 .card > :global(.inline-notice) {
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
 }
+
+/* The status chip sits on the navy header: the neutral chip needs its own light surface to stay readable. */
+.heroChip:global(.status-chip.neutral) {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}

@@ -165,11 +165,10 @@ export function ParentSignupForm(props: Props) {
           : "Your sign-up was sent to the club. Nothing is final until the director approves it. Check your email for a private link to see the status or make a change.");
         return;
       }
+      if (typeof response.body.revision === "number") setRevision(response.body.revision);
       if (response.body.needsApproval === true) {
-        setRevision((current) => current + 1);
         setDone(savedMessage("The director has to approve your change before it counts."));
       } else if (response.body.notApproved === true) {
-        setRevision((current) => current + 1);
         setDone(savedMessage("This sign-up is still not approved. Contact your club's director."));
       } else {
         setDone(savedMessage());

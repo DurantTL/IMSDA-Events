@@ -280,13 +280,19 @@ export async function decideSubmission(
       if (applied) {
         await tx.clubParentSubmission.update({
           where: { id: submission.id },
-          data: { rosterMemberId: applied.memberId, classOfferingIds: applied.classOfferingIds, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now, addedToEvent: submission.addedToEvent || applied.added },
+          data: { rosterMemberId: applied.memberId, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now, addedToEvent: submission.addedToEvent || applied.added },
         });
       }
       const settled = await tx.clubParentSubmission.updateMany({
         where: { id: submission.id, revision: decision.revision },
         data: {
           status: decision.decision === "APPROVE" ? "APPROVED" : "DECLINED",
+          // Guarded by the revision: a parent's edit made while this ran keeps the parent's own choices.
+          ...(applied ? {
+            classOfferingIds: applied.classOfferingIds,
+            leftOutClassOfferingIds: [...new Set([...submission.leftOutClassOfferingIds, ...applied.leftOutClassOfferingIds])]
+              .filter((id) => !applied.classOfferingIds.includes(id)),
+          } : { leftOutClassOfferingIds: [] }),
           decidedAt: now,
           declineReason: decision.decision === "DECLINE" ? decision.reason : "",
           staffOverrideReason: override ? decision.reason : "",

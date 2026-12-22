@@ -14531,6 +14531,8 @@ model ClubParentSubmission {
   addedToEvent            Boolean                    @default(false)
   /// The classes the last approval put on the registration or draft.
   appliedClassOfferingIds String[]                   @default([])
+  /// Chosen classes an approval left out, shown to the parent until they change their classes.
+  leftOutClassOfferingIds String[]                   @default([])
   revision                Int                        @default(1)
   statusTokenHash         String?                    @unique
   /// The outbox message that carries the private status link.

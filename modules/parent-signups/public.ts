@@ -374,6 +374,7 @@ export async function resolveParentStatus(statusToken: string, now = new Date())
     needsBirthDate: submission.invitationId !== null && submission.sealedBirthDate !== null,
     definition: parentSections(context, now),
     classes: context.classes,
+    leftOutClasses: submission.leftOutClassOfferingIds.map((id) => context.classes.find((option) => option.id === id)?.label ?? "A class"),
     values: {
       revision: submission.revision,
       childFirstName: submission.childFirstName,
@@ -444,6 +445,7 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
           sealedBirthDate: birthDate ? sealBirthDate(birthDate) : null,
           gender: input.gender,
           classOfferingIds,
+          ...(sameChoices(classOfferingIds, submission.classOfferingIds) ? {} : { leftOutClassOfferingIds: [] }),
           ...(heldByConference ? {} : { status: "PENDING" as const, declineReason: "" }),
           revision: { increment: 1 },
         } : {}),
@@ -465,5 +467,5 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
   if (submission.firstApprovedAt && submission.rosterMemberId) {
     await applyContactAnswers(submission.organizationId, submission.eventId, submission.rosterMemberId, contactChanges);
   }
-  return { ok: true, needsApproval: major && !heldByConference, notApproved: heldByConference };
+  return { ok: true, needsApproval: major && !heldByConference, notApproved: heldByConference, revision: submission.revision + (major ? 1 : 0) };
 }

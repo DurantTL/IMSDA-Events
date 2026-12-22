@@ -333,11 +333,17 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
   // A class left out of this approval: what the child already has in that session stays as it is.
   const skipped = new Set(options.skipClassIds ?? []);
   const sessionKeyOf = await classSessionKeys(eventId);
-  const skippedSessions = new Set([...skipped].map(sessionKeyOf));
-  const keptApplied = identified.submission.appliedClassOfferingIds.filter((id) => skippedSessions.has(sessionKeyOf(id)));
+  const clashes = (a: string, b: string) => {
+    const [first, second] = [sessionKeyOf(a), sessionKeyOf(b)];
+    return first === second || first === "ALL" || second === "ALL";
+  };
+  const chosen = identified.submission.classOfferingIds.filter((id) => !skipped.has(id));
+  const keptApplied = identified.submission.appliedClassOfferingIds.filter((id) => (
+    [...skipped].some((other) => clashes(id, other)) && !chosen.some((other) => other !== id && clashes(id, other))
+  ));
   const submission = {
     ...identified.submission,
-    classOfferingIds: identified.submission.classOfferingIds.filter((id) => !skipped.has(id)),
+    classOfferingIds: chosen,
     appliedClassOfferingIds: identified.submission.appliedClassOfferingIds.filter((id) => !keptApplied.includes(id)),
   };
   const settings = await getTeamSettings(eventId);
@@ -454,10 +460,13 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
     const appliedClassOfferingIds = target.kind === "REGISTRATION"
       ? await applyToRegistration(submission, actor, target.teamKey, person, options, now)
       : await applyToDraft(submission, actor, target.draftKey, memberId, now);
+    // An earlier class that stays in place of one left out is still this sign-up's, or a later approval would drop it.
+    const stillHeld = keptApplied.filter((id) => placement?.classOfferingIds.includes(id));
     return {
       memberId,
-      appliedClassOfferingIds: [...new Set([...appliedClassOfferingIds, ...keptApplied])],
-      classOfferingIds: submission.classOfferingIds,
+      appliedClassOfferingIds: [...new Set([...appliedClassOfferingIds, ...stillHeld])],
+      classOfferingIds: [...new Set([...submission.classOfferingIds, ...stillHeld])],
+      leftOutClassOfferingIds: raw.classOfferingIds.filter((id) => skipped.has(id)),
       added: placement === null,
     };
   } catch (error) {

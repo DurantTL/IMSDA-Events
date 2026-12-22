@@ -63,7 +63,7 @@ async function cleanup() {
   await prisma.clubEventRegistration.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.registration.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
-  await prisma.honor.deleteMany({ where: { id: `${P}_honor` } });
+  await prisma.honor.deleteMany({ where: { id: { in: [`${P}_honor`, `${P}_honor_two`] } } });
   const people = (await prisma.clubRosterMember.findMany({ where: { organizationId: { in: [draftClub, registeredClub] } }, select: { personId: true } })).map((row) => row.personId);
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: [draftClub, registeredClub] } } });
   await prisma.organization.deleteMany({ where: { id: { in: [draftClub, registeredClub] } } });
@@ -285,6 +285,44 @@ async function main() {
   }
   assert(await seated() === 1, "both taken off again");
   console.log("ok  class rules: refused before any write, then approved without or with confirmation");
+
+  // A class left out of a later approval: the earlier one stays, through the next approval too.
+  const otherOfferingId = `${P}_offering_two`;
+  await prisma.honor.create({ data: { id: `${P}_honor_two`, code: "PSU-002", name: "Second Sign-up Honor", normalizedName: "second sign-up honor psu" } });
+  await prisma.honorOffering.create({ data: { id: otherOfferingId, eventId, honorId: `${P}_honor_two`, sessionId: session.id, span: "SINGLE_SESSION", capacity: 5, minimumClassLevel: "GUIDE" } });
+  await parents.submitParentSignup(second.token, child(second.key, "Keepkid", picks), now);
+  const keepItem = async () => (await review.getDirectorQueue(registeredClub, eventId)).items.find((item) => item.childName.includes("Keepkid"))!;
+  const approveKeep = async (extra: { skipClassIds?: string[] } = {}) => {
+    const item = await keepItem();
+    await review.decideSubmission({ eventId, organizationId: registeredClub }, item.id, { decision: "APPROVE", revision: item.revision, reason: "", ...extra }, director, now);
+  };
+  await approveKeep();
+  const keepId = (await keepItem()).id;
+  const keepToken = `${P}-status-token-synthetic-0002`;
+  await prisma.clubParentSubmission.update({ where: { id: keepId }, data: { statusTokenHash: hashOpaqueToken(keepToken) } });
+  const keepEdit = async (change: (values: Awaited<ReturnType<typeof parents.resolveParentStatus>>["values"]) => object) => {
+    const view = await parents.resolveParentStatus(keepToken, now);
+    return parents.editParentSignup(keepToken, { ...view.values, ...change(view.values) }, now);
+  };
+  await keepEdit(() => ({ classOfferingIds: [otherOfferingId] }));
+  await expectCode(approveKeep(), "CLASS_RULE", "the new class is refused");
+  await approveKeep({ skipClassIds: [otherOfferingId] });
+  const heldClasses = async () => (await prisma.honorEnrollment.findMany({ where: { offeringId: { in: [offeringId, otherOfferingId] }, registration: { clubRegistration: { organizationId: registeredClub } } }, select: { offeringId: true } })).map((row) => row.offeringId);
+  assert(JSON.stringify(await heldClasses()) === JSON.stringify([offeringId]), "the earlier class stays");
+  const afterSkip = await parents.resolveParentStatus(keepToken, now);
+  assert(JSON.stringify(afterSkip.values.classOfferingIds) === JSON.stringify([offeringId]), "and the sign-up records it");
+  assert(afterSkip.leftOutClasses.some((label) => label.includes("Second Sign-up Honor")), "the parent is told which class was left out");
+  const changed = await keepEdit((values) => ({ answers: { ...values.answers, shirt_note: "Large" } }));
+  assert(changed.revision === afterSkip.values.revision + 1, "the edit returns the new revision");
+  await approveKeep();
+  assert(JSON.stringify(await heldClasses()) === JSON.stringify([offeringId]), "a later approval does not remove it");
+  const keepDecided = await keepItem();
+  await review.decideSubmission({ eventId }, keepDecided.id, { decision: "DECLINE", revision: keepDecided.revision, reason: "Synthetic override reason" }, conference, now);
+  assert(await seated() === 1, "taken off again");
+  const contactOnly = await keepEdit((values) => ({ parentPhone: values.parentPhone === "(515) 555-0103" ? "(515) 555-0104" : "(515) 555-0103" }));
+  assert(contactOnly.notApproved && contactOnly.revision === (await keepItem()).revision, "a contact edit on a held sign-up keeps its revision");
+  await keepEdit(() => ({ parentPhone: "(515) 555-0105" }));
+  console.log("ok  left-out class: earlier class kept and recorded, parent told, revisions match");
 
   // 6. Completion invitations: one child, one event, one use, and nothing from the roster beyond the first name.
   const invitations = await import("../modules/parent-signups/invitations");
