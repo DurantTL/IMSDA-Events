@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
 import { PhoneInput, phoneBlockingMessage } from "@/components/phone-input";
@@ -27,10 +27,15 @@ const fieldId = (key: FieldKey) => `visiting_${key}`;
 const errorId = (key: FieldKey) => `visiting_${key}_error`;
 
 /** The confirmation, shown right after sending and again when the director reopens the used link. */
-export function VisitingClubSent({ eventName, requestStatus = "PENDING", onAnother }: { eventName: string; requestStatus?: VisitingClubStatusValue; onAnother?: () => void }) {
+export function VisitingClubSent({ eventName, requestStatus = "PENDING", onAnother, takeFocus = false }: { eventName: string; requestStatus?: VisitingClubStatusValue; onAnother?: () => void; takeFocus?: boolean }) {
+  // Right after sending, the form is gone; focus moves here so a keyboard user isn't sent to the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takeFocus) heading.current?.focus();
+  }, [takeFocus]);
   return (
     <section className="public-manage-card" role="status">
-      <h2>{requestStatus === "APPROVED" ? "Request approved" : requestStatus === "DECLINED" ? "Request not approved" : "Request sent"}</h2>
+      <h2 ref={heading} tabIndex={-1}>{requestStatus === "APPROVED" ? "Request approved" : requestStatus === "DECLINED" ? "Request not approved" : "Request sent"}</h2>
       <p className={styles.intro}>
         {requestStatus === "APPROVED"
           ? `Your club was approved for ${eventName}. Sign in to your account to register it.`
@@ -187,7 +192,7 @@ export function VisitingClubRequestForm({
     return (
       <>
         {alreadySent}
-        <VisitingClubSent eventName={eventName} onAnother={shared ? sendAnother : undefined} />
+        <VisitingClubSent takeFocus eventName={eventName} onAnother={shared ? sendAnother : undefined} />
       </>
     );
   }

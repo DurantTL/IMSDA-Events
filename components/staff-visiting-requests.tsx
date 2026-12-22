@@ -75,7 +75,11 @@ export function StaffVisitingRequests({ requests, query }: { requests: VisitingR
                 <caption className="sr-only">Visiting club requests</caption>
                 <thead role="rowgroup">
                   <tr role="row">
-                    {VISITING_SORT_COLUMNS.map((column) => <ColumnHeader column={column} key={column} label={SORT_LABELS[column].label} sorting={sorting} />)}
+                    <ColumnHeader column="club" label="Club" sorting={sorting} />
+                    <ColumnHeader column="director" label="Director" sorting={sorting} />
+                    <ColumnHeader column="event" label="Event" sorting={sorting} />
+                    <ColumnHeader column="submitted" label="Submitted" sorting={sorting} />
+                    <ColumnHeader column="status" label="Status" sorting={sorting} />
                     <th role="columnheader" scope="col"><span className="sr-only">Open</span></th>
                   </tr>
                 </thead>

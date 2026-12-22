@@ -93,8 +93,8 @@ export function StaffVisitingSharedLinks({ links }: { links: VisitingSharedLinkR
               </div>
               {link.url ? (
                 <>
-                  <div className={styles.sharedUrl} translate="no">
-                    <CopyApplicationLink label="Copy link" noun="sign-up link" url={link.url} />
+                  <div className={styles.sharedUrl}>
+                    <CopyApplicationLink key={link.url} label="Copy link" noun="sign-up link" url={link.url} />
                   </div>
                   <div className={styles.actions}>
                     <button className="secondary-button" disabled={busy} onClick={() => void change(link, "replace")} type="button">Replace link<span className="sr-only">{` for ${link.eventName}, starts ${link.startsOn}`}</span></button>
