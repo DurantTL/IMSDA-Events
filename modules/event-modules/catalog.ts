@@ -27,6 +27,7 @@ export const eventModuleKeys = [
   "recognitions",
   "constituency-session",
   "wallet-passes",
+  "camp-store",
   "online-sessions",
 ] as const;
 
@@ -283,6 +284,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/wallet-passes"],
     features: ["wallet-pass-buttons"],
+  },
+  {
+    key: "camp-store",
+    cardKey: "camp-store",
+    title: "Camp store",
+    description: "List what the camp store sells with its price, and keep count of the stock: what arrived, count corrections and damaged or lost items. No sales or money are recorded. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "content-sales",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/camp-store"],
+    features: ["camp-store-stock"],
   },
   {
     key: "online-sessions",

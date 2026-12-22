@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { reconcileRegistrationLedger } from "@/modules/ledger/reconciliation";
+import { reconcilePaymentAllocations, reconcileRegistrationLedger } from "@/modules/ledger/reconciliation";
 
 function client(registrations: Array<{ id: string; confirmationCode: string; status: string; totalAmount: string }>, entries: Array<{ registrationId: string; amountCents: number }>) {
   return {
@@ -58,5 +58,31 @@ describe("shadow reconciliation", () => {
     await reconcileRegistrationLedger(db as never, { eventId: "e1" });
     expect(Object.keys(db.registration)).toEqual(["findMany"]);
     expect(Object.keys(db.registrationLedgerEntry)).toEqual(["findMany"]);
+  });
+});
+
+describe("payment allocation shadow check", () => {
+  function client(payments: Array<{ registrationId: string; amount: string }>, allocations: Array<{ registrationId: string; amountCents: number }>) {
+    return {
+      payment: { findMany: vi.fn(async () => payments) },
+      paymentAllocation: { findMany: vi.fn(async () => allocations) },
+      registration: { findMany: vi.fn(async () => [{ id: "a", confirmationCode: "A" }]) },
+    };
+  }
+
+  it("passes when the allocations add up, several payments and rows included", async () => {
+    const db = client(
+      [{ registrationId: "a", amount: "50.00" }, { registrationId: "a", amount: "25.00" }],
+      [{ registrationId: "a", amountCents: 4_000 }, { registrationId: "a", amountCents: 1_000 }, { registrationId: "a", amountCents: 2_500 }],
+    );
+    expect(await reconcilePaymentAllocations(db as never, { eventId: "e1" })).toEqual({ failing: [] });
+    expect(db.registration.findMany).not.toHaveBeenCalled();
+  });
+
+  it("reports the difference, and counts only succeeded payments", async () => {
+    const db = client([{ registrationId: "a", amount: "50.00" }], [{ registrationId: "a", amountCents: 4_000 }]);
+    const { failing } = await reconcilePaymentAllocations(db as never, { eventId: "e1" });
+    expect(failing).toEqual([{ registrationId: "a", confirmationCode: "A", paidCents: 5_000, allocatedCents: 4_000, differenceCents: 1_000 }]);
+    expect(db.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { eventId: "e1", status: "SUCCEEDED" } }));
   });
 });

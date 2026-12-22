@@ -1,0 +1,112 @@
+.panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-weight: 700;
+  font-size: max(var(--type-staff-floor, 0px), 1rem);
+}
+
+/* Room above the new key when it is scrolled to. */
+.newKeyHeading {
+  scroll-margin-top: 80px;
+}
+
+.text {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  max-width: 32rem;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.field input {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.group[aria-invalid="true"] {
+  border: 1px solid var(--coral);
+  border-radius: var(--radius-card);
+  padding: 8px;
+}
+
+.group legend {
+  padding: 0;
+  font-weight: 700;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+.events {
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions button {
+  min-height: 44px;
+}
+
+.secret {
+  display: block;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

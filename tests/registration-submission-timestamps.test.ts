@@ -78,6 +78,7 @@ function registrationRecord(status: "DRAFT" | "SUBMITTED", submitted: Date | nul
 function fixture(status: "DRAFT" | "SUBMITTED", submitted: Date | null) {
   let registration = registrationRecord(status, submitted);
   const tx = {
+    $queryRaw: vi.fn().mockResolvedValue([{ totalAmount: 100 }]),
     person: {
       upsert: vi.fn().mockResolvedValue(registration.accountHolderPerson),
       create: vi.fn().mockResolvedValue(registration.accountHolderPerson),
@@ -99,7 +100,7 @@ function fixture(status: "DRAFT" | "SUBMITTED", submitted: Date | null) {
     registrationAttendee: {
       update: vi.fn().mockResolvedValue({}),
     },
-    registrationLedgerEntry: { create: vi.fn().mockResolvedValue({ id: "ledger_1" }) },
+    registrationLedgerEntry: { create: vi.fn().mockResolvedValue({ id: "ledger_1" }), createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     user: { findUnique: vi.fn().mockResolvedValue({ displayName: "Staff Sample" }) },
     auditLog: {
       create: vi.fn().mockResolvedValue({}),

@@ -31,6 +31,7 @@ import {
 import { classSlotConflict, normalizeHonorText } from "@/modules/honors/domain";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { loadMealDefinitions, createMealDefinitions } from "@/modules/meals/clone-repository";
+import { parseEventWebsiteMenu } from "@/modules/events/website";
 import { createDraftLookFromCarry, loadPublishedLookForCarry } from "@/modules/registration-themes/carry-repository";
 import { shiftMealDefinitions } from "@/modules/meals/clone-domain";
 import { calendarDayDifference, normalizeLocationName, shiftLocationsForClone } from "@/modules/event-locations/domain";
@@ -82,6 +83,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       audience: true, billingMode: true,
       waitlistEnabled: true, autoPromoteWaitlist: true, collectsShirtSizes: true, checksAdultBackgrounds: true,
       hostedPaymentLinkEnabled: true, operationalPacketConfig: true,
+      website: { select: { isEnabled: true, menu: true } },
     },
   });
   if (!event) return null;
@@ -164,6 +166,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
         },
       } : {}),
     },
+    website: event.website ? { isEnabled: event.website.isEnabled, menu: parseEventWebsiteMenu(event.website.menu) } : null,
     contentSections: sections.map((section) => ({
       kind: section.kind as SourceConfiguration["contentSections"][number]["kind"],
       title: section.title, body: section.body, position: section.position,
@@ -439,6 +442,9 @@ export async function cloneEvent(actorUserId: string, rawInput: unknown) {
           skipped.assetLinks += section.assetLinkCount;
         }
         copied.contentSections = copiedSections;
+        if (config.website) {
+          await tx.eventWebsite.create({ data: { eventId: event.id, isEnabled: config.website.isEnabled, menu: config.website.menu } });
+        }
       }
 
       // Meal definitions before the forms: a copied ticket field takes its price from the new event's meal plan (#210).

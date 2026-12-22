@@ -29,6 +29,8 @@ describe("health data stays out of exports, the check-in book, communications an
       "app/api/internal/outbox/sweep/route.ts",
       // #892 station check-in; imports only snapshot-hooks.
       "app/api/check-in-station/check-in/route.ts",
+      // #238 outside API check-in; imports only snapshot-hooks, as the desk route does.
+      "app/api/v1/events/[eventId]/check-ins/route.ts",
       // Shows the "Import health records" link only when the feature is on (#878); it imports the flag and nothing else.
       "app/(workspace)/admin/organizations/page.tsx",
       // Shows the "Import health records" card only while the feature is on (#1568); flag only.

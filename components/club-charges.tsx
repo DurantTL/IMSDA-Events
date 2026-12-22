@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Ban, Copy, Link2, Mail, Plus } from "lucide-react";
 import { EmailInput } from "@/components/email-input";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -15,8 +15,10 @@ import { dollarsToCents } from "@/modules/club-ledger/domain";
 import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeRefundLabels, clubChargeStatusLabels, clubChargeStatusTones } from "@/modules/club-payments/charge-domain";
 import { clubPaymentProviderLabels } from "@/modules/club-payments/domain";
 import { formatCents } from "@/modules/payments/format-cents";
-import type { ClubChargesPage } from "@/modules/club-payments/charge-repository";
-import { Money } from "@/components/exact-value";
+import type { ClubChargeRow, ClubChargesPage, ClubPaymentPlanRow, PlanEmailStatus } from "@/modules/club-payments/charge-repository";
+import { ClubPaymentPlanForm } from "@/components/club-payment-plan-form";
+import { formatLongDate } from "@/modules/calendar/domain";
+import { EmailValue, ExactValue, Money } from "@/components/exact-value";
 import styles from "./club-charges.module.css";
 
 /**
@@ -35,7 +37,7 @@ class RequestError extends Error {
 
 async function send(url: string, body?: unknown) {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const result = await response.json().catch(() => ({})) as { message?: string; issues?: Issue[]; charge?: { payUrl: string }; link?: { payUrl: string } };
+  const result = await response.json().catch(() => ({})) as { message?: string; issues?: Issue[]; charge?: { payUrl: string }; link?: { payUrl: string }; cancelled?: number; leftAlone?: number };
   if (!response.ok) throw new RequestError(result.message ?? "That could not be done.", result.issues);
   return result;
 }
@@ -63,10 +65,20 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
   const [emailFor, setEmailFor] = useState<string | null>(null);
   const [emailTo, setEmailTo] = useState("");
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const [cancelPlanId, setCancelPlanId] = useState<string | null>(null);
+  /** The result of cancelling a plan's unpaid payments, shown by that plan. */
+  const [planResult, setPlanResult] = useState<{ planId: string; message: string } | null>(null);
+  // The button that was used goes away with the unpaid parts, so keyboard focus moves to the result. This runs after the
+  // dialog has given focus back.
+  const planResultRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (planResult) planResultRef.current?.focus();
+  }, [planResult]);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   // An address only counts while its email form is still on screen.
-  const emailFormOpen = emailFor !== null && page.charges.some((charge) => charge.id === emailFor && !charge.paymentInProgress);
+  const allCharges = [...page.charges, ...page.plans.flatMap((plan) => plan.parts)];
+  const emailFormOpen = emailFor !== null && allCharges.some((charge) => charge.id === emailFor && !charge.paymentInProgress);
   const dirty = description !== "" || amount !== "" || rosterMemberId !== "" || (emailFormOpen && emailTo !== "");
   useUnsavedChangesGuard(dirty, "You have an unsaved charge or email address. Leave this page and discard it?");
 
@@ -171,6 +183,29 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     }
   }
 
+  async function cancelPlan(planId: string) {
+    setError("");
+    setDone("");
+    setPlanResult(null);
+    setBusy(`cancel:${planId}`);
+    try {
+      const response = await send(`${base.replace(/charges$/, "plans")}/${encodeURIComponent(planId)}/cancel`);
+      setCancelPlanId(null);
+      setShown(null);
+      setPlanResult({
+        planId,
+        message: response.leftAlone
+          ? `Cancelled ${response.cancelled} unpaid ${response.cancelled === 1 ? "payment" : "payments"}. ${response.leftAlone} ${response.leftAlone === 1 ? "has" : "have"} a card payment being confirmed and ${response.leftAlone === 1 ? "was" : "were"} left as it is. Check again in a few minutes.`
+          : "Cancelled the unpaid payments. Their pay links no longer work.",
+      });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "That could not be done.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url);
@@ -189,6 +224,92 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     </div>
   ) : null;
 
+  /** One charge, or one part of a plan: the same amounts, status and actions. `name` tells the action buttons apart. */
+  const chargeItem = (charge: ClubChargeRow, heading: ReactNode, name = charge.description, note: ReactNode = null) => (
+    <li className={styles.charge} key={charge.id}>
+      {heading}
+      <span className={`status-chip ${styles.chip} ${charge.refundState === "FULL" ? "neutral" : clubChargeStatusTones[charge.status]}`}>{charge.refundState === "FULL" ? clubChargeRefundLabels.FULL : clubChargeStatusLabels[charge.status]}</span>
+      <p className={styles.amount}>
+        <Money cents={charge.amountCents} />
+        {charge.payerPaysCardFee ? <> (payer total with card fee <Money cents={charge.quote.totalCents} />)</> : " (club pays the card fee)"}
+      </p>
+      <p className={styles.meta}>{charge.memberName ? <>For <ExactValue>{charge.memberName}</ExactValue>, </> : null}{[`Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null, charge.refundState !== "NONE" ? `${charge.refundState === "FULL" ? "refunded" : "partly refunded"} ${formatCents(charge.refundedCents)}${charge.refundedAt ? ` on ${day(charge.refundedAt)}` : ""}` : null].filter(Boolean).join(", ")}</p>
+      {note}
+      {charge.status === "OPEN" && (
+        <>
+          {charge.paymentInProgress && <p className="inline-notice">A card payment is being confirmed. Cancelling, new links and emailing the link are paused until it is.</p>}
+          <div className={styles.actions}>
+            <button aria-label={`Make a new pay link for ${name}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => void newLink(charge.id)} type="button">
+              <Link2 aria-hidden="true" size={16} /> {busy === `link:${charge.id}` ? "Making…" : "New pay link"}
+            </button>
+            <button aria-label={`Email the pay link for ${name}`} className="secondary-button" disabled={charge.paymentInProgress} onClick={() => { setEmailFor(emailFor === charge.id ? null : charge.id); setEmailTo(""); }} type="button">
+              <Mail aria-hidden="true" size={16} /> Email link
+            </button>
+            <button aria-label={`Cancel ${name}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => setCancelId(charge.id)} type="button">
+              <Ban aria-hidden="true" size={16} /> Cancel charge
+            </button>
+          </div>
+          {linkBox(charge.id)}
+          {emailFor === charge.id && !charge.paymentInProgress && (
+            <form className={styles.form} noValidate onSubmit={(event) => void email(event, charge.id)}>
+              <div className={styles.field}>
+                <label htmlFor={`club-charge-email-${charge.id}`}>Send the link to</label>
+                <EmailInput autoComplete="off" id={`club-charge-email-${charge.id}`} label="Email" onValueChange={setEmailTo} value={emailTo} />
+                <small className={styles.help}>It is sent in your club&apos;s name and makes a new link, so a link you copied earlier stops working.</small>
+              </div>
+              <div className={styles.actions}>
+                <SubmitButton icon={<Mail aria-hidden="true" size={16} />} label="Send link" submitting={busy === `email:${charge.id}`} submittingLabel="Sending…" />
+              </div>
+            </form>
+          )}
+        </>
+      )}
+    </li>
+  );
+
+  const emailLine = (email: PlanEmailStatus | null, what: "Link" | "Reminder", open: boolean) => {
+    if (!email) return null;
+    // Nothing to fix on a part that is paid or cancelled.
+    if (email.state === "UNDELIVERED") {
+      return open ? <p className="inline-notice error">{`The ${what === "Link" ? "link" : "reminder"} email couldn't be delivered. Use Email link to send it to another address. To change the address for later payments, cancel the unpaid payments and make a new plan.`}</p> : null;
+    }
+    return <p className={styles.meta}>{email.state === "QUEUED" ? `${what} email queued` : `${what} emailed ${day(email.at)}`}</p>;
+  };
+
+  const planItem = (plan: ClubPaymentPlanRow) => (
+    <li className={styles.plan} key={plan.id}>
+      <h4 className={styles.title}>{plan.description}</h4>
+      <p className={styles.amount}>
+        <span>Paid </span><Money cents={plan.paidCents} /><span>, left </span><Money cents={plan.leftCents} /><span> of </span><Money cents={plan.totalCents} />
+        {plan.refundedCents > 0 ? <><span>, refunded </span><Money cents={plan.refundedCents} /></> : null}
+      </p>
+      <p className={styles.meta}>
+        {plan.memberName ? <><span>For </span><ExactValue>{plan.memberName}</ExactValue><span>, </span></> : null}
+        <span>{`Made ${day(plan.createdAt)}`}</span>
+        {plan.payerEmail ? <><span>, emails go to </span><EmailValue address={plan.payerEmail} /></> : null}
+        {plan.cancelledAt ? <span>{`, unpaid payments cancelled ${day(plan.cancelledAt)}`}</span> : null}
+      </p>
+      <ol className={styles.list}>
+        {plan.parts.map((part) => {
+          const label = `Payment ${part.sequence} of ${plan.partCount}`;
+          return chargeItem(part, <h5 className={styles.title}>{`${label}, due ${formatLongDate(part.dueDate)}`}</h5>, `${label} for ${plan.description}`, <>{emailLine(part.dueEmail, "Link", part.status === "OPEN")}{emailLine(part.reminderEmail, "Reminder", part.status === "OPEN")}</>);
+        })}
+      </ol>
+      {plan.parts.some((part) => part.status === "OPEN") && (
+        <div className={styles.actions}>
+          <button aria-label={`Cancel unpaid payments for ${plan.description}`} className="secondary-button" disabled={busy !== null} onClick={() => setCancelPlanId(plan.id)} type="button">
+            <Ban aria-hidden="true" size={16} /> Cancel unpaid payments
+          </button>
+        </div>
+      )}
+      {planResult?.planId === plan.id && (
+        <div ref={planResultRef} tabIndex={-1}>
+          <FormMessage message={planResult.message} tone="success" />
+        </div>
+      )}
+    </li>
+  );
+
   return (
     <div className={styles.stack}>
       {page.canCreate ? (
@@ -204,7 +325,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
             <div className={styles.field}>
               <label htmlFor="club-charge-amount">Amount</label>
               <input id="club-charge-amount" inputMode="decimal" onChange={(event) => setField("amount", event.target.value)} type="text" value={amount} {...fieldErrorProps("club-charge-amount-error", fieldErrors.amount, "club-charge-amount-help")} />
-              <small id="club-charge-amount-help">Your club&apos;s price, like 25.00.</small>
+              <small className={styles.help} id="club-charge-amount-help">Your club&apos;s price, like 25.00.</small>
               <FieldError id="club-charge-amount-error">{fieldErrors.amount}</FieldError>
             </div>
             <div className={styles.field}>
@@ -227,51 +348,20 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
       ) : (
         <p className="inline-notice">New charges can be made once the conference has approved your {page.provider ? clubPaymentProviderLabels[page.provider] : "payment"} connection.</p>
       )}
+      {page.canCreate && <ClubPaymentPlanForm organizationId={organizationId} roster={page.roster} today={page.today} />}
       <FormMessage message={error || done} tone={error ? "error" : "success"} />
+      {page.plans.length > 0 && (
+        <>
+          <h3 className={styles.panelTitle}>Payment plans</h3>
+          <ul className={styles.list}>{page.plans.map(planItem)}</ul>
+        </>
+      )}
+      <h3 className={styles.panelTitle}>Single charges</h3>
       {page.charges.length === 0 ? (
         <p className={`inline-notice ${styles.empty}`}>No charges yet.</p>
       ) : (
         <ul className={styles.list}>
-          {page.charges.map((charge) => (
-            <li className={styles.charge} key={charge.id}>
-              <h3 className={styles.title}>{charge.description}</h3>
-              <span className={`status-chip ${styles.chip} ${charge.refundState === "FULL" ? "neutral" : clubChargeStatusTones[charge.status]}`}>{charge.refundState === "FULL" ? clubChargeRefundLabels.FULL : clubChargeStatusLabels[charge.status]}</span>
-              <p className={styles.amount}>
-                <Money cents={charge.amountCents} />
-                {charge.payerPaysCardFee ? <> (payer total with card fee <Money cents={charge.quote.totalCents} />)</> : " (club pays the card fee)"}
-              </p>
-              <p className={styles.meta}>{[charge.memberName ? `For ${charge.memberName}` : null, `Made ${day(charge.createdAt)}`, charge.paidAt ? `paid ${day(charge.paidAt)}` : null, charge.refundState !== "NONE" ? `${charge.refundState === "FULL" ? "refunded" : "partly refunded"} ${formatCents(charge.refundedCents)}${charge.refundedAt ? ` on ${day(charge.refundedAt)}` : ""}` : null].filter(Boolean).join(", ")}</p>
-              {charge.status === "OPEN" && (
-                <>
-                  {charge.paymentInProgress && <p className="inline-notice">A card payment is being confirmed. Cancelling, new links and emailing the link are paused until it is.</p>}
-                  <div className={styles.actions}>
-                    <button aria-label={`Make a new pay link for ${charge.description}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => void newLink(charge.id)} type="button">
-                      <Link2 aria-hidden="true" size={16} /> {busy === `link:${charge.id}` ? "Making…" : "New pay link"}
-                    </button>
-                    <button aria-label={`Email the pay link for ${charge.description}`} className="secondary-button" disabled={charge.paymentInProgress} onClick={() => { setEmailFor(emailFor === charge.id ? null : charge.id); setEmailTo(""); }} type="button">
-                      <Mail aria-hidden="true" size={16} /> Email link
-                    </button>
-                    <button aria-label={`Cancel ${charge.description}`} className="secondary-button" disabled={busy !== null || charge.paymentInProgress} onClick={() => setCancelId(charge.id)} type="button">
-                      <Ban aria-hidden="true" size={16} /> Cancel charge
-                    </button>
-                  </div>
-                  {linkBox(charge.id)}
-                  {emailFor === charge.id && !charge.paymentInProgress && (
-                    <form className={styles.form} noValidate onSubmit={(event) => void email(event, charge.id)}>
-                      <div className={styles.field}>
-                        <label htmlFor={`club-charge-email-${charge.id}`}>Send the link to</label>
-                        <EmailInput autoComplete="off" id={`club-charge-email-${charge.id}`} label="Email" onValueChange={setEmailTo} value={emailTo} />
-                        <small>It is sent in your club&apos;s name and makes a new link, so a link you copied earlier stops working.</small>
-                      </div>
-                      <div className={styles.actions}>
-                        <SubmitButton icon={<Mail aria-hidden="true" size={16} />} label="Send link" submitting={busy === `email:${charge.id}`} submittingLabel="Sending…" />
-                      </div>
-                    </form>
-                  )}
-                </>
-              )}
-            </li>
-          ))}
+          {page.charges.map((charge) => chargeItem(charge, <h4 className={styles.title}>{charge.description}</h4>))}
         </ul>
       )}
       <ConfirmDialog
@@ -286,6 +376,19 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
         title="Cancel this charge?"
       >
         <p>The pay link stops working right away. Nothing has been charged. The change is recorded.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        busy={busy?.startsWith("cancel:") ?? false}
+        busyLabel="Cancelling…"
+        confirmLabel="Cancel unpaid payments"
+        destructive
+        error={error}
+        onCancel={() => setCancelPlanId(null)}
+        onConfirm={() => { if (cancelPlanId) void cancelPlan(cancelPlanId); }}
+        open={cancelPlanId !== null}
+        title="Cancel the unpaid payments?"
+      >
+        <p>Their pay links stop working and no more emails are sent. Payments already made stay paid. The change is recorded.</p>
       </ConfirmDialog>
     </div>
   );
