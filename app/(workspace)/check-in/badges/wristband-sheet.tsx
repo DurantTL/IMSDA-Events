@@ -5,28 +5,22 @@ import styles from "./wristband-sheet.module.css";
 /**
  * Printable Avery Presta 94203 wristband sheets (#683). Each label has the QR
  * code on the left and the child's name on the right. `qrSources` maps each QR
- * payload to its rendered image. While `final` is false the café value is not
- * configured: every label and every sheet is stamped SAMPLE, and on paper the sheets
- * are replaced by a "not printable" line.
+ * payload to its rendered image. The QR text is the registration's confirmation
+ * code (uppercase), which the café scanner matches to a meal ticket's reg_id.
  */
 export function WristbandSheets({
   sheets,
   qrSources,
-  final,
 }: {
   sheets: Array<Array<WristbandLabel | null>>;
   qrSources: Record<string, string>;
-  final: boolean;
 }) {
   return (
     <div className="badge-sheet-stack">
-      {!final && (
-        <p className={styles.printBlocked}>Not printable: café value not set up</p>
-      )}
       {sheets.map((sheet, sheetIndex) => (
         <section
           aria-label={`Wristband sheet ${sheetIndex + 1}`}
-          className={`badge-sheet badge-sheet-avery-presta-94203 ${styles.sheet}${final ? "" : ` ${styles.draft}`}`}
+          className="badge-sheet badge-sheet-avery-presta-94203"
           key={`sheet-${sheetIndex + 1}`}
         >
           {sheet.map((label, slotIndex) => (
@@ -49,7 +43,6 @@ export function WristbandSheets({
                   >
                     {label.name}
                   </strong>
-                  {!final && <span className={styles.sample}>SAMPLE</span>}
                 </div>
               </article>
             ) : (
@@ -60,11 +53,6 @@ export function WristbandSheets({
               />
             )
           ))}
-          {!final && (
-            <div aria-hidden="true" className={styles.watermark}>
-              Sample · not final
-            </div>
-          )}
         </section>
       ))}
     </div>

@@ -187,6 +187,7 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/admin/club-supplies/conference-orders", "/admin/club-supplies", "components/club-supply-catalog-workspace.tsx"],
   ["/check-in/assets", "/check-in", "components/check-in-workspace.tsx"],
   ["/check-in/badges", "/check-in", "components/check-in-workspace.tsx"],
+  ["/check-in/name-label", "/check-in", "components/name-label-link.tsx"],
   ["/check-in/passes", "/check-in", "components/check-in-workspace.tsx"],
   ["/communications/scheduled", "/communications", "components/communications-tabs.tsx"],
   ["/admin/event-templates/from-event", "/admin/event-templates", "components/event-template-list.tsx"],
