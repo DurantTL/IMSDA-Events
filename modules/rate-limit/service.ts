@@ -1718,6 +1718,39 @@ export async function checkVisitingClubLinkRateLimit(request: Request, token: st
   ], configuration);
 }
 
+/**
+ * A request through an event's shared visiting club link (#2292). Many directors use one link, some from one network,
+ * so the tight limit is per account and the per-client one leaves room for a rush.
+ */
+export async function checkVisitingClubSharedSubmitRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-submit.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-submit.account",
+      limit: 10,
+      windowSeconds: oneHour,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
+/** Opening the shared link (#2292). No per-link limit: every director opens the same one. */
+export async function checkVisitingClubSharedLinkRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-link.client", limit: 600, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-link.account",
+      limit: 60,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
 /** An administrator's "Send verification email": a few per account per hour, and a ceiling per administrator. */
 export async function checkAdminVerificationEmailRateLimit(actorUserId: string, accountId: string) {
   const configuration = getRateLimitConfiguration();

@@ -2,63 +2,45 @@ import Link from "next/link";
 import { formatApplicationDate } from "@/components/new-club-application-details";
 import { StaffVisitingLinks } from "@/components/staff-visiting-links";
 import { StaffVisitingDecision } from "@/components/staff-visiting-decision";
+import { StaffVisitingRequests, visitingStatusLabels as statusLabels, visitingStatusTone as statusTone } from "@/components/staff-visiting-requests";
+import { StaffVisitingSharedLinks } from "@/components/staff-visiting-shared-links";
 import styles from "@/components/staff-visiting-clubs.module.css";
-import { VISITING_PATH, visitingClubTypeLabels, visitingRequestHref } from "@/modules/visiting-clubs/domain";
-import type { VisitingEventOption, VisitingInviteRecord, VisitingRequestRecord } from "@/modules/visiting-clubs/repository";
-
-const statusLabels = { PENDING: "Pending approval", APPROVED: "Confirmed", DECLINED: "Cancelled" } as const;
-const statusTone = { PENDING: "gold", APPROVED: "green", DECLINED: "coral" } as const;
+import { VISITING_PATH, visitingClubTypeLabels } from "@/modules/visiting-clubs/domain";
+import type { VisitingRequestQuery } from "@/modules/visiting-clubs/list-query";
+import type { VisitingEventOption, VisitingInviteRecord, VisitingRequestPage, VisitingRequestRecord, VisitingSharedLinkRecord } from "@/modules/visiting-clubs/repository";
 
 /** The Visiting clubs tab's own short intro: what a visiting club is, in the staff's terms. */
 export function StaffVisitingIntro() {
   return (
     <p className={styles.help}>
-      A visiting club comes from outside the conference for one event. Send its director a private link, then approve their request here. The club is a guest for that event only, at the same prices, billed to itself. The director confirms their own conference&apos;s adult screening.
+      A visiting club comes from outside the conference for one event. Send its director a private link, or share an event&apos;s sign-up link with many clubs, then approve each request here. The club is a guest for that event only, at the same prices, billed to itself. The director confirms their own conference&apos;s adult screening.
     </p>
   );
 }
 
-/** The Visiting clubs view (#835): the link form and list, then the requests with the waiting ones first. */
+/** The Visiting clubs view (#835): the shared sign-up links, the one-person links, then the requests with the waiting ones first. */
 export function StaffVisitingView({
   events,
   invites,
+  sharedLinks,
   requests,
+  query,
   emailConfigured,
   canOpenSetup,
 }: {
   events: VisitingEventOption[];
   invites: VisitingInviteRecord[];
-  requests: VisitingRequestRecord[];
+  sharedLinks: VisitingSharedLinkRecord[];
+  requests: VisitingRequestPage;
+  query: VisitingRequestQuery;
   emailConfigured: boolean;
   canOpenSetup: boolean;
 }) {
   return (
     <div className={styles.stack}>
+      <StaffVisitingSharedLinks links={sharedLinks} />
       <StaffVisitingLinks canOpenSetup={canOpenSetup} emailConfigured={emailConfigured} events={events} invites={invites} />
-      <h2 className={styles.heading}>Visiting club requests</h2>
-      {requests.length === 0 ? (
-        <div className="report-empty"><p>No visiting club has asked to register yet.</p></div>
-      ) : (
-        <ul className={styles.list}>
-          {requests.map((request) => (
-            <li className={styles.requestRow} data-request={request.id} key={request.id}>
-              <div className={styles.cardHead}>
-                <span className={styles.rowText}>
-                  <strong translate="no">{request.clubName}</strong>
-                  <small>{visitingClubTypeLabels[request.clubType]} for <span translate="no">{request.event.name}</span></small>
-                </span>
-                <span className={`status-chip ${statusTone[request.status]}`}>{statusLabels[request.status]}</span>
-              </div>
-              <p className={styles.meta}>
-                <span translate="no">{request.director.name}</span> · submitted {formatApplicationDate(request.submittedAt)}
-              </p>
-              <Link className={`secondary-button ${styles.open}`} href={visitingRequestHref(request.id)}>
-                Open request<span className="sr-only">{` for ${request.clubName}`}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <StaffVisitingRequests query={query} requests={requests} />
     </div>
   );
 }
@@ -86,6 +68,7 @@ export function StaffVisitingRecord({ request }: { request: VisitingRequestRecor
             <dd>The director confirmed their own conference&apos;s adult screening on {formatApplicationDate(request.screeningConfirmedAt)}.</dd>
           </div>
           <div><dt>Submitted</dt><dd>{formatApplicationDate(request.submittedAt)}</dd></div>
+          <div><dt>Came in by</dt><dd>{request.viaSharedLink ? "The event's shared sign-up link" : "A private link sent to this director"}</dd></div>
           {request.decidedAt && (
             <div><dt>Decided</dt><dd>{formatApplicationDate(request.decidedAt)}{request.decidedByName ? ` by ${request.decidedByName}` : ""}</dd></div>
           )}

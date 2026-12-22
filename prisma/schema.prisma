@@ -2417,6 +2417,7 @@ model Event {
   honorInstructors                    HonorInstructor[]
   guestClubs                          Organization[]        @relation("OrganizationGuestEvent")
   visitingClubInvites                 VisitingClubInvite[]
+  visitingClubSharedLink              VisitingClubSharedLink?
   visitingClubRequests                VisitingClubRequest[]
   clubRegistrations                   ClubEventRegistration[]
   teamSettings                        EventTeamSettings?
@@ -14139,12 +14140,28 @@ model VisitingClubInvite {
   @@index([email])
 }
 
+/// The one shared sign-up link for a club event (#2292), off until staff turn it on. The link is derived from `id` and
+/// `version` and never stored; turning it on again or replacing it raises `version`, so earlier copies stop working.
+model VisitingClubSharedLink {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  version   Int      @default(0)
+  enabled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  requests VisitingClubRequest[]
+}
+
 /// A visiting director's request to register a guest club for one event (#835). Approving creates a guest
 /// `Organization` (`guestEventId` set) and the director's grant, once, in one transaction.
 model VisitingClubRequest {
   id                    String                    @id @default(cuid())
   eventId               String
-  inviteId              String                    @unique
+  /// Exactly one of `inviteId` (a one-person link) and `sharedLinkId` (the event's shared link, #2292) is set.
+  inviteId              String?                   @unique
+  sharedLinkId          String?
   submittedByAccountId  String
   status                VisitingClubRequestStatus @default(PENDING)
   clubName              String
@@ -14167,7 +14184,8 @@ model VisitingClubRequest {
   updatedAt             DateTime                  @updatedAt
 
   event               Event               @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  invite              VisitingClubInvite  @relation(fields: [inviteId], references: [id], onDelete: Restrict)
+  invite              VisitingClubInvite?     @relation(fields: [inviteId], references: [id], onDelete: Restrict)
+  sharedLink          VisitingClubSharedLink? @relation(fields: [sharedLinkId], references: [id], onDelete: Restrict)
   submittedBy         AttendeeAccount     @relation(fields: [submittedByAccountId], references: [id], onDelete: Restrict)
   decidedBy           User?               @relation("VisitingClubRequestDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
   createdOrganization Organization?       @relation("VisitingClubRequestCreatedClub", fields: [createdOrganizationId], references: [id], onDelete: SetNull)
