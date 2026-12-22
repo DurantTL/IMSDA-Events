@@ -312,7 +312,7 @@ describe("source guards", () => {
   });
 
   it("removes sessions with their event and never copies them when an event is cloned", () => {
-    const sql = readFileSync("prisma/migrations/20270214000000_online_sessions/migration.sql", "utf8");
+    const sql = readFileSync("prisma/migrations/20270221090000_online_sessions/migration.sql", "utf8");
     expect(sql.match(/REFERENCES "Event"\("id"\) ON DELETE CASCADE/g)).toHaveLength(2);
     for (const file of files.filter((name) => name.startsWith("modules/event-clones/") || name.startsWith("modules/events/"))) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/onlineSession\.|onlineEventSettings\./);

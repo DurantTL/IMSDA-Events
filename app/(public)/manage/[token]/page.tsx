@@ -34,6 +34,7 @@ import { ClubClassPicker } from "@/components/club-class-picker";
 import { GroupRegistrationEditor } from "@/components/group-registration-editor";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import { getGroupRegistrationWorkspace } from "@/modules/group-registrations/repository";
+import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { authorizeRegistrationAccessToken, resolveRegistrationAccessToken } from "@/modules/public-access/repository";
 import { getRegistrationResponsibleAdultView } from "@/modules/guardian-authority/repository";
 import { PublicRegistrationFiles } from "@/components/public-registration-files";
@@ -137,6 +138,9 @@ export default async function PublicManagePage({
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
   ) && view.event.attendeePassesAvailable;
+  // Optional Apple and Google Wallet buttons (#267), only where the event offers them.
+  const walletAccess = attendeePassesAvailable ? await authorizeRegistrationAccessToken(token) : null;
+  const walletProviders = walletAccess ? await walletProvidersForRegistration(walletAccess.registrationId) : [];
 
   // Online sessions (#86): for a Submitted or Confirmed registration only, when the module is on for a published event.
   const onlineAccess = view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED"
@@ -337,6 +341,7 @@ export default async function PublicManagePage({
               attendees={view.attendees}
               confirmationCode={view.registration.confirmationCode}
               token={token}
+              walletProviders={walletProviders}
             />
           )}
 

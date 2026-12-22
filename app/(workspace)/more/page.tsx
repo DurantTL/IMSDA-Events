@@ -26,6 +26,8 @@ import { resolveClubOversight } from "@/modules/club-rosters/event-oversight";
 import { canAccessOperationalHealth, operationalHealthAccessFor } from "@/modules/operations/access";
 import { getOperationalHealth } from "@/modules/operations/repository";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { WALLET_MODULE_KEY } from "@/modules/wallet/domain";
+import { readyWalletProviders } from "@/modules/wallet/settings";
 
 /**
  * `/more` is the Event setup page (#1586, #741): everything the event is set up with as grouped cards, each opening its own
@@ -78,6 +80,8 @@ export default async function MorePage({ searchParams }: { searchParams: Promise
     audience: clubEvent ? "CLUB" : "GENERAL",
     requests,
     canRequest,
+    // Wallet passes (#267) stay out of sight until a provider account has been added.
+    notSetUp: new Set<EventModuleKey>(canRequest && (await readyWalletProviders()).length === 0 ? [WALLET_MODULE_KEY] : []),
   });
   const approved = [...latestRequestPerModule(requests).values()].filter((request) => request.status === "APPROVED" && state.effective.has(request.moduleKey as EventModuleKey));
 
