@@ -188,6 +188,7 @@ function transactionClient() {
       findUnique: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    registrationLedgerEntry: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     auditLog: {
       create: vi.fn().mockResolvedValue({}),
     },

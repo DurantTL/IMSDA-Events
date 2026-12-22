@@ -1,15 +1,19 @@
 import { KeyRound, QrCode, ShieldCheck } from "lucide-react";
+import { WalletPassLinks } from "@/components/wallet-pass-links";
+import type { WalletProviderSlug } from "@/modules/wallet/domain";
 
 type PublicAttendeePassesProps = {
   token: string;
   confirmationCode: string;
   attendees: Array<{ id: string; name: string }>;
+  walletProviders?: WalletProviderSlug[];
 };
 
 export function PublicAttendeePasses({
   token,
   confirmationCode,
   attendees,
+  walletProviders = [],
 }: PublicAttendeePassesProps) {
   if (attendees.length === 0) return null;
 
@@ -52,6 +56,11 @@ export function PublicAttendeePasses({
                 This signed QR contains no name, email, phone number, or payment
                 details.
               </p>
+              <WalletPassLinks
+                attendeeName={attendee.name}
+                basePath={`/api/public/manage/${encodeURIComponent(token)}/attendee-passes/${encodeURIComponent(attendee.id)}/wallet`}
+                providers={walletProviders}
+              />
             </article>
           );
         })}

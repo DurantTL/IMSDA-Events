@@ -2488,6 +2488,7 @@ model Event {
 
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
+  paymentAllocations          PaymentAllocation[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -4471,6 +4472,7 @@ model Registration {
   memberTransferMovesFrom MemberTransferRegistrationMove[] @relation("MemberTransferMoveFrom")
   memberTransferMovesTo   MemberTransferRegistrationMove[] @relation("MemberTransferMoveTo")
   pdfDocuments            RegistrationPdfDocument[]
+  paymentAllocations      PaymentAllocation[]
 
   @@unique([eventId, confirmationCode])
   @@index([eventId, status])
@@ -4826,9 +4828,30 @@ model Payment {
   refunds        Refund[]
   paymentAttempt PaymentAttempt?
   closedEventMoneyReview ClosedEventMoneyReview?
+  allocations       PaymentAllocation[]
 
   @@index([eventId, status])
   @@index([registrationId])
+}
+
+/// How much of one payment counts toward one registration, in signed cents (#118). Append-only: a change is a new row,
+/// never an update. Written by database triggers on `Payment`, so every path that records a payment writes one. Shadow
+/// mode: `Payment` stays authoritative and nothing user-visible reads these rows.
+model PaymentAllocation {
+  id             String   @id @default(cuid())
+  eventId        String
+  paymentId      String
+  registrationId String
+  amountCents    Int
+  createdAt      DateTime @default(now())
+
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  payment      Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@index([registrationId])
+  @@index([eventId])
 }
 
 model PaymentAttempt {
@@ -8125,15 +8148,37 @@ model MasterGuideCandidate {
   conferenceApprovedByUserId   String?
   createdByAccountId      String?
   createdByUserId         String?
+  /// The requirement card edition this candidate is recording against (`modules/master-guide/requirements.ts`).
+  requirementEdition      String    @default("nad-2024")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  person       Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  organization       Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person             Person                         @relation(fields: [personId], references: [id], onDelete: Cascade)
+  requirementRecords MasterGuideRequirementRecord[]
 
   @@unique([organizationId, personId])
   @@index([status])
   @@index([conferenceApprovedAt])
+}
+
+/// One initialled and dated line of the Master Guide requirement card (#1698). `itemKey` is the stable key in the
+/// edition's data; the wording is not stored. Exactly one of the two recorder columns is set.
+model MasterGuideRequirementRecord {
+  id                  String   @id @default(cuid())
+  candidateId         String
+  edition             String
+  itemKey             String
+  completedOn         DateTime @db.Date
+  initials            String
+  recordedByAccountId String?
+  recordedByUserId    String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  candidate MasterGuideCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, edition, itemKey])
 }
 
 /// What a ClubLetterTemplate is: a letter, or a certificate (a centered, larger layout).
@@ -13419,6 +13464,18 @@ enum RegistrationLedgerSourceType {
   STAFF_PRICE_OVERRIDE
   /// A coach's seat and charge moving to or from this team of the same club (#2080); the source id is the audit row.
   SHARED_COACH_SEAT
+  /// A staff adjustment line, a meal or issued-item line, or a reversal of one; the source id is the line.
+  STAFF_ADJUSTMENT
+  /// The card processing fee added when a payment succeeds (source id: the attempt) or taken back on a full refund (the refund).
+  CARD_SURCHARGE
+  /// A promoted waitlist registration choosing card or pay later; the source id is the choice operation.
+  PAYMENT_CHOICE
+  /// A person moving to another club's registration; the source id is the move and the registration.
+  MEMBER_TRANSFER
+  /// Staff editing the total itself; the source id is the edit.
+  STAFF_TOTAL_EDIT
+  /// An import updating an existing registration's total; the source id is the import record.
+  IMPORT_UPDATE
 }
 
 enum RegistrationLedgerOrigin {
@@ -14470,4 +14527,20 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// Apple and Google Wallet account settings (#267): one row per provider, `id` is "APPLE" or "GOOGLE". The credentials
+/// (certificate and private key, or service account) are sealed; the other columns are safe to show a system administrator.
+model WalletProviderSetting {
+  id                String    @id
+  sealedCredentials String?
+  /// Apple's Pass Type ID, or Google's Issuer ID.
+  identifier        String?
+  /// Apple's Team ID; null for Google.
+  teamId            String?
+  expiresAt         DateTime?
+  /// Apple only: a certificate request is waiting for Apple's certificate.
+  requestedAt       DateTime?
+  updatedByUserId   String?
+  updatedAt         DateTime  @updatedAt
 }

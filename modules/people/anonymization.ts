@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
+import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -56,6 +57,10 @@ export type AnonymizePersonInput = {
  * writes nothing. Touches only the `Person` row, plus the anonymization record
  * and one audit entry; it never reads or changes payments, the ledger,
  * consent or acknowledgment evidence, registrations or audit rows.
+ *
+ * After the commit it also deletes the person's photos, and uploaded form files on registrations with nobody else on them
+ * (files on a retention hold, and on shared registrations, are kept); `formFiles` in the result counts them, and is null
+ * when they could not be looked up (the retention sweep retries).
  */
 export async function anonymizePerson(input: AnonymizePersonInput) {
   const approvalReference = input.approvalReference.trim();
@@ -112,5 +117,6 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   // it also runs on a repeat call so a failed cleanup can be retried, and never throws, so a file problem cannot undo or fail the anonymization.
   await removeProfilePhotosForPerson(result.personId);
   await removeMemberPhotosForPerson(result.personId);
-  return result;
+  const formFiles = await removeFormUploadsForPerson(result.personId, input.approvedByUserId);
+  return { ...result, formFiles };
 }

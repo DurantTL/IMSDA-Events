@@ -121,6 +121,54 @@ describe("backfill planning", () => {
     minimumSubtotalCentsSnapshot: null, maximumDiscountCentsSnapshot: null, eligibleSubtotalCents: 20_000, discountAmountCents: 2_500, pricingDate: "2027-01-10",
   };
 
+  it("does not add a later change twice when the opening charge is read from a total that already holds it", () => {
+    const change = (amountCents: number, at: string) => ({ amountCents, createdAt: new Date(at) });
+    // $100, then a -$20 discount, then an amendment from $80 to $90.
+    const amended = planRegistrationBackfill(registration({
+      totalCents: 9_000,
+      amendments: [amendment("op_1", "2027-03-01T10:00:00Z", 8_000, 9_000)],
+      existingKeys: new Set(["STAFF_ADJUSTMENT:adj_1:DISCOUNT"]),
+      existingSumCents: -2_000,
+      existingChanges: [change(-2_000, "2027-02-01T10:00:00Z")],
+    }));
+    expect(amended.entries.map((entry) => entry.amountCents)).toEqual([10_000, 1_000]);
+    expect(amended.residualCents).toBe(0);
+
+    // A change made after the first amendment is not in its "before" total.
+    const later = planRegistrationBackfill(registration({
+      totalCents: 7_000,
+      amendments: [amendment("op_1", "2027-03-01T10:00:00Z", 8_000, 9_000)],
+      existingKeys: new Set(["STAFF_ADJUSTMENT:adj_1:DISCOUNT"]),
+      existingSumCents: -2_000,
+      existingChanges: [change(-2_000, "2027-04-01T10:00:00Z")],
+    }));
+    expect(later.entries.map((entry) => entry.amountCents)).toEqual([8_000, 1_000]);
+    expect(later.residualCents).toBe(0);
+
+    const unamended = planRegistrationBackfill(registration({
+      totalCents: 8_000,
+      existingKeys: new Set(["STAFF_ADJUSTMENT:adj_1:DISCOUNT"]),
+      existingSumCents: -2_000,
+      existingChanges: [change(-2_000, "2027-02-01T10:00:00Z")],
+    }));
+    expect(unamended.entries.map((entry) => entry.amountCents)).toEqual([10_000]);
+    expect(unamended.residualCents).toBe(0);
+  });
+
+  it("never rebuilds an amendment that already has an entry, whatever its kind", () => {
+    for (const [kind, liveCents, totalCents] of [["CHARGE", 0, 10_000], ["CHARGE", 500, 10_500]] as const) {
+      const plan = planRegistrationBackfill(registration({
+        totalCents,
+        amendments: [amendment("op_1", "2027-03-01T10:00:00Z", 11_600, totalCents)],
+        existingKeys: new Set(["STAFF_ADJUSTMENT:adj_1:CREDIT", `AMENDMENT:op_1:${kind}`]),
+        existingSumCents: liveCents - 1_600,
+        existingChanges: [{ amountCents: -1_600, createdAt: new Date("2027-03-01T10:00:00Z") }],
+      }));
+      expect(plan.entries.map((entry) => entry.sourceType)).toEqual(["REGISTRATION_SUBMISSION"]);
+      expect(plan.resultingTotalCents).toBe(totalCents);
+    }
+  });
+
   it("reads totals out of an amendment snapshot", () => {
     expect(snapshotTotalCents(snap(12_345))).toBe(12_345);
     expect(snapshotTotalCents({})).toBeNull();
