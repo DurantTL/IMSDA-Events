@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
+import { effectiveEventEnd, eventEndSelect, mayStillBeOpen } from "@/modules/attendee-event-retention/event-end";
 import { getPrisma } from "@/lib/prisma";
 import { paginate } from "@/lib/pagination";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -36,10 +37,16 @@ const eventSelect = { id: true, name: true, startsAt: true, endsAt: true, timezo
 /** A profile someone is taking part with: not left, not removed. */
 const active = { removedAt: null, withdrawnAt: null } as const;
 
-/** The event, if the module is on there. */
-const moduleEvent = (client: Client, eventId: string) => client.event.findFirst({ where: { id: eventId, ...moduleOn }, select: eventSelect });
+/** The event, if the module is on there, with `endsAt` as the moment networking closes. */
+async function moduleEvent(client: Client, eventId: string) {
+  const event = await client.event.findFirst({ where: { id: eventId, ...moduleOn }, select: { ...eventSelect, ...eventEndSelect } });
+  return event && { ...event, endsAt: effectiveEventEnd(event) };
+}
 /** The same, and the event hasn't ended: networking closes when it does. */
-const liveEvent = (client: Client, eventId: string, now = new Date()) => client.event.findFirst({ where: { id: eventId, endsAt: { gte: now }, ...moduleOn }, select: eventSelect });
+async function liveEvent(client: Client, eventId: string, now = new Date()) {
+  const event = await moduleEvent(client, eventId);
+  return event && event.endsAt >= now ? event : null;
+}
 
 /** Whether staff removed this account, or any account of the same person, from the event's networking. */
 async function removedHere(client: Client, eventId: string, accountId: string, personIds: readonly string[]) {
@@ -416,10 +423,10 @@ export async function listNetworkingEvents(account: Account, now = new Date()): 
       where: { attendeeAccountId: account.id },
       select: { eventId: true, removedAt: true, withdrawnAt: true, event: { select: { name: true, modules: { where: { moduleKey: NETWORKING_MODULE_KEY }, select: { id: true } } } } },
     }),
-    client.event.findMany({ where: { ...moduleOn, endsAt: { gte: now } }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
+    client.event.findMany({ where: { ...moduleOn, ...mayStillBeOpen(now) }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { id: true, name: true, ...eventEndSelect } }),
   ]);
   const events = new Map<string, NetworkingListing>();
-  for (const event of joinable) {
+  for (const event of joinable.filter((candidate) => effectiveEventEnd(candidate) >= now)) {
     const self = await adultSelf(client, account, event.id);
     if (!self) continue;
     const removed = await removedHere(client, event.id, account.id, self.personIds);
@@ -452,11 +459,11 @@ export async function hasNetworkingTab(account: Account, now = new Date()) {
   const person = link
     ? { id: { in: [...(await loadPersonTrees(client, [link.personId])).get(link.personId)!] } }
     : { normalizedEmail: account.verifiedEmail.trim().toLowerCase() };
-  const attendee = await client.registrationAttendee.findFirst({
-    where: { person, registration: { status: { in: liveRegistration } }, event: { endsAt: { gte: now }, ...moduleOn } },
-    select: { id: true },
+  const attendees = await client.registrationAttendee.findMany({
+    where: { person, registration: { status: { in: liveRegistration } }, event: { ...moduleOn, ...mayStillBeOpen(now) } },
+    select: { event: { select: eventEndSelect } },
   });
-  return attendee !== null;
+  return attendees.some(({ event }) => effectiveEventEnd(event) >= now);
 }
 
 /**
@@ -465,8 +472,8 @@ export async function hasNetworkingTab(account: Account, now = new Date()) {
  */
 export async function hubNetworking(account: Account, eventSlug: string, now = new Date()) {
   const client = getPrisma();
-  const event = await client.event.findFirst({ where: { slug: eventSlug, endsAt: { gte: now }, ...moduleOn }, select: { id: true, timezone: true } });
-  if (!event) return null;
+  const event = await client.event.findFirst({ where: { slug: eventSlug, ...moduleOn }, select: { id: true, ...eventEndSelect } });
+  if (!event || effectiveEventEnd(event) < now) return null;
   const self = await adultSelf(client, account, event.id);
   if (!self || await removedHere(client, event.id, account.id, self.personIds)) return null;
   const joined = await client.networkingProfile.findFirst({ where: { eventId: event.id, attendeeAccountId: account.id, ...active }, select: { id: true } });

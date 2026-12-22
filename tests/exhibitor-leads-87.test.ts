@@ -28,7 +28,7 @@ import { leadsCsv, SHARE_REFUSED_MESSAGE } from "@/modules/exhibitor-leads/domai
 
 const account = { id: "acct-1", verifiedEmail: "Avery@example.org", displayName: "Avery Sample" };
 const token = "t".repeat(32);
-const booth = { id: "exh-1", name: "Sample Books", eventId: "event-1", event: { name: "Sample Retreat" } };
+const booth = { id: "exh-1", name: "Sample Books", eventId: "event-1", event: { name: "Sample Retreat", endsAt: new Date("2030-06-03T22:00:00Z"), timezone: "America/Chicago" } };
 const attendee = (over: Record<string, unknown> = {}) => ({ personId: "person-1", formResponses: { birth_date: "1990-01-01" }, profileSnapshot: {}, attendeeTypeDefinition: null, ...over });
 
 beforeEach(() => {
@@ -174,7 +174,7 @@ describe("sharing", () => {
     db.exhibitor.findFirst.mockResolvedValue(null);
     await expect(shareContactCard(account, input)).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(loadBooth(account, token)).resolves.toBeNull();
-    expect(db.exhibitor.findFirst.mock.calls[0]![0].where).toEqual({ boothToken: token, isActive: true, linkActive: true, event: { modules: { some: { moduleKey: "exhibitor-leads" } }, endsAt: { gt: expect.any(Date) } } });
+    expect(db.exhibitor.findFirst.mock.calls[0]![0].where).toEqual({ boothToken: token, isActive: true, linkActive: true, event: { modules: { some: { moduleKey: "exhibitor-leads" } } } });
   });
 
   it("still lets the person see and take back their shares when the module is off", async () => {

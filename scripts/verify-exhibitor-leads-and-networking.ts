@@ -105,6 +105,16 @@ async function verifyRetention() {
   const [cards, profiles, meetings, reports, blocks] = await counts();
   assert(cards > 0 && profiles > 0 && meetings > 0 && reports > 0 && blocks > 0, "there is something of each kind to delete");
 
+  // A wrong date doesn't take records that are themselves new.
+  await endedDaysAgo(400);
+  await applyAttendeeToolRetention();
+  assert(String(await counts()) === String([cards, profiles, meetings, reports, blocks]), "new records stay whatever the event's date says");
+  const old = new Date(Date.now() - 100 * 86_400_000);
+  await prisma.exhibitorLead.updateMany({ where: { eventId }, data: { consentedAt: old } });
+  await prisma.networkingMeeting.updateMany({ where: { eventId }, data: { createdAt: old } });
+  await prisma.networkingProfile.updateMany({ where: { eventId }, data: { createdAt: old } });
+  await prisma.networkingProfile.updateMany({ where: { eventId, removedAt: { not: null } }, data: { removedAt: old } });
+
   await endedDaysAgo(29);
   await applyAttendeeToolRetention();
   assert(String(await counts()) === String([cards, profiles, meetings, reports, blocks]), "nothing is deleted before its time");
@@ -126,6 +136,20 @@ async function verifyRetention() {
   await applyAttendeeToolRetention();
   assert((await counts())[3] === reports, "a held report stays");
   await prisma.healthSnapshotHold.delete({ where: { id: hold.id } });
+  // A hold on the reporter as a person keeps their reports, although their account has no link to that person.
+  const reporter = await prisma.networkingReport.findFirstOrThrow({ where: { eventId }, select: { reporterAccountId: true } });
+  const row = await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: reporter.reporterAccountId }, select: { email: true, personLink: { select: { personId: true } } } });
+  const person = row.personLink
+    ? await prisma.person.findUniqueOrThrow({ where: { id: row.personLink.personId }, select: { id: true, firstName: true, lastName: true, normalizedEmail: true } })
+    : await prisma.person.findFirstOrThrow({ where: { normalizedEmail: row.email }, select: { id: true, firstName: true, lastName: true, normalizedEmail: true } });
+  // Unlinked, with the person's email and name.
+  await prisma.attendeeAccountPersonLink.deleteMany({ where: { accountId: reporter.reporterAccountId } });
+  await prisma.attendeeAccount.update({ where: { id: reporter.reporterAccountId }, data: { email: person.normalizedEmail!, firstName: person.firstName, lastName: person.lastName } });
+  const theirs = await prisma.networkingReport.count({ where: { eventId, reporterAccountId: reporter.reporterAccountId } });
+  const personHold = await prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId: person.id, reason: "Synthetic hold for verification", placedByUserId: staffId } });
+  await applyAttendeeToolRetention();
+  assert(theirs > 0 && await prisma.networkingReport.count({ where: { eventId, reporterAccountId: reporter.reporterAccountId } }) === theirs, "a held unlinked reporter's reports stay");
+  await prisma.healthSnapshotHold.delete({ where: { id: personHold.id } });
   await applyAttendeeToolRetention();
   assert(String(await counts()) === String([0, 0, 0, 0, blocks]), "reports go after a year and blocks stay");
   const again = await applyAttendeeToolRetention();

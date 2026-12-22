@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { phoneToStore } from "@/lib/field-validation";
+import { effectiveEventEnd, eventEndSelect } from "@/modules/attendee-event-retention/event-end";
 import { sharedCardCutoff } from "@/modules/attendee-event-retention/periods";
 import { findAdultSelfAtEvent } from "@/modules/event-adults/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -30,11 +31,12 @@ function ownExhibitors(verifiedEmail: string) {
 
 async function liveBooth(token: string, client: Prisma.TransactionClient = getPrisma()) {
   if (!boothTokenSchema.safeParse(token).success) return null;
-  return client.exhibitor.findFirst({
-    // Closed once shared cards for the event are due for deletion.
-    where: { boothToken: token, isActive: true, linkActive: true, event: { ...moduleOn, endsAt: { gt: sharedCardCutoff(new Date()) } } },
-    select: { id: true, name: true, eventId: true, event: { select: { name: true } } },
+  const booth = await client.exhibitor.findFirst({
+    where: { boothToken: token, isActive: true, linkActive: true, event: moduleOn },
+    select: { id: true, name: true, eventId: true, event: { select: { name: true, ...eventEndSelect } } },
   });
+  // Closed once shared cards for the event are due for deletion.
+  return booth && effectiveEventEnd(booth.event) > sharedCardCutoff(new Date()) ? booth : null;
 }
 
 async function accountCard(accountId: string, verifiedEmail: string, displayName: string, client: Prisma.TransactionClient = getPrisma()) {

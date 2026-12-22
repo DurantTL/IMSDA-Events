@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { effectiveEventEnd, eventEndSelect } from "@/modules/attendee-event-retention/event-end";
 import { networkingCutoff } from "@/modules/attendee-event-retention/periods";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
@@ -27,6 +28,12 @@ export async function eventsWithOpenReports(eventIds: readonly string[]): Promis
   return new Set(rows.map((row) => row.eventId));
 }
 
+/** Once networking records are due for deletion there is nothing left to remove anyone from. */
+async function withinProfilePeriod(client: Prisma.TransactionClient, eventId: string) {
+  const event = await client.event.findUnique({ where: { id: eventId }, select: eventEndSelect });
+  return Boolean(event) && effectiveEventEnd(event!) > networkingCutoff(new Date());
+}
+
 /** Reports stay readable and actionable with the module off. */
 export async function loadStaffNetworking(eventId: string) {
   const client = getPrisma();
@@ -41,8 +48,7 @@ export async function loadStaffNetworking(eventId: string) {
     client.networkingMeeting.count({ where: { eventId } }),
     client.networkingMeeting.count({ where: { eventId, status: "ACCEPTED" } }),
   ]);
-  // Once networking records are due for deletion there is nothing left to remove anyone from.
-  const canRemove = Boolean(await client.event.findFirst({ where: { id: eventId, endsAt: { gt: networkingCutoff(new Date()) } }, select: { id: true } }));
+  const canRemove = await withinProfilePeriod(client, eventId);
   const removed = new Set((await client.networkingProfile.findMany({ where: { eventId, removedAt: { not: null } }, select: { attendeeAccountId: true } })).map((row) => row.attendeeAccountId));
   return {
     spots,
@@ -113,6 +119,9 @@ export async function actOnReport(eventId: string, reportId: string, actorUserId
   await getPrisma().$transaction(async (tx) => {
     const report = await tx.networkingReport.findFirst({ where: { id: reportId, eventId }, select: { id: true, reportedAccountId: true, reportedPersonId: true } });
     if (!report) throw new NetworkingError("NOT_FOUND", "That report was not found.");
+    if (action === "remove" && !await withinProfilePeriod(tx, eventId)) {
+      throw new NetworkingError("UNAVAILABLE", "Networking for this event has been over too long to remove anyone. Mark the report as handled.");
+    }
     if (action === "remove") await removePerson(tx, eventId, report.reportedAccountId, report.reportedPersonId);
     await tx.networkingReport.update({ where: { id: report.id }, data: { resolvedAt: new Date(), resolvedByUserId: actorUserId } });
     await writeAuditLog({

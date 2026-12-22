@@ -54,10 +54,6 @@ in with). It covers their merged records, the accounts linked to them, and an un
 and name match. A CSV already
 downloaded cannot be recalled.
 
-## Retention
-
-How long cards are kept has not been decided.
-
 ## How long it is kept
 
 Shared cards, with the follow-up note and status, are deleted 90 days after the event ends (owner decision,

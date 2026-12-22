@@ -112,7 +112,7 @@ describe("who can take part", () => {
     db.event.findFirst.mockResolvedValue(null);
     await expect(saveProfile(account, { eventId: "event-1", displayName: "Avery", confirm: true })).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "UNAVAILABLE" });
-    expect(db.event.findFirst.mock.calls[0]![0].where).toEqual({ id: "event-1", endsAt: { gte: now }, modules: { some: { moduleKey: "networking" } } });
+    expect(db.event.findFirst.mock.calls[0]![0].where).toEqual({ id: "event-1", modules: { some: { moduleKey: "networking" } } });
   });
 
   it("does not let a removed person join again", async () => {
@@ -125,7 +125,6 @@ describe("who can take part", () => {
 describe("after the event has ended", () => {
   it("closes joining, the page and the event page card", async () => {
     vi.setSystemTime(new Date("2027-06-04T00:00:00Z"));
-    db.event.findFirst.mockImplementation(async ({ where }: { where: { endsAt?: { gte: Date } } }) => (where.endsAt && where.endsAt.gte > event.endsAt ? null : event));
     await expect(saveProfile(account, { eventId: "event-1", displayName: "Avery", confirm: true })).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(loadNetworking(account, "event-1")).resolves.toMatchObject({ open: false });
     await expect(hubNetworking(account, "sample-retreat")).resolves.toBeNull();
@@ -147,7 +146,7 @@ describe("staff removal", () => {
     await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "NOT_ELIGIBLE" });
     await expect(loadNetworking(account, "event-1")).resolves.toMatchObject({ removed: true, hasProfile: false, profile: null });
     await expect(hubNetworking(account, "sample-retreat")).resolves.toBeNull();
-    db.event.findMany.mockResolvedValue([{ id: "event-1", name: "Sample Retreat" }]);
+    db.event.findMany.mockResolvedValue([event]);
     db.networkingProfile.findMany.mockResolvedValue([{ eventId: "event-1", removedAt: null, withdrawnAt: null, event: { name: "Sample Retreat", modules: [{ id: "m" }] } }]);
     await expect(listNetworkingEvents(account, now)).resolves.toEqual([{ eventId: "event-1", eventName: "Sample Retreat", joined: false, open: false, removed: true, canOpen: true }]);
   });

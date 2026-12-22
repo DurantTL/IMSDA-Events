@@ -52,7 +52,11 @@ Only other opted-in adults at the same event see it. There are no suggestions an
 
 ## Retention
 
-Deleted automatically (owner decision, 2026-12-22):
+Deleted automatically (owner decision, 2026-12-22). "After the event" counts from the event's end. An event with no
+chosen end time, or with a location whose last day is later, ends at the end of that local day; networking closes then
+too. A card, request, profile or removal mark must also be that old itself (a card by when it was last agreed to), and
+nothing of an event goes within 7 days of staff changing its dates, so a wrong date can be put right. Changing only a
+location's dates does not start those 7 days.
 
 | What | Deleted |
 | --- | --- |
