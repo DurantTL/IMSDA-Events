@@ -23,24 +23,29 @@ export const movementLabels: Record<MovementType, string> = {
   RETURN: "Return",
 };
 
-/** Sanity ceilings; the database also refuses a negative price, level or count. */
-export const MAX_PRICE_CENTS = 10_000_000;
+/**
+ * Sanity ceilings; the database also refuses a negative price, level or count. Name, SKU and price cover the merchandise
+ * maximums (product name 160 + " - " + size 100, SKU 100), so a copied item can always be edited.
+ */
+export const MAX_NAME_LENGTH = 263;
+export const MAX_SKU_LENGTH = 100;
+export const MAX_PRICE_CENTS = 100_000_000;
 export const MAX_STOCK = 1_000_000;
 
 const whole = (what: string) => z.number({ error: `Enter ${what}.` }).int(`Use a whole number for ${what}.`);
 
 export const itemInputSchema = z.object({
-  name: z.string().trim().min(1, "Enter the item's name.").max(120, "Keep the name under 120 characters."),
+  name: z.string().trim().min(1, "Enter the item's name.").max(MAX_NAME_LENGTH, `Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`),
   category: z.string().trim().min(1, "Enter a category.").max(60, "Keep the category under 60 characters."),
   priceCents: z.number({ error: "Enter a price." }).int("Enter the price in whole cents.").min(0, "The price cannot be negative.").max(MAX_PRICE_CENTS, "That price is too large."),
   taxable: z.boolean(),
-  sku: z.string().trim().max(64, "Keep the SKU or barcode under 64 characters.").nullish().transform((value) => value || null),
+  sku: z.string().trim().max(MAX_SKU_LENGTH, `Keep the SKU or barcode to ${MAX_SKU_LENGTH} characters or fewer.`).nullish().transform((value) => value || null),
   lowStockLevel: whole("the low-stock level").min(0, "The low-stock level cannot be negative.").max(MAX_STOCK, "That level is too large.").nullish().transform((value) => value ?? null),
 }).strict();
 export type ItemInput = z.infer<typeof itemInputSchema>;
 
-export const itemUpdateSchema = itemInputSchema.extend({ isArchived: z.boolean() }).strict();
-export type ItemUpdateInput = z.infer<typeof itemUpdateSchema>;
+/** Archive and restore are their own request, so an edit made from a stale form never changes it. */
+export const itemArchiveSchema = z.object({ isArchived: z.boolean() }).strict();
 
 export const importInputSchema = z.object({ variantIds: z.array(z.string().min(1).max(64)).min(1, "Choose at least one item to add.").max(200) }).strict();
 
@@ -87,7 +92,9 @@ export function isLowStock(item: Pick<CampStoreItemView, "isArchived" | "lowStoc
 }
 
 export function stockStatusLabel(item: Pick<CampStoreItemView, "isArchived" | "lowStockLevel" | "onHand">) {
-  return item.isArchived ? "Archived" : isLowStock(item) ? "Low stock" : "In stock";
+  if (item.isArchived) return "Archived";
+  if (item.onHand === 0) return "Out of stock";
+  return isLowStock(item) ? "Low stock" : "In stock";
 }
 
 export type MovementView = {

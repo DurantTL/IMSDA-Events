@@ -11,6 +11,8 @@ import { cardCell } from "@/components/table-card-labels";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
+  MAX_NAME_LENGTH,
+  MAX_SKU_LENGTH,
   isLowStock,
   movementLabels,
   recordableMovementTypes,
@@ -153,7 +155,7 @@ export function CampStoreWorkspace({ eventId, initial }: { eventId: string; init
                     <td {...cardCell("Category")}><span translate="no">{item.category}</span></td>
                     <td {...cardCell("Price")}><Money cents={item.priceCents} />{item.taxable ? " (taxable)" : ""}</td>
                     <td {...cardCell("On hand")}>{item.onHand}</td>
-                    <td {...cardCell("Status")}><span className={isLowStock(item) ? styles.low : undefined}>{stockStatusLabel(item)}</span></td>
+                    <td {...cardCell("Status")}><span className={isLowStock(item) || (!item.isArchived && item.onHand === 0) ? styles.low : undefined}>{stockStatusLabel(item)}</span></td>
                     <td {...cardCell(null)}>
                       <div className={styles.actions}>
                         {!item.isArchived && <button aria-label={`Record stock for ${item.name}`} className="secondary-button" onClick={() => open({ kind: "stock", item })} type="button">Record stock</button>}
@@ -205,34 +207,48 @@ function ItemForm({ base, item, onCancel, onDirty, onSaved }: FormProps & { item
   const [low, setLow] = useState(item?.lowStockLevel?.toString() ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); onDirty(true); setError(""); };
+  const [touched, setTouched] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setTouched(true); onDirty(true); setError(""); };
 
-  async function save(isArchived: boolean, done: string) {
+  /** Sends only the archive switch: anything typed in the form is not saved with it. */
+  async function setArchived(target: CampStoreItemView) {
+    const isArchived = !target.isArchived;
+    if (touched && !(await confirm({ title: `${isArchived ? "Archive" : "Restore"} without your changes?`, body: "What you typed will be lost.", confirmLabel: isArchived ? "Archive item" : "Restore item" }))) return;
+    setBusy(true);
+    const result = await send(`${base}/${encodeURIComponent(target.id)}`, "PATCH", { isArchived });
+    setBusy(false);
+    if ("error" in result) { setError(result.error); return; }
+    await onSaved(isArchived ? "The item was archived. Its history is kept." : "The item was restored.");
+  }
+
+  async function save() {
     const priceCents = parseDollarsToCents(price);
     if (priceCents === null) { setError(notSavedMessage("Enter a price like 12 or 12.50.")); return; }
     if (low.trim() !== "" && !/^\d+$/.test(low.trim())) { setError(notSavedMessage("Enter the low-stock level as a whole number, or leave it empty.")); return; }
     setBusy(true);
     const fields = { name, category, priceCents, taxable, sku, lowStockLevel: low.trim() === "" ? null : Number(low.trim()) };
     const result = item
-      ? await send(`${base}/${encodeURIComponent(item.id)}`, "PATCH", { ...fields, isArchived })
+      ? await send(`${base}/${encodeURIComponent(item.id)}`, "PATCH", fields)
       : await send(base, "POST", fields);
     setBusy(false);
     if ("error" in result) { setError(result.error); return; }
-    await onSaved(done);
+    await onSaved(item ? "The item was updated." : "The item was added.");
   }
 
   return (
-    <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void save(item?.isArchived ?? false, item ? "The item was updated." : "The item was added."); }}>
-      <label className={styles.field}>Name<input autoComplete="off" maxLength={120} onChange={(event) => edit(setName)(event.target.value)} required value={name} /></label>
+    <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      {confirmDialog}
+      <label className={styles.field}>Name<input autoComplete="off" maxLength={MAX_NAME_LENGTH} onChange={(event) => edit(setName)(event.target.value)} required value={name} /></label>
       <label className={styles.field}>Category<input autoComplete="off" maxLength={60} onChange={(event) => edit(setCategory)(event.target.value)} required value={category} /></label>
       <label className={styles.field}>Price in dollars<input autoComplete="off" inputMode="decimal" onChange={(event) => edit(setPrice)(event.target.value)} required value={price} /></label>
       <label className={styles.check}><input checked={taxable} onChange={(event) => edit(setTaxable)(event.target.checked)} type="checkbox" />Taxable (noted only; no tax is worked out)</label>
-      <label className={styles.field}>SKU or barcode (optional)<input autoComplete="off" maxLength={64} onChange={(event) => edit(setSku)(event.target.value)} value={sku} /></label>
+      <label className={styles.field}>SKU or barcode (optional)<input autoComplete="off" maxLength={MAX_SKU_LENGTH} onChange={(event) => edit(setSku)(event.target.value)} value={sku} /></label>
       <label className={styles.field}>Low-stock level (optional)<input autoComplete="off" inputMode="numeric" onChange={(event) => edit(setLow)(event.target.value)} value={low} /></label>
       {item?.fromMerchandise && <p className={styles.muted}>Copied from merchandise. Changing it here does not change merchandise.</p>}
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save item"}</button>
-        {item && <button className="secondary-button" disabled={busy} onClick={() => void save(!item.isArchived, item.isArchived ? "The item was restored." : "The item was archived. Its history is kept.")} type="button">{item.isArchived ? "Restore item" : "Archive item"}</button>}
+        {item && <button className="secondary-button" disabled={busy} onClick={() => void setArchived(item)} type="button">{item.isArchived ? "Restore item" : "Archive item"}</button>}
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>
       </div>
       <FormMessage message={error} tone="error" />
@@ -342,7 +358,7 @@ function ImportForm({ base, choices, onCancel, onDirty, onSaved }: FormProps & {
 
   return (
     <form className={styles.form} noValidate onSubmit={submit}>
-      <p className={styles.muted}>Copies the name, size and price. Stock starts at zero, and merchandise orders and inventory are not changed.</p>
+      <p className={styles.muted}>Copies the name, size, price, SKU and whether it is taxable. Stock starts at zero, and merchandise orders and inventory are not changed.</p>
       <ul className={styles.choices}>
         {choices.map((choice) => (
           <li key={choice.variantId}>

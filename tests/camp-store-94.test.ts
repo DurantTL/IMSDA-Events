@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   items: [] as Array<Record<string, unknown>>,
   movements: [] as Array<Record<string, unknown>>,
   audits: [] as Array<Record<string, unknown>>,
+  variants: [] as Array<Record<string, unknown>>,
 }));
 const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembership: vi.fn() }));
 
@@ -27,6 +28,11 @@ vi.mock("@/lib/prisma", () => {
         db.items.push(row);
         return row;
       },
+      createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
+        const fresh = data.filter((entry) => !(skipDuplicates && db.items.some((row) => row.eventId === entry.eventId && row.merchandiseVariantId === entry.merchandiseVariantId)));
+        for (const entry of fresh) db.items.push({ id: `item-${db.items.length + 1}`, onHand: 0, isArchived: false, lowStockLevel: null, ...entry });
+        return { count: fresh.length };
+      },
       // A new object, as the database returns: the row read before the update keeps its old values.
       update: async ({ where, data }: { where: Row; data: Row }) => {
         const index = db.items.findIndex((row) => row.id === where.id);
@@ -43,7 +49,10 @@ vi.mock("@/lib/prisma", () => {
       findMany: async ({ where }: { where: Row }) => db.movements.filter((row) => matches(row, where)),
     },
     merchandiseProduct: { findMany: async () => [] },
-    merchandiseProductVariant: { findMany: async () => [] },
+    merchandiseProductVariant: {
+      findMany: async ({ where }: { where: { id: { in: string[] }; product: { eventId: string } } }) =>
+        db.variants.filter((variant) => where.id.in.includes(variant.id as string) && (variant.product as Row).eventId === where.product.eventId),
+    },
     user: { findMany: async () => [{ id: "u1", displayName: "Staff Sample" }] },
     $queryRaw: async () => [],
     $transaction: async (run: (tx: unknown) => unknown) => run(client),
@@ -56,7 +65,7 @@ import { PATCH as editItem } from "@/app/api/events/[eventId]/camp-store/[itemId
 import { GET as getHistory, POST as addMovement } from "@/app/api/events/[eventId]/camp-store/[itemId]/movements/route";
 import { POST as importItems } from "@/app/api/events/[eventId]/camp-store/import/route";
 import { GET as exportCsv } from "@/app/api/events/[eventId]/camp-store/export/route";
-import { isLowStock, stockCsv } from "@/modules/camp-store/domain";
+import { isLowStock, stockCsv, stockStatusLabel } from "@/modules/camp-store/domain";
 import type { MembershipLookup } from "@/modules/access/authorization";
 
 const as = (role: string | null) => mocks.findActiveMembership.mockImplementation((async () => (role ? { eventId: "event-1", userId: "u1", role, status: "ACTIVE", permissions: [] } : null)) as unknown as MembershipLookup);
@@ -77,6 +86,12 @@ beforeEach(() => {
   db.items.length = 0;
   db.movements.length = 0;
   db.audits.length = 0;
+  db.variants.length = 0;
+  db.variants.push(
+    { id: "variant-1", label: "L".repeat(100), sku: "S".repeat(100), product: { name: "P".repeat(160), eventId: "event-1" }, availability: [{ priceCents: 100_000_000, taxTreatment: "TAXABLE" }] },
+    { id: "variant-2", label: "Small", sku: null, product: { name: "Shirt", eventId: "event-1" }, availability: [{ priceCents: 1200, taxTreatment: "TAX_EXEMPT" }] },
+    { id: "variant-other", label: "Small", sku: null, product: { name: "Hat", eventId: "event-2" }, availability: [{ priceCents: 900, taxTreatment: "TAXABLE" }] },
+  );
   mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1", email: "u@example.org", displayName: "Staff Sample", globalRole: null } });
   as("EVENT_ADMIN");
 });
@@ -161,10 +176,45 @@ describe("camp store stock ledger (#94)", () => {
 
   it("archives instead of deleting, and an archived item takes no movement", async () => {
     const id = await newItem();
-    expect((await editItem(send({ ...item, isArchived: true }, "PATCH"), itemCtx(id))).status).toBe(200);
+    expect((await editItem(send({ isArchived: true }, "PATCH"), itemCtx(id))).status).toBe(200);
     expect((await addMovement(send(move("RECEIVED", 1, "request-0001")), itemCtx(id))).status).toBe(409);
     expect(db.items).toHaveLength(1);
     expect(db.audits.at(-1)).toMatchObject({ action: "CAMP_STORE_ITEM_ARCHIVED" });
+  });
+
+  it("keeps an archived item archived through an edit, and archiving changes nothing else", async () => {
+    const id = await newItem();
+    await editItem(send({ isArchived: true }, "PATCH"), itemCtx(id));
+    expect((await editItem(send({ ...item, name: "Camp cup" }, "PATCH"), itemCtx(id))).status).toBe(200);
+    expect(db.items[0]).toMatchObject({ name: "Camp cup", isArchived: true });
+    expect((await editItem(send({ ...item, isArchived: false }, "PATCH"), itemCtx(id))).status).toBe(400);
+    await editItem(send({ isArchived: false }, "PATCH"), itemCtx(id));
+    expect(db.items[0]).toMatchObject({ name: "Camp cup", isArchived: false });
+  });
+});
+
+describe("camp store merchandise copy (#94)", () => {
+  const copy = (variantIds: string[]) => importItems(send({ variantIds }), eventCtx);
+
+  it("copies name, size, price, tax mark and SKU into an item that can still be edited", async () => {
+    const response = await copy(["variant-1", "variant-2"]);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ added: 2 });
+    expect(db.items.map((row) => [row.priceCents, row.taxable, row.onHand])).toEqual([[100_000_000, true, 0], [1200, false, 0]]);
+    const { id, name, category, priceCents, taxable, sku } = db.items[0]! as Row & { name: string };
+    expect(name).toHaveLength(263);
+    expect((await editItem(send({ name, category, priceCents, taxable, sku }, "PATCH"), itemCtx(id as string))).status).toBe(200);
+  });
+
+  it("adds a size once", async () => {
+    await copy(["variant-2"]);
+    expect(await (await copy(["variant-2"])).json()).toEqual({ added: 0 });
+    expect(db.items).toHaveLength(1);
+  });
+
+  it("refuses another event's size", async () => {
+    expect((await copy(["variant-other"])).status).toBe(404);
+    expect(db.items).toHaveLength(0);
   });
 });
 
@@ -176,6 +226,12 @@ describe("camp store list and CSV (#94)", () => {
     expect(isLowStock({ ...view, onHand: 4 })).toBe(false);
     expect(isLowStock({ ...view, isArchived: true })).toBe(false);
     expect(isLowStock({ ...view, lowStockLevel: null })).toBe(false);
+  });
+
+  it("says out of stock at zero, with or without a low-stock level, in the CSV too", () => {
+    for (const lowStockLevel of [null, 3]) expect(stockStatusLabel({ ...view, onHand: 0, lowStockLevel })).toBe("Out of stock");
+    expect(stockStatusLabel({ ...view, onHand: 0, isArchived: true })).toBe("Archived");
+    expect(stockCsv([{ ...view, onHand: 0, lowStockLevel: null }])).toContain("Out of stock");
   });
 
   it("neutralizes a formula in the download", () => {

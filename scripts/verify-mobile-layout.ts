@@ -1529,6 +1529,11 @@ async function seedCampStore(prisma: PrismaClient): Promise<void> {
     data: [{ id: "mobile_camp_store_item", eventId: clubEventId, name: "Synthetic camp mug with a fairly long item name", category: "Souvenirs", priceCents: 850, sku: "SYN-0001", lowStockLevel: 5, onHand: 3 }],
     skipDuplicates: true,
   });
+  // The movement that explains the count, so History is not empty.
+  await prisma.campStoreStockMovement.createMany({
+    data: [{ id: "mobile_camp_store_movement", eventId: clubEventId, itemId: "mobile_camp_store_item", type: "RECEIVED", quantityDelta: 3, balanceAfter: 3, clientRequestId: "mobile-camp-store-0001", createdByUserId: "mobile_synthetic_staff" }],
+    skipDuplicates: true,
+  });
 }
 
 /** Recognitions (#1683) switched on for the club weekend with one synthetic recognition, so the page shows the search list and the add form and not only the off notice. */

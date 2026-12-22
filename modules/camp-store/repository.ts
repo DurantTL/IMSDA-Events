@@ -7,8 +7,8 @@ import {
   CAMP_STORE_MODULE_KEY,
   MAX_STOCK,
   importInputSchema,
+  itemArchiveSchema,
   itemInputSchema,
-  itemUpdateSchema,
   movementDelta,
   movementInputSchema,
   type CampStoreItemView,
@@ -62,22 +62,27 @@ export async function createItem(eventId: string, actorUserId: string, input: un
   });
 }
 
+/** Changes the item's details. Never archives or restores: that is `setItemArchived`. */
 export async function updateItem(eventId: string, actorUserId: string, itemId: string, input: unknown): Promise<CampStoreItemView> {
-  const data = itemUpdateSchema.parse(input);
+  const data = itemInputSchema.parse(input);
   return getPrisma().$transaction(async (tx) => {
     const current = await tx.campStoreItem.findFirst({ where: { id: itemId, eventId } });
     if (!current) throw notFound();
     const row = await tx.campStoreItem.update({ where: { id: current.id }, data });
-    const action = current.isArchived === data.isArchived ? "CAMP_STORE_ITEM_UPDATED" : data.isArchived ? "CAMP_STORE_ITEM_ARCHIVED" : "CAMP_STORE_ITEM_RESTORED";
-    await writeAuditLog({
-      eventId,
-      actorUserId,
-      action,
-      entityType: "CampStoreItem",
-      entityId: row.id,
-      summary: action === "CAMP_STORE_ITEM_UPDATED" ? "Changed a camp store item." : data.isArchived ? "Archived a camp store item." : "Restored a camp store item.",
-      metadata: { priceCentsBefore: current.priceCents, priceCentsAfter: row.priceCents },
-    }, tx);
+    await writeAuditLog({ eventId, actorUserId, action: "CAMP_STORE_ITEM_UPDATED", entityType: "CampStoreItem", entityId: row.id, summary: "Changed a camp store item.", metadata: { priceCentsBefore: current.priceCents, priceCentsAfter: row.priceCents } }, tx);
+    return toItem(row);
+  });
+}
+
+/** Archives or restores, and nothing else. */
+export async function setItemArchived(eventId: string, actorUserId: string, itemId: string, input: unknown): Promise<CampStoreItemView> {
+  const { isArchived } = itemArchiveSchema.parse(input);
+  return getPrisma().$transaction(async (tx) => {
+    const current = await tx.campStoreItem.findFirst({ where: { id: itemId, eventId } });
+    if (!current) throw notFound();
+    if (current.isArchived === isArchived) return toItem(current);
+    const row = await tx.campStoreItem.update({ where: { id: current.id }, data: { isArchived } });
+    await writeAuditLog({ eventId, actorUserId, action: isArchived ? "CAMP_STORE_ITEM_ARCHIVED" : "CAMP_STORE_ITEM_RESTORED", entityType: "CampStoreItem", entityId: row.id, summary: isArchived ? "Archived a camp store item." : "Restored a camp store item." }, tx);
     return toItem(row);
   });
 }
@@ -107,19 +112,19 @@ export async function listMerchandiseChoices(eventId: string): Promise<Merchandi
   }));
 }
 
-/** Copies name, size and price into new store items. A size already added is skipped, so a double submit adds it once. */
+/** Copies name, size, price, taxable mark and SKU into new store items. A size already added is skipped, so a double submit adds it once. */
 export async function importFromMerchandise(eventId: string, actorUserId: string, input: unknown): Promise<{ added: number }> {
   const { variantIds } = importInputSchema.parse(input);
   return getPrisma().$transaction(async (tx) => {
     // Scoped to this event: another event's variant id matches nothing.
     const variants = await tx.merchandiseProductVariant.findMany({
       where: { id: { in: variantIds }, isArchived: false, product: { eventId, isArchived: false } },
-      select: { id: true, label: true, sku: true, product: { select: { name: true } }, availability: { orderBy: { versionNumber: "desc" }, take: 1, select: { priceCents: true } } },
+      select: { id: true, label: true, sku: true, product: { select: { name: true } }, availability: { orderBy: { versionNumber: "desc" }, take: 1, select: { priceCents: true, taxTreatment: true } } },
     });
     if (variants.length === 0) throw new CampStoreError("NOT_FOUND", "Those merchandise items are not available to add.");
     const data = variants.flatMap((variant) => {
-      const price = variant.availability[0]?.priceCents;
-      return price === undefined ? [] : [{ eventId, merchandiseVariantId: variant.id, name: `${variant.product.name} - ${variant.label}`, category: "Merchandise", priceCents: price, sku: variant.sku }];
+      const terms = variant.availability[0];
+      return terms === undefined ? [] : [{ eventId, merchandiseVariantId: variant.id, name: `${variant.product.name} - ${variant.label}`, category: "Merchandise", priceCents: terms.priceCents, taxable: terms.taxTreatment === "TAXABLE", sku: variant.sku }];
     });
     const { count } = await tx.campStoreItem.createMany({ data, skipDuplicates: true });
     if (count > 0) {
