@@ -40,7 +40,7 @@ const answers = (clubName = "Synthetic Out-of-State Eagles") => visitingClubRequ
 
 function fakeDatabase() {
   const events = new Map<string, any>([
-    ["event-1", { id: "event-1", name: "Synthetic Camporee", startsAt: new Date("2027-04-10T15:00:00Z"), endsAt: new Date("2027-04-12T15:00:00Z"), isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" }],
+    ["event-1", { id: "event-1", timezone: "America/Chicago", name: "Synthetic Camporee", startsAt: new Date("2027-04-10T15:00:00Z"), endsAt: new Date("2027-04-12T15:00:00Z"), isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" }],
   ]);
   const links: any[] = [];
   const requests: any[] = [];
@@ -111,6 +111,10 @@ describe("the shared sign-up link (#2292)", () => {
     }
     await expect(listVisitingSharedLinks(stranger, NOW)).rejects.toBeInstanceOf(AccessDeniedError);
     expect(db.links).toHaveLength(0);
+  });
+
+  it("lists each event with its start date, to tell same-named events apart", async () => {
+    expect((await listVisitingSharedLinks(systemAdmin, NOW))[0]).toMatchObject({ eventName: "Synthetic Camporee", startsOn: "Apr 10, 2027" });
   });
 
   it("can be copied again, stores nothing usable, and audits ids only", async () => {

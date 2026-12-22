@@ -91,7 +91,7 @@ const EVENT_NOT_AVAILABLE = "That club event isn't open for visiting clubs.";
 
 // --- Staff: events and links -------------------------------------------
 
-export type VisitingEventOption = { id: string; name: string; startsAt: string };
+export type VisitingEventOption = { id: string; name: string; startsAt: string; timezone: string };
 
 /** The club events a link can be sent for: the same gate the club portal uses, and not yet over. */
 export async function listVisitingClubEventOptions(actorInput: Actor | null | undefined, now = new Date()): Promise<VisitingEventOption[]> {
@@ -100,9 +100,9 @@ export async function listVisitingClubEventOptions(actorInput: Actor | null | un
     where: { ...CLUB_EVENT_GATE, endsAt: { gte: now } },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take: 100,
-    select: { id: true, name: true, startsAt: true },
+    select: { id: true, name: true, startsAt: true, timezone: true },
   });
-  return events.map((event) => ({ id: event.id, name: event.name, startsAt: event.startsAt.toISOString() }));
+  return events.map((event) => ({ id: event.id, name: event.name, startsAt: event.startsAt.toISOString(), timezone: event.timezone }));
 }
 
 /** Staff email a visiting director a private link for one event. */
@@ -202,7 +202,7 @@ export async function cancelVisitingClubInvite(actorInput: Actor | null | undefi
 // --- Staff: the shared sign-up link (#2292) -----------------------------
 
 /** One row per club event still ahead; `url` is null while its shared link is off. */
-export type VisitingSharedLinkRecord = { eventId: string; eventName: string; url: string | null };
+export type VisitingSharedLinkRecord = { eventId: string; eventName: string; startsOn: string; url: string | null };
 
 export async function listVisitingSharedLinks(actorInput: Actor | null | undefined, now = new Date()): Promise<VisitingSharedLinkRecord[]> {
   const events = await listVisitingClubEventOptions(actorInput, now);
@@ -217,6 +217,7 @@ export async function listVisitingSharedLinks(actorInput: Actor | null | undefin
     return {
       eventId: event.id,
       eventName: event.name,
+      startsOn: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: event.timezone }).format(new Date(event.startsAt)),
       url: row ? new URL(visitingClubInvitePath(sharedVisitingLink.token({ id: row.id, linkVersion: row.version })), getServerEnv().APP_BASE_URL).toString() : null,
     };
   });
@@ -516,6 +517,7 @@ function toRecord(row: RequestRow): VisitingRequestRecord {
   };
 }
 
+/** By status, waiting ones oldest first and decided ones newest first; by any other column, ties oldest first. */
 function requestOrder({ sort }: VisitingRequestQuery): Prisma.VisitingClubRequestOrderByWithRelationInput[] {
   const dir = sort.dir;
   const first: Prisma.VisitingClubRequestOrderByWithRelationInput =
@@ -524,7 +526,9 @@ function requestOrder({ sort }: VisitingRequestQuery): Prisma.VisitingClubReques
         : sort.key === "event" ? { event: { name: dir } }
           : sort.key === "submitted" ? { createdAt: dir }
             : { status: dir };
-  return [first, { createdAt: "asc" }, { id: "asc" }];
+  // Waiting requests have no decision date, so this only reorders the decided ones.
+  const decidedNewestFirst: Prisma.VisitingClubRequestOrderByWithRelationInput[] = "status" in first ? [{ decidedAt: { sort: "desc", nulls: "first" } }] : [];
+  return [first, ...decidedNewestFirst, { createdAt: "asc" }, { id: "asc" }];
 }
 
 /** Every word typed must be found in the club, director, church, conference or event. */

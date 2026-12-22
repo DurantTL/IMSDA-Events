@@ -474,6 +474,9 @@ describe("deciding a request (#835)", () => {
     await decideVisitingClubRequest(systemAdmin, id, { decision: "approve" }, NOW);
     const list = (await listVisitingClubRequests(systemAdmin)).rows;
     expect(list.map((row) => row.id)).toEqual([second.id, id]);
+    expect(db.prisma.visitingClubRequest.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      orderBy: [{ status: "asc" }, { decidedAt: { sort: "desc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
+    }));
     expect(await countWaitingVisitingClubRequests(systemAdmin)).toBe(1);
     expect((await getVisitingClubRequest(systemAdmin, id))?.createdOrganizationId).toBe(db.organizations[0].id);
   });

@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
-import { VisitingClubAsked, VisitingClubRequestForm, VisitingClubSent } from "@/components/visiting-club-request-form";
+import { VisitingClubRequestForm, VisitingClubSent } from "@/components/visiting-club-request-form";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -77,8 +77,7 @@ export default async function VisitingClubLinkPage({ params }: { params: Promise
     <>
       <AccountPageBanner title="Bring your club" context={view.eventName} />
       <div className="account-page-body">
-        {view.asked && view.asked.length > 0 && <VisitingClubAsked asked={view.asked} />}
-        <VisitingClubRequestForm eventName={view.eventName} token={token} />
+        <VisitingClubRequestForm asked={view.asked} eventName={view.eventName} shared={isSharedVisitingToken(token)} token={token} />
       </div>
     </>
   );
