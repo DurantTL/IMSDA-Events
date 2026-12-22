@@ -1,7 +1,7 @@
 import {
   clubBaptizedLabels,
   clubChurchMemberLabels,
-  clubClassLevelLabels,
+  anyClubClassLevelLabels,
   rosterTltCell,
   clubRosterGenderLabels,
   clubSchoolGradeLabels,
@@ -106,7 +106,7 @@ function cell(row: CoordinatorRosterExportRow, key: CoordinatorRosterExportColum
     case "club": return row.clubName;
     case "type": return rosterSectionOf(member.attendeeType) === "STAFF" ? "Staff" : "Youth";
     case "role": return member.role || "";
-    case "classLevel": return member.classLevel ? clubClassLevelLabels[member.classLevel] : "";
+    case "classLevel": return member.classLevel ? anyClubClassLevelLabels[member.classLevel] : "";
     case "isTlt": return rosterTltCell(member);
     case "age": return member.age !== null ? String(member.age) : member.reportedAge !== null ? String(member.reportedAge) : "";
     case "gender": return member.gender ? clubRosterGenderLabels[member.gender] : "";

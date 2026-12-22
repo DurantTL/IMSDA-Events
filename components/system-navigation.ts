@@ -240,6 +240,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/organizations\/[^/]+\/pastor(\/|$)/, "Pastor contact"],
   [/^\/admin\/organizations\/[^/]+\/church-clubs(\/|$)/, "Church club summary"],
   [/^\/admin\/organizations\/[^/]+\/club\/honors(\/|$)/, "Club honors"],
+  [/^\/admin\/organizations\/[^/]+\/club\/ymms-import(\/|$)/, "Bring in members from YMMS"],
   [/^\/admin\/organizations\/[^/]+\/club(\/|$)/, "Open club"],
   [/^\/admin\/organizations\/[^/]+\/directors(\/|$)/, "Club directors"],
   [/^\/admin\/organizations\/[^/]+\/location(\/|$)/, "Church location"],

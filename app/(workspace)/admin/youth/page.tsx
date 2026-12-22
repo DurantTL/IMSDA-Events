@@ -16,8 +16,8 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { getCurrentSession } from "@/modules/access/current-session";
 import {
   clubChurchMemberLabels,
-  clubClassLevelLabels,
-  clubClassLevels,
+  anyClubClassLevelLabels,
+  anyClubClassLevels,
   clubChurchMembers,
   clubSchoolGradeLabels,
   clubSchoolGrades,
@@ -98,7 +98,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
     query.filters.grade ? (query.filters.grade === NOT_GIVEN ? "grade not given" : clubSchoolGradeLabels[query.filters.grade]) : "",
     query.filters.schoolType ? (query.filters.schoolType === NOT_GIVEN ? "school type not given" : clubSchoolTypeLabels[query.filters.schoolType]) : "",
     query.filters.churchMember ? (query.filters.churchMember === NOT_GIVEN ? "church membership not given" : clubChurchMemberLabels[query.filters.churchMember]) : "",
-    query.filters.classLevel ? (query.filters.classLevel === NOT_GIVEN ? "class level not given" : clubClassLevelLabels[query.filters.classLevel]) : "",
+    query.filters.classLevel ? (query.filters.classLevel === NOT_GIVEN ? "class level not given" : anyClubClassLevelLabels[query.filters.classLevel]) : "",
     query.filters.club ? (clubs.find((club) => club.id === query.filters.club)?.name ?? "one club") : "",
   ].filter(Boolean).join(", ") || "every youth in the directory";
   const messageGroupLine = query.filters.directContact ? `${messageGroup} (the Direct contact filter does not change who is reached)` : messageGroup;
@@ -174,7 +174,7 @@ export default async function YouthDirectoryPage({ searchParams }: { searchParam
             Class level
             <select name="classLevel" defaultValue={query.filters.classLevel ?? ""}>
               <option value="">Any class level</option>
-              {clubClassLevels.map((level) => <option key={level} value={level}>{clubClassLevelLabels[level]}</option>)}
+              {anyClubClassLevels.map((level) => <option key={level} value={level}>{anyClubClassLevelLabels[level]}</option>)}
               <option value={NOT_GIVEN}>Not given</option>
             </select>
           </label>

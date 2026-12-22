@@ -3,7 +3,7 @@
  * inside the enrollment transaction; the director's screen only mirrors them.
  */
 
-import { clubClassLevelLabels, clubClassLevels, type ClubClassLevel } from "@/modules/club-rosters/domain";
+import { clubClassLevelLabels, clubClassLevels, pathfinderClassLevel, type AnyClubClassLevel, type ClubClassLevel } from "@/modules/club-rosters/domain";
 
 export type SelectableOffering = {
   id: string;
@@ -12,7 +12,7 @@ export type SelectableOffering = {
   sessionId: string | null;
   minimumAge: number | null;
   /** The lowest class level a youth may take this class at (#832); null or absent: none. */
-  minimumClassLevel?: ClubClassLevel | null;
+  minimumClassLevel?: AnyClubClassLevel | null;
   /** Honors a youth must have completed first (#832); every one is required. */
   prerequisiteHonors?: ReadonlyArray<{ id: string; name: string }>;
   isActive: boolean;
@@ -23,7 +23,7 @@ export type SelectingAttendee = {
   /** Staff, adults and underage children take no seat and have no class level or honor prerequisites (#832). Absent means a youth. */
   consumesSeat?: boolean;
   /** The member's current class level on the club roster (#832); null when none is set or the person isn't on a roster. */
-  classLevel?: ClubClassLevel | null;
+  classLevel?: AnyClubClassLevel | null;
   /** Prerequisite honors the member's honor record shows completed (#832). */
   completedHonorIds?: readonly string[];
 };
@@ -75,11 +75,12 @@ export function requirementGaps(
 ): RequirementGap[] {
   if (attendee.consumesSeat === false) return [];
   const gaps: RequirementGap[] = [];
-  const minimum = offering.minimumClassLevel ?? null;
+  const minimum = pathfinderClassLevel(offering.minimumClassLevel);
   if (minimum !== null) {
     const label = clubClassLevelLabels[minimum];
     const requirement = `class level ${label} or higher`;
-    const level = attendee.classLevel ?? null;
+    // An Adventurer class counts as no Pathfinder class (#841).
+    const level = pathfinderClassLevel(attendee.classLevel);
     if (level === null) {
       gaps.push({
         kind: "LEVEL_MISSING",

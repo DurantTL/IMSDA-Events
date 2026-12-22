@@ -51,7 +51,7 @@ export default async function ClubMessagesPage({ params }: { params: Promise<{ o
             {" "}Their email addresses may be wrong or full. Check the names under &ldquo;Not delivered&rdquo; in Sent messages, then fix their contact details on the <a href={`${base}/roster`}>roster</a>.
           </p>
         ) : null}
-        <ClubMessages history={history} organizationId={organizationId} sentToday={sentToday} />
+        <ClubMessages clubKind={access.club.clubKind} history={history} organizationId={organizationId} sentToday={sentToday} />
       </section>
     </>
   );

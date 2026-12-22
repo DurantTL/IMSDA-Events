@@ -27,6 +27,7 @@ import { activeNotices } from "@/modules/site-content/hub-content-domain";
 import type { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import type { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import type { PublicEventLanding } from "@/modules/events/public-repository";
+import type { PublicOnlineSchedule } from "@/modules/online-sessions/attendee-view";
 import type { ReactNode } from "react";
 import { EventInfoCards } from "@/components/event-info-cards";
 import {
@@ -66,6 +67,7 @@ export function PublicEventLandingView({
   preview = false,
   banner = null,
   pageHref = (pageSlug) => eventWebsitePagePath(landing.event.slug, pageSlug),
+  onlineSchedule = null,
 }: {
   landing: PublicEventLanding;
   hubContent: HubContent;
@@ -79,6 +81,8 @@ export function PublicEventLandingView({
   banner?: ReactNode;
   /** Where an extra page of the event website is (#2312); the preview gives its own addresses. */
   pageHref?: (pageSlug: string) => string;
+  /** Online sessions (#86): format, titles and times only. Never a link, provider, fallback or recording. */
+  onlineSchedule?: PublicOnlineSchedule | null;
 }) {
   // Directions come from the typed place only (#1213). The share link is the canonical address built from the saved
   // slug, never the route param or the visitor's own URL, and only for an event others can open (#1214).
@@ -280,6 +284,22 @@ export function PublicEventLandingView({
       )}
 
       {statusBlock}
+
+      {onlineSchedule && (
+        <section aria-labelledby="public-online-title" className={styles.online}>
+          <h2 id="public-online-title">Online sessions</h2>
+          <p>{onlineSchedule.formatLabel}. Registered attendees join from their registration page.</p>
+          {onlineSchedule.sessions.length === 0 ? (
+            <p>Session times haven&apos;t been added yet. Check back closer to the event.</p>
+          ) : (
+            <ul>
+              {onlineSchedule.sessions.map((session) => (
+                <li key={session.id}><strong>{session.title}</strong> <span>{session.whenLabel}</span></li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <ClubDirectorSignInNotice
         event={{

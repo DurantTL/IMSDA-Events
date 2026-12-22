@@ -47,6 +47,7 @@ export default async function ClubRosterNextYearPage({ params }: { params: Promi
         )}
         {offer.state === "AVAILABLE" && (
           <ClubRosterCarryForward
+            clubKind={access.club.clubKind}
             fromClubYear={offer.fromClubYear}
             organizationId={organizationId}
             rows={offer.candidates}

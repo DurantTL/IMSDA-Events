@@ -100,6 +100,12 @@ export default async function StaffOpenClubPage({
             <div><dt>Club year</dt><dd>{yearLabel(view.clubYear)}</dd></div>
           </dl>
           {user.globalRole === "SYSTEM_ADMIN" && <ClubKindControl clubKind={club.clubKind} organizationId={organizationId} />}
+          {/* The one-time YMMS move (#842), for an Adventurer club only. */}
+          {club.clubKind === "ADVENTURER" && club.isActive && (
+            <p>
+              <Link className="secondary-button" href={`/admin/organizations/${organizationId}/club/ymms-import`}>Bring in members from YMMS</Link>
+            </p>
+          )}
           {/* Only this page's viewers (system administrators and Clubs Administrators) hold the gate the church summary uses. */}
           {club.parentOrganizationId && club.parentOrganization?.type === "CHURCH" && (
             <p>
