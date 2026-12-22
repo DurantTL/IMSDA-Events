@@ -4,7 +4,7 @@ import { registrationFormDefinitionSchema, type RegistrationFormDefinition } fro
 import { bundledSeededFormTemplates } from "@/modules/forms/seeded-template-data";
 import {
   applyRosterPaste,
-  isBlockPaste,
+  pasteShape,
   matchRosterValue,
   newRosterRowResponses,
   parseClipboardTable,
@@ -31,9 +31,21 @@ const fields = rosterTableFields(definition)!;
 const field = (key: string) => fields.find((candidate) => candidate.key === key)!;
 let ids = 0;
 
-function paste(attendees: RosterTableAttendee[], startKey: string, text: string, startRow = 0, maxAttendees = 50) {
+const allColumns = fields.map((item) => item.key);
+
+function paste(
+  attendees: RosterTableAttendee[],
+  startKey: string,
+  text: string,
+  startRow = 0,
+  maxAttendees = 50,
+  columnKeys: string[] = allColumns,
+  isChoiceFull?: Parameters<typeof applyRosterPaste>[0]["isChoiceFull"],
+) {
   return applyRosterPaste({
     fields,
+    columnKeys,
+    isChoiceFull,
     labels: rosterTableColumnLabels(fields),
     registrationResponses: {},
     attendees,
@@ -113,9 +125,9 @@ describe("parseClipboardTable", () => {
   });
 
   it("leaves a single value to an ordinary paste", () => {
-    expect(isBlockPaste("Ana\n", "TEXT")).toBe(false);
-    expect(isBlockPaste("Ana\nBo", "TEXT")).toBe(true);
-    expect(isBlockPaste("Great\nsinger", "LONG_TEXT")).toBe(false);
+    expect(pasteShape("Ana\n", "TEXT")).toBe("cell");
+    expect(pasteShape("Ana\nBo", "TEXT")).toBe("block");
+    expect(pasteShape("Great\nsinger", "LONG_TEXT")).toBe("cell");
   });
 });
 
@@ -162,5 +174,78 @@ describe("applyRosterPaste", () => {
     expect(newRosterRowResponses(fields, { clientId: "a", responses: { participant_type: "STUDENT_DAY", first_name: "Ana" } }))
       .toEqual({ participant_type: "STUDENT_DAY" });
     expect(newRosterRowResponses(fields, undefined)).toEqual({});
+  });
+});
+
+describe("paste follows the columns on screen", () => {
+  const first: RosterTableAttendee = { clientId: "a", responses: { participant_type: "STUDENT_DORM" } };
+  // With no teacher yet, the Title and teacher shirt columns are not on screen.
+  const onScreen = allColumns.filter((key) => key !== "sponsor_title" && key !== "sponsor_shirt_size");
+
+  it("starts at Who is this? without shifting past hidden columns", () => {
+    const result = paste([first], "participant_type", "Student, staying on campus\tAna\tLee\t12", 0, 50, onScreen);
+    expect(result.attendees[0]!.responses).toEqual({ participant_type: "STUDENT_DORM", first_name: "Ana", last_name: "Lee", attendee_age: "12" });
+    expect(result.skipped).toEqual([]);
+  });
+
+  it("keeps the same mapping when a pasted type would reveal a column", () => {
+    const result = paste([first], "participant_type", "Teacher / sponsor\tPat\tSample\nStudent, staying on campus\tBo\tRay", 0, 50, onScreen);
+    expect(result.attendees.map((attendee) => attendee.responses.first_name)).toEqual(["Pat", "Bo"]);
+    expect(result.attendees[0]!.responses.sponsor_title).toBeUndefined();
+  });
+
+  it("fills only one step's columns when the questions are split across steps", () => {
+    const step = ["first_name", "last_name", "shirt_size"];
+    const result = paste([first], "first_name", "Ana\tLee\tM\textra", 0, 50, step);
+    expect(result.attendees[0]!.responses).toEqual({ participant_type: "STUDENT_DORM", first_name: "Ana", last_name: "Lee", shirt_size: "Adult M" });
+    expect(result.valuesLeftOut).toBe(1);
+  });
+});
+
+describe("paste rows and report", () => {
+  const person = (clientId: string, extra: Record<string, string> = {}): RosterTableAttendee => (
+    { clientId, responses: { participant_type: "STUDENT_DORM", ...extra } }
+  );
+
+  it("passes over a blank line past the end of the list", () => {
+    const result = paste([person("a")], "first_name", "Ana\n\nBo\n\nCy");
+    expect(result.attendees.map((attendee) => attendee.responses.first_name)).toEqual(["Ana", "Bo", "Cy"]);
+    const skipped = paste([person("a")], "shirt_size", "M\n\nHuge");
+    expect(skipped.skipped.map((item) => item.row)).toEqual([2]);
+  });
+
+  it("leaves an existing row alone for a blank line", () => {
+    const result = paste([person("a"), person("b", { first_name: "Keep" }), person("c")], "first_name", "Ana\n\nCy");
+    expect(result.attendees.map((attendee) => attendee.responses.first_name)).toEqual(["Ana", "Keep", "Cy"]);
+  });
+
+  it("counts answers it replaced and removed", () => {
+    const result = paste([person("a", { first_name: "Old", grade: "7" })], "participant_type", "Teacher / sponsor", 0, 50, allColumns);
+    expect(result).toMatchObject({ replaced: 1, removed: 1 });
+    expect(paste([person("a", { first_name: "Old" })], "first_name", "New").replaced).toBe(1);
+  });
+
+  it("does not paste a choice that is full", () => {
+    const result = paste([person("a"), person("b")], "shirt_size", "M\nM", 0, 50, allColumns,
+      (_field, option, others) => option === "Adult M" && others.some((responses) => responses.shirt_size === "Adult M"));
+    expect(result.attendees[1]!.responses.shirt_size).toBeUndefined();
+    expect(result.skipped).toEqual([{ row: 2, label: "T-shirt size", value: "M", reason: "full" }]);
+  });
+
+  it("reads size words only when one size fits", () => {
+    expect(["Small", "medium", "Large", "XL", "XXL", "extra large"].map((raw) => matchRosterValue(field("shirt_size"), raw)))
+      .toEqual(["Adult S", "Adult M", "Adult L", "Adult XL", "Adult 2XL", "Adult XL"]);
+    const both = { ...field("shirt_size"), options: ["Youth M", "Adult M", "Adult L"] };
+    expect(matchRosterValue(both, "Medium")).toBeNull();
+    expect(matchRosterValue(field("voice_part"), "Small")).toBeNull();
+  });
+
+  it("never joins several spreadsheet rows into one comment cell", () => {
+    const html = "<table><tr><td>a</td></tr><tr><td>b</td></tr></table>";
+    expect(pasteShape("Sings well\nNeeds work\n", "LONG_TEXT", html)).toBe("block");
+    expect(pasteShape("one\ntwo\nthree", "LONG_TEXT", html)).toBe("unclear");
+    expect(pasteShape('"one\ntwo"', "LONG_TEXT", "<table><tr><td>x</td></tr></table>")).toBe("cell");
+    const result = paste([person("a"), person("b")], "teacher_rating_comments", "Sings well\nNeeds work");
+    expect(result.attendees.map((attendee) => attendee.responses.teacher_rating_comments)).toEqual(["Sings well", "Needs work"]);
   });
 });

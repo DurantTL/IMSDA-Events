@@ -5,11 +5,13 @@
 .columnHelp dl { display: grid; gap: 6px; margin: 0; }
 .columnHelp dt { font-weight: 700; }
 .columnHelp dd { margin: 0; color: var(--muted); }
-.report:empty { display: none; }
 .report { font-size: var(--text-helper-min); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
 .report p, .report ul { margin: 0; }
+/* The live region stays in the page when empty, so the next message is announced. */
+.report:empty { border: 0; padding: 0; }
+.skipped { max-height: 12rem; margin-top: 6px; overflow-y: auto; }
 /* position: the visually hidden text inside must stay inside the scroller, or it widens the page. */
-.scroll { position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-padding-left: 3.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.scroll { position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-padding-left: 9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .table.table { border-collapse: separate; border-spacing: 0; font-size: var(--text-helper-min); }
 .table.table th, .table.table td { border-bottom: 1px solid var(--line); padding: 4px; text-align: left; vertical-align: top; }
 .table.table thead th { vertical-align: bottom; padding: 8px 6px; font-weight: 700; white-space: nowrap; }
@@ -17,6 +19,7 @@
 /* Doubled classes: these cells override the shared .report-table padding and header look. */
 .table.table .rowHeading { position: sticky; left: 0; z-index: 1; min-width: 2.75rem; background: var(--card); }
 .table.table tbody .rowHeading { padding-top: 16px; text-align: center; }
+.person { display: block; width: 6.5rem; overflow-wrap: anywhere; font-weight: 500; }
 .table.table input:not([type="checkbox"]), .table.table select, .table.table textarea {
   box-sizing: border-box;
   width: 100%;

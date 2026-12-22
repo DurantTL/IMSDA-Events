@@ -3,9 +3,10 @@
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 
+import { ExactValue } from "@/components/exact-value";
 import { FieldError } from "@/components/field-error";
 import { PhoneInput } from "@/components/phone-input";
-import { isBlockPaste, matchRosterValue, type RosterPasteResult, type RosterTableAttendee } from "@/modules/forms/roster-table";
+import { matchRosterValue, pasteShape, type RosterPasteResult, type RosterTableAttendee } from "@/modules/forms/roster-table";
 import type { RegistrationFormField } from "@/modules/forms/definition";
 import styles from "@/components/roster-table.module.css";
 
@@ -24,9 +25,30 @@ export type RosterTableCell = {
   calculated: ReactNode;
 };
 
-export type RosterTablePasteReport = Pick<RosterPasteResult<RosterTableAttendee>, "added" | "skipped" | "rowsLeftOut" | "valuesLeftOut">;
+export type RosterTablePasteReport = Pick<RosterPasteResult<RosterTableAttendee>, "added" | "skipped" | "rowsLeftOut" | "valuesLeftOut" | "replaced" | "removed"> & {
+  /** New for every paste, so the message is drawn afresh (a translated page never keeps old words). */
+  id: number;
+  /** The rows could not be told apart, so nothing was pasted. */
+  unclear?: boolean;
+  canUndo: boolean;
+};
 
-const SKIPPED_SHOWN = 12;
+const SKIPPED_REASONS = { "no-match": "didn’t match.", "not-asked": "is not asked of this person.", full: "is full." } as const;
+
+const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`;
+
+function pasteSummary(report: RosterTablePasteReport) {
+  if (report.unclear) return "Nothing was pasted: the rows in that copy could not be told apart. Please paste one cell at a time.";
+  return [
+    "Pasted.",
+    report.added > 0 ? `${count(report.added, "row", "rows")} added.` : "",
+    report.replaced > 0 ? `${count(report.replaced, "answer", "answers")} replaced.` : "",
+    report.removed > 0 ? `${count(report.removed, "answer", "answers")} removed because the question no longer applies.` : "",
+    report.rowsLeftOut > 0 ? `${count(report.rowsLeftOut, "row was", "rows were")} not added because the list is full.` : "",
+    report.valuesLeftOut > 0 ? `${count(report.valuesLeftOut, "value was", "values were")} past the last column and not used.` : "",
+    report.skipped.length > 0 ? `${count(report.skipped.length, "cell was", "cells were")} skipped. Please fill in by hand:` : "",
+  ].filter(Boolean).join(" ");
+}
 
 /** Moves to the same column in the next row (or the one above with Shift) where the question applies. */
 function moveVertically(from: HTMLElement, step: 1 | -1) {
@@ -49,6 +71,7 @@ export function RosterTable({
   labels,
   cell,
   rowName,
+  rowPerson,
   rowAnchorId,
   caption,
   canRemove,
@@ -56,6 +79,8 @@ export function RosterTable({
   onChange,
   onBlur,
   onPaste,
+  onPasteUnclear,
+  onUndoPaste,
   onRemove,
 }: {
   attendees: readonly { clientId: string }[];
@@ -63,6 +88,8 @@ export function RosterTable({
   labels: ReadonlyMap<string, string>;
   cell: (attendeeIndex: number, field: RegistrationFormField) => RosterTableCell;
   rowName: (attendeeIndex: number) => string;
+  /** The person's typed name, or "" before there is one. */
+  rowPerson: (attendeeIndex: number) => string;
   rowAnchorId: (clientId: string) => string;
   caption: string;
   canRemove: boolean;
@@ -70,6 +97,8 @@ export function RosterTable({
   onChange: (attendeeIndex: number, key: string, value: string | boolean) => void;
   onBlur: (id: string) => void;
   onPaste: (attendeeIndex: number, key: string, text: string) => void;
+  onPasteUnclear: () => void;
+  onUndoPaste: () => void;
   onRemove: (attendeeIndex: number) => void;
 }) {
   const help = fields.filter((field) => field.helpText);
@@ -89,9 +118,11 @@ export function RosterTable({
     // One value pasted into a typed cell is an ordinary paste. A list, a checkbox or a date needs it matched first.
     const matched = field.type === "SELECT" || field.type === "RADIO" || field.type === "CHECKBOX"
       || (field.type === "DATE" && matchRosterValue(field, text) !== null);
-    if (!matched && !isBlockPaste(text, field.type)) return;
+    const shape = pasteShape(text, field.type, event.clipboardData.getData("text/html"));
+    if (!matched && shape === "cell") return;
     event.preventDefault();
-    onPaste(rowIndex, field.key, text);
+    if (shape === "unclear") onPasteUnclear();
+    else onPaste(rowIndex, field.key, text);
   }
 
   function renderControl(field: RegistrationFormField, rowIndex: number, data: RosterTableCell) {
@@ -174,26 +205,29 @@ export function RosterTable({
       )}
       <div role="status" className={styles.report}>
         {report && (
-          <>
-            <p>
-              Pasted.{report.added > 0 ? ` ${report.added} row${report.added === 1 ? "" : "s"} added.` : ""}
-              {report.rowsLeftOut > 0 ? ` ${report.rowsLeftOut} row${report.rowsLeftOut === 1 ? " was" : "s were"} not added because the list is full.` : ""}
-              {report.valuesLeftOut > 0 ? ` ${report.valuesLeftOut} value${report.valuesLeftOut === 1 ? " was" : "s were"} past the last column and not used.` : ""}
-              {report.skipped.length > 0 ? ` ${report.skipped.length} cell${report.skipped.length === 1 ? " was" : "s were"} skipped. Please fill in by hand:` : ""}
-            </p>
+          <div key={report.id}>
+            <p>{pasteSummary(report)}</p>
             {report.skipped.length > 0 && (
-              <ul>
-                {report.skipped.slice(0, SKIPPED_SHOWN).map((item) => (
-                  <li key={`${item.row}_${item.label}`}>
-                    Row {item.row}, {item.label}: &ldquo;{item.value}&rdquo; {item.reason === "no-match" ? "didn’t match." : "is not asked of this person."}
-                  </li>
-                ))}
-                {report.skipped.length > SKIPPED_SHOWN && <li>And {report.skipped.length - SKIPPED_SHOWN} more.</li>}
-              </ul>
+              <div className={styles.skipped} tabIndex={0}>
+                <ul>
+                  {report.skipped.map((item, index) => (
+                    <li key={index}>
+                      <span>{`Row ${item.row}, ${item.label}:`}</span>{" "}
+                      <ExactValue>{item.value}</ExactValue>{" "}
+                      <span>{SKIPPED_REASONS[item.reason]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
-          </>
+          </div>
         )}
       </div>
+      {report?.canUndo && (
+        <div>
+          <button type="button" className="secondary-button" onClick={onUndoPaste}>Undo paste</button>
+        </div>
+      )}
       <div className={styles.scroll} role="region" aria-label={caption} tabIndex={0}>
         <table className={`report-table report-table-auto ${styles.table}`}>
           <caption className="sr-only">{caption}</caption>
@@ -214,6 +248,7 @@ export function RosterTable({
               <tr key={attendee.clientId}>
                 <th scope="row" className={styles.rowHeading} id={rowAnchorId(attendee.clientId)} tabIndex={-1}>
                   <span aria-hidden="true">{rowIndex + 1}</span>
+                  {rowPerson(rowIndex) && <span className={styles.person} aria-hidden="true"><ExactValue>{rowPerson(rowIndex)}</ExactValue></span>}
                   <span className="sr-only">{`Row ${rowIndex + 1}, ${rowName(rowIndex)}`}</span>
                 </th>
                 {fields.map((field) => {

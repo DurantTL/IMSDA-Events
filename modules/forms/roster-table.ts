@@ -81,12 +81,17 @@ export function parseClipboardTable(text: string): string[][] {
 }
 
 /**
- * Whether a paste is a block that fills several cells, rather than ordinary text for one cell. A long-text cell keeps
- * pasted paragraphs together unless the text has tabs.
+ * What a paste is: ordinary text for one cell, a block that fills several, or a spreadsheet selection whose rows can't
+ * be told apart. A long-text cell keeps pasted paragraphs together unless the text has tabs, or the clipboard's HTML
+ * shows several spreadsheet rows (one person's comment each), which must never be joined into one cell.
  */
-export function isBlockPaste(text: string, fieldType: string) {
+export function pasteShape(text: string, fieldType: string, html = ""): "cell" | "block" | "unclear" {
   const trimmed = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
-  return trimmed.includes("\t") || (fieldType !== "LONG_TEXT" && trimmed.includes("\n"));
+  if (trimmed.includes("\t")) return "block";
+  if (fieldType !== "LONG_TEXT") return trimmed.includes("\n") ? "block" : "cell";
+  const tableRows = html.match(/<tr[\s>]/gi)?.length ?? 0;
+  if (tableRows < 2) return "cell";
+  return parseClipboardTable(text).length === tableRows ? "block" : "unclear";
 }
 
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -115,7 +120,10 @@ export function matchRosterChoice(field: RegistrationFormField, raw: string): st
       if (wanted === second[0]) return pair[1];
     }
   }
-  const typed = words(raw);
+  // "Medium" means the M size, but only on a size question, and only when one size choice has that code.
+  const sizeQuestion = field.options.filter((option) => words(option).some((word) => SIZE_CODES.has(word))).length > 1;
+  const sizeCode = sizeQuestion ? SIZE_WORDS[wanted] : undefined;
+  const typed = sizeCode ? [sizeCode] : words(raw);
   if (typed.length === 0) return null;
   const partial = field.options.filter((option) => {
     const known = new Set([...words(option), ...words(field.optionLabels?.[option] ?? option)]);
@@ -123,6 +131,13 @@ export function matchRosterChoice(field: RegistrationFormField, raw: string): st
   });
   return partial.length === 1 ? partial[0]! : null;
 }
+
+/** Size words a spreadsheet may hold, and the size code they mean. */
+const SIZE_WORDS: Readonly<Record<string, string>> = {
+  "extra small": "xs", "x-small": "xs", small: "s", medium: "m", large: "l", "extra large": "xl", "x-large": "xl",
+  xxl: "2xl", xxxl: "3xl",
+};
+const SIZE_CODES: ReadonlySet<string> = new Set(["xs", "s", "m", "l", "xl", "2xl", "3xl"]);
 
 /** The answer a pasted cell means for this question, or null when it can't be read without guessing. */
 export function matchRosterValue(field: RegistrationFormField, raw: string): string | boolean | null {
@@ -162,7 +177,7 @@ export type SkippedPasteCell = {
   row: number;
   label: string;
   value: string;
-  reason: "no-match" | "not-asked";
+  reason: "no-match" | "not-asked" | "full";
 };
 
 export type RosterPasteResult<Attendee extends RosterTableAttendee> = {
@@ -174,15 +189,25 @@ export type RosterPasteResult<Attendee extends RosterTableAttendee> = {
   rowsLeftOut: number;
   /** Pasted values to the right of the last column. */
   valuesLeftOut: number;
+  /** Answers that were already there and are now different. */
+  replaced: number;
+  /** Answers that were already there and were cleared because the question no longer applies. */
+  removed: number;
 };
 
 /**
- * Fills rightwards and downwards from one cell, adding rows up to the maximum. A blank pasted cell changes nothing, a
- * value that can't be matched leaves the cell as it was, and both of the latter are reported. Calculated columns are not
- * typed, so they take no pasted value.
+ * Fills rightwards and downwards from one cell, adding rows up to the maximum. Values go into the columns on screen when
+ * the paste happened, so a column that appears because of a pasted type does not shift anything. A blank pasted cell
+ * changes nothing; a value that can't be matched, or a choice that is full, leaves the cell as it was and is reported.
+ * Calculated columns are not typed, so they take no pasted value.
  */
 export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
+  /** Every attendee question, for working out what applies to a person. */
   fields: readonly RegistrationFormField[];
+  /** The keys of the columns on screen, in order. */
+  columnKeys: readonly string[];
+  /** Whether a capped choice has no place left, given everyone else's answers. */
+  isChoiceFull?: (field: RegistrationFormField, option: string, others: Record<string, RosterTableValue>[]) => boolean;
   labels: ReadonlyMap<string, string>;
   registrationResponses: Record<string, unknown>;
   attendees: readonly Attendee[];
@@ -193,7 +218,9 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
   createId: () => string;
 }): RosterPasteResult<Attendee> {
   const { fields, labels, registrationResponses, startRow, maxAttendees } = input;
-  const columns = fields.filter((field) => field.type !== "CALCULATED");
+  const columns = input.columnKeys
+    .flatMap((key) => fields.filter((field) => field.key === key))
+    .filter((field) => field.type !== "CALCULATED");
   const startColumn = columns.findIndex((field) => field.key === input.startKey);
   const attendees = [...input.attendees];
   const changedIds: string[] = [];
@@ -201,16 +228,24 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
   let added = 0;
   let rowsLeftOut = 0;
   let valuesLeftOut = 0;
-  if (startColumn < 0) return { attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut };
-  const rows = parseClipboardTable(input.text);
-  rows.forEach((cells, offset) => {
-    const rowIndex = startRow + offset;
+  let replaced = 0;
+  let removed = 0;
+  const result = () => ({ attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut, replaced, removed });
+  if (startColumn < 0) return result();
+  // The table row the next pasted row goes to.
+  let rowIndex = startRow;
+  for (const cells of parseClipboardTable(input.text)) {
+    const blank = !cells.some((cell) => cell.trim());
+    if (blank) {
+      // A blank line leaves an existing row alone; past the end of the list it adds no empty person.
+      if (rowIndex < attendees.length) rowIndex += 1;
+      continue;
+    }
     if (rowIndex >= maxAttendees) {
-      if (cells.some((cell) => cell.trim())) rowsLeftOut += 1;
-      return;
+      rowsLeftOut += 1;
+      continue;
     }
     if (rowIndex >= attendees.length) {
-      if (!cells.some((cell) => cell.trim())) return;
       const pastesType = columns.slice(startColumn, startColumn + cells.length).some((field) => field.optionSource === "ATTENDEE_TYPES");
       attendees.push({
         clientId: input.createId(),
@@ -230,8 +265,18 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
         return;
       }
       const value = matchRosterValue(field, raw);
+      const skip = (reason: SkippedPasteCell["reason"]) => {
+        skipped.push({ row: rowIndex + 1, label: labels.get(field.key) ?? field.label, value: raw.trim(), reason });
+      };
       if (value === null) {
-        skipped.push({ row: rowIndex + 1, label: labels.get(field.key) ?? field.label, value: raw.trim(), reason: "no-match" });
+        skip("no-match");
+        return;
+      }
+      if (
+        typeof value === "string" && responses[field.key] !== value
+        && input.isChoiceFull?.(field, value, attendees.filter((_, index) => index !== rowIndex).map((other) => other.responses))
+      ) {
+        skip("full");
         return;
       }
       responses[field.key] = value;
@@ -248,8 +293,14 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
         skipped.push({ row: rowIndex + 1, label: labels.get(field.key) ?? field.label, value: raw, reason: "not-asked" });
       }
     }
+    for (const [key, before] of Object.entries(input.attendees[rowIndex]?.responses ?? {})) {
+      if (before === "" || before === false) continue;
+      if (!(key in responses)) removed += 1;
+      else if (JSON.stringify(responses[key]) !== JSON.stringify(before)) replaced += 1;
+    }
     attendees[rowIndex] = { ...attendee, responses };
     changedIds.push(attendee.clientId);
-  });
-  return { attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut };
+    rowIndex += 1;
+  }
+  return result();
 }

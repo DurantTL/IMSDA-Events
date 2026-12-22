@@ -768,7 +768,9 @@ export function PublicRegistrationForm({
     [club, definition, group?.renderAttendeeExtras],
   );
   const [preferCards, setPreferCards] = useState(false);
-  const [pasteReport, setPasteReport] = useState<RosterTablePasteReport | null>(null);
+  // The last paste: what it reported, and the rows before and after it for "Undo paste".
+  const [pasteReport, setPasteReport] = useState<(Omit<RosterTablePasteReport, "canUndo"> & { before: RosterAttendee[]; after: RosterAttendee[] }) | null>(null);
+  const pasteCountRef = useRef(0);
   const phoneSheetActive = useSheet && sheetOpen && !confirmation
     && rosterEnabled && roster.maxAttendees > 1
     && attendees.some((attendee) => attendee.clientId === activeAttendeeId);
@@ -1704,10 +1706,19 @@ export function PublicRegistrationForm({
       ?.closest("tr")?.querySelector<HTMLElement>("td :is(input, select, textarea)")?.focus());
   }
 
-  function pasteIntoTable(attendeeIndex: number, key: string, text: string) {
+  function pasteIntoTable(columnKeys: string[], attendeeIndex: number, key: string, text: string) {
     if (!tableFields) return;
     const result = applyRosterPaste<RosterAttendee>({
       fields: tableFields,
+      columnKeys,
+      isChoiceFull: (field, option, others) => {
+        const limit = field.choiceLimits?.[option];
+        if (getAvailabilityMode(field) !== "CAPACITY" || limit === undefined) return false;
+        const taken = others.filter((responses) => (
+          responses[field.key] === option && isFieldVisible(field, { ...registrationResponses, ...responses })
+        )).length;
+        return (choiceUsage[field.key]?.[option]?.total ?? 0) + taken >= limit;
+      },
       labels: rosterTableColumnLabels(tableFields),
       registrationResponses,
       attendees,
@@ -1727,7 +1738,27 @@ export function PublicRegistrationForm({
       return !match || !changed.has(result.attendees[Number(match[1])]?.clientId ?? "");
     }));
     setError("");
-    setPasteReport(result);
+    pasteCountRef.current += 1;
+    setPasteReport({ ...result, id: pasteCountRef.current, before: attendees, after: result.attendees });
+  }
+
+  function reportUnclearPaste() {
+    pasteCountRef.current += 1;
+    setPasteReport({
+      id: pasteCountRef.current, unclear: true, added: 0, skipped: [], rowsLeftOut: 0, valuesLeftOut: 0,
+      replaced: 0, removed: 0, before: attendees, after: [],
+    });
+  }
+
+  function undoPaste() {
+    if (!pasteReport || attendees !== pasteReport.after) return;
+    setDraftDirty(true);
+    setIdempotencyKey(null);
+    setAttendees(pasteReport.before);
+    setIssues([]);
+    setError("");
+    setPasteReport(null);
+    setRosterAnnouncement("Paste undone.");
   }
 
   function tableCell(attendeeIndex: number, field: RegistrationFormField): RosterTableCell {
@@ -2742,13 +2773,19 @@ export function PublicRegistrationForm({
             labels={rosterTableColumnLabels(tableFields!)}
             cell={tableCell}
             rowName={(index) => attendeeName(attendees[index]!, index, roster.attendeeLabel)}
+            rowPerson={(index) => {
+              const name = attendeeName(attendees[index]!, index, roster.attendeeLabel);
+              return name === `${roster.attendeeLabel} ${index + 1}` ? "" : name;
+            }}
             rowAnchorId={(clientId) => `public_attendee_${safeId(clientId)}`}
             caption={`${roster.attendeeLabel} table`}
             canRemove={attendees.length > roster.minAttendees}
-            report={pasteReport}
+            report={pasteReport && { ...pasteReport, canUndo: attendees === pasteReport.after }}
             onChange={(index, key, value) => setAttendeeFieldValue(index, key, value)}
             onBlur={(id) => setTypedTouched((current) => (current[id] ? current : { ...current, [id]: true }))}
-            onPaste={pasteIntoTable}
+            onPaste={(index, key, text) => pasteIntoTable(stepTableFields.map((field) => field.key), index, key, text)}
+            onPasteUnclear={reportUnclearPaste}
+            onUndoPaste={undoPaste}
             onRemove={removeAttendee}
           />
         ) : (

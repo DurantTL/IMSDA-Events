@@ -44,7 +44,7 @@ export function BuilderRosterSettings() {
             </div>
             <label className={styles.tableEntry}>
               <input type="checkbox" disabled={!canEdit} checked={roster.tableEntry === true} onChange={(event) => replaceDefinition({ ...definition, attendeeRoster: { ...roster, tableEntry: event.target.checked ? true : undefined } })} />
-              <span>Offer a table for typing the list<small>On computers and tablets, people can type one person per row or paste from a spreadsheet. Phones keep one card per person. Forms that ask for files, signatures, addresses or several choices per person always use cards.</small></span>
+              <span>Offer a table for typing the list<small>On wider screens, people can type one person per row or paste from a spreadsheet. Phones and narrow windows keep one card per person. Forms that ask for files, signatures, addresses or several choices per person always use cards.</small></span>
             </label>
           </>}
         </section>
