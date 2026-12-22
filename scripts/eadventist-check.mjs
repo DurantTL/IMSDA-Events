@@ -27,16 +27,29 @@ export function serviceUrl(path, mask) {
   return url.toString();
 }
 
-/** eAdventist field names are lower case with underscores. Anything else is hidden. */
-const FIELD_NAME = /^[a-z_][a-z0-9_]{0,39}$/;
+/** A key that looks like a field name. Anything else could be data, so it is hidden. */
+const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 /** An object with more keys than this is treated as data keyed by id or name. */
 const MAX_FIELDS = 80;
 
-/** Two or more keys holding records of one shape: keyed by name or id, not fields. */
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Two or more keys holding records (or lists of records) that mostly share their
+ * field names: keyed by name or id, not fields. Optional fields may differ.
+ */
 function isKeyedRecords(values) {
-  if (values.length < 2 || !values.every((value) => value && typeof value === "object" && !Array.isArray(value))) return false;
-  const shapes = new Set(values.map((value) => Object.keys(value).sort().join("\u0000")));
-  return shapes.size === 1;
+  if (values.length < 2) return false;
+  const keySets = values.map((value) => {
+    const records = Array.isArray(value) ? value : [value];
+    return records.length > 0 && records.every(isRecord) ? new Set(records.flatMap((record) => Object.keys(record))) : null;
+  });
+  if (keySets.some((keys) => keys === null)) return false;
+  const [first, ...rest] = keySets;
+  return rest.every((keys) => {
+    const shared = [...keys].filter((key) => first.has(key)).length;
+    return shared * 2 >= Math.max(keys.size, first.size) && shared > 0;
+  });
 }
 
 /**
@@ -135,7 +148,7 @@ export function askSignIn(input = process.stdin, output = process.stdout) {
       done();
     },
   });
-  const reader = createInterface({ input, output: echo, terminal: true });
+  const reader = createInterface({ input, output: echo, terminal: true, prompt: "eAdventist email: " });
   return new Promise((resolve) => {
     const answers = [];
     let settled = false;
@@ -155,7 +168,7 @@ export function askSignIn(input = process.stdin, output = process.stdout) {
     });
     // Ctrl+C or Ctrl+D: give back what there is, which is not enough to sign in.
     reader.on("close", finish);
-    output.write("eAdventist email: ");
+    reader.prompt();
   });
 }
 

@@ -35,4 +35,5 @@ issue or a chat.
 
 Issue #246 records what is needed first: a conference officer's authorization,
 an account limited to the right role and conference, and a named owner for the
-password. Running the check is not that approval, and it does download the real\nlists into memory on your computer, so clear the run with that officer first.
+password. Running the check is not that approval, and it does download the real
+lists into memory on your computer, so clear the run with that officer first.

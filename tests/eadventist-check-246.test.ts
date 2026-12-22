@@ -72,4 +72,16 @@ describe("eAdventist connection check (#246)", () => {
     expect(shown).toContain("sample@example.org");
     expect(shown).not.toContain("password-1");
   });
+
+  it("hides names that key records with optional fields or lists, and keeps capitalized fields", () => {
+    const paths = (body: unknown) => describeShape(body).map((field: { path: string }) => field.path).join(" ");
+    const optional = paths({ smith: { email: "a" }, jdoe: { email: "b", mobile: "c" } });
+    const lists = paths({ smith: [{ office: "a" }], jdoe: [{ office: "b" }] });
+    for (const output of [optional, lists]) {
+      expect(output).not.toContain("smith");
+      expect(output).not.toContain("jdoe");
+    }
+    expect(paths([{ OrgCode: "a", OrgName: "b" }])).toBe("[] [].OrgCode [].OrgName");
+    expect(paths({ organizations: [{ org_code: "a" }], officers: [{ office: "b" }] })).toContain("officers[].office");
+  });
 });
