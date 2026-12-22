@@ -31,6 +31,7 @@ import {
   type PublicContactUpdateInput,
 } from "@/modules/public-access/domain";
 import { isChurchBilledStatus, notBilledLabel } from "@/modules/club-registrations/church-owed";
+import { billingNoteOf, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import { currentPricingSnapshot, perPersonPriceFromSnapshot, type PerPersonPrice } from "@/modules/club-registrations/per-person-price";
 import { GROUP_BILLING_NOTICE } from "@/modules/group-registrations/domain";
 import { formatPersonName } from "@/lib/person-name";
@@ -78,6 +79,12 @@ async function matchingRegistrationIds(verifiedEmail: string) {
       AND ${CONTACT_EMAIL_SQL} = ${verifiedEmail}
   `);
   return rows.map((row) => row.id);
+}
+
+/** A form's own billing wording stands in for the church-billed wording on the registrant's account. */
+function withBillingNote(note: string | null, billing: { billed: boolean; perPerson: PerPersonPrice; label: string }) {
+  if (!note || !billing.billed) return billing;
+  return { ...billing, perPerson: priceWithBillingNote(billing.perPerson, note), label: "invoiced after the event, not paid online", billingNote: note };
 }
 
 export async function matchingRegistrationIdsForVerifiedEmail(
@@ -297,7 +304,7 @@ export type AttendeeRegistrationSummary = {
    * registration right now, the per-person price (never a total or amount
    * owed), and the wording to show.
    */
-  churchBilling: { billed: boolean; perPerson: PerPersonPrice; label: string } | null;
+  churchBilling: { billed: boolean; perPerson: PerPersonPrice; label: string; billingNote?: string } | null;
   /**
    * A "Group" registration (#650) is billed to its contact after the event: the estimated total is
    * shown (unlike a church-billed club's per-person price), with the billed-later notice.
@@ -544,14 +551,14 @@ export async function listRegistrationsForVerifiedEmail(
         }
         : null,
       churchBilling: isDeferredOrganizationBilling && !registration.groupRegistration
-        ? {
+        ? withBillingNote(parsedDefinition?.success ? billingNoteOf(parsedDefinition.data) : null, {
           billed: isChurchBilledStatus(registration.status),
           // The per-person price only (#621); the amount the church owes is never shown to a registrant.
           perPerson: perPersonPriceFromSnapshot(currentPricingSnapshot(registration), parsedDefinition?.success ? getAttendeeRosterConfig(parsedDefinition.data).enabled : undefined, registration.attendees.map((attendee) => publicAttendeeName(attendee.profileSnapshot, attendee.person))),
           label: isChurchBilledStatus(registration.status)
             ? "billed to your church after the event, not paid online"
             : notBilledLabel(registration.status),
-        }
+        })
         : null,
       contact: publicContactFromSnapshot(
         registration.contactSnapshot,

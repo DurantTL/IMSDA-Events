@@ -21,7 +21,8 @@ import {
  * payment is collected here. When the fee is too varied to state in one line
  * (`terms` is null) the per-person notice from #621 stands in. No total is
  * shown: a church-billed registrant is never given a sum (#621). A
- * school-billed form (`billed` is SCHOOL) names the school instead of a church.
+ * school-billed form (`billed` is SCHOOL) names the school instead of a church,
+ * and a form with its own billing wording (NOTE) shows that wording.
  */
 export function ChurchInvoiceNotice({
   terms,
@@ -34,7 +35,7 @@ export function ChurchInvoiceNotice({
   className?: string;
   billed?: BilledOrganization;
 }) {
-  if (!terms || !termsMatchPrice(terms, price)) return <PerPersonPriceNotice price={priceForBilledOrganization(price, billed)} className={className} />;
+  if (billed.kind === "NOTE" || !terms || !termsMatchPrice(terms, price)) return <PerPersonPriceNotice price={priceForBilledOrganization(price, billed)} className={className} />;
   return (
     <div className={`church-invoice-notice${className ? ` ${className}` : ""}`} data-testid="church-invoice-terms">
       <p className="church-invoice-rate"><strong>{terms.rateSentence}</strong></p>
@@ -57,8 +58,8 @@ export function ChurchInvoiceReviewFacts({ recipient, billed = CHURCH_BILLED_ORG
   return (
     <dl className="church-invoice-facts" data-testid="church-invoice-facts">
       <div><dt>Payment</dt><dd>{NO_PAYMENT_ONLINE}</dd></div>
-      <div><dt>Invoice recipient</dt><dd translate={recipient ? "no" : undefined}>{recipient ?? (school ? "Your school" : "Your church")}</dd></div>
-      <div><dt>Invoice timing</dt><dd>{school ? schoolInvoiceTiming(billed) : CHURCH_INVOICE_TIMING}</dd></div>
+      <div><dt>Invoice recipient</dt><dd translate={recipient ? "no" : undefined}>{recipient ?? (billed.kind === "NOTE" ? "The person registering" : school ? "Your school" : "Your church")}</dd></div>
+      <div><dt>Invoice timing</dt><dd>{billed.kind === "NOTE" ? billed.note : school ? schoolInvoiceTiming(billed) : CHURCH_INVOICE_TIMING}</dd></div>
     </dl>
   );
 }

@@ -125,6 +125,8 @@ export function summarizePublicPayment(input: {
   totalCents: number;
   payments: Array<{ amountCents: number; refundedCents: number }>;
   isDeferredOrganizationBilling?: boolean;
+  /** The form's own billing wording, used instead of the built-in organization-billed sentence. */
+  billingNote?: string | null;
   /** A "Group" registration (#650) is billed to its contact, not to an organization. */
   billedToGroup?: boolean;
   /**
@@ -167,8 +169,8 @@ export function summarizePublicPayment(input: {
     return {
       currency: "USD",
       state: "ORGANIZATION_BILLED",
-      label: "Billed to your organization",
-      detail: "No payment is due online. The responsible organization will be billed after the event based on final attendance.",
+      label: input.billingNote ? "No payment due online" : "Billed to your organization",
+      detail: input.billingNote ?? "No payment is due online. The responsible organization will be billed after the event based on final attendance.",
       totalCents,
       paidCents,
       refundedCents,

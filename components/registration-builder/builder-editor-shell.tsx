@@ -375,7 +375,7 @@ export function BuilderEditorShell({ focusTarget = null, registry }: { focusTarg
           ? (
             <div className="fb-form-settings" id="builder-settings" role="group" aria-label="Form settings">
               <BuilderInformationSettings />
-              <BuilderConfirmationEditor />
+              <BuilderConfirmationEditor billing={false} />
             </div>
           )
           : (
