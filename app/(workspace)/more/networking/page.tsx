@@ -25,9 +25,11 @@ export default async function NetworkingStaffPage({ searchParams }: { searchPara
       </>
     );
   }
-  if (!await isModuleEnabled(event.id, NETWORKING_MODULE_KEY)) {
+  const enabled = await isModuleEnabled(event.id, NETWORKING_MODULE_KEY);
+  const { spots, reports, counts } = await loadStaffNetworking(event.id);
+  if (!enabled) {
     return (
-      <>
+      <div className={styles.stack}>
         <PageHeader title={staffPageTitles.networking} />
         <section className="panel">
           <p role="status">Attendee networking is off for this event.</p>
@@ -35,10 +37,10 @@ export default async function NetworkingStaffPage({ searchParams }: { searchPara
             ? <p><Link className="secondary-button" href={`/more/features?event=${encodeURIComponent(event.id)}`}>Set up</Link></p>
             : <p>Ask a system administrator to turn on Attendee networking for this event.</p>}
         </section>
-      </>
+        {reports.length > 0 && <NetworkingAdmin eventId={event.id} reports={reports} />}
+      </div>
     );
   }
-  const { spots, reports, counts } = await loadStaffNetworking(event.id);
   return (
     <div className={styles.stack}>
       <PageHeader description="Meeting spots and reports for attendee networking. Who meets whom is not listed." title={staffPageTitles.networking} />

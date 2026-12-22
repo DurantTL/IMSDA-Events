@@ -12,6 +12,7 @@
 
 .help {
   composes: help from "./exhibitor-leads.module.css";
+  margin: 4px 0 0;
 }
 
 .actions {

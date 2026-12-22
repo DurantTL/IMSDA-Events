@@ -14,7 +14,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { accountSignOutMode, otherWorkspaceContextsForAttendee } from "@/modules/access/workspace-contexts";
 import { isStaffSessionTimedOutForLinkedAttendee } from "@/modules/account-merge/staff-timeout";
 import { exhibitorNavFlags } from "@/modules/exhibitor-leads/account-repository";
-import { listNetworkingEvents } from "@/modules/networking/account-repository";
+import { hasNetworkingTab } from "@/modules/networking/account-repository";
 import { listInvitesForAccount } from "@/modules/club-imports/invites";
 import { listAccountBannerAnnouncements } from "@/modules/communications/account-banner";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -98,7 +98,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     : { boothLeads: false, sharedContacts: false };
   // The Networking tab (#87): a profile to manage or an event that offers it to them. A failed lookup hides it.
   const networking = chromeAccount
-    ? await listNetworkingEvents(chromeAccount).then((events) => events.length > 0).catch(() => false)
+    ? await hasNetworkingTab(chromeAccount).catch(() => false)
     : false;
 
   const items = accountPortalNavItems({

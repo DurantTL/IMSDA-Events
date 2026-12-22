@@ -32,9 +32,13 @@ export default async function NetworkingEventsPage() {
                 {events.map((event) => (
                   <li className={styles.item} key={event.eventId}>
                     <h3>{event.eventName}</h3>
-                    <p>{event.open ? event.joined ? "You've joined." : "You haven't joined." : "Networking is closed. Leaving removes your profile."}</p>
+                    <p>{event.removed
+                      ? "The event team removed your profile."
+                      : event.open
+                        ? event.joined ? "You've joined." : "You haven't joined."
+                        : event.joined ? "Networking is closed. Leaving removes your profile." : "Networking is closed."}</p>
                     <div className={styles.actions}>
-                      {event.open && <Link className="secondary-button" href={`/account/networking/${encodeURIComponent(event.eventId)}`}>Open networking</Link>}
+                      {event.canOpen && <Link className="secondary-button" href={`/account/networking/${encodeURIComponent(event.eventId)}`}>Open networking</Link>}
                     </div>
                     {event.joined && <LeaveNetworkingButton eventId={event.eventId} />}
                   </li>

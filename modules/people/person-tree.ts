@@ -31,21 +31,31 @@ export async function loadPersonTrees(client: Prisma.TransactionClient, personId
   return new Map(personIds.map((id) => [id, new Set([...members.get(roots.get(id)!)!, id])]));
 }
 
+/** A first and last name (or a display name) in the one form two records are compared in. */
+export const nameKey = (...parts: Array<string | null | undefined>) => parts.join(" ").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+
 /**
- * Everything one person is known by: their merge tree, the accounts linked to it or using one of its emails, and all
- * of those emails.
+ * Who one person is, for clearing what was shared as them: their merge tree, the accounts linked into it, and accounts
+ * with no person link whose email AND name both match a record in the tree. A shared email alone never counts, so a
+ * relative's account stays theirs. `emails` leaves out any address another account signs in with.
  */
 export async function loadPersonIdentity(client: Prisma.TransactionClient, personId: string) {
   const personIds = [...(await loadPersonTrees(client, [personId])).get(personId)!];
-  const people = await client.person.findMany({ where: { id: { in: personIds } }, select: { normalizedEmail: true } });
+  const people = await client.person.findMany({ where: { id: { in: personIds } }, select: { firstName: true, lastName: true, normalizedEmail: true } });
   const personEmails = people.flatMap((person) => (person.normalizedEmail ? [person.normalizedEmail] : []));
   const accounts = await client.attendeeAccount.findMany({
     where: { OR: [{ personLink: { is: { personId: { in: personIds } } } }, { email: { in: personEmails } }] },
-    select: { id: true, email: true },
+    select: { id: true, email: true, firstName: true, lastName: true, displayName: true, personLink: { select: { personId: true } } },
   });
+  const theirs = accounts.filter((account) => {
+    if (account.personLink) return personIds.includes(account.personLink.personId);
+    const name = nameKey(account.firstName, account.lastName) || nameKey(account.displayName);
+    return Boolean(name) && people.some((person) => person.normalizedEmail === account.email && nameKey(person.firstName, person.lastName) === name);
+  });
+  const others = new Set(accounts.filter((account) => !theirs.includes(account)).map((account) => account.email));
   return {
     personIds,
-    accountIds: accounts.map((account) => account.id),
-    emails: [...new Set([...personEmails, ...accounts.map((account) => account.email)])],
+    accountIds: theirs.map((account) => account.id),
+    emails: [...new Set([...personEmails, ...theirs.map((account) => account.email)])].filter((email) => !others.has(email)),
   };
 }

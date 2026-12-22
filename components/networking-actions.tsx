@@ -110,8 +110,8 @@ export function MeetingRequestForm({ eventId, profileId, spots, earliest, latest
   );
 }
 
-/** Block (hide each other, cancel meetings) or report to the event's administrators. */
-export function SafetyActions({ eventId, target, name }: { eventId: string; target: Target; name: string }) {
+/** Block (hide each other, cancel meetings) or report to the event's administrators. Past meetings offer only the report. */
+export function SafetyActions({ eventId, target, name, reportOnly = false }: { eventId: string; target: Target; name: string; reportOnly?: boolean }) {
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [reason, setReason] = useState("");
@@ -153,7 +153,7 @@ export function SafetyActions({ eventId, target, name }: { eventId: string; targ
 
   return (
     <details className={styles.more}>
-      <summary>Block or report</summary>
+      <summary>{reportOnly ? "Report" : "Block or report"}</summary>
       <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void send({ action: "report", reason, alsoBlock }, "Your report is sent to the event team."); }}>
         {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} action="sending" />}
         <label>
@@ -168,7 +168,7 @@ export function SafetyActions({ eventId, target, name }: { eventId: string; targ
         <p className={`field-help ${styles.help}`}>The event team sees your report and both names. If someone is in danger, call 911.</p>
         <div className={styles.actions}>
           <button className="primary-button" disabled={busy} type="submit">{busy ? "Sending…" : "Send report"}</button>
-          <button className="secondary-button" disabled={busy} onClick={() => { void block(); }} type="button">Block</button>
+          {!reportOnly && <button className="secondary-button" disabled={busy} onClick={() => { void block(); }} type="button">Block</button>}
         </div>
       </form>
       <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />

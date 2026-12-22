@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Attendee networking (#87): adults only on every read and write, blocks, conflicts, withdrawal. Synthetic data only. */
 
@@ -8,8 +8,8 @@ const db = vi.hoisted(() => ({
   attendeeAccountPersonLink: { findMany: vi.fn(), findUnique: vi.fn() },
   personMerge: { findMany: vi.fn() },
   registrationAttendee: { findMany: vi.fn() },
-  person: { findMany: vi.fn() },
-  networkingProfile: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
+  person: { findMany: vi.fn(), findUnique: vi.fn() },
+  networkingProfile: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   networkingSpot: { findFirst: vi.fn(), findMany: vi.fn() },
   networkingMeeting: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   networkingBlock: { findMany: vi.fn(), upsert: vi.fn() },
@@ -24,7 +24,7 @@ vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: audit }));
 vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: vi.fn(async () => true) }));
 
 import { findAdultSelvesAtEvent } from "@/modules/event-adults/repository";
-import { blockOrReport, hubNetworking, loadNetworking, requestMeeting, respondToMeeting, saveProfile, withdrawProfile } from "@/modules/networking/account-repository";
+import { blockOrReport, hubNetworking, listNetworkingEvents, loadNetworking, requestMeeting, respondToMeeting, saveProfile, withdrawProfile } from "@/modules/networking/account-repository";
 import { actOnReport } from "@/modules/networking/staff-repository";
 import { timesOverlap } from "@/modules/networking/domain";
 
@@ -40,6 +40,8 @@ const request = { eventId: "event-1", profileId: "prof-b", spotId: "spot-1", sta
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
   ages = { "avery@example.org": "1990-01-01", "blake@example.org": "1985-01-01" };
   db.$transaction.mockImplementation(async (run: (tx: typeof db) => unknown) => run(db));
   db.event.findFirst.mockResolvedValue(event);
@@ -56,12 +58,14 @@ beforeEach(() => {
     if (where.attendeeAccountId === "acct-a") return mine;
     return null;
   });
-  db.networkingProfile.findMany.mockResolvedValue([theirs]);
+  db.networkingProfile.findMany.mockImplementation(async ({ where }: { where: { removedAt?: unknown } }) => (where.removedAt ? [] : [theirs]));
   db.networkingSpot.findFirst.mockResolvedValue({ id: "spot-1" });
   db.networkingSpot.findMany.mockResolvedValue([]);
   db.networkingMeeting.findMany.mockResolvedValue([]);
   db.networkingBlock.findMany.mockResolvedValue([]);
 });
+
+afterEach(() => { vi.useRealTimers(); });
 
 describe("who can take part", () => {
   it("decides many accounts at once, matching only each account's own rows", async () => {
@@ -85,7 +89,7 @@ describe("who can take part", () => {
 
   it("reads nothing back for someone who is no longer eligible, and nothing at all for a stranger", async () => {
     ages["avery@example.org"] = "2015-01-01";
-    await expect(loadNetworking(account, "event-1")).resolves.toEqual({ open: false, eventName: "Sample Retreat", hasProfile: true });
+    await expect(loadNetworking(account, "event-1")).resolves.toEqual({ open: false, eventName: "Sample Retreat", hasProfile: true, removed: false, past: [] });
     await expect(hubNetworking(account, "sample-retreat")).resolves.toBeNull();
     db.networkingProfile.findFirst.mockResolvedValue(null);
     await expect(loadNetworking(account, "event-1")).resolves.toBeNull();
@@ -108,13 +112,58 @@ describe("who can take part", () => {
     db.event.findFirst.mockResolvedValue(null);
     await expect(saveProfile(account, { eventId: "event-1", displayName: "Avery", confirm: true })).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "UNAVAILABLE" });
-    expect(db.event.findFirst.mock.calls[0]![0].where).toEqual({ id: "event-1", modules: { some: { moduleKey: "networking" } } });
+    expect(db.event.findFirst.mock.calls[0]![0].where).toEqual({ id: "event-1", endsAt: { gte: now }, modules: { some: { moduleKey: "networking" } } });
   });
 
   it("does not let a removed person join again", async () => {
     db.networkingProfile.findFirst.mockResolvedValue({ id: "prof-old" });
     await expect(saveProfile(account, { eventId: "event-1", displayName: "Avery", confirm: true })).rejects.toMatchObject({ code: "NOT_ELIGIBLE" });
     expect(db.networkingProfile.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("after the event has ended", () => {
+  it("closes joining, the page and the event page card", async () => {
+    vi.setSystemTime(new Date("2027-06-04T00:00:00Z"));
+    db.event.findFirst.mockImplementation(async ({ where }: { where: { endsAt?: { gte: Date } } }) => (where.endsAt && where.endsAt.gte > event.endsAt ? null : event));
+    await expect(saveProfile(account, { eventId: "event-1", displayName: "Avery", confirm: true })).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    await expect(loadNetworking(account, "event-1")).resolves.toMatchObject({ open: false });
+    await expect(hubNetworking(account, "sample-retreat")).resolves.toBeNull();
+    expect(db.networkingProfile.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("staff removal", () => {
+  /** The same person's other account was removed: the row carries their person, not this account. */
+  const removedElsewhere = () => {
+    db.networkingProfile.findFirst.mockImplementation(async ({ where }: { where: { OR?: Array<{ personId?: { in: string[] } }>; attendeeAccountId?: string } }) => {
+      if (where.OR) return where.OR.some((item) => item.personId?.in.includes("person-a")) ? { id: "prof-old" } : null;
+      return where.attendeeAccountId === "acct-a" ? mine : null;
+    });
+  };
+
+  it("covers every account of that person, on reads and writes", async () => {
+    removedElsewhere();
+    await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "NOT_ELIGIBLE" });
+    await expect(loadNetworking(account, "event-1")).resolves.toMatchObject({ removed: true, hasProfile: false, profile: null });
+    await expect(hubNetworking(account, "sample-retreat")).resolves.toBeNull();
+    db.event.findMany.mockResolvedValue([{ id: "event-1", name: "Sample Retreat" }]);
+    db.networkingProfile.findMany.mockResolvedValue([{ eventId: "event-1", removedAt: null, withdrawnAt: null, event: { name: "Sample Retreat", modules: [{ id: "m" }] } }]);
+    await expect(listNetworkingEvents(account, now)).resolves.toEqual([{ eventId: "event-1", eventName: "Sample Retreat", joined: false, open: false, removed: true, canOpen: true }]);
+  });
+
+  it("hides another account of a removed person from the list", async () => {
+    db.networkingProfile.findMany.mockImplementation(async ({ where }: { where: { removedAt?: unknown } }) => (where.removedAt ? [{ personId: "person-b" }] : [theirs]));
+    await expect(loadNetworking(account, "event-1")).resolves.toMatchObject({ people: { total: 0 } });
+  });
+
+  it("is recorded on the account when the person can't be named any more", async () => {
+    db.networkingReport.findFirst.mockResolvedValue({ id: "r1", reportedAccountId: "acct-b", reportedPersonId: "" });
+    db.networkingProfile.findFirst.mockResolvedValue(null);
+    db.networkingProfile.findMany.mockResolvedValue([]);
+    db.attendeeAccountPersonLink.findUnique.mockResolvedValue(null);
+    await actOnReport("event-1", "r1", "staff-1", { action: "remove" });
+    expect(db.networkingProfile.create.mock.calls[0]![0].data).toMatchObject({ attendeeAccountId: "acct-b", personId: null, removedAt: expect.any(Date) });
   });
 });
 
@@ -143,6 +192,13 @@ describe("meetings", () => {
     await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "LIMIT" });
   });
 
+  it("answers a request over the cap the same whether or not the other person is busy", async () => {
+    db.networkingMeeting.findMany.mockImplementation(async ({ where }: { where: { status?: string; requesterAccountId?: string } }) => (
+      where.status === "ACCEPTED" ? [{ eventId: "event-1", requesterAccountId: "acct-a", inviteeAccountId: "acct-b" }]
+        : where.requesterAccountId ? Array(3).fill({ inviteeAccountId: "acct-b", status: "DECLINED" }) : []));
+    await expect(requestMeeting(account, request, now)).rejects.toMatchObject({ code: "LIMIT" });
+  });
+
   it("lets only the invitee accept", async () => {
     db.networkingMeeting.findFirst.mockResolvedValue({ id: "m1", requesterAccountId: "acct-a", inviteeAccountId: "acct-b", status: "PENDING" });
     await expect(respondToMeeting(account, { eventId: "event-1", meetingId: "m1", action: "accept" }, now)).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -167,11 +223,29 @@ describe("safety and leaving", () => {
     expect(view && "meetings" in view ? view.meetings : []).toMatchObject([{ status: "CANCELLED", withName: null }]);
   });
 
+  it("takes a report after the reporter left and the other blocked them, with no age check", async () => {
+    ages["avery@example.org"] = "";
+    db.networkingBlock.findMany.mockResolvedValue([{ blockerAccountId: "acct-b", blockedAccountId: "acct-a" }]);
+    db.networkingProfile.findFirst.mockImplementation(async ({ where }: { where: { attendeeAccountId?: string } }) => (
+      where.attendeeAccountId === "acct-a" ? { displayName: "" } : { displayName: "", personId: "person-b" }));
+    db.networkingMeeting.findFirst.mockResolvedValue({ requesterAccountId: "acct-b", inviteeAccountId: "acct-a", requesterName: "Blake", inviteeName: "Avery" });
+    await blockOrReport(account, { action: "report", eventId: "event-1", meetingId: "m1", reason: "Synthetic words", alsoBlock: true });
+    expect(db.networkingReport.create.mock.calls[0]![0].data).toMatchObject({ reporterName: "Avery", reportedName: "Blake", reportedPersonId: "person-b" });
+    expect(db.networkingBlock.upsert).toHaveBeenCalled();
+    expect(db.registrationAttendee.findMany).not.toHaveBeenCalled();
+  });
+
+  it("takes no report from someone who never joined", async () => {
+    db.networkingProfile.findFirst.mockImplementation(async ({ where }: { where: { id?: string } }) => (where.id ? theirs : null));
+    await expect(blockOrReport(account, { action: "report", eventId: "event-1", profileId: "prof-b", reason: "Synthetic words" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(db.networkingReport.create).not.toHaveBeenCalled();
+  });
+
   it("leaves with the module off and no age check, deleting the profile and cancelling meetings", async () => {
     db.event.findFirst.mockResolvedValue(null);
     ages["avery@example.org"] = "";
     await withdrawProfile(account, { eventId: "event-1" });
-    expect(db.networkingProfile.delete).toHaveBeenCalledWith({ where: { id: "prof-a" } });
+    expect(db.networkingProfile.update).toHaveBeenCalledWith({ where: { id: "prof-a" }, data: { displayName: "", headline: "", interests: "", church: "", withdrawnAt: now } });
     expect(db.networkingMeeting.updateMany).toHaveBeenCalled();
     expect(db.registrationAttendee.findMany).not.toHaveBeenCalled();
   });
@@ -179,7 +253,7 @@ describe("safety and leaving", () => {
   it("keeps the blank row of a staff removal when the person leaves", async () => {
     db.networkingProfile.findFirst.mockResolvedValue({ id: "prof-a", removedAt: new Date() });
     await withdrawProfile(account, { eventId: "event-1" });
-    expect(db.networkingProfile.delete).not.toHaveBeenCalled();
+    expect(db.networkingProfile.update).not.toHaveBeenCalled();
   });
 
   it("removes a reported profile's text and audits without names or words", async () => {

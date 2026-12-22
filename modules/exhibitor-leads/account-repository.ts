@@ -77,6 +77,10 @@ export async function shareContactCard(account: Account, raw: unknown) {
       sharedPhone: phone || null,
       sharedChurch: input.church || null,
     };
+    // Held to the end: a rename waits for a first share (and is then refused), and a withdrawal and a share of the
+    // same card take turns.
+    await tx.$queryRaw`SELECT "id" FROM "Exhibitor" WHERE "id" = ${booth.id} FOR SHARE`;
+    await tx.$queryRaw`SELECT "id" FROM "ExhibitorLead" WHERE "exhibitorId" = ${booth.id} AND "attendeeAccountId" = ${account.id} FOR UPDATE`;
     const where = { exhibitorId_attendeeAccountId: { exhibitorId: booth.id, attendeeAccountId: account.id } };
     const existing = await tx.exhibitorLead.findUnique({ where, select: { withdrawnAt: true, sharedName: true, sharedEmail: true, sharedPhone: true, sharedChurch: true } });
     const changed = !existing || existing.withdrawnAt !== null
@@ -103,6 +107,7 @@ export async function shareContactCard(account: Account, raw: unknown) {
 export async function withdrawShare(account: Account, raw: unknown) {
   const { leadId } = withdrawInputSchema.parse(raw);
   await getPrisma().$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ExhibitorLead" WHERE "id" = ${leadId} AND "attendeeAccountId" = ${account.id} FOR UPDATE`;
     const lead = await tx.exhibitorLead.findFirst({
       where: { id: leadId, attendeeAccountId: account.id, withdrawnAt: null },
       select: { id: true, eventId: true, exhibitorId: true },

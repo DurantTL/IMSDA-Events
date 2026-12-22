@@ -57,6 +57,8 @@ export async function updateExhibitor(eventId: string, exhibitorId: string, acto
   await requireExhibitorModuleOn(eventId);
   const input = exhibitorUpdateSchema.parse(raw);
   await getPrisma().$transaction(async (tx) => {
+    // A first share holds this row too, so the count below can't miss one in progress.
+    await tx.$queryRaw`SELECT "id" FROM "Exhibitor" WHERE "id" = ${exhibitorId} AND "eventId" = ${eventId} FOR UPDATE`;
     const found = await tx.exhibitor.findFirst({
       where: { id: exhibitorId, eventId },
       select: { id: true, name: true, contacts: { select: { id: true, email: true } }, _count: { select: { leads: { where: { withdrawnAt: null } } } } },

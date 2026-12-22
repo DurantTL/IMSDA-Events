@@ -7,11 +7,12 @@ CREATE TABLE "NetworkingProfile" (
     "id" TEXT NOT NULL,
     "eventId" TEXT NOT NULL,
     "attendeeAccountId" TEXT NOT NULL,
-    "personId" TEXT NOT NULL,
+    "personId" TEXT,
     "displayName" TEXT NOT NULL DEFAULT '',
     "headline" TEXT NOT NULL DEFAULT '',
     "interests" TEXT NOT NULL DEFAULT '',
     "church" TEXT NOT NULL DEFAULT '',
+    "withdrawnAt" TIMESTAMP(3),
     "removedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -37,6 +38,8 @@ CREATE TABLE "NetworkingMeeting" (
     "eventId" TEXT NOT NULL,
     "requesterAccountId" TEXT NOT NULL,
     "inviteeAccountId" TEXT NOT NULL,
+    "requesterName" TEXT NOT NULL DEFAULT '',
+    "inviteeName" TEXT NOT NULL DEFAULT '',
     "spotId" TEXT NOT NULL,
     "startsAt" TIMESTAMP(3) NOT NULL,
     "endsAt" TIMESTAMP(3) NOT NULL,
@@ -50,7 +53,7 @@ CREATE TABLE "NetworkingMeeting" (
 -- CreateTable
 CREATE TABLE "NetworkingBlock" (
     "id" TEXT NOT NULL,
-    "eventId" TEXT NOT NULL,
+    "eventId" TEXT,
     "blockerAccountId" TEXT NOT NULL,
     "blockedAccountId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -142,7 +145,7 @@ ALTER TABLE "NetworkingMeeting" ADD CONSTRAINT "NetworkingMeeting_inviteeAccount
 ALTER TABLE "NetworkingMeeting" ADD CONSTRAINT "NetworkingMeeting_spotId_fkey" FOREIGN KEY ("spotId") REFERENCES "NetworkingSpot"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "NetworkingBlock" ADD CONSTRAINT "NetworkingBlock_eventId_fkey" FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "NetworkingBlock" ADD CONSTRAINT "NetworkingBlock_eventId_fkey" FOREIGN KEY ("eventId") REFERENCES "Event"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "NetworkingBlock" ADD CONSTRAINT "NetworkingBlock_blockerAccountId_fkey" FOREIGN KEY ("blockerAccountId") REFERENCES "AttendeeAccount"("id") ON DELETE CASCADE ON UPDATE CASCADE;

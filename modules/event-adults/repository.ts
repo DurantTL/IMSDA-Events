@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { classifyAttendeeType } from "@/modules/attendee-types/domain";
 import { decideAdultAtEvent, type AttendeeAgeSignals } from "@/modules/event-adults/domain";
 import { eventStartDate, minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
-import { loadPersonTrees } from "@/modules/people/person-tree";
+import { loadPersonTrees, nameKey } from "@/modules/people/person-tree";
 
 /** Only an attendee row on a live registration of this event, for a person who hasn't been anonymized. */
 const liveAttendeeAt = (eventId: string) => ({
@@ -33,19 +33,21 @@ function ageSignalsFor(event: { startsAt: Date; timezone: string; ageOfMajority:
   // Never below 18, whatever the event's own age of majority says.
   const majority = Math.max(18, event.ageOfMajority);
   return (row: AgeRow): AttendeeAgeSignals => {
-    if (substituted(row)) return { birthDate: "UNKNOWN", statedAge: "UNKNOWN", type: "UNKNOWN" };
     const age = personAgeFromAnswers(record(row.formResponses), record(row.profileSnapshot));
     // A known birth date must be an adult's both when the event starts and today.
     const byBirthDate = [startDate, today].map((date) => minorStatusAt({ birthDate: age.birthDate, statedAge: null }, date, majority).status);
-    return {
+    const signals: AttendeeAgeSignals = {
       birthDate: byBirthDate.includes("MINOR") ? "MINOR" : byBirthDate[0]!,
       statedAge: minorStatusAt({ birthDate: null, statedAge: age.statedAge }, startDate, majority).status,
       type: row.attendeeTypeDefinition ? classifyAttendeeType(row.attendeeTypeDefinition) : "UNKNOWN",
     };
+    if (!substituted(row)) return signals;
+    // The answers were given for whoever the row named before: they can't prove this person an adult, but a minor
+    // signal still refuses.
+    const minorOnly = <T extends string>(value: T) => (value === "ADULT" ? "UNKNOWN" as const : value);
+    return { birthDate: minorOnly(signals.birthDate), statedAge: minorOnly(signals.statedAge), type: minorOnly(signals.type) };
   };
 }
-
-const nameKey = (...parts: Array<string | null | undefined>) => parts.join(" ").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
 
 /**
  * "Is this signed-in person an adult at this event?" (#87). Shared by exhibitor lead capture and attendee networking,
@@ -57,7 +59,7 @@ const nameKey = (...parts: Array<string | null | undefined>) => parts.join(" ").
  *   the account's name, with the records merged with that person.
  * Registering a family, or being its contact, is not enough.
  * AGE: decided by `decideAdultAtEvent` from every matched row; any minor signal wins and unknown is refused. A row
- * staff substituted to another person says nothing about age.
+ * staff substituted to another person can never show an adult.
  */
 export async function findAdultSelfAtEvent(
   client: Prisma.TransactionClient,

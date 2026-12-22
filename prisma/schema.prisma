@@ -14514,24 +14514,27 @@ model ExhibitorLead {
   @@index([eventId])
 }
 
-/// One adult's opt-in networking profile at one event (#87). Withdrawing deletes the row. A profile removed by staff
-/// keeps the row with its text cleared and `removedAt` set, so the person can't simply join again.
+/// One adult's opt-in networking profile at one event (#87). Leaving or a staff removal blanks the text and keeps the
+/// row, marked, so a report can still be made and acted on.
 model NetworkingProfile {
   id                String    @id @default(cuid())
   eventId           String
   attendeeAccountId String
-  personId          String
+  /// Null only on a staff removal whose person could not be named.
+  personId          String?
   displayName       String    @default("")
   headline          String    @default("")
   interests         String    @default("")
   church            String    @default("")
+  /// The person left: their text is gone, and the blank row keeps reports and removal possible.
+  withdrawnAt       DateTime?
   removedAt         DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   event           Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
   attendeeAccount AttendeeAccount @relation(fields: [attendeeAccountId], references: [id], onDelete: Cascade)
-  person          Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person          Person?         @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@unique([eventId, attendeeAccountId])
   @@index([attendeeAccountId])
@@ -14566,6 +14569,9 @@ model NetworkingMeeting {
   eventId            String
   requesterAccountId String
   inviteeAccountId   String
+  /// Display names as they were when asked, so a later report still says who it is about.
+  requesterName      String                  @default("")
+  inviteeName        String                  @default("")
   spotId             String
   startsAt           DateTime
   endsAt             DateTime
@@ -14587,12 +14593,13 @@ model NetworkingMeeting {
 /// One person hiding another (#87). Applies between the two accounts at every event.
 model NetworkingBlock {
   id               String   @id @default(cuid())
-  eventId          String
+  /// Where it was made. A block outlives the event.
+  eventId          String?
   blockerAccountId String
   blockedAccountId String
   createdAt        DateTime @default(now())
 
-  event   Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  event   Event?          @relation(fields: [eventId], references: [id], onDelete: SetNull)
   blocker AttendeeAccount @relation("NetworkingBlocker", fields: [blockerAccountId], references: [id], onDelete: Cascade)
   blocked AttendeeAccount @relation("NetworkingBlocked", fields: [blockedAccountId], references: [id], onDelete: Cascade)
 

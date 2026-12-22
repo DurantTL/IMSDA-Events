@@ -43,22 +43,46 @@ export default async function EventNetworkingPage({ params, searchParams }: {
     return params.size ? `${path}?${params}` : path;
   };
 
+  // Meetings from before they left, were removed or could no longer take part: only reporting is left.
+  const pastRows = ("past" in view && view.past) || [];
+  const past = pastRows.length > 0 && (
+    <section className="public-manage-card">
+      <h2>Past meetings</h2>
+      <ul className={styles.list}>
+        {pastRows.map((meeting) => (
+          <li className={styles.item} key={meeting.id}>
+            <p>{meeting.when} · {meeting.spot}</p>
+            <SafetyActions eventId={eventId} name="this person" reportOnly target={{ meetingId: meeting.id }} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
   return (
     <>
       <AccountPageBanner title="Networking" />
       <div className={`account-page-body ${styles.stack}`}>
         <p><Link className="secondary-button" href="/account/networking">All networking events</Link></p>
         {!view.open ? (
-          <section className="public-manage-card">
-            <h2>{view.eventName}</h2>
-            <p>Networking is closed for you at this event. You can still remove your profile.</p>
-            <LeaveNetworkingButton eventId={eventId} />
-          </section>
+          <>
+            <section className="public-manage-card">
+              <h2>{view.eventName}</h2>
+              <p>{view.removed
+                ? "The event team removed your profile from networking. Ask them if you think that is a mistake."
+                : view.hasProfile ? "Networking is closed for you at this event. You can still remove your profile." : "Networking is closed for you at this event."}</p>
+              {view.hasProfile && <LeaveNetworkingButton eventId={eventId} />}
+            </section>
+            {past}
+          </>
         ) : view.removed ? (
-          <section className="public-manage-card">
-            <h2>{view.eventName}</h2>
-            <p>The event team removed your profile from networking. Ask them if you think that is a mistake.</p>
-          </section>
+          <>
+            <section className="public-manage-card">
+              <h2>{view.eventName}</h2>
+              <p>The event team removed your profile from networking. Ask them if you think that is a mistake.</p>
+            </section>
+            {past}
+          </>
         ) : (
           <>
             {view.profile && (
@@ -118,9 +142,11 @@ export default async function EventNetworkingPage({ params, searchParams }: {
             <section className="public-manage-card">
               <h2>{view.profile ? "Your profile" : `Join networking at ${view.eventName}`}</h2>
               {!view.profile && <p>Join to see other adults who joined and ask to meet. You can leave at any time.</p>}
-              <NetworkingProfileForm eventId={eventId} profile={view.profile} />
+              {/* Remounted on joining or leaving, so the boxes never keep the old profile. */}
+              <NetworkingProfileForm eventId={eventId} key={view.profile ? "joined" : "new"} profile={view.profile} />
               {view.profile && <LeaveNetworkingButton eventId={eventId} />}
             </section>
+            {past}
           </>
         )}
       </div>

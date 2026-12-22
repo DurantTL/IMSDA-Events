@@ -4,7 +4,11 @@
  * - two exhibitors and two events stay apart: a contact sees only their own exhibitor's leads;
  * - a person who is not a known adult is refused by both tools;
  * - a shared card can be seen and taken back after the module is turned off;
- * - anonymizing a person clears what was shared by them and by the records merged with them.
+ * - anonymizing a person clears what was shared by them and by the records merged with them, and nothing of a
+ *   relative who shares their email;
+ * - meetings can't overlap, even when two answers arrive at once;
+ * - a report works after either person left or was blocked, and can be acted on with the module off;
+ * - a staff removal covers every account of the person, and a block outlives its event.
  *
  * Uses fictitious rows it creates and removes itself.
  *
@@ -16,8 +20,9 @@ import { PrismaClient } from "@prisma/client";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import { exportExhibitorLeads, listExhibitorLeads, listOwnShares, shareContactCard, updateFollowUp, withdrawShare } from "../modules/exhibitor-leads/account-repository";
-import { createExhibitor } from "../modules/exhibitor-leads/staff-repository";
-import { saveProfile } from "../modules/networking/account-repository";
+import { createExhibitor, updateExhibitor } from "../modules/exhibitor-leads/staff-repository";
+import { blockOrReport, hubNetworking, loadNetworking, requestMeeting, respondToMeeting, saveProfile, withdrawProfile } from "../modules/networking/account-repository";
+import { actOnReport, createSpot, loadStaffNetworking } from "../modules/networking/staff-repository";
 import { anonymizePerson } from "../modules/people/anonymization";
 
 loadEnvConfig(process.cwd());
@@ -29,6 +34,8 @@ const P = `xl87_${randomUUID().slice(0, 8)}`;
 const like = { startsWith: `${P}_` };
 const staffId = `${P}_staff`;
 const events = [`${P}_event1`, `${P}_event2`];
+/** An event made only to be deleted. */
+const doomed = `${P}_event3`;
 const email = (label: string) => `${P}-${label}@example.test`.toLowerCase();
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -50,7 +57,7 @@ async function person(label: string) {
 }
 
 async function account(label: string) {
-  const row = await prisma.attendeeAccount.create({ data: { id: `${P}_acct_${label}`, email: email(label), displayName: `${label} Sample`, firstName: label, lastName: "Sample" } });
+  const row = await prisma.attendeeAccount.create({ data: { id: `${P}_acct_${label}`, email: email(label), displayName: `${label} Sample`, firstName: label, lastName: "Sample", emailVerifiedAt: new Date() }, select: { id: true, email: true, displayName: true } });
   return { id: row.id, verifiedEmail: row.email, displayName: row.displayName };
 }
 
@@ -63,28 +70,137 @@ async function register(eventId: string, personId: string, label: string, birthD
   });
 }
 
+const createEvent = (id: string, label: number) => prisma.event.create({
+  data: {
+    id, slug: `${P.replace("_", "-")}-${label}`, name: `Sample Event ${label}`,
+    startsAt: new Date("2030-06-01T15:00:00Z"), endsAt: new Date("2030-06-03T15:00:00Z"),
+    modules: { create: [{ moduleKey: "exhibitor-leads" }, { moduleKey: "networking" }] },
+  },
+});
+
+/** An adult registered for the first event, with an account under the same name and email. */
+async function adultAt(label: string, eventId = events[0]!) {
+  const who = await person(label);
+  await register(eventId, who.id, label.toLowerCase(), "1980-01-01");
+  return { person: who, account: await account(label) };
+}
+
+const profileIdOf = async (accountId: string, eventId = events[0]!) => (await prisma.networkingProfile.findUniqueOrThrow({ where: { eventId_attendeeAccountId: { eventId, attendeeAccountId: accountId } }, select: { id: true } })).id;
+
 async function cleanup() {
   await prisma.personAnonymization.deleteMany({ where: { personId: like } });
-  await prisma.registrationAttendee.deleteMany({ where: { eventId: { in: events } } });
-  await prisma.registration.deleteMany({ where: { eventId: { in: events } } });
-  await prisma.event.deleteMany({ where: { id: { in: events } } });
+  await prisma.registrationAttendee.deleteMany({ where: { eventId: { in: [...events, doomed] } } });
+  await prisma.registration.deleteMany({ where: { eventId: { in: [...events, doomed] } } });
+  await prisma.event.deleteMany({ where: { id: { in: [...events, doomed] } } });
   await prisma.personMerge.deleteMany({ where: { primaryPersonId: like } });
   await prisma.person.deleteMany({ where: { id: like } });
   await prisma.attendeeAccount.deleteMany({ where: { id: like } });
   await prisma.user.deleteMany({ where: { id: staffId } });
 }
 
+type Account = Awaited<ReturnType<typeof account>>;
+
+async function verifyNetworking(avery: Account, averyPersonId: string, contactEmail: string) {
+  const eventId = events[0]!;
+  const join = (who: Account, name: string, at = eventId) => saveProfile(who, { eventId: at, displayName: name, confirm: true });
+  const casey = await adultAt("Casey");
+  const drew = await adultAt("Drew");
+  await join(avery, "Avery");
+  await join(casey.account, "Casey");
+  await join(drew.account, "Drew");
+  await createSpot(eventId, staffId, { name: "Sample Lobby" });
+  const spot = await prisma.networkingSpot.findFirstOrThrow({ where: { eventId }, select: { id: true } });
+  const ask = async (from: Account, to: Account, startsAt = "2030-06-02T10:00") => {
+    await requestMeeting(from, { eventId, profileId: await profileIdOf(to.id), spotId: spot.id, startsAt, minutes: 30 });
+    return (await prisma.networkingMeeting.findFirstOrThrow({ where: { eventId, requesterAccountId: from.id, inviteeAccountId: to.id }, select: { id: true } })).id;
+  };
+
+  // Two overlapping requests to one person, answered at once: one is accepted.
+  const fromCasey = await ask(casey.account, avery);
+  const fromDrew = await ask(drew.account, avery);
+  const answers = await Promise.allSettled([fromCasey, fromDrew].map((meetingId) => respondToMeeting(avery, { eventId, meetingId, action: "accept" })));
+  assert(answers.filter((answer) => answer.status === "fulfilled").length === 1, "exactly one of two overlapping meetings is accepted");
+  assert((await loadStaffNetworking(eventId)).counts.accepted === 1, "the accepted count is one");
+
+  // Casey blocks Avery and then leaves; Avery leaves too. Avery can still report, and gets the same answer.
+  await blockOrReport(casey.account, { action: "block", eventId, profileId: await profileIdOf(avery.id) });
+  const caseyProfile = await profileIdOf(casey.account.id);
+  await withdrawProfile(casey.account, { eventId });
+  await withdrawProfile(avery, { eventId });
+  const blank = await prisma.networkingProfile.findUniqueOrThrow({ where: { id: caseyProfile } });
+  assert(blank.withdrawnAt && blank.displayName === "" && blank.headline === "", "leaving deletes the profile text");
+  await blockOrReport(avery, { action: "report", eventId, meetingId: fromCasey, reason: "Synthetic report after leaving" });
+  await blockOrReport(avery, { action: "report", eventId, profileId: caseyProfile, reason: "Synthetic report from a stale list" });
+  const report = await prisma.networkingReport.findFirstOrThrow({ where: { eventId, reason: "Synthetic report after leaving" } });
+  assert(report.reportedName === "Casey" && report.reporterName === "Avery" && report.reportedPersonId === casey.person.id, "a report after leaving names both people");
+
+  // With the module off, the report is still there and removal is recorded although Casey left.
+  await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "networking" } });
+  assert((await loadStaffNetworking(eventId)).reports.length === 2, "reports are readable with the module off");
+  await actOnReport(eventId, report.id, staffId, { action: "remove" });
+  await prisma.eventModule.create({ data: { eventId, moduleKey: "networking" } });
+  await refused(() => join(casey.account, "Casey"), "NOT_ELIGIBLE", "a removed person joined again");
+
+  // A second account of the same person is covered too.
+  const second = await account("Second");
+  await prisma.attendeeAccountPersonLink.create({ data: { accountId: second.id, personId: casey.person.id, provenance: "SELF_SERVICE_VERIFICATION", actorAttendeeAccountId: second.id, evidenceReference: "Synthetic" } });
+  await refused(() => join(second, "Casey again"), "NOT_ELIGIBLE", "a removed person joined from another account");
+  const slug = (await prisma.event.findUniqueOrThrow({ where: { id: eventId }, select: { slug: true } })).slug;
+  assert(await hubNetworking(second, slug) === null, "the event page offers a removed person nothing");
+
+  // A block outlives its event.
+  await createEvent(doomed, 3);
+  await register(doomed, averyPersonId, "avery", "1990-01-01");
+  await register(doomed, drew.person.id, "drew", "1980-01-01");
+  await join(avery, "Avery", doomed);
+  await join(drew.account, "Drew", doomed);
+  await blockOrReport(avery, { action: "block", eventId: doomed, profileId: await profileIdOf(drew.account.id, doomed) });
+  await prisma.registrationAttendee.deleteMany({ where: { eventId: doomed } });
+  await prisma.registration.deleteMany({ where: { eventId: doomed } });
+  await prisma.event.delete({ where: { id: doomed } });
+  const block = await prisma.networkingBlock.findFirst({ where: { blockerAccountId: avery.id, blockedAccountId: drew.account.id } });
+  assert(block && block.eventId === null, "a block survives the event being deleted");
+  await join(avery, "Avery");
+  const view = await loadNetworking(avery, eventId);
+  assert(view?.open && "people" in view && !view.people!.items.some((item) => item.displayName === "Drew"), "the blocked person stays hidden");
+
+  // A share and a withdrawal, or a first share and a rename, arriving together leave a sound result.
+  const booth = await createExhibitor(eventId, staffId, { name: "Sample Maps", contactEmails: [contactEmail] });
+  const token = (await prisma.exhibitor.findUniqueOrThrow({ where: { id: booth.id }, select: { boothToken: true } })).boothToken;
+  const [shared, renamed] = await Promise.allSettled([
+    shareContactCard(avery, { token, confirm: true }),
+    updateExhibitor(eventId, booth.id, staffId, { name: "Sample Atlases" }),
+  ]);
+  assert(shared.status === "fulfilled", "a share beside a rename is stored");
+  assert(renamed.status === "fulfilled" || (renamed.reason as { code?: string }).code === "CONFLICT", "a rename beside a first share is applied first or refused");
+  const lead = await prisma.exhibitorLead.findFirstOrThrow({ where: { exhibitorId: booth.id, attendeeAccountId: avery.id } });
+  const together = await Promise.allSettled([shareContactCard(avery, { token, confirm: true, church: "Sample Church" }), withdrawShare(avery, { leadId: lead.id })]);
+  assert(together.every((result) => result.status === "fulfilled"), "a share and a withdrawal take turns");
+  const after = await prisma.exhibitorLead.findUniqueOrThrow({ where: { id: lead.id } });
+  assert(after.withdrawnAt ? after.sharedName === null && after.sharedChurch === null : after.sharedChurch === "Sample Church", "the card is either fully withdrawn or fully shared");
+
+  // A relative whose sign-in email is on the anonymized record, but who is linked to their own person, is left alone.
+  const family = email("family");
+  const parent = await prisma.person.create({ data: { id: `${P}_parent`, firstName: "Parent", lastName: "Sample", normalizedEmail: family } });
+  const relative = await prisma.person.create({ data: { id: `${P}_relative`, firstName: "Relative", lastName: "Sample", normalizedEmail: email("relative") } });
+  const relativeAccount = await account("family");
+  await prisma.attendeeAccountPersonLink.create({ data: { accountId: relativeAccount.id, personId: relative.id, provenance: "SELF_SERVICE_VERIFICATION", actorAttendeeAccountId: relativeAccount.id, evidenceReference: "Synthetic" } });
+  await register(eventId, relative.id, "relative", "1980-01-01");
+  await join(relativeAccount, "Relative");
+  await shareContactCard(relativeAccount, { token, confirm: true });
+  await anonymizePerson({ personId: parent.id, approvedByUserId: staffId, approvalReference: "Synthetic request 87" });
+  assert(await prisma.networkingProfile.count({ where: { attendeeAccountId: relativeAccount.id, displayName: "Relative" } }) === 1, "a relative's profile is untouched");
+  assert(await prisma.exhibitorLead.count({ where: { attendeeAccountId: relativeAccount.id, withdrawnAt: null } }) === 1, "a relative's shared card is untouched");
+
+  // Nothing opens once the event has ended.
+  await prisma.event.update({ where: { id: eventId }, data: { startsAt: new Date("2020-06-01T15:00:00Z"), endsAt: new Date("2020-06-03T15:00:00Z") } });
+  await refused(() => join(avery, "Avery"), "UNAVAILABLE", "a profile was saved after the event ended");
+  assert(await hubNetworking(avery, slug) === null, "the event page closes after the event");
+}
+
 async function main() {
   await prisma.user.create({ data: { id: staffId, email: email("staff"), displayName: "Verification Staff", globalRole: "SYSTEM_ADMIN" } });
-  for (const [index, id] of events.entries()) {
-    await prisma.event.create({
-      data: {
-        id, slug: `${P.replace("_", "-")}-${index + 1}`, name: `Sample Event ${index + 1}`,
-        startsAt: new Date("2030-06-01T15:00:00Z"), endsAt: new Date("2030-06-03T15:00:00Z"),
-        modules: { create: [{ moduleKey: "exhibitor-leads" }, { moduleKey: "networking" }] },
-      },
-    });
-  }
+  for (const [index, id] of events.entries()) await createEvent(id, index + 1);
 
   const [adult, minor, merged] = [await person("Avery"), await person("Robin"), await person("Jordan")];
   const [adultAccount, minorAccount, mergedAccount] = [await account("Avery"), await account("Robin"), await account("Jordan")];
@@ -132,6 +248,8 @@ async function main() {
   assert(theirs.length === 1 && theirs.every((lead) => lead.withdrawnAt && lead.sharedName === null && lead.sharedEmail === null), "anonymization clears the merged person's shares");
   assert(await prisma.networkingProfile.count({ where: { attendeeAccountId: mergedAccount.id } }) === 0, "anonymization removes the merged person's networking profile");
   assert(await prisma.exhibitorLead.count({ where: { attendeeAccountId: adultAccount.id, withdrawnAt: null } }) === 1, "another person's share is untouched");
+
+  await verifyNetworking(adultAccount, adult.id, booksContact.verifiedEmail);
 
   console.log("Exhibitor leads and networking verification passed.");
 }

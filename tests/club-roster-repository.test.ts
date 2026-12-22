@@ -82,6 +82,7 @@ function fakeDatabase() {
         };
       },
     },
+    networkingReport: { count: async () => 0 },
     personAnonymization: { count: async ({ where }: { where: { personId: string } }) => (db.anonymizedReferences.has(where.personId) ? 1 : 0) },
     // Transfer records (#489) are blanked, never counted, when a person is erased.
     memberTransfer: {

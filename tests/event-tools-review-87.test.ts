@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({
   exhibitor: { findFirst: vi.fn(), update: vi.fn() },
   exhibitorContact: { deleteMany: vi.fn(), createMany: vi.fn(), findMany: vi.fn() },
   eventModule: { findMany: vi.fn(), createMany: vi.fn() },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
 const audit = vi.hoisted(() => vi.fn());
@@ -18,6 +19,7 @@ vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: vi.fn(async
 import { copyEventModules } from "@/modules/event-modules/defaults";
 import { updateExhibitor } from "@/modules/exhibitor-leads/staff-repository";
 import { clearExhibitorLeadsForPerson } from "@/modules/exhibitor-leads/anonymize";
+import { loadPersonIdentity } from "@/modules/people/person-tree";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -32,8 +34,8 @@ describe("anonymizing across a merge", () => {
       personMerge: { findMany: vi.fn(async ({ where }: { where: { secondaryPersonId?: { in: string[] }; primaryPersonId?: { in: string[] } } }) => (
         where.secondaryPersonId ? (where.secondaryPersonId.in.includes("old") ? [merge] : []) : (where.primaryPersonId!.in.includes("kept") ? [merge] : [])
       )) },
-      person: { findMany: vi.fn(async () => [{ normalizedEmail: "kept@example.org" }, { normalizedEmail: "old@example.org" }]) },
-      attendeeAccount: { findMany: vi.fn(async () => [{ id: "acct-1", email: "sign-in@example.org" }]) },
+      person: { findMany: vi.fn(async () => [{ firstName: "Avery", lastName: "Sample", normalizedEmail: "kept@example.org" }, { firstName: "Avery", lastName: "Sample", normalizedEmail: "old@example.org" }]) },
+      attendeeAccount: { findMany: vi.fn(async () => [{ id: "acct-1", email: "sign-in@example.org", firstName: "Avery", lastName: "Sample", displayName: "", personLink: { personId: "old" } }]) },
       exhibitorContact: { deleteMany: vi.fn() },
       exhibitorLead: { updateMany: vi.fn() },
     };
@@ -44,6 +46,22 @@ describe("anonymizing across a merge", () => {
     expect(tx.exhibitorLead.updateMany.mock.calls[0]![0]).toEqual({ where: { OR: theirs, withdrawnAt: null }, data: { withdrawnAt: now } });
     expect(tx.exhibitorLead.updateMany.mock.calls[1]![0].where).toEqual({ OR: theirs });
     expect(tx.exhibitorLead.updateMany.mock.calls[1]![0].data).not.toHaveProperty("withdrawnAt");
+  });
+});
+
+describe("whose records anonymizing clears", () => {
+  it("leaves a relative on the same email alone, and takes an unlinked account only when the name matches too", async () => {
+    const account = (id: string, email: string, firstName: string, linkedTo: string | null) => ({ id, email, firstName, lastName: "Sample", displayName: "", personLink: linkedTo ? { personId: linkedTo } : null });
+    const tx = {
+      personMerge: { findMany: vi.fn(async () => []) },
+      person: { findMany: vi.fn(async () => [{ firstName: "Avery", lastName: "Sample", normalizedEmail: "family@example.org" }]) },
+      attendeeAccount: { findMany: vi.fn(async () => [account("linked-relative", "family@example.org", "Avery", "relative")]) },
+    };
+    await expect(loadPersonIdentity(tx as never, "avery")).resolves.toEqual({ personIds: ["avery"], accountIds: [], emails: [] });
+    tx.attendeeAccount.findMany.mockResolvedValue([account("unlinked-relative", "family@example.org", "Riley", null)]);
+    await expect(loadPersonIdentity(tx as never, "avery")).resolves.toEqual({ personIds: ["avery"], accountIds: [], emails: [] });
+    tx.attendeeAccount.findMany.mockResolvedValue([account("own", "family@example.org", " avery ", null)]);
+    await expect(loadPersonIdentity(tx as never, "avery")).resolves.toEqual({ personIds: ["avery"], accountIds: ["own"], emails: ["family@example.org"] });
   });
 });
 

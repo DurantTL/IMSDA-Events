@@ -2,7 +2,8 @@
 
 An optional event module, "Attendee networking". It is off until a system administrator turns it on for an event.
 While it is off, its pages and routes are unavailable, except that a person can still leave (**Networking** in their
-account), which removes their profile.
+account), which removes their profile, and staff can still read and act on reports already made. Networking also closes
+when the event ends: no joining, searching or meeting requests after that.
 
 ## Who may take part
 
@@ -10,7 +11,8 @@ Adults only, decided by `modules/event-adults/` (the same rule as exhibitor lead
 signed-in person is themselves registered for the event and shows as 18 or older, with nothing showing younger (the
 matching and age details are in that document). It is
 checked on every read and write and for every person listed, so a corrected age or a cancelled registration takes them
-out of view. They must also have opted in.
+out of view. They must also have opted in. The **Networking** tab shows to someone with a profile, or registered at an
+upcoming event that has the tool on; the page itself applies the age rule.
 
 ## What others see
 
@@ -28,13 +30,17 @@ Only other opted-in adults at the same event see it. There are no suggestions an
 
 ## Safety
 
-- **Block:** the two no longer see each other at any event and their meetings are cancelled. The other person is not
+- **Block:** kept even if the event is later deleted. The two no longer see each other at any event and their meetings are cancelled. The other person is not
   told why: anyone who drops out of view reads the same way. There is no unblock screen yet.
-- **Report:** goes to the event's administrators with both display names and the reporter's words. They can mark it
-  handled or remove the reported profile (text deleted, meetings cancelled, cannot rejoin that event).
-- **Leave:** deletes the profile and cancels meetings. A report keeps the two names as they were.
-- Anonymizing a person removes their profile, cancels their meetings and clears names and words on reports involving
-  them. Blocks stay.
+- **Report:** goes to the event's administrators with both display names and the reporter's words. Anyone who joined the
+  event can report, also after either person left or was blocked, or the event ended (past meetings offer it), and gets
+  the same answer. Staff can mark it handled or remove the reported person: every account of theirs, text deleted,
+  meetings cancelled, cannot rejoin that event.
+- **Leave:** deletes the profile text and cancels meetings. A blank row stays so a report can still be made and acted on.
+  Each meeting record keeps the two display names as they were when it was asked, and a report keeps them too.
+- Anonymizing a person removes their profile, cancels their meetings and clears their name from meetings and names and
+  words on reports involving them. Blocks stay. It covers their merged records, the accounts linked to them, and an
+  unlinked account only when both its email and name match.
 
 ## Counts on the staff page
 

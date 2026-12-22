@@ -33,7 +33,8 @@ waitlisted registration for the event:
 
 Being the family's registration contact is not enough. At least one of the birth date, stated age or attendee type must
 show 18 or older at the event's start and none may show younger; a known birth date must also be 18 today. Unknown is
-refused. An attendee place that staff substituted to another person counts as unknown age. The rule is
+refused. An attendee place that staff substituted to another person cannot show anyone an adult (a minor signal on it
+still refuses). The rule is
 `modules/event-adults/`, shared with networking.
 
 ## Changing an exhibitor
@@ -48,7 +49,9 @@ A copy of an event starts with this tool (and networking) off.
 ## Taking it back
 
 The attendee can stop sharing at any time (booth page or **Shared contacts**). The exhibitor no longer sees the card,
-and the stored values and the exhibitor's note are cleared. Anonymizing a person does the same and removes their email from exhibitor contacts. A CSV already
+and the stored values and the exhibitor's note are cleared. Anonymizing a person does the same and removes their email from exhibitor contacts (not an address another person signs
+in with). It covers their merged records, the accounts linked to them, and an unlinked account only when both its email
+and name match. A CSV already
 downloaded cannot be recalled.
 
 ## Retention

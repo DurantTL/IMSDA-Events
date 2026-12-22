@@ -15,7 +15,8 @@ export type StaffSpot = { id: string; name: string; isActive: boolean };
 export type StaffReport = { id: string; reportedOn: string; reporterName: string; reportedName: string; reason: string; resolved: boolean; removed: boolean };
 
 /** Meeting spots and reports (#87). There is no list of profiles or meetings here on purpose. */
-export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; spots: StaffSpot[]; reports: StaffReport[] }) {
+/** With the module off, only the reports are shown (no `spots`). */
+export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; spots?: StaffSpot[]; reports: StaffReport[] }) {
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState<StaffSpot | null>(null);
@@ -79,7 +80,7 @@ export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; 
           </ul>
         )}
       </section>
-      <section className="panel">
+      {spots && <section className="panel">
         <h2>Meeting spots</h2>
         <form className={styles.form} noValidate onSubmit={(event) => { void save(event); }}>
           {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} />}
@@ -109,7 +110,7 @@ export function NetworkingAdmin({ eventId, spots, reports }: { eventId: string; 
             ))}
           </ul>
         )}
-      </section>
+      </section>}
       {confirmDialog}
     </div>
   );

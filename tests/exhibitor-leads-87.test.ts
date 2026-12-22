@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   registrationAttendee: { findMany: vi.fn() },
   exhibitor: { findFirst: vi.fn(), findMany: vi.fn() },
   exhibitorLead: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
 const audit = vi.hoisted(() => vi.fn());
@@ -87,6 +88,14 @@ describe("adult at the event", () => {
     expect(matchedIds()).toEqual(["person-1"]);
     db.person.findMany.mockResolvedValue([{ id: "relative", firstName: "Riley", lastName: "Sample", normalizedEmail: "avery@example.org" }]);
     db.registrationAttendee.findMany.mockResolvedValue([]);
+    await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
+  });
+
+  it.each([
+    ["a stated age", { profileSnapshot: { identityUpdatedBy: "STAFF_ATTENDEE_SUBSTITUTION", ageOnEventDate: 9 } }],
+    ["an attendee type", { profileSnapshot: { identityUpdatedBy: "STAFF_ATTENDEE_SUBSTITUTION" }, attendeeTypeDefinition: { minimumAge: 0, maximumAge: 12 } }],
+  ])("keeps a minor signal from %s on a substituted row", async (_label, over) => {
+    db.registrationAttendee.findMany.mockResolvedValue([attendee({ formResponses: {} }), attendee({ formResponses: {}, ...over }), attendee()]);
     await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
   });
 

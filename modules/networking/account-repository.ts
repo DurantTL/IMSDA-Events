@@ -13,11 +13,14 @@ import {
   UNAVAILABLE_MESSAGE, withdrawProfileSchema, type MeetingStatus,
 } from "@/modules/networking/domain";
 import { NetworkingError } from "@/modules/networking/errors";
+import { lockNetworkingAccounts as lockAccounts } from "@/modules/networking/locks";
+import { loadPersonTrees } from "@/modules/people/person-tree";
 
 /**
  * The attendee side of networking (#87). Every read and write re-checks that the module is on, that the signed-in
  * person is an adult registered for the event and that they opted in, and every other person shown passes the same
  * checks at that moment. The one exception is taking your own profile back, which always works.
+ * Leaving keeps a blank row, so a report can still be filed (and acted on) after either person has left.
  * Nothing here returns an email, a phone number or anything from a registration.
  */
 
@@ -28,15 +31,22 @@ const moduleOn = { modules: { some: { moduleKey: NETWORKING_MODULE_KEY } } } as 
 const profileSelect = { id: true, attendeeAccountId: true, displayName: true, headline: true, interests: true, church: true } as const;
 type ProfileRow = { id: string; attendeeAccountId: string; displayName: string; headline: string; interests: string; church: string };
 
-async function liveEvent(client: Client, eventId: string) {
-  return client.event.findFirst({ where: { id: eventId, ...moduleOn }, select: { id: true, name: true, startsAt: true, endsAt: true, timezone: true } });
-}
+const liveRegistration = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as ("SUBMITTED" | "CONFIRMED" | "WAITLISTED")[];
+const eventSelect = { id: true, name: true, startsAt: true, endsAt: true, timezone: true } as const;
+/** A profile someone is taking part with: not left, not removed. */
+const active = { removedAt: null, withdrawnAt: null } as const;
 
-/** Serializes everything that changes what is true between people: one transaction-scoped lock per account, in id order. */
-async function lockAccounts(tx: Client, accountIds: readonly string[]) {
-  for (const accountId of [...new Set(accountIds)].sort()) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`networking:${accountId}`}, 0))`;
-  }
+/** The event, if the module is on there. */
+const moduleEvent = (client: Client, eventId: string) => client.event.findFirst({ where: { id: eventId, ...moduleOn }, select: eventSelect });
+/** The same, and the event hasn't ended: networking closes when it does. */
+const liveEvent = (client: Client, eventId: string, now = new Date()) => client.event.findFirst({ where: { id: eventId, endsAt: { gte: now }, ...moduleOn }, select: eventSelect });
+
+/** Whether staff removed this account, or any account of the same person, from the event's networking. */
+async function removedHere(client: Client, eventId: string, accountId: string, personIds: readonly string[]) {
+  return Boolean(await client.networkingProfile.findFirst({
+    where: { eventId, removedAt: { not: null }, OR: [{ attendeeAccountId: accountId }, { personId: { in: [...personIds] } }] },
+    select: { id: true },
+  }));
 }
 
 /** Accounts hidden from this one by a block, whichever of the two made it. */
@@ -58,12 +68,16 @@ async function visibleProfiles(client: Client, eventId: string, viewerId: string
     select: { id: true, email: true },
   });
   const adults = await findAdultSelvesAtEvent(client, accounts.map((account) => ({ id: account.id, verifiedEmail: account.email })), eventId);
-  return candidates.filter((profile) => adults.has(profile.attendeeAccountId));
+  const removed = new Set((await client.networkingProfile.findMany({ where: { eventId, removedAt: { not: null } }, select: { personId: true } })).map((row) => row.personId));
+  return candidates.filter((profile) => {
+    const self = adults.get(profile.attendeeAccountId);
+    return self !== undefined && !self.personIds.some((personId) => removed.has(personId));
+  });
 }
 
 async function visibleByAccount(client: Client, eventId: string, viewerId: string, accountIds: string[]) {
   if (accountIds.length === 0) return new Map<string, ProfileRow>();
-  const profiles = await client.networkingProfile.findMany({ where: { eventId, removedAt: null, attendeeAccountId: { in: accountIds } }, select: profileSelect });
+  const profiles = await client.networkingProfile.findMany({ where: { eventId, ...active, attendeeAccountId: { in: accountIds } }, select: profileSelect });
   return new Map((await visibleProfiles(client, eventId, viewerId, profiles)).map((profile) => [profile.attendeeAccountId, profile]));
 }
 
@@ -75,9 +89,10 @@ async function adultSelf(client: Client, account: Account, eventId: string) {
 async function requireParticipant(client: Client, account: Account, eventId: string) {
   const event = await liveEvent(client, eventId);
   if (!event) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
-  if (!await adultSelf(client, account, eventId)) throw new NetworkingError("NOT_ELIGIBLE", NOT_ELIGIBLE_MESSAGE);
-  const profile = await client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id, removedAt: null }, select: profileSelect });
-  if (!profile) throw new NetworkingError("NOT_ELIGIBLE", "Join networking for this event first.");
+  const self = await adultSelf(client, account, eventId);
+  if (!self) throw new NetworkingError("NOT_ELIGIBLE", NOT_ELIGIBLE_MESSAGE);
+  const profile = await client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id, ...active }, select: profileSelect });
+  if (!profile || await removedHere(client, eventId, account.id, self.personIds)) throw new NetworkingError("NOT_ELIGIBLE", "Join networking for this event first.");
   return { event, profile };
 }
 
@@ -89,20 +104,16 @@ export async function saveProfile(account: Account, raw: unknown) {
     if (!await liveEvent(tx, eventId)) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
     const self = await adultSelf(tx, account, eventId);
     if (!self) throw new NetworkingError("NOT_ELIGIBLE", NOT_ELIGIBLE_MESSAGE);
-    const removed = await tx.networkingProfile.findFirst({
-      where: { eventId, removedAt: { not: null }, OR: [{ attendeeAccountId: account.id }, { personId: { in: self.personIds } }] },
-      select: { id: true },
-    });
-    if (removed) throw new NetworkingError("NOT_ELIGIBLE", "The event team removed this profile from networking. Ask them if you think that is a mistake.");
+    if (await removedHere(tx, eventId, account.id, self.personIds)) throw new NetworkingError("NOT_ELIGIBLE", "The event team removed this profile from networking. Ask them if you think that is a mistake.");
     const where = { eventId_attendeeAccountId: { eventId, attendeeAccountId: account.id } };
-    const existing = await tx.networkingProfile.findUnique({ where, select: { id: true } });
+    const existing = await tx.networkingProfile.findUnique({ where, select: { id: true, withdrawnAt: true } });
     const profile = await tx.networkingProfile.upsert({
       where,
       create: { eventId, attendeeAccountId: account.id, personId: self.personId, ...values },
-      update: { personId: self.personId, ...values },
+      update: { personId: self.personId, withdrawnAt: null, ...values },
       select: { id: true },
     });
-    if (!existing) {
+    if (!existing || existing.withdrawnAt) {
       await writeAuditLog({
         eventId, action: "NETWORKING_OPTED_IN", entityType: "NetworkingProfile", entityId: profile.id,
         summary: "An attendee chose to join networking.", metadata: { attendeeAccountId: account.id },
@@ -116,14 +127,16 @@ export async function withdrawProfile(account: Account, raw: unknown) {
   const { eventId } = withdrawProfileSchema.parse(raw);
   await getPrisma().$transaction(async (tx) => {
     await lockAccounts(tx, [account.id]);
-    const profile = await tx.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id }, select: { id: true, removedAt: true } });
+    const profile = await tx.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id, withdrawnAt: null }, select: { id: true, removedAt: true } });
     if (!profile) throw new NetworkingError("NOT_FOUND", "You aren't in networking for this event.");
     await tx.networkingMeeting.updateMany({
       where: { eventId, status: { in: ["PENDING", "ACCEPTED"] }, OR: [{ requesterAccountId: account.id }, { inviteeAccountId: account.id }] },
       data: { status: "CANCELLED" },
     });
-    // A staff removal keeps its (already blank) row, so leaving doesn't open the way back in.
-    if (!profile.removedAt) await tx.networkingProfile.delete({ where: { id: profile.id } });
+    // The text goes; the blank row stays so a report can still be made. A staff removal is already blank.
+    if (!profile.removedAt) {
+      await tx.networkingProfile.update({ where: { id: profile.id }, data: { displayName: "", headline: "", interests: "", church: "", withdrawnAt: new Date() } });
+    }
     await writeAuditLog({
       eventId, action: "NETWORKING_WITHDRAWN", entityType: "NetworkingProfile", entityId: profile.id,
       summary: "An attendee left networking.", metadata: { attendeeAccountId: account.id },
@@ -158,9 +171,9 @@ export async function requestMeeting(account: Account, raw: unknown, now = new D
   const input = meetingRequestSchema.parse(raw);
   const { eventId } = input;
   await getPrisma().$transaction(async (tx) => {
-    const target = await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId, removedAt: null }, select: { attendeeAccountId: true } });
+    const target = await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId, ...active }, select: { attendeeAccountId: true, displayName: true } });
     await lockAccounts(tx, [account.id, ...(target ? [target.attendeeAccountId] : [])]);
-    const { event } = await requireParticipant(tx, account, eventId);
+    const { event, profile } = await requireParticipant(tx, account, eventId);
     const other = target?.attendeeAccountId;
     if (!other || !(await visibleByAccount(tx, eventId, account.id, [other])).has(other)) throw new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
 
@@ -174,8 +187,6 @@ export async function requestMeeting(account: Account, raw: unknown, now = new D
       throw new NetworkingError("INVALID", "Pick a time during the event.", "startsAt");
     }
     if (startsAt <= now) throw new NetworkingError("INVALID", "Pick a time that hasn't passed.", "startsAt");
-    if (await timeTaken(tx, [account.id, other], { startsAt, endsAt })) throw new NetworkingError("CONFLICT", TIME_TAKEN_MESSAGE, "startsAt");
-
     const sent = await tx.networkingMeeting.findMany({ where: { eventId, requesterAccountId: account.id }, select: { inviteeAccountId: true, status: true } });
     const toThem = sent.filter((meeting) => meeting.inviteeAccountId === other);
     if (toThem.some((meeting) => meeting.status === "PENDING")) throw new NetworkingError("CONFLICT", "You already have a request waiting with this person.");
@@ -183,7 +194,11 @@ export async function requestMeeting(account: Account, raw: unknown, now = new D
     if (sent.filter((meeting) => meeting.status === "PENDING").length >= PENDING_REQUESTS_MAX) {
       throw new NetworkingError("LIMIT", `You have ${PENDING_REQUESTS_MAX} requests waiting. Cancel one or wait for an answer.`);
     }
-    await tx.networkingMeeting.create({ data: { eventId, requesterAccountId: account.id, inviteeAccountId: other, spotId: input.spotId, startsAt, endsAt } });
+    // After the caps, so someone at their limit can't keep testing when the other person is busy.
+    if (await timeTaken(tx, [account.id, other], { startsAt, endsAt })) throw new NetworkingError("CONFLICT", TIME_TAKEN_MESSAGE, "startsAt");
+    await tx.networkingMeeting.create({
+      data: { eventId, requesterAccountId: account.id, inviteeAccountId: other, requesterName: profile.displayName, inviteeName: target.displayName, spotId: input.spotId, startsAt, endsAt },
+    });
   });
 }
 
@@ -218,30 +233,43 @@ export async function respondToMeeting(account: Account, raw: unknown, now = new
   });
 }
 
-/** Block or report someone the person can see, or anyone they have a meeting record with (so leaving doesn't avoid a report). */
+const cannotReach = () => new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
+
+/**
+ * Blocking needs the person to be taking part. Reporting does not: it works after either person left, was blocked or
+ * stopped being eligible, or the event ended, for anyone who joined this event, about someone listed there or in one of
+ * their own meetings. Both answer the same way whatever became of the other person.
+ */
 export async function blockOrReport(account: Account, raw: unknown) {
   const input = safetySchema.parse(raw);
   const { eventId } = input;
   await getPrisma().$transaction(async (tx) => {
     const own = [{ requesterAccountId: account.id }, { inviteeAccountId: account.id }];
-    const meeting = input.meetingId ? await tx.networkingMeeting.findFirst({ where: { id: input.meetingId, eventId, OR: own }, select: { requesterAccountId: true, inviteeAccountId: true } }) : null;
-    const listed = input.profileId ? await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId, removedAt: null }, select: { attendeeAccountId: true } }) : null;
-    const other = meeting ? (meeting.requesterAccountId === account.id ? meeting.inviteeAccountId : meeting.requesterAccountId) : listed?.attendeeAccountId;
-    if (!other || other === account.id) throw new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
+    const meeting = input.meetingId
+      ? await tx.networkingMeeting.findFirst({ where: { id: input.meetingId, eventId, OR: own }, select: { requesterAccountId: true, inviteeAccountId: true, requesterName: true, inviteeName: true } })
+      : null;
+    const listed = input.profileId ? await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId }, select: { attendeeAccountId: true } }) : null;
+    const sent = meeting?.requesterAccountId === account.id;
+    const other = meeting ? (sent ? meeting.inviteeAccountId : meeting.requesterAccountId) : listed?.attendeeAccountId;
+    if (!other || other === account.id) throw cannotReach();
     await lockAccounts(tx, [account.id, other]);
-    const { profile } = await requireParticipant(tx, account, eventId);
-    if (!meeting && !(await visibleByAccount(tx, eventId, account.id, [other])).has(other)) throw new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
 
     if (input.action === "report") {
+      if (!await moduleEvent(tx, eventId)) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
+      const mine = await tx.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id }, select: { displayName: true } });
+      if (!mine) throw cannotReach();
       const theirs = await tx.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: other }, select: { displayName: true, personId: true } });
-      // Someone who has left has no profile: their last report, or their person link, still identifies them.
       const personId = theirs?.personId ?? (await tx.attendeeAccountPersonLink.findUnique({ where: { accountId: other }, select: { personId: true } }))?.personId ?? "";
       await tx.networkingReport.create({
         data: {
           eventId, reporterAccountId: account.id, reportedAccountId: other, reportedPersonId: personId,
-          reporterName: profile.displayName, reportedName: theirs?.displayName || "Someone who left networking", reason: input.reason,
+          reporterName: mine.displayName || (meeting ? (sent ? meeting.requesterName : meeting.inviteeName) : "") || "Someone who left networking",
+          reportedName: theirs?.displayName || (meeting ? (sent ? meeting.inviteeName : meeting.requesterName) : "") || "Someone who left networking",
+          reason: input.reason,
         },
       });
+    } else {
+      await requireParticipant(tx, account, eventId);
     }
     if (input.action === "block" || input.alsoBlock) {
       await tx.networkingBlock.upsert({
@@ -281,17 +309,16 @@ async function meetingViews(client: Client, accountId: string, event: { id: stri
   });
   const otherId = (row: (typeof rows)[number]) => (row.requesterAccountId === accountId ? row.inviteeAccountId : row.requesterAccountId);
   const visible = await visibleByAccount(client, event.id, accountId, [...new Set(rows.map(otherId))]);
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const other = visible.get(otherId(row));
-    if (!other && row.status === "DECLINED") return [];
-    return [{
+    return {
       id: row.id,
       when: whenText(row.startsAt, event.timezone),
       spot: row.spot.name,
       status: (other ? row.status : "CANCELLED") as MeetingStatus,
       withName: other?.displayName ?? null,
       direction: row.requesterAccountId === accountId ? "sent" as const : "received" as const,
-    }];
+    };
   });
 }
 
@@ -300,32 +327,47 @@ function wallValue(value: Date, timeZone: string) {
   return new Date(value.getTime() + zoneOffsetMs(value.getTime(), timeZone)).toISOString().slice(0, 16);
 }
 
+/** The viewer's past meetings with no names, so they can still report one after they can no longer take part. */
+async function pastMeetings(client: Client, accountId: string, event: { id: string; timezone: string }) {
+  const rows = await client.networkingMeeting.findMany({
+    where: { eventId: event.id, OR: [{ requesterAccountId: accountId }, { inviteeAccountId: accountId }] },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    select: { id: true, startsAt: true, spot: { select: { name: true } } },
+  });
+  return rows.map((row) => ({ id: row.id, when: whenText(row.startsAt, event.timezone), spot: row.spot.name }));
+}
+
 /**
- * Everything one event's networking page shows. `open` is false when the module is off or the person isn't an adult
- * registered there; then only whether they still have a profile to take back is returned.
+ * Everything one event's networking page shows. `open` is false when the module is off, the event has ended or the
+ * person isn't an adult registered there; then only their past meetings (to report) and whether they still have a
+ * profile to take back are returned.
  */
 export async function loadNetworking(account: Account, eventId: string, query: { q?: string; page?: number } = {}) {
   const client = getPrisma();
-  const [event, anyEvent, own] = await Promise.all([
-    liveEvent(client, eventId),
+  const [on, anyEvent, own] = await Promise.all([
+    moduleEvent(client, eventId),
     client.event.findUnique({ where: { id: eventId }, select: { name: true } }),
-    client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id }, select: { ...profileSelect, removedAt: true } }),
+    client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id }, select: { ...profileSelect, removedAt: true, withdrawnAt: true } }),
   ]);
+  const event = on && on.endsAt >= new Date() ? on : null;
   const self = event ? await adultSelf(client, account, eventId) : null;
+  const joined = Boolean(own && !own.removedAt && !own.withdrawnAt);
+  // Past meetings are for reporting, which needs the module on and someone who once joined.
+  const past = async () => (on && own ? pastMeetings(client, account.id, on) : []);
   if (!event || !self) {
     // Nothing about an event this person has no part in.
     if (!own) return null;
-    return { open: false as const, eventName: anyEvent?.name ?? "", hasProfile: true };
+    return { open: false as const, eventName: anyEvent?.name ?? "", hasProfile: joined, removed: Boolean(own.removedAt), past: await past() };
   }
-  const removed = Boolean(own?.removedAt) || Boolean(await client.networkingProfile.findFirst({ where: { eventId, removedAt: { not: null }, personId: { in: self.personIds } }, select: { id: true } }));
-  const base = { open: true as const, eventName: event.name, hasProfile: Boolean(own), removed };
-  if (!own || removed) return { ...base, profile: null };
+  const removed = Boolean(own?.removedAt) || await removedHere(client, eventId, account.id, self.personIds);
+  const base = { open: true as const, eventName: event.name, hasProfile: joined && !removed, removed };
+  if (!own || !joined || removed) return { ...base, profile: null, past: await past() };
 
   const words = searchWords(query.q ?? "");
   const matches = await client.networkingProfile.findMany({
     where: {
       eventId,
-      removedAt: null,
+      ...active,
       attendeeAccountId: { not: account.id },
       AND: words.map((word) => ({
         OR: (["displayName", "headline", "interests", "church"] as const).map((field) => ({ [field]: { contains: word, mode: "insensitive" as const } })),
@@ -352,30 +394,79 @@ export async function loadNetworking(account: Account, eventId: string, query: {
   };
 }
 
-/** The events this person can open networking for: ones they have a profile at, and module-on events they may join. */
-export async function listNetworkingEvents(account: Account, now = new Date()) {
+export type NetworkingListing = {
+  eventId: string;
+  eventName: string;
+  joined: boolean;
+  /** They may take part now. */
+  open: boolean;
+  removed: boolean;
+  /** The event's page exists for them: the module is on. */
+  canOpen: boolean;
+};
+
+/** The events this person can open networking for: ones they joined at some point, and module-on events they may join. */
+export async function listNetworkingEvents(account: Account, now = new Date()): Promise<NetworkingListing[]> {
   const client = getPrisma();
   const [own, joinable] = await Promise.all([
-    client.networkingProfile.findMany({ where: { attendeeAccountId: account.id }, select: { eventId: true, event: { select: { name: true } } } }),
+    client.networkingProfile.findMany({
+      where: { attendeeAccountId: account.id },
+      select: { eventId: true, removedAt: true, withdrawnAt: true, event: { select: { name: true, modules: { where: { moduleKey: NETWORKING_MODULE_KEY }, select: { id: true } } } } },
+    }),
     client.event.findMany({ where: { ...moduleOn, endsAt: { gte: now } }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
   ]);
-  const events = new Map<string, { eventId: string; eventName: string; joined: boolean; open: boolean }>();
+  const events = new Map<string, NetworkingListing>();
   for (const event of joinable) {
-    if (await adultSelf(client, account, event.id)) events.set(event.id, { eventId: event.id, eventName: event.name, joined: false, open: true });
+    const self = await adultSelf(client, account, event.id);
+    if (!self) continue;
+    const removed = await removedHere(client, event.id, account.id, self.personIds);
+    events.set(event.id, { eventId: event.id, eventName: event.name, joined: false, open: !removed, removed, canOpen: true });
   }
   for (const profile of own) {
     const listed = events.get(profile.eventId);
-    events.set(profile.eventId, { eventId: profile.eventId, eventName: profile.event.name, joined: true, open: listed?.open ?? false });
+    const removed = Boolean(profile.removedAt) || Boolean(listed?.removed);
+    events.set(profile.eventId, {
+      eventId: profile.eventId,
+      eventName: profile.event.name,
+      joined: !removed && !profile.withdrawnAt,
+      open: !removed && Boolean(listed?.open),
+      removed,
+      canOpen: profile.event.modules.length > 0,
+    });
   }
   return [...events.values()];
 }
 
-/** For the event hub: whether to offer networking there, and the accepted meetings. Null when the module is off or the person may not take part. */
-export async function hubNetworking(account: Account, eventSlug: string) {
+/**
+ * Whether to show the Networking tab. It runs on every account page, so it asks only whether there is something to
+ * open: a profile row of theirs, or their own registration at an upcoming event with the module on. The page itself
+ * applies the age rule.
+ */
+export async function hasNetworkingTab(account: Account, now = new Date()) {
   const client = getPrisma();
-  const event = await client.event.findFirst({ where: { slug: eventSlug, ...moduleOn }, select: { id: true, timezone: true } });
-  if (!event || !await adultSelf(client, account, event.id)) return null;
-  const joined = await client.networkingProfile.findFirst({ where: { eventId: event.id, attendeeAccountId: account.id, removedAt: null }, select: { id: true } });
+  if (await client.networkingProfile.findFirst({ where: { attendeeAccountId: account.id }, select: { id: true } })) return true;
+  const link = await client.attendeeAccountPersonLink.findUnique({ where: { accountId: account.id }, select: { personId: true } });
+  const person = link
+    ? { id: { in: [...(await loadPersonTrees(client, [link.personId])).get(link.personId)!] } }
+    : { normalizedEmail: account.verifiedEmail.trim().toLowerCase() };
+  const attendee = await client.registrationAttendee.findFirst({
+    where: { person, registration: { status: { in: liveRegistration } }, event: { endsAt: { gte: now }, ...moduleOn } },
+    select: { id: true },
+  });
+  return attendee !== null;
+}
+
+/**
+ * For the event hub: whether to offer networking there, and the accepted meetings. Null when the module is off, the
+ * event has ended, or the person may not take part (including one staff removed).
+ */
+export async function hubNetworking(account: Account, eventSlug: string, now = new Date()) {
+  const client = getPrisma();
+  const event = await client.event.findFirst({ where: { slug: eventSlug, endsAt: { gte: now }, ...moduleOn }, select: { id: true, timezone: true } });
+  if (!event) return null;
+  const self = await adultSelf(client, account, event.id);
+  if (!self || await removedHere(client, event.id, account.id, self.personIds)) return null;
+  const joined = await client.networkingProfile.findFirst({ where: { eventId: event.id, attendeeAccountId: account.id, ...active }, select: { id: true } });
   const meetings = joined ? (await meetingViews(client, account.id, event)).filter((meeting) => meeting.status === "ACCEPTED") : [];
   return { eventId: event.id, joined: Boolean(joined), meetings };
 }
