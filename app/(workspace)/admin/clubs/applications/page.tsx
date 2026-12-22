@@ -28,7 +28,9 @@ import {
   listVisitingClubEventOptions,
   listVisitingClubInvites,
   listVisitingClubRequests,
+  listVisitingSharedLinks,
 } from "@/modules/visiting-clubs/repository";
+import { parseVisitingRequestQuery } from "@/modules/visiting-clubs/list-query";
 
 export const metadata: Metadata = { title: "New club applications" };
 export const dynamic = "force-dynamic";
@@ -42,7 +44,7 @@ export const dynamic = "force-dynamic";
 export default async function NewClubApplicationsAdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string | string[]; application?: string | string[]; visiting?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
@@ -82,10 +84,12 @@ export default async function NewClubApplicationsAdminPage({
 
   const view = parseApplicationView(query.status);
   if (view === "visiting") {
-    const [events, invites, requests, waitingCount] = await Promise.all([
+    const visitingQuery = parseVisitingRequestQuery(query);
+    const [events, invites, sharedLinks, requests, waitingCount] = await Promise.all([
       listVisitingClubEventOptions(user),
       listVisitingClubInvites(user),
-      listVisitingClubRequests(user),
+      listVisitingSharedLinks(user),
+      listVisitingClubRequests(user, visitingQuery),
       countWaitingNewClubApplications(viewer),
     ]);
     return (
@@ -94,7 +98,7 @@ export default async function NewClubApplicationsAdminPage({
         <section className="page-stack">
           <StaffVisitingIntro />
           <StaffApplicationViews view={view} waitingCount={waitingCount} />
-          <StaffVisitingView canOpenSetup={viewer === "SYSTEM_ADMIN"} emailConfigured={isAccountEmailConfigured()} events={events} invites={invites} requests={requests} />
+          <StaffVisitingView canOpenSetup={viewer === "SYSTEM_ADMIN"} emailConfigured={isAccountEmailConfigured()} events={events} invites={invites} query={visitingQuery} requests={requests} sharedLinks={sharedLinks} />
         </section>
       </>
     );

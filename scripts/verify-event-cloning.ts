@@ -136,6 +136,11 @@ async function buildPopulatedSource(): Promise<Fixture> {
       { label: "Roster export", url: `https://events.example.test/api/events/${eventId}/exports/roster.csv?${marker}`, position: 3 },
     ] },
   } });
+  // The event website (#2288): the switch and menu travel with the page content.
+  await prisma.eventWebsite.create({ data: { eventId, isEnabled: true, menu: [
+    { label: "Welcome", type: "SECTION", value: "Welcome" },
+    { label: "Office", type: "URL", value: "https://example.test/office" },
+  ] } });
   await prisma.eventCommunitySettings.create({ data: { eventId, isEnabled: true, allowReplies: false, retentionDays: 45 } });
   await prisma.eventAttendeeType.createMany({ data: [
     { eventId, code: "ADULT", label: "Adult", minimumAge: 18 },
@@ -402,6 +407,8 @@ async function run() {
 
   const sections = await prisma.eventContentSection.findMany({ where: { eventId: cloneId }, include: { links: true }, orderBy: { position: "asc" } });
   assert(sections.length === 2 && sections.every((section) => !section.isPublished), "content sections are copied unpublished");
+  const website = await prisma.eventWebsite.findUnique({ where: { eventId: cloneId } });
+  assert(website?.isEnabled === true && Array.isArray(website.menu) && website.menu.length === 2, "the event website setting and menu are copied with the page content");
   assert(sections[1]!.links.length === 1 && sections[1]!.links[0]!.url === "https://example.test/schedule" && sections.every((section) => section.links.every((link) => link.assetId === null)), "web links are copied and the uploaded-file link is skipped");
   assert(await prisma.eventAttendeeType.count({ where: { eventId: cloneId } }) === 2 && await prisma.eventAttendeeClassification.count({ where: { eventId: cloneId } }) === 1 && await prisma.eventTag.count({ where: { eventId: cloneId } }) === 2, "attendee types, categories, and tags are copied");
   assert(await prisma.registrationAttendeeClassification.count({ where: { classification: { eventId: cloneId } } }) === 0 && await prisma.attendeeTagAssignment.count({ where: { eventId: cloneId } }) === 0, "no attendee is classified or tagged on the clone");

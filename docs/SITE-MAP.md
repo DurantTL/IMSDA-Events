@@ -102,7 +102,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
 | `/account/instructor` | Honors instructors | "Your other roles" on Overview | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
 | `/account/instructor/[offeringId]` | The class's instructor | A class on the instructor's list | One class roster |
-| `/account/visiting-club/[token]` | The account the private link was emailed to | Link in a visiting club email | Bring a visiting club (`docs/VISITING-CLUBS.md`) |
+| `/account/visiting-club/[token]` | The account a private link was emailed to, or any signed-in account with an event's shared sign-up link (when staff turned it on) | Link in a visiting club email, or a link staff share | Bring a visiting club (`docs/VISITING-CLUBS.md`) |
 
 ## Club portal (club directors and club leaders)
 
@@ -166,7 +166,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/messages/drafts/[draftId]` | Director, deputy, when turned on | "Open" on a draft in Email drafts | Build one block email with the club block set, preview it, run the Send Check and send a test to your own address; sending to the club comes next |
 | `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | Open button on its tile on Club tools | Connect the church's Square, Stripe or PayPal account, see whether the conference approved it, and disconnect; nothing is charged |
 | `/account/clubs/[organizationId]/card-payments/help` | Director, deputy, when turned on | "Open the full help page with pictures" under the setup steps on the Card payments page | Step-by-step card payments setup help, with a marked picture placeholder for each step and a conference contact placeholder |
-| `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge, copy or email its private pay link, and cancel it; a charge is marked paid only when Square, Stripe or PayPal confirms it |
+| `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge or a dated payment plan, copy or email a private pay link, and cancel; a charge is marked paid only when Square, Stripe or PayPal confirms it |
 | `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | Open button on its tile on Club tools | Club calendar and reminders |
 | `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's money in and out with a running balance; lines are voided, never deleted |
 | `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on Club money | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
