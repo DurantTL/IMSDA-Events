@@ -199,7 +199,7 @@
             "key": "voice_part",
             "label": "Voice part",
             "helpText": "Leave blank for a student who only plays in the band.",
-            "type": "RADIO",
+            "type": "SELECT",
             "scope": "ATTENDEE",
             "required": false,
             "options": [
