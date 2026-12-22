@@ -182,6 +182,7 @@ function transactionClient(loaded = registration()) {
       create: vi.fn().mockResolvedValue({}),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
+    registrationLedgerEntry: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
   };
 }
@@ -369,6 +370,7 @@ function staffClient(options: { payments?: PaymentRow[]; locked?: PaymentRow[]; 
       findMany: vi.fn().mockResolvedValue(options.locked ?? options.payments ?? []),
       create: vi.fn().mockResolvedValue({ id: "payment-new" }),
     },
+    registrationLedgerEntry: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
   };
   const prisma = {

@@ -51,10 +51,13 @@ const include = {
   promoCodeRedemption: true,
   publicFormSubmission: { select: { pricingSnapshot: true } },
   operations: { where: { type: "AMENDMENT" as const }, orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] },
-  ledgerEntries: { select: { sourceType: true, sourceId: true, kind: true, amountCents: true } },
+  ledgerEntries: { select: { sourceType: true, sourceId: true, kind: true, amountCents: true, createdAt: true } },
 } satisfies Prisma.RegistrationInclude;
 
 type Row = Prisma.RegistrationGetPayload<{ include: typeof include }>;
+
+/** Entries the backfill itself rebuilds. Every other source is a later change. */
+const openingSourceTypes = new Set<string>(["REGISTRATION_SUBMISSION", "PROMO_REDEMPTION", "AMENDMENT"]);
 
 function toPlanInput(row: Row) {
   return {
@@ -90,6 +93,7 @@ function toPlanInput(row: Row) {
     })),
     existingKeys: new Set(row.ledgerEntries.map(ledgerEntryKey)),
     existingSumCents: row.ledgerEntries.reduce((sum, entry) => sum + entry.amountCents, 0),
+    existingChanges: row.ledgerEntries.filter((entry) => !openingSourceTypes.has(entry.sourceType)),
   };
 }
 

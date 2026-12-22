@@ -70,3 +70,63 @@ export async function reconcileRegistrationLedger(
   }
   return { checked: registrations.length, failing };
 }
+
+/**
+ * The same check for payments (#118): for each registration, what its counted payments are worth against what their
+ * allocations say belongs to it. Refunds come off both sides alike until refund allocations exist (#119).
+ */
+export type AllocationDiscrepancy = {
+  registrationId: string;
+  confirmationCode: string;
+  paidCents: number;
+  allocatedCents: number;
+  differenceCents: number;
+};
+
+type AllocationReader = Pick<PrismaClient, "payment" | "paymentAllocation" | "registration">;
+
+export async function reconcilePaymentAllocations(
+  client: AllocationReader,
+  scope: { eventId: string },
+): Promise<{ failing: AllocationDiscrepancy[] }> {
+  // Only succeeded payments count toward a balance (the same filter the registration views use).
+  const [payments, allocations] = await Promise.all([
+    client.payment.findMany({
+      where: { eventId: scope.eventId, status: "SUCCEEDED" },
+      select: { registrationId: true, amount: true },
+    }),
+    client.paymentAllocation.findMany({
+      where: { eventId: scope.eventId, payment: { status: "SUCCEEDED" } },
+      select: { registrationId: true, amountCents: true },
+    }),
+  ]);
+  const paid = new Map<string, number>();
+  for (const payment of payments) {
+    paid.set(payment.registrationId, (paid.get(payment.registrationId) ?? 0) + moneyToCents(payment.amount));
+  }
+  const allocated = new Map<string, number>();
+  for (const allocation of allocations) {
+    allocated.set(allocation.registrationId, (allocated.get(allocation.registrationId) ?? 0) + allocation.amountCents);
+  }
+  const differing = [...new Set([...paid.keys(), ...allocated.keys()])]
+    .filter((id) => (paid.get(id) ?? 0) !== (allocated.get(id) ?? 0));
+  if (differing.length === 0) return { failing: [] };
+  const registrations = await client.registration.findMany({
+    where: { eventId: scope.eventId, id: { in: differing } },
+    select: { id: true, confirmationCode: true },
+    orderBy: [{ confirmationCode: "asc" }, { id: "asc" }],
+  });
+  return {
+    failing: registrations.map((registration) => {
+      const paidCents = paid.get(registration.id) ?? 0;
+      const allocatedCents = allocated.get(registration.id) ?? 0;
+      return {
+        registrationId: registration.id,
+        confirmationCode: registration.confirmationCode,
+        paidCents,
+        allocatedCents,
+        differenceCents: paidCents - allocatedCents,
+      };
+    }),
+  };
+}
