@@ -8,6 +8,7 @@
 import { canManageClubDocuments } from "@/modules/club-documents/domain";
 import { canManageClubCertificates } from "@/modules/club-certificates/domain";
 import { canManageClubEquipment } from "@/modules/club-equipment/domain";
+import { canManageClubQuizzes } from "@/modules/club-quizzes/domain";
 import { canUseClubLedger } from "@/modules/club-ledger/domain";
 import { canManageClubLetters } from "@/modules/club-letters/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
@@ -40,6 +41,7 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "equipment",
   "club-unit-scoring": "unit-scoring",
   "club-documents": "documents",
+  "club-quizzes": "quizzes",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -59,6 +61,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "Equipment and loans",
   "club-unit-scoring": "Unit scoring",
   "club-documents": "Club documents",
+  "club-quizzes": "Quizzes",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -89,6 +92,7 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     case "club-equipment": return canManageClubEquipment(capabilities);
     case "club-unit-scoring": return canManageClubUnitScoring(capabilities);
     case "club-documents": return canManageClubDocuments(capabilities);
+    case "club-quizzes": return canManageClubQuizzes(capabilities);
   }
 }
 
@@ -138,4 +142,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
   "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
   "club-documents": "Your club's bylaws, budgets and plans, kept as files.",
+  "club-quizzes": "Write multiple-choice quizzes and practice them. Practice scores aren't saved.",
 };
