@@ -307,6 +307,45 @@ async function main() {
   assert(afterDrift.residuals.some((residual) => residual.registrationId === staffPriced.id && residual.residualCents === 655), "the backfill reports the residual");
   await prisma.registration.update({ where: { id: staffPriced.id }, data: { totalAmount: 123.45 } });
 
+  // ---- Every other change to a total is recorded (#118, #120) ---------------------------------------------------------
+  const { createRegistrationAdjustment, reverseRegistrationAdjustment } = await import("../modules/registrations/adjustments");
+  const { updateRegistration } = await import("../modules/registrations/repository");
+  await createRegistrationAdjustment(eventId, staffPriced.id, userId, { kind: "DISCOUNT", amountCents: 2_345, reason: "Synthetic discount" } as never);
+  const afterDiscount = await assertSum(staffPriced.id, 10_000, "a staff discount");
+  assert(afterDiscount.some((entry) => entry.sourceType === "STAFF_ADJUSTMENT" && entry.kind === "DISCOUNT" && entry.amountCents === -2_345 && entry.actorId === userId), "a discount line is its own DISCOUNT entry");
+  const line = await prisma.registrationAdjustment.findFirstOrThrow({ where: { registrationId: staffPriced.id } });
+  await reverseRegistrationAdjustment(eventId, staffPriced.id, line.id, userId, "Synthetic reversal");
+  await assertSum(staffPriced.id, 12_345, "a reversed discount");
+  await updateRegistration(eventId, staffPriced.id, { totalAmountCents: 9_000 } as never, userId);
+  const afterEdit = await assertSum(staffPriced.id, 9_000, "a direct total edit");
+  assert(afterEdit.some((entry) => entry.sourceType === "STAFF_TOTAL_EDIT" && entry.kind === "CREDIT" && entry.amountCents === -3_345), "a direct edit is a CREDIT");
+
+  // ---- Payment allocations, written by the database for every payment (#118) -------------------------------------------
+  const allocationsOf = (paymentId: string) => prisma.paymentAllocation.findMany({ where: { paymentId }, orderBy: [{ createdAt: "asc" }, { amountCents: "desc" }] });
+  const heldBy = async (paymentId: string, registrationId: string) => (await allocationsOf(paymentId))
+    .filter((row) => row.registrationId === registrationId)
+    .reduce((sum, row) => sum + row.amountCents, 0);
+  const payment = await prisma.payment.create({ data: { eventId, registrationId: staffPriced.id, amount: 50, status: "SUCCEEDED", method: "CASH", receivedAt: now } });
+  assert((await allocationsOf(payment.id)).length === 1 && await heldBy(payment.id, staffPriced.id) === 5_000, "a payment is allocated in full to its registration");
+  await prisma.payment.update({ where: { id: payment.id }, data: { amount: 40 } });
+  assert((await allocationsOf(payment.id)).length === 2 && await heldBy(payment.id, staffPriced.id) === 4_000, "a changed amount appends the difference");
+  await prisma.payment.update({ where: { id: payment.id }, data: { status: "VOIDED" } });
+  await prisma.payment.update({ where: { id: payment.id }, data: { status: "SUCCEEDED" } });
+  assert((await allocationsOf(payment.id)).length === 2, "a status change appends nothing");
+  await prisma.payment.update({ where: { id: payment.id }, data: { registrationId: zero.id } });
+  assert(await heldBy(payment.id, staffPriced.id) === 0 && await heldBy(payment.id, zero.id) === 4_000, "a moved payment moves its allocation");
+  const { reconcilePaymentAllocations } = await import("../modules/ledger/reconciliation");
+  assert((await reconcilePaymentAllocations(prisma, { eventId })).failing.length === 0, "allocations reconcile with payments");
+  for (const event of seededEvents) {
+    assert((await reconcilePaymentAllocations(prisma, { eventId: event.id })).failing.length === 0, "seeded payments reconcile with their allocations");
+  }
+  await rejects(prisma.paymentAllocation.create({ data: { eventId, paymentId: payment.id, registrationId: zero.id, amountCents: 1 } }), "allocated", "allocating more than the payment is refused");
+  const row = (await allocationsOf(payment.id))[0]!;
+  await rejects(prisma.$executeRaw`UPDATE "PaymentAllocation" SET "amountCents" = 1 WHERE id = ${row.id}`, "append-only", "a direct allocation UPDATE is refused");
+  await rejects(prisma.$executeRaw`DELETE FROM "PaymentAllocation" WHERE id = ${row.id}`, "append-only", "a direct allocation DELETE is refused");
+  await prisma.payment.delete({ where: { id: payment.id } });
+  assert((await allocationsOf(payment.id)).length === 0, "deleting a payment removes its allocations");
+
   // ---- Backfill reconstructs history made before the ledger ------------------------------------------------------------------
   await prisma.event.create({
     data: { id: backfillEventId, slug: `${backfillEventId}-slug`, name: `Ledger backfill check ${backfillEventId}`, startsAt: new Date("2027-07-15T15:00:00Z"), endsAt: new Date("2027-07-19T15:00:00Z"), timezone: "America/Chicago", isPublished: true },

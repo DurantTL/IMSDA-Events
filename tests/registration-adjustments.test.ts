@@ -20,6 +20,7 @@ const tx = {
   registrationAdjustment: { aggregate: mocks.adjustmentAggregate, findFirst: mocks.adjustmentFindFirst, findMany: mocks.adjustmentFindMany, create: mocks.adjustmentCreate },
   promoCode: { updateMany: mocks.promoUpdateMany, findMany: mocks.promoFindMany },
   user: { findUnique: mocks.userFindUnique },
+  registrationLedgerEntry: { createMany: vi.fn(async () => ({ count: 1 })) },
 };
 
 vi.mock("server-only", () => ({}));

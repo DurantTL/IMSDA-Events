@@ -1,4 +1,6 @@
 import { ArrowRightLeft, QrCode } from "lucide-react";
+import { WalletPassLinks } from "@/components/wallet-pass-links";
+import type { WalletProviderSlug } from "@/modules/wallet/domain";
 
 type PassAttendee = { id: string; name: string };
 
@@ -10,10 +12,12 @@ export function AttendeePassGrid({
   registrationId,
   attendees,
   via,
+  walletProviders = [],
 }: {
   registrationId: string;
   attendees: PassAttendee[];
   via: "attendee" | "staff" | null;
+  walletProviders?: WalletProviderSlug[];
 }) {
   if (via !== "attendee") {
     return (
@@ -43,6 +47,11 @@ export function AttendeePassGrid({
             loading="lazy"
             src={`/api/attendee/registrations/${encodeURIComponent(registrationId)}/attendee-passes/${encodeURIComponent(attendee.id)}/qr`}
             width={280}
+          />
+          <WalletPassLinks
+            attendeeName={attendee.name}
+            basePath={`/api/attendee/registrations/${encodeURIComponent(registrationId)}/attendee-passes/${encodeURIComponent(attendee.id)}/wallet`}
+            providers={walletProviders}
           />
         </article>
       ))}

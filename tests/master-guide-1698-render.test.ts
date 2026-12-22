@@ -13,7 +13,7 @@ import type { AreaApprovalRow, MasterGuideList, MasterGuideRow } from "@/modules
 const window = (pastWindow: boolean) => ({ earliestFinish: "2026-11-01", latestFinish: "2028-11-01", pastWindow });
 const row = (over: Partial<MasterGuideRow>): MasterGuideRow => ({
   id: "cand-1", personId: "person-1", name: "Casey Sample", startedOn: "2025-11-01", mentorName: "Sam Sample", status: "IN_PROGRESS",
-  window: window(false), clubApprovedOn: null, areaApprovedOn: null, conferenceApprovedOn: null, approvalProblem: null, ...over,
+  window: window(false), clubApprovedOn: null, areaApprovedOn: null, conferenceApprovedOn: null, approvalProblem: null, checklist: { edition: "nad-2024", records: [] }, ...over,
 });
 const list = (rows: MasterGuideRow[], over: Partial<MasterGuideList> = {}): MasterGuideList => ({ clubYear: "2026-27", rows, eligible: [{ personId: "person-2", name: "Adult Roster" }], needBirthDate: [], unreadableBirthDate: [], ...over });
 const html = (value: MasterGuideList) => renderToStaticMarkup(createElement(MasterGuideCandidates, { list: value, organizationId: "club-1" }));
@@ -83,7 +83,7 @@ describe("the club's candidate list", () => {
 });
 
 describe("the Area Coordinator's list", () => {
-  const area: AreaApprovalRow = { id: "cand-1", organizationId: "club-1", clubName: "Test Pathfinders", name: "Casey Sample", startedOn: "2025-11-01", mentorName: null, clubApprovedOn: "2026-11-01", window: window(false) };
+  const area: AreaApprovalRow = { id: "cand-1", organizationId: "club-1", clubName: "Test Pathfinders", name: "Casey Sample", startedOn: "2025-11-01", mentorName: null, clubApprovedOn: "2026-11-01", window: window(false), checklist: { edition: "nad-2024", records: [] } };
 
   it("shows each candidate with its club and one action: Approve", () => {
     const out = renderToStaticMarkup(createElement(MasterGuideAreaApprovals, { rows: [area] }));

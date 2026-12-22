@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { MasterGuideChecklistSummary } from "@/components/master-guide-checklist";
 import { formatMasterGuideDate } from "@/modules/master-guide/domain";
 import type { ConferenceApprovalRow } from "@/modules/master-guide/repository";
 import { clubKindLabel } from "@/modules/organizations/club-kind";
@@ -53,6 +54,7 @@ function ConferenceCard({ row, onApproved }: { row: ConferenceApprovalRow; onApp
         {row.areaApprovedOn && <div><dt>Area Coordinator approved</dt><dd>{formatMasterGuideDate(row.areaApprovedOn)}</dd></div>}
       </dl>
       {row.window?.pastWindow && <p className={styles.flag}>Past the 3-year window</p>}
+      <MasterGuideChecklistSummary checklist={row.checklist} name={row.name} />
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} onClick={() => void approve()} type="button">
           {busy ? "Approving…" : `Approve ${row.name}`}
