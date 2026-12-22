@@ -10,7 +10,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { sanitizeClubFormAnswers, validateClubFormAnswers } from "@/modules/club-forms/domain";
 import { clubLocationSelect, clubPhase, ClubRegistrationError, publishedClubForm, recordFromJson, requireClubEventForClub } from "@/modules/club-registrations/repository";
 import { openBirthDate, sealBirthDate } from "@/modules/club-rosters/birth-dates";
-import { birthDateProblem, calendarDateOf, clubClassLevelLabels, clubYearFor } from "@/modules/club-rosters/domain";
+import { birthDateProblem, calendarDateOf, anyClubClassLevelLabels, clubYearFor } from "@/modules/club-rosters/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { calendarDateInEventTimeZone, hasEventEnded } from "@/modules/events/lifecycle";
 import { hasAttendeeTypePrices, resolveFieldPrices, type RegistrationFormField } from "@/modules/forms/definition";
@@ -71,7 +71,7 @@ async function eventContext(organizationId: string, eventId: string, now: Date) 
       full: offering.seatsTaken >= offering.capacity,
       rule: classRuleText({
         minimumAge: offering.minimumAge,
-        levelLabel: offering.minimumClassLevel ? clubClassLevelLabels[offering.minimumClassLevel] : null,
+        levelLabel: offering.minimumClassLevel ? anyClubClassLevelLabels[offering.minimumClassLevel] : null,
         prerequisites: offering.prerequisiteHonors.map((honor) => honor.name),
       }),
     }));
