@@ -1,3 +1,4 @@
+import { formatPersonName } from "@/lib/person-name";
 import { searchHonors, type HonorSearchable } from "@/modules/honors/honor-search";
 
 /**
@@ -88,7 +89,7 @@ function nameKey(value: string) {
 
 function matchPerson(label: string, roster: readonly GridRosterMember[]) {
   const key = nameKey(label);
-  const exact = roster.filter((member) => normalizeGridText(`${member.firstName} ${member.lastName}`) === key);
+  const exact = roster.filter((member) => normalizeGridText(formatPersonName(member)) === key);
   if (exact.length === 1) return { memberId: exact[0]!.memberId, suggestions: [] as string[] };
   if (exact.length > 1) return { memberId: null, suggestions: exact.map((member) => member.memberId) };
   const words = key.split(" ").filter(Boolean);

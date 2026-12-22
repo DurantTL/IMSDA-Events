@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { SubmitButton } from "@/components/submit-button";
+import { formatPersonName } from "@/lib/person-name";
 import { summarizeHonorsGrid, type GridPreview, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 
 type Result = { preview: GridPreview; members: GridRosterMember[] };
@@ -28,7 +29,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     () => [...(result?.members ?? [])].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)),
     [result],
   );
-  const memberNames = useMemo(() => new Map(members.map((member) => [member.memberId, `${member.firstName} ${member.lastName}`])), [members]);
+  const memberNames = useMemo(() => new Map(members.map((member) => [member.memberId, formatPersonName(member)])), [members]);
   const summary = result
     ? summarizeHonorsGrid(result.preview, { people: personChoices, honors: honorChoices }, result.members)
     : null;
@@ -36,6 +37,11 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   async function check(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = new FormData(event.currentTarget);
+    const file = body.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      setError("Choose a spreadsheet file first.");
+      return;
+    }
     setBusy(true);
     setError("");
     setResult(null);
@@ -61,7 +67,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
 
   return (
     <div className="club-roster-stack">
-      <section className="public-manage-card" aria-labelledby="honors-grid-heading">
+      <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-heading">
         <p><Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors`}>Back to Honors</Link></p>
         <h2 id="honors-grid-heading">Check an honors spreadsheet</h2>
         <p>
@@ -71,7 +77,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
         <form className={styles.upload} onSubmit={check}>
           <label>
             Spreadsheet (.xlsx or .csv, up to 2 MB)
-            <input accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" name="file" required type="file" />
+            <input accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" name="file" type="file" />
           </label>
           <SubmitButton label="Check spreadsheet" submitting={busy} submittingLabel="Checking…" />
         </form>
@@ -80,7 +86,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
 
       {result && summary && (
         <>
-          <section className="public-manage-card" aria-labelledby="honors-grid-summary">
+          <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-summary">
             <h2 id="honors-grid-summary">What the spreadsheet holds</h2>
             <div role="status">
               <p>{count(result.preview.people.length, "person", "people")}, {count(result.preview.honors.length, "honor", "honors")} and {count(summary.totalMarks, "mark", "marks")}.</p>
@@ -98,7 +104,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
           </section>
 
           {unmatchedHonors.length > 0 && (
-            <section className="public-manage-card" aria-labelledby="honors-grid-honors">
+            <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-honors">
               <h2 id="honors-grid-honors">Honors to match ({unmatchedHonors.length})</h2>
               <p>Pick the honor each column means, or leave it blank to leave it out. Likely choices are listed first.</p>
               <ul className={styles.list}>
@@ -122,7 +128,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
           )}
 
           {unmatchedPeople.length > 0 && (
-            <section className="public-manage-card" aria-labelledby="honors-grid-people">
+            <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-people">
               <h2 id="honors-grid-people">Names to match ({unmatchedPeople.length})</h2>
               <p>Only people already on this year&apos;s roster can be chosen. Nobody is added from a spreadsheet.</p>
               <ul className={styles.list}>
@@ -152,7 +158,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
             </section>
           )}
 
-          <section className="public-manage-card" aria-labelledby="honors-grid-matched">
+          <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-matched">
             <h2 id="honors-grid-matched">Matched automatically</h2>
             <details className={styles.matched}>
               <summary>{count(matchedHonors.length, "honor", "honors")}</summary>

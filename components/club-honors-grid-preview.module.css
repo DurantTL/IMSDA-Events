@@ -1,10 +1,25 @@
-.upload {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
+.card {
+  display: grid;
   gap: 12px;
+  justify-items: start;
 }
 
+.card > * {
+  margin: 0;
+}
+
+.upload {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 100%;
+}
+
+.upload label {
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+}
 .upload input {
   min-height: 44px;
   max-width: 100%;
@@ -12,6 +27,7 @@
 
 .list {
   display: grid;
+  justify-self: stretch;
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -31,8 +47,7 @@
 }
 
 .matched summary {
-  display: flex;
-  align-items: center;
   min-height: 44px;
+  padding: 10px 0;
   cursor: pointer;
 }

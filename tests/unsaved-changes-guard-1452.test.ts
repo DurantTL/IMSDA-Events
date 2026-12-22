@@ -25,6 +25,7 @@ const allowlist: Record<string, string> = {
   "components/background-check-review-panel.tsx": "action button only, no typed fields",
   "components/cancellation-requests-workspace.tsx": "action button only, no typed fields",
   "components/check-in-scanner.tsx": "action button only, no typed fields",
+  "components/club-honors-grid-preview.tsx": "a preview only: a file is checked and nothing is saved",
   "components/constituency-badge-scanner.tsx": "a lookup, not a save: the typed scanner code only opens a delegate for check-in, and nothing is kept",
   "components/person-anonymization-search.tsx": "search box only, nothing typed is saved",
   "components/profile-account-search.tsx": "search box only, nothing typed is saved",
