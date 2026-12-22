@@ -12,7 +12,7 @@ import { embedProviders, isValidEmbedId } from "@/modules/events/content-embeds"
  * scheme would render `javascript:` as an anchor on a public page, which is a
  * cross-site scripting hole wearing a link's clothes.
  */
-const externalUrlSchema = z.url().max(500).refine(
+export const externalUrlSchema = z.url().max(500).refine(
   (value) => {
     try {
       const parsed = new URL(value);

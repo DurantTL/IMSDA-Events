@@ -26,6 +26,8 @@ import {
 import { EVENT_GUIDE_STARTER_EVENT } from "@/components/event-content-starter-button";
 import { EventPagePreviewLinkPanel } from "@/components/event-page-preview-link-panel";
 import { EventPageVersionsPanel } from "@/components/event-page-versions-panel";
+import { EventWebsitePanel } from "@/components/event-website-panel";
+import type { EventWebsiteInput } from "@/modules/events/website";
 import { centralLocalToIso, centralScheduleLabel, isoToCentralLocal } from "@/modules/events/content-schedule";
 import publishing from "@/components/event-page-publishing.module.css";
 import styles from "@/components/event-content-workspace.module.css";
@@ -287,7 +289,11 @@ export function EventContentWorkspace({
   initialSections,
   initialSanitizedHtml,
   initialAssets,
+  initialWebsite = { isEnabled: false, menu: [] },
+  hasPublishedLook = false,
 }: {
+  initialWebsite?: EventWebsiteInput;
+  hasPublishedLook?: boolean;
   initialSanitizedHtml: Record<string, SanitizedHtml>;
   eventId: string;
   eventName: string;
@@ -327,6 +333,8 @@ export function EventContentWorkspace({
   const [versionsRefresh, setVersionsRefresh] = useState(0);
 
   const dirty = JSON.stringify(sections) !== JSON.stringify(saved);
+  // The event website panel keeps its own edits and Save button; the page's leave warning covers both.
+  const [websiteDirty, setWebsiteDirty] = useState(false);
   // Unsaved page edits are backed up in this browser and come back after a reload (#1263).
   const [backupVersion] = useState(() => shortHash(JSON.stringify(initialSections)));
   const editBackup = useLocalEditDraft({
@@ -349,7 +357,7 @@ export function EventContentWorkspace({
   // editor to fix it rather than strip it to nothing.
   const deleteBlockedLocally = dirty && (pendingImpact?.emptiedTitles.length ?? 0) > 0;
   const allowNextNavigation = useUnsavedChangesGuard(
-    dirty,
+    dirty || websiteDirty,
     "This event page has unsaved changes. Leave and discard them?",
   );
 
@@ -874,7 +882,14 @@ export function EventContentWorkspace({
         </div>
       </form>
 
-      <EventPagePreviewLinkPanel eventId={eventId} dirty={dirty} />
+      <EventWebsitePanel
+        eventId={eventId}
+        initial={initialWebsite}
+        sections={saved}
+        hasPublishedLook={hasPublishedLook}
+        onDirtyChange={setWebsiteDirty}
+      />
+      <EventPagePreviewLinkPanel eventId={eventId} dirty={dirty || websiteDirty} />
       <EventPageVersionsPanel eventId={eventId} refreshKey={versionsRefresh} dirty={dirty} onRestored={onVersionRestored} />
 
       <ConfirmDialog

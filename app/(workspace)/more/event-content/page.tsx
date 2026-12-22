@@ -4,6 +4,8 @@ import { EventContentWorkspace } from "@/components/event-content-workspace";
 import { listEventAssets } from "@/modules/events/asset-repository";
 import { sanitizedHtmlBySection } from "@/modules/events/content-html";
 import { listEventContentSections } from "@/modules/events/content-repository";
+import { getEventWebsiteSettings } from "@/modules/events/website-repository";
+import { getPublishedThemeRow } from "@/modules/registration-themes/repository";
 import { resolveEventContext } from "@/modules/events/selection";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
@@ -33,6 +35,8 @@ export default async function EventContentPage({
     );
   }
   const sections = await listEventContentSections(event.id);
+  const website = await getEventWebsiteSettings(event.id);
+  const themeRow = await getPublishedThemeRow(event.id);
   return (
     <>
       <AdminPageHeader path="/more/event-content" eventId={event.id} />
@@ -50,6 +54,7 @@ export default async function EventContentPage({
             <ul className={styles.anchors}>
               <li><a href="#event-content-uploads">Uploads</a></li>
               <li><a href="#event-content-sections">Sections</a></li>
+              <li><a href="#event-content-website">Event website</a></li>
               <li><a href="#event-content-preview-link">Preview link</a></li>
               <li><a href="#event-content-versions">Published versions</a></li>
             </ul>
@@ -70,6 +75,8 @@ export default async function EventContentPage({
         initialSections={sections}
         initialSanitizedHtml={sanitizedHtmlBySection(sections)}
         initialAssets={await listEventAssets(event.id)}
+        initialWebsite={website}
+        hasPublishedLook={themeRow !== null}
       />
     </>
   );

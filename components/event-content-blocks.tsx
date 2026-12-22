@@ -15,6 +15,7 @@ import {
   parseBlockData,
   type EventContentKind,
 } from "@/modules/events/content-schemas";
+import { eventWebsiteAnchorId } from "@/modules/events/website";
 
 /**
  * The public-page blocks of #816: banner, photos, gallery, formatted text,
@@ -138,6 +139,7 @@ export function EventContentBlocks({
   nowMs,
   sanitizedHtml,
   idPrefix = "event-block",
+  anchors = false,
 }: {
   sections: EventBlockSection[];
   placement: "page" | "registration";
@@ -149,6 +151,8 @@ export function EventContentBlocks({
   /** Custom HTML, already sanitized, by section id. A section missing here renders nothing. */
   sanitizedHtml?: Record<string, SanitizedHtml>;
   idPrefix?: string;
+  /** Give each section the id the event website menu links to (#2288). */
+  anchors?: boolean;
 }) {
   const visible = sections.filter((section) => (
     isEventBlockKind(section.kind)
@@ -161,13 +165,14 @@ export function EventContentBlocks({
 
   const rendered = visible.map((section) => {
     const headingId = `${idPrefix}-${placement}-${section.id}`;
+    const anchorId = anchors ? eventWebsiteAnchorId(section.id) : undefined;
     const heading = <h2 id={headingId}>{section.title}</h2>;
     const className = `event-block event-block-${section.kind.toLowerCase().replace(/_/g, "-")}`;
 
     if (section.kind === "FORMATTED_TEXT") {
       if (!section.body.trim()) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <FormattedText source={section.body} />
         </section>
@@ -178,7 +183,7 @@ export function EventContentBlocks({
       const html = sanitizedHtml?.[section.id];
       if (!html) return null;
       return (
-        <section className={className} aria-label={section.title} key={section.id}>
+        <section id={anchorId} className={className} aria-label={section.title} key={section.id}>
           <div className="event-custom-html" dangerouslySetInnerHTML={{ __html: html }} />
         </section>
       );
@@ -188,7 +193,7 @@ export function EventContentBlocks({
       const data = parseBlockData("IMAGE", section.data);
       if (!data) return null;
       return (
-        <section className={`${className} is-${data.imageSide.toLowerCase()}`} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={`${className} is-${data.imageSide.toLowerCase()}`} aria-labelledby={headingId} key={section.id}>
           <figure>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={assetUrl(data.assetId)} alt={data.alt} loading="lazy" decoding="async" />
@@ -206,7 +211,7 @@ export function EventContentBlocks({
       const data = parseBlockData("GALLERY", section.data);
       if (!data) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <EventGallery
             labelId={headingId}
@@ -221,7 +226,7 @@ export function EventContentBlocks({
       const src = data ? embedSrc(data.provider, data.id) : null;
       if (!data || !src) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <div className={`event-embed-frame is-${data.provider === "GOOGLE_MAPS" ? "map" : "video"}`}>
             <iframe
@@ -242,7 +247,7 @@ export function EventContentBlocks({
       const data = parseBlockData("FAQ", section.data);
       if (!data) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <div className="event-faq-list">
             {data.entries.map((entry, index) => (
@@ -263,7 +268,7 @@ export function EventContentBlocks({
       const days = new Map<string, typeof data.rows>();
       for (const row of data.rows) days.set(row.day, [...(days.get(row.day) ?? []), row]);
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           {[...days.entries()].map(([day, rows]) => (
             <div className="event-schedule-day" key={day}>
@@ -290,7 +295,7 @@ export function EventContentBlocks({
       const data = parseBlockData("SPEAKERS", section.data);
       if (!data) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <ul className="event-speaker-grid">
             {data.speakers.map((speaker, index) => (
@@ -315,7 +320,7 @@ export function EventContentBlocks({
       const data = parseBlockData("CONTACT", section.data);
       if (!data) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <ul className="event-contact-grid">
             {data.contacts.map((contact, index) => (
@@ -341,7 +346,7 @@ export function EventContentBlocks({
       const document = readSharedBlocks(section.data);
       if (!document || !hasVisibleContent(document)) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           <SharedBlocks document={document} assetUrl={assetUrl} />
         </section>
@@ -357,7 +362,7 @@ export function EventContentBlocks({
         : zonedLocalToDate(data.customAt, event.timezone);
       if (!target || Number.isNaN(target.getTime())) return null;
       return (
-        <section className={className} aria-labelledby={headingId} key={section.id}>
+        <section id={anchorId} className={className} aria-labelledby={headingId} key={section.id}>
           {heading}
           {data.label && <p className="event-countdown-label">{data.label}</p>}
           <EventCountdown

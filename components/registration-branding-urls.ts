@@ -7,10 +7,15 @@ const BANNER_WIDTHS = [640, 1280, 1920] as const;
 
 /** The published logo and banner as public URLs for a page of this event or undefined when there are none. */
 export function publicRegistrationBrandingImages(branding: RegistrationBranding, eventSlug: string): RegistrationBrandingImages | undefined {
+  return resizedRegistrationBrandingImages(branding, (assetId) => publicEventAssetUrl(eventSlug, assetId));
+}
+
+/** The same sized images from any route that resizes with `?w=` (the public one, or an event page preview's, #2288). */
+export function resizedRegistrationBrandingImages(branding: RegistrationBranding, assetUrl: (assetId: string) => string): RegistrationBrandingImages | undefined {
   const images: RegistrationBrandingImages = {};
-  if (branding.logo) images.logo = { src: `${publicEventAssetUrl(eventSlug, branding.logo.assetId)}?w=640`, alt: branding.logo.alt };
+  if (branding.logo) images.logo = { src: `${assetUrl(branding.logo.assetId)}?w=640`, alt: branding.logo.alt };
   if (branding.hero) {
-    const base = publicEventAssetUrl(eventSlug, branding.hero.assetId);
+    const base = assetUrl(branding.hero.assetId);
     images.hero = {
       src: `${base}?w=1280`,
       srcSet: BANNER_WIDTHS.map((width) => `${base}?w=${width} ${width}w`).join(", "),
