@@ -575,6 +575,8 @@ export const publicManageBudgets = {
   read: { client: 600, token: 120, clientToken: 60 },
   update: { client: 30, token: 20, clientToken: 10 },
   pass: { client: 3000, token: 600, clientToken: 300 },
+  // Joining an online session (#86): a whole crowd may press Join at the same minute, often from one campus address.
+  join: { client: 3000, token: 600, clientToken: 300 },
   // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB.
   upload: { client: 30, token: 20, clientToken: 15 },
 } as const;

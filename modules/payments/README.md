@@ -320,6 +320,7 @@ configured in Square. Subscribe that endpoint to:
 - `payment.updated`
 - `refund.created`
 - `refund.updated`
+- `dispute.created` and `dispute.state.updated` (card disputes are recorded and a person is alerted; no balance changes)
 
 The payment endpoint is private to a registration management link:
 `GET|POST /api/public/manage/:token/payment`. Square sends signed notifications

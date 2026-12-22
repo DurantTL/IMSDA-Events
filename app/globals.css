@@ -12534,6 +12534,9 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
 @media (min-width: 801px) {
   .account-header-identity { max-width: 34ch; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 }
+/* The attendee event page's header (#86): its back link drops to its own line on a phone instead of scrolling the page. */
+.attendee-event-hub .public-registration-header-inner { flex-wrap: wrap; row-gap: 4px; }
+.attendee-event-hub .public-registration-header-inner > .text-button { margin-left: auto; }
 /* The IMAdventist descriptor is a second line of text; on a phone it crowds header back links (#1549). The link keeps its aria-label.
    (The account shell's bar is the shared top bar, which keeps the section name under the logo on a phone: shared-top-bar.module.css.) */
 @media (max-width: 420px) {

@@ -1,6 +1,6 @@
 /* Requirement text and its credit line (#2054), shared by the staff and club honor pages. Tokens only. */
 .sectionTitle { margin: 16px 0 8px; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); }
-.list { display: grid; gap: 10px; margin: 0; padding: 0 0 0 1.6em; line-height: 1.55; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0 0 0 1.8em; line-height: 1.55; list-style: decimal; }
 .list > li::marker { color: var(--imsda-navy); font-weight: 700; }
 .text { margin: 0; overflow-wrap: anywhere; }
 .parts { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }

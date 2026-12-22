@@ -30,6 +30,7 @@ export const eventModuleKeys = [
   "camp-store",
   "exhibitor-leads",
   "networking",
+  "online-sessions",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -321,6 +322,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/networking", "/account/networking"],
     features: ["attendee-meeting-requests"],
+  },
+  {
+    key: "online-sessions",
+    cardKey: "online-sessions",
+    title: "Online sessions",
+    description: "List the event's online sessions and add their join links, so registered attendees can join from their registration page. Links are never shown publicly. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "setup",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/online-sessions"],
+    features: ["online-join"],
   },
 ];
 
