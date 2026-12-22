@@ -230,6 +230,16 @@ describe("what the routes accept", () => {
     expect(mocks.createClubScoringItem.mock.calls[0]![1]).toEqual({ name: "Brought Bible", points: 5 });
   });
 
+  it("answers a concurrent duplicate (unique index) with 409 and a deleted unit or meeting (foreign key) with 404, never 500", async () => {
+    signedInAs("DIRECTOR");
+    const { Prisma } = await import("@prisma/client");
+    const known = (code: string) => new Prisma.PrismaClientKnownRequestError("boom", { code, clientVersion: "test" });
+    mocks.createClubScoringItem.mockRejectedValueOnce(known("P2002"));
+    expect((await POST(json("POST", "/items", item), params)).status).toBe(409);
+    mocks.saveClubMeetingScores.mockRejectedValueOnce(known("P2003"));
+    expect((await PUT(json("PUT", "/meetings/note-1", { scores: [] }), meetingParams)).status).toBe(404);
+  });
+
   it("maps the repository's refusals to 409, 400 and 404", async () => {
     signedInAs("DIRECTOR");
     const { ClubUnitScoringError } = await import("@/modules/club-unit-scoring/repository");

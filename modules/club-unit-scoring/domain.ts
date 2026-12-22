@@ -78,5 +78,3 @@ export function rankUnits(units: ReadonlyArray<{ id: string; name: string }>, sc
 export function maxPointsPerMeeting(items: ReadonlyArray<{ points: number }>): number {
   return items.reduce((total, item) => total + item.points, 0);
 }
-
-export const scoringPlural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

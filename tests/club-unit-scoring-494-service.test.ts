@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const prisma = {
     $transaction: vi.fn(),
+    $executeRaw: vi.fn(),
     clubOptionalFeature: { findUnique: vi.fn() },
     clubScoringItem: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), count: vi.fn() },
-    clubUnitScore: { findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
+    clubUnitScore: { findMany: vi.fn(), count: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn(), groupBy: vi.fn() },
     clubUnit: { findMany: vi.fn() },
     clubMeetingNote: { findMany: vi.fn(), findFirst: vi.fn() },
   };
@@ -26,6 +27,8 @@ import {
   deleteClubScoringItem,
   loadClubUnitScoring,
   saveClubMeetingScores,
+  scoreCountsByMeeting,
+  scoreCountsByUnit,
   updateClubScoringItem,
 } from "@/modules/club-unit-scoring/repository";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -45,7 +48,8 @@ beforeEach(() => {
   p.clubScoringItem.deleteMany.mockResolvedValue({ count: 1 });
   p.clubUnitScore.count.mockResolvedValue(0);
   p.clubUnitScore.deleteMany.mockResolvedValue({ count: 0 });
-  p.clubUnitScore.createMany.mockResolvedValue({ count: 0 });
+  p.clubUnitScore.upsert.mockResolvedValue({});
+  p.$executeRaw.mockResolvedValue(1);
   p.clubMeetingNote.findFirst.mockResolvedValue({ id: "note-1", meetingDate: "2026-11-05" });
   p.clubUnit.findMany.mockResolvedValue([{ id: "u1" }, { id: "u2" }]);
 });
@@ -76,9 +80,27 @@ describe("who can use it", () => {
     p.clubOptionalFeature.findUnique.mockResolvedValue(null);
     await expect(call()).rejects.toMatchObject({ code: "FEATURE_OFF" });
     expect(p.clubScoringItem.create).not.toHaveBeenCalled();
-    expect(p.clubUnitScore.createMany).not.toHaveBeenCalled();
+    expect(p.clubUnitScore.upsert).not.toHaveBeenCalled();
     expect(p.clubUnitScore.deleteMany).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+});
+
+describe("concurrent writes", () => {
+  it.each([
+    ["add", () => createClubScoringItem("club-1", { name: "Attendance", points: 5 }, actor)],
+    ["change", () => updateClubScoringItem("club-1", "item-1", { points: 6 }, actor)],
+    ["delete", () => deleteClubScoringItem("club-1", "item-1", actor)],
+    ["save scores", () => saveClubMeetingScores("club-1", "note-1", { scores: [] }, actor)],
+  ])("takes the club's lock before it %s, so the limit, the names and points against scores are checked one writer at a time", async (_name, call) => {
+    const order: string[] = [];
+    p.$executeRaw.mockImplementation(async () => { order.push("lock"); return 1; });
+    p.clubScoringItem.findMany.mockImplementation(async () => { order.push("read"); return [{ id: "i1", points: 5, name: "x", position: 0 }]; });
+    p.clubScoringItem.findFirst.mockImplementation(async () => { order.push("read"); return { id: "item-1", name: "Attendance", points: 5 }; });
+    p.clubMeetingNote.findFirst.mockImplementation(async () => { order.push("read"); return { id: "note-1", meetingDate: "2026-11-05" }; });
+    await call();
+    expect(order[0]).toBe("lock");
+    expect(p.$executeRaw.mock.calls[0]![1]).toBe("club-unit-scoring:club-1");
   });
 });
 
@@ -148,23 +170,31 @@ describe("saving a meeting's scores", () => {
     p.clubScoringItem.findMany.mockResolvedValue([{ id: "i1", points: 5 }, { id: "i2", points: 10 }]);
   });
 
-  it("replaces the meeting's scores with the filled cells, audited with counts only", async () => {
+  it("writes only the cells sent, never the whole meeting, audited with counts only", async () => {
     const result = await saveClubMeetingScores("club-1", "note-1", {
       scores: [
         { unitId: "u1", itemId: "i1", points: 5 },
         { unitId: "u1", itemId: "i2", points: 0 },
         { unitId: "u2", itemId: "i1", points: null },
-        { unitId: "u2", itemId: "i2", points: 7 },
       ],
     }, actor);
-    expect(result).toEqual({ saved: 3 });
-    expect(p.clubUnitScore.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "club-1", meetingNoteId: "note-1" } });
-    expect(p.clubUnitScore.createMany.mock.calls[0]![0].data).toEqual([
-      { organizationId: "club-1", meetingNoteId: "note-1", unitId: "u1", itemId: "i1", points: 5, updatedByAccountId: "account-1" },
-      { organizationId: "club-1", meetingNoteId: "note-1", unitId: "u1", itemId: "i2", points: 0, updatedByAccountId: "account-1" },
-      { organizationId: "club-1", meetingNoteId: "note-1", unitId: "u2", itemId: "i2", points: 7, updatedByAccountId: "account-1" },
-    ]);
-    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_UNIT_SCORES_SAVED", entityId: "note-1", metadata: { organizationId: "club-1", scores: 3, totalPoints: 12 } });
+    expect(result).toEqual({ saved: 2, cleared: 1 });
+    // A page open since before someone else scored another unit sends none of that unit's cells, so they stay.
+    expect(p.clubUnitScore.deleteMany).toHaveBeenCalledTimes(1);
+    expect(p.clubUnitScore.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "club-1", meetingNoteId: "note-1", unitId: "u2", itemId: "i1" } });
+    expect(p.clubUnitScore.upsert).toHaveBeenCalledTimes(2);
+    expect(p.clubUnitScore.upsert.mock.calls[0]![0]).toMatchObject({
+      where: { meetingNoteId_unitId_itemId: { meetingNoteId: "note-1", unitId: "u1", itemId: "i1" } },
+      update: { points: 5, updatedByAccountId: "account-1" },
+      create: { organizationId: "club-1", meetingNoteId: "note-1", unitId: "u1", itemId: "i1", points: 5 },
+    });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_UNIT_SCORES_SAVED", entityId: "note-1", metadata: { organizationId: "club-1", scores: 2, cleared: 1, totalPoints: 5 } });
+  });
+
+  it("changes nothing and writes no audit entry for an empty save", async () => {
+    await expect(saveClubMeetingScores("club-1", "note-1", { scores: [] }, actor)).resolves.toEqual({ saved: 0, cleared: 0 });
+    expect(p.clubUnitScore.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
   it("finds the meeting and the units by this club only, using the meeting's own club year", async () => {
@@ -182,7 +212,7 @@ describe("saving a meeting's scores", () => {
     await expect(saveClubMeetingScores("club-1", "note-1", { scores: [{ unitId: "u1", itemId: "i1", points: 6 }] }, actor)).rejects.toMatchObject({ code: "SCORE_TOO_HIGH" });
     await expect(saveClubMeetingScores("club-1", "note-1", { scores: [{ unitId: "u1", itemId: "i1", points: 1 }, { unitId: "u1", itemId: "i1", points: 2 }] }, actor)).rejects.toBeInstanceOf(ClubUnitScoringError);
     expect(p.clubUnitScore.deleteMany).not.toHaveBeenCalled();
-    expect(p.clubUnitScore.createMany).not.toHaveBeenCalled();
+    expect(p.clubUnitScore.upsert).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 });
@@ -209,10 +239,32 @@ describe("the page and the tile", () => {
     expect(p.clubUnitScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ organizationId: "club-1", unit: { clubYear: "2026-27" } }) }));
   });
 
+  it("says whether Units is on, so the page links to the right place", async () => {
+    p.clubScoringItem.findMany.mockResolvedValue([]);
+    p.clubUnit.findMany.mockResolvedValue([]);
+    p.clubMeetingNote.findMany.mockResolvedValue([]);
+    p.clubUnitScore.findMany.mockResolvedValue([]);
+    p.clubOptionalFeature.findUnique.mockImplementation(async ({ where }: { where: { organizationId_featureKey: { featureKey: string } } }) => (where.organizationId_featureKey.featureKey === "club-units" ? null : { id: "f" }));
+    expect((await loadClubUnitScoring("club-1", clubCapabilities("DIRECTOR"), undefined, now))!.unitsOn).toBe(false);
+    p.clubOptionalFeature.findUnique.mockResolvedValue({ id: "f" });
+    expect((await loadClubUnitScoring("club-1", clubCapabilities("DIRECTOR"), undefined, now))!.unitsOn).toBe(true);
+  });
+
   it("reads the tile's counts for this club only", async () => {
     p.clubScoringItem.count.mockResolvedValue(3);
     p.clubUnitScore.findMany.mockResolvedValue([{ meetingNoteId: "n1" }]);
     expect(await clubUnitScoringStatus("club-1", now)).toEqual({ items: 3, meetingsScored: 1 });
     expect(p.clubScoringItem.count).toHaveBeenCalledWith({ where: { organizationId: "club-1" } });
+    // A meeting moved to another club year does not count for a unit of this one.
+    expect(p.clubUnitScore.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ unit: { clubYear: "2026-27" } }) }));
+  });
+
+  it("counts the scores a meeting or a unit would take with it, for this club only, listing only those that have some", async () => {
+    p.clubUnitScore.groupBy.mockResolvedValueOnce([{ meetingNoteId: "n1", _count: { _all: 6 } }]);
+    expect(await scoreCountsByMeeting("club-1", ["n1", "n2"])).toEqual({ n1: 6 });
+    expect(p.clubUnitScore.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { organizationId: "club-1", meetingNoteId: { in: ["n1", "n2"] } } }));
+    p.clubUnitScore.groupBy.mockResolvedValueOnce([{ unitId: "u1", _count: { _all: 3 } }]);
+    expect(await scoreCountsByUnit("club-1", ["u1"])).toEqual({ u1: 3 });
+    expect(await scoreCountsByMeeting("club-1", [])).toEqual({});
   });
 });

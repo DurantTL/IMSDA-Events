@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubYearDateBounds } from "@/modules/club-meeting-notes/domain";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
+import { CLUB_UNITS_FEATURE_KEY } from "@/modules/club-units/domain";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import {
   CLUB_UNIT_SCORING_FEATURE_KEY,
@@ -51,6 +52,8 @@ export type ClubUnitScoringPage = {
   meetings: ClubScoringMeetingView[];
   /** The meeting whose grid is open, or null when the club has no meeting this year. */
   selectedMeetingId: string | null;
+  /** Whether the Units feature is on: when it is off the page can't send the director to the Units page. */
+  unitsOn: boolean;
   /** The selected meeting's scores, keyed `unitId:itemId`. A missing key is a blank cell. */
   scores: Record<string, number>;
   maxPerMeeting: number;
@@ -72,7 +75,8 @@ export async function loadClubUnitScoring(organizationId: string, capabilities: 
   const prisma = getPrisma();
   const clubYear = clubYearFor(now);
   const bounds = clubYearDateBounds(clubYear);
-  const [items, units, meetings, scores] = await Promise.all([
+  const [unitsOn, items, units, meetings, scores] = await Promise.all([
+    isClubFeatureEnabled(organizationId, CLUB_UNITS_FEATURE_KEY),
     prisma.clubScoringItem.findMany({ where: { organizationId }, select: { id: true, name: true, points: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }] }),
     prisma.clubUnit.findMany({ where: { organizationId, clubYear }, select: { id: true, name: true } }),
     prisma.clubMeetingNote.findMany({ where: { organizationId, meetingDate: { gte: bounds.from, lte: bounds.to } }, select: { id: true, meetingDate: true }, orderBy: [{ meetingDate: "desc" }, { id: "asc" }] }),
@@ -89,6 +93,7 @@ export async function loadClubUnitScoring(organizationId: string, capabilities: 
     units: sortedUnits,
     meetings: meetings.map((meeting) => ({ id: meeting.id, meetingDate: meeting.meetingDate, scored: scoredMeetings.has(meeting.id) })),
     selectedMeetingId: selected?.id ?? null,
+    unitsOn,
     scores: cells,
     maxPerMeeting: maxPointsPerMeeting(items),
     rankings: rankUnits(sortedUnits, scores),
@@ -101,7 +106,7 @@ export async function clubUnitScoringStatus(organizationId: string, now = new Da
   const bounds = clubYearDateBounds(clubYearFor(now));
   const [items, scored] = await Promise.all([
     prisma.clubScoringItem.count({ where: { organizationId } }),
-    prisma.clubUnitScore.findMany({ where: { organizationId, meetingNote: { meetingDate: { gte: bounds.from, lte: bounds.to } } }, distinct: ["meetingNoteId"], select: { meetingNoteId: true } }),
+    prisma.clubUnitScore.findMany({ where: { organizationId, unit: { clubYear: clubYearFor(now) }, meetingNote: { meetingDate: { gte: bounds.from, lte: bounds.to } } }, distinct: ["meetingNoteId"], select: { meetingNoteId: true } }),
   ]);
   return { items, meetingsScored: scored.length };
 }
@@ -145,6 +150,14 @@ async function recordAudit(tx: Tx, actor: ClubUnitScoringActor, action: string, 
   }, tx);
 }
 
+/**
+ * Serializes every unit scoring write for one club for the rest of the transaction, so two item creates cannot both take the
+ * last place or the same name, and a save cannot race a change to an item's points. Released at commit.
+ */
+async function lockClub(tx: Tx, organizationId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`club-unit-scoring:${organizationId}`}))`;
+}
+
 const itemNotFound = () => new ClubUnitScoringError("ITEM_NOT_FOUND", "That scoring item could not be found.");
 const nameTaken = () => new ClubUnitScoringError("NAME_TAKEN", "Another scoring item already has that name.");
 
@@ -152,6 +165,7 @@ const nameTaken = () => new ClubUnitScoringError("NAME_TAKEN", "Another scoring 
 export async function createClubScoringItem(organizationId: string, input: ClubScoringItemCreateInput, actor: ClubUnitScoringActor): Promise<{ id: string }> {
   return getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
+    await lockClub(tx, organizationId);
     const existing = await tx.clubScoringItem.findMany({ where: { organizationId }, select: { name: true, position: true } });
     if (existing.length >= SCORING_ITEMS_PER_CLUB_MAX) throw new ClubUnitScoringError("LIMIT_REACHED", `A club can score at most ${SCORING_ITEMS_PER_CLUB_MAX} things. Delete one first.`);
     if (scoringItemNameTaken(input.name, existing)) throw nameTaken();
@@ -168,6 +182,7 @@ export async function createClubScoringItem(organizationId: string, input: ClubS
 export async function updateClubScoringItem(organizationId: string, itemId: string, input: ClubScoringItemUpdateInput, actor: ClubUnitScoringActor): Promise<void> {
   await getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
+    await lockClub(tx, organizationId);
     const item = await tx.clubScoringItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true, name: true, points: true } });
     if (!item) throw itemNotFound();
     const data: Prisma.ClubScoringItemUncheckedUpdateInput = {};
@@ -194,6 +209,7 @@ export async function updateClubScoringItem(organizationId: string, itemId: stri
 export async function deleteClubScoringItem(organizationId: string, itemId: string, actor: ClubUnitScoringActor): Promise<void> {
   await getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
+    await lockClub(tx, organizationId);
     const item = await tx.clubScoringItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true } });
     if (!item) throw itemNotFound();
     const scores = await tx.clubUnitScore.count({ where: { itemId: item.id } });
@@ -204,13 +220,15 @@ export async function deleteClubScoringItem(organizationId: string, itemId: stri
 }
 
 /**
- * Saves one meeting's whole grid: each cell is a unit and an item with its points (or null for blank). The meeting must be
- * this club's, each unit one of the club's units for that meeting's club year, each item this club's, and each score no
- * more than the item's points. The save replaces what the meeting had, so a cell cleared on the page is cleared here.
+ * Saves the cells of one meeting's grid that the person changed: each entry is a unit and an item with its points, or null to
+ * clear it. Only the cells sent are written, so a page that was open while someone else scored another unit cannot erase that
+ * score. The meeting must be this club's, each unit one of the club's units for that meeting's club year, each item this
+ * club's, and each score no more than the item's points.
  */
-export async function saveClubMeetingScores(organizationId: string, meetingNoteId: string, input: ClubMeetingScoresInput, actor: ClubUnitScoringActor): Promise<{ saved: number }> {
+export async function saveClubMeetingScores(organizationId: string, meetingNoteId: string, input: ClubMeetingScoresInput, actor: ClubUnitScoringActor): Promise<{ saved: number; cleared: number }> {
   return getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
+    await lockClub(tx, organizationId);
     const meeting = await tx.clubMeetingNote.findFirst({ where: { id: meetingNoteId, organizationId }, select: { id: true, meetingDate: true } });
     if (!meeting) throw new ClubUnitScoringError("MEETING_NOT_FOUND", "That meeting could not be found.");
     const clubYear = clubYearFor(new Date(`${meeting.meetingDate}T12:00:00Z`));
@@ -221,7 +239,8 @@ export async function saveClubMeetingScores(organizationId: string, meetingNoteI
     const unitIds = new Set(units.map((unit) => unit.id));
     const maxByItem = new Map(items.map((item) => [item.id, item.points]));
     const seen = new Set<string>();
-    const rows: Array<{ unitId: string; itemId: string; points: number }> = [];
+    const sets: Array<{ unitId: string; itemId: string; points: number }> = [];
+    const clears: Array<{ unitId: string; itemId: string }> = [];
     for (const entry of input.scores) {
       if (!unitIds.has(entry.unitId)) throw new ClubUnitScoringError("UNIT_NOT_FOUND", "That unit could not be found for this meeting's club year.");
       const max = maxByItem.get(entry.itemId);
@@ -229,17 +248,37 @@ export async function saveClubMeetingScores(organizationId: string, meetingNoteI
       const key = scoreKey(entry.unitId, entry.itemId);
       if (seen.has(key)) throw new ClubUnitScoringError("DUPLICATE_ENTRY", "A unit and item can be scored only once.");
       seen.add(key);
-      if (entry.points === null) continue;
+      if (entry.points === null) { clears.push({ unitId: entry.unitId, itemId: entry.itemId }); continue; }
       if (entry.points > max) throw new ClubUnitScoringError("SCORE_TOO_HIGH", `A unit can earn at most ${max} on this.`);
-      rows.push({ unitId: entry.unitId, itemId: entry.itemId, points: entry.points });
+      sets.push({ unitId: entry.unitId, itemId: entry.itemId, points: entry.points });
     }
-    await tx.clubUnitScore.deleteMany({ where: { organizationId, meetingNoteId: meeting.id } });
-    if (rows.length > 0) {
-      await tx.clubUnitScore.createMany({ data: rows.map((row) => ({ organizationId, meetingNoteId: meeting.id, ...row, ...updaterFields(actor) })) });
+    for (const row of clears) await tx.clubUnitScore.deleteMany({ where: { organizationId, meetingNoteId: meeting.id, unitId: row.unitId, itemId: row.itemId } });
+    for (const row of sets) {
+      await tx.clubUnitScore.upsert({
+        where: { meetingNoteId_unitId_itemId: { meetingNoteId: meeting.id, unitId: row.unitId, itemId: row.itemId } },
+        update: { points: row.points, ...updaterFields(actor) },
+        create: { organizationId, meetingNoteId: meeting.id, unitId: row.unitId, itemId: row.itemId, points: row.points, ...updaterFields(actor) },
+      });
     }
-    await recordAudit(tx, actor, "CLUB_UNIT_SCORES_SAVED", "ClubMeetingNote", meeting.id, "Saved unit scores for a meeting.", {
-      organizationId, scores: rows.length, totalPoints: rows.reduce((total, row) => total + row.points, 0),
-    });
-    return { saved: rows.length };
+    if (sets.length + clears.length > 0) {
+      await recordAudit(tx, actor, "CLUB_UNIT_SCORES_SAVED", "ClubMeetingNote", meeting.id, "Saved unit scores for a meeting.", {
+        organizationId, scores: sets.length, cleared: clears.length, totalPoints: sets.reduce((total, row) => total + row.points, 0),
+      });
+    }
+    return { saved: sets.length, cleared: clears.length };
   });
+}
+
+/** The number of scores that would be deleted with each of these meeting notes, by note id. Only notes that have scores are listed. */
+export async function scoreCountsByMeeting(organizationId: string, noteIds: readonly string[]): Promise<Record<string, number>> {
+  if (noteIds.length === 0) return {};
+  const rows = await getPrisma().clubUnitScore.groupBy({ by: ["meetingNoteId"], where: { organizationId, meetingNoteId: { in: [...noteIds] } }, _count: { _all: true } });
+  return Object.fromEntries(rows.map((row) => [row.meetingNoteId, row._count._all]));
+}
+
+/** The number of scores that would be deleted with each of these units, by unit id. Only units that have scores are listed. */
+export async function scoreCountsByUnit(organizationId: string, unitIds: readonly string[]): Promise<Record<string, number>> {
+  if (unitIds.length === 0) return {};
+  const rows = await getPrisma().clubUnitScore.groupBy({ by: ["unitId"], where: { organizationId, unitId: { in: [...unitIds] } }, _count: { _all: true } });
+  return Object.fromEntries(rows.map((row) => [row.unitId, row._count._all]));
 }

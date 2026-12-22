@@ -2,14 +2,17 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
+import { cardCell } from "@/components/table-card-labels";
+import { guardedNavigate } from "@/components/unsaved-changes-registry";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { countLabel } from "@/lib/pluralize";
 import {
   SCORING_ITEM_NAME_MAX,
   SCORING_ITEM_POINTS_MAX,
@@ -17,7 +20,6 @@ import {
   normalizeScoringItemName,
   scoreKey,
   scoringItemNameTaken,
-  scoringPlural,
 } from "@/modules/club-unit-scoring/domain";
 import type { ClubScoringItemView, ClubUnitScoringPage } from "@/modules/club-unit-scoring/repository";
 import styles from "./club-unit-scoring.module.css";
@@ -120,7 +122,7 @@ function ItemForm({ idBase, initial, existing, submitLabel, submittingLabel, onS
   );
 }
 
-function ItemCard({ base, item, others }: { base: string; item: ClubScoringItemView; others: ReadonlyArray<{ name: string }> }) {
+function ItemCard({ base, item, others, onDeleted }: { base: string; item: ClubScoringItemView; others: ReadonlyArray<{ name: string }>; onDeleted: (name: string) => void }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -131,6 +133,7 @@ function ItemCard({ base, item, others }: { base: string; item: ClubScoringItemV
     try {
       await request(`${base}/items/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       setConfirming(false);
+      onDeleted(item.name);
       router.refresh();
     } catch (caught) {
       setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be deleted."));
@@ -141,7 +144,7 @@ function ItemCard({ base, item, others }: { base: string; item: ClubScoringItemV
   return (
     <li className={styles.card}>
       <h4 className={styles.cardTitle}>{item.name}</h4>
-      <p className={styles.meta}>{`Up to ${scoringPlural(item.points, "point")} per meeting`}</p>
+      <p className={styles.meta}>{`Up to ${countLabel(item.points, "point")} per meeting`}</p>
       <details className={`${styles.details} ${styles.noPrint}`}>
         <summary>{`Change ${item.name}`}</summary>
         <ItemForm
@@ -197,10 +200,12 @@ function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScor
     const next: Record<string, string> = {};
     const found: { targetId: string; message: string }[] = [];
     const scores: Array<{ unitId: string; itemId: string; points: number | null }> = [];
+    // Only the cells this person changed are sent, so a page left open cannot erase scores someone else entered since.
     for (const unit of page.units) {
       for (const item of page.items) {
         const key = scoreKey(unit.id, item.id);
         const raw = (values[key] ?? "").trim();
+        if (raw === (baseline[key] ?? "").trim()) continue;
         if (raw === "") { scores.push({ unitId: unit.id, itemId: item.id, points: null }); continue; }
         const points = parseWhole(raw, 0, item.points);
         if (points === null) {
@@ -212,6 +217,7 @@ function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScor
     }
     setErrors(next);
     if (found.length > 0) { showSummary(found); return; }
+    if (scores.length === 0) { setSaved("No changes to save."); return; }
     setBusy(true);
     try {
       await request(`${base}/meetings/${encodeURIComponent(meetingId)}`, { method: "PUT", body: JSON.stringify({ scores }) });
@@ -263,11 +269,18 @@ function MeetingPicker({ page, base }: { page: ClubUnitScoringPage; base: string
   return (
     <div className={`${styles.field} ${styles.noPrint}`}>
       <label htmlFor="scoring-meeting">Meeting</label>
-      <select id="scoring-meeting" onChange={(event) => router.push(`${base}/unit-scoring?meeting=${encodeURIComponent(event.target.value)}`)} value={page.selectedMeetingId ?? ""}>
+      <select id="scoring-meeting" onChange={(event) => { const target = `${base}/unit-scoring?meeting=${encodeURIComponent(event.target.value)}`; void guardedNavigate(() => router.push(target, { scroll: false })); }} value={page.selectedMeetingId ?? ""}>
         {page.meetings.map((meeting) => <option key={meeting.id} value={meeting.id}>{`${dayLabel(meeting.meetingDate)}${meeting.scored ? " (scored)" : ""}`}</option>)}
       </select>
     </div>
   );
+}
+
+/** Units is its own optional feature: its page is "not found" while it is off, so then the link goes to the switch. */
+function UnitsLink({ clubBase, unitsOn }: { clubBase: string; unitsOn: boolean }) {
+  return unitsOn
+    ? <Link href={`${clubBase}/units`}>Set up units</Link>
+    : <Link href={`${clubBase}/club-info#club-optional-features`}>Turn on Units in Club settings and set up units</Link>;
 }
 
 export function ClubUnitScoring({ organizationId, page }: { organizationId: string; page: ClubUnitScoringPage }) {
@@ -277,12 +290,20 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
   const missing = SCORING_SUGGESTIONS.filter((suggestion) => !scoringItemNameTaken(suggestion.name, page.items));
   const [suggesting, setSuggesting] = useState("");
   const [suggestError, setSuggestError] = useState("");
+  const [notice, setNotice] = useState("");
+  const noticeRef = useRef<HTMLDivElement>(null);
+  /** The control that had focus (a suggestion button, a deleted item's button) may be gone after the refresh: the message takes focus. */
+  function announce(message: string) {
+    setNotice(message);
+    window.setTimeout(() => noticeRef.current?.focus(), 50);
+  }
   async function addSuggestion(suggestion: { name: string; points: number }) {
     setSuggesting(suggestion.name);
     setSuggestError("");
     try {
       await request(`${base}/items`, { method: "POST", body: JSON.stringify(suggestion) });
       router.refresh();
+      announce(`Added ${suggestion.name}.`);
     } catch (caught) {
       setSuggestError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
     } finally {
@@ -294,26 +315,27 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
     <>
       <section aria-labelledby="scoring-rankings-heading" className={styles.section}>
         <h3 className={styles.sectionTitle} id="scoring-rankings-heading">{`Unit rankings, ${page.clubYear}`}</h3>
+        <p className={styles.meta}>{`Totals count only meetings in the ${page.clubYear} club year. A new club year starts fresh in September.`}</p>
         {page.units.length === 0 ? (
           <p className="inline-notice">
             {"No units for this club year yet. "}
-            <Link href={`${clubBase}/units`}>Set up units</Link>
-            {" first (turn on Units in Club settings if it is off)."}
+            <UnitsLink clubBase={clubBase} unitsOn={page.unitsOn} />
+            {" first."}
           </p>
         ) : (
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
+          <div className="report-table-wrap">
+            <table className="report-table table-cards" role="table">
               <caption className="sr-only">{`Unit totals for ${page.clubYear}, highest first`}</caption>
-              <thead>
-                <tr><th scope="col">Rank</th><th scope="col">Unit</th><th className={styles.num} scope="col">Points</th><th className={styles.num} scope="col">Meetings scored</th></tr>
+              <thead role="rowgroup">
+                <tr role="row"><th role="columnheader" scope="col">Unit</th><th role="columnheader" scope="col">Rank</th><th role="columnheader" scope="col">Points</th><th role="columnheader" scope="col">Meetings scored</th></tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {page.rankings.map((row) => (
-                  <tr key={row.unitId}>
-                    <td>{row.rank}</td>
-                    <th scope="row">{row.name}</th>
-                    <td className={styles.num}>{row.total}</td>
-                    <td className={styles.num}>{row.meetings}</td>
+                  <tr key={row.unitId} role="row">
+                    <th role="rowheader" scope="row">{row.name}</th>
+                    <td {...cardCell("Rank")}>{row.rank}</td>
+                    <td {...cardCell("Points")}>{row.total}</td>
+                    <td {...cardCell("Meetings scored")}>{row.meetings}</td>
                   </tr>
                 ))}
               </tbody>
@@ -331,18 +353,21 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
             {" first, then score it here."}
           </p>
         ) : page.items.length === 0 ? <p className="inline-notice">Add what your units are scored on below, then enter scores here.</p>
-          : page.units.length === 0 ? <p className="inline-notice">Set up units first, then enter scores here.</p>
+          : page.units.length === 0 ? <p className="inline-notice"><UnitsLink clubBase={clubBase} unitsOn={page.unitsOn} />{" first, then enter scores here."}</p>
             : (
               <>
                 <MeetingPicker base={clubBase} page={page} />
-                <p className={styles.meta}>{`A unit can earn up to ${scoringPlural(page.maxPerMeeting, "point")} at one meeting. Leave a box blank for no score. Saving replaces this meeting's scores.`}</p>
-                {canScore && page.selectedMeetingId ? <ScoreGrid base={base} key={page.selectedMeetingId} meetingId={page.selectedMeetingId} page={page} /> : null}
+                <p className={styles.meta}>{`A unit can earn up to ${countLabel(page.maxPerMeeting, "point")} at one meeting. Leave a box blank for no score. Only the boxes you change are saved.`}</p>
+                {canScore && page.selectedMeetingId ? <ScoreGrid base={base} key={`${page.selectedMeetingId}:${JSON.stringify(page.scores)}`} meetingId={page.selectedMeetingId} page={page} /> : null}
               </>
             )}
       </section>
 
       <section aria-labelledby="scoring-items-heading" className={`${styles.section} ${styles.noPrint}`}>
         <h3 className={styles.sectionTitle} id="scoring-items-heading">{`What units are scored on (${page.items.length})`}</h3>
+        <div ref={noticeRef} tabIndex={-1}>
+          <FormMessage alwaysMounted message={notice} tone="success" />
+        </div>
         {missing.length > 0 && (
           <div>
             <p className={styles.meta}>Suggestions, if you want them:</p>
@@ -358,7 +383,7 @@ export function ClubUnitScoring({ organizationId, page }: { organizationId: stri
         )}
         {page.items.length === 0
           ? <p className="inline-notice">Nothing yet. Add a suggestion above or your own below.</p>
-          : <ul className={styles.list}>{page.items.map((item) => <ItemCard base={base} item={item} key={item.id} others={page.items.filter((other) => other.id !== item.id)} />)}</ul>}
+          : <ul className={styles.list}>{page.items.map((item) => <ItemCard base={base} item={item} key={item.id} onDeleted={(name) => announce(`Deleted ${name}.`)} others={page.items.filter((other) => other.id !== item.id)} />)}</ul>}
         <h4 className={styles.cardTitle}>Add your own</h4>
         <ItemForm
           existing={page.items}

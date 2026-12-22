@@ -19,11 +19,6 @@
 .unitGroup { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
 .unitGroup legend { padding: 0 6px; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
 .cells { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
-.tableWrap { overflow-x: auto; }
-.table { width: 100%; border-collapse: collapse; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
-.table th, .table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-.table th { color: var(--muted); font-weight: 600; }
-.num { text-align: right !important; font-variant-numeric: tabular-nums; }
 
 @media print {
   .noPrint { display: none !important; }
