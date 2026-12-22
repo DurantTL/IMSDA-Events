@@ -26,7 +26,7 @@ export async function getEventPackets(eventId: string) {
         operationalPacketConfig: true,
         collectsShirtSizes: true,
         contentSections: {
-          where: { isPublished: true },
+          where: { pageId: null, isPublished: true },
           orderBy: { position: "asc" },
           select: {
             id: true,

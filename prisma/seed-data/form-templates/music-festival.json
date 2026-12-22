@@ -1,6 +1,6 @@
 {
   "key": "music_festival",
-  "version": 2,
+  "version": 3,
   "name": "Iowa-Missouri Music Festival",
   "description": "School and contact, music copies, a roster of students and teachers or sponsors priced by attendee type, lodging and Saturday sack suppers. The school is billed after the event.",
   "audience": "School group",
@@ -13,7 +13,8 @@
       "minAttendees": 1,
       "maxAttendees": 50,
       "attendeeLabel": "Student or teacher",
-      "addButtonLabel": "Add another student or teacher"
+      "addButtonLabel": "Add another student or teacher",
+      "tableEntry": true
     },
     "sections": [
       {

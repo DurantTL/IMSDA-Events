@@ -1,0 +1,61 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { publicEventAssetUrl } from "@/components/event-content-blocks";
+import { PublicEventWebsitePageView } from "@/components/public-event-website-page-view";
+import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
+import {
+  getPublicEventLanding,
+  getPublicEventWebsitePage,
+  isArchivedPublicEventSlug,
+} from "@/modules/events/public-repository";
+import { eventWebsitePagePath } from "@/modules/events/website-pages";
+import { getPublishedHubContent } from "@/modules/site-content/hub-content";
+import { loadBranding } from "@/modules/system-admin/branding";
+
+export const dynamic = "force-dynamic";
+
+type ExtraPageProps = { params: Promise<{ eventSlug: string; pageSlug: string }> };
+
+/** The event and its page, only when both can be read by a visitor. */
+async function load(eventSlug: string, pageSlug: string) {
+  const landing = await getPublicEventLanding(eventSlug);
+  if (!landing?.website?.isEnabled) return { landing, page: null };
+  return { landing, page: await getPublicEventWebsitePage(eventSlug, pageSlug) };
+}
+
+export async function generateMetadata({ params }: ExtraPageProps): Promise<Metadata> {
+  const { eventSlug, pageSlug } = await params;
+  const [{ landing, page }, branding] = await Promise.all([load(eventSlug, pageSlug), loadBranding()]);
+  if (!landing || !page) return { title: "Page unavailable", robots: { index: false, follow: false } };
+  return {
+    title: `${page.title}: ${landing.event.name}`,
+    description: `${page.title} for ${landing.event.name}, ${landing.event.dateLabel}.`,
+    alternates: { canonical: eventWebsitePagePath(eventSlug, pageSlug) },
+    robots: { index: true, follow: true },
+    openGraph: { title: `${page.title}: ${landing.event.name}`, type: "website", siteName: branding.productName, url: eventWebsitePagePath(eventSlug, pageSlug) },
+  };
+}
+
+export default async function PublicEventExtraPage({ params }: ExtraPageProps) {
+  const { eventSlug, pageSlug } = await params;
+  const { landing, page } = await load(eventSlug, pageSlug);
+  if (!landing) {
+    // As on the event page: an archived event goes to the events list with a notice.
+    if (await isArchivedPublicEventSlug(eventSlug)) redirect("/events?ended=1");
+    notFound();
+  }
+  if (!page) notFound();
+  const hubContent = await getPublishedHubContent();
+  const autoCards = landing.event.audience === "CLUB" ? await getAutoEventInfoCards(eventSlug) : null;
+  return (
+    <PublicEventWebsitePageView
+      landing={landing}
+      page={page}
+      hubContent={hubContent}
+      autoCards={autoCards}
+      assetUrl={(assetId) => publicEventAssetUrl(landing.event.slug, assetId)}
+      eventHref={`/events/${encodeURIComponent(landing.event.slug)}`}
+      pageHref={(slug) => eventWebsitePagePath(landing.event.slug, slug)}
+    />
+  );
+}

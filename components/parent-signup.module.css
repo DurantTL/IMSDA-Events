@@ -1,0 +1,162 @@
+.card {
+  display: grid;
+  gap: 12px;
+}
+
+/* The staff page's parent sign-ups card, below the assignments workspace. */
+.staffSection {
+  margin-top: 18px;
+}
+
+.help {
+  margin: 4px 0 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.actions > a,
+.actions > button {
+  min-height: 44px;
+}
+
+.share {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.share dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.key {
+  font-size: var(--text-helper-min);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.qr {
+  width: 180px;
+  max-width: 100%;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.item h3 {
+  margin: 0;
+  font-size: max(var(--type-staff-floor, 0px), 1rem);
+}
+
+.meta {
+  margin: 0;
+}
+
+.facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item summary {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.problems {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.field select,
+.field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+/* The shared question inputs: their tick boxes keep a full-size tap target on the parent's form. */
+.form :global(.checkbox-label) {
+  min-height: 44px;
+  align-items: center;
+}
+
+.form :global(.checkbox-label-text small) {
+  display: block;
+  margin: 4px 0 0;
+}
+
+.form :global(.checkbox-label input) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 4px;
+  max-width: 32rem;
+}
+
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.confirm input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+/* Result messages in the queue and cards stay at the staff text floor. */
+.item > :global(.inline-notice),
+.card > :global(.inline-notice) {
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+}
+
+/* The status chip sits on the navy header: the neutral chip needs its own light surface to stay readable. */
+.heroChip:global(.status-chip.neutral) {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
