@@ -111,14 +111,19 @@ describe("single name label page (#894)", () => {
     expect(buildNameLabel(labels, "someone_else", "Event")).toBeNull();
   });
 
-  it("fits a short name to one line and a long one to two, so it wraps instead of shrinking to the floor", () => {
+  it("fits the size to the longest unbroken part, so a single long word is not split early", () => {
     expect(nameLabelFitChars("Sample")).toBe(6);
     expect(nameLabelFitChars("")).toBe(1);
-    expect(nameLabelFitChars("Maximiliana-Guadalupe")).toBe(13);
-    expect(nameLabelFitChars("Featherstonehaugh-Montgomery Wellington")).toBe(24);
+    // One word: fitted to its whole length (it only splits past what a line holds at the smallest size).
+    expect(nameLabelFitChars("Bartholomewjameson")).toBe(18);
+    // Breaks at the hyphen, so the fit is the longer half, not the whole name.
+    expect(nameLabelFitChars("Maximiliana-Guadalupe")).toBe(12);
+    // Three lines are allowed: longest part "Featherstonehaugh-" (18).
+    expect(nameLabelFitChars("Featherstonehaugh-Montgomery Wellington")).toBe(18);
     const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/name-label/name-label.module.css"), "utf8");
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
     expect(css).toMatch(/line-height:\s*1\.35/);
+    expect(css).toMatch(/-webkit-line-clamp:\s*3/);
   });
 
   it("keeps the 14 pt text floor and a box shorter than the page", () => {

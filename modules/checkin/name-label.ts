@@ -37,15 +37,16 @@ export function buildNameLabel(
   };
 }
 
-/** A name longer than this wraps to a second line (at a space, a hyphen or, last, anywhere). */
-export const nameLabelOneLineChars = 14;
-
 /**
- * The character count the label's font size is fitted to. A short name is fitted
- * to one line. A longer one is fitted to two lines, with a fifth to spare for
- * the break, so it wraps at a larger size instead of shrinking to the floor.
+ * The character count the label's font size is fitted to. A name breaks only at
+ * a space or a hyphen, so the size is fitted to its longest unbroken part and a
+ * word is not split unless it is longer than one line holds at the smallest
+ * size. The size is also kept small enough for the whole name to fit in three
+ * lines (with a sixth to spare for ragged breaks).
  */
 export function nameLabelFitChars(name: string) {
-  const length = Math.max(1, Array.from(name).length);
-  return length <= nameLabelOneLineChars ? length : Math.ceil((length / 2) * 1.2);
+  const parts = name.split(/(?<=[\s-])/).map((part) => Array.from(part.trim()).length);
+  const longest = Math.max(1, ...parts);
+  const total = Array.from(name.trim()).length;
+  return Math.max(longest, Math.ceil((total * 1.15) / 3));
 }

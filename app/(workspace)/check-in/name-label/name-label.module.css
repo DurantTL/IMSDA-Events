@@ -37,10 +37,10 @@
   min-width: 0;
 }
 
-/* A name is fitted to the 52 mm inside the padding (about 147 pt): one line
-   when short, otherwise two (see nameLabelFitChars). It wraps at a space or a
-   hyphen, or anywhere as a last resort, and only a third line is cut with an
-   ellipsis. 0.6em is a generous bold character width. The line height leaves
+/* A name is fitted to the 52 mm inside the padding (about 147 pt) by its
+   longest unbroken part (see nameLabelFitChars). It wraps at a space or a
+   hyphen, splits inside a word only when the word is longer than one line at
+   the smallest size, and only a fourth line is cut with an ellipsis. 0.6em is a generous bold character width. The line height leaves
    room for descenders (g, y, p) so the box never clips them. */
 .first,
 .last {
@@ -51,16 +51,16 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .first {
-  font-size: max(var(--type-staff-floor, 0px), 16pt, min(40pt, calc(147pt / (var(--name-chars) * 0.6))));
+  font-size: max(var(--type-staff-floor, 0px), 12pt, min(40pt, calc(147pt / (var(--name-chars) * 0.6))));
 }
 
 .last {
-  font-size: max(var(--type-staff-floor, 0px), 14pt, min(28pt, calc(147pt / (var(--name-chars) * 0.6))));
+  font-size: max(var(--type-staff-floor, 0px), 12pt, min(28pt, calc(147pt / (var(--name-chars) * 0.6))));
 }
 
 .type {
