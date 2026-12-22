@@ -29,6 +29,7 @@ import {
   getStaffEventHubPreview,
   type AttendeeEventHub,
 } from "@/modules/attendee-accounts/event-hub-repository";
+import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { resolveEventHubCopy } from "@/modules/attendee-accounts/event-hub-copy";
 import {
   getAttendeeCommunity,
@@ -126,6 +127,8 @@ export default async function AttendeeEventHubPage({
     networking = await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
   }
   const hubCopy = resolveEventHubCopy(hub.event);
+  // Optional Apple and Google Wallet buttons (#267); every registration here belongs to this one event.
+  const walletProviders = hub.registrations[0] ? await walletProvidersForRegistration(hub.registrations[0].id) : [];
   const textSections = hub.contentSections.filter((section) => section.kind === "RICH_TEXT");
   const resourceSections = hub.contentSections.filter((section) => section.kind === "RESOURCE_LINKS");
   const staffTimeline = staffCommunity
@@ -228,6 +231,7 @@ export default async function AttendeeEventHubPage({
                     attendees={registration.attendees}
                     registrationId={registration.id}
                     via={attendeeSession.via}
+                    walletProviders={walletProviders}
                   />
                 </details>
               </article>

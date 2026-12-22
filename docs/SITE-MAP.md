@@ -178,6 +178,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
 | `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on Club money | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
 | `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | Open button on its tile on Club tools | Master Guide candidates and approvals |
+| `/account/clubs/[organizationId]/master-guide/[candidateId]` | Director, deputy, when turned on | Open checklist on a candidate | One candidate's requirement checklist |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |
 | `/account/clubs/[organizationId]/exports` | - | Old address; goes to Honors | - |
 | `/account/clubs/[organizationId]/notes` | - | Old address; goes to Monthly Records | - |

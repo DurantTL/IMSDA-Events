@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { MasterGuideChecklistSummary } from "@/components/master-guide-checklist";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -15,6 +16,7 @@ import {
   type MasterGuideWindow,
 } from "@/modules/master-guide/domain";
 import type { AreaApprovalRow, MasterGuideList, MasterGuideRow } from "@/modules/master-guide/repository";
+import { checklistProgress } from "@/modules/master-guide/requirements";
 import styles from "./master-guide.module.css";
 
 /**
@@ -30,7 +32,7 @@ async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unk
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error("Check your connection and try again."); });
   if (!response.ok) {
     const result = await response.json().catch(() => ({})) as Result;
     throw new Error(result.message ?? "That could not be saved.");
@@ -104,6 +106,7 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         {row.conferenceApprovedOn && <div><dt>Conference approved</dt><dd>{formatMasterGuideDate(row.conferenceApprovedOn)}</dd></div>}
       </dl>
       <PastWindow window={row.window} />
+      <ChecklistLink organizationId={organizationId} row={row} />
       {row.status === "IN_PROGRESS" && (
         <>
           {row.approvalProblem && (
@@ -146,9 +149,33 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         open={confirmRemove}
         title={`Remove ${row.name} as a Master Guide candidate?`}
       >
-        <p>They come off this list. Their roster entry is not changed. You can add them again later.</p>
+        {row.checklist.records.length > 0 && (
+          <p>
+            {row.checklist.records.length === 1
+              ? "1 recorded checklist item, with its date and initials, is deleted for good."
+              : `${row.checklist.records.length} recorded checklist items, with their dates and initials, are deleted for good.`}
+          </p>
+        )}
+        <p>They come off this list. Their roster entry is not changed. You can add them again later{row.checklist.records.length > 0 ? ", with an empty checklist" : ""}.</p>
       </ConfirmDialog>
     </li>
+  );
+}
+
+function ChecklistLink({ organizationId, row }: { organizationId: string; row: MasterGuideRow }) {
+  const progress = checklistProgress(row.checklist.edition, row.checklist.records.map((record) => record.itemKey));
+  return (
+    <>
+      <p className={styles.statusText}>Requirement checklist: {progress.done} of {progress.total} done</p>
+      {row.status === "IN_PROGRESS" && progress.done < progress.total && !row.approvalProblem && (
+        <p className={styles.note}>Some requirements are not recorded yet. You can still approve.</p>
+      )}
+      <div>
+        <Link aria-label={`Open checklist for ${row.name}`} className="secondary-button" href={`/account/clubs/${organizationId}/master-guide/${encodeURIComponent(row.id)}`}>
+          Open checklist
+        </Link>
+      </div>
+    </>
   );
 }
 
@@ -259,6 +286,7 @@ function AreaCard({ row }: { row: AreaApprovalRow }) {
         {row.clubApprovedOn && <div><dt>Club approved</dt><dd>{formatMasterGuideDate(row.clubApprovedOn)}</dd></div>}
       </dl>
       <PastWindow window={row.window} />
+      <MasterGuideChecklistSummary checklist={row.checklist} name={row.name} />
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} onClick={() => void approve()} type="button">
           {busy ? "Approving…" : `Approve ${row.name}`}

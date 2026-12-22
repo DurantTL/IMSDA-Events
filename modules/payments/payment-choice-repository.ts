@@ -1,5 +1,7 @@
 import "server-only";
 
+import { systemActor } from "@/modules/ledger/domain";
+import { appendTotalChange } from "@/modules/ledger/entries";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -290,6 +292,15 @@ async function choosePromotedWaitlistPaymentInTransaction(
   await tx.registration.update({
     where: { id: registration.id },
     data: { totalAmount: centsAsDecimal(Math.max(result.totalCents + adjustmentsCents, 0)) },
+  });
+  await appendTotalChange(tx, {
+    eventId: registration.eventId,
+    registrationId: registration.id,
+    previousTotalCents: moneyToCents(registration.totalAmount),
+    finalTotalCents: Math.max(result.totalCents + adjustmentsCents, 0),
+    sourceType: "PAYMENT_CHOICE",
+    sourceId: operationId,
+    actor: systemActor("Payment choice"),
   });
   await invalidateHostedCheckoutsInTransaction(tx, {
     registrationId: registration.id,

@@ -409,6 +409,9 @@ async function main() {
     return posted;
   });
   assert(removalCredit === -1600 && await totalOf(remReg.id) === 0, "the removed attendee's paid meals are credited and the total follows");
+  // The credit is in the ledger, on the meal line (#118).
+  const removalLedger = await prisma.registrationLedgerEntry.findMany({ where: { registrationId: remReg.id, sourceType: "STAFF_ADJUSTMENT" } });
+  assert(removalLedger.some((row) => row.amountCents === -1600), `the meal credit is its own ledger entry: ${JSON.stringify(removalLedger.map((row) => row.amountCents))}`);
   const orphans = await prisma.eventMealSelection.findMany({ where: { registrationId: remReg.id } });
   assert(orphans.length > 1 && orphans.every((row) => row.status === "CANCELLED" && row.registrationAttendeeId === null), "nothing is left active for a removed attendee, and removing them does not fail");
   assert((await prisma.eventMealSelectionChange.count({ where: { selectionId: removedPaid, type: "CANCELLED" } })) === 1, "the removal is in the history");

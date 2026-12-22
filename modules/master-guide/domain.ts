@@ -55,7 +55,8 @@ export class MasterGuideError extends Error {
       | "TOO_YOUNG_TO_START"
       | "TOO_YOUNG_TO_APPROVE"
       | "INVALID_DATE"
-      | "WRONG_STATUS",
+      | "WRONG_STATUS"
+      | "UNKNOWN_ITEM",
     message: string,
   ) {
     super(message);
@@ -147,6 +148,11 @@ export function canTransition(from: MasterGuideStatus, to: MasterGuideStatus): b
 /** A candidate's start date and mentor change, and the candidate is removed, only while in progress. */
 export function isEditable(status: MasterGuideStatus): boolean {
   return status === "IN_PROGRESS";
+}
+
+/** Checklist lines are recorded and corrected until the conference approves. */
+export function isChecklistEditable(status: MasterGuideStatus): boolean {
+  return status !== "CONFERENCE_APPROVED";
 }
 
 export const MASTER_GUIDE_PATH = "master-guide";

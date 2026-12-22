@@ -119,3 +119,10 @@
   color: var(--muted);
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
 }
+
+.checkLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  min-width: var(--touch-target);
+}
