@@ -27,7 +27,7 @@ export const staffDraftSendSchema = clubDraftSendSchema.extend({ organizationId:
 export type StaffDraftSendInput = z.infer<typeof staffDraftSendSchema>;
 
 /** The most clubs one staff send may name; comfortably above the number of clubs in the conference. */
-export const STAFF_SEND_CLUBS_MAX = 200;
+export const STAFF_SEND_CLUBS_MAX = 500;
 const staffTargetClubIds = z.array(staffTargetClubId).min(1, "Choose a club.").max(STAFF_SEND_CLUBS_MAX, "Choose fewer clubs.")
   .transform((ids) => [...new Set(ids)]);
 

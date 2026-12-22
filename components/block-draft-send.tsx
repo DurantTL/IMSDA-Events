@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { CLUB_MESSAGE_CLASS_LEVELS, clubMessageClassLabels, type ClubMessageClassLevel } from "@/modules/club-messages/labels";
 import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
 import { FormMessage } from "@/components/form-message";
@@ -92,7 +93,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
       });
       const body = (await response.json().catch(() => ({}))) as { result?: { recipientCount: number }; error?: string; message?: string; recipientCount?: number };
       if (response.ok && body.result) {
-        setNotice({ tone: "ok", text: `Sent to ${people(body.result.recipientCount)}. Delivery can take a few minutes.` });
+        setNotice({ tone: "ok", text: `Sent to ${people(body.result.recipientCount)}. ${body.result.recipientCount > EMAIL_DELIVERY_BATCH_SIZE ? "A large send goes out in groups, so it can take an hour or more." : "Delivery can take a few minutes."}` });
         setPreview(null);
         setConfirmed(false);
         onSent(new Date().toISOString());
@@ -171,12 +172,11 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
           <legend className={styles.legend}>Clubs</legend>
           {clubChoices.length === 0 ? <p className={styles.help}>No club has Club messages switched on yet.</p> : (
             <>
-              <p className={styles.help}>
+              <div className={styles.clubActions}>
                 <button className="text-button" onClick={() => chooseClubs(clubChoices.map((club) => club.id))} type="button">Select all {clubChoices.length}</button>
-                {" "}
-                <button className="text-button" disabled={organizationIds.length === 0} onClick={() => chooseClubs([])} type="button">Clear</button>
-                {" "}{organizationIds.length} chosen. Only clubs with Club messages switched on are listed.
-              </p>
+                <button className="text-button" disabled={organizationIds.length === 0} onClick={() => chooseClubs([])} type="button">Untick all</button>
+              </div>
+              <p className={styles.help}>{organizationIds.length} chosen. Only clubs with Club messages switched on are listed.</p>
               <div className={`${styles.checks} ${styles.clubList}`}>
                 {clubChoices.map((club) => (
                   <label className={styles.check} key={club.id}>
@@ -189,7 +189,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
           )}
         </fieldset>
       )}
-      <fieldset className={styles.group}>
+      <fieldset className={styles.group} disabled={busy !== null}>
         <legend className={styles.legend}>Who gets this email</legend>
         <div className={styles.checks}>
           <label className={styles.check}><input checked={parents} onChange={(event) => { setParents(event.target.checked); changed(); }} type="checkbox" /> Parents or guardians</label>
@@ -197,7 +197,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
         </div>
       </fieldset>
       {parents && (
-        <fieldset className={styles.group}>
+        <fieldset className={styles.group} disabled={busy !== null}>
           <legend className={styles.legend}>Only parents of these classes (optional)</legend>
           <div className={styles.checks}>
             {CLUB_MESSAGE_CLASS_LEVELS.map((level) => (
@@ -222,6 +222,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
             {" "}Each person gets their own unsubscribe link.
             {chosen.length > 1 ? " Someone on more than one of these clubs gets one email." : ""}
           </p>
+          {chosen.length > 1 && <p className={styles.help}>Clubs: {chosen.map((club) => club.name).join(", ")}.</p>}
           {chosen.length > 1 && (preview.emptyClubIds?.length ?? 0) > 0 && (
             <p className={styles.help}>No one to email in: {chosen.filter((club) => preview.emptyClubIds?.includes(club.id)).map((club) => club.name).join(", ")}.</p>
           )}

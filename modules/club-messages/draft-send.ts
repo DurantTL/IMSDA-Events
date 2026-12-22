@@ -37,7 +37,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *   is returned. No address or name ever leaves the server.
  * - How: ordinary outbox rows (template CLUB_MESSAGE, one per address) in one transaction with the send record, so the
  *   delivery worker applies suppression, opt-outs and the unsubscribe link right before each provider call.
- * - Once: `MessageDraftSend.draftId` is unique and the draft row is locked for the transaction, so a double press, or two
+ * - Once: the draft row is locked for the transaction and a draft with any send record is refused, so a double press, or two
  *   requests at once, queue one set of emails. A repeat of the same request id returns the first result.
  *
  * A block email is not held to the plain club message's one-a-day limit (Caleb, Dec 9: no limits for directors).
@@ -65,7 +65,7 @@ export type DraftSendPreview = {
   hasErrors: boolean;
   alreadySent: boolean;
   subject: string;
-  /** How many of the chosen clubs have nobody this email would reach. */
+  /** The chosen clubs that have nobody this email would reach. */
   emptyClubIds: string[];
 };
 
@@ -282,7 +282,9 @@ export async function sendDraft(
         action: "MESSAGE_DRAFT_SENT",
         entityType: "MessageDraft",
         entityId: draftId,
-        summary: `Sent a block email draft to ${club.recipients.length} ${club.recipients.length === 1 ? "person" : "people"}.`,
+        summary: sends.length > 1
+          ? `Sent a block email draft to ${sends.length} clubs at once; ${club.recipients.length} of the emails ${club.recipients.length === 1 ? "is" : "are"} filed under this club.`
+          : `Sent a block email draft to ${club.recipients.length} ${club.recipients.length === 1 ? "person" : "people"}.`,
         metadata: {
           organizationId: club.organizationId, sendId: club.sendId, recipients: club.recipients.length, skipped: club.skipped,
           parents: club.parents, staff: club.staff, blocks: document.blocks.length,

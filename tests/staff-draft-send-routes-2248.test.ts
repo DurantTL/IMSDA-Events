@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/content-blocks/access", () => ({ requireBlockBuilderAccess: mocks.access }));
-vi.mock("@/modules/club-messages/access", () => ({ clubMessageRateLimitKey: () => "user:u-staff", rateLimitClubKey: (ids: string[]) => ids[0] }));
+vi.mock("@/modules/club-messages/access", () => ({ clubMessageRateLimitKey: () => "user:u-staff", rateLimitClubKey: (ids: string[]) => (ids.length === 1 ? ids[0] : "several-clubs") }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubMessagesRateLimit: mocks.rate }));
 vi.mock("@/modules/rate-limit/domain", () => ({ applyRateLimitHeaders: (response: Response) => response }));
 vi.mock("@/modules/club-messages/staff-draft-send", () => ({ sendStaffDraft: mocks.send, previewStaffDraftSend: mocks.preview }));

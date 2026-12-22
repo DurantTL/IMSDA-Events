@@ -52,6 +52,7 @@
 .legend { padding: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .clubList { max-height: 320px; overflow-y: auto; }
+.clubActions { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .check { display: flex; gap: 8px; align-items: center; min-height: var(--touch-target); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .check input { width: 24px; height: 24px; }
 .confirmBox { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--imsda-purple); border-radius: var(--radius-card); background: var(--card); }

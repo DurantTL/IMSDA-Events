@@ -12,7 +12,7 @@ import { areaCoordinatorDraftScope, STAFF_DRAFT_SCOPE } from "@/modules/content-
 
 /**
  * Sending a staff draft to chosen clubs' rosters (#2248, step 5b; several at once, #2190). The draft is a staff draft
- * (no club); the clubs come from the request body but is never trusted: it is checked here, on the server, against who is sending.
+ * (no club); the clubs come from the request body but are never trusted: they are checked here, on the server, against who is sending.
  *
  * - System administrator, Clubs Administrator and Youth Admin (`STAFF`): any active conference clubs, one or several.
  * - Area Coordinator (`AREA_COORDINATOR`): one club at a time, only a club of their own ministries, by the same rule as every coordinator page
