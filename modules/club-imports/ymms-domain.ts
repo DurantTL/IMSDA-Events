@@ -2,6 +2,7 @@ import { splitName } from "@/modules/club-imports/domain";
 import {
   adventurerClassLevelLabels,
   adventurerClassLevels,
+  ageOn,
   birthDateProblem,
   clubClassLevelLabels,
   clubClassLevels,
@@ -43,11 +44,12 @@ export type YmmsMapping = Record<YmmsField, number | null> & {
   everyoneIsAdventurer: boolean;
 };
 
-const BLOCKED_HEADER = /health|medic|allerg|diagnos|illness|condition|immuni|vaccin|tetanus|diet|insur|policy|doctor|physician|hospital|disab|special need|address|street|\bcity\b|\bstate\b|\bzip\b|postal|county|emergency|contact|phone|e-?mail|sterling|background|screening|ssn|social security|verified volunteer/i;
+const BLOCKED_HEADER = /health|medic|allerg|asthma|blood|inhaler|epi ?pen|seizure|diabet|pharmac|diagnos|illness|condition|immuni|vaccin|tetanus|diet|insur|policy|doctor|physician|hospital|disab|special need|\bnotes?\b|comment|remark|parent|guardian|mother|father|\bmom\b|\bdad\b|address|street|\bcity\b|state\b|zip|postal|county|emergency|contact|phone|\bcell\b|mobile|e-?mail|sterling|background|screening|ssn|social security|driver|licen[sc]e|verified volunteer/i;
 
 /** Columns that are never offered for matching, whatever staff ask. */
 export function isBlockedHeader(header: string): boolean {
-  return BLOCKED_HEADER.test(header.replace(/[_.]+/g, " "));
+  // "ParentName" and "Home_State" read as words.
+  return BLOCKED_HEADER.test(header.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.]+/g, " "));
 }
 
 const HEADER_GUESSES: Record<YmmsField, readonly string[]> = {
@@ -81,16 +83,32 @@ export function guessYmmsMapping(headers: readonly string[]): YmmsMapping {
   return { firstName, lastName, fullName, birthDate: find("birthDate"), gender: find("gender"), role: find("role"), classLevel: find("classLevel"), everyoneIsAdventurer: false };
 }
 
+export type YmmsMappingIssue = { field: YmmsField | "everyoneIsAdventurer"; message: string };
+
+/** What is still missing or doubled in the matching, each with the choice it belongs to. */
+export function ymmsMappingIssues(mapping: YmmsMapping): YmmsMappingIssue[] {
+  const issues: YmmsMappingIssue[] = [];
+  const used = new Set<number>();
+  for (const field of YMMS_FIELDS) {
+    const column = mapping[field];
+    if (column === null) continue;
+    if (used.has(column)) issues.push({ field, message: "Each column can be matched only once." });
+    used.add(column);
+  }
+  if (mapping.fullName === null && (mapping.firstName === null || mapping.lastName === null)) {
+    issues.push({ field: mapping.firstName === null ? "firstName" : "lastName", message: "Match First name and Last name, or Full name." });
+  }
+  if (mapping.birthDate === null) issues.push({ field: "birthDate", message: "Match the Birth date column." });
+  if (mapping.role === null && !mapping.everyoneIsAdventurer) issues.push({ field: "role", message: "Match the Role column, or say that everyone in the file is an Adventurer." });
+  return issues;
+}
+
 /** Why the matching can't be used, or null. */
 export function ymmsMappingProblem(mapping: YmmsMapping, headers: readonly string[]): string | null {
   const chosen = YMMS_FIELDS.map((field) => mapping[field]).filter((value): value is number => value !== null);
   if (chosen.some((index) => !Number.isInteger(index) || index < 0 || index >= headers.length)) return "A matched column isn't in this file. Match the columns again.";
   if (chosen.some((index) => isBlockedHeader(headers[index]!))) return "Health, insurance, address, contact and background check columns can't be brought over.";
-  if (new Set(chosen).size !== chosen.length) return "Each column can be matched only once.";
-  if (mapping.fullName === null && (mapping.firstName === null || mapping.lastName === null)) return "Match First name and Last name, or Full name.";
-  if (mapping.birthDate === null) return "Match the Birth date column.";
-  if (mapping.role === null && !mapping.everyoneIsAdventurer) return "Match the Role column, or say that everyone in the file is an Adventurer.";
-  return null;
+  return ymmsMappingIssues(mapping)[0]?.message ?? null;
 }
 
 export type YmmsAttendeeType = "YOUTH" | "STAFF" | "ADULT";
@@ -129,13 +147,15 @@ export function ymmsClassFrom(value: string): RosterClassLevel | null | undefine
  * A birth date cell. A spreadsheet stores a date as a day count; only an .xlsx file's numbers in the range of a real
  * birth date are read that way. Anything else unreadable is null and flagged, never guessed.
  */
-export function ymmsBirthDateFrom(value: string, options: { spreadsheet: boolean; today: string }): string | null {
+export function ymmsBirthDateFrom(value: string, options: { spreadsheet: boolean; today: string; date1904?: boolean }): string | null {
   const trimmed = value.trim().replace(/(?:[ T]00:00(?::00(?:\.0+)?)?Z?)$/, "");
   let date = parseRosterBirthDateInput(trimmed, Number(options.today.slice(0, 4)));
   if (!date && options.spreadsheet && /^\d{5}(?:\.0+)?$/.test(trimmed)) {
     const day = Number(trimmed);
     // 10000 is in 1927; 60000 is in 2064.
-    if (day >= 10_000 && day <= 60_000) date = new Date(Date.UTC(1899, 11, 30) + day * 86_400_000).toISOString().slice(0, 10);
+    // A workbook saved with the 1904 date system counts from 1,462 days later.
+    const offset = options.date1904 ? 1_462 : 0;
+    if (day >= 10_000 && day <= 60_000) date = new Date(Date.UTC(1899, 11, 30) + (day + offset) * 86_400_000).toISOString().slice(0, 10);
   }
   return date && !birthDateProblem(date, options.today) ? date : null;
 }
@@ -153,10 +173,9 @@ export type YmmsRow = {
 };
 
 const clean = (value: string | undefined) => (value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
-const shown = (value: string) => `"${value.slice(0, 40)}"`;
 
 /** The mapped cells of each row. No other column is read. */
-export function readYmmsRows(matrix: readonly string[][], mapping: YmmsMapping, options: { spreadsheet: boolean; today: string }): YmmsRow[] {
+export function readYmmsRows(matrix: readonly string[][], mapping: YmmsMapping, options: { spreadsheet: boolean; today: string; date1904?: boolean }): YmmsRow[] {
   return matrix.slice(1).map((cells, index) => {
     const at = (column: number | null) => (column === null ? "" : clean(cells[column]));
     const problems: string[] = [];
@@ -174,12 +193,12 @@ export function readYmmsRows(matrix: readonly string[][], mapping: YmmsMapping, 
 
     const birthText = at(mapping.birthDate);
     const birthDate = birthText ? ymmsBirthDateFrom(birthText, options) : null;
-    if (birthText && !birthDate) problems.push(`Birth date ${shown(birthText)} can't be read.`);
+    if (birthText && !birthDate) problems.push("The birth date can't be read.");
 
     const genderText = at(mapping.gender);
     const genderWord = fold(genderText);
     const gender = ["f", "female", "girl"].includes(genderWord) ? "FEMALE" as const : ["m", "male", "boy"].includes(genderWord) ? "MALE" as const : null;
-    if (genderText && !gender) problems.push(`Gender ${shown(genderText)} should be Female or Male.`);
+    if (genderText && !gender) problems.push("The gender should be Female or Male.");
 
     let role: ReturnType<typeof ymmsRoleFrom> = null;
     if (mapping.role === null) {
@@ -188,12 +207,16 @@ export function readYmmsRows(matrix: readonly string[][], mapping: YmmsMapping, 
       const roleText = at(mapping.role);
       role = roleText ? ymmsRoleFrom(roleText) : null;
       if (!roleText) problems.push("The role is blank.");
-      else if (!role) problems.push(`Role ${shown(roleText)} isn't recognised.`);
+      else if (!role) problems.push("The role isn't recognised.");
+    }
+
+    if (role?.attendeeType === "YOUTH" && birthDate && (ageOn(birthDate, options.today) ?? 0) >= 18) {
+      problems.push("This birth date makes them 18 or older, but the role is a youth. Check the birth date and role.");
     }
 
     const classText = at(mapping.classLevel);
     const parsed = ymmsClassFrom(classText);
-    if (parsed === undefined) problems.push(`Class ${shown(classText)} isn't recognised.`);
+    if (parsed === undefined) problems.push("The class isn't recognised.");
     const classLevel = parsed ?? null;
     if (role && classLevel) {
       const problem = rosterClassProblem("ADVENTURER", { attendeeType: role.attendeeType, classLevel });
@@ -211,6 +234,8 @@ export type YmmsExisting = {
   gender: string | null;
   classLevel: AnyClubClassLevel | null;
   birthDateNeeded: boolean;
+  /** The age on file, only for a member with no birth date. */
+  reportedAge: number | null;
 };
 
 export type YmmsStatus = "NEW" | "UPDATE" | "NEEDS_CHECK" | "SKIP";
@@ -241,7 +266,7 @@ export function planYmmsImport(
   rows: readonly YmmsRow[],
   existing: readonly YmmsExisting[],
   sameBirthDate: ReadonlyMap<number, readonly string[]>,
-  options: { canUpdate: boolean },
+  options: { canUpdate: boolean; today: string; otherYears?: ReadonlyMap<number, { clubYear: string; byNameOnly: boolean }> },
 ): YmmsStep[] {
   const byName = new Map<string, YmmsExisting[]>();
   for (const member of existing) {
@@ -264,15 +289,30 @@ export function planYmmsImport(
     const named = byName.get(key) ?? [];
     if (named.length === 0) {
       if (!row.birthDate) return step("NEEDS_CHECK", "New people need a birth date.");
+      // Adding them again would make a second record of the same person.
+      const elsewhere = options.otherYears?.get(row.line);
+      if (elsewhere) {
+        return step("NEEDS_CHECK", elsewhere.byNameOnly
+          ? `Someone with this name, with no birth date, is on the ${elsewhere.clubYear} roster. Check; if it's them, use carry-forward.`
+          : `Already on the ${elsewhere.clubYear} roster. Use carry-forward to bring them into another year.`);
+      }
       return step("NEW", "Will be added.");
     }
     if (!row.birthDate) return step("NEEDS_CHECK", "Someone with this name is on the roster, and the file has no birth date to tell them apart.");
 
     const exact = (sameBirthDate.get(row.line) ?? []).flatMap((id) => named.filter((member) => member.id === id));
     let match: YmmsExisting | undefined;
+    let byNameOnly = false;
     if (exact.length === 1) match = exact[0];
     else if (exact.length > 1) return step("NEEDS_CHECK", "More than one person on the roster has this name and birth date.");
-    else if (named.length === 1 && named[0]!.birthDateNeeded && namesInFile.get(key) === 1) match = named[0];
+    else if (named.length === 1 && named[0]!.birthDateNeeded && namesInFile.get(key) === 1) {
+      const age = named[0]!.reportedAge;
+      if (age !== null && Math.abs((ageOn(row.birthDate, options.today) ?? 0) - age) > 1) {
+        return step("NEEDS_CHECK", "Someone with this name is on the roster, but their age there doesn't fit this birth date. Check, then add or edit them by hand.");
+      }
+      match = named[0];
+      byNameOnly = true;
+    }
     else return step("NEEDS_CHECK", "Someone with this name is on the roster, and the birth dates don't settle whether it's the same person. Check, then add or edit them by hand.");
 
     if (claimed.has(match!.id)) return step("SKIP", "This person is already matched by an earlier row.");
@@ -293,6 +333,6 @@ export function planYmmsImport(
     const filled = [fill.birthDate ? "birth date" : "", fill.gender ? "gender" : "", fill.classLevel ? "class" : ""].filter(Boolean);
     if (filled.length === 0) return step("SKIP", `Already on the roster; nothing to add.${keptNote}`, member.id);
     if (!options.canUpdate) return step("NEEDS_CHECK", `Already on that year's roster, which can't be edited yet. Add the ${filled.join(", ")} once the year starts.`, member.id);
-    return step("UPDATE", `Will fill in the ${filled.join(", ")}.${keptNote}`, member.id, fill);
+    return step("UPDATE", `${byNameOnly ? "Matched by name only. " : ""}Will fill in the ${filled.join(", ")}.${keptNote}`, member.id, fill);
   });
 }

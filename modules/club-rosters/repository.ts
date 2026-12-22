@@ -44,7 +44,8 @@ export type RosterErrorCode =
   | "NOT_AN_ADULT"
   | "MARKED_NON_DRIVER"
   | "MEMBER_NOT_ACTIVE"
-  | "DATA_KEY_UNAVAILABLE";
+  | "DATA_KEY_UNAVAILABLE"
+  | "MEMBER_CHANGED";
 
 export class RosterOperationError extends Error {
   constructor(public readonly code: RosterErrorCode, message: string) {
@@ -276,8 +277,8 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
 }
 
 export type RosterAddOptions = {
-  /** "IMPORT": brought over from another system (#842). */
-  source?: "DIRECTOR" | "REGISTRATION" | "IMPORT";
+  /** "YMMS": brought over from YMMS (#842); kept apart from "IMPORT", which "move import to another year" moves. */
+  source?: "DIRECTOR" | "REGISTRATION" | "YMMS";
   sourceRegistrationId?: string | null;
   now?: Date;
   /** The family's answer to the youth director contact box on the form (#1685), youth only. Recorded with who added them and when. */
@@ -381,13 +382,22 @@ export async function updateRosterMember(
   input: RosterMemberUpdate,
   actor: Actor,
   now = new Date(),
-  options: { requireGender?: boolean } = {},
+  options: { requireGender?: boolean; onlyFillBlanks?: boolean } = {},
 ) {
   if (input.birthDate !== undefined) assertBirthDate(input.birthDate, now);
   // Set inside the transaction when the edit leaves the person as something other than an adult (#1640).
   let photoNoLongerAllowed = false;
   const result = await getPrisma().$transaction(async (tx) => {
+    // An import fills blanks only (#842): hold the row, so what is read here is what is written over.
+    if (options.onlyFillBlanks) await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${memberId} FOR UPDATE`;
     const member = await findMember(tx, organizationId, memberId);
+    if (options.onlyFillBlanks && (
+      (input.birthDate !== undefined && member.sealedBirthDate !== null)
+      || (input.gender !== undefined && member.gender !== null)
+      || (input.classLevel !== undefined && member.classLevel !== null)
+    )) {
+      throw new RosterOperationError("MEMBER_CHANGED", "Someone filled this in while the import ran, so it was left as it is.");
+    }
     // Emergency contacts can be changed on the current club year's row and on
     // next year's (#959: a director fixes a carried-forward contact in August,
     // not in September). A past year is history: a crafted request against

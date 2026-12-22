@@ -28,6 +28,10 @@ Name, birth date, gender, role (stored as a plain role word such as Adventurer, 
 Lamb to Helping Hand; Basic Staff Training or Master Guide for staff).
 
 - Someone already on the roster only has blanks filled in (birth date, gender, class). Nothing is overwritten.
+- Someone already on the club's roster for another club year (last, current or next) is not added again: the row
+  needs a check. Use carry-forward to bring them into a new year.
+- A person with no birth date on the roster is matched by name only, and only if their age there fits the file's birth
+  date to within a year. A youth whose birth date makes them 18 or older needs a check.
 - Next year's roster can be added to, but existing entries there can't be edited until the year starts.
 - Someone who was removed from that year's roster is not remembered: if they are in the file they show as New. Leave
   them out if they should stay removed.

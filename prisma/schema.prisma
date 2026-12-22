@@ -897,6 +897,8 @@ enum ClubRosterSource {
   IMPORT
   /// Created by the receiving club's director starting a club member transfer (#489).
   TRANSFER
+  /// Moved over from YMMS (#842). Not "IMPORT": moving a form 89 import to another year leaves these alone.
+  YMMS
 }
 
 /// A conference invite to become a club's director or deputy (#376). Created

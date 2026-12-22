@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The YMMS move for one Adventurer club (#842). Invented names only; no real export is used. */
 
-type Member = { id: string; firstName: string; lastName: string; birthDate: string; attendeeType: string; gender: string | null; classLevel: string | null; birthDateNeeded: boolean; role: string };
+type Member = { clubYear?: string; reportedAge?: number | null; id: string; firstName: string; lastName: string; birthDate: string; attendeeType: string; gender: string | null; classLevel: string | null; birthDateNeeded: boolean; role: string };
 
 const mocks = vi.hoisted(() => ({
   club: null as Record<string, unknown> | null,
@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const members = () => mocks.members as unknown as Member[];
+const inYear = (year: string) => members().filter((member) => (member.clubYear ?? "2026-27") === year);
 const client = {
   organization: { findUnique: () => Promise.resolve(mocks.club) },
   $executeRaw: () => Promise.resolve(0),
@@ -33,9 +34,9 @@ vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: 
 vi.mock("@/modules/organizations/access", () => ({ requireClubsAdministration: mocks.requireClubsAdministration }));
 vi.mock("@/modules/club-rosters/repository", () => ({
   RosterOperationError: class RosterOperationError extends Error {},
-  listRoster: () => Promise.resolve(members().map((member) => ({ ...member }))),
-  listRosterDuplicates: (_org: string, _year: string, first: string, last: string, birthDate: string) =>
-    Promise.resolve(members().filter((member) => member.firstName === first && member.lastName === last && member.birthDate === birthDate)),
+  listRoster: (_org: string, year: string) => Promise.resolve(inYear(year).map((member) => ({ ...member }))),
+  listRosterDuplicates: (_org: string, year: string, first: string, last: string, birthDate: string) =>
+    Promise.resolve(inYear(year).filter((member) => member.firstName === first && member.lastName === last && member.birthDate === birthDate)),
   addRosterMemberInTransaction: mocks.add,
   updateRosterMember: mocks.update,
 }));
@@ -54,7 +55,7 @@ const csv = (text: string) => new TextEncoder().encode(text);
 const mappingFor = (bytes: Uint8Array): YmmsMapping => readYmmsColumns(bytes).mapping;
 const input = (bytes = fixture, mapping = mappingFor(bytes), clubYear = YEAR) => ({ organizationId: "club-1", clubYear, bytes, mapping });
 const statuses = (rows: Array<{ line: number; status: string }>) => Object.fromEntries(rows.map((row) => [row.line, row.status]));
-const member = (overrides: Partial<Member>): Member => ({ id: `m${members().length + 1}`, firstName: "Ada", lastName: "Sample", birthDate: "2019-03-02", attendeeType: "YOUTH", gender: null, classLevel: null, birthDateNeeded: false, role: "Adventurer", ...overrides });
+const member = (overrides: Partial<Member>): Member => ({ id: `m${members().length + 1}`, firstName: "Ada", lastName: "Sample", birthDate: "2019-03-02", attendeeType: "YOUTH", gender: null, classLevel: null, birthDateNeeded: false, reportedAge: null, role: "Adventurer", ...overrides });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -116,6 +117,17 @@ describe("matching columns", () => {
     expect(ymmsBirthDateFrom("2031-01-01", { spreadsheet: false, today: TODAY })).toBeNull();
   });
 
+  it("counts a 1904-system workbook's dates from 1904", () => {
+    const book = zip({
+      "xl/workbook.xml": `<workbook><workbookPr date1904="1"/><sheets><sheet name="Members" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>`,
+      "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>DOB</t></is></c></row><row r="2"><c r="A2"><v>42064</v></c></row></sheetData></worksheet>`,
+    });
+    const sheet = readYmmsFile(book);
+    expect(sheet.date1904).toBe(true);
+    expect(ymmsBirthDateFrom("42064", { spreadsheet: true, date1904: true, today: TODAY })).toBe("2019-03-02");
+  });
+
   it("reads an .xlsx export", () => {
     const cell = (ref: string, text: string) => `<c r="${ref}" t="inlineStr"><is><t>${text}</t></is></c>`;
     const bytes = zip({
@@ -135,9 +147,11 @@ describe("preview", () => {
     expect(statuses(rows)).toEqual({ 2: "NEW", 3: "NEW", 4: "NEEDS_CHECK", 5: "NEEDS_CHECK", 6: "NEEDS_CHECK", 7: "NEW", 8: "NEEDS_CHECK" });
     expect(rows.find((row) => row.line === 3)).toMatchObject({ classLabel: "Builder" });
     expect(rows.find((row) => row.line === 4)!.reason).toMatch(/birth date/);
-    expect(rows.find((row) => row.line === 5)!.reason).toMatch(/Role "Mascot"/);
+    expect(rows.find((row) => row.line === 5)!.reason).toMatch(/role isn.t recognised/);
+    expect(JSON.stringify(rows)).not.toMatch(/Mascot|not a date/);
     expect(rows.find((row) => row.line === 6)!.reason).toMatch(/Explorer isn.t an Adventurer class/);
     expect(rows.find((row) => row.line === 8)!.reason).toMatch(/can't be read/);
+    expect(rows[0]).toMatchObject({ birthDate: "2019-03-02", age: 7 });
     expect(JSON.stringify(rows)).not.toMatch(/Imaginary|peanut|Cover Co|Cleared|Pat/);
   });
 
@@ -175,6 +189,50 @@ describe("preview", () => {
   });
 });
 
+describe("another club year, ages and names", () => {
+  const one = csv("First Name,Last Name,Birth Date,Role\nAda,Sample,2019-03-02,Adventurer\n");
+
+  it("never adds a second record of someone on another year's roster", async () => {
+    mocks.members = [member({})];
+    for (const year of ["2027-28", "2026-27"]) {
+      mocks.members = [member({ clubYear: year === "2027-28" ? "2026-27" : "2027-28" })];
+      const { rows } = await previewYmmsImport(input(one, mappingFor(one), year), NOW);
+      expect(rows[0]).toMatchObject({ status: "NEEDS_CHECK", reason: expect.stringMatching(/carry-forward/) });
+    }
+    mocks.members = [member({ clubYear: "2025-26", birthDate: "", birthDateNeeded: true })];
+    expect((await previewYmmsImport(input(one), NOW)).rows[0]!.reason).toMatch(/no birth date, is on the 2025-26 roster/);
+    mocks.members = [member({ clubYear: "2025-26", birthDate: "2012-01-01" })];
+    expect((await previewYmmsImport(input(one), NOW)).rows[0]!.status).toBe("NEW");
+  });
+
+  it("checks a name-only match against the age on file, and says it matched by name only", async () => {
+    mocks.members = [member({ birthDate: "", birthDateNeeded: true, reportedAge: 12 })];
+    expect((await previewYmmsImport(input(one), NOW)).rows[0]).toMatchObject({ status: "NEEDS_CHECK", reason: expect.stringMatching(/age there doesn't fit/) });
+    mocks.members = [member({ birthDate: "", birthDateNeeded: true, reportedAge: 8 })];
+    expect((await previewYmmsImport(input(one), NOW)).rows[0]).toMatchObject({ status: "UPDATE", reason: expect.stringMatching(/^Matched by name only/) });
+  });
+
+  it("flags a youth whose birth date makes them an adult", async () => {
+    const adult = csv("First Name,Last Name,Birth Date,Role\nAda,Sample,1990-03-02,Adventurer\n");
+    expect((await previewYmmsImport(input(adult), NOW)).rows[0]).toMatchObject({ status: "NEEDS_CHECK", reason: expect.stringMatching(/18 or older/) });
+  });
+
+  it("blocks more sensitive headers", () => {
+    for (const header of ["Blood Type", "Asthma", "Allergy List", "Notes", "Parent Name", "ParentFirstName", "Guardian", "Mother", "Zipcode", "ZipCode", "HomeState", "Cell", "Comments"]) {
+      expect(isBlockedHeader(header), header).toBe(true);
+    }
+    for (const header of ["First Name", "Birth Date", "Middle Name", "Member Type", "Class"]) expect(isBlockedHeader(header), header).toBe(false);
+  });
+
+  it("answers locked birth dates plainly", async () => {
+    const { DataKeyUnavailableError } = await import("@/lib/secret-box");
+    const { clubImportApiError } = await import("@/modules/club-imports/api-errors");
+    const response = clubImportApiError(new DataKeyUnavailableError(), "Importing");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "DATA_KEY_UNAVAILABLE" });
+  });
+});
+
 describe("apply", () => {
   const apply = async (excluded: number[] = []) => {
     const { fingerprint } = await previewYmmsImport(input(), NOW);
@@ -185,7 +243,7 @@ describe("apply", () => {
     const result = await apply([3]);
     expect(result).toMatchObject({ added: 2, updated: 0, failed: 0, leftOut: 1, notImported: 4 });
     expect(mocks.add.mock.calls[0]![3]).toEqual({ firstName: "Ada", lastName: "Sample", birthDate: "2019-03-02", attendeeType: "YOUTH", role: "Adventurer", classLevel: "BUSY_BEE", gender: "FEMALE" });
-    expect(mocks.add.mock.calls[0]![5]).toMatchObject({ source: "IMPORT" });
+    expect(mocks.add.mock.calls[0]![5]).toMatchObject({ source: "YMMS" });
     expect(mocks.add.mock.calls[1]![3]).toMatchObject({ attendeeType: "STAFF", role: "Counselor", classLevel: null });
     const audit = JSON.stringify(mocks.writeAuditLog.mock.calls);
     expect(audit).toContain("CLUB_ROSTER_YMMS_IMPORTED");

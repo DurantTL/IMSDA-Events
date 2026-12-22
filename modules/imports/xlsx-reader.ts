@@ -279,6 +279,14 @@ function tabNamesByPath(workbook: string, relationships: string) {
   return names;
 }
 
+/** Whether the workbook counts its dates from 1904 (an older Mac setting) rather than 1900. */
+export function xlsxUses1904Dates(bytes: Uint8Array): boolean {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const entry = listZip(buffer).find((item) => item.name === "xl/workbook.xml");
+  if (!entry) return false;
+  return /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](?:1|true)["']/.test(readZipEntry(buffer, entry, { left: 2_000_000 }));
+}
+
 /** Each worksheet as its tab name and raw cells; rows with nothing in them are dropped. */
 export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {}): Array<{ name: string; matrix: string[][] }> {
   const maxLength = options.maxCellLength ?? Number.MAX_SAFE_INTEGER;

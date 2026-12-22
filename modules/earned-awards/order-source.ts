@@ -383,10 +383,10 @@ function requireNotFuture(completedOn: string, now: Date) {
   }
 }
 
-/** Class insignia needs of one person and class: the ones keyed `class:<person>:<level>:<item>`. */
 /** Class completions are only ever written with Pathfinder classes (`memberClassLevelParamSchema`). */
 const pathfinderCompletions = <Row extends { classLevel: unknown }>(rows: Row[]) => rows as Array<Row & { classLevel: ClubClassLevel }>;
 
+/** Class insignia needs of one person and class: the ones keyed `class:<person>:<level>:<item>`. */
 const classNeedWhere = (organizationId: string, personId: string, classLevel: ClubClassLevel) => ({
   organizationId,
   sourceType: "AWARD" as const,
