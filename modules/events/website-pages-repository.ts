@@ -77,7 +77,7 @@ export async function createEventWebsitePage(eventId: string, input: { title: st
       const base = eventWebsitePageSlugFrom(input.title);
       if (!base) throw new EventWebsitePageError("PAGE_ADDRESS_NEEDED", "Type an address for this page.", "slug");
       slug = base;
-      for (let number = 2; taken.has(slug); number += 1) slug = `${base.slice(0, 56)}-${number}`;
+      for (let number = 2; taken.has(slug); number += 1) slug = `${base.slice(0, 56).replace(/-+$/, "")}-${number}`;
     }
     const position = pages.reduce((last, page) => Math.max(last, page.position), -1) + 1;
     const page = await tx.eventWebsitePage.create({ data: { eventId, title: input.title, slug, position }, select: pageSelect });
@@ -100,6 +100,9 @@ export async function updateEventWebsitePage(
     await lockEvent(tx, eventId);
     const current = await tx.eventWebsitePage.findFirst({ where: { id: pageId, eventId }, select: pageSelect });
     if (!current) throw notFound();
+    // Nothing to change: no write and no audit row.
+    const changed = (["title", "slug", "isPublished"] as const).some((key) => input[key] !== undefined && input[key] !== current[key]);
+    if (!changed) return current;
     if (input.slug !== undefined && input.slug !== current.slug) {
       const clash = await tx.eventWebsitePage.findFirst({ where: { eventId, slug: input.slug, id: { not: pageId } }, select: { id: true } });
       if (clash) throw addressTaken();

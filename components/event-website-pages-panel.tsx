@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Eye, EyeOff, FileText, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   EVENT_WEBSITE_PAGE_LIMIT,
@@ -50,6 +50,11 @@ export function EventWebsitePagesPanel({
   /** The control whose change is being saved, so only that one says so (B10). */
   const [saving, setSaving] = useState("");
   const busy = saving !== "";
+  /** Set at once, so a second press before the next render does nothing. Buttons stay enabled so focus is not lost. */
+  const inFlight = useRef(false);
+  /** The element to focus after the next render; a new object each time, so the same one can be asked for again. */
+  const [focusTarget, setFocus] = useState<{ id: string } | null>(null);
+  const setFocusTarget = (id: string) => setFocus({ id });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [issues, setIssues] = useState<{ add: Issues; edit: Issues }>({ add: {}, edit: {} });
@@ -58,6 +63,9 @@ export function EventWebsitePagesPanel({
   const dirty = adding.title !== "" || adding.slug !== ""
     || Boolean(editing && current && (editing.title !== current.title || editing.slug !== current.slug));
   useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    if (focusTarget) document.getElementById(focusTarget.id)?.focus();
+  }, [focusTarget]);
 
   function reset() {
     setError("");
@@ -81,6 +89,7 @@ export function EventWebsitePagesPanel({
   }
 
   async function send(control: string, path: string, method: SubmitJsonMethod, body: unknown): Promise<Result & { ok: boolean }> {
+    inFlight.current = true;
     setSaving(control);
     try {
       const response = await submitJson(`/api/events/${eventId}/content/pages${path}`, body, { method });
@@ -92,13 +101,14 @@ export function EventWebsitePagesPanel({
     } catch (caught) {
       return { ok: false, message: caught instanceof Error ? caught.message : "The pages could not be saved." };
     } finally {
+      inFlight.current = false;
       setSaving("");
     }
   }
 
   async function add(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     reset();
     const parsed = eventWebsitePageCreateSchema.safeParse(adding);
     if (!parsed.success) {
@@ -111,12 +121,14 @@ export function EventWebsitePagesPanel({
       return;
     }
     setAdding(empty);
+    // At the limit the add form goes away, so focus moves to the panel heading.
+    if ((result.pages?.length ?? 0) >= EVENT_WEBSITE_PAGE_LIMIT) setFocusTarget("event-pages-title");
     setNotice("Added the page. Edit its content, then publish it.");
   }
 
   async function rename(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !editing) return;
+    if (inFlight.current || !editing) return;
     reset();
     const parsed = eventWebsitePageUpdateSchema.safeParse({ title: editing.title, slug: editing.slug });
     if (!parsed.success) {
@@ -128,11 +140,30 @@ export function EventWebsitePagesPanel({
       refuse("edit", result.issues ?? [], result.message!);
       return;
     }
-    setEditing(null);
+    closeRename(editing.id);
     setNotice("Saved the page.");
   }
 
+  function closeRename(pageId: string) {
+    setEditing(null);
+    setFocusTarget(`website-page-${pageId}-rename`);
+  }
+
+  function startRename(page: EventWebsitePageRecord) {
+    if (inFlight.current) return;
+    reset();
+    // Typed changes to another page are kept, not thrown away.
+    if (editing && current && editing.id !== page.id && (editing.title !== current.title || editing.slug !== current.slug)) {
+      setError(`Save or cancel your changes to "${current.title}" first.`);
+      setFocusTarget("website-page-edit-title");
+      return;
+    }
+    setEditing({ id: page.id, title: page.title, slug: page.slug });
+    setFocusTarget("website-page-edit-title");
+  }
+
   async function setPublished(page: EventWebsitePageRecord) {
+    if (inFlight.current) return;
     reset();
     const result = await send(`publish:${page.id}`, `/${page.id}`, "PATCH", { isPublished: !page.isPublished });
     if (!result.ok) setError(result.message!);
@@ -140,15 +171,24 @@ export function EventWebsitePagesPanel({
   }
 
   async function move(index: number, delta: number) {
+    const target = index + delta;
+    if (inFlight.current || target < 0 || target >= pages.length) return;
     reset();
     const ids = pages.map((page) => page.id);
     const [id] = ids.splice(index, 1);
-    ids.splice(index + delta, 0, id!);
+    ids.splice(target, 0, id!);
     const result = await send("order", "/order", "PUT", { pageIds: ids });
-    if (!result.ok) setError(result.message!);
+    if (!result.ok) {
+      setError(result.message!);
+      return;
+    }
+    // Moving can take focus with it; a page now first or last keeps it on the arrow that still works.
+    const direction = target === 0 ? "down" : target === ids.length - 1 ? "up" : delta < 0 ? "up" : "down";
+    setFocusTarget(`website-page-${id}-${direction}`);
   }
 
   async function remove(page: EventWebsitePageRecord) {
+    if (inFlight.current) return;
     setRemoveError("");
     reset();
     const result = await send("remove", `/${page.id}`, "DELETE", {});
@@ -158,6 +198,7 @@ export function EventWebsitePagesPanel({
     }
     if (editing?.id === page.id) setEditing(null);
     setRemoving(null);
+    setFocusTarget("event-pages-title");
     setNotice(`Removed "${page.title}".`);
   }
 
@@ -184,7 +225,7 @@ export function EventWebsitePagesPanel({
     <section className={`panel ${styles.panel}`} id="event-content-pages" aria-labelledby="event-pages-title">
       <div className="section-heading">
         <div>
-          <h2 id="event-pages-title">Website pages</h2>
+          <h2 id="event-pages-title" tabIndex={-1}>Website pages</h2>
           <p>
             Up to {EVENT_WEBSITE_PAGE_LIMIT} extra pages for the event website. Visitors open a page only while the event
             website is on and the page is published, and see its published sections. Add a menu item above to link to it.
@@ -208,8 +249,8 @@ export function EventWebsitePagesPanel({
               <form className="form-stack" onSubmit={rename} noValidate>
                 {fields("edit", editing, (next) => setEditing({ ...next, id: page.id }))}
                 <div className={styles.actions}>
-                  <button className="secondary-button" type="submit" disabled={busy}>{saving === "rename" ? "Saving…" : "Save title and address"}</button>
-                  <button className="secondary-button" type="button" onClick={() => { setEditing(null); reset(); }}>Cancel</button>
+                  <button className="secondary-button" type="submit" aria-disabled={busy}>{saving === "rename" ? "Saving…" : "Save title and address"}</button>
+                  <button className="secondary-button" type="button" onClick={() => { if (inFlight.current) return; reset(); closeRename(page.id); }}>Cancel</button>
                 </div>
               </form>
             ) : (
@@ -217,14 +258,14 @@ export function EventWebsitePagesPanel({
                 <Link className="secondary-button" href={`/more/event-content?event=${encodeURIComponent(eventId)}&page=${encodeURIComponent(page.id)}`} aria-label={`Edit content of ${page.title}`}>
                   <FileText size={15} aria-hidden="true" /> Edit content
                 </Link>
-                <button className="secondary-button" type="button" aria-label={`Rename ${page.title}`} onClick={() => { reset(); setEditing({ id: page.id, title: page.title, slug: page.slug }); }}>
+                <button className="secondary-button" type="button" id={`website-page-${page.id}-rename`} aria-label={`Rename ${page.title}`} onClick={() => startRename(page)}>
                   <Pencil size={15} aria-hidden="true" /> Rename
                 </button>
-                <button className="secondary-button" type="button" disabled={busy} aria-label={`${page.isPublished ? "Unpublish" : "Publish"} ${page.title}`} onClick={() => void setPublished(page)}>
+                <button className="secondary-button" type="button" aria-disabled={busy} aria-label={`${page.isPublished ? "Unpublish" : "Publish"} ${page.title}`} onClick={() => void setPublished(page)}>
                   {page.isPublished ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />} {saving === `publish:${page.id}` ? "Saving…" : page.isPublished ? "Unpublish" : "Publish"}
                 </button>
-                <button className="secondary-button icon-only" type="button" aria-label={`Move ${page.title} up`} disabled={busy || index === 0} onClick={() => void move(index, -1)}><ArrowUp aria-hidden="true" size={16} /></button>
-                <button className="secondary-button icon-only" type="button" aria-label={`Move ${page.title} down`} disabled={busy || index === pages.length - 1} onClick={() => void move(index, 1)}><ArrowDown aria-hidden="true" size={16} /></button>
+                <button className="secondary-button icon-only" type="button" id={`website-page-${page.id}-up`} aria-label={`Move ${page.title} up`} aria-disabled={busy} disabled={index === 0} onClick={() => void move(index, -1)}><ArrowUp aria-hidden="true" size={16} /></button>
+                <button className="secondary-button icon-only" type="button" id={`website-page-${page.id}-down`} aria-label={`Move ${page.title} down`} aria-disabled={busy} disabled={index === pages.length - 1} onClick={() => void move(index, 1)}><ArrowDown aria-hidden="true" size={16} /></button>
                 <button className="secondary-button icon-only" type="button" aria-label={`Remove ${page.title}`} onClick={() => { setRemoveError(""); setRemoving(page); }}><Trash2 aria-hidden="true" size={16} /></button>
               </div>
             )}
@@ -235,7 +276,7 @@ export function EventWebsitePagesPanel({
         <form className="form-stack" onSubmit={add} noValidate>
           {fields("add", adding, setAdding)}
           <div className={styles.actions}>
-            <button className="secondary-button" type="submit" disabled={busy}><Plus size={15} aria-hidden="true" /> {saving === "add" ? "Saving…" : "Add page"}</button>
+            <button className="secondary-button" type="submit" aria-disabled={busy}><Plus size={15} aria-hidden="true" /> {saving === "add" ? "Saving…" : "Add page"}</button>
           </div>
         </form>
       ) : (

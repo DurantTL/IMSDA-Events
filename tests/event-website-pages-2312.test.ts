@@ -144,6 +144,14 @@ describe("managing pages", () => {
     await expect(addPage("Ninth")).rejects.toMatchObject({ code: "PAGE_LIMIT" });
   });
 
+  it("never ends a numbered address in a doubled hyphen when the title is long", async () => {
+    const title = `${"a".repeat(55)} bbbb`;
+    await addPage(title);
+    const second = await addPage(title);
+    expect(second.slug).toBe(`${"a".repeat(55)}-2`);
+    expect(eventWebsitePageSlugSchema.safeParse(second.slug).success).toBe(true);
+  });
+
   it("starts unpublished, then publishes, renames, reorders and removes, each audited", async () => {
     const one = await addPage("One");
     const two = await addPage("Two");
@@ -155,6 +163,9 @@ describe("managing pages", () => {
     expect((await reorderEventWebsitePages("event-1", [two.id, one.id], "user-1")).map((page) => page.title)).toEqual(["Two", "First"]);
     await expect(reorderEventWebsitePages("event-1", [two.id], "user-1")).rejects.toMatchObject({ code: "PAGE_ORDER_STALE" });
     await removeEventWebsitePage("event-1", two.id, "user-1", { isSystemAdmin: false });
+    // An empty or unchanged change writes no row.
+    await updateEventWebsitePage("event-1", one.id, {}, "user-1");
+    await updateEventWebsitePage("event-1", one.id, { title: "First", slug: "first", isPublished: true }, "user-1");
     expect(db.audits.map((audit) => audit.action)).toEqual([
       "EVENT_WEBSITE_PAGE_CREATED", "EVENT_WEBSITE_PAGE_CREATED", "EVENT_WEBSITE_PAGE_PUBLISHED",
       "EVENT_WEBSITE_PAGE_RENAMED", "EVENT_WEBSITE_PAGES_REORDERED", "EVENT_WEBSITE_PAGE_REMOVED",
