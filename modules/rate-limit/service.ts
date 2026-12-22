@@ -1253,6 +1253,26 @@ export async function checkClubUnitsRateLimit(
 }
 
 /**
+ * A club leader adding, changing or deleting a unit scoring item, or saving a meeting's unit scores (#494): per client, per
+ * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry.
+ */
+export async function checkClubUnitScoringRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-unit-scoring-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-unit-scoring-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-unit-scoring.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-unit-scoring.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-unit-scoring.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader adding, changing or deleting an equipment item, lending it or taking it back (#1699): per client, per
  * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry,
  * and the limits only stop scripted hammering.
