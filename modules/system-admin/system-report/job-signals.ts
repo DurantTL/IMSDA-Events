@@ -244,6 +244,15 @@ export function clubDraftReminderFields(key: string, run: JobRun, readAt: Date):
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A reminder that failed is tried again on the next sweep.` : text);
 }
 
+export function parentSignupNoticeFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the held parent sign-up notices");
+  if (problem) return problem;
+  const c = counts(run, ["events", "queued", "failed"]);
+  if (!c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  const text = `${c.events} ended ${c.events === 1 ? "event" : "events"} told, ${c.queued} emails queued, ${c.failed} failed.`;
+  return ranFields(key, run, c.failed > 0 ? "watch" : "ok", text);
+}
+
 export function clubCalendarReminderFields(key: string, run: JobRun, readAt: Date): Fields {
   const problem = runProblem(key, run, readAt, "the club calendar reminders");
   if (problem) return problem;

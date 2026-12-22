@@ -2075,6 +2075,28 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
   ], configuration);
 }
 
+/** A parent sign-up link (#485): guessing the registration key is bounded by the per-link budget. */
+export const parentSignupBudgets = {
+  read: { client: 120, token: 600, clientToken: 60 },
+  submit: { client: 20, token: 60, clientToken: 12 },
+} as const;
+
+export async function checkParentSignupRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof parentSignupBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("parent-signup-token", token, configuration);
+  const budget = parentSignupBudgets[operation];
+  return evaluate([
+    { policy: `parent-signup.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `parent-signup.${operation}.token`, limit: budget.token, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+    { policy: `parent-signup.${operation}.client-token`, limit: budget.clientToken, windowSeconds: fifteenMinutes, identifierHashes: [client, tokenHash] },
+  ], configuration);
+}
+
 /** Requests one outside API key may make (#124). */
 export const externalApiKeyBudget = { limit: 120, windowSeconds: 60 } as const;
 

@@ -21,6 +21,18 @@ describe("public event page: frame-src for embeds (#816)", () => {
     expect(sources.filter((source) => !baseline.includes(source)).sort()).toEqual([...embedFrameOrigins].sort());
   });
 
+  it("admits them on extra event pages and on the private preview of both (#2312)", () => {
+    const expected = frameSources(policyFor("/events/synthetic-event"));
+    for (const pathname of [
+      "/events/synthetic-event/pages/packing-list",
+      "/events/synthetic-event/pages/packing-list/",
+      "/event-preview/synthetic-token",
+      "/event-preview/synthetic-token/pages/packing-list",
+    ]) {
+      expect(frameSources(policyFor(pathname)), pathname).toEqual(expected);
+    }
+  });
+
   it("keeps the rest of the policy on the event page as locked as everywhere else", () => {
     const eventPolicy = policyFor("/events/synthetic-event");
     const sitePolicy = policyFor("/clubs-not-a-page");
@@ -36,6 +48,11 @@ describe("public event page: frame-src for embeds (#816)", () => {
       "/",
       "/events",
       "/events/synthetic-event/extra",
+      "/events/synthetic-event/forms/synthetic-form",
+      "/events/synthetic-event/pages",
+      "/events/synthetic-event/pages/packing-list/extra",
+      "/event-preview/synthetic-token/pages",
+      "/event-preview/synthetic-token/other",
       "/register/synthetic-event/general",
       "/register/synthetic-event/group",
       "/account",

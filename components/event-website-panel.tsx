@@ -8,6 +8,7 @@ import {
   EVENT_WEBSITE_LABEL_MAX,
   EVENT_WEBSITE_MENU_LIMIT,
   eventWebsiteInputSchema,
+  menuPageNote,
   menuSectionNote,
   type EventWebsiteInput,
   type EventWebsiteMenuType,
@@ -21,6 +22,7 @@ import styles from "@/components/event-website-panel.module.css";
 const typeLabels: Record<EventWebsiteMenuType, string> = {
   REGISTER: "Registration",
   SECTION: "A section on this page",
+  PAGE: "An extra page",
   HELP: "Help and contact",
   URL: "A web address",
 };
@@ -38,9 +40,14 @@ export function EventWebsitePanel({
   initial,
   everSaved,
   sections,
+  pages = [],
   hasPublishedLook,
   onDirtyChange,
+  onSaved,
 }: {
+  /** The extra pages (#2312) a menu item can point at. */
+  pages?: ReadonlyArray<{ id: string; title: string; isPublished: boolean }>;
+  onSaved?: (saved: EventWebsiteInput) => void;
   eventId: string;
   initial: EventWebsiteInput;
   /** False until the settings have been saved once: the first save is allowed with nothing changed, so it can be previewed. */
@@ -123,6 +130,7 @@ export function EventWebsitePanel({
       setSaved(next);
       setStored(true);
       setValue(next);
+      onSaved?.(next);
       setNotice(next.isEnabled ? "Saved. The public event page now shows the event website." : "Saved. The event website is off.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The event website could not be saved.");
@@ -171,7 +179,9 @@ export function EventWebsitePanel({
             const labelError = fieldError(index, "label");
             const valueError = fieldError(index, "value");
             const missing = item.type === "SECTION" && item.value !== "" && !choices.some((section) => section.title === item.value);
-            const note = item.type === "SECTION" && item.value !== "" ? menuSectionNote(item.value, sections) : null;
+            const note = item.value === "" ? null
+              : item.type === "SECTION" ? menuSectionNote(item.value, sections)
+                : item.type === "PAGE" ? menuPageNote(item.value, pages) : null;
             return (
               <li className={styles.item} key={index}>
                 <label>
@@ -182,7 +192,7 @@ export function EventWebsitePanel({
                 <label>
                   Goes to
                   <select value={item.type} onChange={(event) => setItem(index, { type: event.target.value as EventWebsiteMenuType, value: "" })}>
-                    {(Object.keys(typeLabels) as EventWebsiteMenuType[]).map((type) => <option key={type} value={type}>{typeLabels[type]}</option>)}
+                    {(Object.keys(typeLabels) as EventWebsiteMenuType[]).filter((type) => type !== "PAGE" || pages.length > 0 || item.type === "PAGE").map((type) => <option key={type} value={type}>{typeLabels[type]}</option>)}
                   </select>
                 </label>
                 {item.type === "SECTION" && (
@@ -198,6 +208,18 @@ export function EventWebsitePanel({
                     <FieldError id={`${fieldId(index, "value")}-error`}>{valueError}</FieldError>
                     {note && <small className={styles.note} id={`${fieldId(index, "value")}-note`}>{note}</small>}
                     {choices.length === 0 && <small>Add and save a section above first.</small>}
+                  </label>
+                )}
+                {item.type === "PAGE" && (
+                  <label>
+                    Page
+                    <select {...fieldErrorProps(`${fieldId(index, "value")}-error`, valueError, note ? `${fieldId(index, "value")}-note` : undefined)} id={fieldId(index, "value")} value={item.value} onChange={(event) => setItem(index, { value: event.target.value })}>
+                      <option value="">Choose a page</option>
+                      {item.value !== "" && !pages.some((page) => page.id === item.value) && <option value={item.value}>A removed page</option>}
+                      {pages.map((page) => <option key={page.id} value={page.id}>{page.title}{page.isPublished ? "" : " (not published yet)"}</option>)}
+                    </select>
+                    <FieldError id={`${fieldId(index, "value")}-error`}>{valueError}</FieldError>
+                    {note && <small className={styles.note} id={`${fieldId(index, "value")}-note`}>{note}</small>}
                   </label>
                 )}
                 {item.type === "URL" && (
