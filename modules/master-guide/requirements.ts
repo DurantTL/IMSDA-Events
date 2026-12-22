@@ -68,7 +68,7 @@ const nad2024: MasterGuideEdition = {
         one("pre.baptized-member", "1", "Be a baptized member, in regular standing, of the Seventh-day Adventist Church."),
         one("pre.recommendation", "2", "Have a written recommendation from your local church pastor, elder or clerk stating that you are a baptized member in regular standing. Include it in your portfolio."),
         one("pre.age", "3", "Be at least 16 to start the leadership course and at least 18 at completion."),
-        one("pre.screening", "4", "Be currently approved by your Conference's child protection screening verification. Under 18: no background check, but you must be supervised by an adult when working with minors."),
+        one("pre.screening", "4", "Be currently approved by your Conference's child protection screening verification. Under 18: Sterling Volunteers is not required, but you must be supervised by an adult when working with minors."),
         one("pre.mentor-discussion", "5", "With your mentor, prayerfully discuss what it means to be a Master Guide and why you want to become one. Include a one-page report or a two-minute video in your portfolio."),
         choose("pre.basic-staff", "6", 1, "For one of the following, attend the eight seminars and receive the certification:", lines("pre.basic-staff", [
           ["adventurer", "Adventurer Club Basic Staff"],
@@ -211,7 +211,7 @@ const nad2024: MasterGuideEdition = {
       items: [
         "Have a written recommendation from your local pastor, head elder or church clerk, stating that you are a baptized member in regular standing.",
         "Complete all requirements of the Master Guide curriculum and pass a portfolio review (see Manual) conducted by your Conference.",
-        "Have a current Child Protection Course and background check and be approved by your Conference.",
+        "Have a current Child Protection Course and Sterling Volunteers approval and be approved by your Conference.",
       ],
     },
     {
