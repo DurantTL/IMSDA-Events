@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { anyClubClassLevelLabels } from "@/modules/club-rosters/domain";
 import { getHonorRequirements } from "@/modules/requirements/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { currentCheckStateForPerson, namesAgree } from "@/modules/background-checks/repository";
@@ -725,7 +725,7 @@ export async function getInstructorClassInfo(accountId: string, offeringId: stri
   return {
     capacity: offering.capacity,
     minimumAge: offering.minimumAge,
-    minimumClassLevel: offering.minimumClassLevel ? clubClassLevelLabels[offering.minimumClassLevel] : null,
+    minimumClassLevel: offering.minimumClassLevel ? anyClubClassLevelLabels[offering.minimumClassLevel] : null,
     requirementNote: offering.requirementNote,
     prerequisites: offering.prerequisites.map((row) => row.honor.name).sort((a, b) => a.localeCompare(b)),
     honors: await Promise.all(offering.honors.map(async ({ honor }) => ({ ...honor, requirements: await getHonorRequirements(honor.id) }))),
