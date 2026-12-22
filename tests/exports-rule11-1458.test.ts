@@ -123,7 +123,10 @@ const read = (file: string) => readFileSync(file, "utf8");
 /** Server files that send a CSV and are not on the shared helper, with the reason. */
 const csvResponseAllowlist: Record<string, string> = {};
 /** .tsx files that link to a CSV export endpoint without ExportLink, with the reason. */
-const exportLinkAllowlist: Record<string, string> = {};
+const exportLinkAllowlist: Record<string, string> = {
+  "components/attendee-event-photos.tsx": "Opens one photo to look at, not an export (#314).",
+  "components/event-photo-moderation.tsx": "Opens one photo to look at before deciding, not an export (#314).",
+};
 
 describe("every CSV download is named and sent the same way, rule B11 (#1458)", () => {
   const server = [...files(path.join(root, "app"), /\.ts$/), ...files(path.join(root, "modules"), /\.ts$/)].filter((file) => !file.endsWith("export-response.ts"));

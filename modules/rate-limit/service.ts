@@ -746,6 +746,26 @@ export async function checkAttendeeCommunityPostRateLimit(
   }], configuration);
 }
 
+/** Event photo uploads and takedown requests (#314), per account and event. */
+export async function checkAttendeeEventPhotoRateLimit(
+  request: Request,
+  accountId: string,
+  eventId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const accountEvent = hashRateLimitIdentifier(
+    "attendee-event-photo-account-event",
+    `${accountId}\u0000${eventId}`,
+    configuration,
+  );
+  return evaluate([{
+    policy: "attendee.event-photo.account",
+    limit: 40,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [accountEvent],
+  }], configuration);
+}
+
 /**
  * Entering an authenticator code to open club rosters (#356). Tight on the
  * account because a six-digit code is guessable given enough tries.

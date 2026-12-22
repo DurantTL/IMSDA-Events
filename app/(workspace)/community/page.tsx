@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { MessagesSquare } from "lucide-react";
 import { AccessRestricted } from "@/components/access-restricted";
+import { EventPhotoModeration } from "@/components/event-photo-moderation";
+import { getStaffEventPhotos } from "@/modules/event-photos/repository";
 import { CommunicationsTabs } from "@/components/communications-tabs";
 import { PageHeader } from "@/components/page-header";
 import { CommunityModerationWorkspace } from "@/components/community-moderation-workspace";
@@ -40,6 +42,8 @@ export default async function CommunityPage({
       </>
     );
   }
+  // Event photo reviews and takedown requests share this moderation area (#314); null when that module is off.
+  const photos = await getStaffEventPhotos(event.id);
   return (
     <section className="page-stack community-workspace">
       <PageHeader
@@ -52,6 +56,7 @@ export default async function CommunityPage({
         )}
         below={<CommunicationsTabs current="community" eventId={event.id} />}
       />
+      {photos && <EventPhotoModeration queue={photos} />}
       <CommunityModerationWorkspace community={community} />
     </section>
   );
