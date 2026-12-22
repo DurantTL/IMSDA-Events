@@ -1785,6 +1785,20 @@ model EventContentSection {
   @@index([isPublished, scheduledPublishAt])
 }
 
+/// An event's own website look on its public page (#2288). One row per event, made when staff first save the settings.
+/// `menu` is `[{ "label": string, "type": "REGISTER" | "HELP" | "SECTION" | "URL", "value": string }]`, checked by
+/// modules/events/website.ts on save and again on read. Colors, fonts, logo and header photo are the event's
+/// published registration look; nothing here holds markup or styles.
+model EventWebsite {
+  eventId   String   @id
+  isEnabled Boolean  @default(false)
+  menu      Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
 /// A private link to an event page's unpublished changes (#1514). Only the hash of the token is stored. At most one
 /// link per event is active: creating one revokes the last in the same transaction. Expires 14 days after creation.
 model EventPagePreviewLink {
@@ -2207,6 +2221,7 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  website              EventWebsite?
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]

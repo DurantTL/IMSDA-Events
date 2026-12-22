@@ -36,6 +36,7 @@ const allowlist: Record<string, string> = {
   "components/club-form-alert-recipients.tsx": "one field",
   "components/block-builder-drafts.tsx": "one field",
   "components/desk-location-select.tsx": "saves instantly / autosave",
+  "components/event-website-panel.tsx": "reports its unsaved state to EventContentWorkspace, whose guard covers both",
   "components/forms-create/forms-create-section.tsx": "navigation only: picks an event, nothing is saved",
   "components/health-import-workspace.tsx": "one field",
   "components/health-privacy-acknowledgment.tsx": "action button only, no typed fields",

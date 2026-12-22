@@ -46,6 +46,7 @@ export default async function EventPreviewPage({ params }: PreviewPageProps) {
       banner={(
         <p className={styles.banner} role="status">
           <strong>Preview</strong> — includes changes that are not published yet; this link expires {expiryLabel(link.expiresAt)}.
+          {landing.website && !landing.website.isEnabled && <> The event website is off, so visitors still see the standard page.</>}
           {draftTitles.length > 0 && <> Not published yet: {draftTitles.join(", ")}.</>}
         </p>
       )}
