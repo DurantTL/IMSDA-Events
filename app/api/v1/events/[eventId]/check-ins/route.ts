@@ -5,6 +5,7 @@ import { checkInFromApi } from "@/modules/external-api/check-in";
 import { externalApiListRoute } from "@/modules/external-api/list-route";
 import { apiIdPattern, listApiCheckIns } from "@/modules/external-api/resources";
 import { externalApiRoute } from "@/modules/external-api/route";
+import { sealHealthSnapshotAfterCheckIn } from "@/modules/health-records/snapshot-hooks";
 
 export const GET = externalApiListRoute("checkins:read", "check-ins", listApiCheckIns);
 
@@ -38,6 +39,8 @@ export const POST = externalApiRoute("checkins:write", async (request, credentia
     await recordApiCheckInRefused(credential, code);
     return apiErrorResponse(status, code, message);
   }
+  // As at the desk (#924). It answers nothing, so none of it reaches the caller.
+  await sealHealthSnapshotAfterCheckIn(credential.eventId, result.attendeeId);
   return Response.json(
     { data: { attendeeId: result.attendeeId, state: "CHECKED_IN", checkedInAt: result.checkedInAt, alreadyCheckedIn: result.alreadyCheckedIn } },
     { status: result.alreadyCheckedIn ? 200 : 201 },

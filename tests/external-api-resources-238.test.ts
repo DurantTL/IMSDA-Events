@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getPrisma: vi.fn(),
   blocks: vi.fn(),
   sections: vi.fn(),
+  seal: vi.fn(),
   buckets: new Map<string, number>(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));
+vi.mock("@/modules/health-records/snapshot-hooks", () => ({ sealHealthSnapshotAfterCheckIn: mocks.seal }));
 vi.mock("@/modules/background-checks/repository", () => ({ checkInBlocksForAttendees: mocks.blocks }));
 vi.mock("@/modules/events/content-repository", () => ({ listPublishedEventContentSections: mocks.sections }));
 vi.mock("@/modules/rate-limit/repository", () => ({
@@ -281,6 +283,17 @@ describe("check-ins", () => {
     await refused("att_1"); // staff undid it
     expect(checkIns).toHaveLength(1);
     expect(messages.size).toBe(1);
+  });
+
+  it("does the desk's sealing step after a successful check-in only, and returns none of it", async () => {
+    mocks.seal.mockResolvedValue({ sealed: "HEALTH-SECRET" });
+    expect((await postCheckIn(send({ attendeeId: "att_2" }), context())).status).toBe(409);
+    expect((await postCheckIn(send({ attendeeId: "att_9" }), context())).status).toBe(404);
+    expect(mocks.seal).not.toHaveBeenCalled();
+    const response = await postCheckIn(send({ attendeeId: "att_1" }), context());
+    expect(response.status).toBe(201);
+    expect(mocks.seal).toHaveBeenCalledExactlyOnceWith("evt_1", "att_1");
+    expect(Object.keys((await response.json()).data).sort()).toEqual(["alreadyCheckedIn", "attendeeId", "checkedInAt", "state"]);
   });
 
   it("sends every club registration to the desk, checked in or not", async () => {
