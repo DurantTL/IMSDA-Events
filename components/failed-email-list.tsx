@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MailWarning } from "lucide-react";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { SesBlockListLink } from "@/components/ses-block-list-link";
 import { suppressionLabel } from "@/modules/communications/suppression-labels";
 import type { FailedEmailList as FailedEmailListData } from "@/modules/communications/failed-email-model";
 import styles from "./failed-email-list.module.css";
@@ -10,7 +11,7 @@ import styles from "./failed-email-list.module.css";
  * count describe, one row each. It is built from the same rule as those counts, so the number you clicked is the number
  * of messages here (unless the list is capped, which it says).
  */
-export function FailedEmailList({ list }: { list: FailedEmailListData | null }) {
+export function FailedEmailList({ list, sesBlockListUrl = null }: { list: FailedEmailListData | null; sesBlockListUrl?: string | null }) {
   return (
     <>
       <h3 id="failed-email"><MailWarning aria-hidden="true" size={16} /> Failed, bounced or spam-marked email</h3>
@@ -44,6 +45,7 @@ export function FailedEmailList({ list }: { list: FailedEmailListData | null }) 
                 </dl>
                 <div className={styles.actions}>
                   {row.deliveryLogHref && <Link className="secondary-button" href={row.deliveryLogHref}>Open in the event&apos;s delivery log to send again</Link>}
+                  {sesBlockListUrl && row.suppression && row.provider === "SES" && <SesBlockListLink href={sesBlockListUrl} />}
                   {row.suppression && <a className="secondary-button" href="#email-not-sending">Re-enable this address</a>}
                 </div>
               </li>

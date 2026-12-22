@@ -12,7 +12,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { listEventEmailStates } from "@/modules/communications/event-email-pause";
 import { isEmailEnvironmentConfigured, isPlatformEmailConfigured } from "@/modules/communications/effective-delivery";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
-import { getEmailAvailability } from "@/integrations/email/provider";
+import { getEmailAvailability, getSesRegion } from "@/integrations/email/provider";
 import { listEventStaffListSummaries } from "@/modules/notifications/event-lists";
 import { listNotificationSwitches } from "@/modules/notifications/settings";
 import { getAdminAttentionSummary } from "@/modules/system-admin/attention-repository";
@@ -20,6 +20,7 @@ import { buildEmailHealth } from "@/modules/system-admin/email-health";
 import { listFailedEmails } from "@/modules/communications/failed-email-repository";
 import { logError } from "@/lib/logger";
 import { listActiveSuppressions } from "@/modules/communications/email-suppression";
+import { sesSuppressionListUrl } from "@/modules/communications/suppression-labels";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 
@@ -53,7 +54,7 @@ export default async function EmailPage() {
     webhookConfigured: availability.webhookConfigured,
     accountEmailConfigured: isAccountEmailConfigured(),
     centralSenderSet: Boolean(settings.defaultSenderEmail),
-  }, suppressions);
+  }, suppressions, sesSuppressionListUrl(getSesRegion()));
 
   return (
     <section className="page-stack notifications-page">

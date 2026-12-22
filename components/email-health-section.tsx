@@ -51,8 +51,8 @@ export function EmailHealthSection({ health, failedEmails = null }: { health: Em
           </span>
         </li>
       </ul>
-      <FailedEmailList list={failedEmails} />
-      <SuppressedAddressesPanel initial={health.suppressions} />
+      <FailedEmailList list={failedEmails} sesBlockListUrl={health.sesBlockListUrl} />
+      <SuppressedAddressesPanel initial={health.suppressions} sesBlockListUrl={health.sesBlockListUrl} />
       <h3>Live delivery health: problems in the last {health.windowDays} days</h3>
       {health.partial && (
         <p className="inline-notice error" role="status">Some checks could not be read, so this list may be missing items.</p>

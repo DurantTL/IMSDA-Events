@@ -22,3 +22,13 @@ export function suppressionExplanation(reason: SuppressionReasonName): string {
     ? "This address reported an email as spam. No email of any kind goes to it, confirmations and receipts included, until a system administrator re-enables it."
     : "An email to this address bounced permanently. No email of any kind goes to it, confirmations and receipts included, until a system administrator re-enables it.";
 }
+
+/**
+ * Amazon SES keeps its own block list, separate from this app's, and the app has no permission to edit it. This is the
+ * console page for that list in the region the app sends from, or null when SES is not set up here.
+ */
+export function sesSuppressionListUrl(region: string | undefined): string | null {
+  const value = region?.trim();
+  if (!value || !/^[a-z]{2}(?:-[a-z]+)+-\d{1,2}$/.test(value)) return null;
+  return `https://console.aws.amazon.com/ses/home?region=${value}#/suppression-list`;
+}

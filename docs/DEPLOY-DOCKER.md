@@ -482,6 +482,12 @@ stops the address again. Delivery is held at the moment of sending, so a message
 queued before the bounce is also held back (its delivery log row ends
 "suppressed" with the reason).
 
+Amazon SES also keeps its own account-level suppression list, per region, and
+the app does not edit it (its SMTP credentials cannot). To unblock an address,
+remove it in the SES console first (**Configuration > Suppression list**), then
+re-enable it in the app. The Email page links to that list when `SES_REGION`
+is set.
+
 **1. Create the SNS topic** (an AWS administrator, in `us-east-2`, the same
 region as SES):
 

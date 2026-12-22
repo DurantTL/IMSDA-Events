@@ -66,6 +66,11 @@ export function isEmailPrimarySes(env: NodeJS.ProcessEnv = process.env) {
   return parseProvider(env.EMAIL_PROVIDER) === "SES";
 }
 
+/** The AWS region SES sends from, or undefined when this server does not send through SES. Not a secret. */
+export function getSesRegion(env: NodeJS.ProcessEnv = process.env) {
+  return isEmailPrimarySes(env) ? env.SES_REGION?.trim() || undefined : undefined;
+}
+
 /** The Resend configuration to use as the backup, or null when the backup is not active. */
 export function getBackupEmailConfiguration(): ResendEmailConfiguration | null {
   return getEmailBackupStatus().active ? getResendEmailConfiguration() : null;

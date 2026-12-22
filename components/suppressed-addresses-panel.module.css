@@ -1,0 +1,7 @@
+/* Amazon's block list note on System management > Email: keeps the note and its link apart from the list below. */
+.blockList {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block: 8px 16px;
+}
