@@ -27,6 +27,8 @@ vi.mock("@/modules/audit/audit-service", () => ({ listRecentAuditActivity: mocks
 vi.mock("@/modules/operations/repository", () => ({ getOperationalHealth: mocks.getOperationalHealth }));
 vi.mock("@/components/event-activity-panel", () => ({ EventActivityPanel: () => createElement("div", { "data-panel": "activity" }) }));
 
+vi.mock("@/modules/wallet/settings", () => ({ readyWalletProviders: async () => [] }));
+
 import MorePage from "@/app/(workspace)/more/page";
 import { buildRequestPanel } from "@/components/event-modules-page-model";
 import { ModuleRequestQueue } from "@/components/module-request-queue";
@@ -150,5 +152,13 @@ describe("the System management queue", () => {
     expect(markup).toContain("We sell shirts.");
     expect(markup).toContain('aria-label="Approve Merchandise for Synthetic Camporee"');
     expect(markup).toContain('aria-label="Decline Merchandise for Synthetic Camporee"');
+  });
+});
+
+describe("Wallet passes before an account is added (#267)", () => {
+  it("is not offered for request until it is set up", () => {
+    const keys = (notSetUp?: Set<EventModuleKey>) => buildRequestPanel({ effective: new Set(), dataPresent: new Set(), audience: "GENERAL", requests: [], canRequest: true, notSetUp }).map((entry) => entry.definition.key);
+    expect(keys()).toContain("wallet-passes");
+    expect(keys(new Set<EventModuleKey>(["wallet-passes"]))).not.toContain("wallet-passes");
   });
 });
