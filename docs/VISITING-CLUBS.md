@@ -27,6 +27,25 @@ visiting club**, and its director **confirms their own conference's adult screen
    submitting account a `DIRECTOR` grant, and emails the director a link to their account. **Decline** emails the director, with the
    reason when one was given.
 
+## The shared sign-up link (#2292)
+
+For an event that many visiting clubs will attend, staff can share one link instead of emailing each director.
+
+- **Staff.** On the Visiting clubs view, **Shared sign-up link** lists the club events open to visiting clubs. A system
+  administrator or Clubs Administrator can **Turn on link**, **Copy link**, **Replace link** or **Turn off** for each. It is off
+  until turned on. Replacing it, or turning it on again, makes a new link and every earlier copy stops working.
+- **Directors.** The link is `/account/visiting-club/<token>`, the same page, form and checks as a one-person link. Anyone with it
+  signs in (a verified email) and sends a request, which is the same waiting request staff approve or decline. The link alone grants
+  nothing. The page lists what that account already sent for the event.
+- **Limits.** One waiting request per account and club name per event, and at most 5 waiting requests per account. Rate limits are
+  mainly per account, with a roomy per-client limit, and none per link.
+- **Storage.** No usable link is stored. The token is derived from the link row's id and version with the private-link secret
+  (`MANAGE_LINK_DERIVATION_SECRET`, as for staff invitation links), so staff can copy it again later.
+- **Closed.** A turned-off or replaced link, and an event that is unpublished, archived, no longer a church-billed club event or
+  already over, answer a plain 404.
+- **Requests list.** Searched, filtered by status, sorted by column and paged 25 at a time, waiting ones first. Each request shows
+  which kind of link it came in by.
+
 ## What "guest" means in the code
 
 - `Organization.guestEventId` is set only on a guest club and null on every conference club.
@@ -43,11 +62,12 @@ visiting club**, and its director **confirms their own conference's adult screen
 
 ## Data and privacy
 
-- `VisitingClubInvite` (token hash only) and `VisitingClubRequest`; the director's phone and the home conference and church are visible
+- `VisitingClubInvite` (token hash only), `VisitingClubSharedLink` (no token) and `VisitingClubRequest`; the director's phone and the home conference and church are visible
   to system administrators and Clubs Administrators only.
 - Audit rows hold ids only (`VISITING_CLUB_INVITE_SENT`, `_INVITE_CANCELLED`, `VISITING_CLUB_REQUEST_SUBMITTED`, `_APPROVED`,
   `_DECLINED`, the club's `ORGANIZATION_CREATED`, and after the window `VISITING_CLUB_ACCESS_ENDED`,
-  `VISITING_CLUB_INVITE_CANCELLED` and `ORGANIZATION_MARKED_INACTIVE`). Names, phones, emails and the decline reason never go there.
+  `VISITING_CLUB_INVITE_CANCELLED` and `ORGANIZATION_MARKED_INACTIVE`, and `VISITING_CLUB_SHARED_LINK_TURNED_ON`,
+  `_REPLACED` and `_TURNED_OFF`). Names, phones, emails and the decline reason never go there.
 - The submit is same-origin only (CSRF) and rate limited per client and per account; opening a link is rate limited per client and token.
 
 ## Left for later

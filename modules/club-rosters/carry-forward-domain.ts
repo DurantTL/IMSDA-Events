@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
+  adventurerClassLevels,
+  rosterClassLevels,
   clubYearFor,
   defaultRosterRole,
   isDefaultYouthRole,
   rosterRoleOrDefault,
-  type ClubClassLevel,
+  type AnyClubClassLevel,
 } from "@/modules/club-rosters/domain";
 
 /**
@@ -64,10 +66,13 @@ export function carriedRole(
   return oldRole;
 }
 
-/** Class levels belong to youth only (#375): a person carried as anyone else has none. */
+/**
+ * Class levels belong to youth only (#375): a person carried as anyone else has none. Nothing advances a class: an
+ * untouched one, Adventurer included, is carried as it was (#841).
+ */
 export function carriedClassLevel(
-  previous: { classLevel: ClubClassLevel | null },
-  next: { attendeeType: string; classLevel?: ClubClassLevel | null },
+  previous: { classLevel: AnyClubClassLevel | null },
+  next: { attendeeType: string; classLevel?: AnyClubClassLevel | null },
 ) {
   if (next.attendeeType !== "YOUTH") return null;
   const level = next.classLevel === undefined ? previous.classLevel : next.classLevel;
@@ -110,7 +115,8 @@ export function seniorsToReview<T>(
   });
 }
 
-const classLevel = z.enum(["FRIEND", "COMPANION", "EXPLORER", "RANGER", "VOYAGER", "GUIDE", "BASIC_STAFF_TRAINING", "MASTER_GUIDE"]).nullable();
+// Either kind's classes; the write checks them against the club's kind (#841).
+const classLevel = z.enum([...rosterClassLevels, ...adventurerClassLevels]).nullable();
 
 /** One ticked person: omitted fields keep what last year's row had. Unticked people are simply left out. */
 export const carryForwardInputSchema = z.object({

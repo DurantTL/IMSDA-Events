@@ -273,8 +273,6 @@ async function main() {
     const draftA = refreshed;
     const withoutPermission = await failure(invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftA.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-no`, confirm: true, canFinalizeInvoices: false }));
     assert(codeOf(withoutPermission) === "FINALIZE_PERMISSION_REQUIRED", "finalizing needs the Finalize invoices permission");
-    const noContact = await failure(invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: (await prisma.invoiceVersion.findFirstOrThrow({ where: { invoice: { id: otherFilled.invoiceId! }, status: "DRAFT" } })).id, actorUserId: ids.treasurer, idempotencyKey: `${P}-nocontact`, confirm: true, canFinalizeInvoices: true }));
-    assert(codeOf(noContact) === "CONTACT_MISSING", "a church with no billing contact cannot be finalized");
     const detail = await invoices.getInvoiceDetail(containerId, invoiceA.id);
     assert(detail && !detail.churchDraftStale && detail.currentContact?.email === `${P}.tina@contact.test`, "the invoice detail opens, is current, and carries the church's billing contact");
     const done = await invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftA.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-fin`, confirm: true, canFinalizeInvoices: true });
@@ -299,6 +297,12 @@ async function main() {
     const versionsA = await prisma.invoiceVersion.findMany({ where: { invoiceId: invoiceA.id }, orderBy: { revision: "asc" } });
     assert(versionsA.length === 2 && versionsA[0]!.status === "FINALIZED" && versionsA[0]!.amountDueCents === 4875 && versionsA[1]!.status === "DRAFT" && versionsA[1]!.revision === 1 && versionsA[1]!.amountDueCents === 4875 + 125 + 75, "the finalized version is untouched and the revision draft has the new total");
     assert(await prisma.invoiceReceivable.count({ where: { invoiceId: invoiceA.id } }) === 1, "still one receivable: the revision is not finalized for anyone");
+
+    // A church with no billing contact is finalized too: the charge goes to its account at the conference.
+    const draftB = await prisma.invoiceVersion.findFirstOrThrow({ where: { invoiceId: otherFilled.invoiceId!, status: "DRAFT" } });
+    assert(draftB.contactName === null, "the other church has no billing contact");
+    const doneB = await invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftB.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-finB`, confirm: true, canFinalizeInvoices: true });
+    assert(doneB.changed && doneB.number, "and it gets a number");
 
     // -------------------------------------------------------------- 7. staff cancel with a reason
     const toCancel = await repo.submitConferenceOrder(ids.clubMain, { quantities: { [ids.conf2]: 1 } }, director, NOW);

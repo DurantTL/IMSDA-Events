@@ -41,6 +41,22 @@ describe("ledger entries are append-only in code", () => {
     expect(offenders.map((file) => path.relative(root, file))).toEqual([]);
   });
 
+  it("never changes an allocation or a dispute history row from code", () => {
+    const written = /(?:paymentAllocation|refundAllocation|paymentDisputeStateChange(?!\s*\.\s*createMany))\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/;
+    const offenders = files.filter((file) => !file.includes(`${path.sep}tests${path.sep}`) && !file.endsWith("verify-ledger-shadow.ts") && written.test(readFileSync(file, "utf8")));
+    expect(offenders.map((file) => path.relative(root, file))).toEqual([]);
+  });
+
+  it("writes a ledger entry in every module that changes a registration's total", () => {
+    // A write of `totalAmount` on a registration: `registration.update/create({ ... totalAmount`.
+    const writesTotal = /registration\s*\.\s*(create|update|updateMany|upsert)\(\{[\s\S]{0,400}?\btotalAmount:/;
+    const offenders = files.filter((file) => file.includes(`${path.sep}modules${path.sep}`)).filter((file) => {
+      const source = readFileSync(file, "utf8");
+      return writesTotal.test(source) && !source.includes("@/modules/ledger/entries");
+    });
+    expect(offenders.map((file) => path.relative(root, file))).toEqual([]);
+  });
+
   it("the guard itself recognises a mutation", () => {
     expect(forbidden.test("await tx.registrationLedgerEntry.update({})")).toBe(true);
     expect(forbidden.test("await tx.registrationLedgerEntry.deleteMany({})")).toBe(true);

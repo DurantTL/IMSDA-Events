@@ -214,6 +214,7 @@ export function buildRequestPanel({
   audience,
   requests,
   canRequest,
+  notSetUp = new Set<EventModuleKey>(),
 }: {
   effective: ReadonlySet<EventModuleKey>;
   dataPresent: ReadonlySet<EventModuleKey>;
@@ -221,12 +222,14 @@ export function buildRequestPanel({
   requests: readonly ModuleRequestStatusView[];
   /** The viewer is an Event Admin of the event and not a system administrator. */
   canRequest: boolean;
+  /** Features whose outside account has not been added yet (Wallet passes, #267): not offered until it is. */
+  notSetUp?: ReadonlySet<EventModuleKey>;
 }): RequestableModuleEntry[] {
   if (!canRequest) return [];
   const latest = latestRequestPerModule(requests);
   return eventModuleCatalog
     // A scoped tool (Club teachers, #1681) is switched on by its own people, never asked for through the office.
-    .filter((definition) => !scopedToggleModuleKeys.includes(definition.key) && !systemAdminOnlyModuleKeys.includes(definition.key) && !effective.has(definition.key) && canEnableForEvent(definition.key, audience, dataPresent))
+    .filter((definition) => !scopedToggleModuleKeys.includes(definition.key) && !systemAdminOnlyModuleKeys.includes(definition.key) && !effective.has(definition.key) && !notSetUp.has(definition.key) && canEnableForEvent(definition.key, audience, dataPresent))
     .map((definition) => {
       const newest = latest.get(definition.key);
       return { definition, latest: newest, canRequest: canRequestAgain(newest) };

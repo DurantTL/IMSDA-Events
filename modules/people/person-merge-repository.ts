@@ -97,6 +97,13 @@ export async function resolveCanonicalPersonIds(personIds: string[], client: Cli
   return resolveCanonicalIds([...new Set(personIds)], linkLoader(client));
 }
 
+/** Every record in this person's active merge group, the canonical one first. Ids only. */
+export async function listMergedRecordIds(personId: string, client: Client = getPrisma()): Promise<string[]> {
+  const canonical = await resolveCanonicalPersonId(personId, client);
+  const { members } = await collectMergedMembers(canonical, childLoader(client));
+  return [canonical, ...members.map((member) => member.personId)];
+}
+
 export type MergePeopleInput = {
   /** The person the reviewer chose to keep as primary. */
   primaryPersonId: string;

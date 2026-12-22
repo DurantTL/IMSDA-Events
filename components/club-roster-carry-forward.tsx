@@ -10,7 +10,16 @@ import { SortOrderNote, SortableHeader } from "@/components/list-sort";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
 import { seniorsToReview } from "@/modules/club-rosters/carry-forward-domain";
 import styles from "@/components/club-roster-carry-forward.module.css";
-import { clubClassLevelLabels, rosterClassLevels, clubRosterAttendeeTypeLabels, clubSchoolGradeLabels, clubSchoolGrades, nextSchoolGrade, schoolGradeOrder, type ClubSchoolGrade } from "@/modules/club-rosters/domain";
+import {
+  clubRosterAttendeeTypeLabels,
+  clubSchoolGradeLabels,
+  clubSchoolGrades,
+  nextSchoolGrade,
+  schoolGradeOrder,
+  type ClubSchoolGrade,
+  anyClassLabel,
+  rosterClassOptions,
+} from "@/modules/club-rosters/domain";
 
 /**
  * The checklist for starting next year's roster (#414). Everyone from last
@@ -40,7 +49,7 @@ const CARRY_FORWARD_SORT = {
   age: { label: "Age", kind: "number", value: (row) => row.age },
   type: { label: "Type", value: (row) => clubRosterAttendeeTypeLabels[row.attendeeType] },
   role: { label: "Role", value: (row) => row.role },
-  class: { label: "Class", value: (row) => (row.classLevel ? clubClassLevelLabels[row.classLevel as keyof typeof clubClassLevelLabels] ?? row.classLevel : null) },
+  class: { label: "Class", value: (row) => (anyClassLabel(row.classLevel) || null) },
   grade: { label: "Grade", kind: "number", value: (row) => schoolGradeOrder(row.schoolGrade) },
 } satisfies Record<string, SortSpec<CarryForwardRow>>;
 
@@ -51,7 +60,10 @@ export function ClubRosterCarryForward({
   fromClubYear,
   toClubYear,
   rows,
+  clubKind,
 }: {
+  /** Pathfinder or Adventurer: which classes are offered (#841). */
+  clubKind?: string | null;
   organizationId: string;
   fromClubYear: string;
   toClubYear: string;
@@ -224,7 +236,7 @@ export function ClubRosterCarryForward({
                       value={choice.attendeeType === "YOUTH" ? choice.classLevel : ""}
                     >
                       <option value="">None</option>
-                      {rosterClassLevels.map((level) => <option key={level} value={level}>{clubClassLevelLabels[level]}</option>)}
+                      {rosterClassOptions(clubKind, choice.attendeeType, row.classLevel).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   </td>
                   <td data-label={`${toClubYear} grade`} role="cell">

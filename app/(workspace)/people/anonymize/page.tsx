@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { formatPersonName } from "@/lib/person-name";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
@@ -44,7 +45,7 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
     <section className="page-stack">
       <PageHeader
         title="Anonymize a person"
-        description="For an approved deletion request only. Find the person, check what will change, then confirm. This replaces their name, email and phone and cannot be undone from this screen."
+        description="For an approved deletion request only. Find the person, check what will change, then confirm. This replaces their name, email and phone, deletes uploaded form files on registrations nobody else is or was on, and cannot be undone from this screen."
       />
       <div className={styles.stack}>
         <section className={styles.section} aria-labelledby="anonymize-find-heading">
@@ -76,9 +77,31 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
                   </ul>
                   <p className={styles.text}>Names and contact details already copied into a registration are not changed by this.</p>
                 </div>
+                <div className={styles.panel}>
+                  <h3 className={styles.panelTitle}>Uploaded form files</h3>
+                  <ul className={styles.facts}>
+                    <li>Will be deleted: {preview.formFiles.toDelete}</li>
+                    <li>Kept by a retention hold: {preview.formFiles.keptOnHold}</li>
+                    <li>Not deleted, on shared registrations, check by hand: {preview.formFiles.onSharedRegistrations}</li>
+                  </ul>
+                </div>
               </div>
             )}
-            <PersonAnonymizationForm key={preview.personId} personId={preview.personId} alreadyAnonymized={preview.anonymized} />
+            {preview.formFiles.registrationsToCheck.length > 0 ? (
+              <div className={styles.panel}>
+                <h3 className={styles.panelTitle}>Registrations to check by hand</h3>
+                <p className={styles.text}>Their uploaded files are not deleted automatically, because someone else is or was on them.</p>
+                <ul className={styles.facts}>
+                  {preview.formFiles.registrationsToCheck.map((item) => (
+                    <li key={item.registrationId}>
+                      <Link className={`text-link ${styles.checkLink}`} href={`/people?event=${encodeURIComponent(item.eventId)}&registration=${encodeURIComponent(item.registrationId)}`} translate="no">{item.confirmationCode}</Link>
+                      {" "}(<span translate="no">{item.eventName}</span>)
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <PersonAnonymizationForm key={preview.personId} personId={preview.personId} alreadyAnonymized={preview.anonymized} mergedRecords={preview.mergedRecords} />
           </section>
         ) : null}
       </div>

@@ -612,6 +612,9 @@ async function main() {
   });
   console.log(`Built ${BULK_SETUP_ROWS} extra locations, tags and sections in ${Date.now() - setupBulkStarted} ms.`);
 
+  // The shared visiting club sign-up link (#2292) is setup only: it goes with the event.
+  await prisma.visitingClubSharedLink.create({ data: { eventId: setupEventId, enabled: true, version: 1 } });
+
   const setupPreview = await getEventDeletionPreview(setupEventId, sysAdmin);
   assert(setupPreview?.decision.allowed, "a system admin may delete an event that has only setup data");
   assert(setupPreview.counts.locations === BULK_SETUP_ROWS + 1 && setupPreview.counts.registrations === 0 && setupPreview.counts.messages === 0, "setup-only counts");
@@ -790,6 +793,15 @@ async function main() {
   assert(fundPreview && fundPreview.counts.scholarshipContributions === 1 && !fundPreview.decision.allowed && /1 scholarship fund contribution/.test(fundPreview.decision.reason), "a recorded scholarship contribution blocks the event's deletion and is named");
   await expectCode(deleteEvent({ eventId: fundEventId, actor: sysAdmin, confirmName: "Evdel Scholarship Fund 2028" }), "EVENT_DELETE_FORBIDDEN", "deleting an event with fund contributions");
   assert(await prisma.scholarshipContribution.count({ where: { eventId: fundEventId } }) === 1 && await prisma.event.count({ where: { id: fundEventId } }) === 1, "the refused deletion left the event and its contribution");
+
+  // ---- Visiting clubs (#835): a link sent to a director blocks the deletion with a reason, not a database error. ----
+  const visitingEventId = id("visiting_event");
+  await prisma.event.create({ data: { id: visitingEventId, slug: `${P}-visiting`, name: "Evdel Visiting 2028", ...eventBase } });
+  await prisma.visitingClubInvite.create({ data: { eventId: visitingEventId, email: "evdel-visitor@example.test", expiresAt: new Date("2028-01-01T00:00:00Z") } });
+  const visitingPreview = await getEventDeletionPreview(visitingEventId, sysAdmin);
+  assert(visitingPreview && visitingPreview.counts.visitingClubInvites === 1 && !visitingPreview.decision.allowed && /1 visiting club private link/.test(visitingPreview.decision.reason), "a visiting club link blocks the event's deletion and is named");
+  await expectCode(deleteEvent({ eventId: visitingEventId, actor: sysAdmin, confirmName: "Evdel Visiting 2028" }), "EVENT_DELETE_FORBIDDEN", "deleting an event with a visiting club link");
+  await prisma.visitingClubInvite.deleteMany({ where: { eventId: visitingEventId } });
 
   console.log("Event deletion verified: refusal with records attached changes nothing, setup-only event deleted cleanly, shared records kept, permissions, audit row, rollback, large setup.");
 }

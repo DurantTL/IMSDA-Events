@@ -131,8 +131,10 @@ function fakeDatabase() {
         const row = invite && requests.find((candidate) => candidate.inviteId === invite.id && candidate.submittedByAccountId === where.submittedByAccountId);
         return row ? { status: row.status, event: { name: events.get(row.eventId).name } } : null;
       }),
+      // The database orders by status (waiting first), then by the date sent.
       findMany: vi.fn(async ({ where }: any) => requests
-        .filter((row) => (typeof where.status === "string" ? row.status === where.status : row.status !== where.status.not))
+        .filter((row) => !where.status || row.status === where.status)
+        .sort((a, b) => Number(a.status !== "PENDING") - Number(b.status !== "PENDING") || a.createdAt.getTime() - b.createdAt.getTime())
         .map((row) => ({ ...row, event: { id: row.eventId, name: events.get(row.eventId).name }, decidedBy: null }))),
       updateMany: vi.fn(async ({ where, data }: any) => {
         const row = requests.find((candidate) => candidate.id === where.id && candidate.status === where.status);
@@ -141,7 +143,8 @@ function fakeDatabase() {
         return { count: 1 };
       }),
       update: vi.fn(async ({ where, data }: any) => { Object.assign(requests.find((row) => row.id === where.id), data); return {}; }),
-      count: vi.fn(async () => requests.filter((row) => row.status === "PENDING").length),
+      count: vi.fn(async ({ where }: any = {}) => requests.filter((row) => !where?.status || row.status === where.status).length),
+      groupBy: vi.fn(async () => ["PENDING", "APPROVED", "DECLINED"].map((status) => ({ status, _count: { _all: requests.filter((row) => row.status === status).length } }))),
     },
     organization: {
       create: vi.fn(async ({ data }: any) => {
@@ -469,8 +472,11 @@ describe("deciding a request (#835)", () => {
     openInvite({ id: "inv-2", tokenHash: hashOpaqueToken("token-two") });
     const second = await submitVisitingClubRequest(account, "token-two", answers({ clubName: "Second Synthetic Club" }), NOW);
     await decideVisitingClubRequest(systemAdmin, id, { decision: "approve" }, NOW);
-    const list = await listVisitingClubRequests(systemAdmin);
+    const list = (await listVisitingClubRequests(systemAdmin)).rows;
     expect(list.map((row) => row.id)).toEqual([second.id, id]);
+    expect(db.prisma.visitingClubRequest.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      orderBy: [{ status: "asc" }, { decidedAt: { sort: "desc", nulls: "first" } }, { createdAt: "asc" }, { id: "asc" }],
+    }));
     expect(await countWaitingVisitingClubRequests(systemAdmin)).toBe(1);
     expect((await getVisitingClubRequest(systemAdmin, id))?.createdOrganizationId).toBe(db.organizations[0].id);
   });

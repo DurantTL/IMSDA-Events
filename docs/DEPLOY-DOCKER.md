@@ -29,6 +29,8 @@ What happens on `docker compose up`:
    legal hold) whether the flag is on or off, so switching the feature off never
    extends retention; with it off only the sealing stops (ADR 0005 Addendum B, #924).
    System administrators can still place and lift legal holds with the flag off.
+   The same sweep deletes attendee event tool records past their keep time (shared exhibitor cards, networking
+   profiles and meetings, safety reports; [NETWORKING.md](NETWORKING.md), "Retention").
 4. **backup** takes a nightly `pg_dump`, archives uploaded event files, and
    periodically rehearses a database restore.
 

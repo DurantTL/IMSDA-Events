@@ -42,7 +42,7 @@ function submit(attendees: Array<{ clientId: string; responses: Record<string, u
 describe("Iowa-Missouri Music Festival form template (#2031)", () => {
   it("is a seeded, versioned School group template in the built-in list and parses", () => {
     const seed = bundledSeededFormTemplates.find((entry) => entry.key === key)!;
-    expect(seed).toMatchObject({ version: 1, name: "Iowa-Missouri Music Festival", audience: "School group" });
+    expect(seed).toMatchObject({ version: 2, name: "Iowa-Missouri Music Festival", audience: "School group" });
     expect(registrationFormDefinitionSchema.safeParse(seed.definition).success).toBe(true);
     expect(formTemplates.some((template) => template.key === key)).toBe(true);
     expect(definition.description).toContain("Sunnydale Academy");
@@ -98,9 +98,15 @@ describe("Iowa-Missouri Music Festival form template (#2031)", () => {
     expect(resolveResponsibleOrganization(result.responses)).toBe("Sample Academy");
   });
 
+  it("accepts a band-only student who has no voice part", () => {
+    const bandOnly = { ...dorm, responses: { ...dorm.responses, voice_part: undefined } };
+    const result = submit([bandOnly]);
+    expect(result.isValid, JSON.stringify(result.issues)).toBe(true);
+  });
+
   it("still requires each group's own answers", () => {
-    const noVoice = { ...dorm, responses: { ...dorm.responses, voice_part: undefined } };
-    expect(submit([noVoice]).isValid).toBe(false);
+    const noShirt = { ...dorm, responses: { ...dorm.responses, shirt_size: undefined } };
+    expect(submit([noShirt]).isValid).toBe(false);
     const noTitle = { ...teacher, responses: { ...teacher.responses, sponsor_title: undefined } };
     expect(submit([noTitle]).isValid).toBe(false);
     expect(submit([{ ...teacher, responses: { ...teacher.responses, last_name: undefined } }]).isValid).toBe(false);

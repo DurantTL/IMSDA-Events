@@ -1,4 +1,5 @@
 import { recordAttendeeClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
+import { appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
@@ -13,7 +14,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured, getAccountEmailSender } from "@/modules/communications/account-email";
-import { clubYearFor } from "@/modules/club-rosters/domain";
+import { clubYearFor, rosterClassProblem } from "@/modules/club-rosters/domain";
 import { eraseRosterRow } from "@/modules/club-rosters/repository";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import type { StaffTransferActor, TransferActor } from "@/modules/club-transfers/access";
@@ -614,6 +615,12 @@ async function completeTransfer(
   // sending row is erased, and only then is the receiving row written. No
   // copy stays behind at the sending club.
   await eraseRosterRow(tx, sending.id, now);
+  // A class the receiving club's kind doesn't have (#841) does not move with the member.
+  const receivingKind = sending.classLevel || sending.isTlt
+    ? (await tx.organization.findUnique({ where: { id: transfer.toOrganizationId }, select: { clubKind: true } }))?.clubKind
+    : undefined;
+  const classMoves = !rosterClassProblem(receivingKind, { attendeeType: sending.attendeeType, classLevel: sending.classLevel });
+  const tltMoves = !rosterClassProblem(receivingKind, { attendeeType: sending.attendeeType, isTlt: sending.isTlt });
   const attribution = transferActorAttribution(actor);
   const receiving = await tx.clubRosterMember.create({
     data: {
@@ -622,9 +629,9 @@ async function completeTransfer(
       personId,
       attendeeType: sending.attendeeType,
       role: sending.role,
-      classLevel: sending.classLevel,
+      classLevel: classMoves ? sending.classLevel : null,
       // The TLT flag (#1851) moves with the member, like the class.
-      isTlt: sending.isTlt,
+      isTlt: tltMoves && sending.isTlt,
       // Grade, school type and church membership (#1664, #1668) move with the member, like the class.
       schoolGrade: sending.schoolGrade,
       schoolType: sending.schoolType,
@@ -1626,6 +1633,21 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   // `updatedAt` moves on both, so an amendment review opened before this move is refused as stale.
   await tx.registration.update({ where: { id: fromRegistrationId }, data: { totalAmount: fromTotalAfter / 100, updatedAt: now } });
   await tx.registration.update({ where: { id: toRegistrationId }, data: { totalAmount: toTotalAfter / 100, updatedAt: now } });
+  if (shiftCents !== 0) {
+    const ledgerActor = await staffLedgerActor(tx, actor.userId);
+    for (const side of [
+      { registrationId: fromRegistrationId, previousTotalCents: fromTotalBefore, finalTotalCents: fromTotalAfter },
+      { registrationId: toRegistrationId, previousTotalCents: toTotalBefore, finalTotalCents: toTotalAfter },
+    ]) {
+      await appendTotalChange(tx, {
+        ...side,
+        eventId: move.eventId,
+        sourceType: "MEMBER_TRANSFER",
+        sourceId: `${moveId}:${side.registrationId}`,
+        actor: ledgerActor,
+      });
+    }
+  }
   // A coach on several teams counts once per club (#2080): a coach who moved away from a team that held their seat is
   // counted on their next team of the sending club, and one who arrives where they already count is not counted twice. Their
   // charge is not moved: like everyone moved here, their base price stays on the old registration until staff adjust, so a

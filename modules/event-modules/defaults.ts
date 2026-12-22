@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
-import { creationModuleKeys, defaultModuleKeys, isEventModuleKey, type EventModuleKey } from "@/modules/event-modules/catalog";
+import { creationModuleKeys, defaultModuleKeys, isEventModuleKey, MODULE_KEYS_NOT_CLONED, type EventModuleKey } from "@/modules/event-modules/catalog";
 
 type Tx = Pick<Prisma.TransactionClient, "eventModule">;
 
@@ -39,7 +39,7 @@ export async function writeCreationModules(
 /** Copies the source event's module rows to a clone, inside the clone transaction. Data is never copied by this. */
 export async function copyEventModules(tx: Tx, sourceEventId: string, targetEventId: string) {
   const rows = await tx.eventModule.findMany({ where: { eventId: sourceEventId }, select: { moduleKey: true } });
-  const known = rows.filter((row) => isEventModuleKey(row.moduleKey));
+  const known = rows.filter((row) => isEventModuleKey(row.moduleKey) && !MODULE_KEYS_NOT_CLONED.has(row.moduleKey));
   if (known.length === 0) return 0;
   const created = await tx.eventModule.createMany({
     data: known.map((row) => ({ eventId: targetEventId, moduleKey: row.moduleKey })),

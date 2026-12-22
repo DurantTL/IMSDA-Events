@@ -5,12 +5,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   resolveEventContext: vi.fn(),
   reconcile: vi.fn(),
+  reconcilePayments: vi.fn(),
+  reconcileRefunds: vi.fn(),
+  disputes: vi.fn(),
   getPrisma: vi.fn(() => ({ marker: "prisma" })),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/events/selection", () => ({ resolveEventContext: mocks.resolveEventContext }));
-vi.mock("@/modules/ledger/reconciliation", () => ({ reconcileRegistrationLedger: mocks.reconcile }));
+vi.mock("@/modules/ledger/reconciliation", () => ({ reconcileRegistrationLedger: mocks.reconcile, reconcilePaymentAllocations: mocks.reconcilePayments, reconcileRefundAllocations: mocks.reconcileRefunds }));
+vi.mock("@/modules/payments/dispute-repository", () => ({ listEventDisputes: mocks.disputes, disputeStateWords: (state: string) => state }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/components/access-restricted", () => ({ AccessRestricted: (props: { title: string }) => ({ restricted: props.title }) }));
 
@@ -32,16 +36,22 @@ function hrefs(node: unknown): string[] {
   if (!node || typeof node !== "object") return [];
   if (Array.isArray(node)) return node.flatMap(hrefs);
   const element = node as Node;
+  if (typeof element.type === "function" && typeof element.props?.href !== "string") {
+    try { return hrefs((element.type as (props: unknown) => unknown)(element.props ?? {})); } catch { return hrefs(element.props?.children); }
+  }
   const own = typeof element.props?.href === "string" ? [element.props.href] : [];
   return [...own, ...hrefs(element.props?.children)];
 }
 
 const props = (query: Record<string, string> = {}) => ({ searchParams: Promise.resolve(query) });
-const event = { id: "event-1", name: "Synthetic Retreat" };
+const event = { id: "event-1", name: "Synthetic Retreat", timezone: "America/Chicago" };
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.reconcile.mockResolvedValue({ checked: 0, failing: [] });
+  mocks.reconcilePayments.mockResolvedValue({ failing: [] });
+  mocks.reconcileRefunds.mockResolvedValue({ failing: [] });
+  mocks.disputes.mockResolvedValue([]);
 });
 
 describe("Ledger check page (shadow)", () => {
@@ -94,6 +104,32 @@ describe("Ledger check page (shadow)", () => {
     expect(copy).toContain("No ledger entries");
     expect(copy).toContain("2 of 3 registrations checked");
     expect(hrefs(page)).toContain("/finance?event=event-1&registration=reg-1");
+  });
+
+  it("lists payments that differ from their allocations", async () => {
+    mocks.resolveEventContext.mockResolvedValue({ event, permissions: ["MANAGE_FINANCE"] });
+    mocks.reconcilePayments.mockResolvedValue({
+      failing: [{ registrationId: "reg-9", confirmationCode: "REG-PAY", paidCents: 5_000, allocatedCents: 4_000, differenceCents: 1_000 }],
+    });
+    const page = await LedgerCheckPage(props());
+    const copy = text(page);
+    expect(copy).toContain("Payments that differ");
+    expect(copy).toContain("REG-PAY");
+    expect(copy).toContain("Paid $50.00");
+    expect(hrefs(page)).toContain("/finance?event=event-1&registration=reg-9");
+    expect(copy).not.toContain("The ledger matches every registration.");
+  });
+
+  it("lists card disputes with their state and refunds that differ", async () => {
+    mocks.resolveEventContext.mockResolvedValue({ event, permissions: ["MANAGE_FINANCE"] });
+    mocks.disputes.mockResolvedValue([{ id: "d1", amountCents: 7_500, state: "EVIDENCE_REQUIRED", dueAt: new Date("2027-03-05T18:00:00Z"), registrationId: "reg-7", confirmationCode: "REG-DIS", open: true }]);
+    mocks.reconcileRefunds.mockResolvedValue({ failing: [{ registrationId: "reg-8", confirmationCode: "REG-REF", paidCents: 2_000, allocatedCents: 0, differenceCents: 2_000 }] });
+    const copy = text(await LedgerCheckPage(props()));
+    expect(copy).toContain("Card disputes");
+    expect(copy).toContain("REG-DIS");
+    expect(copy).toContain("Mar 5, 2027");
+    expect(copy).toContain("Refunds that differ");
+    expect(copy).toContain("REG-REF");
   });
 
   it("never writes: the page and the check hold no create, update, delete or raw write", () => {
