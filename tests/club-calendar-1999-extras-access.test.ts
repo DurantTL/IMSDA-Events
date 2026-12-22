@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), createManyAndReturn: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
     clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
-    clubEventRegistration: { findMany: vi.fn() },
+    event: { findMany: vi.fn() },
   },
   writeAuditLog: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
@@ -80,7 +80,7 @@ function actingAsDirector(organizationId = "club-1") {
 
 const attempts: Array<[string, () => Promise<Response>]> = [
   ["add a repeating meeting", () => POST(json("POST", repeating), orgParams)],
-  ["change the rest of a series", () => PATCH(json("PATCH", { ...meeting, scope: "following" }, "/item-1"), itemParams)],
+  ["change the rest of a series", () => PATCH(json("PATCH", { ...meeting, title: "Renamed meeting", scope: "following" }, "/item-1"), itemParams)],
   ["delete the rest of a series", () => DELETE(json("DELETE", {}, "/item-1?scope=following"), itemParams)],
   ["turn on family reminders", () => PUT(json("PUT", { enabled: true, daysBefore: 2, includeFamilies: true }, "/reminders"), orgParams)],
 ];
@@ -109,10 +109,10 @@ beforeEach(() => {
   mocks.prisma.clubCalendarItem.create.mockResolvedValue({ id: "item-9", kind: "MEETING" });
   mocks.prisma.clubCalendarItem.createManyAndReturn.mockImplementation(async ({ data }: { data: Array<{ date: string }> }) => data.map((row, index) => ({ id: `new-${index + 1}`, date: row.date })));
   mocks.prisma.clubCalendarItem.updateMany.mockResolvedValue({ count: 1 });
-  mocks.prisma.clubCalendarItem.findFirst.mockResolvedValue({ id: "item-1", kind: "MEETING", date: "2027-03-02", seriesId: "series-1" });
+  mocks.prisma.clubCalendarItem.findFirst.mockResolvedValue({ id: "item-1", kind: "MEETING", date: "2027-03-02", seriesId: "series-1", title: "Weekly meeting", startTime: "18:30", endTime: "20:00", location: "Fellowship hall", notes: "Private note" });
   mocks.prisma.clubCalendarItem.deleteMany.mockResolvedValue({ count: 1 });
   mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue(null);
-  mocks.prisma.clubEventRegistration.findMany.mockResolvedValue([]);
+  mocks.prisma.event.findMany.mockResolvedValue([]);
   mocks.listPublicCalendarItems.mockResolvedValue([]);
 });
 
@@ -217,14 +217,31 @@ describe("repeating meetings", () => {
     const [rest, own] = mocks.prisma.clubCalendarItem.updateMany.mock.calls.map(([call]) => call);
     expect(rest).toMatchObject({ where: { organizationId: "club-1", seriesId: "series-1", date: { gt: "2027-03-02" }, id: { not: "item-1" } }, data: { title: "New name" } });
     expect(rest.data).not.toHaveProperty("date");
+    // Only the field that changed (the title) goes to the later items; their own times, place and notes are left alone.
+    expect(Object.keys(rest.data).sort()).toEqual(["title", "updatedByAccountId", "updatedByUserId"]);
     expect(own).toMatchObject({ where: { id: "item-1", organizationId: "club-1" }, data: { date: "2027-03-03" } });
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CALENDAR_SERIES_UPDATED", metadata: { organizationId: "club-1", seriesId: "series-1", count: 4 } });
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls)).not.toMatch(/New name|Fellowship|Private note/);
   });
 
+  it("applies nothing to later items when no field changed, only this item's own date", async () => {
+    signedInAs("DIRECTOR");
+    expect((await PATCH(json("PATCH", { ...meeting, date: "2027-03-03", scope: "following" }, "/item-1"), itemParams)).status).toBe(200);
+    expect(mocks.prisma.clubCalendarItem.updateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.prisma.clubCalendarItem.updateMany.mock.calls[0]![0].where).toEqual({ id: "item-1", organizationId: "club-1" });
+    expect(mocks.writeAuditLog.mock.calls[0]![0].action).toBe("CLUB_CALENDAR_ITEM_UPDATED");
+  });
+
+  it("sends a cleared field (a removed location) to the later items as null", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubCalendarItem.updateMany.mockResolvedValueOnce({ count: 2 }).mockResolvedValueOnce({ count: 1 });
+    await PATCH(json("PATCH", { kind: "MEETING", title: "Weekly meeting", date: "2027-03-02", startTime: "18:30", endTime: "20:00", notes: "Private note", scope: "following" }, "/item-1"), itemParams);
+    expect(mocks.prisma.clubCalendarItem.updateMany.mock.calls[0]![0].data).toMatchObject({ location: null });
+  });
+
   it("treats 'the rest of the series' on an item with no series as just that item", async () => {
     signedInAs("DIRECTOR");
-    mocks.prisma.clubCalendarItem.findFirst.mockResolvedValue({ id: "item-2", kind: "OUTING", date: "2027-03-06", seriesId: null });
+    mocks.prisma.clubCalendarItem.findFirst.mockResolvedValue({ id: "item-2", kind: "OUTING", date: "2027-03-06", seriesId: null, title: "Canoe trip", startTime: null, endTime: null, location: null, notes: null });
     expect((await PATCH(json("PATCH", { ...meeting, scope: "following" }, "/item-2"), itemParams)).status).toBe(200);
     expect(mocks.prisma.clubCalendarItem.updateMany).toHaveBeenCalledTimes(1);
     expect(mocks.writeAuditLog.mock.calls[0]![0].action).toBe("CLUB_CALENDAR_ITEM_UPDATED");
@@ -309,6 +326,28 @@ describe("the family reminder switch", () => {
     expect(mocks.writeAuditLog.mock.calls[3]![0].action).toBe("CLUB_CALENDAR_REMINDER_FAMILIES_TURNED_OFF");
   });
 
+  it("records the earlier days when 'days before' is raised while families are live, keeps them through other saves, and clears them when families go off", async () => {
+    signedInAs("DIRECTOR");
+    const since = new Date("2027-01-05T15:00:00.000Z");
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue(stored({ includeFamilies: true, familiesActiveSince: since }));
+    await PUT(json("PUT", { enabled: true, daysBefore: 5 }, "/reminders"), orgParams);
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[0]![0].update).toMatchObject({ daysBefore: 5, familiesPreviousDays: 2, familiesDaysChangedAt: new Date("2027-02-20T18:00:00.000Z") });
+    // A second raise keeps the earliest earlier value.
+    const changedAt = new Date("2027-02-20T18:00:00.000Z");
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue(stored({ daysBefore: 5, includeFamilies: true, familiesActiveSince: since, familiesPreviousDays: 2, familiesDaysChangedAt: changedAt }));
+    await PUT(json("PUT", { enabled: true, daysBefore: 7 }, "/reminders"), orgParams);
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[1]![0].update).toMatchObject({ familiesPreviousDays: 2 });
+    // An unrelated save keeps what was recorded.
+    await PUT(json("PUT", { enabled: true, daysBefore: 5, includeRegistrarsAndReporters: true }, "/reminders"), orgParams);
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[2]![0].update).toMatchObject({ familiesPreviousDays: 2, familiesDaysChangedAt: changedAt });
+    await PUT(json("PUT", { enabled: true, daysBefore: 5, includeFamilies: false }, "/reminders"), orgParams);
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[3]![0].update).toMatchObject({ familiesPreviousDays: null, familiesDaysChangedAt: null });
+    // Raising it with families off records nothing.
+    mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue(stored());
+    await PUT(json("PUT", { enabled: true, daysBefore: 6 }, "/reminders"), orgParams);
+    expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[4]![0].update).toMatchObject({ familiesPreviousDays: null });
+  });
+
   it("leaves the family switch alone when a client does not send it", async () => {
     signedInAs("DIRECTOR");
     mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue(stored({ includeFamilies: true, familiesActiveSince: new Date("2027-01-05T15:00:00.000Z") }));
@@ -336,39 +375,53 @@ describe("the page", () => {
     }
   });
 
-  it("lists the events the club registered for beside its own items, in words, for every club role", async () => {
-    mocks.prisma.clubEventRegistration.findMany.mockResolvedValue([
-      { event: { id: "e1", slug: "area-day", name: "Synthetic Area Day", startsAt: new Date("2027-03-13T15:00:00.000Z"), endsAt: new Date("2027-03-13T22:00:00.000Z"), timezone: "America/Chicago", location: "Synthetic Park" } },
-      { event: { id: "e1", slug: "area-day", name: "Synthetic Area Day", startsAt: new Date("2027-03-13T15:00:00.000Z"), endsAt: new Date("2027-03-13T22:00:00.000Z"), timezone: "America/Chicago", location: "Synthetic Park" } },
-      { event: { id: "e2", slug: "public-camporee", name: "Synthetic Camporee", startsAt: new Date("2027-03-20T15:00:00.000Z"), endsAt: new Date("2027-03-21T22:00:00.000Z"), timezone: "America/Chicago", location: "" } },
+  const eventRow = (id: string, slug: string, name: string, registered: boolean, day = "2027-03-13") => ({
+    id, slug, name, startsAt: new Date(`${day}T15:00:00.000Z`), endsAt: new Date(`${day}T22:00:00.000Z`), timezone: "America/Chicago", location: "Synthetic Park",
+    clubRegistrations: registered ? [{ id: `reg-${id}` }] : [],
+  });
+
+  it("lists club events beside its own items, saying in words which the club registered for, for every club role", async () => {
+    mocks.prisma.event.findMany.mockResolvedValue([
+      eventRow("e1", "area-day", "Synthetic Area Day", true),
+      eventRow("e3", "rally", "Synthetic Rally", false, "2027-03-14"),
+      eventRow("e2", "public-camporee", "Synthetic Camporee", true, "2027-03-20"),
     ]);
     mocks.listPublicCalendarItems.mockResolvedValue([
-      { key: "event-e2", kind: "EVENT", title: "Synthetic Camporee", description: "", startsOn: "2027-03-20", endsOn: "2027-03-21", timeLabel: "", location: "", category: "", href: "/events/public-camporee", status: "SCHEDULED", registrationOpen: false },
+      { key: "event-e2", kind: "EVENT", title: "Synthetic Camporee", description: "", startsOn: "2027-03-20", endsOn: "2027-03-20", timeLabel: "", location: "", category: "", href: "/events/public-camporee", status: "SCHEDULED", registrationOpen: false },
     ]);
     for (const role of ["DIRECTOR", "DEPUTY", "REGISTRAR", "REPORTER"] as const) {
       signedInAs(role);
       const page = await html();
       expect(page).toContain("Event your club registered for");
-      expect(page).toContain("Synthetic Area Day");
-      expect(page.match(/Synthetic Area Day/g)).toHaveLength(2); // the title and the link text, once
+      expect(page).toContain("Club event your club can register for");
       expect(page).toContain('href="/events/area-day"');
-      // The camporee is on the public calendar already, so it shows once, as a conference event.
+      expect(page.match(/Synthetic Area Day/g)).toHaveLength(2);
+      // On the public calendar already: shown once, as that entry, marked as registered.
       expect(page.match(/Synthetic Camporee/g)).toHaveLength(2);
-      expect(page).toContain("Conference event");
+      expect(page).toContain("Conference event your club registered for");
     }
   });
 
-  it("asks only for the club's own registrations that are not drafts or cancelled, on published events, and reads no person", async () => {
+  it("asks only for published, non-archived club events the club may use plus its own non-draft registrations, and reads no person", async () => {
     signedInAs("DIRECTOR");
     await html();
-    const query = mocks.prisma.clubEventRegistration.findMany.mock.calls[0]![0];
-    expect(query.where).toMatchObject({ organizationId: "club-1", registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] } }, event: { isPublished: true, archivedAt: null } });
+    const query = mocks.prisma.event.findMany.mock.calls[0]![0];
+    expect(query.where).toMatchObject({ isPublished: true, archivedAt: null });
+    expect(query.where.OR[0]).toEqual({ isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" });
+    expect(query.where.OR[1]).toEqual({ clubRegistrations: { some: { organizationId: "club-1", registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] } } } } });
     expect(JSON.stringify(query.select)).not.toMatch(/teamName|attendees|accountHolder|contact|email|registrationId/);
   });
 
-  it("does not ask for another club's registrations", async () => {
+  it("limits a visiting guest club to its own event, so another event never leaks", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.organization.findUnique.mockResolvedValue({ type: "CLUB", isActive: true, guestEventId: "e9" });
+    await html();
+    expect(mocks.prisma.event.findMany.mock.calls[0]![0].where.OR[0]).toMatchObject({ id: "e9", audience: "CLUB" });
+  });
+
+  it("does not ask for another club's events", async () => {
     signedInAs("DIRECTOR", "club-2");
     expect(await ClubCalendarPage(params)).toBeNull();
-    expect(mocks.prisma.clubEventRegistration.findMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.event.findMany).not.toHaveBeenCalled();
   });
 });

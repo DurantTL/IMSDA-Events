@@ -10,12 +10,12 @@ vi.mock("server-only", () => ({}));
 import {
   buildAgenda,
   calendarReminderEmail,
+  familyLeadDays,
   familyReminderEligible,
   familyReminderEmail,
   familyReminderIdempotencyKey,
   reminderIsDue,
 } from "@/modules/club-calendar/domain";
-import { registeredEventsNotShown } from "@/modules/club-calendar/repository";
 import { CLUB_SERIES_MAX_OCCURRENCES, seriesDates, seriesProblem } from "@/modules/club-calendar/series";
 import { clubCalendarCreateSchema, clubCalendarItemUpdateSchema, clubCalendarReminderSettingSchema, clubCalendarScopeSchema } from "@/modules/club-calendar/schemas";
 
@@ -88,7 +88,7 @@ describe("the add and change schemas", () => {
 });
 
 describe("events the club registered for on the agenda", () => {
-  const registered = { id: "e1", slug: "area-day", title: "Synthetic Area Day", startsOn: "2027-03-12", endsOn: "2027-03-13", timeLabel: "9:00 AM", location: "Synthetic Park" };
+  const registered = { registered: true, id: "e1", slug: "area-day", title: "Synthetic Area Day", startsOn: "2027-03-12", endsOn: "2027-03-13", timeLabel: "9:00 AM", location: "Synthetic Park" };
 
   it("lists them with a plain-words label, a link and the month's own dates", () => {
     const agenda = buildAgenda({ clubItems: [], conferenceItems: [], registeredEvents: [{ ...registered, startsOn: "2027-02-27" }], from: "2027-03-01", to: "2027-03-31" });
@@ -102,11 +102,17 @@ describe("events the club registered for on the agenda", () => {
     expect(buildAgenda({ clubItems: [], conferenceItems: [], from: "2027-03-01", to: "2027-03-31" })).toEqual([]);
   });
 
-  it("never shows an event twice when the public calendar already lists it", () => {
-    const conference = { key: "event-e1", kind: "EVENT", href: "/events/area-day" } as never;
-    expect(registeredEventsNotShown([registered], [conference])).toEqual([]);
-    expect(registeredEventsNotShown([registered], [{ key: "entry-7", kind: "ENTRY", href: "/events/area-day" } as never])).toEqual([]);
-    expect(registeredEventsNotShown([registered], [{ key: "event-e2", kind: "EVENT", href: "/events/other" } as never])).toEqual([registered]);
+  it("labels a club event it could register for, and never shows an event twice when the public calendar lists it", () => {
+    const open = { ...registered, registered: false, id: "e5", slug: "rally", title: "Synthetic Rally" };
+    expect(buildAgenda({ clubItems: [], conferenceItems: [], registeredEvents: [open], from: "2027-03-01", to: "2027-03-31" })[0]).toMatchObject({ source: "AVAILABLE", label: "Club event your club can register for" });
+    const conference = (key: string, href: string) => ({ key, kind: "EVENT", title: "T", href, startsOn: "2027-03-12", endsOn: "2027-03-12", timeLabel: "", location: "" }) as never;
+    const byKey = buildAgenda({ clubItems: [], conferenceItems: [conference("event-e1", "/events/area-day")], registeredEvents: [registered], from: "2027-03-01", to: "2027-03-31" });
+    expect(byKey).toHaveLength(1);
+    expect(byKey[0]).toMatchObject({ source: "CONFERENCE", label: "Conference event your club registered for" });
+    const byLink = buildAgenda({ clubItems: [], conferenceItems: [conference("entry-7", "/events/area-day")], registeredEvents: [{ ...registered, registered: false }], from: "2027-03-01", to: "2027-03-31" });
+    expect(byLink).toHaveLength(1);
+    expect(byLink[0]!.label).toBe("Conference event");
+    expect(buildAgenda({ clubItems: [], conferenceItems: [conference("event-e2", "/events/other")], registeredEvents: [registered], from: "2027-03-01", to: "2027-03-31" })).toHaveLength(2);
   });
 
   it("marks a club item that belongs to a series, so the editor can offer 'the rest of the series'", () => {
@@ -141,6 +147,17 @@ describe("family reminder rules", () => {
   it("uses the daylight saving time of the due day (8 a.m. CDT is 13:00 UTC)", () => {
     expect(familyReminderEligible("2027-03-17", 2, new Date("2027-03-15T13:00:00.000Z"))).toBe(true);
     expect(familyReminderEligible("2027-03-17", 2, new Date("2027-03-15T13:00:01.000Z"))).toBe(false);
+  });
+
+  it("keeps the earlier lead time for an item whose raised reminder time had already passed when days were raised", () => {
+    const setting = { daysBefore: 5, familiesPreviousDays: 2, familiesDaysChangedAt: new Date("2027-03-10T15:00:00.000Z") };
+    // Item on the 12th: 5 days before is 8 a.m. on the 7th, already past at the change, so it keeps 2 days.
+    expect(familyLeadDays("2027-03-12", setting)).toBe(2);
+    // Item on the 20th: the new reminder time (the 15th) is still ahead, so the new days apply.
+    expect(familyLeadDays("2027-03-20", setting)).toBe(5);
+    // No change recorded, or the days were lowered: the club's days.
+    expect(familyLeadDays("2027-03-12", { daysBefore: 5 })).toBe(5);
+    expect(familyLeadDays("2027-03-12", { ...setting, daysBefore: 1 })).toBe(1);
   });
 
   it("agrees with the leaders' due rule on when the window opens", () => {

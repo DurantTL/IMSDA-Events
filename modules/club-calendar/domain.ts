@@ -172,6 +172,21 @@ export function familyReminderEligible(itemDate: string, daysBefore: number, act
   return conferenceLocalToUtc(addDays(itemDate, -daysBefore), REMINDER_DUE_TIME).getTime() >= activeSince.getTime();
 }
 
+/**
+ * The days before an item its family reminder goes out. Normally the club's "days before". If that was raised while family
+ * reminders were live, an item whose new reminder time had already passed at the moment of the change keeps the earlier
+ * days, so raising the number neither sends a burst at once nor drops the reminder.
+ */
+export function familyLeadDays(
+  itemDate: string,
+  setting: { daysBefore: number; familiesPreviousDays?: number | null; familiesDaysChangedAt?: Date | null },
+): number {
+  const { daysBefore, familiesPreviousDays: previous, familiesDaysChangedAt: changedAt } = setting;
+  if (previous == null || !changedAt || previous >= daysBefore || !isCalendarDate(itemDate)) return daysBefore;
+  const newReminderTime = conferenceLocalToUtc(addDays(itemDate, -daysBefore), REMINDER_DUE_TIME);
+  return newReminderTime.getTime() < changedAt.getTime() ? previous : daysBefore;
+}
+
 /** One outbox key per item, item date and address for a family reminder, apart from the leaders' reminder keys. */
 export function familyReminderIdempotencyKey(itemId: string, itemDate: string, email: string) {
   return `club-calendar-family-reminder:${itemId}:${itemDate}:${email.trim().toLowerCase()}`;
@@ -204,7 +219,7 @@ export function familyReminderEmail(input: { recipientName: string; clubName: st
 
 export type AgendaEntry = {
   key: string;
-  source: "CLUB" | "CONFERENCE" | "REGISTERED";
+  source: "CLUB" | "CONFERENCE" | "REGISTERED" | "AVAILABLE";
   /** The text label shown beside the colour: "Club meeting", "Conference event", and so on. */
   label: string;
   title: string;
@@ -229,6 +244,8 @@ export type ClubItemRow = ReminderItem & { notes: string | null; seriesId?: stri
 
 /** An event the club has a registration for (#1999): its public facts only, no registration and no person. */
 export type RegisteredEventRow = {
+  /** True when the club has a registration; false for a club event it could still register for. */
+  registered: boolean;
   id: string;
   slug: string;
   title: string;
@@ -268,12 +285,19 @@ export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferen
       inSeries: Boolean(item.seriesId),
     });
   }
+  // A club event that the public calendar already lists shows once, as that conference entry, marked when the club is in it.
+  const registeredOnPublic = new Set<string>();
   for (const event of input.registeredEvents ?? []) {
     if (event.endsOn < input.from || event.startsOn > input.to) continue;
+    const onPublic = input.conferenceItems.filter((item) => item.key === `event-${event.id}` || item.href === `/events/${encodeURIComponent(event.slug)}`);
+    if (onPublic.length > 0) {
+      if (event.registered) for (const item of onPublic) registeredOnPublic.add(item.key);
+      continue;
+    }
     entries.push({
       key: `registered-${event.id}`,
-      source: "REGISTERED",
-      label: "Event your club registered for",
+      source: event.registered ? "REGISTERED" : "AVAILABLE",
+      label: event.registered ? "Event your club registered for" : "Club event your club can register for",
       title: event.title,
       startsOn: event.startsOn < input.from ? input.from : event.startsOn,
       endsOn: event.endsOn > input.to ? input.to : event.endsOn,
@@ -287,7 +311,7 @@ export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferen
     entries.push({
       key: `conference-${item.key}`,
       source: "CONFERENCE",
-      label: conferenceLabel(item),
+      label: registeredOnPublic.has(item.key) ? "Conference event your club registered for" : conferenceLabel(item),
       title: item.eventTitle ?? item.title,
       startsOn: item.startsOn < input.from ? input.from : item.startsOn,
       endsOn: item.endsOn > input.to ? input.to : item.endsOn,

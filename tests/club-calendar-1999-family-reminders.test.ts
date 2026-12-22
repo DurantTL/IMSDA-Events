@@ -64,6 +64,7 @@ vi.mock("@/lib/prisma", () => {
       },
     },
     messageOutbox: {
+      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string)).map((row) => ({ recipientEmail: row.recipientEmail })),
       create: async ({ data }: { data: Row }) => {
         if (state.outbox.some((row) => row.idempotencyKey === data.idempotencyKey)) throw new Error("Unique constraint failed on idempotencyKey");
         const row = { id: `message-${state.nextId++}`, ...data };
@@ -194,6 +195,46 @@ describe("the family reminder sweep", () => {
     expect(state.logs).toEqual([]);
     state.audiences.set("club-1", parents);
     expect((await sendDueClubFamilyReminders({ now: wed })).reminded).toBe(1);
+  });
+
+  it("leaves out an address already queued for the leaders' reminder for that item, so nobody gets two", async () => {
+    seed();
+    state.outbox.push({ id: "leader-1", recipientEmail: "pat@example.test", idempotencyKey: "club-calendar-reminder:item-1:2027-03-12:pat@example.test" });
+    const result = await sendDueClubFamilyReminders({ now: wed });
+    expect(result.reminded).toBe(1);
+    expect(state.outbox.filter((row) => row.templateKey).map((row) => row.recipientEmail)).toEqual(["sam@example.test"]);
+    expect(state.logs[0]).toMatchObject({ recipients: 1 });
+    // A leader's reminder for a different item does not count.
+    state.outbox.length = 0; state.logs.length = 0;
+    state.outbox.push({ id: "leader-2", recipientEmail: "pat@example.test", idempotencyKey: "club-calendar-reminder:other-item:2027-03-12:pat@example.test" });
+    await sendDueClubFamilyReminders({ now: wed });
+    expect(state.outbox.filter((row) => row.templateKey)).toHaveLength(2);
+  });
+
+  it("leaves an item unclaimed when every family address already had the leaders' reminder", async () => {
+    seed();
+    for (const person of parents) state.outbox.push({ id: `l-${person.email}`, recipientEmail: person.email, idempotencyKey: `club-calendar-reminder:item-1:2027-03-12:${person.email}` });
+    expect((await sendDueClubFamilyReminders({ now: wed })).reminded).toBe(0);
+    expect(state.logs).toEqual([]);
+  });
+
+  it("does not burst when 'days before' was raised: an item whose new time had passed keeps its earlier time, later items use the new days", async () => {
+    // Raised from 2 to 5 at 10 a.m. Wednesday the 10th (families live since January).
+    seed({ setting: { daysBefore: 5, familiesPreviousDays: 2, familiesDaysChangedAt: new Date("2027-03-10T16:00:00.000Z") } });
+    state.items.push(
+      { id: "item-2", organizationId: "club-1", kind: "OUTING", title: "Hike", date: "2027-03-15", startTime: null, endTime: null, location: null, notes: null },
+      { id: "item-3", organizationId: "club-1", kind: "OUTING", title: "Camp", date: "2027-03-20", startTime: null, endTime: null, location: null, notes: null },
+    );
+    const sentFor = () => [...new Set(state.outbox.map((row) => (row.metadata as { itemId: string }).itemId))].sort();
+    // The 10th, 11 a.m.: the 12th keeps its old lead (due today, not lost); the 15th would be due now under 5 days, but that time had
+    // already passed when it was raised, so it keeps 2 days (due the 13th) rather than bursting; the 20th is due on the 15th.
+    expect((await sendDueClubFamilyReminders({ now: new Date("2027-03-10T17:00:00.000Z") })).reminded).toBe(1);
+    expect(sentFor()).toEqual(["item-1"]);
+    expect((await sendDueClubFamilyReminders({ now: new Date("2027-03-12T15:00:00.000Z") })).reminded).toBe(0);
+    expect((await sendDueClubFamilyReminders({ now: new Date("2027-03-13T15:00:00.000Z") })).reminded).toBe(1);
+    expect(sentFor()).toEqual(["item-1", "item-2"]);
+    expect((await sendDueClubFamilyReminders({ now: new Date("2027-03-15T15:00:00.000Z") })).reminded).toBe(1);
+    expect(sentFor()).toEqual(["item-1", "item-2", "item-3"]);
   });
 
   it("does nothing when email is not configured", async () => {

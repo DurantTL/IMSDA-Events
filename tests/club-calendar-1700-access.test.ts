@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
     clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
-    clubEventRegistration: { findMany: vi.fn(async () => []) },
+    event: { findMany: vi.fn(async () => []) },
   },
   writeAuditLog: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),

@@ -7935,6 +7935,11 @@ model ClubCalendarReminderSetting {
   /// this on sends nothing for an item that was already due. Null while either is off.
   includeFamilies    Boolean  @default(false)
   familiesActiveSince DateTime?
+  /// Set when "days before" is raised while family reminders are live: the days it was before, and when it changed. An item
+  /// whose new reminder time had already passed at that moment keeps its earlier reminder time, so a change never sends a
+  /// burst and never drops a reminder. Cleared with `familiesActiveSince`.
+  familiesPreviousDays Int?
+  familiesDaysChangedAt DateTime?
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { listPublicCalendarItems } from "@/modules/calendar/repository";
-import { addDays, calendarDateIn, eventTimeLabel, firstOfMonth, lastOfMonth, monthKey, parseMonthParam, shiftMonth, type CalendarItem, type CalendarMonth } from "@/modules/calendar/domain";
+import { addDays, calendarDateIn, eventTimeLabel, firstOfMonth, lastOfMonth, monthKey, parseMonthParam, shiftMonth, type CalendarMonth } from "@/modules/calendar/domain";
 import {
   CLUB_CALENDAR_FEATURE_KEY,
   REMINDER_DAYS_DEFAULT,
@@ -19,6 +19,7 @@ import {
 } from "@/modules/club-calendar/domain";
 import { seriesDates, type ClubSeriesScope } from "@/modules/club-calendar/series";
 import type { ClubCalendarCreateInput, ClubCalendarItemInput, ClubCalendarReminderSettingInput } from "@/modules/club-calendar/schemas";
+import { CLUB_EVENT_GATE } from "@/modules/club-registrations/event-gate";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
@@ -81,11 +82,10 @@ export async function loadClubCalendar(
       select: { id: true, kind: true, title: true, date: true, startTime: true, endTime: true, location: true, notes: true, seriesId: true },
     }),
     listPublicCalendarItems(from, to, now),
-    loadRegisteredEvents(organizationId, from, to),
+    loadClubEvents(organizationId, from, to),
     canManageClubCalendar(capabilities) ? readReminderSetting(organizationId) : Promise.resolve(null),
   ]);
   const clubItems: ClubItemRow[] = rows.map((row) => ({ ...row, kind: row.kind as ClubCalendarKind }));
-  const registeredEvents = registeredEventsNotShown(registeredRows, conferenceItems);
   const [todayYear, todayMonth] = today.split("-").map(Number);
   return {
     month,
@@ -93,7 +93,7 @@ export async function loadClubCalendar(
     previousMonthKey: monthKey(shiftMonth(month, -1)),
     nextMonthKey: monthKey(shiftMonth(month, 1)),
     todayMonthKey: monthKey({ year: todayYear!, month: todayMonth! }),
-    agenda: buildAgenda({ clubItems, conferenceItems, registeredEvents, from, to }),
+    agenda: buildAgenda({ clubItems, conferenceItems, registeredEvents: registeredRows, from, to }),
     canManage: canManageClubCalendar(capabilities),
     reminder,
   };
@@ -103,40 +103,44 @@ export async function loadClubCalendar(
 const REGISTERED_STATUSES = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as const;
 
 /**
- * The published events this club has a registration for that overlap the month (#1999), so a club's own events (an Area
- * event it signed up for, a club-only event kept off the public calendar) sit beside its meetings. Only the event's public
- * facts are read (name, dates, place); nothing about who is registered, no team name, no registration id. An archived or
- * unpublished event is never shown, and an event staff hid from the public calendar still is, because the club is in it.
+ * The club events that overlap the month (#1999), so a club's own events (an Area event, a club-only event kept off the
+ * public calendar) sit beside its meetings. Two kinds: published, non-archived club events the club may use (the club
+ * portal's own gate and guest-club rule, so a visiting guest club sees only its own event and nothing leaks), and any
+ * published, non-archived event the club has a non-draft registration for. Each says whether the club is registered. Only the
+ * event's public facts are read; nothing about who is registered, no team name, no registration id.
  */
-async function loadRegisteredEvents(organizationId: string, from: string, to: string): Promise<RegisteredEventRow[]> {
-  const rows = await getPrisma().clubEventRegistration.findMany({
+async function loadClubEvents(organizationId: string, from: string, to: string): Promise<RegisteredEventRow[]> {
+  const prisma = getPrisma();
+  const guest = await prisma.organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true } });
+  const guestEventId = guest?.guestEventId ?? null;
+  const rows = await prisma.event.findMany({
     where: {
-      organizationId,
-      registration: { status: { in: [...REGISTERED_STATUSES] } },
+      isPublished: true,
+      archivedAt: null,
       // Widened by a day each side so an event's own time zone cannot push it out of the month.
-      event: { isPublished: true, archivedAt: null, startsAt: { lt: new Date(`${addDays(to, 2)}T00:00:00Z`) }, endsAt: { gte: new Date(`${addDays(from, -1)}T00:00:00Z`) } },
+      startsAt: { lt: new Date(`${addDays(to, 2)}T00:00:00Z`) },
+      endsAt: { gte: new Date(`${addDays(from, -1)}T00:00:00Z`) },
+      OR: [
+        { ...CLUB_EVENT_GATE, ...(guestEventId ? { id: guestEventId } : {}) },
+        { clubRegistrations: { some: { organizationId, registration: { status: { in: [...REGISTERED_STATUSES] } } } } },
+      ],
     },
-    select: { event: { select: { id: true, slug: true, name: true, startsAt: true, endsAt: true, timezone: true, location: true } } },
+    orderBy: { startsAt: "asc" },
+    select: {
+      id: true, slug: true, name: true, startsAt: true, endsAt: true, timezone: true, location: true,
+      clubRegistrations: { where: { organizationId, registration: { status: { in: [...REGISTERED_STATUSES] } } }, select: { id: true }, take: 1 },
+    },
   });
-  const byEvent = new Map<string, RegisteredEventRow>();
-  for (const { event } of rows) {
-    if (byEvent.has(event.id)) continue;
-    byEvent.set(event.id, {
-      id: event.id,
-      slug: event.slug,
-      title: event.name,
-      startsOn: calendarDateIn(event.startsAt, event.timezone),
-      endsOn: calendarDateIn(event.endsAt, event.timezone),
-      timeLabel: eventTimeLabel(event.startsAt, event.endsAt, event.timezone),
-      location: event.location ?? "",
-    });
-  }
-  return [...byEvent.values()];
-}
-
-/** Registered events the public calendar items above do not already show, so nothing appears twice. */
-export function registeredEventsNotShown(registered: readonly RegisteredEventRow[], conferenceItems: readonly CalendarItem[]): RegisteredEventRow[] {
-  return registered.filter((event) => !conferenceItems.some((item) => item.key === `event-${event.id}` || item.href === `/events/${encodeURIComponent(event.slug)}`));
+  return rows.map((event) => ({
+    registered: event.clubRegistrations.length > 0,
+    id: event.id,
+    slug: event.slug,
+    title: event.name,
+    startsOn: calendarDateIn(event.startsAt, event.timezone),
+    endsOn: calendarDateIn(event.endsAt, event.timezone),
+    timeLabel: eventTimeLabel(event.startsAt, event.endsAt, event.timezone),
+    location: event.location ?? "",
+  }));
 }
 
 function actorFields(actor: ClubCalendarActor) {
@@ -233,22 +237,24 @@ export async function updateClubCalendarItem(
     await guardWrite(tx, organizationId, capabilities);
     const who = actorFields(actor);
     // Scoped to the club in every read and write, so an id from another club changes nothing.
-    const current = await tx.clubCalendarItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true, date: true, seriesId: true } });
+    const current = await tx.clubCalendarItem.findFirst({ where: { id: itemId, organizationId }, select: { id: true, date: true, seriesId: true, kind: true, title: true, startTime: true, endTime: true, location: true, notes: true } });
     if (!current) throw new ClubCalendarError("ITEM_NOT_FOUND", "That item could not be found.");
-    const fields = {
+    const stamp = { updatedByAccountId: who.accountId, updatedByUserId: who.userId };
+    const next = {
       kind: input.kind,
       title: input.title,
       startTime: input.startTime ?? null,
       endTime: input.endTime ?? null,
       location: input.location ?? null,
       notes: input.notes ?? null,
-      updatedByAccountId: who.accountId,
-      updatedByUserId: who.userId,
     };
-    // "The rest of the series" reaches this item and every later one of the same series. The date is this item's own: the
-    // later ones keep theirs.
-    const rest = scope === "following" && current.seriesId
-      ? await tx.clubCalendarItem.updateMany({ where: { organizationId, seriesId: current.seriesId, date: { gt: current.date }, id: { not: itemId } }, data: fields })
+    const fields = { ...next, ...stamp };
+    // "The rest of the series" reaches every later item of the same series, but only with the fields this edit actually
+    // changed from this item's old values, so a later meeting someone edited on its own keeps its own changes. The date is
+    // this item's own: the later ones keep theirs.
+    const changed = Object.fromEntries((Object.keys(next) as Array<keyof typeof next>).filter((key) => (current[key] ?? null) !== next[key]).map((key) => [key, next[key]]));
+    const rest = scope === "following" && current.seriesId && Object.keys(changed).length > 0
+      ? await tx.clubCalendarItem.updateMany({ where: { organizationId, seriesId: current.seriesId, date: { gt: current.date }, id: { not: itemId } }, data: { ...changed, ...stamp } })
       : { count: 0 };
     const updated = await tx.clubCalendarItem.updateMany({ where: { id: itemId, organizationId }, data: { ...fields, date: input.date } });
     if (updated.count === 0) throw new ClubCalendarError("ITEM_NOT_FOUND", "That item could not be found.");
@@ -314,7 +320,7 @@ export async function setClubCalendarReminders(
 ): Promise<ReminderSettingView> {
   return getPrisma().$transaction(async (tx) => {
     await guardWrite(tx, organizationId, capabilities);
-    const current = await tx.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true, includeRegistrarsAndReporters: true, includeFamilies: true, familiesActiveSince: true } });
+    const current = await tx.clubCalendarReminderSetting.findUnique({ where: { organizationId }, select: { enabled: true, daysBefore: true, includeRegistrarsAndReporters: true, includeFamilies: true, familiesActiveSince: true, familiesPreviousDays: true, familiesDaysChangedAt: true } });
     const before: ReminderSettingView = current
       ? { enabled: current.enabled, daysBefore: current.daysBefore, includeRegistrarsAndReporters: current.includeRegistrarsAndReporters === true, includeFamilies: current.includeFamilies === true }
       : { enabled: false, daysBefore: REMINDER_DAYS_DEFAULT, includeRegistrarsAndReporters: false, includeFamilies: false };
@@ -328,10 +334,16 @@ export async function setClubCalendarReminders(
     const familiesLive = input.enabled && families;
     const wasLive = before.enabled && before.includeFamilies;
     const familiesActiveSince = familiesLive ? (wasLive && current?.familiesActiveSince ? current.familiesActiveSince : now) : null;
+    // Raising "days before" while families are live: an item whose new reminder time has already passed keeps its earlier one
+    // (see `familyLeadDays`). A second raise keeps the earliest of the earlier values, so no item's reminder is pushed later twice.
+    const raised = familiesLive && wasLive && input.daysBefore > before.daysBefore;
+    const keepPrevious = familiesLive && wasLive && !raised && current?.familiesPreviousDays != null && current.familiesDaysChangedAt;
+    const familiesPreviousDays = raised ? Math.min(before.daysBefore, current?.familiesPreviousDays ?? before.daysBefore) : (keepPrevious ? current!.familiesPreviousDays! : null);
+    const familiesDaysChangedAt = raised ? now : (keepPrevious ? current!.familiesDaysChangedAt! : null);
     await tx.clubCalendarReminderSetting.upsert({
       where: { organizationId },
-      update: { enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, includeFamilies: families, familiesActiveSince, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
-      create: { organizationId, enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, includeFamilies: families, familiesActiveSince, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
+      update: { enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, includeFamilies: families, familiesActiveSince, familiesPreviousDays, familiesDaysChangedAt, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
+      create: { organizationId, enabled: input.enabled, daysBefore: input.daysBefore, includeRegistrarsAndReporters: staff, includeFamilies: families, familiesActiveSince, familiesPreviousDays, familiesDaysChangedAt, updatedByAccountId: who.accountId, updatedByUserId: who.userId },
     });
     const audit = auditActor(actor);
     const action = before.enabled !== input.enabled

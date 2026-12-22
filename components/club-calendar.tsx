@@ -206,7 +206,7 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
       {entry?.inSeries ? (
         <div className={styles.field}>
           <ScopeChoice idBase={idBase} legend="This meeting repeats. Apply the changes to" noun="meeting" onChange={setScope} scope={scope} />
-          <small>The date you set is for this meeting only; later meetings keep their own dates.</small>
+          <small>Only the fields you change are applied to the later meetings. The date you set is for this meeting only; later meetings keep their own dates.</small>
         </div>
       ) : null}
       <div className={styles.field}>
@@ -255,7 +255,7 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
         <button aria-expanded={editing} className="secondary-button" onClick={() => setEditing((open) => !open)} type="button">
           <Pencil aria-hidden="true" size={16} /> {editing ? "Close editor" : "Edit"}<span className="sr-only">{` ${entry.title}`}</span>
         </button>
-        <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setConfirming(true); }} type="button">
+        <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setScope("this"); setConfirming(true); }} type="button">
           <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${entry.title}`}</span>
         </button>
       </div>
@@ -339,7 +339,7 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
         </label>
         <small id="club-calendar-families-help">
           Off unless you turn it on, and sent only while Send reminder emails is on. Goes to the parents and guardians on your club&apos;s roster, once for each item, with the item, date, time and place only. It starts with items whose
-          reminder comes after you save this; nothing is sent for items already due. Each person can stop these emails from the link in them.
+          reminder comes after you save this; nothing is sent for items already due. If you later raise Days before, an item whose new reminder time has already passed keeps its earlier reminder time instead of sending at once. Each person can stop these emails from the link in them.
         </small>
       </div>
       <div className={styles.field}>

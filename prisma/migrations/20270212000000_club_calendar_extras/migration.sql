@@ -8,6 +8,8 @@ ALTER TABLE "ClubCalendarItem" ADD COLUMN "seriesId" TEXT;
 -- AlterTable: the family reminder switch (off) and when reminders and the switch were last on together.
 ALTER TABLE "ClubCalendarReminderSetting" ADD COLUMN "includeFamilies" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "ClubCalendarReminderSetting" ADD COLUMN "familiesActiveSince" TIMESTAMP(3);
+ALTER TABLE "ClubCalendarReminderSetting" ADD COLUMN "familiesPreviousDays" INTEGER;
+ALTER TABLE "ClubCalendarReminderSetting" ADD COLUMN "familiesDaysChangedAt" TIMESTAMP(3);
 
 -- CreateTable
 CREATE TABLE "ClubCalendarFamilyReminderLog" (

@@ -19,9 +19,11 @@ import {
   REMINDER_START_HOUR,
   conferenceHour,
   conferenceToday,
+  familyLeadDays,
   familyReminderEmail,
   familyReminderEligible,
   familyReminderIdempotencyKey,
+  calendarReminderIdempotencyKey,
   reminderDateBounds,
   reminderIsDue,
   type ClubCalendarKind,
@@ -64,7 +66,7 @@ export async function sendDueClubFamilyReminders(options: { now?: Date } = {}): 
       includeFamilies: true,
       organization: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: CLUB_CALENDAR_FEATURE_KEY } } },
     },
-    select: { organizationId: true, daysBefore: true, includeFamilies: true, familiesActiveSince: true, organization: { select: { name: true } } },
+    select: { organizationId: true, daysBefore: true, includeFamilies: true, familiesActiveSince: true, familiesPreviousDays: true, familiesDaysChangedAt: true, organization: { select: { name: true } } },
   });
   // A club with no recorded switch-on moment never sends: without it there is no way to tell what would be retroactive.
   const settings = rows.filter((row) => row.includeFamilies === true && row.familiesActiveSince instanceof Date);
@@ -80,7 +82,8 @@ export async function sendDueClubFamilyReminders(options: { now?: Date } = {}): 
   });
   const due = candidates.filter((item) => {
     const setting = settingByClub.get(item.organizationId)!;
-    return reminderIsDue(item.date, setting.daysBefore, now) && familyReminderEligible(item.date, setting.daysBefore, setting.familiesActiveSince);
+    const days = familyLeadDays(item.date, setting);
+    return reminderIsDue(item.date, days, now) && familyReminderEligible(item.date, days, setting.familiesActiveSince);
   });
   if (due.length === 0) return result;
   const logged = await prisma.clubCalendarFamilyReminderLog.findMany({ where: { itemId: { in: due.map((item) => item.id) } }, select: { itemId: true, itemDate: true } });
@@ -112,20 +115,28 @@ export async function sendDueClubFamilyReminders(options: { now?: Date } = {}): 
       const ids = await prisma.$transaction(async (tx) => {
         // Re-read inside the transaction: a switch may have been turned off, or the item changed or deleted, since the reads above.
         const [currentSetting, feature, current] = await Promise.all([
-          tx.clubCalendarReminderSetting.findUnique({ where: { organizationId: item.organizationId }, select: { enabled: true, daysBefore: true, includeFamilies: true, familiesActiveSince: true } }),
+          tx.clubCalendarReminderSetting.findUnique({ where: { organizationId: item.organizationId }, select: { enabled: true, daysBefore: true, includeFamilies: true, familiesActiveSince: true, familiesPreviousDays: true, familiesDaysChangedAt: true } }),
           tx.clubOptionalFeature.findUnique({ where: { organizationId_featureKey: { organizationId: item.organizationId, featureKey: CLUB_CALENDAR_FEATURE_KEY } }, select: { id: true } }),
           tx.clubCalendarItem.findUnique({ where: { id: item.id }, select: { id: true, date: true, kind: true, title: true, startTime: true, endTime: true, location: true } }),
         ]);
         if (!currentSetting?.enabled || currentSetting.includeFamilies !== true || !feature || !current) return [];
-        if (current.date !== item.date || !reminderIsDue(current.date, currentSetting.daysBefore, now) || !familyReminderEligible(current.date, currentSetting.daysBefore, currentSetting.familiesActiveSince)) return [];
+        const days = familyLeadDays(current.date, currentSetting);
+        if (current.date !== item.date || !reminderIsDue(current.date, days, now) || !familyReminderEligible(current.date, days, currentSetting.familiesActiveSince)) return [];
+        // A leader who is also a parent already has this item's reminder from the leaders' run: leave them out here, so
+        // nobody gets two. Only addresses actually queued for it count (an opted-out leader still gets the family one).
+        const leaderKeys = recipients.map((person) => calendarReminderIdempotencyKey(item.id, item.date, person.email));
+        const queued = await tx.messageOutbox.findMany({ where: { idempotencyKey: { in: leaderKeys } }, select: { recipientEmail: true } });
+        const alreadyReminded = new Set(queued.map((row) => normalizeEmailAddress(row.recipientEmail)));
+        const sendTo = recipients.filter((person) => !alreadyReminded.has(normalizeEmailAddress(person.email)));
+        if (sendTo.length === 0) return [];
         const claimed = await tx.clubCalendarFamilyReminderLog.createMany({
-          data: [{ itemId: item.id, itemDate: item.date, organizationId: item.organizationId, recipients: recipients.length, sentAt: now }],
+          data: [{ itemId: item.id, itemDate: item.date, organizationId: item.organizationId, recipients: sendTo.length, sentAt: now }],
           skipDuplicates: true,
         });
         if (claimed.count === 0) return [];
         const correlationId = randomUUID();
         const created: string[] = [];
-        for (const recipient of recipients) {
+        for (const recipient of sendTo) {
           const content = familyReminderEmail({
             recipientName: recipient.name,
             clubName: setting.organization.name,
@@ -156,8 +167,8 @@ export async function sendDueClubFamilyReminders(options: { now?: Date } = {}): 
           action: "CLUB_CALENDAR_FAMILY_REMINDER_SENT",
           entityType: "ClubCalendarItem",
           entityId: item.id,
-          summary: `Queued the family reminder for a club calendar item to ${recipients.length} ${recipients.length === 1 ? "person" : "people"}.`,
-          metadata: { organizationId: item.organizationId, itemId: item.id, kind: current.kind, recipients: recipients.length },
+          summary: `Queued the family reminder for a club calendar item to ${sendTo.length} ${sendTo.length === 1 ? "person" : "people"}.`,
+          metadata: { organizationId: item.organizationId, itemId: item.id, kind: current.kind, recipients: sendTo.length },
         }, tx);
         return created;
       }, { timeout: 30_000, maxWait: 10_000 });
