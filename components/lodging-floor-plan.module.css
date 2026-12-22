@@ -45,6 +45,9 @@
 .cell:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .cell[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
 .cellName { font-weight: 700; }
+/* The room holding the guest that was searched for. */
+.cell[data-found] { outline: 4px solid var(--imsda-navy); outline-offset: 2px; }
+.tabBar { display: flex; align-self: stretch; min-width: 8rem; }
 .cellStatus { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 
 /* Colour plus a border style and the status word, so status never rests on colour alone. */

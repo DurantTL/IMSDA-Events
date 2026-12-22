@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { unitLabel } from "@/components/lodging-map-room-panel";
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { choose, click, flush, mount, submitForm, type Mounted } from "./helpers/dom-render";
 
@@ -192,6 +192,38 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(panel.textContent).toContain("Held");
   });
 
+  it("finds a guest from any building or floor, opens their room and marks it", async () => {
+    const container = await open();
+    await click([...container.querySelectorAll("button")].find((button) => button.textContent?.startsWith("RV sites"))!);
+    const box = container.querySelector<HTMLInputElement>('[role="search"] input')!;
+    await act(async () => { box.focus(); });
+    await click([...container.querySelectorAll("button")].find((button) => button.textContent?.startsWith("Show Boys Dorm, 101"))!);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    expect(container.querySelector("h2")!.textContent).toBe("Boys Dorm, 1st floor");
+    const cell = container.querySelector<HTMLButtonElement>('button[data-unit="id-boys-101"]')!;
+    expect(cell.getAttribute("data-found")).toBe("true");
+    expect(cell.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(cell);
+    expect(container.querySelector('section[aria-label="Selected room"]')!.textContent).toContain("Found: Pat Sample");
+    expect(container.querySelector('figure button[data-found="true"]')!.textContent).toContain("Boys Dorm");
+    // Choosing another room by hand drops the mark.
+    await click(byText(container, "102Held"));
+    expect(container.querySelector("[data-found]")).toBeNull();
+  });
+
+  it("previews a building from its pin on focus and closes the preview on Escape", async () => {
+    const container = await open();
+    const pin = [...container.querySelectorAll<HTMLButtonElement>("figure button")].find((button) => button.textContent?.startsWith("Boys Dorm"))!;
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => { pin.focus(); });
+    const tip = container.querySelector('[role="tooltip"]')!;
+    expect(tip.textContent).toContain("1 partly filled");
+    expect(tip.textContent).toContain("1 held");
+    expect(pin.getAttribute("aria-describedby")).toBe(tip.id);
+    await act(async () => { pin.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
+  });
+
   it("sends the Assignments place request and rebuilds the plan from the reply", async () => {
     const after = templateView({ "boys-101": "PARTIAL", "boys-102": "HELD", "boys-103": "FULL" }, [placedPat], {});
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ result: {}, workspace: after }) }));
@@ -205,7 +237,7 @@ describe("LodgingFloorPlan (#779)", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { method: string; body: string }];
     expect(url).toBe("/api/events/evt_1/lodging/assignments");
     expect(JSON.parse(init.body).placements[0]).toMatchObject({ occupant: { kind: "ATTENDEE", id: "id-p2" }, place: { kind: "UNIT", eventUnitId: "id-boys-103" }, mode: "ASSIGN" });
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Sam Sample placed in Boys Dorm 103.");
+    expect(container.querySelector('section [role="status"]')!.textContent).toBe("Sam Sample placed in Boys Dorm 103.");
     expect(byText(container, "103Full")).toBeTruthy();
   });
 });

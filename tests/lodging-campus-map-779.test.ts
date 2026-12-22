@@ -80,7 +80,7 @@ describe("campus map layout (#779)", () => {
 });
 
 function view(buildings: AssignmentWorkspaceView["buildings"], canSeeSensitive = false): AssignmentWorkspaceView {
-  return { eventId: "evt_1", propertyName: "Camp Heritage", nights: ["2027-06-15", "2027-06-16"], canSeeSensitive, buildings } as unknown as AssignmentWorkspaceView;
+  return { eventId: "evt_1", propertyName: "Camp Heritage", nights: ["2027-06-15", "2027-06-16"], canSeeSensitive, buildings, people: [] } as unknown as AssignmentWorkspaceView;
 }
 const building = (key: string, name: string, units: UnitCard[]) => ({ key, name, floors: [{ floor: 1, label: "1st floor", units }] });
 

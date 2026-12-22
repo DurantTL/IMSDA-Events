@@ -120,7 +120,7 @@ describe("placing and moving from the panel (#779)", () => {
       action: "place", reason: "Assigned by staff",
       placements: [{ occupant: { kind: "ATTENDEE", id: "id-p2" }, place: { kind: "UNIT", eventUnitId: "u2" }, firstNight: nights[0], lastNight: nights[1], mode: "ASSIGN", confirmSpecialUse: false }],
     });
-    const live = container.querySelector('[role="status"]')!;
+    const live = container.querySelector('section [role="status"]')!;
     expect(live.textContent).toBe("Sam Sample placed in Elk.");
     expect(container.querySelector("#place-u2")).toBeNull();
   });
@@ -140,7 +140,7 @@ describe("placing and moving from the panel (#779)", () => {
       action: "place", reason: "Moved by staff",
       placements: [{ occupant: { kind: "ATTENDEE", id: "att1" }, place: { kind: "UNIT", eventUnitId: "u2" }, firstNight: nights[0], lastNight: nights[1], mode: "MOVE", confirmSpecialUse: false }],
     });
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Pat Sample moved.");
+    expect(container.querySelector('section [role="status"]')!.textContent).toBe("Pat Sample moved.");
     // The reply shows Pat in Elk now, and Moose empty.
     expect(container.textContent).toContain("No one placed for this event.");
     expect(container.querySelector('[aria-label="Placed in Elk"]')?.textContent).toContain("Pat Sample");
@@ -154,7 +154,7 @@ describe("placing and moving from the panel (#779)", () => {
     await choose(select, "p2");
     await submitForm(select.closest("form")!);
     await flush();
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Elk is full on June 16.");
+    expect(container.querySelector('section [role="status"]')!.textContent).toBe("Elk is full on June 16.");
     expect(container.querySelector("#place-u2")).not.toBeNull();
     expect(container.querySelector('[aria-label="Placed in Elk"]')).toBeNull();
   });
@@ -167,7 +167,7 @@ describe("placing and moving from the panel (#779)", () => {
     await choose(select, "p3");
     await submitForm(select.closest("form")!);
     await flush();
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("Quinn Sample placed in Elk. Warning: Elk has 3 people for 2 beds; the party is bringing extra bedding.");
+    expect(container.querySelector('section [role="status"]')!.textContent).toBe("Quinn Sample placed in Elk. Warning: Elk has 3 people for 2 beds; the party is bringing extra bedding.");
   });
 
   it("asks before a special-use room, and sends nothing when staff decline", async () => {

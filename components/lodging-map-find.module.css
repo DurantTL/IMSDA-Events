@@ -1,0 +1,14 @@
+/* Find a guest on the staff lodging Map views (#779). The results sit in the page flow, so they never cover the map. */
+
+.find { display: grid; gap: 6px; min-width: 0; max-width: 40rem; }
+.find input { min-height: 44px; }
+.label { font-weight: 700; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.results { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-container); background: var(--surface, #fff); }
+.count, .nowhere { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.guest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.guest:first-child { padding-top: 0; border-top: 0; }
+.name { flex: 1 1 12rem; min-width: 0; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.place { min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; text-align: left; }
+.nights { color: var(--muted); font-weight: 400; }
+.more { min-height: 44px; justify-self: start; }
