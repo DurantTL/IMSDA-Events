@@ -25,7 +25,8 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
     const readAt = Date.parse(view.readAt);
     const next = Math.min(...view.sessions.flatMap((session) => session.changesAt.map((at) => Date.parse(at))).filter((at) => at > readAt));
     const timer = Number.isFinite(next)
-      ? window.setTimeout(() => router.refresh(), Math.min(next - readAt + 1000, 2_147_000_000))
+      ? window.setTimeout(() => router.refresh(), // A few random seconds, so a whole audience does not ask at the same instant.
+        Math.min(next - readAt + 1000 + Math.random() * 5000, 2_147_000_000))
       : undefined;
     const onVisible = () => { if (document.visibilityState === "visible") router.refresh(); };
     document.addEventListener("visibilitychange", onVisible);

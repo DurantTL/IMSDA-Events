@@ -51,7 +51,7 @@ vi.mock("@/lib/prisma", () => {
 import { OnlineSessionsCard } from "@/components/online-sessions-card";
 import { loadAttendeeOnlineView, loadPublicOnlineSchedule } from "@/modules/online-sessions/attendee-view";
 import {
-  formatLastDay, instantToLocal, isYouthEvent, joinOpensAt, localToInstant, meetingLinkSchema, recordingAvailable, sameLink, sessionPhase,
+  containsWebAddress, formatLastDay, instantToLocal, isYouthEvent, joinOpensAt, localToInstant, meetingLinkSchema, recordingAvailable, sameLink, sessionPhase,
 } from "@/modules/online-sessions/domain";
 import { openLink, sealedLinkColumns } from "@/modules/online-sessions/links";
 import { createOnlineSession, deleteOnlineSession, loadStaffOnlineSetup, revealLink, updateOnlineSession } from "@/modules/online-sessions/repository";
@@ -239,6 +239,15 @@ describe("staff writes", () => {
 });
 
 describe("review fixes", () => {
+  it("spots web addresses in a title without refusing ordinary punctuation", () => {
+    for (const title of ["See www.example.test", "meet.example.test/j/1", "Join at video.example.org/live tonight", "HTTPS://x"]) {
+      expect(containsWebAddress(title), title).toBe(true);
+    }
+    for (const title of ["Q&A: Faith, hope/love", "9 a.m./p.m. rooms", "Room 2.5/3", "Meet at Bldg. A/B", "St. John 3:16"]) {
+      expect(containsWebAddress(title), title).toBe(false);
+    }
+  });
+
   it("treats a fragment, an empty query and a trailing slash as the same link", () => {
     for (const other of ["https://meet.example.test/j/1#host", "https://meet.example.test/j/1?", "https://MEET.example.test/j/1/"]) {
       expect(sameLink("https://meet.example.test/j/1", other), other).toBe(true);

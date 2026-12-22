@@ -124,7 +124,7 @@ function problemsIn(draft: Draft, prefix: string, kinds: readonly LinkKind[], sa
     if (link.mode === "keep" || link.mode === "remove") continue;
     if (!link.url.trim()) {
       const name = linkKindLabels[kind].toLowerCase();
-      if (saved?.[kind]) found[kind] = `Enter the new ${name}, or choose Keep saved ${name} or Remove ${name}.`;
+      if (saved?.[kind]) found[kind] = `Enter the new ${name}, or choose Keep saved ${name}.`;
       continue;
     }
     const parsed = meetingLinkSchema.safeParse(link.url);

@@ -26,6 +26,7 @@ afterEach(async () => {
   await mounted?.unmount();
   mounted = null;
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -45,10 +46,11 @@ describe("attendee card", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     // The device clock is a day wrong; the wait is still measured from what the server read.
     vi.setSystemTime(new Date("2027-03-03T15:00:00Z"));
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     mounted = await mount(createElement(OnlineSessionsCard, { view, endpointBase: "/x" }));
-    await act(async () => { vi.advanceTimersByTime(2 * 3_600_000 - 1000); });
+    await act(async () => { vi.advanceTimersByTime(2 * 3_600_000 + 3000); });
     expect(refresh).not.toHaveBeenCalled();
-    await act(async () => { vi.advanceTimersByTime(3000); });
+    await act(async () => { vi.advanceTimersByTime(1000); });
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
@@ -89,7 +91,7 @@ describe("staff page", () => {
     await click(buttonByText(card("First synthetic"), "Edit session"));
     await click(buttonByText(card("First synthetic"), `Replace ${name}`));
     await submitForm(card("First synthetic").querySelector("form")!);
-    expect(card("First synthetic").textContent).toContain(`Enter the new ${name}, or choose Keep saved ${name} or Remove ${name}.`);
+    expect(card("First synthetic").textContent).toContain(`Enter the new ${name}, or choose Keep saved ${name}.`);
     expect(card("First synthetic").querySelector(`#online-s1-${kind}`)?.getAttribute("aria-invalid")).toBe("true");
     expect(fetchMock).not.toHaveBeenCalled();
   });

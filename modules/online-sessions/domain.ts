@@ -68,7 +68,8 @@ export function sameLink(left: string, right: string) {
 /** Titles show on the public event page, so a meeting link may not be typed into one. */
 export const NO_LINKS_IN_TITLE = "Don't put a web address in the title. Use the link fields below.";
 export function containsWebAddress(text: string) {
-  return /https?:\/\//i.test(text);
+  // A scheme, a "www." host, or a host followed by a path ("meet.example.test/j/1").
+  return /https?:\/\/|\bwww\.[a-z0-9-]|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/\S/i.test(text);
 }
 
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Enter a date and a time.");
