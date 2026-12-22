@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { changedPhotoAnswers } from "@/modules/event-photos/domain";
 import { childPhotoPermissionText, photoTakedownByEmailText } from "@/modules/event-photos/wording";
 import type { PhotoPermissionView } from "@/modules/event-photos/consent";
 import styles from "@/components/photo-permission-panel.module.css";
@@ -46,10 +47,17 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
         method: "PUT",
         cache: "no-store",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ wordingVersion: view.wordingVersion, answers: ticked }),
+        body: JSON.stringify({ wordingVersion: view.wordingVersion, answers: changedPhotoAnswers(view.children, ticked) }),
       });
       const result = await response.json() as PhotoPermissionView & { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "Please try again.");
+      if (!response.ok) {
+        // The answers on screen are out of date: show the current ones before the person tries again.
+        if (response.status === 409) {
+          const latest = await fetch(endpoint, { cache: "no-store" });
+          if (latest.ok) show(await latest.json() as PhotoPermissionView);
+        }
+        throw new Error(result.message ?? "Please try again.");
+      }
       show(result);
       setMessage({ tone: "success", text: savedMessage() });
     } catch (error) {

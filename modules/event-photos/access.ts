@@ -43,7 +43,7 @@ export async function publicPhotoTakedownText(slug: string) {
 /**
  * The attendee side of event photos, like the attendee community (ADR 0004): the event is published, not archived and
  * has the module on. `registrationIds` are the account's active registrations for it; empty means the account may only
- * see and remove photos it uploaded before.
+ * see and remove photos it uploaded before. `allRegistrationIds` includes ended ones, for withdrawing a permission.
  */
 export async function attendeePhotoEvent(account: PhotoAccount, where: { id: string } | { slug: string }) {
   const event = await getPrisma().event.findFirst({
@@ -53,10 +53,14 @@ export async function attendeePhotoEvent(account: PhotoAccount, where: { id: str
   if (!event || !(await eventPhotosEnabled(event.id))) throw eventPhotoNotFound();
   const matching = await matchingRegistrationIdsForVerifiedEmail(account.verifiedEmail);
   const registrations = matching.length === 0 ? [] : await getPrisma().registration.findMany({
-    where: { eventId: event.id, id: { in: matching }, status: { in: ["SUBMITTED", "CONFIRMED"] } },
-    select: { id: true },
+    where: { eventId: event.id, id: { in: matching } },
+    select: { id: true, status: true },
   });
-  return { event, registrationIds: registrations.map((registration) => registration.id) };
+  return {
+    event,
+    registrationIds: registrations.filter(({ status }) => status === "SUBMITTED" || status === "CONFIRMED").map(({ id }) => id),
+    allRegistrationIds: registrations.map(({ id }) => id),
+  };
 }
 
 /** Only an account registered for the event may view other people's photos, upload, or ask for a takedown. */

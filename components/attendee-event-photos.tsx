@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
 import { paginate } from "@/lib/pagination";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -47,47 +49,73 @@ type Props = {
 
 const PHOTOS_PER_PAGE = 24;
 
+/** Where a result is shown: beside what the person just used. */
+type Notice = { at: "upload" | "mine" | "shared"; photoId?: string; tone: "success" | "error"; text: string };
+
 export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, registered, helpEmail }: Props) {
   const endpoint = `/api/attendee/events/${encodeURIComponent(eventId)}/photos`;
   const fileUrl = (photoId: string, size: "thumb" | "full") => `${endpoint}/${encodeURIComponent(photoId)}/file?size=${size}`;
   const [page, setPage] = useState(1);
   const [childrenShown, setChildrenShown] = useState<EventPhotoChildrenChoice | "">("");
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   // A chosen file or typed words that have not been sent yet.
-  const [dirty, setDirty] = useState(false);
-  const allowNavigation = useUnsavedChangesGuard(dirty);
+  const [uploadDirty, setUploadDirty] = useState(false);
+  const [takedownDrafts, setTakedownDrafts] = useState<string[]>([]);
+  useUnsavedChangesGuard(uploadDirty || takedownDrafts.some((id) => shared.some((photo) => photo.id === id)));
 
-  async function run(work: () => Promise<void>) {
+  /**
+   * Sends one change. The lists are refreshed in place, so a chosen file and anything typed elsewhere on the page stay.
+   */
+  async function run(where: Pick<Notice, "at" | "photoId">, success: string, work: () => Promise<void>, done?: () => void) {
     if (busy) return;
     setBusy(true);
-    setError("");
+    setNotice(null);
     try {
       await work();
-      // The lists come from the server, so a change is shown by loading the page again.
-      allowNavigation();
-      window.location.reload();
+      done?.();
+      setNotice({ at: where.at, tone: "success", text: savedMessage(success) });
+      router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "That did not work. Please try again.");
+      setNotice({ ...where, tone: "error", text: notSavedMessage(caught instanceof Error ? caught.message : "That did not work. Please try again.") });
+    } finally {
+      setDeleting(null);
       setBusy(false);
     }
   }
 
   function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const body = new FormData(event.currentTarget);
-    void run(() => send(endpoint, { method: "POST", body }));
+    const form = event.currentTarget;
+    const body = new FormData(form);
+    void run({ at: "upload" }, "Sent for review.", () => send(endpoint, { method: "POST", body }), () => {
+      form.reset();
+      setChildrenShown("");
+      setUploadDirty(false);
+    });
   }
 
   function takedown(event: FormEvent<HTMLFormElement>, photoId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void run(() => send(`${endpoint}/${encodeURIComponent(photoId)}/takedown`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reason: form.get("reason"), detail: String(form.get("detail") ?? "") }),
-    }));
+    void run(
+      { at: "shared", photoId },
+      "Request sent. The photo is hidden while event staff decide.",
+      () => send(`${endpoint}/${encodeURIComponent(photoId)}/takedown`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: form.get("reason"), detail: String(form.get("detail") ?? "") }),
+      }),
+      () => setTakedownDrafts((current) => current.filter((id) => id !== photoId)),
+    );
+  }
+
+  /** A success is shown at the top of its section; a failure beside the photo or form it belongs to. */
+  function message(at: Notice["at"], photoId?: string) {
+    if (!notice || notice.at !== at || notice.photoId !== photoId) return null;
+    return <FormMessage message={notice.text} tone={notice.tone} />;
   }
 
   const sharedPage = paginate(shared, page, PHOTOS_PER_PAGE);
@@ -104,8 +132,6 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
 
   return (
     <>
-      {error && <p className="inline-notice error" role="alert">{error}</p>}
-
       {canUpload && (
         <section aria-labelledby="share_photo_title" className="public-manage-card">
           <div className="public-manage-card-heading">
@@ -115,7 +141,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
               anyone else sees it. Only people registered for this event can see it.
             </p>
           </div>
-          <form className={styles.form} onChange={() => setDirty(true)} onSubmit={upload}>
+          <form className={styles.form} onChange={() => setUploadDirty(true)} onSubmit={upload}>
             <label className={styles.field}>
               <span>Photo</span>
               <input accept="image/jpeg,image/png,image/webp" name="file" required type="file" />
@@ -146,13 +172,15 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
             <div className={styles.actions}>
               <button className="primary-button" disabled={busy} type="submit">{busy ? "Sending…" : "Send for review"}</button>
             </div>
+            {message("upload")}
           </form>
         </section>
       )}
 
-      {mine.length > 0 && (
+      {(mine.length > 0 || notice?.at === "mine") && (
         <section aria-labelledby="my_photos_title" className="public-manage-card">
           <div className="public-manage-card-heading"><h2 id="my_photos_title">Your photos</h2></div>
+          {message("mine")}
           <ul className={styles.grid}>
             {mine.map((photo) => (
               <li className={styles.card} key={photo.id}>
@@ -162,6 +190,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
                 <div className={styles.actions}>
                   <button className="secondary-button" disabled={busy} onClick={() => setDeleting(photo.id)} type="button">Delete photo</button>
                 </div>
+                {message("mine", photo.id)}
               </li>
             ))}
           </ul>
@@ -171,6 +200,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
       {registered && (
         <section aria-labelledby="shared_photos_title" className="public-manage-card">
           <div className="public-manage-card-heading"><h2 id="shared_photos_title">Photos from other attendees</h2></div>
+          {message("shared")}
           {shared.length === 0 ? (
             <EmptyState hint="Photos appear here after event staff approve them." title="No photos yet">No one else has shared a photo for this event yet.</EmptyState>
           ) : (
@@ -182,7 +212,11 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
                   <p>Shared by <span translate="no">{photo.uploaderName}</span></p>
                   <details>
                     <summary className={styles.choice}>Ask for this photo to be removed</summary>
-                    <form className={styles.form} onSubmit={(event) => takedown(event, photo.id)}>
+                    <form
+                      className={styles.form}
+                      onChange={() => setTakedownDrafts((current) => (current.includes(photo.id) ? current : [...current, photo.id]))}
+                      onSubmit={(event) => takedown(event, photo.id)}
+                    >
                       <label className={styles.field}>
                         <span>Reason</span>
                         <select name="reason">
@@ -197,6 +231,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
                       <div className={styles.actions}>
                         <button className="secondary-button" disabled={busy} type="submit">Send removal request</button>
                       </div>
+                      {message("shared", photo.id)}
                     </form>
                   </details>
                 </li>
@@ -215,7 +250,11 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
         confirmLabel="Delete photo"
         destructive
         onCancel={() => setDeleting(null)}
-        onConfirm={() => void run(() => send(`${endpoint}/${encodeURIComponent(deleting!)}`, { method: "DELETE" }))}
+        onConfirm={() => void run(
+          { at: "mine", photoId: deleting! },
+          "Photo deleted.",
+          () => send(`${endpoint}/${encodeURIComponent(deleting!)}`, { method: "DELETE" }),
+        )}
         open={deleting !== null}
         title="Delete this photo?"
       >

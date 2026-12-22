@@ -49,6 +49,11 @@ the owner's approval, and raise the version.
   people registered for this event. They will not be posted publicly. I can change my answer or ask for a photo to be
   removed at any time."
 
+Nobody under 18 gives a yes, and nobody gives one for themself. The question is not offered for the registration's own
+contact, or at all when that contact is known to be under 18. A No is always accepted for a child with a recorded yes.
+The page sends only the answers that changed, each naming the answer it showed, and a yes drawn from an older answer is
+refused.
+
 Each answer to wording 2 is kept as a new row with who answered, when and the wording version; earlier rows are never
 changed. Permission is never inferred from the Pathfinder or Adventurer photo release forms.
 
@@ -56,6 +61,10 @@ changed. Permission is never inferred from the Pathfinder or Adventurer photo re
 people's children, and the approved "only my own children" photos uploaded by the registration whose answer changed.
 The system does not know which child is in which photo (there is no face recognition), so it hides more rather than
 less.
+
+**Cancelling a registration, or giving a child's seat to someone else, withdraws that child's yes.** A No is recorded
+and the same photos are hidden. This is applied before event photos or permissions are next read, whichever screen or
+process made the change. A new yes is needed if the child is registered again.
 
 ### Files
 
@@ -69,7 +78,11 @@ less.
 ### Retention and deletion
 
 - Photos and their files are deleted 90 days after the event ends, by the retention sweep.
-- They are also deleted when the uploader is anonymized and when the event is deleted.
+- They are also deleted when the uploader is anonymized and when the event is deleted. For anonymization this covers the
+  person's linked accounts, their own address, and uploads made against registrations they hold or with those
+  registrations' contact addresses (an account linked to a different person is left alone). The photos are hidden in the
+  same step; if a file cannot be deleted, the sweep tries again.
+- The sweep also deletes stored photo files that no record points to, once they are a day old.
 - A rejected photo's files are deleted at once; its record stays so the uploader can see the decision.
 - The permission answers (yes or no, who and when) stay after the photos are gone, until the event is deleted.
 - Uploads, decisions, takedowns, permission changes and deletions are written to the audit log, without image data or
@@ -80,10 +93,13 @@ less.
 - The permission question is not part of the registration form itself. It is offered on the confirmation after
   registering, on the private manage page and on the attendee's event page. It is not asked on club, group or
   general-link registrations, where the contact is not the child's parent; those children have no recorded yes.
+- A staff approval of a photo with children is refused when any No was recorded after the staff page was opened.
+- A person can ask for a takedown again after staff dismissed their earlier request.
 - Under an event that verifies every edit, a private link can give a first answer or withdraw permission, but turning a
   No back into a Yes needs a sign-in.
 - Under 18 is judged from the birth date or age on record when there is one. When nothing is known, the confirmation
-  tick box is what applies.
+  tick box is what applies. For an upload, when the account's own person records say nothing, attendees on its
+  registrations who recorded its email address count too, unless an adult there uses the same address.
 
 ## Runbook
 

@@ -30,6 +30,7 @@ CREATE TABLE "EventPhoto" (
     "decidedAt" TIMESTAMP(3),
     "childrenConfirmedAt" TIMESTAMP(3),
     "recheckRequiredAt" TIMESTAMP(3),
+    "removalRequiredAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -62,6 +63,7 @@ CREATE TABLE "EventPhotoConsent" (
     "granted" BOOLEAN NOT NULL,
     "wordingVersion" INTEGER NOT NULL,
     "answeredByAccountId" TEXT,
+    "registrationEnded" BOOLEAN NOT NULL DEFAULT false,
     "answeredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "EventPhotoConsent_pkey" PRIMARY KEY ("id")
@@ -77,7 +79,7 @@ CREATE INDEX "EventPhoto_uploaderAccountId_eventId_idx" ON "EventPhoto"("uploade
 CREATE INDEX "EventPhotoTakedown_eventId_status_createdAt_idx" ON "EventPhotoTakedown"("eventId", "status", "createdAt");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "EventPhotoTakedown_photoId_reporterAccountId_key" ON "EventPhotoTakedown"("photoId", "reporterAccountId");
+CREATE INDEX "EventPhotoTakedown_photoId_reporterAccountId_idx" ON "EventPhotoTakedown"("photoId", "reporterAccountId");
 
 -- CreateIndex
 CREATE INDEX "EventPhotoConsent_eventId_attendeeId_answeredAt_idx" ON "EventPhotoConsent"("eventId", "attendeeId", "answeredAt");

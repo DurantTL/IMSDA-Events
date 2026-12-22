@@ -14486,6 +14486,8 @@ model EventPhoto {
   childrenConfirmedAt      DateTime?
   /// Set when a parent withdraws a permission; the photo is hidden until staff approve it again.
   recheckRequiredAt        DateTime?
+  /// Set when the uploader is anonymized; the photo is hidden and its files and row are deleted, retried by the sweep.
+  removalRequiredAt        DateTime?
   createdAt                DateTime           @default(now())
   updatedAt                DateTime           @updatedAt
 
@@ -14516,7 +14518,7 @@ model EventPhotoTakedown {
   reporter   AttendeeAccount? @relation(fields: [reporterAccountId], references: [id], onDelete: SetNull)
   resolvedBy User?            @relation("EventPhotoTakedownResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
 
-  @@unique([photoId, reporterAccountId])
+  @@index([photoId, reporterAccountId])
   @@index([eventId, status, createdAt])
 }
 
@@ -14533,6 +14535,8 @@ model EventPhotoConsent {
   wordingVersion      Int
   /// Set when a signed-in attendee answered; null when answered from the registration's private link.
   answeredByAccountId String?
+  /// True when the app recorded a No because the registration was cancelled or the seat went to someone else.
+  registrationEnded   Boolean  @default(false)
   answeredAt          DateTime @default(now())
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)

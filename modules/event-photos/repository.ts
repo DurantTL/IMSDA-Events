@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset, writeStoredFile } from "@/modules/events/asset-storage";
+import { deleteOrphanedEventPhotoFiles, EVENT_PHOTO_PARTITION, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
 import { accountIsKnownMinor } from "@/modules/event-photos/age";
 import {
   attendeePhotoEvent,
@@ -13,7 +14,7 @@ import {
   requireRegisteredPhotoViewer,
   type PhotoAccount,
 } from "@/modules/event-photos/access";
-import { lockEventPhotos, permittedChildren } from "@/modules/event-photos/consent";
+import { lockEventPhotos, permittedChildren, withdrawEndedPhotoPermissions } from "@/modules/event-photos/consent";
 import {
   EVENT_PHOTO_RETENTION_DAYS,
   MAX_EVENT_PHOTOS_PER_PERSON,
@@ -33,12 +34,11 @@ import { OWN_CHILDREN_PERMISSION_VERSION } from "@/modules/event-photos/wording"
  * details, file names, paths or image bytes.
  */
 
-const PARTITION = "event-photos";
-
 /** What another registered attendee may see. */
 const visibleToAttendees = {
   status: "APPROVED",
   recheckRequiredAt: null,
+  removalRequiredAt: null,
   storageKey: { not: null },
   takedowns: { none: { status: "OPEN" } },
 } satisfies Prisma.EventPhotoWhereInput;
@@ -77,9 +77,9 @@ export async function uploadEventPhoto(account: PhotoAccount, eventId: string, f
   }
   const written: string[] = [];
   try {
-    const full = await writeStoredFile(PARTITION, "webp", processed.full.bytes);
+    const full = await writeStoredFile(EVENT_PHOTO_PARTITION, "webp", processed.full.bytes);
     written.push(full.storageKey);
-    const thumb = await writeStoredFile(PARTITION, "webp", processed.thumb.bytes);
+    const thumb = await writeStoredFile(EVENT_PHOTO_PARTITION, "webp", processed.thumb.bytes);
     written.push(thumb.storageKey);
     return await getPrisma().$transaction(async (tx) => {
       await lockEventPhotos(tx, event.id);
@@ -151,9 +151,10 @@ export async function getAttendeePhotoPage(account: PhotoAccount, eventSlug: str
     if (error instanceof EventPhotoRequestError && error.code === "NOT_FOUND") return null;
     throw error;
   }
+  await withdrawEndedPhotoPermissions(access.event.id);
   const registered = access.registrationIds.length > 0;
   const own = await getPrisma().eventPhoto.findMany({
-    where: { eventId: access.event.id, uploaderAccountId: account.id },
+    where: { eventId: access.event.id, uploaderAccountId: account.id, removalRequiredAt: null },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       ...attendeeSelect,
@@ -193,10 +194,12 @@ export async function getAttendeePhotoPage(account: PhotoAccount, eventSlug: str
 /** The file an attendee may load: their own, or one visible to people registered for the event. */
 export async function attendeePhotoFile(account: PhotoAccount, eventId: string, photoId: string, size: "thumb" | "full") {
   const { event, registrationIds } = await attendeePhotoEvent(account, { id: eventId });
+  await withdrawEndedPhotoPermissions(event.id);
   const photo = await getPrisma().eventPhoto.findFirst({
     where: {
       id: photoId,
       eventId: event.id,
+      removalRequiredAt: null,
       OR: [
         { uploaderAccountId: account.id },
         ...(registrationIds.length > 0 ? [visibleToAttendees] : []),
@@ -243,10 +246,12 @@ export async function requestEventPhotoTakedown(
   input: { reason: (typeof eventPhotoTakedownReasons)[number]; detail?: string },
 ) {
   const { event } = await requireRegisteredPhotoViewer(account, eventId);
+  await withdrawEndedPhotoPermissions(event.id);
   await getPrisma().$transaction(async (tx) => {
     await lockEventPhotos(tx, event.id);
     const earlier = await tx.eventPhotoTakedown.findFirst({
-      where: { photoId, eventId: event.id, reporterAccountId: account.id },
+      // A closed request does not stop a new one: the photo may have changed hands or circumstances since.
+      where: { photoId, eventId: event.id, reporterAccountId: account.id, status: "OPEN" },
       select: { id: true },
     });
     if (earlier) throw new EventPhotoRequestError("ALREADY_REQUESTED", "You already asked about this photo. Event staff have your request.");
@@ -310,9 +315,11 @@ export type StaffEventPhoto = ReturnType<typeof staffRecord>;
 /** The staff queue, or null when the module is off. Takedown requests first, then re-checks, then new photos. */
 export async function getStaffEventPhotos(eventId: string) {
   if (!(await eventPhotosEnabled(eventId))) return null;
-  const permissionsAsOf = new Date().toISOString();
+  await withdrawEndedPhotoPermissions(eventId);
+  // Read before the list of children, so a No that arrives in between is counted as newer.
+  const withdrawalsSeen = await getPrisma().eventPhotoConsent.count({ where: { eventId, granted: false } });
   const list = (where: Prisma.EventPhotoWhereInput, take?: number, newestFirst = false) => getPrisma().eventPhoto.findMany({
-    where: { eventId, ...where },
+    where: { eventId, removalRequiredAt: null, ...where },
     orderBy: [{ createdAt: newestFirst ? "desc" : "asc" }, { id: "asc" }],
     take,
     select: staffSelect,
@@ -323,12 +330,12 @@ export async function getStaffEventPhotos(eventId: string) {
     list({ status: "APPROVED", recheckRequiredAt: { not: null }, takedowns: { none: { status: "OPEN" } } }, 100),
     list({ status: "PENDING" }, 50),
     list({ status: "APPROVED", recheckRequiredAt: null, takedowns: { none: { status: "OPEN" } } }, undefined, true),
-    getPrisma().eventPhoto.count({ where: { eventId, status: "PENDING" } }),
+    getPrisma().eventPhoto.count({ where: { eventId, status: "PENDING", removalRequiredAt: null } }),
     permittedChildren(eventId),
   ]);
   return {
     eventId,
-    permissionsAsOf,
+    withdrawalsSeen,
     pendingCount,
     permittedChildren: children.map((child) => child.name),
     takedowns: takedowns.map(staffRecord),
@@ -343,7 +350,7 @@ export type StaffEventPhotoQueue = NonNullable<Awaited<ReturnType<typeof getStaf
 export async function staffEventPhotoFile(eventId: string, photoId: string, size: "thumb" | "full") {
   if (!(await eventPhotosEnabled(eventId))) throw eventPhotoNotFound();
   const photo = await getPrisma().eventPhoto.findFirst({
-    where: { id: photoId, eventId },
+    where: { id: photoId, eventId, removalRequiredAt: null },
     select: { storageKey: true, thumbStorageKey: true },
   });
   const key = size === "thumb" ? photo?.thumbStorageKey : photo?.storageKey;
@@ -362,14 +369,17 @@ async function staffTransaction<T>(eventId: string, run: (tx: Prisma.Transaction
 export async function approveEventPhoto(
   eventId: string,
   actorUserId: string,
-  input: { photoId: string; childrenConfirmed: boolean; permissionsAsOf: string },
+  input: { photoId: string; childrenConfirmed: boolean; withdrawalsSeen: number },
 ) {
+  if (!(await eventPhotosEnabled(eventId))) throw eventPhotoNotFound();
+  await withdrawEndedPhotoPermissions(eventId);
   await staffTransaction(eventId, async (tx) => {
     const photo = await tx.eventPhoto.findFirst({
       where: {
         id: input.photoId,
         eventId,
         storageKey: { not: null },
+        removalRequiredAt: null,
         OR: [{ status: "PENDING" }, { status: "APPROVED", recheckRequiredAt: { not: null } }],
       },
       select: { id: true, childrenShown: true },
@@ -380,10 +390,9 @@ export async function approveEventPhoto(
       if (!input.childrenConfirmed) {
         throw new EventPhotoRequestError("CHILDREN_NOT_CONFIRMED", "Confirm that every child shown has permission, or do not approve the photo.");
       }
-      const withdrawn = await tx.eventPhotoConsent.count({
-        where: { eventId, granted: false, answeredAt: { gte: new Date(input.permissionsAsOf) } },
-      });
-      if (withdrawn > 0) {
+      // Answers are only ever added, under this lock, so a changed count is a No this staff page has not seen.
+      const withdrawals = await tx.eventPhotoConsent.count({ where: { eventId, granted: false } });
+      if (withdrawals !== input.withdrawalsSeen) {
         throw new EventPhotoRequestError("PERMISSIONS_CHANGED", "A parent changed an answer. Reload the page and check the photo again.");
       }
     }
@@ -482,10 +491,12 @@ export async function dismissEventPhotoTakedown(eventId: string, actorUserId: st
 }
 
 /**
- * Deletes photos and files 90 days after their event ended, whether or not the module is still on. Files go before the
- * row, so a file that cannot be removed leaves its row for the next run.
+ * The scheduled clean-up, whether or not the module is still on: photos 90 days after their event ended, photos marked
+ * for removal that an earlier try left, and stored files no row points to. Files go before the row, so a file that
+ * cannot be removed leaves its row for the next run.
  */
 export async function deleteExpiredEventPhotos(now = new Date()) {
+  const marked = await removeMarkedEventPhotos();
   const cutoff = new Date(now.getTime() - EVENT_PHOTO_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   const expired = { event: { endsAt: { lte: cutoff } } } satisfies Prisma.EventPhotoWhereInput;
   const photos = await getPrisma().eventPhoto.findMany({
@@ -494,7 +505,7 @@ export async function deleteExpiredEventPhotos(now = new Date()) {
     take: 500,
     select: { id: true, eventId: true, storageKey: true, thumbStorageKey: true },
   });
-  let deleted = 0;
+  let deleted = marked.deleted;
   for (const photo of photos) {
     try {
       if (photo.storageKey) await deleteAsset(photo.storageKey);
@@ -515,6 +526,7 @@ export async function deleteExpiredEventPhotos(now = new Date()) {
       logError("Could not delete an expired event photo", error);
     }
   }
-  const remaining = photos.length > 0 ? await getPrisma().eventPhoto.count({ where: expired }) : 0;
-  return { deleted, remaining };
+  const orphanedFilesDeleted = await deleteOrphanedEventPhotoFiles();
+  const remaining = marked.remaining + (photos.length > 0 ? await getPrisma().eventPhoto.count({ where: expired }) : 0);
+  return { deleted, remaining, orphanedFilesDeleted };
 }

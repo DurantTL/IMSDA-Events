@@ -14,8 +14,8 @@ async function getHandler(_request: Request, context: Context) {
     const { eventId } = await context.params;
     const own = await photoAttendee();
     if (own.response) return own.response;
-    const { registrationIds } = await attendeePhotoEvent(own.account, { id: eventId });
-    return photoJson(await getPhotoPermissionView(eventId, registrationIds));
+    const { allRegistrationIds } = await attendeePhotoEvent(own.account, { id: eventId });
+    return photoJson(await getPhotoPermissionView(eventId, allRegistrationIds, own.account));
   } catch (error) {
     return eventPhotoApiError(error);
   }
@@ -28,10 +28,10 @@ async function putHandler(request: Request, context: Context) {
     const { eventId } = await context.params;
     const own = await photoAttendee();
     if (own.response) return own.response;
-    const { registrationIds } = await attendeePhotoEvent(own.account, { id: eventId });
+    const { allRegistrationIds: registrationIds } = await attendeePhotoEvent(own.account, { id: eventId });
     const input = photoPermissionAnswersSchema.parse(await readJsonWithLimit(request, 16 * 1_024));
     await answerPhotoPermission({ eventId, registrationIds, ...input, actor: { account: own.account } });
-    return photoJson(await getPhotoPermissionView(eventId, registrationIds));
+    return photoJson(await getPhotoPermissionView(eventId, registrationIds, own.account));
   } catch (error) {
     return eventPhotoApiError(error);
   }

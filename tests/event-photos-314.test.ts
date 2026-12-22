@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +48,7 @@ import { PATCH as staffAction } from "@/app/api/events/[eventId]/photos/route";
 import { GET as staffFile } from "@/app/api/events/[eventId]/photos/[photoId]/file/route";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { attendeeChildStatus } from "@/modules/event-photos/age";
-import { eventPhotoUploadFieldsSchema } from "@/modules/event-photos/domain";
+import { changedPhotoAnswers, eventPhotoUploadFieldsSchema, photoPermissionAnswersSchema } from "@/modules/event-photos/domain";
 import { CHILD_PHOTO_PERMISSION_VERSION, childPhotoPermissionText, OWN_CHILDREN_PERMISSION_TEXT } from "@/modules/event-photos/wording";
 import { defaultModuleKeys, eventModuleDefinition } from "@/modules/event-modules/catalog";
 
@@ -108,6 +109,53 @@ describe("event photo rules (#314)", () => {
   });
 });
 
+describe("photo permission answers (#314)", () => {
+  const children = [
+    { attendeeId: "yes", answer: true, answerId: "answer-1" },
+    { attendeeId: "no", answer: false, answerId: "answer-2" },
+    { attendeeId: "unasked", answer: null, answerId: null },
+  ];
+
+  it("sends only the boxes that changed, each with the answer the page showed", () => {
+    expect(changedPhotoAnswers(children, { yes: true, no: false, unasked: false })).toEqual({});
+    expect(changedPhotoAnswers(children, { yes: false, no: false, unasked: true })).toEqual({
+      yes: { granted: false, previousAnswerId: "answer-1" },
+      unasked: { granted: true, previousAnswerId: null },
+    });
+  });
+
+  it("refuses an answer that does not say what the page showed", () => {
+    expect(photoPermissionAnswersSchema.safeParse({ wordingVersion: 1, answers: { child: true } }).success).toBe(false);
+    expect(photoPermissionAnswersSchema.safeParse({ wordingVersion: 1, answers: { child: { granted: true } } }).success).toBe(false);
+  });
+});
+
+describe("event photo site rules (#314)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+
+  it("lists the rules in docs/SITE-RULES.md", () => {
+    const rules = read("docs/SITE-RULES.md");
+    for (const id of ["EP1", "EP2", "EP3"]) expect(rules).toContain(`\n| ${id} |`);
+  });
+
+  it("shows other attendees only approved photos with nothing open against them (EP1)", () => {
+    const source = read("modules/event-photos/repository.ts");
+    const visible = source.slice(source.indexOf("const visibleToAttendees"), source.indexOf("satisfies Prisma.EventPhotoWhereInput"));
+    for (const condition of ['status: "APPROVED"', "recheckRequiredAt: null", "removalRequiredAt: null", 'takedowns: { none: { status: "OPEN" } }']) {
+      expect(visible).toContain(condition);
+    }
+  });
+
+  it("asks before a staff decision or a deletion (EP3)", () => {
+    const staff = read("components/event-photo-moderation.tsx");
+    expect(staff).toContain('confirmLabel="Do not approve"');
+    expect(staff).toContain('confirmLabel="Remove photo"');
+    expect(staff).not.toContain('onClick={() => void act({ action: "REJECT"');
+    expect(read("components/attendee-event-photos.tsx")).toContain('confirmLabel="Delete photo"');
+    expect(read("components/attendee-event-photos.tsx")).not.toContain("window.location.reload");
+  });
+});
+
 describe("event photo routes (#314)", () => {
   it("refuses a signed-out visitor, a staff account switch and a pending second step, reading nothing", async () => {
     for (const [session, pending, status] of [
@@ -155,7 +203,7 @@ describe("event photo routes (#314)", () => {
 
   it("needs MANAGE_COMMUNICATIONS for the staff queue and files", async () => {
     mocks.requirePermission.mockRejectedValue(new AccessDeniedError("No.", 403, "PERMISSION_DENIED"));
-    const approve = request({ method: "PATCH", body: JSON.stringify({ action: "APPROVE", photoId: "photo-1", permissionsAsOf: new Date().toISOString() }) });
+    const approve = request({ method: "PATCH", body: JSON.stringify({ action: "APPROVE", photoId: "photo-1", withdrawalsSeen: 0 }) });
     expect((await staffAction(approve, context)).status).toBe(403);
     expect((await staffFile(request(), context)).status).toBe(403);
     expect(mocks.requirePermission).toHaveBeenCalledWith(undefined, "event-1", "MANAGE_COMMUNICATIONS", expect.any(Function));

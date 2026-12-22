@@ -47,8 +47,8 @@ export const staffEventPhotoActionSchema = z.discriminatedUnion("action", [
     action: z.literal("APPROVE"),
     photoId: trimmedId,
     childrenConfirmed: z.boolean().default(false),
-    /** When the staff page read the permission list, so a withdrawal since then is not approved over. */
-    permissionsAsOf: z.iso.datetime(),
+    /** How many No answers existed when the staff page read the permission list, so a newer one is not approved over. */
+    withdrawalsSeen: z.number().int().min(0),
   }),
   z.strictObject({ action: z.literal("REJECT"), photoId: trimmedId }),
   z.strictObject({ action: z.literal("REMOVE"), photoId: trimmedId }),
@@ -57,5 +57,17 @@ export const staffEventPhotoActionSchema = z.discriminatedUnion("action", [
 
 export const photoPermissionAnswersSchema = z.strictObject({
   wordingVersion: z.number().int(),
-  answers: z.record(trimmedId, z.boolean()).refine((value) => Object.keys(value).length <= 100, "Too many answers."),
+  answers: z.record(trimmedId, z.strictObject({ granted: z.boolean(), previousAnswerId: trimmedId.nullable() }))
+    .refine((value) => Object.keys(value).length <= 100, "Too many answers."),
 });
+export type PhotoPermissionAnswer = z.infer<typeof photoPermissionAnswersSchema>["answers"][string];
+
+/** Only the boxes the person changed, each with the answer the page was showing. */
+export function changedPhotoAnswers(
+  children: ReadonlyArray<{ attendeeId: string; answer: boolean | null; answerId: string | null }>,
+  ticked: Record<string, boolean>,
+): Record<string, PhotoPermissionAnswer> {
+  return Object.fromEntries(children
+    .filter((child) => (ticked[child.attendeeId] ?? false) !== (child.answer === true))
+    .map((child) => [child.attendeeId, { granted: ticked[child.attendeeId] ?? false, previousAnswerId: child.answerId }]));
+}

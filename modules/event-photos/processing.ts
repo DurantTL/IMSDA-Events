@@ -3,8 +3,8 @@ import "server-only";
 import { detectProfilePhotoType } from "@/modules/profile-photos/processing";
 
 /**
- * Groundwork for attendee event photos (#314): makes an upload safe to store. Nothing calls it yet; who may upload, see
- * and remove photos waits on the owner's rules.
+ * Makes an attendee event photo upload safe to store (#314). `repository.ts` calls it for every upload, after deciding
+ * who may upload.
  */
 export const MAX_EVENT_PHOTO_BYTES = 10 * 1024 * 1024;
 export const EVENT_PHOTO_FULL_EDGE = 2048;

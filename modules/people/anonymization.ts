@@ -5,7 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
-import { eventPhotoAccountIdsForPerson, removeEventPhotosForAccounts } from "@/modules/event-photos/erasure";
+import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -54,9 +54,11 @@ export type AnonymizePersonInput = {
 /**
  * Anonymizes the declared personal fields of one person. Idempotent: a person
  * already anonymized is returned unchanged with `alreadyAnonymized: true` and
- * writes nothing. Touches only the `Person` row, plus the anonymization record
- * and one audit entry; it never reads or changes payments, the ledger,
- * consent or acknowledgment evidence, registrations or audit rows.
+ * writes nothing to those. Changes only the `Person` row, plus the anonymization
+ * record and one audit entry; it never reads or changes payments, the ledger,
+ * consent or acknowledgment evidence or audit rows. Event photos are the one
+ * exception (#314): the person's registrations are read to find them, and they
+ * are marked for removal, on a repeat call too.
  */
 export async function anonymizePerson(input: AnonymizePersonInput) {
   const approvalReference = input.approvalReference.trim();
@@ -64,8 +66,6 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     throw new PersonAnonymizationError("INVALID_REFERENCE", "An approval reference of at least five characters is required.");
   }
 
-  // Found while the person still has an email address (#314).
-  const photoAccountIds = await eventPhotoAccountIdsForPerson(input.personId);
   const result = await getPrisma().$transaction(async (tx) => {
     // The same lock merge and unmerge take (kept as a literal so this file stays free of merge imports), so an
     // anonymization cannot commit between a merge's anonymized check and the merge's own commit.
@@ -76,6 +76,8 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     }
     const person = await tx.person.findUnique({ where: { id: input.personId }, select: { id: true, anonymizedAt: true } });
     if (!person) throw new PersonAnonymizationError("NOT_FOUND", "That person was not found.");
+    // Before the email address is cleared. Marked here, deleted after the commit and retried by the scheduled sweep (#314).
+    await markEventPhotosForRemoval(tx, person.id);
     if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const };
 
     const anonymizedAt = new Date();
@@ -115,6 +117,6 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   // it also runs on a repeat call so a failed cleanup can be retried, and never throws, so a file problem cannot undo or fail the anonymization.
   await removeProfilePhotosForPerson(result.personId);
   await removeMemberPhotosForPerson(result.personId);
-  await removeEventPhotosForAccounts(photoAccountIds);
+  await removeMarkedEventPhotos();
   return result;
 }

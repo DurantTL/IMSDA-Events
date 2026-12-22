@@ -19,6 +19,7 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [removing, setRemoving] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<string | null>(null);
   const base = `/api/events/${encodeURIComponent(queue.eventId)}/photos`;
 
   async function act(body: Record<string, unknown>) {
@@ -37,6 +38,7 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
       window.location.reload();
     } catch (caught) {
       setRemoving(null);
+      setRejecting(null);
       setError(caught instanceof Error ? caught.message : "The photo change failed.");
       setBusy(false);
     }
@@ -83,14 +85,14 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
             <button
               className="primary-button"
               disabled={busy || (showsChildren && !confirmed[photo.id])}
-              onClick={() => void act({ action: "APPROVE", photoId: photo.id, childrenConfirmed: confirmed[photo.id] ?? false, permissionsAsOf: queue.permissionsAsOf })}
+              onClick={() => void act({ action: "APPROVE", photoId: photo.id, childrenConfirmed: confirmed[photo.id] ?? false, withdrawalsSeen: queue.withdrawalsSeen })}
               type="button"
             >
               Approve
             </button>
           )}
           {kind === "pending" && (
-            <button className="secondary-button" disabled={busy} onClick={() => void act({ action: "REJECT", photoId: photo.id })} type="button">
+            <button className="secondary-button" disabled={busy} onClick={() => setRejecting(photo.id)} type="button">
               Do not approve
             </button>
           )}
@@ -152,6 +154,18 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
         title="Remove this photo?"
       >
         <p>The photo and its files are deleted. This cannot be undone.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        busy={busy}
+        busyLabel="Saving…"
+        confirmLabel="Do not approve"
+        destructive
+        onCancel={() => setRejecting(null)}
+        onConfirm={() => void act({ action: "REJECT", photoId: rejecting })}
+        open={rejecting !== null}
+        title="Do not approve this photo?"
+      >
+        <p>Its files are deleted and the uploader sees that it was not approved. This cannot be undone.</p>
       </ConfirmDialog>
     </section>
   );

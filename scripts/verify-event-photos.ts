@@ -7,13 +7,16 @@
  * - only registered attendees see a photo, and only after staff approve it; a takedown request hides it at once;
  * - a known under-18 account cannot upload, and one person can share at most 20 photos for an event;
  * - permission is asked only on a family registration, is append-only, and withdrawing it hides photos for re-check;
+ * - nobody under 18 gives a yes for themself, a stale page cannot turn a No into a yes, and cancelling or
+ *   substituting a child with a yes withdraws it;
+ * - failed file clean-up is retried and files no row points to are swept;
  * - photos and files go when the uploader is anonymized, 90 days after the event, and with the event.
  *
  *   npm run test:event-photos
  */
 import { loadEnvConfig } from "@next/env";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
@@ -128,8 +131,8 @@ async function main() {
   // Visibility.
   await refused(() => repo.attendeePhotoFile(other.account, ids.event, first.id, "full"), "NOT_FOUND", "a pending photo is not shown to others");
   await repo.attendeePhotoFile(parent.account, ids.event, first.id, "thumb");
-  const asOf = () => new Date().toISOString();
-  await repo.approveEventPhoto(ids.event, ids.staff, { photoId: first.id, childrenConfirmed: false, permissionsAsOf: asOf() });
+  const seen = async () => (await repo.getStaffEventPhotos(ids.event))!.withdrawalsSeen;
+  await repo.approveEventPhoto(ids.event, ids.staff, { photoId: first.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
   await repo.attendeePhotoFile(other.account, ids.event, first.id, "full");
   await refused(() => repo.attendeePhotoFile(stranger, ids.event, first.id, "full"), "NOT_FOUND", "an unregistered account sees nothing");
   await refused(() => repo.deleteOwnEventPhoto(other.account, ids.event, first.id), "NOT_FOUND", "nobody else can delete it as the uploader");
@@ -141,36 +144,90 @@ async function main() {
   assert(queue?.takedowns.length === 1, "staff see the request");
   await repo.dismissEventPhotoTakedown(ids.event, ids.staff, queue.takedowns[0]!.takedowns[0]!.id);
   await repo.attendeePhotoFile(other.account, ids.event, first.id, "full");
-  await refused(() => repo.requestEventPhotoTakedown(other.account, ids.event, first.id, { reason: "OTHER" }), "ALREADY_REQUESTED", "one request per person per photo");
+  await repo.requestEventPhotoTakedown(other.account, ids.event, first.id, { reason: "OTHER" });
+  await refused(() => repo.requestEventPhotoTakedown(other.account, ids.event, first.id, { reason: "OTHER" }), "ALREADY_REQUESTED", "one open request per person per photo");
+  const again = await repo.getStaffEventPhotos(ids.event);
+  assert(again?.takedowns.length === 1, "a person can ask again after staff dismissed their request");
+  await repo.dismissEventPhotoTakedown(ids.event, ids.staff, again.takedowns[0]!.takedowns[0]!.id);
 
   // Permission.
   const view = await consent.getPhotoPermissionView(ids.event, [parent.registrationId]);
   assert(view.children.length === 1 && view.children[0]!.answer === null, "only the child is asked about");
-  const actor = { account: parent.account };
-  const answer = (granted: boolean) => consent.answerPhotoPermission({
-    eventId: ids.event, registrationIds: [parent.registrationId], wordingVersion: 1, answers: { [parent.childIds[0]!]: granted }, actor,
-  });
-  await refused(() => consent.answerPhotoPermission({
-    eventId: ids.event, registrationIds: [other.registrationId], wordingVersion: 1, answers: { [parent.childIds[0]!]: true }, actor: { account: other.account },
-  }), "NOT_FOUND", "another family cannot answer for this child");
+  const childId = parent.childIds[0]!;
+  const latestAnswerId = async (attendeeId: string) =>
+    (await prisma.eventPhotoConsent.findFirst({ where: { attendeeId }, orderBy: [{ answeredAt: "desc" }, { id: "desc" }] }))?.id ?? null;
+  const say = async (family_: { registrationId: string; account: { id: string; verifiedEmail: string } }, attendeeId: string, granted: boolean, previousAnswerId?: string | null) =>
+    consent.answerPhotoPermission({
+      eventId: ids.event,
+      registrationIds: [family_.registrationId],
+      wordingVersion: 1,
+      answers: { [attendeeId]: { granted, previousAnswerId: previousAnswerId === undefined ? await latestAnswerId(attendeeId) : previousAnswerId } },
+      actor: { account: family_.account },
+    });
+  const answer = (granted: boolean) => say(parent, childId, granted);
+  await refused(() => say(other, childId, true), "NOT_FOUND", "another family cannot answer for this child");
   await answer(true);
   assert((await consent.permittedChildren(ids.event)).length === 1, "staff see the child with a yes");
 
   const children = await repo.uploadEventPhoto(other.account, ids.event, { ...fields, childrenShown: "OTHERS" }, withGps);
-  await refused(() => repo.approveEventPhoto(ids.event, ids.staff, { photoId: children.id, childrenConfirmed: false, permissionsAsOf: asOf() }), "CHILDREN_NOT_CONFIRMED", "children need staff confirmation");
-  const before = asOf();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await repo.approveEventPhoto(ids.event, ids.staff, { photoId: children.id, childrenConfirmed: true, permissionsAsOf: before });
+  const approveChildren = async (withdrawalsSeen?: number) => repo.approveEventPhoto(ids.event, ids.staff, {
+    photoId: children.id, childrenConfirmed: true, withdrawalsSeen: withdrawalsSeen ?? (await seen()),
+  });
+  await refused(async () => repo.approveEventPhoto(ids.event, ids.staff, { photoId: children.id, childrenConfirmed: false, withdrawalsSeen: await seen() }), "CHILDREN_NOT_CONFIRMED", "children need staff confirmation");
+  const before = await seen();
+  await approveChildren(before);
+  const oldYes = await latestAnswerId(childId);
   await answer(false);
   await refused(() => repo.attendeePhotoFile(parent.account, ids.event, children.id, "full"), "NOT_FOUND", "a withdrawal hides photos with other children");
   await repo.attendeePhotoFile(other.account, ids.event, first.id, "full");
-  await refused(() => repo.approveEventPhoto(ids.event, ids.staff, { photoId: children.id, childrenConfirmed: true, permissionsAsOf: before }), "PERMISSIONS_CHANGED", "an old permission list cannot approve");
-  await repo.approveEventPhoto(ids.event, ids.staff, { photoId: children.id, childrenConfirmed: true, permissionsAsOf: asOf() });
+  await refused(() => approveChildren(before), "PERMISSIONS_CHANGED", "an old permission list cannot approve");
+  await approveChildren();
   await repo.attendeePhotoFile(parent.account, ids.event, children.id, "full");
+  for (const stale of [null, oldYes]) {
+    await refused(() => say(parent, childId, true, stale), "PERMISSIONS_CHANGED", "a stale page cannot turn a No into a yes");
+  }
   const history = await prisma.eventPhotoConsent.findMany({ where: { eventId: ids.event } });
-  assert(history.length === 2, "each answer is its own row");
+  assert(history.length === 2, "each answer is its own row, and a refused one adds none");
   await prisma.eventPhotoConsent.update({ where: { id: history[0]!.id }, data: { granted: true } })
     .then(() => { throw new Error("FAILED: a permission row could be changed"); }, () => undefined);
+
+  // Cancelling, or giving the seat to someone else, withdraws a yes.
+  const hiddenFromOthers = () => refused(() => repo.attendeePhotoFile(parent.account, ids.event, children.id, "full"), "NOT_FOUND", "an ended registration hides the photo");
+  await answer(true);
+  await prisma.registration.update({ where: { id: parent.registrationId }, data: { status: "CANCELLED" } });
+  const recheck = await repo.getStaffEventPhotos(ids.event);
+  assert(recheck?.recheck.some((photo) => photo.id === children.id), "a cancellation sends the photo back to staff");
+  await answer(false);
+  assert((await prisma.eventPhotoConsent.count({ where: { eventId: ids.event, registrationEnded: true, granted: false } })) === 1, "the withdrawal is recorded once");
+  await approveChildren();
+  await repo.attendeePhotoFile(other.account, ids.event, children.id, "full");
+  assert((await repo.getStaffEventPhotos(ids.event))!.recheck.length === 0, "a photo approved again stays approved");
+  await prisma.registration.update({ where: { id: parent.registrationId }, data: { status: "CONFIRMED" } });
+  await answer(true);
+  const substitute = await prisma.person.create({ data: { firstName: "Blair", lastName: "parent" } });
+  const seatHolder = (await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: childId } })).personId;
+  await prisma.registrationAttendee.update({ where: { id: childId }, data: { personId: substitute.id } });
+  await hiddenFromOthers();
+  await approveChildren();
+  await prisma.registrationAttendee.update({ where: { id: childId }, data: { personId: seatHolder } });
+
+  // Nobody under 18 says yes for themself, from a private link or an account.
+  const solo = await family("solo", []);
+  await prisma.registrationAttendee.update({ where: { id: `${P}_att_solo` }, data: { formResponses: { age: "15" } } });
+  const lead = await family("lead", [{ first: "Casey", age: 8 }]);
+  await prisma.registrationAttendee.update({ where: { id: `${P}_att_lead` }, data: { formResponses: { age: "16" } } });
+  const unknownAge = await family("unknown", []);
+  await prisma.registrationAttendee.update({ where: { id: `${P}_att_unknown` }, data: { formResponses: {} } });
+  for (const [who, attendeeId] of [[solo, `${P}_att_solo`], [lead, lead.childIds[0]!], [unknownAge, `${P}_att_unknown`]] as const) {
+    assert((await consent.getPhotoPermissionView(ids.event, [who.registrationId])).children.length === 0, "the question is not offered");
+    for (const actor of [{ privateLink: true as const }, { account: who.account }]) {
+      await refused(() => consent.answerPhotoPermission({
+        eventId: ids.event, registrationIds: [who.registrationId], wordingVersion: 1,
+        answers: { [attendeeId]: { granted: true, previousAnswerId: null } }, actor,
+      }), "NOT_FOUND", "no yes for yourself or from a contact under 18");
+    }
+  }
+  assert((await prisma.eventPhotoConsent.count({ where: { registrationId: { in: [solo.registrationId, lead.registrationId, unknownAge.registrationId] } } })) === 0, "no answer was stored");
 
   // Rejection deletes files.
   const toReject = await repo.uploadEventPhoto(other.account, ids.event, fields, withGps);
@@ -200,6 +257,42 @@ async function main() {
   await repo.deleteExpiredEventPhotos(new Date(endsAt + 91 * DAY));
   assert((await mine()) === 0, "deleted after 90 days");
   assert((await files()) === 0, "retention deletes the files");
+
+  // Anonymizing a contact whose account address is not on their person record, with a clean-up that fails once.
+  const altEmail = `${P}-alt@example.test`;
+  const alt = await family("alt", []);
+  await prisma.registration.update({ where: { id: alt.registrationId }, data: { contactSnapshot: { email: altEmail } } });
+  await prisma.attendeeAccount.update({ where: { id: alt.account.id }, data: { email: altEmail } });
+  const altAccount = { ...alt.account, verifiedEmail: altEmail };
+  const theirs = await repo.uploadEventPhoto(altAccount, ids.event, fields, withGps);
+  const theirRow = await prisma.eventPhoto.findUniqueOrThrow({ where: { id: theirs.id } });
+  const blocked = path.join(storage, theirRow.storageKey!);
+  await rm(blocked);
+  await mkdir(blocked);
+  await anonymizePerson({ personId: alt.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 2" });
+  assert((await prisma.eventPhoto.count({ where: { id: theirs.id, removalRequiredAt: { not: null } } })) === 1, "a failed clean-up keeps the photo marked");
+  await refused(() => repo.attendeePhotoFile(altAccount, ids.event, theirs.id, "full"), "NOT_FOUND", "a marked photo is hidden");
+  await rm(blocked, { recursive: true });
+  await repo.deleteExpiredEventPhotos();
+  assert((await mine()) === 0 && (await files()) === 0, "the sweep finishes the clean-up");
+
+  // Files no row points to are swept once they are a day old.
+  const orphan = path.join(storage, "event-photos", "orphan.webp");
+  await writeFile(orphan, "synthetic");
+  await repo.deleteExpiredEventPhotos();
+  assert((await files()) === 1, "a new unreferenced file is left alone");
+  const old = new Date(Date.now() - 2 * DAY);
+  await utimes(orphan, old, old);
+  await repo.deleteExpiredEventPhotos();
+  assert((await files()) === 0, "an old unreferenced file is deleted");
+
+  // An under-18 attendee who recorded the account's address blocks uploading, unless an adult shares it.
+  const young = await family("young", [{ first: "Drew", age: 14 }]);
+  await prisma.person.update({ where: { id: young.personId }, data: { normalizedEmail: null } });
+  await prisma.registration.update({ where: { id: young.registrationId }, data: { contactSnapshot: { email: young.account.verifiedEmail } } });
+  await prisma.registrationAttendee.delete({ where: { id: `${P}_att_young` } });
+  await prisma.registrationAttendee.update({ where: { id: young.childIds[0]! }, data: { formResponses: { age: "14", email: young.account.verifiedEmail } } });
+  await refused(() => repo.uploadEventPhoto(young.account, ids.event, fields, withGps), "UNDER_18", "upload where the address is an under-18 attendee's");
 
   // Event deletion removes files too.
   await repo.uploadEventPhoto(parent.account, ids.event, fields, withGps);
