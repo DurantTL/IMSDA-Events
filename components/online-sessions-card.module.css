@@ -1,0 +1,14 @@
+/* The attendee's Online sessions card (#86). */
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.session { border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: grid; gap: 6px; }
+.title { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.note { margin: 0; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions button { min-height: 44px; min-width: 44px; }
+.state { font-weight: 700; }
+.fallback { margin-top: 12px; display: grid; gap: 4px; }
+.fallbackText { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+@media (max-width: 639px) {
+  .actions > button { flex: 1 1 100%; }
+}

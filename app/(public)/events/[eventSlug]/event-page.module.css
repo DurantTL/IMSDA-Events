@@ -17,3 +17,8 @@
   .eventPage :global(.public-event-hero), .eventPage :global(.auto-info-header) { padding: 26px 22px; }
   .eventPage :global(.public-event-status-block) { padding: 18px; }
 }
+.online { margin-block: 24px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); padding: 22px 24px; }
+.online h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.online p { margin: 0; }
+.online ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.online li { display: flex; flex-wrap: wrap; gap: 4px 12px; overflow-wrap: anywhere; }

@@ -1,0 +1,87 @@
+"use client";
+
+import { useState } from "react";
+import type { AttendeeOnlineView } from "@/modules/online-sessions/attendee-view";
+import styles from "@/components/online-sessions-card.module.css";
+
+/**
+ * The attendee's "Online sessions" card (#86), shared by the registration page and the event hub. No link is ever in the
+ * page: pressing Join asks the server, which checks again and answers only an allowed request, and the browser goes there.
+ * `disabledReason` shows the schedule without working buttons (staff preview).
+ */
+export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
+  view: AttendeeOnlineView;
+  endpointBase: string;
+  disabledReason?: string;
+}) {
+  const [busy, setBusy] = useState("");
+  const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
+
+  async function open(sessionId: string, kind: "join" | "recording") {
+    setBusy(`${sessionId}:${kind}`);
+    setProblem(null);
+    try {
+      const response = await fetch(`${endpointBase}/${encodeURIComponent(sessionId)}`, {
+        method: "POST",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      });
+      const data = await response.json().catch(() => ({})) as { url?: string; message?: string };
+      if (response.ok && data.url) {
+        window.location.assign(data.url);
+        return;
+      }
+      setProblem({ id: sessionId, text: data.message ?? "The link could not be opened. Try again." });
+    } catch {
+      setProblem({ id: sessionId, text: "The link could not be opened. Check your connection and try again." });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <section aria-labelledby="online-sessions-title" className="public-manage-card">
+      <div className="public-manage-card-heading">
+        <p className="public-registration-eyebrow">{view.formatLabel}</p>
+        <h2 id="online-sessions-title">Online sessions</h2>
+      </div>
+      {disabledReason && <p className={styles.note}>{disabledReason}</p>}
+      {view.sessions.length === 0 ? (
+        <p className={styles.note}>The event team hasn&apos;t added any sessions yet. Check back closer to the event.</p>
+      ) : (
+        <ul className={styles.list}>
+          {view.sessions.map((session) => (
+            <li className={styles.session} key={session.id}>
+              <h3 className={styles.title}>{session.title}</h3>
+              <p className={styles.note}>{session.whenLabel}</p>
+              {session.description && <p className={styles.note}>{session.description}</p>}
+              <div className={styles.actions}>
+                {session.join.state === "OPEN" ? (
+                  <button aria-busy={busy === `${session.id}:join` || undefined} className="primary-button" disabled={Boolean(disabledReason) || busy !== ""} onClick={() => open(session.id, "join")} type="button">
+                    Join<span className="sr-only"> {session.title}</span>
+                  </button>
+                ) : (
+                  <span className={styles.state}>{session.join.label}</span>
+                )}
+                {session.recording && (
+                  <button aria-busy={busy === `${session.id}:recording` || undefined} className="secondary-button" disabled={Boolean(disabledReason) || busy !== ""} onClick={() => open(session.id, "recording")} type="button">
+                    {session.recording.label}<span className="sr-only">: {session.title}</span>
+                  </button>
+                )}
+              </div>
+              {problem?.id === session.id && <p className="inline-notice error" role="alert">{problem.text}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.fallbackInstructions && (
+        <div className={styles.fallback}>
+          <h3 className={styles.title}>If the online session fails</h3>
+          <p className={styles.fallbackText}>{view.fallbackInstructions}</p>
+        </div>
+      )}
+    </section>
+  );
+}

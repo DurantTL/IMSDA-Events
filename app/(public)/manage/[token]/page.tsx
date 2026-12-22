@@ -20,6 +20,8 @@ import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
 import { EventRefundPolicy } from "@/components/event-refund-policy";
 import { PublicAttendeePasses } from "@/components/public-attendee-passes";
+import { OnlineSessionsCard } from "@/components/online-sessions-card";
+import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { PublicRegistrationContactForm } from "@/components/public-registration-contact-form";
 import { PublicShirtSizeConfirmation } from "@/components/public-shirt-size-confirmation";
 import { AttendeeRegistrationAnswersForm } from "@/components/attendee-registration-answers-form";
@@ -135,6 +137,12 @@ export default async function PublicManagePage({
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
   ) && view.event.attendeePassesAvailable;
+
+  // Online sessions (#86): for a Submitted or Confirmed registration only, when the module is on for a published event.
+  const onlineAccess = view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED"
+    ? await authorizeRegistrationAccessToken(token)
+    : null;
+  const onlineView = onlineAccess ? await loadAttendeeOnlineViewSafely({ eventId: onlineAccess.eventId }) : null;
 
   return (
     <main className="public-registration-page public-manage-page">
@@ -331,6 +339,8 @@ export default async function PublicManagePage({
               token={token}
             />
           )}
+
+          {onlineView && <OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} />}
 
           <section className="public-manage-card public-manage-payment-card">
             <div className="public-manage-card-heading">
