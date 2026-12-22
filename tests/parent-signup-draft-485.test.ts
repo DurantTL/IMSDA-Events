@@ -3,7 +3,7 @@
  * class picks under "member:<id>". Also: a change waiting for the director can't be "overridden" by conference staff.
  * Synthetic values only.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   draft: {
@@ -35,6 +35,12 @@ vi.mock("@/modules/club-registrations/repository", () => ({
   getClubEventWorkspace: async () => ({ draft: mocks.draft, roster: [{ memberId: "member-1" }, { memberId: "member-2" }] }),
   ClubRegistrationError: class extends Error {},
 }));
+
+// The modules pull in a large graph; load them once so the first test does not time out on a busy runner.
+beforeAll(async () => {
+  await import("@/modules/parent-signups/apply");
+  await import("@/modules/parent-signups/review");
+}, 60_000);
 
 beforeEach(() => {
   mocks.saveDraft.mockClear();
