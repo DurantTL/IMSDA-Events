@@ -591,10 +591,18 @@ human can accept, change or reject them before any real record is stored.
    grant route.
 5. **Audit.** Every view, create, update, confirmation, link send, link
    withdrawal and link submission writes an audit row, as does each privacy
-   acknowledgment and each refused request by a signed-in person, whether a
-   read, save, confirmation or link action (permission grants are audited by
-   #658). A private-link request has no identity and writes no refusal row. A row names who, which club and member by id, the event
-   id when the view was through an event, a field count, and the club year.
+   acknowledgment (permission grants are audited by #658). A refusal row is
+   written when a signed-in person's request to read, save or confirm a record,
+   to send, list or withdraw its links, to import records or to acknowledge the
+   notice is refused because of their role, club, event scope or kind of
+   session, because the member or link named is not in the club, or for a
+   missing break-glass grant, and when a Registrar's save meets an existing
+   record. No refusal row is written for a signed-out request, a staff route
+   reached without a staff session, a request that only waits on setting up,
+   passing or repeating the second sign-in step or on acknowledging the notice,
+   a switched-off feature, or a private-link request. A row names who, which club and member by id when the request
+   names them, the event id when it came through an event, and, on a save, a
+   field count and the club year.
    It never holds a health value, an address, a phone number or an email.
    The view is audited before any value is decrypted.
 6. **Parent link.** Single-use and expiring (14 days by default, 30 at most).

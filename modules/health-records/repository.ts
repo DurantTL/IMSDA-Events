@@ -11,7 +11,7 @@ import { hashOpaqueToken } from "@/modules/access/tokens";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { requireHealthPrivacyAcknowledgment } from "@/modules/health-records/acknowledgment";
-import { activeGrantsFor, auditBreakGlassRefusal, breakGlassRequired, recordBreakGlassUse } from "@/modules/health-records/break-glass";
+import { activeGrantsFor, auditBreakGlassRefusal, breakGlassRequired, idShaped, recordBreakGlassUse } from "@/modules/health-records/break-glass";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { openHealthField, sealHealthField } from "@/modules/health-records/crypto";
@@ -89,11 +89,6 @@ function allow(viewer: HealthViewer, organizationId: string, action: HealthActio
     if (viewer.kind === "CLUB_LEADER") throw memberNotFound("ROLE_NOT_ALLOWED");
     throw new HealthRefusal("FORBIDDEN", "Your access to health records is view-only.", "ROLE_NOT_ALLOWED");
   }
-}
-
-/** Ids are short opaque strings. Anything else is caller-supplied text and is never stored. */
-function idShaped(value: string | null | undefined) {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : "invalid";
 }
 
 /**
@@ -791,6 +786,7 @@ export async function listHealthRecordLinks(viewer: HealthViewer, organizationId
     allow(viewer, organizationId, "SEND_LINK");
     if (viewer.kind !== "CLUB_LEADER") throw new HealthRefusal("FORBIDDEN", "Only the club's director or deputy can see links.", "ROLE_NOT_ALLOWED");
     await requireHealthPrivacyAcknowledgment(viewer);
+    await loadMember(getPrisma(), organizationId, memberId, now);
   });
   const links = await getPrisma().healthRecordLink.findMany({
     where: { organizationId, rosterMemberId: memberId },

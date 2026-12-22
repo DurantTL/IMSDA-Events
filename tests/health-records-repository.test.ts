@@ -1170,7 +1170,8 @@ describe("refused requests are audited", () => {
     await expect(viewHealthRecord(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     await expect(confirmHealthRecord(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
     await expect(viewHealthEntryStatus(registrar, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
-    expect(state.audit.map((entry) => (entry.metadata as { reason: string }).reason)).toEqual(["MEMBER_NOT_IN_CLUB", "MEMBER_NOT_IN_CLUB", "MEMBER_NOT_IN_CLUB"]);
+    await expect(listHealthRecordLinks(leader, "club-a", "member-9", now)).rejects.toMatchObject({ code: "MEMBER_NOT_FOUND" });
+    expect(state.audit.map((entry) => (entry.metadata as { reason: string }).reason)).toEqual(Array(4).fill("MEMBER_NOT_IN_CLUB"));
     expectNoHealthValues();
   });
 

@@ -28,7 +28,7 @@ export default async function AreaCoordinatorHealthPage({
 }) {
   if (!healthRecordsEnabled()) notFound();
   const { eventId, organizationId, memberId } = await params;
-  const viewer = await requireAreaCoordinatorHealthViewer().catch((error: unknown) => {
+  const viewer = await requireAreaCoordinatorHealthViewer(new Date(), { organizationId, memberId, eventId, attempted: "VIEW_RECORD" }).catch((error: unknown) => {
     if (error instanceof HealthRecordError && error.code === "STEP_UP_REQUIRED") return error;
     if (error instanceof HealthRecordError) notFound();
     throw error;

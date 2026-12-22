@@ -15,7 +15,7 @@ async function getHandler(_request: Request, context: RouteContext) {
   if (disabled) return disabled;
   try {
     const { eventId, organizationId, memberId } = await context.params;
-    const viewer = await requireAreaCoordinatorHealthViewer();
+    const viewer = await requireAreaCoordinatorHealthViewer(new Date(), { organizationId, memberId, eventId, attempted: "VIEW_RECORD" });
     return healthJson({ health: await viewHealthRecord(viewer, organizationId, memberId, new Date(), { eventId }) });
   } catch (error) {
     return healthApiError(error, "Opening a health record");

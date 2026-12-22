@@ -37,12 +37,13 @@ export default async function ClubMemberHealthPage({ params }: { params: Promise
   const { organizationId, memberId } = await params;
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") {
-    if (access.state === "NOT_FOUND" || access.state === "NO_ROSTER") {
-      await auditRefusedAttendeeHealthAccess({ attempted: "CLUB_HEALTH_ACCESS", organizationId, memberId });
-    }
+    // The same refusals `requireHealthViewerForClub` records; this page answers them before it gets there.
+    const reasons = { NOT_FOUND: "CLUB_NOT_FOUND", NO_ROSTER: "ROLE_NOT_ALLOWED", SIGN_IN: "SIGN_IN_REQUIRED", OWN_SESSION_REQUIRED: "OWN_SESSION_REQUIRED" } as const;
+    const reason = access.state in reasons ? reasons[access.state as keyof typeof reasons] : undefined;
+    if (reason) await auditRefusedAttendeeHealthAccess({ attempted: "VIEW_RECORD", organizationId, memberId, reason });
     return clubAccessClosed(access);
   }
-  const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId).catch((error: unknown) => {
+  const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "VIEW_RECORD").catch((error: unknown) => {
     if (error instanceof HealthRecordError && error.code === "FORBIDDEN") return null;
     if (error instanceof HealthRecordError || error instanceof RosterAccessError) notFound();
     throw error;

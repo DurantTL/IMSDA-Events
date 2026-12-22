@@ -35,7 +35,7 @@ export default async function StaffHealthRecordPage({
 }) {
   if (!healthRecordsEnabled()) notFound();
   const [{ organizationId, memberId }, { event }] = await Promise.all([params, searchParams]);
-  const viewer = await requireStaffHealthViewer().catch((error: unknown) => {
+  const viewer = await requireStaffHealthViewer({ organizationId, memberId, eventId: event, attempted: "VIEW_RECORD" }).catch((error: unknown) => {
     if (error instanceof HealthRecordError && error.code === "NOT_FOUND") notFound();
     if (error instanceof HealthRecordError && error.code === "FORBIDDEN") return null;
     if (error instanceof Error && error.name === "AccessDeniedError") return null;

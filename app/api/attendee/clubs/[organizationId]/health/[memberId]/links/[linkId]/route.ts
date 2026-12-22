@@ -13,7 +13,7 @@ async function deleteHandler(request: Request, context: RouteContext) {
   if (originError) return originError;
   try {
     const { organizationId, memberId, linkId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "REVOKE_LINK");
     await revokeHealthRecordLink(viewer, organizationId, linkId);
     return healthJson({ ok: true });
   } catch (error) {
