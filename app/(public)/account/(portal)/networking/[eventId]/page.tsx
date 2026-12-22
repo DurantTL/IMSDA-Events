@@ -13,7 +13,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { loadNetworking, type MeetingView } from "@/modules/networking/account-repository";
-import { meetingStatusLabels } from "@/modules/networking/domain";
+import { meetingStatusLabels, meetingStatusTones, type MeetingStatus } from "@/modules/networking/domain";
 
 export const metadata: Metadata = { title: "Networking", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -23,6 +23,8 @@ function actionsFor(meeting: MeetingView): Array<"accept" | "decline" | "cancel"
   if (meeting.status !== "PENDING") return [];
   return meeting.direction === "received" ? ["accept", "decline"] : ["cancel"];
 }
+
+const MeetingStatusChip = ({ status }: { status: MeetingStatus }) => <span className={`status-chip ${meetingStatusTones[status]}`}>{meetingStatusLabels[status]}</span>;
 
 /** One event's networking (#87): your profile, your meetings and the other adults who joined. */
 export default async function EventNetworkingPage({ params, searchParams }: {
@@ -52,6 +54,7 @@ export default async function EventNetworkingPage({ params, searchParams }: {
         {pastRows.map((meeting) => (
           <li className={styles.item} key={meeting.id}>
             <p>{meeting.when} · {meeting.spot}</p>
+            <p><MeetingStatusChip status={meeting.status} /></p>
             <SafetyActions eventId={eventId} name="this person" reportOnly target={{ meetingId: meeting.id }} />
           </li>
         ))}
@@ -97,7 +100,7 @@ export default async function EventNetworkingPage({ params, searchParams }: {
                           <li className={styles.item} key={meeting.id}>
                             <h3 translate="no">{meeting.withName ?? "Someone who is no longer available"}</h3>
                             <p>{meeting.when} · {meeting.spot}</p>
-                            <p>{meetingStatusLabels[meeting.status]}{meeting.status === "PENDING" ? meeting.direction === "sent" ? " from them" : " from you" : ""}</p>
+                            <p><MeetingStatusChip status={meeting.status} />{meeting.status === "PENDING" && <> {meeting.direction === "sent" ? "Waiting on them" : "Waiting on you"}</>}</p>
                             {meeting.withName && <MeetingActions actions={actionsFor(meeting)} eventId={eventId} meetingId={meeting.id} />}
                             <SafetyActions eventId={eventId} name={meeting.withName ?? "this person"} target={{ meetingId: meeting.id }} />
                           </li>

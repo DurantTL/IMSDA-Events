@@ -54,9 +54,9 @@ export default async function ExhibitorsPage({ searchParams }: { searchParams: P
       <>
         <div className={styles.noPrint}>
           <PageHeader title={staffPageTitles.exhibitors} />
-          <div className={styles.actions}>
-            <Link className="secondary-button" href={`/more/exhibitors${eventQuery}`}>Back to exhibitors</Link>
+          <div className={styles.signActions}>
             <PrintReportButton label="Print booth sign" primary />
+            <Link className="secondary-button" href={`/more/exhibitors${eventQuery}`}>Back to exhibitors</Link>
           </div>
           {(!sign.isActive || !sign.linkActive) && <p role="status">This link is off, so the sign won&apos;t work until you turn it back on.</p>}
         </div>

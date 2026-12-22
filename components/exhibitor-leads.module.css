@@ -75,6 +75,17 @@
   margin: 0;
 }
 
+.signActions {
+  composes: actions;
+}
+
+@media (max-width: 640px) {
+  .signActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 .sign {
   display: grid;
   justify-items: center;

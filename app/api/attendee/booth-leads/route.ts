@@ -9,7 +9,7 @@ async function patchHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const gate = await requireExhibitorAccount(request, "followUp");
+    const gate = await requireExhibitorAccount(request, "followup");
     if (!gate.account) return gate.response;
     await updateFollowUp(gate.account, await request.json());
     return jsonNoStore({ ok: true });

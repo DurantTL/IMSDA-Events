@@ -48,7 +48,7 @@ Only other opted-in adults at the same event see it. There are no suggestions an
 | --- | --- |
 | Profiles | Profiles at this event now, not counting staff-removed ones. Someone whose eligibility has since changed still counts until they leave. |
 | Meeting requests | Every meeting request ever sent at this event, whatever happened to it. |
-| Accepted meetings | Requests whose status is now Accepted. A later cancellation takes it out. It does not say the meeting happened. |
+| Accepted meetings | Requests whose status is now Confirmed (accepted). A later cancellation takes it out. It does not say the meeting happened. |
 
 ## Retention
 

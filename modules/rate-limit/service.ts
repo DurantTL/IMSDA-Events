@@ -1197,7 +1197,7 @@ const exhibitorBudgets = {
   read: { client: 3000, account: 60 },
   share: { client: 600, account: 30 },
   withdraw: { client: 600, account: 30 },
-  followUp: { client: 3000, account: 300 },
+  followup: { client: 3000, account: 300 },
   export: { client: 200, account: 20 },
 } as const;
 

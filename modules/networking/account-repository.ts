@@ -335,9 +335,9 @@ async function pastMeetings(client: Client, accountId: string, event: { id: stri
   const rows = await client.networkingMeeting.findMany({
     where: { eventId: event.id, OR: [{ requesterAccountId: accountId }, { inviteeAccountId: accountId }] },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-    select: { id: true, startsAt: true, spot: { select: { name: true } } },
+    select: { id: true, startsAt: true, status: true, spot: { select: { name: true } } },
   });
-  return rows.map((row) => ({ id: row.id, when: whenText(row.startsAt, event.timezone), spot: row.spot.name }));
+  return rows.map((row) => ({ id: row.id, when: whenText(row.startsAt, event.timezone), spot: row.spot.name, status: row.status as MeetingStatus }));
 }
 
 /**

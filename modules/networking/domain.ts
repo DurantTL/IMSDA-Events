@@ -17,7 +17,9 @@ export const REQUESTS_PER_PERSON_MAX = 3;
 export const PEOPLE_PAGE_SIZE = 25;
 
 export type MeetingStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
-export const meetingStatusLabels: Record<MeetingStatus, string> = { PENDING: "Waiting for an answer", ACCEPTED: "Accepted", DECLINED: "Declined", CANCELLED: "Cancelled" };
+/** The shared status words (B12); the chip colors go with them. */
+export const meetingStatusLabels: Record<MeetingStatus, string> = { PENDING: "Pending approval", ACCEPTED: "Confirmed", DECLINED: "Declined", CANCELLED: "Cancelled" };
+export const meetingStatusTones: Record<MeetingStatus, "gold" | "green" | "neutral" | "coral"> = { PENDING: "gold", ACCEPTED: "green", DECLINED: "neutral", CANCELLED: "coral" };
 
 /** One wording for "not registered", "not matched", "a minor" and "age unknown": it says nothing about anyone's age. */
 export const NOT_ELIGIBLE_MESSAGE = "Networking is only for adults registered for this event under their own name and email.";
