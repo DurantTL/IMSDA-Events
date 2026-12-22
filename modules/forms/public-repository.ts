@@ -1629,7 +1629,8 @@ async function createPublicRegistrationTransaction(
       : !configuredTypeSelector && !clubAttendees && form.event.audience === "GENERAL"
         ? matchLegacyAttendeeTypeAnswer(mergedResponses, form.event.attendeeTypes)
         : null;
-    if (configuredTypeSelector && !selectedType) {
+    // A selector the form hides for this registration (a show-when rule) is not asked, so the attendee has no type.
+    if (configuredTypeSelector && !selectedType && isFieldVisible(configuredTypeSelector, mergedResponses)) {
       throw new PublicRegistrationError("INVALID_SUBMISSION", "Select an active attendee type.", [{
         kind: "validation",
         code: "ATTENDEE_TYPE_INVALID",

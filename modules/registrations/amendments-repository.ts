@@ -564,6 +564,8 @@ export function resolveAmendmentAttendeeType(
     );
   }
   if (selector && selected) return { attendeeType: selected.label, attendeeTypeDefinitionId: selected.id };
+  // The amended answers hide the type question, so a type chosen under the earlier answers no longer applies.
+  if (selector && !isFieldVisible(selector, responses)) return { attendeeType: attendeeType(responses), attendeeTypeDefinitionId: null };
   // No selector on a general event: the legacy `attendee_type` answer decides the type every time it is present, so an
   // amendment from "Adult" to "Teen" re-types the attendee. Exact match only; a blank, unknown or ambiguous answer clears the
   // type (fail closed). An attendee whose answer is absent keeps whatever type they have, wherever it came from.
