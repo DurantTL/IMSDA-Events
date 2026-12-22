@@ -16,7 +16,9 @@ import {
   type ClubCalendarKind,
   type ClubItemRow,
   type RegisteredEventRow,
+  timeRangeProblem,
 } from "@/modules/club-calendar/domain";
+import { clubEventSelect, clubLocationSelect, clubPhase } from "@/modules/club-registrations/repository";
 import { seriesDates, type ClubSeriesScope } from "@/modules/club-calendar/series";
 import type { ClubCalendarCreateInput, ClubCalendarItemInput, ClubCalendarReminderSettingInput } from "@/modules/club-calendar/schemas";
 import { CLUB_EVENT_GATE } from "@/modules/club-registrations/event-gate";
@@ -34,7 +36,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 export type ClubCalendarActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
 export class ClubCalendarError extends Error {
-  constructor(public readonly code: "FEATURE_OFF" | "ITEM_NOT_FOUND" | "NOT_ALLOWED", message: string) {
+  constructor(public readonly code: "FEATURE_OFF" | "ITEM_NOT_FOUND" | "NOT_ALLOWED" | "TIMES_CONFLICT", message: string) {
     super(message);
     this.name = "ClubCalendarError";
   }
@@ -127,20 +129,30 @@ async function loadClubEvents(organizationId: string, from: string, to: string):
     },
     orderBy: { startsAt: "asc" },
     select: {
-      id: true, slug: true, name: true, startsAt: true, endsAt: true, timezone: true, location: true,
+      ...clubEventSelect,
+      locations: { where: { isActive: true }, select: clubLocationSelect },
       clubRegistrations: { where: { organizationId, registration: { status: { in: [...REGISTERED_STATUSES] } } }, select: { id: true }, take: 1 },
     },
   });
-  return rows.map((event) => ({
-    registered: event.clubRegistrations.length > 0,
-    id: event.id,
-    slug: event.slug,
-    title: event.name,
-    startsOn: calendarDateIn(event.startsAt, event.timezone),
-    endsOn: calendarDateIn(event.endsAt, event.timezone),
-    timeLabel: eventTimeLabel(event.startsAt, event.endsAt, event.timezone),
-    location: event.location ?? "",
-  }));
+  const now = new Date();
+  return rows.flatMap((event): RegisteredEventRow[] => {
+    const registered = event.clubRegistrations.length > 0;
+    const endsOn = calendarDateIn(event.endsAt, event.timezone);
+    // An event the club could still register for is only worth showing while it is not over; one it registered for stays.
+    if (!registered && endsOn < calendarDateIn(now, event.timezone)) return [];
+    return [{
+      registered,
+      // "Can register" is said only while registration is open, by the same phase the club portal uses.
+      registrationOpen: !registered && clubPhase(event, event.locations, null, now) === "OPEN",
+      id: event.id,
+      slug: event.slug,
+      title: event.name,
+      startsOn: calendarDateIn(event.startsAt, event.timezone),
+      endsOn,
+      timeLabel: eventTimeLabel(event.startsAt, event.endsAt, event.timezone),
+      location: event.location ?? "",
+    }];
+  });
 }
 
 function actorFields(actor: ClubCalendarActor) {
@@ -253,6 +265,13 @@ export async function updateClubCalendarItem(
     // changed from this item's old values, so a later meeting someone edited on its own keeps its own changes. The date is
     // this item's own: the later ones keep theirs.
     const changed = Object.fromEntries((Object.keys(next) as Array<keyof typeof next>).filter((key) => (current[key] ?? null) !== next[key]).map((key) => [key, next[key]]));
+    if (scope === "following" && current.seriesId && ("startTime" in changed || "endTime" in changed)) {
+      // A later meeting someone edited on its own may have the other end of the range; check each merged range, so no
+      // meeting ends up ending before it starts.
+      const later = await tx.clubCalendarItem.findMany({ where: { organizationId, seriesId: current.seriesId, date: { gt: current.date }, id: { not: itemId } }, select: { startTime: true, endTime: true } });
+      const clash = later.some((item) => timeRangeProblem("startTime" in changed ? next.startTime : item.startTime, "endTime" in changed ? next.endTime : item.endTime) !== null);
+      if (clash) throw new ClubCalendarError("TIMES_CONFLICT", "Some later meetings in this series have their own times, and these times would put an end before a start there. Change those meetings first, or change only this meeting.");
+    }
     const rest = scope === "following" && current.seriesId && Object.keys(changed).length > 0
       ? await tx.clubCalendarItem.updateMany({ where: { organizationId, seriesId: current.seriesId, date: { gt: current.date }, id: { not: itemId } }, data: { ...changed, ...stamp } })
       : { count: 0 };

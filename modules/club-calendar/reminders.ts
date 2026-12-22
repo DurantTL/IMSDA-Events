@@ -21,6 +21,7 @@ import {
   calendarPageUrl,
   calendarReminderEmail,
   calendarReminderIdempotencyKey,
+  familyReminderIdempotencyKey,
   conferenceHour,
   conferenceToday,
   reminderDateBounds,
@@ -185,7 +186,14 @@ async function sendDueLeaderReminders(options: { now?: Date } = {}): Promise<Clu
         if (current.date !== item.date || !reminderIsDue(current.date, currentSetting.daysBefore, now)) return [];
         // The registrar and reporter switch may have been turned off since the read above: drop them, and set the item
         // aside (unclaimed) when nobody is left.
-        const sendTo = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
+        const wanted = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
+        // Whoever already has this item's family reminder (a leader who is also a parent) is not sent a second email.
+        const familyQueued = wanted.length === 0 ? [] : await tx.messageOutbox.findMany({
+          where: { idempotencyKey: { in: wanted.map((person) => familyReminderIdempotencyKey(item.id, current.date, person.email)) } },
+          select: { idempotencyKey: true },
+        });
+        const queuedKeys = new Set(familyQueued.map((row) => row.idempotencyKey));
+        const sendTo = wanted.filter((person) => !queuedKeys.has(familyReminderIdempotencyKey(item.id, current.date, person.email)));
         if (sendTo.length === 0) return [];
         // The claim. A second run (or a concurrent one that lost the unique write) writes nothing and queues nothing.
         const claimed = await tx.clubCalendarReminderLog.createMany({

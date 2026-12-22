@@ -88,6 +88,7 @@ vi.mock("@/lib/prisma", () => {
       return state.grants.filter((grant) => where.organizationId.in.includes(grant.organizationId as string) && allowed.includes(grant.role as string) && activeAccount(grant.attendeeAccount));
     } },
     messageOutbox: {
+      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string)).map((row) => ({ idempotencyKey: row.idempotencyKey })),
       create: async ({ data }: { data: Row }) => {
         if (state.failOutboxFor && String(data.idempotencyKey).includes(state.failOutboxFor)) throw new Error("synthetic outbox failure");
         if (state.outbox.some((row) => row.idempotencyKey === data.idempotencyKey)) throw new Error("Unique constraint failed on idempotencyKey");
@@ -187,6 +188,12 @@ describe("registrars and reporters (#1999)", () => {
     await run();
     expect(sent()).toEqual(["both@example.test"]);
     expect(String(state.outbox[0]!.bodyTextSnapshot)).toContain("A club director or deputy can turn these reminders off");
+  });
+  it("leaves out an address that already has this item's family reminder, so a leader who is also a parent gets one email", async () => {
+    state.outbox.push({ id: "family-1", recipientEmail: "director@example.test", idempotencyKey: "club-calendar-family-reminder:item-1:2026-11-12:director@example.test" });
+    await run();
+    expect(state.outbox.filter((row) => row.id !== "family-1").map((row) => row.recipientEmail)).toEqual(["deputy@example.test"]);
+    expect(state.logs[0]).toMatchObject({ recipients: 1 });
   });
   it("does not email a revoked, ended, scheduled or disabled registrar or reporter", async () => {
     staffOn();

@@ -246,6 +246,8 @@ export type ClubItemRow = ReminderItem & { notes: string | null; seriesId?: stri
 export type RegisteredEventRow = {
   /** True when the club has a registration; false for a club event it could still register for. */
   registered: boolean;
+  /** For a club event not yet registered for: registration is open now. Anything else is shown neutrally. */
+  registrationOpen?: boolean;
   id: string;
   slug: string;
   title: string;
@@ -297,7 +299,7 @@ export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferen
     entries.push({
       key: `registered-${event.id}`,
       source: event.registered ? "REGISTERED" : "AVAILABLE",
-      label: event.registered ? "Event your club registered for" : "Club event your club can register for",
+      label: event.registered ? "Event your club registered for" : event.registrationOpen ? "Club event your club can register for" : "Club event",
       title: event.title,
       startsOn: event.startsOn < input.from ? input.from : event.startsOn,
       endsOn: event.endsOn > input.to ? input.to : event.endsOn,

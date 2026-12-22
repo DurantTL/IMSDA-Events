@@ -239,6 +239,22 @@ describe("repeating meetings", () => {
     expect(mocks.prisma.clubCalendarItem.updateMany.mock.calls[0]![0].data).toMatchObject({ location: null });
   });
 
+  it("refuses a series time change that would put a later, individually edited meeting's end before its start", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubCalendarItem.findMany.mockResolvedValueOnce([{ startTime: "18:30", endTime: "20:00" }, { startTime: "19:30", endTime: null }]);
+    const response = await PATCH(json("PATCH", { ...meeting, endTime: "19:00", scope: "following" }, "/item-1"), itemParams);
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toMatch(/later meetings/i);
+    nothingWritten();
+  });
+
+  it("applies a series time change when every later meeting still fits", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubCalendarItem.findMany.mockResolvedValueOnce([{ startTime: "18:30", endTime: "20:00" }, { startTime: "17:00", endTime: null }]);
+    mocks.prisma.clubCalendarItem.updateMany.mockResolvedValueOnce({ count: 2 }).mockResolvedValueOnce({ count: 1 });
+    expect((await PATCH(json("PATCH", { ...meeting, endTime: "19:00", scope: "following" }, "/item-1"), itemParams)).status).toBe(200);
+  });
+
   it("treats 'the rest of the series' on an item with no series as just that item", async () => {
     signedInAs("DIRECTOR");
     mocks.prisma.clubCalendarItem.findFirst.mockResolvedValue({ id: "item-2", kind: "OUTING", date: "2027-03-06", seriesId: null, title: "Canoe trip", startTime: null, endTime: null, location: null, notes: null });
@@ -375,7 +391,8 @@ describe("the page", () => {
     }
   });
 
-  const eventRow = (id: string, slug: string, name: string, registered: boolean, day = "2027-03-13") => ({
+  const eventRow = (id: string, slug: string, name: string, registered: boolean, day = "2027-03-13", over: Record<string, unknown> = {}) => ({
+    isPublished: true, archivedAt: null, lifecycleState: null, registrationOpensOn: null, registrationClosesOn: null, waitlistEnabled: false, billingMode: "DEFERRED_ORGANIZATION_INVOICE", supportContact: null, locations: [], ...over,
     id, slug, name, startsAt: new Date(`${day}T15:00:00.000Z`), endsAt: new Date(`${day}T22:00:00.000Z`), timezone: "America/Chicago", location: "Synthetic Park",
     clubRegistrations: registered ? [{ id: `reg-${id}` }] : [],
   });
@@ -399,6 +416,30 @@ describe("the page", () => {
       // On the public calendar already: shown once, as that entry, marked as registered.
       expect(page.match(/Synthetic Camporee/g)).toHaveLength(2);
       expect(page).toContain("Conference event your club registered for");
+    }
+  });
+
+  it("says a club event can be registered for only while registration is open, and leaves out one that is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-05T18:00:00.000Z"));
+    try {
+      mocks.prisma.event.findMany.mockResolvedValue([
+        eventRow("e3", "rally", "Synthetic Rally", false, "2027-03-14"),
+        eventRow("e4", "closed-day", "Synthetic Closed Day", false, "2027-03-15", { registrationClosesOn: "2027-03-01" }),
+        eventRow("e5", "past-day", "Synthetic Past Day", false, "2027-03-02"),
+        eventRow("e6", "past-reg", "Synthetic Went Day", true, "2027-03-02"),
+      ]);
+      signedInAs("DIRECTOR");
+      const page = await html();
+      expect(page.match(/Club event your club can register for/g)).toHaveLength(1);
+      expect(page).toContain("Synthetic Closed Day");
+      expect(page).not.toContain("Synthetic Past Day");
+      // One the club registered for stays, even after it ended.
+      expect(page).toContain("Synthetic Went Day");
+      // The closed one carries the neutral label, on its own.
+      expect(page.match(/>Club event</g)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

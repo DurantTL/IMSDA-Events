@@ -339,7 +339,7 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
         </label>
         <small id="club-calendar-families-help">
           Off unless you turn it on, and sent only while Send reminder emails is on. Goes to the parents and guardians on your club&apos;s roster, once for each item, with the item, date, time and place only. It starts with items whose
-          reminder comes after you save this; nothing is sent for items already due. If you later raise Days before, an item whose new reminder time has already passed keeps its earlier reminder time instead of sending at once. Each person can stop these emails from the link in them.
+          reminder comes after you save this; nothing is sent for items already due. If you later raise Days before, an item whose new reminder time has already passed is reminded at its earlier lead time instead of at once, and further raises keep the earliest of those times. Each person can stop these emails from the link in them.
         </small>
       </div>
       <div className={styles.field}>

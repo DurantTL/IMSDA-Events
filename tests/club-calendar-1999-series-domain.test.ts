@@ -103,8 +103,9 @@ describe("events the club registered for on the agenda", () => {
   });
 
   it("labels a club event it could register for, and never shows an event twice when the public calendar lists it", () => {
-    const open = { ...registered, registered: false, id: "e5", slug: "rally", title: "Synthetic Rally" };
+    const open = { ...registered, registered: false, registrationOpen: true, id: "e5", slug: "rally", title: "Synthetic Rally" };
     expect(buildAgenda({ clubItems: [], conferenceItems: [], registeredEvents: [open], from: "2027-03-01", to: "2027-03-31" })[0]).toMatchObject({ source: "AVAILABLE", label: "Club event your club can register for" });
+    expect(buildAgenda({ clubItems: [], conferenceItems: [], registeredEvents: [{ ...open, registrationOpen: false }], from: "2027-03-01", to: "2027-03-31" })[0]).toMatchObject({ source: "AVAILABLE", label: "Club event" });
     const conference = (key: string, href: string) => ({ key, kind: "EVENT", title: "T", href, startsOn: "2027-03-12", endsOn: "2027-03-12", timeLabel: "", location: "" }) as never;
     const byKey = buildAgenda({ clubItems: [], conferenceItems: [conference("event-e1", "/events/area-day")], registeredEvents: [registered], from: "2027-03-01", to: "2027-03-31" });
     expect(byKey).toHaveLength(1);
