@@ -1,12 +1,19 @@
 "use client";
 
-import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
-import { Trash2 } from "lucide-react";
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { ChevronDown, Trash2 } from "lucide-react";
 
 import { ExactValue } from "@/components/exact-value";
 import { FieldError } from "@/components/field-error";
 import { PhoneInput } from "@/components/phone-input";
-import { matchRosterValue, pasteShape, type RosterPasteResult, type RosterTableAttendee } from "@/modules/forms/roster-table";
+import {
+  matchRosterValue,
+  pasteShape,
+  rosterShortHeading,
+  rosterTableColumns,
+  type RosterPasteResult,
+  type RosterTableAttendee,
+} from "@/modules/forms/roster-table";
 import type { RegistrationFormField } from "@/modules/forms/definition";
 import styles from "@/components/roster-table.module.css";
 
@@ -53,11 +60,11 @@ function pasteSummary(report: RosterTablePasteReport) {
 
 /** Moves to the same column in the next row (or the one above with Shift) where the question applies. */
 function moveVertically(from: HTMLElement, step: 1 | -1) {
-  const column = from.closest("td")?.dataset.column;
-  let row = from.closest("tr");
+  const column = from.closest<HTMLElement>("[data-column]")?.dataset.column;
+  let row: Element | null = from.closest("[data-row]");
   while (row && column) {
-    row = (step === 1 ? row.nextElementSibling : row.previousElementSibling) as HTMLTableRowElement | null;
-    const control = row?.querySelector<HTMLElement>(`td[data-column="${column}"] :is(input, select, textarea)`);
+    row = step === 1 ? row.nextElementSibling : row.previousElementSibling;
+    const control = row?.querySelector<HTMLElement>(`[data-column="${column}"] :is(input, select, textarea)`);
     if (control) {
       control.focus();
       if (control instanceof HTMLInputElement && control.type !== "checkbox") control.select();
@@ -66,13 +73,39 @@ function moveVertically(from: HTMLElement, step: 1 | -1) {
   }
 }
 
+/**
+ * How wide each column is while a person fits on one line, as shares of the row. The shares divide whatever width there
+ * is, so the grid never scrolls sideways; below the one-line width each person wraps instead (see the stylesheet).
+ */
+const COLUMN_SHARES: Readonly<Record<string, number>> = {
+  first_name: 7, last_name: 7, sponsor_title: 4.5, shirt_size: 4.5, sponsor_shirt_size: 4.5,
+  gender: 5.5, grade: 3.25, voice_part: 7, instrument: 6.25, instrument_years: 3.25, teacher_rating: 6.5,
+};
+
+function columnShare(field: RegistrationFormField) {
+  if (field.optionSource === "ATTENDEE_TYPES") return 8.5;
+  if (COLUMN_SHARES[field.key]) return COLUMN_SHARES[field.key]!;
+  if (field.type === "CALCULATED") return 4.25;
+  if (field.type === "NUMBER" || field.type === "CHECKBOX") return 2.75;
+  return field.type === "LONG_TEXT" ? 6.5 : 6;
+}
+
+/**
+ * A choice as its closed cell shows it, shortened where the column already says the rest: a size drops the "Adult" every
+ * size shares, and a voice part drops its number. The list that opens, and the saved answer, keep the whole choice.
+ */
+function shownChoice(field: RegistrationFormField, label: string) {
+  if (/shirt_size$/.test(field.key)) return /^no\b/i.test(label) ? "None" : label.replace(/^Adult (?=\d?X*[SML]\b)/, "");
+  if (field.key === "voice_part") return label.replace(/^\d(?:st|nd|rd) part /, "");
+  return label;
+}
+
 export function RosterTable({
   attendees,
   fields,
   labels,
   cell,
   rowName,
-  rowPerson,
   rowAnchorId,
   caption,
   canRemove,
@@ -89,8 +122,6 @@ export function RosterTable({
   labels: ReadonlyMap<string, string>;
   cell: (attendeeIndex: number, field: RegistrationFormField) => RosterTableCell;
   rowName: (attendeeIndex: number) => string;
-  /** The person's typed name, or "" before there is one. */
-  rowPerson: (attendeeIndex: number) => string;
   rowAnchorId: (clientId: string) => string;
   caption: string;
   canRemove: boolean;
@@ -103,6 +134,14 @@ export function RosterTable({
   onRemove: (attendeeIndex: number) => void;
 }) {
   const help = fields.filter((field) => field.helpText);
+  const columns = rosterTableColumns(fields);
+  const template = ["2rem", ...columns.map((column) => `minmax(0, ${columnShare(column.fields[0]!)}fr)`), "2.75rem"].join(" ");
+  const heading = (members: readonly RegistrationFormField[]) => (
+    <>
+      {rosterShortHeading(members[0]!)}
+      {members.every((field) => field.required) && <span> *</span>}
+    </>
+  );
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
@@ -142,11 +181,19 @@ export function RosterTable({
     };
     const text = typeof data.value === "string" ? data.value : "";
     if (field.type === "SELECT" || field.type === "RADIO") {
+      const chosen = data.options.find((option) => option.value === text);
+      // A closed <select> cuts a long choice off, so the cell draws the choice itself, on as many lines as it needs.
       return (
-        <select {...shared} value={text} onChange={(event) => onChange(rowIndex, field.key, event.target.value)}>
-          <option value="">Choose…</option>
-          {data.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
-        </select>
+        <span className={styles.choice} data-invalid={data.invalid || undefined}>
+          <span key={text} className={chosen ? undefined : styles.placeholder} aria-hidden="true">
+            {chosen ? shownChoice(field, chosen.label) : "Pick"}
+          </span>
+          <ChevronDown size={12} aria-hidden="true" />
+          <select {...shared} value={text} onChange={(event) => onChange(rowIndex, field.key, event.target.value)}>
+            <option value="">Choose…</option>
+            {data.options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+          </select>
+        </span>
       );
     }
     if (field.type === "CHECKBOX") {
@@ -188,7 +235,7 @@ export function RosterTable({
     <div className={styles.root}>
       <p className={styles.help}>
         Type one person on each row. You can also copy cells from Excel or Google Sheets, click the first cell to fill, and paste.
-        Keep your spreadsheet columns in the same order as the columns here, and leave out its heading row.
+        Keep your spreadsheet columns in the same order as the boxes here (left to right, then the next line), and leave out its heading row.
         Press Tab to move across and Enter to move down.
       </p>
       {help.length > 0 && (
@@ -229,56 +276,46 @@ export function RosterTable({
           <button type="button" className="secondary-button" onClick={onUndoPaste}>Undo paste</button>
         </div>
       )}
-      <div className={styles.scroll} role="region" aria-label={caption} tabIndex={0}>
-        <table className={`report-table report-table-auto ${styles.table}`}>
-          <caption className="sr-only">{caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col" className={styles.rowHeading}>Row</th>
-              {fields.map((field) => (
-                <th scope="col" key={field.key} data-type={field.type}>
-                  {labels.get(field.key) ?? field.label}
-                  {field.required && <><span aria-hidden="true"> *</span><span className="sr-only"> (required)</span></>}
-                </th>
-              ))}
-              <th scope="col"><span className="sr-only">Remove</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {attendees.map((attendee, rowIndex) => (
-              <tr key={attendee.clientId}>
-                <th scope="row" className={styles.rowHeading} id={rowAnchorId(attendee.clientId)} tabIndex={-1}>
-                  <span aria-hidden="true">{rowIndex + 1}</span>
-                  {rowPerson(rowIndex) && <span className={styles.person} aria-hidden="true"><ExactValue>{rowPerson(rowIndex)}</ExactValue></span>}
-                  <span className="sr-only">{`Row ${rowIndex + 1}, ${rowName(rowIndex)}`}</span>
-                </th>
-                {fields.map((field) => {
-                  const data = cell(rowIndex, field);
-                  return (
-                    <td key={field.key} data-column={field.key} data-type={field.type} data-wide={field.optionSource === "ATTENDEE_TYPES" ? "" : undefined}>
-                      {!data.applies ? (
-                        <span className={styles.notApplicable}><span aria-hidden="true">—</span><span className="sr-only">Not applicable</span></span>
-                      ) : field.type === "CALCULATED" ? (
-                        <span className={styles.calculated}>{data.calculated}</span>
-                      ) : (
-                        <>
-                          {renderControl(field, rowIndex, data)}
-                          {data.error && <FieldError className={styles.error} id={`${data.id}_error`}>{data.error}</FieldError>}
-                          {!data.error && data.note && field.type !== "PHONE" && <FieldError className={styles.error} id={`${data.id}_error`}>{data.note}</FieldError>}
-                        </>
-                      )}
-                    </td>
-                  );
-                })}
-                <td>
-                  <button type="button" className={`icon-button danger ${styles.remove}`} disabled={!canRemove} aria-label={`Remove row ${rowIndex + 1}, ${rowName(rowIndex)}`} onClick={() => onRemove(rowIndex)}>
-                    <Trash2 size={16} aria-hidden="true" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className={styles.grid} role="group" aria-label={caption} style={{ "--roster-columns": template } as CSSProperties}>
+        <div className={styles.headings} aria-hidden="true">
+          <span>#</span>
+          {columns.map((column) => <span key={column.key}>{heading(column.fields)}</span>)}
+          <span />
+        </div>
+        <div className={styles.rows}>
+          {attendees.map((attendee, rowIndex) => (
+            <div className={styles.row} key={attendee.clientId} data-row role="group" aria-label={`Row ${rowIndex + 1}, ${rowName(rowIndex)}`}>
+              <span className={styles.number} id={rowAnchorId(attendee.clientId)} tabIndex={-1}>
+                <span className={styles.numberWord}>Row </span>{rowIndex + 1}
+              </span>
+              {columns.map((column) => {
+                const field = column.fields.find((candidate) => cell(rowIndex, candidate).applies) ?? column.fields[0]!;
+                const data = cell(rowIndex, field);
+                return (
+                  <div className={styles.cell} key={column.key} data-column={column.key} data-type={field.type}>
+                    <span className={styles.cellLabel} aria-hidden="true">{heading(column.fields)}</span>
+                    {!data.applies ? (
+                      <span className={styles.notApplicable}><span aria-hidden="true">—</span><span className="sr-only">{`${labels.get(field.key) ?? field.label}, row ${rowIndex + 1}: not applicable`}</span></span>
+                    ) : field.type === "CALCULATED" ? (
+                      <span className={styles.calculated}><span className="sr-only">{`${field.label}: `}</span><span>{data.calculated}</span></span>
+                    ) : (
+                      <>
+                        {renderControl(field, rowIndex, data)}
+                        {data.error && <FieldError className={styles.error} id={`${data.id}_error`}>{data.error}</FieldError>}
+                        {!data.error && data.note && field.type !== "PHONE" && <FieldError className={styles.error} id={`${data.id}_error`}>{data.note}</FieldError>}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+              <span className={styles.removeCell}>
+                <button type="button" className={`icon-button danger ${styles.remove}`} disabled={!canRemove} aria-label={`Remove row ${rowIndex + 1}, ${rowName(rowIndex)}`} onClick={() => onRemove(rowIndex)}>
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

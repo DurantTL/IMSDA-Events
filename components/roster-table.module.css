@@ -1,4 +1,8 @@
-.root { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; padding: 0 12px 12px; }
+.root { container: roster-grid / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; padding: 0 12px 12px; }
+
+/* While the roster is typed here, the form takes the whole page width and the order summary sits below it. */
+:global(.public-registration-page) :global(.public-registration-layout):has(.root) { box-sizing: border-box; width: min(1320px, calc(100% - 20px)); max-width: none; margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
+:global(.public-registration-page) :global(.public-registration-layout):has(.root) :global(.public-registration-summary) { position: static; }
 .help { margin: 0; color: var(--muted); font-size: var(--text-helper-min); line-height: 1.5; }
 .columnHelp { font-size: var(--text-helper-min); }
 .columnHelp summary { min-height: 44px; line-height: 44px; cursor: pointer; font-weight: 700; }
@@ -10,37 +14,52 @@
 /* The live region stays in the page when empty, so the next message is announced. */
 .report:empty { border: 0; padding: 0; }
 .skipped { max-height: 12rem; margin-top: 6px; overflow-y: auto; }
-/* position: the visually hidden text inside must stay inside the scroller, or it widens the page. */
-.scroll { position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-padding-left: 9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.table.table { border-collapse: separate; border-spacing: 0; font-size: var(--text-helper-min); }
-.table.table th, .table.table td { border-bottom: 1px solid var(--line); padding: 4px; text-align: left; vertical-align: top; }
-.table.table thead th { vertical-align: bottom; padding: 8px 6px; font-weight: 700; white-space: nowrap; }
-.table.table tbody tr:last-child > * { border-bottom: 0; }
-/* Doubled classes: these cells override the shared .report-table padding and header look. */
-.table.table .rowHeading { position: sticky; left: 0; z-index: 1; min-width: 2.75rem; background: var(--card); }
-.table.table tbody .rowHeading { padding-top: 16px; text-align: center; }
-.person { display: block; width: 6.5rem; overflow-wrap: anywhere; font-weight: 500; }
-.table.table input:not([type="checkbox"]), .table.table select, .table.table textarea {
+.grid { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-helper-min); }
+.headings { display: none; }
+.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 8px; padding: 10px; }
+.row + .row { border-top: 1px solid var(--line); }
+.number { grid-column: 1 / -1; font-weight: 700; }
+.cell { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.cellLabel { font-weight: 700; overflow-wrap: anywhere; }
+.removeCell { grid-column: -2 / -1; align-self: end; justify-self: end; }
+.row .cell :is(input:not([type="checkbox"]), textarea), .choice {
   box-sizing: border-box;
   width: 100%;
-  min-width: 8rem;
+  min-width: 0;
   min-height: 44px;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
-  padding: 8px;
+  padding: 4px 5px;
   background: var(--card);
   color: var(--ink);
   font: inherit;
+  font-size: var(--text-helper-min);
 }
-.table.table td[data-wide] select { min-width: 17rem; }
-.table.table textarea { min-width: 14rem; resize: vertical; }
-.table.table td[data-type="NUMBER"] input { min-width: 5rem; }
-.table.table [aria-invalid="true"] { border: 2px solid var(--coral); }
+.row .cell textarea { field-sizing: content; resize: vertical; }
+.row .cell input[type="number"] { appearance: textfield; }
+.row .cell input[type="number"]::-webkit-inner-spin-button { appearance: none; }
+.choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 2px; line-height: 1.25; }
+.choice > span { min-width: 0; overflow-wrap: break-word; }
+.choice svg { flex: none; }
+.choice select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.choice:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.placeholder { color: var(--muted); }
+.row .cell [aria-invalid="true"], .choice[data-invalid] { border: 2px solid var(--coral); }
 .check { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 .check input { width: 22px; height: 22px; }
-.notApplicable, .calculated { display: flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--muted); white-space: nowrap; }
+.notApplicable, .calculated { display: flex; align-items: center; min-height: 44px; color: var(--muted); }
 .calculated { color: var(--ink); font-weight: 700; }
-.error { display: block; max-width: 14rem; margin-top: 4px; color: var(--coral); font-weight: 600; }
+
+/* Wide enough for one line per person: headings across the top, and each box keeps its full name for screen readers. */
+@container roster-grid (min-width: 1100px) {
+  .headings, .row { display: grid; grid-template-columns: var(--roster-columns); gap: 4px; padding: 6px 4px; }
+  .headings { align-items: end; border-bottom: 1px solid var(--line); font-weight: 700; overflow-wrap: anywhere; }
+  .number { grid-column: auto; align-self: start; padding-top: 12px; text-align: center; }
+  .numberWord, .cellLabel { display: none; }
+  .removeCell { grid-column: auto; align-self: start; }
+}
+
+.error { display: block; margin-top: 4px; color: var(--coral); font-weight: 600; }
 .remove { width: 44px; height: 44px; }
 .switch { display: flex; justify-content: flex-end; padding: 0 12px; }
 .switch button { min-height: 44px; font-size: var(--text-helper-min); }

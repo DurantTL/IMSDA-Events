@@ -31,12 +31,62 @@ export function rosterTableFields(definition: RegistrationFormDefinition): Regis
   return fields.length > 0 ? fields : null;
 }
 
-/** Column headings. Two questions with one label are told apart by who they are asked of. */
+/** One column on screen: usually one question, or two with the same label that are never both asked of a person. */
+export type RosterColumn = { key: string; fields: RegistrationFormField[] };
+
+/** Whether two questions can never both apply to one person: one is asked when an answer is X, the other when it isn't. */
+function neverBothAsked(first: RegistrationFormField, second: RegistrationFormField) {
+  const rule = (field: RegistrationFormField) => (
+    hasVisibilityRule(field) && visibilityConditions(field).length === 1 ? visibilityConditions(field)[0]! : null
+  );
+  const one = rule(first);
+  const two = rule(second);
+  if (!one || !two || one.fieldKey !== two.fieldKey) return false;
+  if (one.operator === "EQUALS" && two.operator === "EQUALS") return one.value !== two.value;
+  const operators = [one.operator, two.operator].sort().join();
+  return operators === "EQUALS,NOT_EQUALS" && one.value === two.value;
+}
+
+/** The columns for these questions. A student's and a teacher's T-shirt size share one. */
+export function rosterTableColumns(fields: readonly RegistrationFormField[]): RosterColumn[] {
+  const columns: RosterColumn[] = [];
+  for (const field of fields) {
+    const shared = columns.find((column) => (
+      column.fields.every((other) => other.label === field.label && neverBothAsked(other, field))
+    ));
+    if (shared) shared.fields.push(field);
+    else columns.push({ key: field.key, fields: [field] });
+  }
+  return columns;
+}
+
+const SHORT_HEADINGS: Readonly<Record<string, string>> = {
+  voice_part: "Voice",
+  shirt_size: "Shirt",
+  sponsor_shirt_size: "Shirt",
+  instrument_years: "Years",
+  teacher_rating: "Rating",
+  teacher_rating_comments: "Comments",
+};
+
+/** The short heading a column shows. Each control keeps the full question as its accessible name. */
+export function rosterShortHeading(field: RegistrationFormField) {
+  if (field.optionSource === "ATTENDEE_TYPES") return "Who";
+  if (field.type === "CALCULATED" && /\bfee$/i.test(field.label)) return "Fee";
+  return SHORT_HEADINGS[field.key] ?? field.label;
+}
+
+/** Column headings. Two questions with one label in separate columns are told apart by who they are asked of. */
 export function rosterTableColumnLabels(fields: readonly RegistrationFormField[]): Map<string, string> {
+  const columns = rosterTableColumns(fields);
   const counts = new Map<string, number>();
-  for (const field of fields) counts.set(field.label, (counts.get(field.label) ?? 0) + 1);
+  for (const column of columns) {
+    const label = column.fields[0]!.label;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
   const used = new Set<string>();
-  return new Map(fields.map((field) => {
+  return new Map(columns.flatMap(({ fields: [field, ...sharing] }) => {
+    if (!field) return [];
     let label = field.label;
     if ((counts.get(field.label) ?? 0) > 1) {
       const condition = hasVisibilityRule(field) ? visibilityConditions(field)[0] : undefined;
@@ -47,7 +97,7 @@ export function rosterTableColumnLabels(fields: readonly RegistrationFormField[]
       for (let number = 2; used.has(label); number += 1) label = `${field.label} (${number})`;
     }
     used.add(label);
-    return [field.key, label];
+    return [field, ...sharing].map((member): [string, string] => [member.key, label]);
   }));
 }
 
@@ -207,8 +257,8 @@ export type RosterPasteResult<Attendee extends RosterTableAttendee> = {
 export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
   /** Every attendee question, for working out what applies to a person. */
   fields: readonly RegistrationFormField[];
-  /** The keys of the columns on screen, in order. */
-  columnKeys: readonly string[];
+  /** The columns on screen, in order: a question's key, or the keys of the questions that share a column. */
+  columnKeys: readonly (string | readonly string[])[];
   /** Whether a capped choice has no place left, given everyone else's answers. */
   isChoiceFull?: (field: RegistrationFormField, option: string, others: Record<string, RosterTableValue>[]) => boolean;
   labels: ReadonlyMap<string, string>;
@@ -222,9 +272,10 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
 }): RosterPasteResult<Attendee> {
   const { fields, labels, registrationResponses, startRow, maxAttendees } = input;
   const columns = input.columnKeys
-    .flatMap((key) => fields.filter((field) => field.key === key))
-    .filter((field) => field.type !== "CALCULATED");
-  const startColumn = columns.findIndex((field) => field.key === input.startKey);
+    .map((keys) => (typeof keys === "string" ? [keys] : keys)
+      .flatMap((key) => fields.filter((field) => field.key === key && field.type !== "CALCULATED")))
+    .filter((column) => column.length > 0);
+  const startColumn = columns.findIndex((column) => column.some((field) => field.key === input.startKey));
   const attendees = [...input.attendees];
   const changedIds: string[] = [];
   const skipped: SkippedPasteCell[] = [];
@@ -257,7 +308,7 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
       continue;
     }
     if (rowIndex >= attendees.length) {
-      const pastesType = columns.slice(startColumn, startColumn + cells.length).some((field) => field.optionSource === "ATTENDEE_TYPES");
+      const pastesType = columns.slice(startColumn, startColumn + cells.length).flat().some((field) => field.optionSource === "ATTENDEE_TYPES");
       attendees.push({
         clientId: input.createId(),
         // A pasted type column speaks for itself: a type that can't be matched stays empty rather than copied.
@@ -268,13 +319,7 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
     const attendee = attendees[rowIndex]!;
     const responses: Record<string, RosterTableValue> = { ...attendee.responses };
     const pasted: { field: RegistrationFormField; raw: string }[] = [];
-    cells.forEach((raw, cellIndex) => {
-      const field = columns[startColumn + cellIndex];
-      if (!raw.trim()) return;
-      if (!field) {
-        valuesLeftOut += 1;
-        return;
-      }
+    const put = (field: RegistrationFormField, raw: string) => {
       const value = matchRosterValue(field, raw);
       const skip = (reason: SkippedPasteCell["reason"]) => {
         skipped.push({ row: rowIndex + 1, label: labels.get(field.key) ?? field.label, value: raw.trim(), reason });
@@ -292,7 +337,21 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
       }
       responses[field.key] = value;
       pasted.push({ field, raw: raw.trim() });
+    };
+    // A shared column is filled last, once the row says which of its questions this person is asked.
+    const shared: { column: RegistrationFormField[]; raw: string }[] = [];
+    cells.forEach((raw, cellIndex) => {
+      const column = columns[startColumn + cellIndex];
+      if (!raw.trim()) return;
+      if (!column) valuesLeftOut += 1;
+      else if (column.length > 1) shared.push({ column, raw });
+      else put(column[0]!, raw);
     });
+    for (const { column, raw } of shared) {
+      const asked = column.find((field) => isFieldVisible(field, { ...registrationResponses, ...responses }));
+      if (asked) put(asked, raw);
+      else skipped.push({ row: rowIndex + 1, label: labels.get(column[0]!.key) ?? column[0]!.label, value: raw.trim(), reason: "not-asked" });
+    }
     // Answers to questions that don't apply to this person are dropped, as changing the answer by hand does.
     for (let pass = 0; pass < fields.length; pass += 1) {
       const hidden = fields.filter((field) => field.key in responses && !isFieldVisible(field, { ...registrationResponses, ...responses }));

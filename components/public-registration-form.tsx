@@ -11,6 +11,7 @@ import {
   applyRosterPaste,
   newRosterRowResponses,
   rosterTableColumnLabels,
+  rosterTableColumns,
   rosterTableFields,
 } from "@/modules/forms/roster-table";
 import tableStyles from "@/components/roster-table.module.css";
@@ -1703,10 +1704,10 @@ export function PublicRegistrationForm({
     setPasteReport(null);
     setRosterAnnouncement(`${roster.attendeeLabel} ${nextNumber} added.`);
     window.requestAnimationFrame(() => document.getElementById(`public_attendee_${safeId(clientId)}`)
-      ?.closest("tr")?.querySelector<HTMLElement>("td :is(input, select, textarea)")?.focus());
+      ?.closest("[data-row]")?.querySelector<HTMLElement>("[data-column] :is(input, select, textarea)")?.focus());
   }
 
-  function pasteIntoTable(columnKeys: string[], attendeeIndex: number, key: string, text: string) {
+  function pasteIntoTable(columnKeys: string[][], attendeeIndex: number, key: string, text: string) {
     if (!tableFields) return;
     const result = applyRosterPaste<RosterAttendee>({
       fields: tableFields,
@@ -2784,17 +2785,13 @@ export function PublicRegistrationForm({
             labels={rosterTableColumnLabels(tableFields!)}
             cell={tableCell}
             rowName={(index) => attendeeName(attendees[index]!, index, roster.attendeeLabel)}
-            rowPerson={(index) => {
-              const name = attendeeName(attendees[index]!, index, roster.attendeeLabel);
-              return name === `${roster.attendeeLabel} ${index + 1}` ? "" : name;
-            }}
             rowAnchorId={(clientId) => `public_attendee_${safeId(clientId)}`}
             caption={`${roster.attendeeLabel} table`}
             canRemove={attendees.length > roster.minAttendees}
             report={pasteReport && { ...pasteReport, canUndo: attendees === pasteReport.after }}
             onChange={(index, key, value) => setAttendeeFieldValue(index, key, value)}
             onBlur={(id) => setTypedTouched((current) => (current[id] ? current : { ...current, [id]: true }))}
-            onPaste={(index, key, text) => pasteIntoTable(stepTableFields.map((field) => field.key), index, key, text)}
+            onPaste={(index, key, text) => pasteIntoTable(rosterTableColumns(stepTableFields).map((column) => column.fields.map((field) => field.key)), index, key, text)}
             onPasteUnclear={() => reportRefusedPaste("unclear")}
             onUndoPaste={undoPaste}
             onRemove={removeAttendee}

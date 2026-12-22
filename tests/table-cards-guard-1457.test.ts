@@ -61,8 +61,6 @@ const printed = "A printed sheet: its layout is the paper, not a phone screen.";
 const ownCards = "Has its own card layout (#1045), switched by the box's width; move it onto table-cards in a follow-up.";
 const fits = "Not moved to table-cards yet. It fits its box at every audited width (the audit's table-scrolls-sideways rule fails it if it stops fitting); convert it when it gains a column or fails the audit.";
 
-const entryGrid = "A data-entry grid: one row per person in the order typed or pasted, scrolled sideways in its own box; phones get one card per person instead of this table.";
-
 /** file -> how many of its tables may lack table-cards, and why. */
 const allowList: Record<string, { tables: number; reason: string }> = {
   "app/(public)/account/(portal)/clubs/[organizationId]/ledger/summary/page.tsx": { tables: 2, reason: printed },
@@ -95,7 +93,6 @@ const allowList: Record<string, { tables: number; reason: string }> = {
   "components/program-assignments-workspace.tsx": { tables: 2, reason: fits },
   "components/responsible-adult-review.tsx": { tables: 2, reason: fits },
   "components/roster-export-builder.tsx": { tables: 1, reason: fits },
-  "components/roster-table.tsx": { tables: 1, reason: entryGrid },
   "components/staff-invitation-import.tsx": { tables: 1, reason: fits },
 };
 
@@ -181,8 +178,7 @@ describe("every table is the shared card pattern or is allow-listed (rule B3, #1
   it("no allow-listed table sits in a region that scrolls sideways", () => {
     const offenders: string[] = [];
     for (const file of Object.keys(allowList)) {
-      // The entry grid is meant to scroll: it is typed into, and is never shown on a phone.
-      if (allowList[file]!.reason === printed || allowList[file]!.reason === entryGrid) continue;
+      if (allowList[file]!.reason === printed) continue;
       const source = readFileSync(path.join(root, file), "utf8");
       if (/Scroll sideways|role="region"[^>]*tabIndex|tabIndex=\{0\}[^>]*role="region"/.test(source)) offenders.push(file);
     }

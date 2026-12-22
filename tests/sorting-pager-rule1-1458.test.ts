@@ -30,7 +30,6 @@ const files = [...sourceFiles(path.join(root, "app")), ...sourceFiles(path.join(
 
 /** Tables that are not sortable, and why. */
 const unsortedTables: Record<string, string> = {
-  "components/roster-table.tsx": "set order: a data-entry grid on the registration form, in the order the person typed or pasted the rows; sorting would move rows under their hands",
   "app/(public)/account/(portal)/clubs/[organizationId]/numbers/page.tsx": "set order: months in calendar order and portal parts in menu order, small fixed tables for one club (#1560)",
   "app/(workspace)/more/constituency-session/check-in/page.tsx": "set order: last name, then first name, so a station finds a delegate by search and never reshuffles mid-check-in (#2047)",
   "app/(workspace)/more/constituency-session/quorum/page.tsx": "set order: check-ins oldest period first, and churches by seats still to fill (#2047)",

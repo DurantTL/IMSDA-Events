@@ -8,7 +8,9 @@ import {
   matchRosterValue,
   newRosterRowResponses,
   parseClipboardTable,
+  rosterShortHeading,
   rosterTableColumnLabels,
+  rosterTableColumns,
   rosterTableFields,
   type RosterTableAttendee,
 } from "@/modules/forms/roster-table";
@@ -39,7 +41,7 @@ function paste(
   text: string,
   startRow = 0,
   maxAttendees = 50,
-  columnKeys: string[] = allColumns,
+  columnKeys: (string | string[])[] = allColumns,
   isChoiceFull?: Parameters<typeof applyRosterPaste>[0]["isChoiceFull"],
 ) {
   return applyRosterPaste({
@@ -78,10 +80,18 @@ describe("rosterTableFields", () => {
     expect(registrationFormDefinitionSchema.parse(form).attendeeRoster?.tableEntry).toBe(true);
   });
 
-  it("tells two columns with one label apart", () => {
-    const labels = rosterTableColumnLabels(fields);
-    expect(labels.get("shirt_size")).toBe("T-shirt size");
-    expect(labels.get("sponsor_shirt_size")).toBe("T-shirt size (Teacher / sponsor)");
+  it("puts the student and teacher T-shirt sizes in one column", () => {
+    const column = rosterTableColumns(fields).find((item) => item.key === "shirt_size")!;
+    expect(column.fields.map((item) => item.key)).toEqual(["shirt_size", "sponsor_shirt_size"]);
+    expect(rosterTableColumnLabels(fields).get("sponsor_shirt_size")).toBe("T-shirt size");
+    expect(rosterShortHeading(column.fields[0]!)).toBe("Shirt");
+    expect(rosterShortHeading(field("participant_type"))).toBe("Who");
+  });
+
+  it("keeps two columns with one label apart when both can be asked of a person", () => {
+    const together = fields.map((item) => (item.key === "sponsor_shirt_size" ? { ...item, conditional: undefined } : item));
+    expect(rosterTableColumns(together)).toHaveLength(together.length);
+    expect(rosterTableColumnLabels(together).get("sponsor_shirt_size")).toBe("T-shirt size (2)");
   });
 });
 
@@ -261,5 +271,24 @@ describe("paste rows and report", () => {
     expect(pasteShape('"one\ntwo"', "LONG_TEXT", "<table><tr><td>x</td></tr></table>")).toBe("cell");
     const result = paste([person("a"), person("b")], "teacher_rating_comments", "Sings well\nNeeds work");
     expect(result.attendees.map((attendee) => attendee.responses.teacher_rating_comments)).toEqual(["Sings well", "Needs work"]);
+  });
+});
+
+describe("paste into the shared shirt column", () => {
+  const columns = rosterTableColumns(fields).map((column) => column.fields.map((item) => item.key));
+
+  it("fills the question each row is asked, in the order shown", () => {
+    const start: RosterTableAttendee = { clientId: "t", responses: { participant_type: "TEACHER_SPONSOR" } };
+    const result = paste([start], "participant_type", "Teacher / sponsor\tMr\tPat\tSample\t\t\t\t\tL\nStudent, staying on campus\t\tBo\tRay\t12\tM\t7\tAlto\tS", 0, 50, columns);
+    expect(result.skipped).toEqual([]);
+    expect(result.attendees[0]!.responses).toMatchObject({ sponsor_shirt_size: "Adult L", first_name: "Pat" });
+    expect(result.attendees[0]!.responses.shirt_size).toBeUndefined();
+    expect(result.attendees[1]!.responses).toMatchObject({ shirt_size: "Adult S", voice_part: "2nd part Alto" });
+    expect(result.attendees[1]!.responses.sponsor_shirt_size).toBeUndefined();
+  });
+
+  it("can start the paste from the teacher's shirt cell", () => {
+    const start: RosterTableAttendee = { clientId: "t", responses: { participant_type: "TEACHER_SPONSOR" } };
+    expect(paste([start], "sponsor_shirt_size", "XL", 0, 50, columns).attendees[0]!.responses.sponsor_shirt_size).toBe("Adult XL");
   });
 });
