@@ -111,7 +111,7 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     concurrency:
-      group: ${{ startsWith(github.event.pull_request.title, '[urgent]') && 'pr-urgent-b' || format('pr-lane-unit-{0}', matrix.shard) }}
+      group: ${{ startsWith(github.event.pull_request.title, '[urgent]') && format('pr-urgent-unit-{0}', matrix.shard) || format('pr-lane-unit-{0}', matrix.shard) }}
       queue: max
     strategy:
       fail-fast: false

@@ -50,6 +50,7 @@ describe("CI runner lanes", () => {
 
   it("starts a new merge's image build at once", () => {
     const image = readFileSync(path.join(directory, "docker-image.yml"), "utf8");
-    expect(image).toContain("cancel-in-progress: ${{ github.event_name == 'push' }}");
+    expect(image).toContain("group: docker-image-${{ github.sha }}");
+    expect(image).toContain("cancel-in-progress: false");
   });
 });

@@ -48,7 +48,7 @@ jobs:
     name: Badge print (real browser, optional)
     runs-on: ubuntu-latest
     concurrency:
-      group: pr-lane-optional-2
+      group: pr-lane-optional
       queue: max
     # Optional: a browser or runner flake must not turn the run red.
     continue-on-error: true

@@ -58,7 +58,7 @@ jobs:
         widths: ${{ fromJSON(github.event_name == 'pull_request' && '["360,1024"]' || '["360","390","768","1024"]') }}
     runs-on: ubuntu-latest
     concurrency:
-      group: pr-lane-optional-2
+      group: pr-lane-optional
       queue: max
     timeout-minutes: 30
     continue-on-error: true

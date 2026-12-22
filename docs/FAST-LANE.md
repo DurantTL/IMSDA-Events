@@ -10,7 +10,7 @@ the title later, it takes effect at the next push.
 ## What runs before the merge
 
 Lint, types, the design system check, all unit tests and the production build:
-the required `npm run verify` check, a few minutes when runners are free.
+the required `npm run verify` check, about 8 minutes when runners are free.
 
 Skipped: the two database script jobs, the HTTP scripts, and the club and event
 browser journeys. GitHub shows them as skipped, which the required checks accept.
@@ -49,7 +49,8 @@ Without step 2 the fix goes out in the normal midnight to 5 AM window.
 
 Merging an `[urgent]` pull request starts the full CI run on `main` (so does
 merging a code change whose database scripts never passed). It takes
-about 10 to 15 minutes, so the fix can be live before it finishes.
+about 15 minutes when runners are free, and longer while pull requests are
+queued, because it shares their lanes, so the fix can be live before it finishes.
 
 If it fails, GitHub opens an issue called "Full checks failed on main". Either
 fix forward with another pull request, or roll back (see "Rollback" in
@@ -61,9 +62,9 @@ deploy does not check test results, so fix or revert `main` before midnight.
 GitHub runs only so many jobs at once for one account and has no priorities. So
 each long pull request job sits in a lane (`pr-lane-*` in the workflows) that
 runs one job at a time across all pull requests; the rest wait in line. This
-leaves runners free for the image build on `main`, which also cancels an older
-build so the newest merge starts at once. Urgent pull requests have their own
-two lanes, so they don't wait behind ordinary ones.
+leaves runners free for the image build on `main`, and each merge builds its own
+image without waiting for the one before. Urgent pull requests have their own
+lanes, so they don't wait behind ordinary ones.
 
 The cost: with several pull requests open, each one's checks take longer. If the
 account's limit is raised, lanes can be doubled.
