@@ -136,7 +136,7 @@ recorded history, is also anonymized (or there is none). The history is the
 transfer, substitution and amendment snapshots and approved club transfers.
 Contact edits (staff, private manage link or attendee account) and import
 updates rewrite names in place, so any registration with one is left alone, as
-is an attendee row recorded under two names. A club roster rename changes the
+is an attendee row recorded under two names. A rename made through a club roster or another registration changes the
 person record itself and leaves nothing on the registration, so it cannot be
 detected. Files on the other registrations are
 counted, and the screen lists those registrations for staff to check by hand,
