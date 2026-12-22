@@ -73,8 +73,8 @@ subagents. The agents live in `.claude/agents/`.
    - Accessibility and data-correctness findings are never deferred.
    - If the same finding survives two Sonnet rounds, the main session takes
      the hard part itself.
-5. **Verify:** treat "done" as a claim. Run eslint, tsc (with the larger heap)
-   and the full `npx vitest run` yourself before pushing.
+5. **Verify:** treat "done" as a claim. Check it yourself before pushing, by
+   the **Check once** rule in `AGENTS.md` → Checks.
 6. **Push and open the PR:** push, open the PR, and subscribe to its activity.
    When CI fails, read the job log, fix the cause, and run the affected
    `scripts/` checks locally before pushing again.

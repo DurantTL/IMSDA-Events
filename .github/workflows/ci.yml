@@ -5,7 +5,9 @@ name: CI
 # - a push to main (a merge) runs only the quick "main-smoke" job, because the
 #   pull request already ran the full gate on the merged code;
 # - the full gate also runs once a week on main, and can be started by hand,
-#   to catch anything two back-to-back merges broke together.
+#   to catch anything two back-to-back merges broke together;
+# - a small "[urgent]" fix skips the database, HTTP and journey jobs, and the
+#   full gate runs on main right after its merge (docs/FAST-LANE.md).
 # The badge-print browser check lives in badge-print.yml and runs only when
 # badge or print files change.
 on:
@@ -15,6 +17,11 @@ on:
   schedule:
     - cron: "17 9 * * 1"
   workflow_dispatch:
+
+# Every build below skips Next's own type check: "Lint, types and design system"
+# type-checks the same code once, instead of each build repeating it for 3 minutes.
+env:
+  NEXT_SKIP_BUILD_TYPECHECK: "1"
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -37,6 +44,9 @@ jobs:
           fetch-depth: 2
       - name: Decide what this change needs
         id: scope
+        env:
+          # Read through the environment, never pasted into the script.
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           full=true
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -46,13 +56,74 @@ jobs:
             api=$(echo "$changed" | grep -E '^app/api/|/route\.tsx?$' || true)
             if [ -n "$changed" ] && [ -z "$other" ] && [ -z "$api" ]; then full=false; fi
           fi
+          # The fast lane (docs/FAST-LANE.md): a small "[urgent]" fix skips the same jobs.
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "$full" = "true" ]; then
+            # The list from the base branch, so a pull request can't widen it for itself. A failure means full checks.
+            git show HEAD^1:scripts/ci/fast-lane.mjs > "$RUNNER_TEMP/fast-lane.mjs" 2>/dev/null || cp scripts/ci/fast-lane.mjs "$RUNNER_TEMP/fast-lane.mjs"
+            fast=$(node "$RUNNER_TEMP/fast-lane.mjs" || echo false)
+            if [ "$fast" = "true" ]; then full=false; fi
+          fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "Full gate (database and HTTP suites): $full"
 
-  # Lint, types, unit tests and the production build (#1233: the
-  # database-backed scripts run in the shards below, in parallel with this).
-  verify-app:
-    name: npm run verify
+  # `npm run verify` (design system, lint, types, unit tests, production build) is
+  # split into jobs that run side by side. The "npm run verify" job below them is
+  # the required check of that name and passes only when all of them pass.
+  app-checks:
+    name: Lint, types and design system
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://imsda:imsda_ci@localhost:5432/imsda_events?schema=public
+      # `next build` type-checks the whole app; that alone peaks near 6.4 GB, more than
+      # Node's default ~4 GB heap (#214). 10 GB leaves room to grow on the 16 GB runner.
+      NODE_OPTIONS: --max-old-space-size=10240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Fails when docs/design-system/ is out of date with the code (#1773). No database needed.
+      - name: Check the design system is in sync
+        run: npm run design-system:check
+      - name: Lint and type-check (side by side)
+        run: |
+          npm run lint > lint.log 2>&1 & lint=$!
+          npm run typecheck > typecheck.log 2>&1 & types=$!
+          ok=0
+          wait "$lint" || ok=1
+          cat lint.log
+          wait "$types" || ok=1
+          cat typecheck.log
+          exit "$ok"
+
+  unit-tests:
+    name: Unit tests (${{ matrix.shard }} of 2)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      DATABASE_URL: postgresql://imsda:imsda_ci@localhost:5432/imsda_events?schema=public
+      # `next build` type-checks the whole app; that alone peaks near 6.4 GB, more than
+      # Node's default ~4 GB heap (#214). 10 GB leaves room to grow on the 16 GB runner.
+      NODE_OPTIONS: --max-old-space-size=10240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The suite never opens a database connection (vitest.config.ts).
+      - run: npm run test -- --shard=${{ matrix.shard }}/2
+
+  app-build:
+    name: Production build and schema check
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
@@ -81,9 +152,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Fails when docs/design-system/ is out of date with the code (#1773). No database needed.
-      - name: Check the design system is in sync
-        run: npm run design-system:check
       - run: npm run db:deploy
       # Fails when prisma/schema.prisma and the committed migration history
       # disagree (#513) — otherwise `prisma migrate dev` silently produces
@@ -105,7 +173,23 @@ jobs:
       - run: npm run form-templates:sync
       # The seeded event content (Camp Meeting meal and cancellation presets) is synced after migrations (#919).
       - run: npm run event-content:sync
-      - run: npm run verify
+      # Types are checked by "Lint, types and design system" (NEXT_SKIP_BUILD_TYPECHECK above).
+      - run: npm run build
+
+  verify-app:
+    name: npm run verify
+    # always(), and "scope" too: a required check that is skipped counts as passed, so this one must run and fail
+    # when a job was cancelled, or when "scope" failed and so skipped the database and journey jobs.
+    if: ${{ always() && github.event_name != 'push' }}
+    needs: [scope, app-checks, unit-tests, app-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check scope, lint, types, tests and build passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success success" ]
 
   # The database-backed scripts (#1233), split by measured duration so the
   # shards finish at about the same time. Each shard migrates and seeds its own
@@ -854,7 +938,7 @@ jobs:
   # may be skipped only when the scope job decided this change does not need them.
   verify:
     if: ${{ !cancelled() && github.event_name != 'push' }}
-    needs: [scope, verify-app, db-scripts-1, db-scripts-2, http-scripts, club-journeys, event-journeys]
+    needs: [scope, app-checks, unit-tests, app-build, verify-app, db-scripts-1, db-scripts-2, http-scripts, club-journeys, event-journeys]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job passed
@@ -868,13 +952,30 @@ jobs:
             const full = process.env.FULL === "true";
             let ok = true;
             for (const [job, { result }] of Object.entries(needs)) {
-              const shard = job !== "scope" && job !== "verify-app";
+              const shard = !["scope", "verify-app", "app-checks", "unit-tests", "app-build"].includes(job);
               const passed = result === "success" || (shard && !full && result === "skipped");
               console.log(`${job}: ${result}${passed ? "" : " (failed)"}`);
               if (!passed) ok = false;
             }
             if (!ok) process.exit(1);
           '
+
+  # A full run on main (weekly, by hand or after an urgent fix) has no pull request to turn red, so say so in an issue.
+  report-main-failure:
+    name: Report a failed full run
+    if: ${{ failure() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [verify]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --title "Full checks failed on main" \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   # Quick check after a merge to main: install, migrate a clean database with the
   # drift check, seed, then lint, type-check and unit tests. No production build,

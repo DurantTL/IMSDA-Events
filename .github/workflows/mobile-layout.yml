@@ -40,6 +40,10 @@ concurrency:
   group: mobile-layout-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Next's own type check is skipped: the required CI workflow type-checks every pull request.
+env:
+  NEXT_SKIP_BUILD_TYPECHECK: "1"
+
 jobs:
   # Needs a browser and a package that is deliberately not a dependency
   # (playwright-core), so it is its own job and is not part of `verify`.
