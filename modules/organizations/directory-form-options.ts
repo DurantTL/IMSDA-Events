@@ -10,6 +10,11 @@ function namesFor(source: DirectoryOptionSource, directory: OrganizationDirector
   return source === "SCHOOLS_DIRECTORY" ? directory.schools : directory.churches;
 }
 
+/** What a directory-sourced question offers: the live names, then "Not listed". */
+export function directoryChoices(source: DirectoryOptionSource, directory: OrganizationDirectory) {
+  return [...namesFor(source, directory).filter((name) => name !== DIRECTORY_NOT_LISTED_VALUE), DIRECTORY_NOT_LISTED_VALUE];
+}
+
 /** Replaces a directory-sourced field's choices with the live directory plus
  * the "Not listed" sentinel (#482), so the same choice validation every other
  * SELECT/RADIO field uses (`validateTestResponses`) accepts a real directory
@@ -29,7 +34,7 @@ export function withDirectoryOptions(
 ): RegistrationFormDefinition {
   if (!hasDirectoryOptionSource(definition)) return definition;
   const optionsFor = (source: DirectoryOptionSource, key: string) => {
-    const options = namesFor(source, directory).filter((name) => name !== DIRECTORY_NOT_LISTED_VALUE);
+    const options = directoryChoices(source, directory).slice(0, -1);
     const retained = retainedResponses[key];
     if (typeof retained === "string" && retained.trim() && retained !== DIRECTORY_NOT_LISTED_VALUE && !options.includes(retained)) {
       options.push(retained);
