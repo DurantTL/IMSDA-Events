@@ -107,7 +107,7 @@ export function ymmsMappingIssues(mapping: YmmsMapping): YmmsMappingIssue[] {
 export function ymmsMappingProblem(mapping: YmmsMapping, headers: readonly string[]): string | null {
   const chosen = YMMS_FIELDS.map((field) => mapping[field]).filter((value): value is number => value !== null);
   if (chosen.some((index) => !Number.isInteger(index) || index < 0 || index >= headers.length)) return "A matched column isn't in this file. Match the columns again.";
-  if (chosen.some((index) => isBlockedHeader(headers[index]!))) return "Health, insurance, address, contact and background check columns can't be brought over.";
+  if (chosen.some((index) => isBlockedHeader(headers[index]!))) return "Health, insurance, address, contact and Sterling Volunteers check columns can't be brought over.";
   return ymmsMappingIssues(mapping)[0]?.message ?? null;
 }
 
@@ -293,8 +293,8 @@ export function planYmmsImport(
       const elsewhere = options.otherYears?.get(row.line);
       if (elsewhere) {
         return step("NEEDS_CHECK", elsewhere.byNameOnly
-          ? `Someone with this name, with no birth date, is on the ${elsewhere.clubYear} roster. Check; if it's them, use carry-forward.`
-          : `Already on the ${elsewhere.clubYear} roster. Use carry-forward to bring them into another year.`);
+          ? `Someone with this name, with no birth date, is on the ${elsewhere.clubYear} roster. Check; if it's them, use carry-forward when it's open or add them by hand.`
+          : `Already on the ${elsewhere.clubYear} roster. Use carry-forward when it's open, or add them by hand.`);
       }
       return step("NEW", "Will be added.");
     }

@@ -33,7 +33,7 @@ export default async function ClubYmmsImportPage({ params }: { params: Promise<{
           <h2 translate="no">{club.name}</h2>
           <p>
             Bring this club&apos;s member list over from a YMMS export. Only names, birth dates, gender, role and class are read.
-            Health, medical, insurance, address, emergency contact and Sterling Volunteers or background check columns are never
+            Health, medical, insurance, address, emergency contact and Sterling Volunteers columns are never
             imported. The file isn&apos;t stored.
           </p>
         </div>

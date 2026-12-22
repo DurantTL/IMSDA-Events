@@ -29,7 +29,7 @@ Lamb to Helping Hand; Basic Staff Training or Master Guide for staff).
 
 - Someone already on the roster only has blanks filled in (birth date, gender, class). Nothing is overwritten.
 - Someone already on the club's roster for another club year (last, current or next) is not added again: the row
-  needs a check. Use carry-forward to bring them into a new year.
+  needs a check. Carry-forward brings last year's members into the current year (in August, into the next one). Otherwise add them by hand.
 - A person with no birth date on the roster is matched by name only, and only if their age there fits the file's birth
   date to within a year. A youth whose birth date makes them 18 or older needs a check.
 - Next year's roster can be added to, but existing entries there can't be edited until the year starts.
@@ -39,7 +39,7 @@ Lamb to Helping Hand; Basic Staff Training or Master Guide for staff).
 ## What is never brought over
 
 Health, medical and allergy information, insurance, addresses, phone numbers, email, emergency contacts, and Sterling
-Volunteers or background check columns. Those columns can't be matched, and no unmatched column is read. The file is
+Volunteers columns. Those columns can't be matched, and no unmatched column is read. The file is
 not stored or logged. The audit log records who ran the move, the club, the year and counts.
 
 Class history, awards and investitures are not brought over.

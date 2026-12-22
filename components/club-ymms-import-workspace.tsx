@@ -127,7 +127,7 @@ export function ClubYmmsImportWorkspace({ organizationId, clubYears }: { organiz
             <h2>Match the columns</h2>
             <p className={`field-help ${styles.note}`}>
               Only matched columns are read.
-              {columns.ignoredColumns > 0 ? ` ${columns.ignoredColumns} health, insurance, address, contact or background check ${columns.ignoredColumns === 1 ? "column is" : "columns are"} left out and can't be matched.` : ""}
+              {columns.ignoredColumns > 0 ? ` ${columns.ignoredColumns} health, insurance, address, contact or Sterling Volunteers ${columns.ignoredColumns === 1 ? "column is" : "columns are"} left out and can't be matched.` : ""}
             </p>
             <div className={styles.fields}>
               {YMMS_FIELDS.map((field: YmmsField) => (

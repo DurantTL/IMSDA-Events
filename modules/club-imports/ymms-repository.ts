@@ -163,6 +163,10 @@ export async function applyYmmsImport(
         const added = await getPrisma().$transaction(async (tx) => {
           // Two applies at once take turns, so the duplicate check below sees the other one's row.
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ymms-import:${input.organizationId}`}))`;
+          // The other apply may have been into another year, which the writer's own duplicate check doesn't read.
+          if ((await findInOtherYears(input, [row], new Set(), now)).size > 0) {
+            throw new RosterOperationError("DUPLICATE_MEMBER", "They are already on another year's roster. Check the list again.");
+          }
           return addRosterMemberInTransaction(tx, input.organizationId, input.clubYear, {
             firstName: row.firstName,
             lastName: row.lastName,

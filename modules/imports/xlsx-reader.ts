@@ -284,7 +284,7 @@ export function xlsxUses1904Dates(bytes: Uint8Array): boolean {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const entry = listZip(buffer).find((item) => item.name === "xl/workbook.xml");
   if (!entry) return false;
-  return /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](?:1|true)["']/.test(readZipEntry(buffer, entry, { left: 2_000_000 }));
+  return /<(?:\w{1,20}:)?workbookPr\b[^>]{0,500}\bdate1904\s*=\s*["'](?:1|true)["']/.test(readZipEntry(buffer, entry, { left: 2_000_000 }));
 }
 
 /** Each worksheet as its tab name and raw cells; rows with nothing in them are dropped. */
