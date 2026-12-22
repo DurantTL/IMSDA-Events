@@ -17,7 +17,7 @@ import {
   rosterOwnedResponses,
   rosterRolePrefill,
 } from "@/modules/club-registrations/domain";
-import { clubEventSelect, clubLocationSelect, clubLocationView, clubPhase, locationSeatCounts, publishedClubForm } from "@/modules/club-registrations/repository";
+import { clubEventSelect, clubLocationSelect, clubLocationView, clubPhase, eventAsksNoMoney, locationSeatCounts, publishedClubForm } from "@/modules/club-registrations/repository";
 import { getRegistrationHonorsCatalog } from "@/modules/honors/enrollment-repository";
 
 /**
@@ -121,7 +121,18 @@ export async function getClubTestPreview(eventId: string, formId: string, versio
     ? { name: served.name, replacedOnPublish: thisForm.createdAt < served.createdAt }
     : null;
 
+  // What a club would meet today, said beside the test, which is always open.
+  const phase = clubPhase(event, eventLocations, null, now);
+  const fullLocations = eventLocations.filter((location) => clubLocationView(event, location, seats.get(location.id) ?? 0, now).full).map((location) => location.name);
+  const closedToClubs = !event.isPublished
+    ? "This event is not published, so clubs cannot see it yet."
+    : phase === "OPEN" ? null : phase === "CLOSED" ? "Registration is closed, so clubs cannot register today." : "Registration is not open yet, so clubs cannot register today.";
+
   return {
+    notices: [
+      ...(closedToClubs ? [closedToClubs] : []),
+      ...(fullLocations.length > 0 ? [`Full today: ${fullLocations.join(", ")}.`] : []),
+    ],
     formName: thisForm?.name ?? "",
     otherForm,
     problem,
@@ -137,13 +148,19 @@ export async function getClubTestPreview(eventId: string, formId: string, versio
         eventDate,
         ageDate: teamAgeDate(teamSettings, eventDate),
         ageAsOf: teamSettings?.ageAsOf != null,
-        noCost: false,
-        phase: clubPhase(event, eventLocations, null, now),
+        noCost: teamSettings !== null && await eventAsksNoMoney(eventId, definition),
+        phase: "OPEN" as const,
         ended: false,
         registrationClosesOn: event.registrationClosesOn,
         edit: { open: true as const },
       },
-      locations: eventLocations.map((location) => clubLocationView(event, location, seats.get(location.id) ?? 0, now)),
+      // Every active location can be picked in a test, whether or not it is open (or full) for clubs today.
+      locations: eventLocations.map((location) => ({
+        ...clubLocationView(event, location, seats.get(location.id) ?? 0, now),
+        phase: "OPEN" as const,
+        open: true,
+        full: false,
+      })),
       problem,
       experience,
       lockedAttendeeFieldKeys: lockedAttendeeFieldKeys(definition),

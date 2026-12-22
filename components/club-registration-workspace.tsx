@@ -224,7 +224,6 @@ export function ClubRegistrationWorkspace({
   function followRosterLink(event: { preventDefault: () => void; altKey?: boolean; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; button?: number }, href: string) {
     if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || (event.button ?? 0) !== 0) return;
     event.preventDefault();
-    if (preview) return;
     void goToRoster(href);
   }
 
@@ -718,6 +717,7 @@ export function ClubRegistrationWorkspace({
                     onAge={(raw) => changeRosterAge(person.memberId, raw)}
                     href={rosterHref}
                     onNavigate={(event) => followRosterLink(event, rosterHref)}
+                    testOnly={preview}
                     onSaveToRoster={(save) => changeSaveToRoster(person.memberId, save)}
                     dateText={workspace.event.ageAsOf ? ageDateText : undefined}
                     organizationId={organizationId}
@@ -799,7 +799,7 @@ export function ClubRegistrationWorkspace({
       )}
       <div className={`club-registration-toolbar club-sticky-bar${barPinned ? " is-pinned" : ""}`}>
         {preview
-          ? <button className="secondary-button" disabled title="Directors add people on their club's roster page." type="button"><UserPlus aria-hidden="true" size={15} /> Add someone new to the roster</button>
+          ? <span className="field-help">Directors can also add someone new to their roster from here.</span>
           : <Link className="secondary-button" data-saves-first="" href={rosterHref} onClick={(event) => followRosterLink(event, rosterHref)}>
             <UserPlus aria-hidden="true" size={15} /> {leaving ? "Saving…" : "Add someone new to the roster"}
           </Link>}
