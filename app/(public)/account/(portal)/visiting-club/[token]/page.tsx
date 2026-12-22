@@ -3,13 +3,14 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
-import { VisitingClubRequestForm, VisitingClubSent } from "@/components/visiting-club-request-form";
+import { VisitingClubAsked, VisitingClubRequestForm, VisitingClubSent } from "@/components/visiting-club-request-form";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
-import { checkVisitingClubLinkRateLimit } from "@/modules/rate-limit/service";
+import { checkVisitingClubLinkRateLimit, checkVisitingClubSharedLinkRateLimit } from "@/modules/rate-limit/service";
 import { VISITING_EMAIL_MISMATCH_MESSAGE } from "@/modules/visiting-clubs/domain";
 import { viewVisitingInvite } from "@/modules/visiting-clubs/repository";
+import { isSharedVisitingToken } from "@/modules/visiting-clubs/shared-link";
 
 export const dynamic = "force-dynamic";
 
@@ -21,9 +22,10 @@ export const metadata: Metadata = {
 };
 
 /**
- * A visiting club's private link (#835). Under /account so a signed-out visit goes to sign-in and comes back here. The
- * link by itself grants nothing: it needs the account whose verified email the link was sent to, and staff approve the
- * request afterward. A bad, used, expired or withdrawn link gets the same 404.
+ * A visiting club's private link (#835), or an event's shared sign-up link (#2292), which any signed-in account may
+ * open and which shows only that account's own requests. Under /account so a signed-out visit goes to sign-in and comes back here. The
+ * link by itself grants nothing: a one-person link needs the account whose verified email it was sent to, and staff
+ * approve every request afterward. A bad, used, expired, withdrawn, turned-off or replaced link gets the same 404.
  */
 export default async function VisitingClubLinkPage({ params }: { params: Promise<{ token: string }> }) {
   await connection();
@@ -33,7 +35,9 @@ export default async function VisitingClubLinkPage({ params }: { params: Promise
   if (!account || via !== "attendee") redirect(await attendeeSignInRedirectPath());
 
   const requestLike = new Request("http://visiting-clubs.invalid/", { headers: await headers() });
-  const rateLimit = await checkVisitingClubLinkRateLimit(requestLike, token);
+  const rateLimit = isSharedVisitingToken(token)
+    ? await checkVisitingClubSharedLinkRateLimit(requestLike, account.id)
+    : await checkVisitingClubLinkRateLimit(requestLike, token);
   if (!rateLimit.allowed) {
     return (
       <>
@@ -73,6 +77,7 @@ export default async function VisitingClubLinkPage({ params }: { params: Promise
     <>
       <AccountPageBanner title="Bring your club" context={view.eventName} />
       <div className="account-page-body">
+        {view.asked && view.asked.length > 0 && <VisitingClubAsked asked={view.asked} />}
         <VisitingClubRequestForm eventName={view.eventName} token={token} />
       </div>
     </>

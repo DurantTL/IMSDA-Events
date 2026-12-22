@@ -42,6 +42,23 @@ export function VisitingClubSent({ eventName, requestStatus = "PENDING" }: { eve
   );
 }
 
+const askedLabels: Record<VisitingClubStatusValue, string> = { PENDING: "waiting for review", APPROVED: "approved", DECLINED: "not approved" };
+
+/** What this account already sent for this event, shown above the form on the shared sign-up link (#2292). */
+export function VisitingClubAsked({ asked }: { asked: Array<{ clubName: string; status: VisitingClubStatusValue }> }) {
+  return (
+    <section className="public-manage-card">
+      <h2>Already sent</h2>
+      <ul>
+        {asked.map((row, index) => (
+          <li key={index}><span translate="no">{row.clubName}</span>: {askedLabels[row.status]}</li>
+        ))}
+      </ul>
+      <p className={styles.intro}>Use the form below only for a different club.</p>
+    </section>
+  );
+}
+
 /**
  * The visiting director's form (#835): club name, type, home conference and church, a phone, and the confirmation of their
  * own conference's adult screening. Their name and email come from their account; the event comes from the link.

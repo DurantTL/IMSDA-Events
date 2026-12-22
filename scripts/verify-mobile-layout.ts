@@ -624,6 +624,7 @@ const pages: PageSpec[] = [
   // The queue's other views and one application on its own, with its Decision section (#1589 part B): the seeded waiting application at a church that already has a club.
   staff("club-applications-decided", "/admin/clubs/applications?status=decided", "system-admin"),
   staff("club-applications-links", "/admin/clubs/applications?status=links", "system-admin"),
+  staff("club-applications-visiting", "/admin/clubs/applications?status=visiting", "system-admin"),
   staff("club-application-record", `/admin/clubs/applications?application=${P}_application_0`, "system-admin"),
   staff("club-reports-summary", "/admin/clubs/summary", "system-admin"),
   staff("club-reports-summary-monthly", "/admin/clubs/summary?view=records", "system-admin"),

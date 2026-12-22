@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
+import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { AccessDeniedError, type AuthenticatedUser } from "@/modules/access/authorization";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
@@ -13,6 +15,8 @@ import {
   VISITING_CLUB_INVITE_LIFETIME_DAYS,
   VISITING_CLUB_PAST_WINDOW_MESSAGE,
   VISITING_DECLINE_REASON_MAX,
+  VISITING_PENDING_PER_ACCOUNT_MAX,
+  visitingClubInvitePath,
   visitingClubPastWindow,
   cleanVisitingText,
   visitingClubSourceOrgType,
@@ -22,7 +26,14 @@ import {
   type VisitingClubRequestInput,
   type VisitingClubStatusValue,
   type VisitingClubTypeValue,
+  type VisitingSharedLinkAction,
 } from "@/modules/visiting-clubs/domain";
+import {
+  DEFAULT_VISITING_REQUEST_QUERY,
+  VISITING_REQUEST_PAGE_SIZE,
+  type VisitingRequestQuery,
+} from "@/modules/visiting-clubs/list-query";
+import { isSharedVisitingToken, sharedVisitingLink } from "@/modules/visiting-clubs/shared-link";
 import { queueVisitingApprovedEmail, queueVisitingDeclinedEmail, queueVisitingInviteEmail } from "@/modules/visiting-clubs/email";
 
 /**
@@ -37,6 +48,8 @@ import { queueVisitingApprovedEmail, queueVisitingDeclinedEmail, queueVisitingIn
  * - Submitting claims the link once (a guarded update), so a replay finds it used. Approving claims the request once
  *   (`PENDING` to `APPROVED`), so a second approval is impossible. Both re-check that the event is still a club event
  *   and not archived.
+ * - A club event may also have one shared sign-up link (#2292), off until staff turn it on, for many directors. It
+ *   grants nothing either: a signed-in account asks, one waiting request per club name, and staff approve each one.
  * - Audit metadata holds ids only: never a name, phone, address, email or the decline reason.
  */
 
@@ -50,7 +63,11 @@ export type VisitingClubErrorCode =
   | "ALREADY_DECIDED"
   | "INVALID_REASON"
   | "ACCOUNT_NOT_FOUND"
-  | "EVENT_ENDED";
+  | "EVENT_ENDED"
+  | "LINK_NOT_FOUND"
+  | "LINK_OFF"
+  | "DUPLICATE_REQUEST"
+  | "TOO_MANY_WAITING";
 
 export class VisitingClubError extends Error {
   constructor(public readonly code: VisitingClubErrorCode, message: string) {
@@ -182,9 +199,93 @@ export async function cancelVisitingClubInvite(actorInput: Actor | null | undefi
   });
 }
 
+// --- Staff: the shared sign-up link (#2292) -----------------------------
+
+/** One row per club event still ahead; `url` is null while its shared link is off. */
+export type VisitingSharedLinkRecord = { eventId: string; eventName: string; url: string | null };
+
+export async function listVisitingSharedLinks(actorInput: Actor | null | undefined, now = new Date()): Promise<VisitingSharedLinkRecord[]> {
+  const events = await listVisitingClubEventOptions(actorInput, now);
+  if (events.length === 0) return [];
+  const rows = await getPrisma().visitingClubSharedLink.findMany({
+    where: { eventId: { in: events.map((event) => event.id) }, enabled: true },
+    select: { id: true, eventId: true, version: true },
+  });
+  const byEvent = new Map(rows.map((row) => [row.eventId, row]));
+  return events.map((event) => {
+    const row = byEvent.get(event.id);
+    return {
+      eventId: event.id,
+      eventName: event.name,
+      url: row ? new URL(visitingClubInvitePath(sharedVisitingLink.token({ id: row.id, linkVersion: row.version })), getServerEnv().APP_BASE_URL).toString() : null,
+    };
+  });
+}
+
+const SHARED_LINK_AUDIT: Record<VisitingSharedLinkAction, { action: string; summary: string }> = {
+  on: { action: "VISITING_CLUB_SHARED_LINK_TURNED_ON", summary: "Turned on the shared visiting club sign-up link." },
+  replace: { action: "VISITING_CLUB_SHARED_LINK_REPLACED", summary: "Replaced the shared visiting club sign-up link." },
+  off: { action: "VISITING_CLUB_SHARED_LINK_TURNED_OFF", summary: "Turned off the shared visiting club sign-up link." },
+};
+
+/**
+ * Turns an event's shared link on, replaces it, or turns it off. Turning it on and replacing it raise the version, so
+ * any earlier copy stops working. Turning it on again while it is on changes nothing.
+ */
+export async function setVisitingSharedLink(
+  actorInput: Actor | null | undefined,
+  input: { eventId: string; action: VisitingSharedLinkAction },
+  now = new Date(),
+) {
+  const actor = await requireVisitingStaff(actorInput);
+  const { eventId, action } = input;
+  await getPrisma().$transaction(async (tx) => {
+    if (action !== "off") {
+      const event = await tx.event.findFirst({ where: { id: eventId, ...CLUB_EVENT_GATE }, select: { id: true, endsAt: true } });
+      if (!event || event.endsAt < now) throw new VisitingClubError("EVENT_NOT_FOUND", EVENT_NOT_AVAILABLE);
+    }
+    if (action === "on") {
+      await tx.visitingClubSharedLink.upsert({ where: { eventId }, create: { eventId }, update: {}, select: { id: true } });
+    }
+    const changed = await tx.visitingClubSharedLink.updateMany({
+      where: { eventId, enabled: action !== "on" },
+      data: action === "off" ? { enabled: false } : { enabled: true, version: { increment: 1 } },
+    });
+    if (changed.count === 0) {
+      if (action === "replace") throw new VisitingClubError("LINK_OFF", "That event's sign-up link is off. Turn it on to get a new one.");
+      return;
+    }
+    const row = await tx.visitingClubSharedLink.findUniqueOrThrow({ where: { eventId }, select: { id: true } });
+    await writeAuditLog({
+      actorUserId: actor.id,
+      eventId,
+      action: SHARED_LINK_AUDIT[action].action,
+      entityType: "VisitingClubSharedLink",
+      entityId: row.id,
+      summary: SHARED_LINK_AUDIT[action].summary,
+      metadata: { sharedLinkId: row.id, eventId },
+    }, tx);
+  });
+}
+
 // --- The visiting director ---------------------------------------------
 
 export type VisitingAccount = { id: string; verifiedEmail: string; displayName: string };
+
+const LINK_GONE_MESSAGE = "This sign-up link can't be used any more. Ask the conference for the current one.";
+
+type SharedLinkClient = Pick<Prisma.TransactionClient, "visitingClubSharedLink" | "event">;
+
+/** The shared link a token opens, or null when it is wrong, replaced or off, or the event is closed or over. */
+async function findSharedLink(client: SharedLinkClient, token: string, now: Date) {
+  const id = sharedVisitingLink.idFromToken(token);
+  if (!id) return null;
+  const row = await client.visitingClubSharedLink.findUnique({ where: { id }, select: { id: true, eventId: true, version: true, enabled: true } });
+  if (!row || !row.enabled || !sharedVisitingLink.matches(token, { id: row.id, linkVersion: row.version })) return null;
+  const event = await client.event.findFirst({ where: { id: row.eventId, ...CLUB_EVENT_GATE }, select: { id: true, name: true, endsAt: true } });
+  if (!event || event.endsAt < now) return null;
+  return { id: row.id, eventId: event.id, eventName: event.name };
+}
 
 type OpenInvite = { id: string; eventId: string; email: string; name: string; eventName: string };
 
@@ -201,7 +302,8 @@ async function findOpenInvite(token: string, now: Date): Promise<OpenInvite | nu
 export type VisitingInviteView =
   | { status: "UNAVAILABLE" }
   | { status: "EMAIL_MISMATCH" }
-  | { status: "READY"; eventName: string; email: string; name: string }
+  /** `asked` is what this account already sent for this event, filled in for the shared link only. */
+  | { status: "READY"; eventName: string; email: string; name: string; asked?: Array<{ clubName: string; status: VisitingClubStatusValue }> }
   | { status: "SENT"; eventName: string; requestStatus: VisitingClubStatusValue };
 
 /**
@@ -210,6 +312,7 @@ export type VisitingInviteView =
  * shows the confirmation. A different account's address is EMAIL_MISMATCH, which says nothing about the event or the address.
  */
 export async function viewVisitingInvite(token: string, account: VisitingAccount, now = new Date()): Promise<VisitingInviteView> {
+  if (isSharedVisitingToken(token)) return viewSharedLink(token, account, now);
   const invite = await findOpenInvite(token, now);
   if (!invite) return findSentRequest(token, account);
   if (invite.email !== account.verifiedEmail.trim().toLowerCase()) return { status: "EMAIL_MISMATCH" };
@@ -217,6 +320,19 @@ export async function viewVisitingInvite(token: string, account: VisitingAccount
   const event = await getPrisma().event.findFirst({ where: { id: invite.eventId, ...CLUB_EVENT_GATE }, select: { id: true } });
   if (!event) return { status: "UNAVAILABLE" };
   return { status: "READY", eventName: invite.eventName, email: invite.email, name: invite.name };
+}
+
+/** The shared link works for any signed-in account; it shows only that account's own requests for the event. */
+async function viewSharedLink(token: string, account: VisitingAccount, now: Date): Promise<VisitingInviteView> {
+  const shared = await findSharedLink(getPrisma(), token, now);
+  if (!shared) return { status: "UNAVAILABLE" };
+  const asked = await getPrisma().visitingClubRequest.findMany({
+    where: { eventId: shared.eventId, submittedByAccountId: account.id },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+    select: { clubName: true, status: true },
+  });
+  return { status: "READY", eventName: shared.eventName, email: account.verifiedEmail, name: account.displayName, asked };
 }
 
 /** A used link shows its request only to the account that sent it; everyone else, and every other state, is UNAVAILABLE. */
@@ -241,6 +357,7 @@ export async function submitVisitingClubRequest(
   input: VisitingClubRequestInput,
   now = new Date(),
 ): Promise<{ id: string }> {
+  if (isSharedVisitingToken(token)) return submitThroughSharedLink(account, token, input, now);
   const invite = await findOpenInvite(token, now);
   if (!invite) throw new VisitingClubError("INVITE_UNAVAILABLE", "This link can't be used any more. Ask the conference for a new one.");
   const email = account.verifiedEmail.trim().toLowerCase();
@@ -255,31 +372,67 @@ export async function submitVisitingClubRequest(
       data: { usedAt: now },
     });
     if (claimed.count === 0) throw new VisitingClubError("INVITE_UNAVAILABLE", "This link can't be used any more. Ask the conference for a new one.");
-    const created = await tx.visitingClubRequest.create({
-      data: {
-        eventId: invite.eventId,
-        inviteId: invite.id,
-        submittedByAccountId: account.id,
-        clubName: cleanVisitingText(input.clubName),
-        clubType: input.clubType,
-        homeConference: cleanVisitingText(input.homeConference),
-        homeChurch: cleanVisitingText(input.homeChurch),
-        directorName: cleanVisitingText(account.displayName) || email,
-        directorEmail: email,
-        directorPhone: input.directorPhone,
-        screeningConfirmedAt: now,
-      },
-      select: { id: true },
+    return createRequest(tx, account, input, now, { eventId: invite.eventId, inviteId: invite.id });
+  });
+}
+
+/** Writes the waiting request and its audit row. The one place a request is made, whichever link brought it. */
+async function createRequest(
+  tx: Prisma.TransactionClient,
+  account: VisitingAccount,
+  input: VisitingClubRequestInput,
+  now: Date,
+  source: { eventId: string; inviteId: string } | { eventId: string; sharedLinkId: string },
+): Promise<{ id: string }> {
+  const email = account.verifiedEmail.trim().toLowerCase();
+  const created = await tx.visitingClubRequest.create({
+    data: {
+      ...source,
+      submittedByAccountId: account.id,
+      clubName: cleanVisitingText(input.clubName),
+      clubType: input.clubType,
+      homeConference: cleanVisitingText(input.homeConference),
+      homeChurch: cleanVisitingText(input.homeChurch),
+      directorName: cleanVisitingText(account.displayName) || email,
+      directorEmail: email,
+      directorPhone: input.directorPhone,
+      screeningConfirmedAt: now,
+    },
+    select: { id: true },
+  });
+  await writeAuditLog({
+    eventId: source.eventId,
+    action: "VISITING_CLUB_REQUEST_SUBMITTED",
+    entityType: "VisitingClubRequest",
+    entityId: created.id,
+    summary: "A visiting club request was submitted.",
+    metadata: { requestId: created.id, ...source, accountId: account.id },
+  }, tx);
+  return { id: created.id };
+}
+
+/**
+ * A request through the event's shared link. The link is re-checked inside the transaction, and a per-account lock makes
+ * the two limits hold when one account sends twice at once: one waiting request per club name and event, and a small
+ * number of waiting requests per account.
+ */
+async function submitThroughSharedLink(account: VisitingAccount, token: string, input: VisitingClubRequestInput, now: Date): Promise<{ id: string }> {
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`visiting-club-requester:${account.id}`}))`;
+    const shared = await findSharedLink(tx, token, now);
+    if (!shared) throw new VisitingClubError("LINK_NOT_FOUND", LINK_GONE_MESSAGE);
+    const waiting = await tx.visitingClubRequest.findMany({
+      where: { submittedByAccountId: account.id, status: "PENDING" },
+      select: { eventId: true, clubName: true },
     });
-    await writeAuditLog({
-      eventId: invite.eventId,
-      action: "VISITING_CLUB_REQUEST_SUBMITTED",
-      entityType: "VisitingClubRequest",
-      entityId: created.id,
-      summary: "A visiting club request was submitted.",
-      metadata: { requestId: created.id, inviteId: invite.id, eventId: invite.eventId, accountId: account.id },
-    }, tx);
-    return { id: created.id };
+    const name = normalizeOrganizationName(cleanVisitingText(input.clubName));
+    if (waiting.some((row) => row.eventId === shared.eventId && normalizeOrganizationName(row.clubName) === name)) {
+      throw new VisitingClubError("DUPLICATE_REQUEST", "You already have a request waiting for that club at this event. Staff will email you when they decide.");
+    }
+    if (waiting.length >= VISITING_PENDING_PER_ACCOUNT_MAX) {
+      throw new VisitingClubError("TOO_MANY_WAITING", `You have ${VISITING_PENDING_PER_ACCOUNT_MAX} requests waiting for review. Send another after staff decide one, or contact the conference.`);
+    }
+    return createRequest(tx, account, input, now, { eventId: shared.eventId, sharedLinkId: shared.id });
   });
 }
 
@@ -300,6 +453,7 @@ export type VisitingRequestRecord = {
   decidedByName: string | null;
   declineReason: string | null;
   createdOrganizationId: string | null;
+  viaSharedLink: boolean;
 };
 
 const requestSelect = {
@@ -317,6 +471,7 @@ const requestSelect = {
   decidedAt: true,
   declineReason: true,
   createdOrganizationId: true,
+  sharedLinkId: true,
   event: { select: { id: true, name: true } },
   decidedBy: { select: { displayName: true } },
 } as const;
@@ -336,6 +491,7 @@ type RequestRow = {
   decidedAt: Date | null;
   declineReason: string | null;
   createdOrganizationId: string | null;
+  sharedLinkId: string | null;
   event: { id: string; name: string };
   decidedBy: { displayName: string } | null;
 };
@@ -356,18 +512,72 @@ function toRecord(row: RequestRow): VisitingRequestRecord {
     decidedByName: row.decidedBy?.displayName ?? null,
     declineReason: row.declineReason,
     createdOrganizationId: row.createdOrganizationId,
+    viaSharedLink: Boolean(row.sharedLinkId),
   };
 }
 
-/** Waiting requests first (oldest first), then the most recent decisions. */
-export async function listVisitingClubRequests(actorInput: Actor | null | undefined): Promise<VisitingRequestRecord[]> {
+function requestOrder({ sort }: VisitingRequestQuery): Prisma.VisitingClubRequestOrderByWithRelationInput[] {
+  const dir = sort.dir;
+  const first: Prisma.VisitingClubRequestOrderByWithRelationInput =
+    sort.key === "club" ? { clubName: dir }
+      : sort.key === "director" ? { directorName: dir }
+        : sort.key === "event" ? { event: { name: dir } }
+          : sort.key === "submitted" ? { createdAt: dir }
+            : { status: dir };
+  return [first, { createdAt: "asc" }, { id: "asc" }];
+}
+
+/** Every word typed must be found in the club, director, church, conference or event. */
+function requestSearch(search: string): Prisma.VisitingClubRequestWhereInput[] {
+  return search.split(/\s+/).filter(Boolean).slice(0, 8).map((word) => {
+    const contains = { contains: word, mode: "insensitive" as const };
+    return {
+      OR: [
+        { clubName: contains },
+        { directorName: contains },
+        { directorEmail: contains },
+        { homeChurch: contains },
+        { homeConference: contains },
+        { event: { name: contains } },
+      ],
+    };
+  });
+}
+
+export type VisitingRequestPage = {
+  rows: VisitingRequestRecord[];
+  /** Requests matching the search and filter, across every page. */
+  total: number;
+  counts: Record<VisitingClubStatusValue, number>;
+  page: number;
+};
+
+/** One page of requests, filtered and ordered in the database. Waiting requests come first unless another order is asked for. */
+export async function listVisitingClubRequests(
+  actorInput: Actor | null | undefined,
+  query: VisitingRequestQuery = DEFAULT_VISITING_REQUEST_QUERY,
+): Promise<VisitingRequestPage> {
   await requireVisitingStaff(actorInput);
   const prisma = getPrisma();
-  const [waiting, decided] = await Promise.all([
-    prisma.visitingClubRequest.findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 200, select: requestSelect }),
-    prisma.visitingClubRequest.findMany({ where: { status: { not: "PENDING" } }, orderBy: { decidedAt: "desc" }, take: 50, select: requestSelect }),
+  const where: Prisma.VisitingClubRequestWhereInput = {
+    ...(query.state === "ALL" ? {} : { status: query.state }),
+    AND: requestSearch(query.search),
+  };
+  const [total, grouped] = await Promise.all([
+    prisma.visitingClubRequest.count({ where }),
+    prisma.visitingClubRequest.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
-  return [...waiting, ...decided].map((row) => toRecord(row as RequestRow));
+  const page = Math.min(query.page, Math.max(1, Math.ceil(total / VISITING_REQUEST_PAGE_SIZE)));
+  const rows = await prisma.visitingClubRequest.findMany({
+    where,
+    orderBy: requestOrder(query),
+    skip: (page - 1) * VISITING_REQUEST_PAGE_SIZE,
+    take: VISITING_REQUEST_PAGE_SIZE,
+    select: requestSelect,
+  });
+  const counts = { PENDING: 0, APPROVED: 0, DECLINED: 0 };
+  for (const group of grouped) counts[group.status] = group._count._all;
+  return { rows: rows.map((row) => toRecord(row as RequestRow)), total, counts, page };
 }
 
 export async function getVisitingClubRequest(actorInput: Actor | null | undefined, requestId: string): Promise<VisitingRequestRecord | null> {
