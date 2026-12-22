@@ -56,6 +56,8 @@ export function BuilderFileUploadSettings({ field }: { field: RegistrationFormFi
   const [stored, setStored] = useState<UploadSetting | null>(null);
   const [status, setStatus] = useState<{ text: string; failed: boolean }>({ text: "", failed: false });
   const [saving, setSaving] = useState(false);
+  // Keeps the box on screen after unticking, so focus stays on it.
+  const [showSensitive] = useState(field.sensitive === true);
 
   useEffect(() => {
     if (!url || !savedKey) return;
@@ -79,8 +81,9 @@ export function BuilderFileUploadSettings({ field }: { field: RegistrationFormFi
     <>
       {blocked && <p className="form-error" role="status">{blocked}</p>}
       {savedBlocked && <p className="form-error" role="status">A saved version of this form still blocks uploads. Save the draft, and publish it if the published form is the one blocking.</p>}
-      {field.sensitive === true && (
-        <label className={styles.choice}><input type="checkbox" checked disabled={!canEdit} onChange={() => updateField(sectionIndex, section!.fields.findIndex((entry) => entry.id === field.id), { sensitive: false })} /> Sensitive</label>
+      {(showSensitive || field.sensitive === true) && (
+        // Unticked means "not set", so the wording default still applies to this question.
+        <label className={styles.choice}><input type="checkbox" checked={field.sensitive === true} disabled={!canEdit} onChange={(event) => updateField(sectionIndex, section!.fields.findIndex((entry) => entry.id === field.id), { sensitive: event.target.checked ? true : undefined })} /> Sensitive</label>
       )}
     </>
   );

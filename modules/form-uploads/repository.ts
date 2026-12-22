@@ -154,8 +154,8 @@ export async function saveFormUploadFieldSetting(
     const previous = await tx.formUploadFieldSetting.findUnique({
       where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },
     });
-    const accessFacts = (row: { authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number }) =>
-      ({ authorizedRoles: row.authorizedRoles, allowedTypes: row.allowedTypes, maxBytes: row.maxBytes });
+    const accessFacts = (row: { enabled: boolean; purpose: string; authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number }) =>
+      ({ enabled: row.enabled, purpose: row.purpose, authorizedRoles: row.authorizedRoles, allowedTypes: row.allowedTypes, maxBytes: row.maxBytes });
     const before = previous ? accessFacts(previous) : null;
     const saved = await tx.formUploadFieldSetting.upsert({
       where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },

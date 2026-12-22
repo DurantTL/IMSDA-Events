@@ -23,3 +23,8 @@
   color: var(--muted);
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
 }
+
+.actions button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}

@@ -251,11 +251,11 @@ describe("setting validation", () => {
 
   it("audits who may open, which types and what size, before and after a change", async () => {
     await enabledField();
-    expect(db.audits.at(-1)).toMatchObject({ metadata: { before: null, after: { authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 } } });
+    expect(db.audits.at(-1)).toMatchObject({ metadata: { before: null, after: { enabled: true, purpose: "SIGNED_FORM", authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 } } });
     await saveFormUploadFieldSetting({ ...goodSetting, authorizedRoles: ["EVENT_ADMIN"], allowedTypes: ["application/pdf"], maxBytes: 2048, eventId: "event_1", registrationFormId: "form_1", enabled: true }, "user_staff");
     expect(db.audits.at(-1)).toMatchObject({ metadata: {
-      before: { authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 },
-      after: { authorizedRoles: ["EVENT_ADMIN"], allowedTypes: ["application/pdf"], maxBytes: 2048 },
+      before: { enabled: true, purpose: "SIGNED_FORM", authorizedRoles: ["REGISTRATION_MANAGER"], allowedTypes: ["application/pdf", "image/png"], maxBytes: 1024 },
+      after: { enabled: true, purpose: "SIGNED_FORM", authorizedRoles: ["EVENT_ADMIN"], allowedTypes: ["application/pdf"], maxBytes: 2048 },
     } });
   });
 
