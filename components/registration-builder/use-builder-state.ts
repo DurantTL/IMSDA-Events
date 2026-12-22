@@ -12,8 +12,9 @@ import { duplicatePublicFormGroups } from "@/modules/forms/duplicate-public-form
 import { noInformationIssues, type InformationIssueMap } from "./information-mode";
 import type { ContinueBlock, PreviewIssue } from "./preview-continue";
 import { type PreviewValue, type DragState, moduleCategories, type PreviewAttendee, blankPreviewAttendees, firstPreviewStepId, type BuilderWorkspaceProps, type UploadSetting } from "./builder-types";
+import { withDirectoryOptions } from "@/modules/organizations/directory-form-options";
 
-export function useBuilderState({ initialForms, templates: initialTemplates = [], focusTarget = null, information = null }: Pick<BuilderWorkspaceProps, "initialForms"> & Partial<Pick<BuilderWorkspaceProps, "focusTarget" | "templates">> & { information?: BuilderWorkspaceProps["information"] | null }) {
+export function useBuilderState({ initialForms, templates: initialTemplates = [], focusTarget = null, information = null, directory }: Pick<BuilderWorkspaceProps, "initialForms"> & Partial<Pick<BuilderWorkspaceProps, "focusTarget" | "templates" | "directory">> & { information?: BuilderWorkspaceProps["information"] | null }) {
   const [forms, setForms] = useState(initialForms);
   // The picker's templates; refreshed after a save as template so a second save names the current version (#1065).
   const [templates, setTemplates] = useState(initialTemplates);
@@ -28,7 +29,13 @@ export function useBuilderState({ initialForms, templates: initialTemplates = []
   })), [forms]);
   const [selectedVersionId, setSelectedVersionId] = useState(selectedForm?.activeVersion.id ?? "");
   const selectedVersion = selectedForm?.versions.find((version) => version.id === selectedVersionId) ?? selectedForm?.activeVersion ?? null;
-  const [definition, setDefinition] = useState<RegistrationFormDefinition | null>(selectedVersion?.definition ?? null);
+  const [storedDefinition, setDefinition] = useState<RegistrationFormDefinition | null>(selectedVersion?.definition ?? null);
+  // A directory-sourced question shows the live names as soon as the source is chosen, as it does after a reload.
+  // The typed choices it had before are never shown; saving strips these names again.
+  const definition = useMemo(
+    () => (storedDefinition && directory ? withDirectoryOptions(storedDefinition, directory) : storedDefinition),
+    [storedDefinition, directory],
+  );
   // Undo and redo steps for the unsaved draft (#1134); cleared whenever the draft is replaced wholesale.
   const [history, setHistory] = useState<EditHistory<RegistrationFormDefinition>>(() => emptyHistory(selectedVersion?.definition ?? null));
   const [responses, setResponses] = useState<Record<string, PreviewValue>>({});

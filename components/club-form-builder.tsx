@@ -30,7 +30,7 @@ import { ClubFormRosterMapping } from "@/components/club-form-roster-mapping";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { readDraftShape, type BuilderIssue, type ClubFormDraftSpec } from "@/modules/club-forms/builder-domain";
 import { conditionPhrase } from "@/modules/forms/visibility-rule";
-import { conditionOperators, fieldDisplayLabel, formFieldTypes, isChoiceFieldType, type RegistrationFormField } from "@/modules/forms/definition";
+import { conditionOperators, directorySourceNoun, fieldDisplayLabel, formFieldTypes, isChoiceFieldType, isDirectoryOptionSource, type RegistrationFormField } from "@/modules/forms/definition";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 /**
@@ -475,21 +475,25 @@ function FieldEditor({
               {(field.type === "SELECT" || field.type === "RADIO") && (
                 <label>Where the choices come from
                   <select
-                    onChange={(event) => edit((s) => updateField(s, field.id, { optionSource: (event.target.value || undefined) as RegistrationFormField["optionSource"] }))}
+                    onChange={(event) => edit((s) => updateField(s, field.id, { optionSource: (event.target.value || undefined) as RegistrationFormField["optionSource"], options: [] }))}
                     value={field.optionSource && field.optionSource !== "ATTENDEE_TYPES" ? field.optionSource : ""}
                   >
                     {Object.entries(sourceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </label>
               )}
-              <label>Choices (one per line)
-                <textarea autoComplete="off" name="builder-cb-note-11"
-                  defaultValue={field.options.join("\n")}
-                  key={`${field.id}-options`}
-                  onBlur={(event) => edit((s) => updateField(s, field.id, { options: optionsFromText(event.target.value) }))}
-                  rows={5}
-                />
-              </label>
+              {isDirectoryOptionSource(field.optionSource)
+                ? <p className="field-help">People pick from the live {directorySourceNoun(field.optionSource)} directory, plus “Not listed”.</p>
+                : (
+                  <label>Choices (one per line)
+                    <textarea autoComplete="off" name="builder-cb-note-11"
+                      defaultValue={field.options.join("\n")}
+                      key={`${field.id}-options`}
+                      onBlur={(event) => edit((s) => updateField(s, field.id, { options: optionsFromText(event.target.value) }))}
+                      rows={5}
+                    />
+                  </label>
+                )}
             </>
           )}
           {ranged && (
