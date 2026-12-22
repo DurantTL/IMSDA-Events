@@ -23,8 +23,8 @@
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   font-size: max(var(--type-staff-floor, 0px), 12pt);
   font-weight: 700;
   line-height: 1.35;

@@ -123,7 +123,7 @@ describe("single name label page (#894)", () => {
     const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/name-label/name-label.module.css"), "utf8");
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
     expect(css).toMatch(/line-height:\s*1\.35/);
-    expect(css).toMatch(/-webkit-line-clamp:\s*3/);
+    expect(css).toMatch(/\.first,\n\.last \{[^}]*overflow-wrap:\s*normal/);
   });
 
   it("keeps the 14 pt text floor and a box shorter than the page", () => {

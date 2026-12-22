@@ -78,6 +78,9 @@ export function fitNameLabel(card: HTMLElement) {
     while (name.scrollWidth > name.clientWidth && shrink(name));
     if (name.scrollWidth > name.clientWidth) name.style.overflowWrap = "anywhere";
   }
+  // The first name is never printed smaller than the last.
+  const [first, last] = names;
+  if (first && last && size(last) > size(first)) last.style.fontSize = `${size(first)}px`;
   while (box.scrollHeight > box.clientHeight) {
     // Both shrink together so the first name stays the larger of the two.
     if (names.map(shrink).every((shrunk) => !shrunk)) break;
