@@ -195,7 +195,7 @@ export function RosterTable({
         )}
       </div>
       <div className={styles.scroll} role="region" aria-label={caption} tabIndex={0}>
-        <table className={styles.table}>
+        <table className={`report-table report-table-auto ${styles.table}`}>
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>

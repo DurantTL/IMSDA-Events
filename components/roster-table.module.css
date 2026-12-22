@@ -10,13 +10,14 @@
 .report p, .report ul { margin: 0; }
 /* position: the visually hidden text inside must stay inside the scroller, or it widens the page. */
 .scroll { position: relative; min-width: 0; max-width: 100%; overflow-x: auto; scroll-padding-left: 3.5rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.table { border-collapse: separate; border-spacing: 0; font-size: var(--text-helper-min); }
-.table th, .table td { border-bottom: 1px solid var(--line); padding: 4px; text-align: left; vertical-align: top; }
-.table thead th { vertical-align: bottom; padding: 8px 6px; font-weight: 700; white-space: nowrap; }
-.table tbody tr:last-child > * { border-bottom: 0; }
-.rowHeading { position: sticky; left: 0; z-index: 1; min-width: 2.75rem; background: var(--card); }
-.table tbody .rowHeading { padding-top: 16px; text-align: center; }
-.table input:not([type="checkbox"]), .table select, .table textarea {
+.table.table { border-collapse: separate; border-spacing: 0; font-size: var(--text-helper-min); }
+.table.table th, .table.table td { border-bottom: 1px solid var(--line); padding: 4px; text-align: left; vertical-align: top; }
+.table.table thead th { vertical-align: bottom; padding: 8px 6px; font-weight: 700; white-space: nowrap; }
+.table.table tbody tr:last-child > * { border-bottom: 0; }
+/* Doubled classes: these cells override the shared .report-table padding and header look. */
+.table.table .rowHeading { position: sticky; left: 0; z-index: 1; min-width: 2.75rem; background: var(--card); }
+.table.table tbody .rowHeading { padding-top: 16px; text-align: center; }
+.table.table input:not([type="checkbox"]), .table.table select, .table.table textarea {
   box-sizing: border-box;
   width: 100%;
   min-width: 8rem;
@@ -28,10 +29,10 @@
   color: var(--ink);
   font: inherit;
 }
-.table td[data-wide] select { min-width: 17rem; }
-.table textarea { min-width: 14rem; resize: vertical; }
-.table td[data-type="NUMBER"] input { min-width: 5rem; }
-.table [aria-invalid="true"] { border: 2px solid var(--coral); }
+.table.table td[data-wide] select { min-width: 17rem; }
+.table.table textarea { min-width: 14rem; resize: vertical; }
+.table.table td[data-type="NUMBER"] input { min-width: 5rem; }
+.table.table [aria-invalid="true"] { border: 2px solid var(--coral); }
 .check { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 .check input { width: 22px; height: 22px; }
 .notApplicable, .calculated { display: flex; align-items: center; min-height: 44px; padding: 0 8px; color: var(--muted); white-space: nowrap; }
