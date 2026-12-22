@@ -1,6 +1,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { buildHonorsGridPreview, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
+import { closeHonor, closeName, honorWords, withinOneEdit } from "@/modules/honors/grid-match-domain";
 import { HONORS_GRID_MAX_BYTES, readHonorsGridFile } from "@/modules/honors/grid-import-file";
 
 // Synthetic names only.
@@ -130,6 +131,49 @@ describe("honors spreadsheet preview", () => {
 
   it("refuses a file with no grid", () => {
     expect(() => preview([["Name", "Phone"], ["Sam Sample", "(515) 555-0100"]])).toThrow(/No honors grid/);
+  });
+});
+
+describe("close matches", () => {
+  const words = (text: string) => honorWords(text);
+
+  it("allows one edit and no more", () => {
+    expect(["jordan", "jordon", "jrodan", "jorda", "jordaan"].every((word) => withinOneEdit("jordan", word))).toBe(true);
+    expect(["jordin x", "gordon", "jadron"].some((word) => withinOneEdit("jordan", word))).toBe(false);
+  });
+
+  it("accepts a nickname or one misspelling, not two or a short look-alike", () => {
+    const member = { first: "katherine", last: "example" };
+    expect(closeName({ first: "katie", last: "example" }, member)).toBe(true);
+    expect(closeName({ first: "katherine", last: "exmaple" }, member)).toBe(true);
+    expect(closeName({ first: "katie", last: "exmaple" }, member)).toBe(true);
+    expect(closeName({ first: "kathrine", last: "exmaple" }, member)).toBe(false);
+    expect(closeName({ first: "ana", last: "lee" }, { first: "ava", last: "lee" })).toBe(false);
+    expect(closeName({ first: "katie", last: "" }, member)).toBe(false);
+  });
+
+  it("matches shortened and misspelled honors but never across levels or Advanced", () => {
+    expect(closeHonor(words("camp skills 1"), words("camping skills i"))).toBe(true);
+    expect(closeHonor(words("knot tieing"), words("knot tying"))).toBe(false);
+    expect(closeHonor(words("knot tyng"), words("knot tying"))).toBe(true);
+    expect(closeHonor(words("bird adv"), words("birds advanced"))).toBe(true);
+    expect(closeHonor(words("birds"), words("birds advanced"))).toBe(false);
+    expect(closeHonor(words("camping skills 2"), words("camping skills i"))).toBe(false);
+  });
+
+  it("offers a close match without choosing it", () => {
+    const result = preview([["Name", "Knot Tyng", "Camping Skill 1"], ["Jordon Example", "X", "X"]]);
+    expect(result.honors.map((honor) => [honor.honorId, honor.closeId])).toEqual([[null, "knots"], [null, "camping"]]);
+    expect(result.people[0]).toMatchObject({ memberId: null, closeId: "m3", suggestions: ["m3"] });
+    expect(summarizeHonorsGrid(result, nothing, roster)).toMatchObject({ newRecords: 0, notIncluded: 2 });
+  });
+
+  it("offers nothing when two fit, or when the member already has an exact row", () => {
+    const twins = [...roster, { memberId: "m4", firstName: "Jordyn", lastName: "Example", honors: [] }];
+    const two = buildHonorsGridPreview([{ name: "Sheet 1", matrix: [["Name", "Birds"], ["Jordon Example", "X"]] }], honors, twins);
+    expect(two.people[0]!.closeId).toBeNull();
+    const taken = preview([["Name", "Birds"], ["Jordan Example", "X"], ["Jordon Example", "X"]]);
+    expect(taken.people[1]).toMatchObject({ memberId: null, closeId: null });
   });
 });
 

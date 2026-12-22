@@ -80,6 +80,14 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   const rowNumber = (person: GridPreview["people"][number]) => sameName(person).indexOf(person) + 1;
   const matchedHonors = result?.preview.honors.filter((honor) => honor.honorId) ?? [];
   const matchedPeople = result?.preview.people.filter((person) => person.memberId) ?? [];
+  // Close matches still waiting: one button accepts them all, and each can be changed afterwards.
+  const closeHonors = unmatchedHonors.filter((honor) => honor.closeId && honorChoices[honor.key] === undefined);
+  const closePeople = unmatchedPeople.filter((person) => person.closeId && personChoices[person.key] === undefined);
+  const closeCount = closeHonors.length + closePeople.length;
+  function acceptClose() {
+    setHonorChoices((previous) => ({ ...previous, ...Object.fromEntries(closeHonors.map((honor) => [honor.key, honor.closeId!])) }));
+    setPersonChoices((previous) => ({ ...previous, ...Object.fromEntries(closePeople.map((person) => [person.key, person.closeId!])) }));
+  }
   const skippedTabs = result?.preview.sheets.filter((sheet) => !sheet.read) ?? [];
 
   return (
@@ -127,6 +135,18 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
               <p>These cells are not an X, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
             )}
           </section>
+
+          {closeCount > 0 && (
+            <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-close">
+              <h2 id="honors-grid-close">{`Close matches (${closeCount})`}</h2>
+              <p>These look like a different spelling, a nickname or a shortened name. Check them, then accept them together or choose below.</p>
+              <ul>
+                {closeHonors.map((honor) => <li key={honor.key} translate="no">{`${honor.label} → ${honorNames.get(honor.closeId!)}`}</li>)}
+                {closePeople.map((person) => <li key={person.key} translate="no">{`${person.label} → ${memberNames.get(person.closeId!)}`}</li>)}
+              </ul>
+              <button className="primary-button" onClick={acceptClose} type="button">{`Use all ${closeCount === 1 ? "1 close match" : `${closeCount} close matches`}`}</button>
+            </section>
+          )}
 
           {unmatchedHonors.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-honors">

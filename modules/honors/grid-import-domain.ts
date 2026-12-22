@@ -1,4 +1,5 @@
 import { formatPersonName } from "@/lib/person-name";
+import { closeHonor, closeName, honorWords, type NameParts } from "@/modules/honors/grid-match-domain";
 import { searchHonors, type HonorSearchable } from "@/modules/honors/honor-search";
 
 /**
@@ -21,6 +22,8 @@ const MAX_OTHER_VALUES = 20;
 const MAX_LOOSE_SEARCH_LENGTH = 40;
 /** And only this many titles are searched loosely, so one file's work stays small. */
 const MAX_LOOSE_SEARCHES = 40;
+/** Titles past this are not compared word by word. */
+const MAX_CLOSE_TITLE_LENGTH = 60;
 
 export type GridSheet = { name: string; matrix: string[][] };
 export type GridHonorOption = HonorSearchable & { id: string };
@@ -32,11 +35,20 @@ export type GridRosterMember = {
   honors: Array<{ honorId: string; status: "IN_PROGRESS" | "COMPLETED" }>;
 };
 
-export type GridHonor = { key: string; label: string; honorId: string | null; suggestions: string[] };
+export type GridHonor = {
+  key: string;
+  label: string;
+  honorId: string | null;
+  /** The one catalog honor this is close to, offered for the director to accept. */
+  closeId: string | null;
+  suggestions: string[];
+};
 export type GridPerson = {
   key: string;
   label: string;
   memberId: string | null;
+  /** The one roster member this is close to, offered for the director to accept. */
+  closeId: string | null;
   suggestions: string[];
   honorKeys: string[];
   /** The same name is on two rows of one tab, so it may be two people: never matched automatically. */
@@ -83,16 +95,33 @@ function honorIndex(honors: readonly GridHonorOption[]) {
   return index;
 }
 
-function matchHonor(label: string, index: Map<string, string[]>, honors: readonly GridHonorOption[], budget: { left: number }) {
+type CatalogWords = Array<{ id: string; words: string[] }>;
+
+/** The single catalog honor a title is close to; none when two fit. */
+function closeHonorId(typed: string, catalog: CatalogWords) {
+  if (typed.length > MAX_CLOSE_TITLE_LENGTH) return null;
+  const words = honorWords(typed);
+  let found: string | null = null;
+  for (const honor of catalog) {
+    if (!closeHonor(words, honor.words)) continue;
+    if (found) return null;
+    found = honor.id;
+  }
+  return found;
+}
+
+function matchHonor(label: string, index: Map<string, string[]>, honors: readonly GridHonorOption[], catalog: CatalogWords, budget: { left: number }) {
   const exact = index.get(normalizeGridText(label)) ?? [];
-  if (exact.length === 1) return { honorId: exact[0]!, suggestions: [] as string[] };
+  if (exact.length === 1) return { honorId: exact[0]!, closeId: null, suggestions: [] as string[] };
   const typed = normalizeGridText(label);
   let loose: string[] = [];
   if (typed && typed.length <= MAX_LOOSE_SEARCH_LENGTH && budget.left > 0) {
     budget.left -= 1;
     loose = searchHonors(honors, typed).slice(0, MAX_SUGGESTIONS).map((match) => match.option.id);
   }
-  return { honorId: null, suggestions: [...new Set([...exact, ...loose])].slice(0, MAX_SUGGESTIONS) };
+  const closeId = exact.length > 1 ? null : closeHonorId(typed, catalog);
+  const suggestions = [...new Set([...(closeId ? [closeId] : []), ...exact, ...loose])].slice(0, MAX_SUGGESTIONS);
+  return { honorId: null, closeId, suggestions };
 }
 
 /** "Doe, Sam" and "Sam Doe" read the same way. */
@@ -119,6 +148,19 @@ function matchPerson(label: string, roster: readonly GridRosterMember[]) {
     return memberFirst === first && memberLast.startsWith(last);
   });
   return { memberId: null, suggestions: close.slice(0, MAX_SUGGESTIONS).map((member) => member.memberId) };
+}
+
+/** First word is the given name, the rest the last name; "Doe, Sam" is turned around first. */
+function typedParts(label: string): NameParts {
+  const [first = "", ...rest] = nameKey(label).split(" ");
+  return { first, last: rest.join(" ") };
+}
+
+/** The single roster member a name is close to; none when two fit. */
+function closeMemberId(label: string, roster: ReadonlyArray<NameParts & { memberId: string }>, taken: ReadonlySet<string | null>) {
+  const typed = typedParts(label);
+  const fits = roster.filter((member) => closeName(typed, member));
+  return fits.length === 1 && !taken.has(fits[0]!.memberId) ? fits[0]!.memberId : null;
 }
 
 const NAME_HEADERS = new Set(["name", "full name", "pathfinder", "pathfinders", "pathfinder name", "adventurer", "adventurer name", "member", "member name", "student", "student name", "child", "child name"]);
@@ -181,12 +223,29 @@ function firstWordColumn(body: string[][]) {
   return 0;
 }
 
+/**
+ * When no honor title is spelled like the catalog's, a row that says "Name"
+ * (or "Honor", for a sheet turned the other way) with marks under it still
+ * shows where the grid is, so the titles can be matched by hand or closely.
+ */
+function findLabelledGrid(matrix: string[][], turned: string[][]): Candidate | null {
+  for (const [grid, labels] of [[matrix, new Set([...NAME_HEADERS, ...FIRST_HEADERS])], [turned, HONOR_HEADERS]] as const) {
+    for (let row = 0; row < Math.min(grid.length, HEADER_SEARCH_ROWS); row += 1) {
+      if (!grid[row]!.some((cell) => labels.has(normalizeGridText(cell)))) continue;
+      if (grid.slice(row + 1).some((cells) => cells.some(isGridMark))) return { grid, row, score: 0 };
+    }
+  }
+  return null;
+}
+
 function readSheet(matrix: string[][], index: Map<string, string[]>, rosterKeys: ReadonlySet<string>): SheetGrid | null {
   const turned = transpose(matrix);
   const acrossRow = findHonorRow(matrix, index);
   const downRow = findHonorRow(turned, index);
-  if (acrossRow.score === 0 && downRow.score === 0) return null;
-  const chosen = chooseLayout({ grid: matrix, ...acrossRow }, { grid: turned, ...downRow }, rosterKeys);
+  const chosen = acrossRow.score === 0 && downRow.score === 0
+    ? findLabelledGrid(matrix, turned)
+    : chooseLayout({ grid: matrix, ...acrossRow }, { grid: turned, ...downRow }, rosterKeys);
+  if (!chosen) return null;
   const header = chosen.grid[chosen.row]!.map((cell) => cell.trim());
   const body = chosen.grid.slice(chosen.row + 1).filter((row) => row.some((cell) => cell.trim() !== ""));
 
@@ -237,6 +296,8 @@ export function buildHonorsGridPreview(
   const rosterKeys = new Set(roster.map((member) => normalizeGridText(formatPersonName(member))));
   const honorByKey = new Map<string, GridHonor>();
   const searches = { left: MAX_LOOSE_SEARCHES };
+  const catalog = honors.map((honor) => ({ id: honor.id, words: honorWords(normalizeGridText(honor.name)) }));
+  const rosterParts = roster.map((member) => ({ memberId: member.memberId, first: normalizeGridText(member.firstName), last: normalizeGridText(member.lastName) }));
   const otherValues = new Set<string>();
   const read: GridPreview["sheets"] = [];
   const rows: Array<{ name: string; label: string; tab: number; honorKeys: string[] }> = [];
@@ -253,7 +314,7 @@ export function buildHonorsGridPreview(
       keyByColumn.set(column, key);
       if (!honorByKey.has(key)) {
         if (honorByKey.size >= GRID_MAX_HONORS) throw new HonorsGridError(`That file has more than ${GRID_MAX_HONORS} honors. Split it into smaller files.`);
-        honorByKey.set(key, { key, label, ...matchHonor(label, index, honors, searches) });
+        honorByKey.set(key, { key, label, ...matchHonor(label, index, honors, catalog, searches) });
       }
     }
     for (const person of grid.people) {
@@ -288,17 +349,24 @@ export function buildHonorsGridPreview(
     throw new HonorsGridError("No honors grid was found. Put names down one side, honor names across the top, and an X where someone has the honor.");
   }
 
+  /** Members another row already matched exactly are not offered to a second, differently spelled one. */
+  const taken = new Set([...personByKey.values()].filter((person) => !repeatedNames.has(person.name)).map((person) => matchPerson(person.label, roster).memberId));
+
   return {
     sheets: read,
     honors: [...honorByKey.values()],
     people: [...personByKey].map(([key, person]) => {
       const repeated = repeatedNames.has(person.name);
       const match = matchPerson(person.label, roster);
+      const closeId = repeated || match.memberId
+        ? null
+        : closeMemberId(person.label, rosterParts, taken);
       return {
         key,
         label: person.label,
         memberId: repeated ? null : match.memberId,
-        suggestions: repeated && match.memberId ? [match.memberId] : match.suggestions,
+        closeId,
+        suggestions: repeated && match.memberId ? [match.memberId] : [...new Set([...(closeId ? [closeId] : []), ...match.suggestions])].slice(0, MAX_SUGGESTIONS),
         honorKeys: [...person.honorKeys],
         repeated,
         mergedTabs: !repeated && person.tabs.size > 1 && !person.name.includes(" "),
