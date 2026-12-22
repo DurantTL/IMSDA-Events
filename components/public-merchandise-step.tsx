@@ -49,6 +49,8 @@ export function PublicMerchandiseStep({ offer, selection, issues = [], onChange,
       {offer.products.map((product) => (
         <div className={styles.product} key={product.id}>
           <ProductHeading>{product.name}</ProductHeading>
+          {/* eslint-disable-next-line @next/next/no-img-element -- an event upload served and resized by its own route. */}
+          {product.image ? <img className={styles.image} src={product.image.url} alt={product.image.altText} loading="lazy" /> : null}
           {product.description ? <p className={styles.description}>{product.description}</p> : null}
           <div className={styles.sizes}>
             {product.variants.map((variant) => {
@@ -57,7 +59,7 @@ export function PublicMerchandiseStep({ offer, selection, issues = [], onChange,
                 <div className={styles.size} key={variant.id}>
                   <span className={styles.sizeName}>
                     {variant.label}
-                    <small><Money cents={variant.priceCents} /> each{variant.salesEndsAt ? ` · Order by ${formatInConferenceTime(variant.salesEndsAt, { month: "short", day: "numeric", year: "numeric" })}` : ""}</small>
+                    <small><Money cents={variant.priceCents} /> each{variant.salesEndsAt ? ` · Order by ${formatInConferenceTime(variant.salesEndsAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}</small>
                   </span>
                   {variant.soldOut ? (
                     <span className={styles.soldOut}>Sold out</span>

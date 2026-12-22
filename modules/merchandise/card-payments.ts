@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { EventClosedError, assertEventOpenForMoney } from "@/modules/events/money-lock";
+import { cancelUnpaidPurchase, releaseStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
 import { getMerchandiseCatalogForProjection } from "@/modules/merchandise/catalog-repository";
 import {
   isPurchaseOrder,
@@ -13,7 +14,6 @@ import {
   merchandiseRequestFingerprint,
   merchandiseReviewWords,
   purchaseOrderRequestPrefix,
-  staleMerchandisePaymentMs,
   type MerchandisePayInput,
   type MerchandiseReviewReason,
 } from "@/modules/merchandise/card-payment-domain";
@@ -24,7 +24,7 @@ import {
   planRegistrationMerchandiseOrder,
 } from "@/modules/merchandise/registration-order-domain";
 import type { PublicMerchandiseOffer, RequestedMerchandiseLine } from "@/modules/merchandise/registration-order-schema";
-import { soldByVariant } from "@/modules/merchandise/registration-orders";
+import { merchandiseArtworkUrl, soldByVariant } from "@/modules/merchandise/registration-orders";
 import { dispatchAlerts, type Alert } from "@/modules/operations/alerting";
 import { createSquarePayment, type SquarePaymentResult } from "@/modules/payments/square-adapter";
 import { getSquareConfiguration, publicSquareConfiguration, type SquareRuntimeConfiguration } from "@/modules/payments/square-config";
@@ -158,39 +158,6 @@ async function planPurchase(client: Prisma.TransactionClient, registration: Open
   }, now.toISOString());
 }
 
-/**
- * Gives up card requests Square never confirmed (no payment id, older than the hold). A purchase order is cancelled,
- * which releases its stock; an order made with the registration only becomes payable again. Anything Square has
- * acknowledged (a payment id) is never released here.
- */
-export async function releaseStaleMerchandisePayments(tx: Prisma.TransactionClient, eventId: string, now: Date) {
-  const stale = await tx.merchandiseCardPayment.findMany({
-    where: { eventId, status: "PROCESSING", providerPaymentId: null, lastRequestedAt: { lt: new Date(now.getTime() - staleMerchandisePaymentMs) } },
-    select: { id: true, orderId: true },
-  });
-  for (const payment of stale) {
-    await tx.merchandiseCardPayment.update({
-      where: { id: payment.id },
-      data: { status: "CANCELED", activeRegistrationKey: null, failureCode: "NOT_CONFIRMED", failureMessage: "Square never confirmed this payment request.", completedAt: now },
-    });
-    await cancelUnpaidPurchase(tx, payment.orderId, eventId, payment.id);
-  }
-  return stale.length;
-}
-
-async function cancelUnpaidPurchase(tx: Prisma.TransactionClient, orderId: string, eventId: string, paymentId: string) {
-  const order = await tx.merchandiseOrder.findFirst({ where: { id: orderId, eventId, status: "PENDING" }, select: { clientRequestId: true } });
-  if (!order || !isPurchaseOrder(order.clientRequestId)) return;
-  await tx.merchandiseOrder.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
-  await tx.auditLog.create({
-    data: {
-      eventId, action: "MERCHANDISE_ORDER_RELEASED", entityType: "MerchandiseOrder", entityId: orderId, correlationId: randomUUID(),
-      summary: "Cancelled an unpaid online merchandise order and released its items.",
-      metadata: { merchandiseCardPaymentId: paymentId },
-    },
-  });
-}
-
 export type MerchandiseCardOrderView = {
   id: string;
   status: string;
@@ -232,7 +199,7 @@ export async function getMerchandiseCardView(authorization: MerchandiseCardAutho
     const inFlight = await tx.merchandiseCardPayment.count({ where: { activeRegistrationKey: registration.id } });
     return {
       available: true as const,
-      offer: buildPublicMerchandiseOffer(catalog, sold, now.toISOString()),
+      offer: buildPublicMerchandiseOffer(catalog, sold, now.toISOString(), await merchandiseArtworkUrl(tx, registration.eventId)),
       orders: orders.map((order) => {
         const quote = orderQuote(registration, order);
         const payable = order.status === "PENDING" && inFlight === 0 && quote.totalCents > 0 ? { feeCents: quote.feeCents, totalCents: quote.totalCents } : null;
@@ -274,7 +241,7 @@ export async function quoteMerchandisePurchase(authorization: MerchandiseCardAut
 
 const paymentSelect = {
   id: true, orderId: true, eventId: true, environment: true, requestFingerprint: true, providerIdempotencyKey: true,
-  amountCents: true, feeCents: true, status: true, providerPaymentId: true, failureMessage: true,
+  amountCents: true, feeCents: true, status: true, providerPaymentId: true, failureMessage: true, createdAt: true,
   order: { select: { registrationId: true } },
 } satisfies Prisma.MerchandiseCardPaymentSelect;
 type PaymentRow = Prisma.MerchandiseCardPaymentGetPayload<{ select: typeof paymentSelect }>;
@@ -285,7 +252,7 @@ async function preparePayment(
   input: MerchandisePayInput,
   configuration: SquareRuntimeConfiguration,
   now: Date,
-): Promise<{ callProvider: boolean; payment: PaymentRow }> {
+): Promise<{ callProvider: boolean; held?: boolean; payment: PaymentRow }> {
   const access = await resolveAccess(tx, authorization, now);
   const fingerprint = merchandiseRequestFingerprint(input);
   await releaseStaleMerchandisePayments(tx, access.eventId, now);
@@ -298,6 +265,9 @@ async function preparePayment(
       throw new MerchandiseCardError("PAYMENT_ATTEMPT_FAILED", "That payment attempt has finished. Start a new payment.", 422);
     }
     if (existing.status !== "PROCESSING") return { callProvider: false, payment: existing };
+    // Switched off or cancelled since the first try: no new charge is sent. The row stays, so a webhook for the
+    // first request is still recorded.
+    if (!await openRegistration(tx, access, configuration)) return { callProvider: false, held: true, payment: existing };
     await assertOpenForMoney(tx, access.eventId);
     await tx.merchandiseCardPayment.update({ where: { id: existing.id }, data: { requestCount: { increment: 1 }, lastRequestedAt: now } });
     return { callProvider: true, payment: existing };
@@ -446,10 +416,11 @@ async function applyProvider(tx: Prisma.TransactionClient, paymentId: string, pr
   const found = await tx.merchandiseCardPayment.findUniqueOrThrow({ where: { id: paymentId }, select: { orderId: true } });
   await tx.$queryRaw`SELECT "id" FROM "MerchandiseOrder" WHERE "id" = ${found.orderId} FOR UPDATE`;
   const payment = await tx.merchandiseCardPayment.findUniqueOrThrow({ where: { id: paymentId }, select: paymentSelect });
-  if (payment.providerPaymentId && payment.providerPaymentId !== provider.id) {
-    return { status: payment.status, alerts: [await flagForReview(tx, payment, "SECOND_PAYMENT", provider)] };
-  }
   const state = internalPaymentState(provider.status);
+  if (payment.providerPaymentId && payment.providerPaymentId !== provider.id) {
+    // Only money actually taken twice needs a person; a second request that failed or is still pending does not.
+    return { status: payment.status, alerts: state.attemptStatus === "SUCCEEDED" ? [await flagForReview(tx, payment, "SECOND_PAYMENT", provider)] : [] };
+  }
   if (provider.amountCents !== payment.amountCents || provider.currency !== "USD") {
     return { status: payment.status, alerts: state.attemptStatus === "SUCCEEDED" ? [await flagForReview(tx, payment, "AMOUNT_MISMATCH", provider)] : [] };
   }
@@ -474,11 +445,20 @@ async function applyProvider(tx: Prisma.TransactionClient, paymentId: string, pr
 
   const order = await tx.merchandiseOrder.findUniqueOrThrow({
     where: { id: payment.orderId },
-    select: { id: true, eventId: true, status: true, clientRequestId: true, subtotalCents: true, taxCents: true, registration: { select: { status: true } } },
+    select: { id: true, eventId: true, registrationId: true, status: true, clientRequestId: true, subtotalCents: true, taxCents: true, registration: { select: { status: true } } },
   });
+  // A success for a request that had been given up, after the registration paid or is paying again.
+  const possibleDuplicate = terminal && Boolean(order.registrationId) && await tx.merchandiseCardPayment.count({
+    where: {
+      id: { not: payment.id },
+      createdAt: { gte: payment.createdAt },
+      status: { in: ["PROCESSING", "PENDING", "SUCCEEDED"] },
+      order: { registrationId: order.registrationId },
+    },
+  }) > 0;
   const restore = order.status === "CANCELLED" && await canRestoreReleasedOrder(tx, order);
   if (order.status !== "PENDING" && !restore) {
-    const reason = order.status === "CANCELLED" && isPurchaseOrder(order.clientRequestId) ? "OUT_OF_STOCK" : "ORDER_NOT_PAYABLE";
+    const reason = possibleDuplicate ? "POSSIBLE_DUPLICATE" : order.status === "CANCELLED" && isPurchaseOrder(order.clientRequestId) ? "OUT_OF_STOCK" : "ORDER_NOT_PAYABLE";
     return { status: state.attemptStatus, alerts: [await flagForReview(tx, payment, reason, provider)] };
   }
   const receiptNumber = await nextReceiptNumber(tx, order.eventId);
@@ -498,7 +478,8 @@ async function applyProvider(tx: Prisma.TransactionClient, paymentId: string, pr
   });
   // Square took the money whatever changed meanwhile: it is recorded as paid and flagged.
   const alerts: Alert[] = [];
-  if (order.registration?.status === "CANCELLED") alerts.push(await flagForReview(tx, payment, "REGISTRATION_CANCELLED", provider));
+  if (possibleDuplicate) alerts.push(await flagForReview(tx, payment, "POSSIBLE_DUPLICATE", provider));
+  else if (order.registration?.status === "CANCELLED") alerts.push(await flagForReview(tx, payment, "REGISTRATION_CANCELLED", provider));
   else {
     try {
       await assertEventOpenForMoney(tx, order.eventId, "staff");
@@ -557,6 +538,12 @@ export async function payForMerchandise(
   if (!configuration.paymentConfigured) throw notOpen();
   const prepared = await transaction((tx) => preparePayment(tx, authorization, input, configuration, now));
   const { payment } = prepared;
+  if (prepared.held) {
+    return {
+      ...paymentResult(payment.status, payment.amountCents),
+      message: "No new charge was sent, because merchandise is no longer on sale for this registration. If Square already took the first payment, it will show here.",
+    };
+  }
   if (!prepared.callProvider) return paymentResult(payment.status, payment.amountCents);
   const { shortName } = await loadBranding();
   let provider: SquarePaymentResult;

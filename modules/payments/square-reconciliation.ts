@@ -151,12 +151,23 @@ async function classify(
       detail: `Tracked by a payment attempt in state ${attempt.status}.`,
     };
   }
+  // Merchandise is its own ledger. Only a row this very payment completed counts as recorded.
   const merchandise = await prisma.merchandiseCardPayment.findFirst({
     where: { OR: [{ providerPaymentId: payment.id }, ...(payment.referenceId ? [{ id: payment.referenceId }] : [])] },
-    select: { status: true },
+    select: { status: true, providerPaymentId: true },
   });
   if (merchandise) {
-    return { ...base, code: "RECORDED", detail: `A merchandise order card payment in state ${merchandise.status}.` };
+    if (merchandise.status === "SUCCEEDED" && merchandise.providerPaymentId === payment.id) {
+      return { ...base, code: "RECORDED", detail: "Recorded as a merchandise order card payment." };
+    }
+    if (merchandise.status === "SUCCEEDED") {
+      return { ...base, code: "ALREADY_SETTLED", detail: "A second Square payment for a merchandise order that is already paid. Check it in Square." };
+    }
+    return {
+      ...base,
+      code: "APPLICABLE",
+      detail: `A merchandise order card payment still shown here as ${merchandise.status}. Replaying the Square webhook for it records it.`,
+    };
   }
   if (payment.locationId && payment.locationId !== configuration.locationId) {
     return {

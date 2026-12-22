@@ -27,6 +27,7 @@ export type PublicMerchandiseOffer = {
     id: string;
     name: string;
     description: string | null;
+    image?: { url: string; altText: string };
     variants: Array<{
       id: string;
       label: string;

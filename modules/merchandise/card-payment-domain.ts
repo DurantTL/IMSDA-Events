@@ -56,7 +56,7 @@ export function merchandiseCardFeeCents(
   return processingFeeForSubtotal(parsed.data.payment, passed, true);
 }
 
-export type MerchandiseReviewReason = "AMOUNT_MISMATCH" | "SECOND_PAYMENT" | "ORDER_NOT_PAYABLE" | "REGISTRATION_CANCELLED" | "OUT_OF_STOCK" | "EVENT_CLOSED";
+export type MerchandiseReviewReason = "AMOUNT_MISMATCH" | "SECOND_PAYMENT" | "ORDER_NOT_PAYABLE" | "REGISTRATION_CANCELLED" | "OUT_OF_STOCK" | "EVENT_CLOSED" | "POSSIBLE_DUPLICATE";
 
 export const merchandiseReviewWords: Record<MerchandiseReviewReason, string> = {
   AMOUNT_MISMATCH: "Square's amount differs from the quote",
@@ -65,4 +65,5 @@ export const merchandiseReviewWords: Record<MerchandiseReviewReason, string> = {
   REGISTRATION_CANCELLED: "Paid after the registration was cancelled",
   OUT_OF_STOCK: "Paid after the items were released and sold",
   EVENT_CLOSED: "Paid after the event was closed",
+  POSSIBLE_DUPLICATE: "Possible duplicate: a late payment arrived after another one was started",
 };

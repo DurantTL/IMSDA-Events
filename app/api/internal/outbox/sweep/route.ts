@@ -22,6 +22,7 @@ import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEna
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
+import { sweepStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
 import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
@@ -191,6 +192,11 @@ async function postHandler(request: Request) {
         ? { prepared: deadlineReminders.prepared, updated: deadlineReminders.updated, withdrawn: deadlineReminders.withdrawn }
         : undefined,
     );
+    // Merchandise card requests Square never confirmed (#147): their items go back on sale. Its failure must not make
+    // a successful sweep look failed.
+    await sweepStaleMerchandisePayments().catch((error) => {
+      logError("Releasing unconfirmed merchandise card payments failed after a successful outbox sweep", error);
+    });
     // Pay on Square links (#327): withdraw expired or stale ones and retry any deletion Square has
     // not confirmed. Square has no link expiry of its own, so this is what makes expiry real.
     // Its failure must not make a successful sweep look failed.

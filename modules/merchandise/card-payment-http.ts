@@ -13,7 +13,7 @@ import {
 } from "@/modules/merchandise/card-payments";
 import { RegistrationMerchandiseError } from "@/modules/merchandise/registration-order-domain";
 import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
-import { checkPublicPaymentRateLimit } from "@/modules/rate-limit/service";
+import { checkPublicMerchandiseQuoteRateLimit, checkPublicPaymentRateLimit } from "@/modules/rate-limit/service";
 
 /** The shared request handling for the private-link and attendee-account merchandise routes (#147). */
 
@@ -48,12 +48,29 @@ export async function merchandiseViewResponse(authorization: MerchandiseCardAuth
 }
 
 export async function merchandiseRequestResponse(request: Request, authorization: MerchandiseCardAuthorization, rateLimitKey: string) {
-  const rateLimit = await checkPublicPaymentRateLimit(request, rateLimitKey);
-  if (!rateLimit.allowed) return applyRateLimitHeaders(merchandiseJson({ error: "RATE_LIMITED", message: "Too many payment attempts. Try again later." }, 429), rateLimit);
+  let rawBody: string | null;
   try {
-    const rawBody = await readBodyWithLimit(request, maximumBodyBytes);
-    if (rawBody === null) return applyRateLimitHeaders(merchandiseJson({ error: "REQUEST_TOO_LARGE", message: "The request is too large." }, 413), rateLimit);
-    const input = merchandiseCardRequestSchema.parse(JSON.parse(rawBody));
+    rawBody = await readBodyWithLimit(request, maximumBodyBytes);
+  } catch (error) {
+    return failure(error);
+  }
+  if (rawBody === null) return merchandiseJson({ error: "REQUEST_TOO_LARGE", message: "The request is too large." }, 413);
+  let body: unknown;
+  let unreadable: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch (error) {
+    unreadable = error;
+  }
+  // A price check has its own budget; anything else, readable or not, is counted as a payment attempt.
+  const quoting = (body as { action?: unknown } | null | undefined)?.action === "quote";
+  const rateLimit = await (quoting ? checkPublicMerchandiseQuoteRateLimit : checkPublicPaymentRateLimit)(request, rateLimitKey);
+  if (!rateLimit.allowed) {
+    return applyRateLimitHeaders(merchandiseJson({ error: "RATE_LIMITED", message: quoting ? "Too many price checks. Wait a few minutes." : "Too many payment attempts. Try again later." }, 429), rateLimit);
+  }
+  try {
+    if (unreadable) throw unreadable;
+    const input = merchandiseCardRequestSchema.parse(body);
     if (input.action === "quote") return applyRateLimitHeaders(merchandiseJson({ quote: await quoteMerchandisePurchase(authorization, input.lines) }), rateLimit);
     const payment = await payForMerchandise(authorization, input);
     return applyRateLimitHeaders(merchandiseJson({ payment }, payment.status === "PENDING" ? 202 : 200), rateLimit);

@@ -718,6 +718,34 @@ export async function checkPublicPaymentRateLimit(
   ], configuration);
 }
 
+/** Pricing a merchandise cart (#147) charges nothing, so it has its own larger budget, apart from payment attempts. */
+export async function checkPublicMerchandiseQuoteRateLimit(
+  request: Request,
+  token: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier(
+    "registration-manage-token",
+    token,
+    configuration,
+  );
+  return evaluate([
+    {
+      policy: "public.merchandise-quote.client",
+      limit: 120,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [client],
+    },
+    {
+      policy: "public.merchandise-quote.token",
+      limit: 60,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [tokenHash],
+    },
+  ], configuration);
+}
+
 /**
  * Community posting is authenticated, but an active registration should not
  * make it possible to flood an event's attendee timeline. Posts and replies

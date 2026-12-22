@@ -59,12 +59,16 @@ export function buildPublicMerchandiseOffer(
   catalog: MerchandiseProjectionInput,
   sold: SoldQuantities,
   now = new Date().toISOString(),
+  artworkUrl?: (assetId: string) => string,
 ): PublicMerchandiseOffer | null {
   const { projected, byId } = visibleVariants(catalog, now);
-  const products = projected.products.map((product) => ({
+  const products = projected.products.map((product) => {
+    const artwork = catalog.products.find((candidate) => candidate.id === product.id)?.artwork;
+    return {
     id: product.id,
     name: product.name,
     description: product.description,
+    ...(artwork && artworkUrl ? { image: { url: artworkUrl(artwork.assetId), altText: artwork.altText } } : {}),
     variants: product.variants.flatMap((variant) => {
       const entry = byId.get(variant.id);
       const availability = entry?.variant.availability;
@@ -80,7 +84,8 @@ export function buildPublicMerchandiseOffer(
         ...(availability.salesEndsAt ? { salesEndsAt: availability.salesEndsAt } : {}),
       }];
     }),
-  })).filter((product) => product.variants.length > 0);
+    };
+  }).filter((product) => product.variants.length > 0);
   return products.length > 0 ? { products } : null;
 }
 

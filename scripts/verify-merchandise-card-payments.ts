@@ -5,7 +5,11 @@
  * quote holds nothing; a declined card releases the stock; an unconfirmed request is held, then released, and a late
  * success takes the stock back or is flagged; another registration's order id is not found; a pay-later registration
  * pays only for its merchandise; a failed card never cancels an order made with the registration; staff cannot act on
- * an order while its card payment is being confirmed; and no registration total or Payment row ever changes.
+ * an order while its card payment is being confirmed; a payment Square completed but this site did not record is not
+ * reported as recorded; a late success after a second purchase is flagged as a possible duplicate; a new registration
+ * and the sweep give up abandoned holds; a retry after the switch is off or the registration cancelled sends no charge;
+ * a second payment is flagged only when it succeeds; artwork and the sales cutoff are offered; and no registration
+ * total or Payment row ever changes.
  * Synthetic data only.
  */
 import { loadEnvConfig } from "@next/env";
@@ -18,10 +22,13 @@ import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { submitPublicRegistration } from "@/modules/forms/public-repository";
 import type { PublicRegistrationInput } from "@/modules/forms/public-domain";
 import { setCatalogOnlinePayment } from "@/modules/merchandise/catalog-approval";
+import { findPublishedEventAsset } from "@/modules/events/asset-repository";
+import { sweepStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
 import { getMerchandiseCardView, MerchandiseCardError, payForMerchandise, quoteMerchandisePurchase } from "@/modules/merchandise/card-payments";
 import { applyMerchandiseOrderAction, MerchandiseOrderActionError } from "@/modules/merchandise/order-actions";
 import { merchandiseOrderActionSchema } from "@/modules/merchandise/order-actions-domain";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
+import { collectSquareReconciliationReport } from "@/modules/payments/square-reconciliation";
 import { squareConfirmationCodeCandidates } from "@/modules/payments/square-domain";
 import { SquareAdapterError } from "@/modules/payments/square-http";
 import { processSquareWebhook } from "@/modules/payments/square-repository";
@@ -223,11 +230,102 @@ async function main() {
   assert(answered.status === "SUCCEEDED" && completed.status === "PAID" && !completed.cardPayments.some((payment) => payment.needsReviewReason), "a webhook that beats the answer completes the order once");
   await refused(payForMerchandise(ordered, payOrder(), options(early)), "ORDER_ALREADY_PAID", "a paid order cannot be paid again");
 
+  await verifyFollowUps();
+
   // Closing sales turns card payment back off.
   await prisma.merchandiseCatalog.update({ where: { eventId: main.eventId }, data: { onlinePaymentEnabled: false } });
   assert((await getMerchandiseCardView(buyer, { configuration })).available === false, "off again hides everything");
 
   console.log("PASS: merchandise card payments verified.");
+}
+
+/** What Square's payment listing would report for these, as reconciliation reads it. */
+async function reconcile(payments: Array<{ id: string; referenceId: string; amountCents: number }>) {
+  const body = { payments: payments.map((payment) => ({ id: payment.id, status: "COMPLETED", amount_money: { amount: payment.amountCents, currency: "USD" }, reference_id: payment.referenceId, location_id: "SYNTHETIC_LOCATION", created_at: new Date().toISOString() })) };
+  const report = await collectSquareReconciliationReport(prisma, configuration, { beginTime: new Date(Date.now() - 60_000).toISOString() }, async () => new Response(JSON.stringify(body), { status: 200 }));
+  return new Map(report.findings.map((finding) => [finding.providerPaymentId, finding.code]));
+}
+
+async function verifyFollowUps() {
+  const fixture = await makeEvent("more");
+  const { eventId, variants } = fixture;
+  await setCatalogOnlinePayment(eventId, userId, true);
+  const large = [{ variantId: variants.large, quantity: 1 }];
+  const last = [{ variantId: variants.last, quantity: 1 }];
+  const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const orderWith = async (registrationId: string) => (await ordersOf(registrationId))[0]!;
+  const hold = async (buyer: Awaited<ReturnType<typeof register>>, lines: typeof large, total: number) => {
+    const key = randomUUID();
+    await refused(payForMerchandise(buyer, buy(lines, total, key), { configuration, createPayment: uncertain }), "PAYMENT_RESULT_UNCERTAIN", "a timeout is uncertain");
+    return key;
+  };
+
+  // Artwork of an item on sale, with its alt text and the sales cutoff.
+  const cutoff = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  await prisma.eventAsset.create({ data: { id: `${eventId}_art`, eventId, displayName: "shirt.png", contentType: "image/png", byteSize: 10, checksum: "synthetic", storageKey: `${eventId}/shirt.png` } });
+  await prisma.merchandiseProduct.update({ where: { id: `${eventId}_p1` }, data: { artworkAssetId: `${eventId}_art`, artworkAltText: "Synthetic camp shirt" } });
+  await prisma.merchandiseVariantAvailability.updateMany({ where: { variantId: variants.large }, data: { salesEndsAt: cutoff } });
+  const lost = await register(fixture, "lost");
+  const view = await getMerchandiseCardView(lost, { configuration });
+  const product = view.available ? view.offer?.products[0] : undefined;
+  assert(product?.image?.altText === "Synthetic camp shirt" && product.image.url.includes(`/assets/${eventId}_art`), "artwork and alt text are offered");
+  assert(product.variants.find((variant) => variant.id === variants.large)?.salesEndsAt === cutoff.toISOString(), "the sales cutoff is offered");
+  assert(await findPublishedEventAsset(fixture.slug, `${eventId}_art`), "the public route serves the artwork of an item on sale");
+
+  // Square completed it, this site never heard: not "recorded", and replaying the webhook fixes it.
+  await hold(lost, large, 3000);
+  const lostPayment = { id: `${P}_lost`, referenceId: (await orderWith(lost.registrationId)).cardPayments[0]!.id, amountCents: 3000 };
+  assert((await reconcile([lostPayment])).get(lostPayment.id) === "APPLICABLE", "a lost webhook is actionable");
+  await getMerchandiseCardView(lost, { configuration, now: later });
+  assert((await reconcile([lostPayment])).get(lostPayment.id) === "APPLICABLE", "still actionable after the local row was cancelled");
+  await webhook(lostPayment);
+  assert((await reconcile([lostPayment])).get(lostPayment.id) === "RECORDED", "recorded once applied");
+
+  // A second Square payment for the same row is flagged only when it succeeds.
+  const extra = { ...lostPayment, id: `${P}_extra` };
+  await webhook(extra, "FAILED");
+  assert(!(await orderWith(lost.registrationId)).cardPayments[0]!.needsReviewReason, "a failed second payment is not flagged");
+  assert((await reconcile([extra])).get(extra.id) === "ALREADY_SETTLED", "a second payment is not reported as recorded");
+  await webhook(extra, "COMPLETED");
+  assert((await orderWith(lost.registrationId)).cardPayments[0]!.needsReviewReason === "SECOND_PAYMENT", "a successful second payment is flagged");
+
+  // Late success after release, when the buyer had bought again.
+  const twice = await register(fixture, "twice");
+  await hold(twice, large, 3000);
+  const firstRow = (await orderWith(twice.registrationId)).cardPayments[0]!;
+  assert((await payForMerchandise(twice, buy(large, 3000), options(fakeSquare(), later))).status === "SUCCEEDED", "buys again after the hold");
+  await webhook({ id: `${P}_dup`, referenceId: firstRow.id, amountCents: 3000 });
+  const firstAfter = await prisma.merchandiseCardPayment.findUniqueOrThrow({ where: { id: firstRow.id } });
+  assert(firstAfter.status === "SUCCEEDED" && firstAfter.needsReviewReason === "POSSIBLE_DUPLICATE", "the late success is flagged as a possible duplicate");
+
+  // Switched off, or cancelled, before the retry: no charge is sent and the row waits for the webhook.
+  for (const [tag, change, undo] of [
+    ["switched", () => setCatalogOnlinePayment(eventId, userId, false), () => setCatalogOnlinePayment(eventId, userId, true)],
+    ["cancelled", null, null],
+  ] as const) {
+    const buyer = await register(fixture, tag);
+    const key = await hold(buyer, large, 3000);
+    if (change) await change();
+    else await prisma.registration.update({ where: { id: buyer.registrationId }, data: { status: "CANCELLED" } });
+    const square = fakeSquare();
+    const retried = await payForMerchandise(buyer, buy(large, 3000, key), options(square));
+    assert(retried.status === "PENDING" && square.calls.length === 0, `${tag}: a retry sends no charge`);
+    assert((await orderWith(buyer.registrationId)).cardPayments[0]!.status === "PROCESSING", `${tag}: the row is left for the webhook`);
+    if (undo) await undo();
+  }
+
+  // An abandoned hold is given up by a new registration's order, and by the sweep.
+  const age = (registrationId: string) => prisma.merchandiseCardPayment.updateMany({ where: { order: { registrationId } }, data: { lastRequestedAt: new Date(Date.now() - 2 * 60 * 60 * 1000) } });
+  const abandoned = await register(fixture, "abandoned");
+  await hold(abandoned, last, 1000);
+  await age(abandoned.registrationId);
+  const next = await register(fixture, "next", last);
+  assert((await orderWith(next.registrationId)).status === "PENDING" && (await orderWith(abandoned.registrationId)).status === "CANCELLED", "a new registration takes an abandoned item");
+  const swept = await register(fixture, "swept");
+  await hold(swept, large, 3000);
+  await age(swept.registrationId);
+  await sweepStaleMerchandisePayments();
+  assert((await orderWith(swept.registrationId)).status === "CANCELLED", "the sweep releases an abandoned hold");
 }
 
 main()

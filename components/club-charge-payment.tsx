@@ -1,10 +1,10 @@
 "use client";
 
 import { formatLongDate } from "@/modules/calendar/domain";
-import Script from "next/script";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { EmailInput } from "@/components/email-input";
 import { FormMessage } from "@/components/form-message";
+import { SquareScript } from "@/components/square-script";
 import { SubmitButton } from "@/components/submit-button";
 import { formatCents } from "@/modules/payments/format-cents";
 import { Money } from "@/components/exact-value";
@@ -267,13 +267,12 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
     <section aria-label="Payment" className={styles.card}>
       {summary}
       {square && (
-        <Script
+        <SquareScript
           id={`square-web-payments-club-${square.environment}`}
           nonce={nonce}
           onError={() => setSdkFailed(true)}
           onReady={() => setSdkReady(true)}
           src={square.scriptUrl}
-          strategy="afterInteractive"
         />
       )}
       <form noValidate onSubmit={(event) => void pay(event)}>

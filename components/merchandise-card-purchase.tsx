@@ -1,9 +1,9 @@
 "use client";
 
 import { LoaderCircle, ShieldCheck } from "lucide-react";
-import Script from "next/script";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Money } from "@/components/exact-value";
+import { SquareScript } from "@/components/square-script";
 import { merchandiseLines, PublicMerchandiseStep, type MerchandiseSelection } from "@/components/public-merchandise-step";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import type { MerchandiseCardView } from "@/modules/merchandise/card-payments";
@@ -23,7 +23,14 @@ type Card = {
   }): Promise<{ status: string; token?: string; errors?: Array<{ message?: string }> }>;
 };
 
-type Target = { orderId: string; totalCents: number; feeCents: number } | { orderId: null; totalCents: number; feeCents: number };
+type Target = { orderId: string | null; totalCents: number; feeCents: number };
+type Line = { variantId: string; quantity: number };
+
+/** A payment whose result is not known: exactly what was sent, kept so "Try again" repeats it and nothing else. */
+type Unconfirmed = { target: Target; lines: Line[]; message: string };
+
+export const merchandiseQuoteDelayMs = 600;
+export const merchandiseUnconfirmedMessage = "The payment result was not confirmed. Press Try again: you will not be charged twice.";
 
 /**
  * Buying merchandise after registering, and paying an unpaid merchandise order, by Square card (#147). Renders nothing
@@ -49,6 +56,7 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   const [cardReady, setCardReady] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<Unconfirmed | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "pending"; message: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -78,7 +86,8 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
     const lines = JSON.parse(cartKey) as typeof cart;
     if (lines.length === 0) return;
     let active = true;
-    void submitJson(endpoint, { action: "quote", lines }, { idempotent: true }).then((response) => {
+    // Waits for the choosing to stop, so changing a quantity several times asks for one price.
+    const timer = window.setTimeout(() => void submitJson(endpoint, { action: "quote", lines }, { idempotent: true }).then((response) => {
       if (!active) return;
       const body = response.unavailable ? null : response.body as { quote?: { totalCents: number; feeCents: number }; message?: string };
       if (response.unavailable || !response.ok || !body?.quote) {
@@ -88,18 +97,21 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
       }
       setQuoteError("");
       setQuote({ ...body.quote, forCart: cartKey });
-    });
-    return () => { active = false; };
+    }), merchandiseQuoteDelayMs);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [cartKey, endpoint]);
 
   const order = view?.available ? view.orders.find((candidate) => candidate.id === orderId) : undefined;
-  const target: Target | null = order?.payable
-    ? { orderId: order.id, totalCents: order.payable.totalCents, feeCents: order.payable.feeCents }
-    : cart.length > 0 && quote?.forCart === cartKey
-      ? { orderId: null, totalCents: quote.totalCents, feeCents: quote.feeCents }
-      : null;
+  const target: Target | null = unconfirmed
+    ? unconfirmed.target
+    : order?.payable
+      ? { orderId: order.id, totalCents: order.payable.totalCents, feeCents: order.payable.feeCents }
+      : cart.length > 0 && quote?.forCart === cartKey
+        ? { orderId: null, totalCents: quote.totalCents, feeCents: quote.feeCents }
+        : null;
   const square = view?.available ? view.square : null;
-  const cardNeeded = Boolean(target);
+  // A retry reuses the card token already made, so it needs no card form.
+  const cardNeeded = Boolean(target) && !unconfirmed;
 
   useEffect(() => {
     if (!cardNeeded || !sdkReady || !square || !window.Square || cardRef.current) return;
@@ -147,13 +159,16 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   }
 
   async function pay() {
-    if (!view?.available || !target || busy || !cardRef.current) return;
+    if (!view?.available || !target || busy || (!unconfirmed && !cardRef.current)) return;
+    const lines = unconfirmed?.lines ?? cart;
+    const sent = target;
     setBusy(true);
     setNotice(null);
+    const keep = (message = merchandiseUnconfirmedMessage) => setUnconfirmed({ target: sent, lines, message });
     try {
       if (!attemptRef.current.sourceId) {
-        const tokenized = await cardRef.current.tokenize({
-          amount: (target.totalCents / 100).toFixed(2),
+        const tokenized = await cardRef.current!.tokenize({
+          amount: (sent.totalCents / 100).toFixed(2),
           billingContact: view.billingContact,
           currencyCode: "USD",
           intent: "CHARGE",
@@ -170,29 +185,40 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
         action: "pay",
         idempotencyKey: attemptRef.current.key,
         sourceId: attemptRef.current.sourceId,
-        expectedTotalCents: target.totalCents,
-        ...(target.orderId ? { orderId: target.orderId } : { lines: cart }),
+        expectedTotalCents: sent.totalCents,
+        ...(sent.orderId ? { orderId: sent.orderId } : { lines }),
       }, { idempotent: true });
-      if (response.unavailable) {
-        setNotice({ tone: "pending", message: unavailableMessage(response) });
+      // No answer, or a timeout that may still be running at Square.
+      if (response.unavailable || response.status === 0) {
+        keep();
         return;
       }
-      const body = response.body as { payment?: { status: string; message: string }; message?: string; retryable?: boolean };
+      const body = response.body as { payment?: { status: string; message: string }; message?: string; error?: string };
       if (!response.ok || !body.payment) {
-        // A timeout may still be running at Square: keep the key and the card token so trying again is safe.
-        if (!body.retryable && response.status !== 0) resetAttempt();
-        setNotice({ tone: body.retryable ? "pending" : "error", message: body.message ?? "The payment could not be completed. Try again." });
-        if (!body.retryable && response.status === 409) { setQuote(null); setSelection({}); }
+        if (response.status === 429) {
+          keep("Too many payment attempts. Wait a few minutes, then press Try again: you will not be charged twice.");
+          return;
+        }
+        if (body.error === "PAYMENT_RESULT_UNCERTAIN" || body.error === "PAYMENT_OPERATION_CONFLICT" || response.status >= 500) {
+          keep();
+          return;
+        }
+        resetAttempt();
+        setUnconfirmed(null);
+        setNotice({ tone: "error", message: body.message ?? "The payment could not be completed. Try again." });
+        if (response.status === 409) { setQuote(null); setSelection({}); }
         await load();
         return;
       }
       resetAttempt();
+      setUnconfirmed(null);
       setNotice({ tone: body.payment.status === "SUCCEEDED" ? "success" : body.payment.status === "FAILED" ? "error" : "pending", message: body.payment.message });
       setSelection({});
       setOrderId(null);
       await load();
     } catch {
-      setNotice({ tone: "pending", message: "The payment result was not confirmed. It is safe to try again; you will not be charged twice." });
+      if (attemptRef.current.sourceId) keep();
+      else setNotice({ tone: "error", message: "The card could not be checked. Try again." });
     } finally {
       setBusy(false);
     }
@@ -202,7 +228,7 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   const Heading = `h${headingLevel}` as const;
   return (
     <div className={styles.panel} data-testid="merchandise-purchase">
-      {view.orders.length > 0 && (
+      {!unconfirmed && view.orders.length > 0 && (
         <>
           <Heading>Your merchandise orders</Heading>
           <ul className={styles.orders}>
@@ -221,7 +247,7 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
           </ul>
         </>
       )}
-      {offer && (
+      {!unconfirmed && offer && (
         <PublicMerchandiseStep
           offer={offer}
           selection={selection}
@@ -232,17 +258,22 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
           headingLevel={headingLevel}
         />
       )}
-      {quoteError && <p className="form-error" role="alert">{quoteError}</p>}
+      {!unconfirmed && quoteError && <p className="form-error" role="alert">{quoteError}</p>}
       {notice && <div className={`public-square-notice is-${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}><ShieldCheck size={18} aria-hidden="true" /><span>{notice.message}</span></div>}
+      {unconfirmed && <div className="public-square-notice is-pending" role="status"><ShieldCheck size={18} aria-hidden="true" /><span>{unconfirmed.message}</span></div>}
       {target && (
         <>
           {target.feeCents > 0 && <p className={styles.note}>Includes a <Money cents={target.feeCents} /> card processing fee.</p>}
           <p className={styles.total}><span>Total to pay now</span><Money cents={target.totalCents} /></p>
-          <Script src={view.square.scriptUrl} nonce={nonce} onReady={() => setSdkReady(true)} onError={() => setCardFailed(true)} />
-          <div id={containerId} className="public-square-card-frame" />
-          {cardFailed && <p className="form-error" role="alert">The secure card form could not load. Turn off any content blocker for this page, then reload.</p>}
-          <button type="button" className="public-square-pay-button" disabled={!cardReady || busy} onClick={() => void pay()}>
-            {busy ? <><LoaderCircle size={17} className="is-spinning" aria-hidden="true" /> Confirming with Square…</> : <><ShieldCheck size={17} aria-hidden="true" /> Pay <span translate="no">{formatCents(target.totalCents)}</span></>}
+          {!unconfirmed && (
+            <>
+              <SquareScript src={view.square.scriptUrl} nonce={nonce} onReady={() => { setSdkReady(true); setCardFailed(false); }} onError={() => setCardFailed(true)} />
+              <div id={containerId} className="public-square-card-frame" />
+              {cardFailed && <p className="form-error" role="alert">The secure card form could not load. Turn off any content blocker for this page, then reload.</p>}
+            </>
+          )}
+          <button type="button" className="public-square-pay-button" disabled={(!unconfirmed && !cardReady) || busy} onClick={() => void pay()}>
+            {busy ? <><LoaderCircle size={17} className="is-spinning" aria-hidden="true" /> Confirming with Square…</> : <><ShieldCheck size={17} aria-hidden="true" /> {unconfirmed ? "Try again" : "Pay"} <span translate="no">{formatCents(target.totalCents)}</span></>}
           </button>
         </>
       )}
