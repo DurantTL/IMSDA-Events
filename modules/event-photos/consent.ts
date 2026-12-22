@@ -240,18 +240,20 @@ export async function answerPhotoPermission(input: {
   // Answers already on record for these registrations, whatever their status now.
   const recorded = await latestAnswers(getPrisma(), { eventId: input.eventId, registrationId: { in: input.registrationIds } });
   const entries = Object.entries(input.answers);
-  if (entries.some(([attendeeId]) => !children.has(attendeeId) && !recorded.has(attendeeId))) throw eventPhotoNotFound();
+  // A child no longer offered (removed, or now an adult) with nothing on record is refused, but never loses the rest.
+  const unknown = entries.filter(([attendeeId]) => !children.has(attendeeId) && !recorded.has(attendeeId));
   const accountId = "account" in input.actor ? input.actor.account.id : null;
   const accountIsMinor = "account" in input.actor && entries.some(([, answer]) => answer.granted)
     && (await accountIsKnownMinor(input.actor.account));
   const adultsOnly = () => new EventPhotoRequestError("UNDER_18", "Only an adult can give this permission. Ask a parent or guardian.");
 
   const refusal = await getPrisma().$transaction(async (tx) => {
-    let refused: EventPhotoRequestError | null = null;
+    let refused: Error | null = unknown.length > 0 ? eventPhotoNotFound() : null;
     await lockEventPhotos(tx, input.eventId);
     const latest = await latestAnswers(tx, { eventId: input.eventId, attendeeId: { in: entries.map(([attendeeId]) => attendeeId) } });
     const withdrawnRegistrationIds = new Set<string>();
     for (const [attendeeId, { granted, previousAnswerId }] of entries) {
+      if (unknown.some(([id]) => id === attendeeId)) continue;
       const child = children.get(attendeeId);
       const previous = latest.get(attendeeId);
       const own = previous && (!child || previous.personId === child.personId) ? previous : null;

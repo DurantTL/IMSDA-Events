@@ -15,7 +15,7 @@ export type OwnAddressAttendee = {
   person: Name & { normalizedEmail: string | null };
 };
 
-function samePerson(left: Name, right: Name) {
+export function samePerson(left: Name, right: Name) {
   const [leftFirst, leftLast, rightFirst, rightLast] = [left.firstName, left.lastName, right.firstName, right.lastName].map(clean);
   if (`${leftFirst} ${leftLast}`.trim() === `${rightFirst} ${rightLast}`.trim()) return `${leftFirst}${leftLast}` !== "";
   return leftLast === rightLast && leftFirst !== "" && rightFirst !== ""

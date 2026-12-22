@@ -8,6 +8,7 @@ import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset, storageRoot } from "@/modules/events/asset-storage";
 import { lockEventPhotos } from "@/modules/event-photos/lock";
+import { samePerson } from "@/modules/event-photos/own-address";
 
 /** The folder under the upload volume that holds event photo files. */
 export const EVENT_PHOTO_PARTITION = "event-photos";
@@ -17,21 +18,27 @@ const ORPHAN_GRACE_MS = 24 * 60 * 60 * 1000;
  * Marks a person's event photos for removal when they are anonymized (#314). Their linked accounts and the account at
  * their own address lose every event photo. An account reached only through a registration they hold (its contact
  * address, or photos uploaded against it) loses only the photos uploaded against those registrations, and is left
- * alone when its address is another person's. An account explicitly linked to someone else is left alone entirely.
+ * alone when its address is another person's. An account explicitly linked to someone else is left alone entirely. So
+ * is an unlinked account whose address a held registration gives as the contact of someone with a different name (a
+ * person record can carry a parent's address): where ownership is unclear, nothing is deleted.
  * Marked photos are hidden at once. Safe to repeat: the links and registrations outlive the cleared address.
  */
 export async function markEventPhotosForRemoval(tx: Prisma.TransactionClient, personId: string) {
   const [person, links, users, held] = await Promise.all([
-    tx.person.findUnique({ where: { id: personId }, select: { normalizedEmail: true } }),
+    tx.person.findUnique({ where: { id: personId }, select: { firstName: true, lastName: true, normalizedEmail: true } }),
     tx.attendeeAccountPersonLink.findMany({ where: { personId }, select: { accountId: true } }),
     tx.userPersonLink.findMany({ where: { personId }, select: { user: { select: { attendeeAccountId: true } } } }),
     tx.registration.findMany({ where: { accountHolderPersonId: personId }, select: { id: true, eventId: true, contactSnapshot: true } }),
   ]);
   const ownEmail = person?.normalizedEmail ?? null;
-  const contactEmails = held
-    .map((registration) => (registration.contactSnapshot as { email?: unknown } | null)?.email)
-    .filter((email): email is string => typeof email === "string" && email.trim() !== "")
-    .map((email) => email.trim().toLowerCase());
+  const contacts = held.map((registration) => (registration.contactSnapshot ?? {}) as { email?: unknown; firstName?: unknown; lastName?: unknown });
+  const emailOf = (contact: (typeof contacts)[number]) => (typeof contact.email === "string" ? contact.email.trim().toLowerCase() : "");
+  const contactEmails = contacts.map(emailOf).filter((email) => email !== "");
+  // Addresses a held registration gives to a contact who is not this person. A contact with no name of its own is them.
+  const someoneElses = new Set(contacts.filter((contact) => {
+    const name = { firstName: String(contact.firstName ?? ""), lastName: String(contact.lastName ?? "") };
+    return person !== null && `${name.firstName}${name.lastName}`.trim() !== "" && !samePerson(name, person);
+  }).map(emailOf));
   const registrationIds = held.map((registration) => registration.id);
   const [accounts, uploads] = await Promise.all([
     tx.attendeeAccount.findMany({
@@ -66,14 +73,15 @@ export async function markEventPhotosForRemoval(tx: Prisma.TransactionClient, pe
     ...otherAccountLinks.map((link) => link.accountId),
     ...otherStaffLinks.map((link) => link.user.attendeeAccountId),
   ]);
+  const namedForAnother = new Set(candidateAccounts.filter((account) => someoneElses.has(account.email)).map((account) => account.id));
   const otherPeople = new Set((await tx.person.findMany({
     where: { id: { not: personId }, normalizedEmail: { in: candidateAccounts.map((account) => account.email) } },
     select: { normalizedEmail: true },
   })).map((other) => other.normalizedEmail));
   const atAnothersAddress = new Set(candidateAccounts.filter((account) => otherPeople.has(account.email)).map((account) => account.id));
 
-  const own = [...new Set([...linked, ...atOwnAddress.filter((id) => !linkedElsewhere.has(id))])];
-  const reached = through.filter((id) => !own.includes(id) && !linkedElsewhere.has(id) && !atAnothersAddress.has(id));
+  const own = [...new Set([...linked, ...atOwnAddress.filter((id) => !linkedElsewhere.has(id) && !namedForAnother.has(id))])];
+  const reached = through.filter((id) => !own.includes(id) && !linkedElsewhere.has(id) && !atAnothersAddress.has(id) && !namedForAnother.has(id));
   if (own.length === 0 && reached.length === 0) return;
 
   const theirs = {

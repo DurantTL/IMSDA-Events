@@ -121,3 +121,13 @@ before anything is read keeps its earlier yes. After a No has been recorded, a n
 7. **The clean-up trusts the connected database:** it deletes stored photo files that database has no record of. Never
    point an empty, new or other environment's database at the live upload volume.
 8. **Backups:** a server backup that includes the upload volume keeps a deleted file until that backup ages out.
+
+## Limits of the name and address rules
+
+- Anonymization deletes nothing from an unlinked account whose address a registration gives to a contact with a different
+  name. If that account really was the person's (a nickname, say), its photos go with the 90-day clean-up, or staff
+  remove them.
+- The age checks still count whoever holds an address on their person record. Where a child's record carries a parent's
+  address this can refuse the parent; it errs toward refusing.
+- A minor whose contact name differs from their attendee name (Liz and Elizabeth) reads as a child whose parent typed
+  the address, unless another record shows their age.

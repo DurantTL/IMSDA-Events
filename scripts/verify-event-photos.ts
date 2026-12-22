@@ -323,12 +323,33 @@ async function main() {
     await repo.deleteOwnEventPhoto(who.account, ids.event, id);
   }
 
+  // A child's person record can carry a parent's address; anonymizing the child leaves that parent's photos.
+  const carried = await family("carried", []);
+  const kept = await repo.uploadEventPhoto(carried.account, ids.event, fields, withGps);
+  await prisma.person.update({ where: { id: carried.personId }, data: { firstName: "Gale", lastName: "Child" } });
+  await prisma.registration.update({
+    where: { id: carried.registrationId },
+    data: { contactSnapshot: { email: carried.account.verifiedEmail, firstName: "Sample", lastName: "Parent" } },
+  });
+  await anonymizePerson({ personId: carried.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 5" });
+  assert((await prisma.eventPhoto.count({ where: { id: kept.id, removalRequiredAt: null } })) === 1, "a parent's photo is kept when the address is named for them");
+  await repo.deleteOwnEventPhoto(carried.account, ids.event, kept.id);
+
   // A child who is anonymized no longer has a yes; several endings are recorded at once.
   const pair = await family("pair", [{ first: "Emery", age: 7 }, { first: "Finley", age: 10 }]);
   for (const attendeeId of pair.childIds) await say(pair, attendeeId, true);
   const withPair = await repo.uploadEventPhoto(parent.account, ids.event, { ...fields, childrenShown: "OTHERS" }, withGps);
   const approvePair = async () => repo.approveEventPhoto(ids.event, ids.staff, { photoId: withPair.id, childrenConfirmed: true, withdrawalsSeen: await seen() });
   const needsRecheck = async () => (await repo.getStaffEventPhotos(ids.event))!.recheck.some((photo) => photo.id === withPair.id);
+  await approvePair();
+  // A save that also names a child who is no longer listed is refused, but the No in it is kept.
+  await refused(() => consent.answerPhotoPermission({
+    eventId: ids.event, registrationIds: [pair.registrationId], wordingVersion: 1, actor: { account: pair.account },
+    answers: { "no-longer-listed": { granted: true, previousAnswerId: null }, [pair.childIds[1]!]: { granted: false, previousAnswerId: null } },
+  }), "NOT_FOUND", "an unlisted child is refused");
+  const lastAnswer = await prisma.eventPhotoConsent.findFirstOrThrow({ where: { attendeeId: pair.childIds[1]! }, orderBy: { answeredAt: "desc" } });
+  assert(lastAnswer.granted === false, "the No in a refused save is kept");
+  await say(pair, pair.childIds[1]!, true);
   await approvePair();
   const emery = await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: pair.childIds[0]! } });
   await anonymizePerson({ personId: emery.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 4" });

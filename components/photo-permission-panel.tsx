@@ -53,7 +53,7 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
       const result = await response.json() as PhotoPermissionView & { message?: string };
       if (!response.ok) {
         // Part of the answers may have been saved, or be out of date: show the current ones before another try.
-        if (response.status === 409 || response.status === 403) {
+        if (response.status === 409 || response.status === 403 || response.status === 404) {
           const latest = await fetch(endpoint, { cache: "no-store" });
           if (latest.ok) show(await latest.json() as PhotoPermissionView, ticked);
         }
