@@ -68,6 +68,9 @@ vi.mock("@/modules/club-payments/charge-repository", async (importOriginal) => (
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: vi.fn(async () => ({})) }));
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: (fn: () => unknown) => { void fn(); } }));
 
+const plans = vi.hoisted(() => ({ createClubPaymentPlan: vi.fn(), cancelUnpaidPlanParts: vi.fn() }));
+vi.mock("@/modules/club-payments/plan-repository", () => plans);
+
 const orgRow = (id: string) => ({ id, name: id, type: "CLUB", isActive: true, clubKind: "PATHFINDER", parentOrganization: null });
 const client = {
   organization: { findUnique: async ({ where }: { where: { id: string } }) => orgRow(where.id) },
@@ -83,10 +86,15 @@ import { POST as cancelRoute } from "@/app/api/attendee/clubs/[organizationId]/c
 import { POST as linkRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/charges/[chargeId]/link/route";
 import { POST as emailRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/charges/[chargeId]/email/route";
 
+import { POST as planRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/plans/route";
+import { POST as planCancelRoute } from "@/app/api/attendee/clubs/[organizationId]/card-payments/plans/[planId]/cancel/route";
+
 const NOW = new Date("2026-12-03T15:00:00Z");
 const post = (body?: unknown) => new Request("https://events.example.test/x", { method: "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 const params = (organizationId: string, chargeId = "charge-1") => ({ params: Promise.resolve({ organizationId, chargeId }) });
 const validCharge = { description: "Camporee fee", amountCents: 2500, payerPaysCardFee: true };
+const validPlan = { description: "Camporee fee", totalCents: 3000, payerEmail: "payer@example.test", dueDates: ["2027-01-05", "2027-02-05"] };
+const planParams = (organizationId: string) => ({ params: Promise.resolve({ organizationId, planId: "plan-1" }) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -96,6 +104,8 @@ beforeEach(() => {
   state.clubsAdministrators.clear();
   state.features.clear();
   state.features.add(CLUB_A);
+  plans.createClubPaymentPlan.mockResolvedValue({ id: "plan-1" });
+  plans.cancelUnpaidPlanParts.mockResolvedValue({ cancelled: 2, leftAlone: 0 });
   repo.createClubCharge.mockResolvedValue({ id: "charge-1", payUrl: "https://events.example.test/pay/club/synthetic" });
   repo.cancelClubCharge.mockResolvedValue(undefined);
   repo.replaceClubChargeLink.mockResolvedValue({ payUrl: "https://events.example.test/pay/club/synthetic-2" });
@@ -133,6 +143,15 @@ describe("who may use the charge routes (club side)", () => {
     expect(repo.cancelClubCharge).toHaveBeenCalledTimes(allowed);
     expect(repo.replaceClubChargeLink).toHaveBeenCalledTimes(allowed);
     expect(repo.emailClubChargeLink).toHaveBeenCalledTimes(allowed);
+  });
+
+  it.each(matrix)("%s: making and cancelling a payment plan give the same answer (#2289)", async (who, status) => {
+    state.attendee = people[who].accountId;
+    expect((await planRoute(post(validPlan), params(CLUB_A))).status).toBe(status === 200 ? 201 : status);
+    expect((await planCancelRoute(post(), planParams(CLUB_A))).status).toBe(status);
+    const allowed = status === 200 ? 1 : 0;
+    expect(plans.createClubPaymentPlan).toHaveBeenCalledTimes(allowed);
+    expect(plans.cancelUnpaidPlanParts).toHaveBeenCalledTimes(allowed);
   });
 
   it("answers 404, like another club, when the club has not turned Card payments on", async () => {

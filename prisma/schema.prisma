@@ -762,6 +762,10 @@ enum MessageTemplateKey {
   CLUB_CHARGE_LINK
   /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
   CLUB_CHARGE_RECEIPT
+  /// The pay link for one part of a club payment plan (#2289), sent from the morning of its due date. No event.
+  CLUB_CHARGE_PLAN_DUE
+  /// The one reminder (#2289), 7 days after the due email, for a part still unpaid. No event.
+  CLUB_CHARGE_PLAN_REMINDER
 }
 
 enum MessageTemplateStatus {
@@ -3575,6 +3579,7 @@ model Organization {
   clubPaymentConnections ClubPaymentConnection[]
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCharges ClubCharge[]
+  clubPaymentPlans ClubPaymentPlan[]
   clubCardPaymentAttempts ClubCardPaymentAttempt[]
   clubChargeRefunds ClubChargeRefund[]
   clubCalendarItems ClubCalendarItem[]
@@ -7491,6 +7496,7 @@ model ClubRosterMember {
   healthRecord        HealthRecord?
   healthRecordLinks   HealthRecordLink[]
   clubCharges         ClubCharge[]
+  clubPaymentPlans    ClubPaymentPlan[]
   organizationId       String
   clubYear             String
   personId             String?
@@ -7796,6 +7802,16 @@ model ClubCharge {
   lastRefundedAt     DateTime?
   cancelledAt        DateTime?
   payTokenHash       String?              @unique
+  /// Set only on a part of a payment plan (#2289): the plan, this part's number (from 1) and its due date (YYYY-MM-DD, Central).
+  planId             String?
+  planSequence       Int?
+  dueDate            String?              @db.VarChar(10)
+  /// When the part's pay link was emailed on or after its due date, and when the one late reminder was (#2289).
+  dueEmailSentAt     DateTime?
+  lateReminderSentAt DateTime?
+  /// The outbox messages of those two emails, so the director sees whether each was sent. No foreign key.
+  dueEmailMessageId     String?
+  lateReminderMessageId String?
   createdByAccountId String?
   createdByUserId    String?
   updatedByAccountId String?
@@ -7808,8 +7824,36 @@ model ClubCharge {
   formReply    ClubMadeFormReply?       @relation(fields: [formReplyId], references: [id], onDelete: SetNull)
   cardAttempts ClubCardPaymentAttempt[]
   refunds      ClubChargeRefund[]
+  plan         ClubPaymentPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
 
+  @@unique([planId, planSequence])
   @@index([organizationId, status, createdAt])
+  @@index([rosterMemberId])
+  @@index([status, dueDate])
+}
+
+/// A charge split into dated payments (#2289). Every part is an ordinary `ClubCharge`, paid through its own private link.
+/// `payerEmail` is where the parts' links are sent; it is cleared once no part is waiting to be paid.
+model ClubPaymentPlan {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String?
+  description        String    @db.VarChar(200)
+  totalCents         Int
+  payerPaysCardFee   Boolean   @default(true)
+  payerEmail         String?   @db.VarChar(254)
+  partCount          Int
+  cancelledAt        DateTime?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  charges      ClubCharge[]
+
+  @@index([organizationId, createdAt])
   @@index([rosterMemberId])
 }
 

@@ -372,6 +372,8 @@ const pages: PageSpec[] = [
   { ...club("ledger-summary", "/ledger/summary"), expectText: /Year-end summary/ },
   // Optional club messages (#1691): switched on for the club by this script's seed.
   { ...club("messages", "/messages"), expectText: /Club messages/ },
+  // #2289: the Charges page with a single charge, a payment plan and both forms.
+  { ...club("card-charges", "/card-payments/charges"), expectText: /Payment plans/ },
   // Area Coordinator.
   { ...area("overview", "/account/area-clubs/overview"), flow: "portal-navigation" },
   area("clubs", "/account/area-clubs/clubs"),
@@ -1869,6 +1871,9 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
+  await prisma.clubCharge.deleteMany({ where: orgs });
+  await prisma.clubPaymentPlan.deleteMany({ where: orgs });
+  await prisma.clubPaymentConnection.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
   await prisma.clubOptionalFeature.deleteMany({ where: orgs });
   await prisma.clubStaffTrainingRecord.deleteMany({ where: orgs });
@@ -2214,6 +2219,39 @@ async function seedSynthetic(prisma: PrismaClient) {
     update: {},
     create: { id: ledgerReceiptId, organizationId: clubA, kind: "INCOME", amountCents: 2500, occurredOn: new Date().toISOString().slice(0, 10), category: "Donation", description: "Synthetic donation", counterparty: "Synthetic Donor" },
   });
+  // #2289: card payments are switched on for the audit club with an approved connection (no token), one single charge and a
+  // payment plan with a partly refunded part and two unpaid ones (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "card-payments" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "card-payments" },
+  });
+  await prisma.clubPaymentConnection.upsert({
+    where: { id: `${P}_payment_connection` },
+    update: {},
+    create: { id: `${P}_payment_connection`, organizationId: clubA, provider: "SQUARE", status: "APPROVED", providerAccountId: "synthetic-account", providerLocationId: "synthetic-location" },
+  });
+  await prisma.clubCharge.upsert({
+    where: { id: `${P}_charge` },
+    update: {},
+    create: { id: `${P}_charge`, organizationId: clubA, description: "Synthetic camporee patch", amountCents: 2500 },
+  });
+  const paymentPlan = await prisma.clubPaymentPlan.upsert({
+    where: { id: `${P}_payment_plan` },
+    update: {},
+    create: { id: `${P}_payment_plan`, organizationId: clubA, description: "Synthetic summer camp fee for one camper", totalCents: 9000, partCount: 3, payerEmail: "mobilecheck.payer.with.a.long.address@example.test" },
+  });
+  for (const sequence of [1, 2, 3]) {
+    const id = `${P}_plan_charge_${sequence}`;
+    await prisma.clubCharge.upsert({
+      where: { id },
+      update: {},
+      create: {
+        id, organizationId: clubA, description: paymentPlan.description, amountCents: 3000, planId: paymentPlan.id, planSequence: sequence, dueDate: `2027-0${sequence}-05`,
+        ...(sequence === 1 ? { status: "PAID" as const, paidAt: new Date(), paidCents: 3121, refundedCents: 500, lastRefundedAt: new Date() } : {}),
+      },
+    });
+  }
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },
