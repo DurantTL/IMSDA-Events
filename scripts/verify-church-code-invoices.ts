@@ -10,8 +10,8 @@
  * - preparing is idempotent and race-safe: repeating it changes and writes nothing, four at once make one invoice and one
  *   draft, a change to the redemptions or the contact refreshes the SAME draft, and a draft never gets a number, a
  *   receivable, a delivery or an outbox message (automation prepares, a human finalizes);
- * - finalizing needs the Finalize invoices permission, refuses a draft that no longer matches the redemptions or a church
- *   with no billing contact, assigns the number exactly once (a retry returns the same number), and creates one receivable;
+ * - finalizing needs the Finalize invoices permission, refuses a draft that no longer matches the redemptions,
+ *   assigns the number exactly once (a retry returns the same number), and creates one receivable;
  * - after finalization a change to the redemptions starts a REVISION draft beside the finalized version, which stays as
  *   it was until the revision is finalized (-R1, the earlier version SUPERSEDED);
  * - the church report agrees with the ledger: who used the code, covered, invoiced, paid and owed, in cents, through a
@@ -286,7 +286,7 @@ async function main() {
   assert(detail && detail.shown.basis === "CHURCH_PROMO_CODES" && detail.snapshot.kind === "CHURCH_PROMO_CODES" && detail.churchDraftStale === false && detail.needsFinalizePermission, "the invoice detail loads, current, and needs the permission");
   assert(detail.currentContact?.email === EMAIL.tina, "the detail shows the church's current contact");
 
-  // ---- Finalizing is a named human action with a permission, and never for a stale draft or a church with no contact.
+  // ---- Finalizing is a named human action with a permission, and never for a stale draft.
   assert(code(await failure(finalize(created.versionId, { canFinalize: false }))) === "FINALIZE_PERMISSION_REQUIRED", "finalizing needs the Finalize invoices permission");
   assert((await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: created.versionId } })).status === "DRAFT", "a refused finalization changes nothing");
   const staleVictim = await redeem(ids.general, "CHURCHA", "CONFIRMED");
@@ -295,7 +295,6 @@ async function main() {
   assert(refreshedAgain.outcome === "REFRESHED" && refreshedAgain.amountDueCents === 8_734, "refreshed after another use");
   assert(code(await failure(finalize(created.versionId, { eventId: ids.other }))) === "VERSION_NOT_FOUND", "another event's version is not found");
   assert((await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: created.versionId } })).status === "DRAFT", "and it is still a draft");
-  assert(code(await failure(finalize(raced[0]!.versionId))) === "CONTACT_MISSING", "a church with no billing contact cannot be invoiced yet");
 
   const finalKey = key("fin-a");
   const finalized = await finalize(created.versionId, { idempotencyKey: finalKey });
@@ -382,6 +381,11 @@ async function main() {
   assert(code(await failure(discardInvoiceDraft({ eventId: ids.other, invoiceId: discardable.invoiceId, actorUserId: ids.staff }))) !== "none", "another event cannot discard it");
   const fresh = await prepare(ids.churchB);
   assert(fresh.outcome === "CREATED" && fresh.versionId !== discardable.versionId, "after a discard, preparing makes a fresh draft");
+  // A contact added to a church that had none makes its draft stale until it is refreshed.
+  await setOrganizationBillingContact({ organizationId: ids.churchB, contact: { name: "Bea Bookkeeper", email: `${P}.bea@contact.test`, phone: null, roleLabel: "Treasurer" }, actor: { id: ids.staff, globalRole: "SYSTEM_ADMIN" } });
+  assert(["CONTACT_STALE", "DRAFT_STALE"].includes(code(await failure(finalize(fresh.versionId)))), "a draft made before the contact was added is not finalized");
+  const withContact = await prepare(ids.churchB);
+  assert(withContact.outcome === "REFRESHED" && (await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: fresh.versionId } })).contactName === "Bea Bookkeeper", "refreshing picks up the new contact");
   assert((await getChurchCodeReport(ids.other)).rows.every((row) => row.invoicedCents === 0 && row.coveredCents === 0), "the other event's report is its own");
 
   // ---- Audit rows hold ids, counts and amounts only.

@@ -273,8 +273,6 @@ async function main() {
     const draftA = refreshed;
     const withoutPermission = await failure(invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftA.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-no`, confirm: true, canFinalizeInvoices: false }));
     assert(codeOf(withoutPermission) === "FINALIZE_PERMISSION_REQUIRED", "finalizing needs the Finalize invoices permission");
-    const noContact = await failure(invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: (await prisma.invoiceVersion.findFirstOrThrow({ where: { invoice: { id: otherFilled.invoiceId! }, status: "DRAFT" } })).id, actorUserId: ids.treasurer, idempotencyKey: `${P}-nocontact`, confirm: true, canFinalizeInvoices: true }));
-    assert(codeOf(noContact) === "CONTACT_MISSING", "a church with no billing contact cannot be finalized");
     const detail = await invoices.getInvoiceDetail(containerId, invoiceA.id);
     assert(detail && !detail.churchDraftStale && detail.currentContact?.email === `${P}.tina@contact.test`, "the invoice detail opens, is current, and carries the church's billing contact");
     const done = await invoices.finalizeInvoiceVersion({ eventId: containerId, versionId: draftA.id, actorUserId: ids.treasurer, idempotencyKey: `${P}-fin`, confirm: true, canFinalizeInvoices: true });

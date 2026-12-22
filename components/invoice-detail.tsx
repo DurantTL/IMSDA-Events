@@ -107,7 +107,11 @@ export function InvoiceDetailView({
         <p>
           <strong>{shown.organizationName}</strong>
           <br />
-          {contact ? <>{contact.name}{contact.roleLabel ? `, ${contact.roleLabel}` : ""} · {contact.email}{contact.verified ? "" : " · contact not verified"}</> : <>No billing contact on file. The invoice can be finalized without one; add one under Billing responsibility to email it.</>}
+          {contact ? <>{contact.name}{contact.roleLabel ? `, ${contact.roleLabel}` : ""} · {contact.email}{contact.verified ? "" : " · contact not verified"}</> : <>{shown.status !== "DRAFT"
+            ? "No billing contact when this version was finalized."
+            : detail.invoice.partyKind === "ORGANIZATION"
+              ? "No billing contact on file. The invoice can be finalized without one; add one under Billing responsibility to include them when you email it."
+              : "No billing contact. Add one under Billing responsibility, then regenerate the draft; it is needed to finalize."}</>}
           <br />
           <small>The contact as it was when this version was made{shown.status === "DRAFT" ? " (regenerate the draft to pick up changes)" : ""}.</small>
         </p>

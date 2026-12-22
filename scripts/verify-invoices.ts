@@ -492,6 +492,12 @@ async function main() {
   assert((await createInvoiceDrafts({ eventId: ids.eventF, actorUserId: ids.staff })).created === 1, "a group registration billed to a person gets a draft");
   const invF = await prisma.invoice.findFirstOrThrow({ where: { eventId: ids.eventF }, include: { versions: true } });
   assert(invF.groupKey === `person:${ids.holder}` && invF.invoiceGrouping === "PER_CHURCH" && invF.versions[0]!.contactEmail === `${P}.holder@contact.test`, "the person's group key is the same under either grouping");
+  // A person billed for a group still has to be addressable: with no email the draft cannot be finalized.
+  await prisma.person.update({ where: { id: ids.holder }, data: { normalizedEmail: null } });
+  await regenerateInvoiceDraft({ eventId: ids.eventF, invoiceId: invF.id, actorUserId: ids.staff });
+  assert(code(await failure(finalize(ids.eventF, invF.versions[0]!.id, key("noemail")))) === "CONTACT_MISSING", "a person with no email cannot be invoiced");
+  await prisma.person.update({ where: { id: ids.holder }, data: { normalizedEmail: `${P}.holder@contact.test` } });
+  await regenerateInvoiceDraft({ eventId: ids.eventF, invoiceId: invF.id, actorUserId: ids.staff });
   // Discard: the draft leaves the screens and counts; drafting again makes a fresh one; discarded rows are never reopened.
   const discarded = await discardInvoiceDraft({ eventId: ids.eventF, invoiceId: invF.id, actorUserId: ids.staff });
   const hiddenView = await getInvoicesView(ids.eventF);
