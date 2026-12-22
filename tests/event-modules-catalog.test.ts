@@ -36,6 +36,7 @@ const cardKeys: Record<EventModuleKey, string> = {
   recognitions: "recognitions",
   "constituency-session": "constituency-session",
   "wallet-passes": "wallet-passes",
+  "day-passes": "day-passes",
 };
 
 describe("event module catalog (#741)", () => {

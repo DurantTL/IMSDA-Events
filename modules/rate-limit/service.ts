@@ -9,8 +9,10 @@ import {
   type RateLimitConfiguration,
   type RateLimitOutcome,
 } from "@/modules/rate-limit/domain";
+import { logError } from "@/lib/logger";
 import {
   enforceRateLimitRules,
+  refundRateLimitRule,
   type RateLimitRule,
 } from "@/modules/rate-limit/repository";
 
@@ -491,6 +493,54 @@ export async function checkAttendeeSignInRateLimit(
       identifierHashes: [client, account],
     },
   ], configuration);
+}
+
+/**
+ * Day pass orders (#1706), two limits. Every request is an attempt and is charged against a loose budget. The tight
+ * budget counts only orders that were actually placed (an order holds passes before anything is paid), so a person who
+ * mistypes a form is not locked out, while a source that keeps placing orders is. Staff-set order limits are enforced
+ * separately, per buyer email, inside the sale itself.
+ */
+export const dayPassBudgets = { attempts: 40, placedClient: 8, placedClientEvent: 4, windowSeconds: fifteenMinutes } as const;
+
+function dayPassIdentities(request: Request, eventSlug: string, configuration: RateLimitConfiguration) {
+  const { client } = requestIdentities(request, configuration);
+  const event = hashRateLimitIdentifier("day-pass-event", eventSlug.trim().toLowerCase(), configuration);
+  return { client, event };
+}
+
+export async function checkDayPassAttemptRateLimit(request: Request, eventSlug: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = dayPassIdentities(request, eventSlug, configuration);
+  return evaluate([{ policy: "public.day-passes.attempts", limit: dayPassBudgets.attempts, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client] }], configuration);
+}
+
+function placedRules(request: Request, eventSlug: string, configuration: RateLimitConfiguration) {
+  const { client, event } = dayPassIdentities(request, eventSlug, configuration);
+  return [
+    { policy: "public.day-passes.placed.client", limit: dayPassBudgets.placedClient, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client] },
+    { policy: "public.day-passes.placed.client-event", limit: dayPassBudgets.placedClientEvent, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client, event] },
+  ];
+}
+
+/**
+ * Reserves one placed order before the sale runs: the charge and the check are one atomic step per rule, so simultaneous
+ * requests cannot all read the same count. `release()` gives the slot back (the order was a replay, was refused, or
+ * failed) and never throws. The outcome says whether the slot was granted; a refused request has already been given
+ * back, so refusals do not extend the wait.
+ */
+export async function reserveDayPassPlacedOrder(request: Request, eventSlug: string, now: Date = new Date()) {
+  const configuration = getRateLimitConfiguration();
+  const rules = placedRules(request, eventSlug, configuration).map((input) => rule(input, configuration));
+  const outcome = await enforceRateLimitRules(rules, { now });
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await Promise.all(rules.map((entry) => refundRateLimitRule(entry, { now }).catch((error) => logError("Unable to give back a day pass order slot", error))));
+  };
+  if (!outcome.allowed) await release();
+  return { outcome, release };
 }
 
 export async function checkPublicRegistrationRateLimit(

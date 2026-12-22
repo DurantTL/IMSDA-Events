@@ -37,6 +37,7 @@ page that replaced them.
 | `/events` | Anyone | Header: Events | Events open for registration |
 | `/events/[eventSlug]` | Anyone (published events) | An event card on Events | An event's public page |
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
+| `/events/[eventSlug]/day-passes` | Anyone (public events with Day passes switched on) | A link the conference shares | Buy day passes without naming each person; places an unpaid order held for a short time |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
 | `/clubs` | Anyone | Header: Club ministry | The club ministry page |
 | `/clubs/forms` | Anyone | Club forms on Club ministry | Public list of club forms |

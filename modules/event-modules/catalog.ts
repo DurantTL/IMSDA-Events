@@ -27,6 +27,7 @@ export const eventModuleKeys = [
   "recognitions",
   "constituency-session",
   "wallet-passes",
+  "day-passes",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -283,6 +284,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     routes: ["/more/wallet-passes"],
     features: ["wallet-pass-buttons"],
   },
+  {
+    key: "day-passes",
+    cardKey: "day-passes",
+    title: "Day passes",
+    description: "Sell passes for single days to people who are not registering, without naming each one. Staff with finance access set each pass's day, price and quantity and how long an unpaid order holds its passes, then record payments taken outside the site. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "content-sales",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/day-passes", "/events/[eventSlug]/day-passes"],
+    features: ["day-pass-sales"],
+  },
 ];
 
 /**
@@ -407,7 +420,7 @@ export function canEnableForEvent(
 }
 
 /** Modules a data check can keep on: with the data present, turning one off would change nothing. */
-export const dataForcedModuleKeys: readonly EventModuleKey[] = ["merchandise", "seminar-assignments"];
+export const dataForcedModuleKeys: readonly EventModuleKey[] = ["merchandise", "seminar-assignments", "day-passes"];
 
 /**
  * Merchandise and Seminar assignments also show when the event already has the
@@ -419,6 +432,7 @@ export const dataForcedModuleKeys: readonly EventModuleKey[] = ["merchandise", "
 export const dataDrivenReasons: Readonly<Partial<Record<EventModuleKey, string>>> = {
   merchandise: "On because this event has products.",
   "seminar-assignments": "On because this event has a ranked seminar choice.",
+  "day-passes": "On because this event has day pass orders.",
 };
 
 /** The modules that are on for every event with no stored row. */
