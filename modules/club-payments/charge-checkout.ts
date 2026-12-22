@@ -59,6 +59,8 @@ export type PublicChargeState =
   | { available: false; reason: PayBlockReason; message: string };
 
 export type PublicChargeView = {
+  /** Set only for a part of a payment plan (#2289): which payment this is, and the plan's paid and unpaid prices. */
+  plan?: { sequence: number; partCount: number; dueDate: string | null; paidCents: number; leftCents: number } | null;
   clubName: string;
   description: string;
   status: ClubChargeStatusKey;
@@ -113,6 +115,9 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
       paidCents: true,
       refundedCents: true,
       lastRefundedAt: true,
+      planId: true,
+      planSequence: true,
+      dueDate: true,
       organization: { select: { name: true, type: true, isActive: true } },
       cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true, provider: true, status: true, providerStatus: true }, take: 1 },
     },
@@ -136,7 +141,9 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
       : usable.provider === "PAYPAL"
         ? { available: true, provider: "PAYPAL", paypal: { mode: getPayPalPartnerConfiguration().mode } }
         : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
+  const plan = charge.planId ? await loadPlanProgress(charge.planId, charge.organizationId, charge.planSequence ?? 0, charge.dueDate) : null;
   return {
+    plan,
     clubName: charge.organization.name,
     description: charge.description,
     status: charge.status,
@@ -148,6 +155,14 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
     paypalCheckoutOpen: charge.cardAttempts.some((attempt) => attempt.provider === "PAYPAL" && attempt.status === "PROCESSING" && (attempt.providerStatus === "OPEN" || attempt.providerStatus === "APPROVED")),
     state: available,
   };
+}
+
+async function loadPlanProgress(planId: string, organizationId: string, sequence: number, dueDate: string | null): Promise<PublicChargeView["plan"]> {
+  const plan = await getPrisma().clubPaymentPlan.findFirst({ where: { id: planId, organizationId }, select: { partCount: true } });
+  if (!plan) return null;
+  const parts = await getPrisma().clubCharge.findMany({ where: { planId, organizationId }, select: { status: true, amountCents: true } });
+  const total = (status: ClubChargeStatusKey) => parts.reduce((sum, part) => sum + (part.status === status ? part.amountCents : 0), 0);
+  return { sequence, partCount: plan.partCount, dueDate, paidCents: total("PAID"), leftCents: total("OPEN") };
 }
 
 /** The provider of the club's live connection for a pay link, or null for an unknown link or no connection. */

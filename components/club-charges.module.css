@@ -22,3 +22,6 @@
 .linkText { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; user-select: all; }
 .empty { margin: 0; }
 .chip { justify-self: start; }
+.plan { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.parts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: max(var(--type-staff-floor, 0px), 0.875rem); color: var(--ink); }
+.field input[type="date"] { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }

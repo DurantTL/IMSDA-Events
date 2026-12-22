@@ -1,5 +1,6 @@
 "use client";
 
+import { formatLongDate } from "@/modules/calendar/domain";
 import Script from "next/script";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { EmailInput } from "@/components/email-input";
@@ -211,6 +212,13 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
     <>
       <p className={styles.club}>{view.clubName}</p>
       <p className={styles.what}>{view.description}</p>
+      {view.plan && (
+        <dl className={styles.amounts}>
+          <div className={styles.amountRow}><dt>Payment</dt><dd>{view.plan.sequence} of {view.plan.partCount}{view.plan.dueDate ? `, due ${formatLongDate(view.plan.dueDate)}` : ""}</dd></div>
+          <div className={styles.amountRow}><dt>Paid so far</dt><dd><Money cents={view.plan.paidCents} /></dd></div>
+          <div className={styles.amountRow}><dt>Left to pay</dt><dd><Money cents={view.plan.leftCents} /></dd></div>
+        </dl>
+      )}
       <dl className={styles.amounts}>
         <div className={styles.amountRow}><dt>Amount</dt><dd><Money cents={view.quote.amountCents} /></dd></div>
         {view.quote.surchargeCents > 0 && <div className={styles.amountRow}><dt>Card fee</dt><dd><Money cents={view.quote.surchargeCents} /></dd></div>}

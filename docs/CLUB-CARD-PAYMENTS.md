@@ -89,6 +89,19 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
    by the same code the webhook uses (paid, or failed and the charge freed), with the same account, location and amount
    checks. If Square cannot be reached, the attempt is left as it is.
 
+## Payment plans (#2289)
+
+A director or deputy can split an amount into 2 to 6 dated payments of at least $10 (`ClubPaymentPlan`), equal with leftover
+cents on the first. Each part is an ordinary `ClubCharge`, so paying, receipts, refunds and the ledger are unchanged. No card
+is saved and nothing is charged automatically.
+
+- The outbox sweep (`modules/club-payments/plan-emails.ts`, from 8 a.m. Central, at most 100 emails a run) emails a part's
+  pay link once its due date comes, and one reminder 7 days after that first email if it is still unpaid. Each email makes a
+  new link, which replaces any earlier one. A part is held, and tried again later, while a payment is being confirmed, the
+  club cannot take card payments, or email is not set up.
+- **Cancel unpaid payments** cancels every open part that has no payment being confirmed. Paid parts stay paid.
+- The payer's email address is cleared once no part is waiting to be paid.
+
 ## Refunds and ledger lines (#2095)
 
 8. **Refunds are made in the church's own Square dashboard**, never in this app. The same signed club webhook handles
