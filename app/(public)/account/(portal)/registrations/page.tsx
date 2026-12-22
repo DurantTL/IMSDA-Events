@@ -74,8 +74,9 @@ function CardActions({
   const requestCount = cancellation?.requests.length ?? 0;
   const hasAny = actions.continuePayment || actions.editContact || actions.cancellation || actions.details;
   const noPolicyNote = actions.cancellationUnavailable ? <CancellationUnavailableNote supportContact={registration.event.supportContact} /> : null;
+  const archivedNote = registration.event.readOnly ? <p className="attendee-reg-readonly">{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p> : null;
   if (!hasAny) {
-    if (registration.event.readOnly) return <p className="attendee-reg-readonly">{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>;
+    if (archivedNote) return archivedNote;
     if (noPolicyNote) return noPolicyNote;
     if (!actions.readOnlyHistory) return null;
     return (
@@ -88,6 +89,7 @@ function CardActions({
   }
   return (
     <>
+    {archivedNote}
     <div className="attendee-reg-actions" role="group" aria-label={`More for ${registration.event.name}`}>
       {actions.continuePayment && (
         <RegistrationActionDisclosure eventName={registration.event.name} label="Continue payment" hint={`${formatCents(registration.balanceCents)} remaining`}>
@@ -165,7 +167,7 @@ export default async function AttendeeRegistrationsPage({
   );
   const registrations = loaded.registrations;
   const cancellations = new Map(
-    await Promise.all(registrations.map(async (registration) => [registration.id, await cancellationFor(registration, editable && !registration.event.readOnly)] as const)),
+    await Promise.all(registrations.map(async (registration) => [registration.id, await cancellationFor(registration, editable)] as const)),
   );
 
   const { upcoming, past, cancelled } = splitRegistrationHistory(registrations);

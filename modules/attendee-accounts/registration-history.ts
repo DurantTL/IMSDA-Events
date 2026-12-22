@@ -89,9 +89,10 @@ export function registrationActions(
     view: true,
     continuePayment: editable && registration.payment.paymentEligible && registration.balanceCents > 0,
     editContact: editable && live,
-    cancellation: editable ? cancellation : null,
+    // Sent requests stay readable on an archived event; the panel itself offers nothing there.
+    cancellation: context.editable ? cancellation : null,
     cancellationUnavailable: editable && live && Boolean(context.cancellation?.noPolicy) && !context.cancellation?.available,
-    details: (live || registration.lifecycle === "CANCELLED") && registration.answerEditing.fields.length > 0,
+    details: (live || readOnly || registration.lifecycle === "CANCELLED") && registration.answerEditing.fields.length > 0,
     readOnlyHistory: !live,
   };
 }

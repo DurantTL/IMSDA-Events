@@ -14,6 +14,8 @@ type PublicResponsibleAdultProps = {
   view: RegistrationResponsibleAdultView;
   /** The event verifies every edit: shown, but changed through the verified route or the event team. */
   readOnly?: boolean;
+  /** The event is archived (#159): the recorded choices are shown and nothing can be saved. */
+  archived?: boolean;
 };
 
 type SaveState =
@@ -23,7 +25,7 @@ type SaveState =
   | { kind: "error"; message: string };
 
 /** "Responsible adult" on the private registration page (#131): the registrant can change the choice made on the form. */
-export function PublicResponsibleAdult({ token, view: initialView, readOnly = false }: PublicResponsibleAdultProps) {
+export function PublicResponsibleAdult({ token, view: initialView, readOnly = false, archived = false }: PublicResponsibleAdultProps) {
   const [view, setView] = useState(initialView);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [state, setState] = useState<SaveState>({ kind: "idle", message: "" });
@@ -32,7 +34,7 @@ export function PublicResponsibleAdult({ token, view: initialView, readOnly = fa
   // Shown value: the registrant's change, else what is recorded, else the only adult (preselected, never blank).
   const preselected = view.adults.length === 1 ? view.adults[0]!.attendeeId : (view.adults.find((adult) => adult.isAccountHolder) ?? view.adults[0])?.attendeeId ?? RESPONSIBLE_ADULT_NONE;
   const values = Object.fromEntries(view.minors.map((minor) => [minor.attendeeId, picks[minor.attendeeId] ?? minor.choice ?? preselected]));
-  const editable = !readOnly && view.minors.some((minor) => !minor.lockedByStaff);
+  const editable = !readOnly && !archived && view.minors.some((minor) => !minor.lockedByStaff);
 
   async function save(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
@@ -72,7 +74,7 @@ export function PublicResponsibleAdult({ token, view: initialView, readOnly = fa
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Minors on this registration</p>
         <h2 id="public_manage_responsible_adult_title">Responsible adult</h2>
-        <p>The adult on this registration who is responsible for each minor. Saving records your choice.</p>
+        <p>The adult on this registration who is responsible for each minor.{archived ? "" : " Saving records your choice."}</p>
       </div>
       <form onSubmit={save}>
         <ResponsibleAdultChoice
@@ -80,13 +82,15 @@ export function PublicResponsibleAdult({ token, view: initialView, readOnly = fa
           minors={view.minors.map((minor) => ({
             key: minor.attendeeId,
             name: minor.name,
-            locked: minor.lockedByStaff || readOnly,
-            lockNote: readOnly && !minor.lockedByStaff
+            locked: minor.lockedByStaff || readOnly || archived,
+            lockNote: archived
+              ? "This event is archived, so this can't be changed."
+              : readOnly && !minor.lockedByStaff
               ? "This event verifies every change. To change this, contact the event team."
               : minor.lockReason === "OTHER_REGISTRATION"
                 ? "Recorded on another registration. Contact the event team to change it."
                 : "Set by the event team. Contact them to change it.",
-            note: minor.choice === null ? "Not recorded yet — choose and save." : undefined,
+            note: minor.choice === null ? (archived ? "Not recorded." : "Not recorded yet — choose and save.") : undefined,
           }))}
           adults={view.adults.map((adult) => ({ key: adult.attendeeId, name: adult.name }))}
           values={values}

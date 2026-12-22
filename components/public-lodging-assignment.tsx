@@ -67,7 +67,8 @@ export function PublicLodgingAssignment({ token, initialAssignments, initialWait
 
     {entry ? <div>
       <h3>Lodging waitlist</h3>
-      {entry.status === "JOINED" ? <p>{`You are on the lodging waitlist for ${lodgingCategoryLabels[entry.category]} (${entry.partySize} ${entry.partySize === 1 ? "person" : "people"}${entry.roomCount > 1 ? `, ${entry.roomCount} rooms` : ""}). The event team will contact you if a place opens. Nothing is charged by being on the list.`}</p> : null}
+      {entry.status === "JOINED" ? <p>{`You ${readOnly ? "were" : "are"} on the lodging waitlist for ${lodgingCategoryLabels[entry.category]} (${entry.partySize} ${entry.partySize === 1 ? "person" : "people"}${entry.roomCount > 1 ? `, ${entry.roomCount} rooms` : ""}).${readOnly ? "" : " The event team will contact you if a place opens."} Nothing is charged by being on the list.`}</p> : null}
+      {entry.status === "OFFERED" && !entry.lapsed && readOnly ? <p>{`A place in ${lodgingCategoryLabels[entry.category]} was offered. It can't be answered here because this event is archived.`}</p> : null}
       {entry.status === "OFFERED" && !entry.lapsed && !readOnly ? <div role="status">
         <p><strong>{`A place may be available in ${lodgingCategoryLabels[entry.category]} for ${entry.partySize} ${entry.partySize === 1 ? "person" : "people"}${entry.roomCount > 1 ? ` in ${entry.roomCount} rooms` : ""}.`}</strong> {entry.offerExpiresAt ? `Please answer by ${new Date(entry.offerExpiresAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}.` : ""} Accepting does not charge anything by itself; the event team confirms your room.</p>
         <button type="button" className="primary-button" disabled={status.kind === "saving"} onClick={() => void send({ action: "accept" }, "Thank you. The event team will confirm your room.")}>Accept the place</button>

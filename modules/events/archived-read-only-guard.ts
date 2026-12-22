@@ -45,8 +45,8 @@ async function eventIdForCaller(target: ArchivedWriteTarget): Promise<string | n
       return membership && membership.status === "ACTIVE" ? target.eventId : null;
     }
     case "manageLink": {
-      const { authorizeRegistrationAccessToken } = await import("@/modules/public-access/repository");
-      return (await authorizeRegistrationAccessToken(target.token))?.eventId ?? null;
+      const { peekRegistrationAccessEventId } = await import("@/modules/public-access/repository");
+      return peekRegistrationAccessEventId(target.token);
     }
     case "attendeeRegistration": {
       const account = await signedInAttendee();
@@ -56,9 +56,20 @@ async function eventIdForCaller(target: ArchivedWriteTarget): Promise<string | n
     }
     case "clubEvent": {
       const { getRosterAccessState } = await import("@/modules/club-rosters/access");
-      if ((await getRosterAccessState(target.organizationId)).state !== "OPEN") return null;
-      const { clubMayUseEvent } = await import("@/modules/club-registrations/event-gate");
-      return (await clubMayUseEvent(target.organizationId, target.eventId)) ? target.eventId : null;
+      const access = await getRosterAccessState(target.organizationId);
+      if (access.state !== "OPEN" || !access.capabilities.registerForEvents) return null;
+      const { CLUB_EVENT_GATE, clubMayUseEvent } = await import("@/modules/club-registrations/event-gate");
+      if (!(await clubMayUseEvent(target.organizationId, target.eventId))) return null;
+      // Only an event this club could register for, or already has: the archive filter is the one part of the gate left out.
+      const { isPublished, audience, billingMode } = CLUB_EVENT_GATE;
+      const event = await getPrisma().event.findFirst({
+        where: {
+          id: target.eventId,
+          OR: [{ isPublished, audience, billingMode }, { clubRegistrations: { some: { organizationId: target.organizationId } } }],
+        },
+        select: { id: true },
+      });
+      return event?.id ?? null;
     }
     case "instructorClass": {
       const account = await signedInAttendee();

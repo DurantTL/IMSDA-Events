@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -1476,7 +1477,7 @@ export type RegistrantLodgingView = {
   enabled: boolean;
   canEdit: boolean;
   /** Why editing is closed: nothing to show when open. */
-  closedReason: "NOT_COLLECTED" | "DEADLINE_PASSED" | "REGISTRATION_NOT_ACTIVE" | "VERIFICATION_REQUIRED" | null;
+  closedReason: "NOT_COLLECTED" | "DEADLINE_PASSED" | "REGISTRATION_NOT_ACTIVE" | "VERIFICATION_REQUIRED" | "ARCHIVED" | null;
   /** TIERED events: accessibility needs can be set once; later changes go through the event team. */
   flagsLocked: boolean;
   /** Once registered, a change that alters the lodging charge goes to the event team instead of applying (never on a church-billed event). */
@@ -1569,7 +1570,10 @@ export async function getRegistrantLodgingView(input: { eventId: string; registr
     }));
   const active = (lodgingActiveRegistrationStatuses as readonly string[]).includes(own.status);
   const pastDeadline = isPastLodgingDeadline(context.deadlineDay, now, context.timezone);
-  const closedReason = !active ? "REGISTRATION_NOT_ACTIVE" as const
+  // An archived event's request is still shown, and cannot be changed (#159).
+  const event = await client.event.findUnique({ where: { id: input.eventId }, select: { archivedAt: true, isBillingContainer: true } });
+  const closedReason = isArchivedReadOnly(event) ? "ARCHIVED" as const
+    : !active ? "REGISTRATION_NOT_ACTIVE" as const
     : context.editPolicy === "VERIFY_EVERY_EDIT" ? "VERIFICATION_REQUIRED" as const
     : pastDeadline ? "DEADLINE_PASSED" as const : null;
 

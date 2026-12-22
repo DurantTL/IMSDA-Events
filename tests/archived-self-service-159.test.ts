@@ -3,7 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  event: { findUnique: vi.fn() },
+  event: { findUnique: vi.fn(), findFirst: vi.fn() },
   honorInstructorClass: { findFirst: vi.fn() },
   honorInstructor: { findFirst: vi.fn() },
   memberTransferRegistrationMove: { findUnique: vi.fn() },
@@ -11,7 +11,7 @@ const db = vi.hoisted(() => ({
 const access = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   findActiveMembership: vi.fn(),
-  authorizeRegistrationAccessToken: vi.fn(),
+  peekRegistrationAccessEventId: vi.fn(),
   getCurrentAttendee: vi.fn(),
   attendeeSignInStepPending: vi.fn(),
   authorizeAttendeeRegistration: vi.fn(),
@@ -25,12 +25,15 @@ vi.unmock("@/modules/events/archived-read-only");
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => db }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: access.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: access.findActiveMembership }));
-vi.mock("@/modules/public-access/repository", () => ({ authorizeRegistrationAccessToken: access.authorizeRegistrationAccessToken }));
+vi.mock("@/modules/public-access/repository", () => ({ peekRegistrationAccessEventId: access.peekRegistrationAccessEventId }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: access.getCurrentAttendee }));
 vi.mock("@/modules/attendee-accounts/portal-second-step", () => ({ attendeeSignInStepPending: access.attendeeSignInStepPending }));
 vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({ authorizeAttendeeRegistration: access.authorizeAttendeeRegistration }));
 vi.mock("@/modules/club-rosters/access", () => ({ getRosterAccessState: access.getRosterAccessState }));
-vi.mock("@/modules/club-registrations/event-gate", () => ({ clubMayUseEvent: access.clubMayUseEvent }));
+vi.mock("@/modules/club-registrations/event-gate", () => ({
+  clubMayUseEvent: access.clubMayUseEvent,
+  CLUB_EVENT_GATE: { isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" },
+}));
 vi.mock("@/modules/club-transfers/access", () => ({ requireStaffRegistrationMoveAccess: access.requireStaffRegistrationMoveAccess }));
 vi.mock("@/modules/checkin-stations/repository", () => ({ resolveStation: access.resolveStation }));
 
@@ -51,11 +54,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   db.event.findUnique.mockResolvedValue(archived);
   access.getCurrentSession.mockResolvedValue({ user: { id: "u1", globalRole: "SYSTEM_ADMIN" } });
-  access.authorizeRegistrationAccessToken.mockResolvedValue({ eventId: "e1" });
+  access.peekRegistrationAccessEventId.mockResolvedValue("e1");
   access.getCurrentAttendee.mockResolvedValue(account);
   access.attendeeSignInStepPending.mockResolvedValue(false);
   access.authorizeAttendeeRegistration.mockResolvedValue({ eventId: "e1", registrationId: "r1" });
-  access.getRosterAccessState.mockResolvedValue({ state: "OPEN" });
+  access.getRosterAccessState.mockResolvedValue({ state: "OPEN", capabilities: { registerForEvents: true } });
+  db.event.findFirst.mockResolvedValue({ id: "e1" });
   access.clubMayUseEvent.mockResolvedValue(true);
   access.requireStaffRegistrationMoveAccess.mockResolvedValue({ userId: "u1" });
   db.honorInstructorClass.findFirst.mockResolvedValue({ offering: { eventId: "e1" } });
@@ -68,8 +72,8 @@ const call = (method: string, pathname: string) =>
   withRequestContext(handler)(new Request(`https://events.imsda.test${pathname}`, { method }));
 
 const selfService: Array<[string, string, () => void]> = [
-  ["PATCH", "/api/public/manage/t0k3n", () => access.authorizeRegistrationAccessToken.mockResolvedValue(null)],
-  ["POST", "/api/public/manage/t0k3n/payment", () => access.authorizeRegistrationAccessToken.mockResolvedValue(null)],
+  ["PATCH", "/api/public/manage/t0k3n", () => access.peekRegistrationAccessEventId.mockResolvedValue(null)],
+  ["POST", "/api/public/manage/t0k3n/payment", () => access.peekRegistrationAccessEventId.mockResolvedValue(null)],
   ["PUT", "/api/attendee/registrations/r1/answers", () => access.authorizeAttendeeRegistration.mockResolvedValue(null)],
   ["POST", "/api/attendee/clubs/o1/events/e1/registration", () => access.getRosterAccessState.mockResolvedValue({ state: "SIGN_IN" })],
   ["DELETE", "/api/attendee/clubs/o1/events/e1/classes/waitlist/w1", () => access.clubMayUseEvent.mockResolvedValue(false)],
@@ -95,6 +99,28 @@ describe("self-service writes on an archived event (#159)", () => {
   it.each(selfService)("%s %s goes through when the event is not archived", async (method, pathname) => {
     db.event.findUnique.mockResolvedValue({ archivedAt: null, isBillingContainer: false });
     expect((await call(method, pathname)).status).toBe(200);
+  });
+
+  it.each([
+    ["a role that may not register", () => access.getRosterAccessState.mockResolvedValue({ state: "OPEN", capabilities: { registerForEvents: false } })],
+    ["an event the club has no part in", () => db.event.findFirst.mockResolvedValue(null)],
+  ])("gives %s the route's own answer for a club event", async (_name, deny) => {
+    deny();
+    expect((await call("POST", "/api/attendee/clubs/o1/events/e1/registration")).status).toBe(200);
+  });
+
+  it("looks up only published club events or ones the club is registered for", async () => {
+    await call("POST", "/api/attendee/clubs/o1/events/e1/registration");
+    expect(db.event.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: "e1",
+        OR: [
+          { isPublished: true, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" },
+          { clubRegistrations: { some: { organizationId: "o1" } } },
+        ],
+      },
+      select: { id: true },
+    });
   });
 
   it("lets the private link be read", async () => {
@@ -168,6 +194,16 @@ const NOT_CHECKED_CENTRALLY: Record<string, string> = {
   "admin/club-transfers/registration-moves/[moveId]/skip": "closes a pending to-do; no registration changes",
   "attendee/clubs/[organizationId]/team/invites/[inviteId]": "club team invite, not an event",
   "attendee/clubs/[organizationId]/team/invites/[inviteId]/resend": "club team invite, not an event",
+  "admin/club-forms/deletion-requests/[requestId]/approve": "club form record, not an event record",
+  "admin/club-forms/deletion-requests/[requestId]/decline": "club form record, not an event record",
+  "admin/module-requests/[requestId]/decision": "approving is refused where the request is decided; declining stays",
+  "attendee/clubs/[organizationId]/forms/deletion-requests/[requestId]/cancel": "club form record, not an event record",
+  "attendee/booth-leads": "refused in the exhibitor repository",
+  "attendee/booth-shares": "sharing is refused in the exhibitor repository; taking your own card back always works",
+  "attendee/networking/meetings": "refused in the networking repository",
+  "attendee/networking/profile": "refused in the networking repository; leaving always works",
+  "attendee/networking/safety": "refused in the networking repository; reporting always works",
+  "events/[eventId]/online-sessions/[sessionId]/link": "reads only",
   "events/[eventId]/archive": "the archive action",
   "events/[eventId]/unarchive": "must always work",
   "events/[eventId]/attendee-passes/resolve": "reads only",
@@ -215,7 +251,7 @@ describe("write routes that can reach an event are accounted for (#159)", () => 
     return files;
   };
   const writes = /export\s+(?:const|async function|function)\s+(POST|PUT|PATCH|DELETE)\b|export\s*\{[^}]*\b(POST|PUT|PATCH|DELETE)\b/g;
-  const reachesAnEvent = /\[(eventId|eventSlug|registrationId|offeringId|instructorId|moveId|inviteId)\]|^(public|webhooks|v1)\/|calendar\/events|manage\/\[token\]/;
+  const reachesAnEvent = /\[(eventId|eventSlug|registrationId|offeringId|instructorId|moveId|inviteId|requestId)\]|^(public|webhooks|v1)\/|^attendee\/(booth|networking)|calendar\/events|manage\/\[token\]/;
   const routes = walk("app/api")
     .map((file) => ({ route: path.relative("app/api", path.dirname(file)).split(path.sep).join("/"), source: readFileSync(file, "utf8") }))
     .filter(({ route, source }) => reachesAnEvent.test(route) && !route.startsWith("check-in-station/") && source.match(writes));

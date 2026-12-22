@@ -151,7 +151,10 @@ The Area Coordinator and TLT director event routes already refuse archived event
 - Staff writes outside `/api/events/`: calendar settings and date decisions, and approving a registration move (skipping
   one still works, so the list can be cleared).
 
-Private links and My registrations stay view-only: the pages show a notice and offer nothing to change. Public
+Private links and My registrations stay view-only: the pages show a notice and offer nothing to change. Cancellation
+requests, lodging preferences and rooms, uploaded files, responsible adults and group details stay readable. A module
+request can be declined but not approved, and a calendar item's link to the event can't be changed. Networking and booth
+sharing are refused in their repositories; leaving, withdrawing a shared card and reporting a person still work. Public
 registration, invitations, community, coordinator tools and the external API check-in already load only unarchived events.
 Payment provider webhooks are never refused, so money that moved is always recorded. Sending a private link again and
 email unsubscribe still work.

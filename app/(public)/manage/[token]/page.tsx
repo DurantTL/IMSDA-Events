@@ -115,7 +115,7 @@ export default async function PublicManagePage({
   ) ? await authorizeRegistrationAccessToken(token) : null;
   const responsibleAdults = responsibleAdultAccess ? await getRegistrationResponsibleAdultView(responsibleAdultAccess.registrationId) : null;
   // Lodging preferences (#199): only where the event collects them, for an active individual registration.
-  const lodging = !view.readOnly && responsibleAdultAccess && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
+  const lodging = responsibleAdultAccess && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
     ? await getRegistrantLodgingView({ eventId: responsibleAdultAccess.eventId, registrationId: responsibleAdultAccess.registrationId })
     : null;
   // Room assignments (#200): shown only after staff publish them for the event, and the lodging waitlist.
@@ -128,12 +128,12 @@ export default async function PublicManagePage({
     : null;
   // Cancellation requests (#170): offered for a registration the contact pays for, and always shown when one exists so a
   // request can be followed or withdrawn. A failure here must not take the page down.
-  const cancellationAccess = !view.readOnly && !view.isGroup && !view.isClub && !view.perPerson ? await authorizeRegistrationAccessToken(token) : null;
+  const cancellationAccess = !view.isGroup && !view.isClub && !view.perPerson ? await authorizeRegistrationAccessToken(token) : null;
   const cancellationView = cancellationAccess
     ? await getRegistrantRequestView({ registrationId: cancellationAccess.registrationId, eventId: cancellationAccess.eventId }).catch(() => null)
     : null;
   // File questions of the registration's form (#151). A failure here must not take the page down.
-  const uploadAccess = !view.readOnly && !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
+  const uploadAccess = !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
   const uploadFields = uploadAccess
     ? await getRegistrantUploadFields({ registrationId: uploadAccess.registrationId, eventId: uploadAccess.eventId }).catch(() => [])
     : [];
@@ -299,11 +299,11 @@ export default async function PublicManagePage({
               {group.experience && (
                 <GroupRegistrationEditor token={token} workspace={{ ...group, experience: group.experience }} />
               )}
-              {!group.experience && <p className="field-help">This registration can&apos;t be edited here right now. Contact the event team.</p>}
+              {!group.experience && !view.readOnly && <p className="field-help">This registration can&apos;t be edited here right now. Contact the event team.</p>}
             </section>
           )}
 
-          {!view.readOnly && group?.classes && group.classes.offerings.length > 0 && (
+          {group?.classes && group.classes.offerings.length > 0 && (
             <ClubClassPicker
               endpoint={`/api/public/manage/${encodeURIComponent(token)}/group/classes`}
               initialWorkspace={group.classes}
@@ -326,7 +326,7 @@ export default async function PublicManagePage({
 
           {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} />}
 
-          {!view.readOnly && responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} />}
+          {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} />}
 
           {view.answerEditing.fields.length > 0 && (
             <section className="public-manage-card">
@@ -341,7 +341,7 @@ export default async function PublicManagePage({
             </section>
           )}
 
-          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} />}
+          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} />}
 
           {attendeePassesAvailable && (
             <PublicAttendeePasses
@@ -450,12 +450,14 @@ export default async function PublicManagePage({
 
           <section className="public-manage-help-card">
             <span><CircleHelp size={23} aria-hidden="true" /></span>
-            <p className="public-registration-eyebrow">Need a different change?</p>
+            <p className="public-registration-eyebrow">{view.readOnly ? "Questions?" : "Need a different change?"}</p>
             <h2>Contact the event team</h2>
-            <p>
-              The event team can help with cancellations, attendee changes,
-              selections, payment questions, and refunds.
-            </p>
+            {!view.readOnly && (
+              <p>
+                The event team can help with cancellations, attendee changes,
+                selections, payment questions, and refunds.
+              </p>
+            )}
             {view.event.supportContact && (
               <strong>{view.event.supportContact}</strong>
             )}

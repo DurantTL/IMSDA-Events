@@ -1003,6 +1003,20 @@ export async function authorizeRegistrationAccessToken(
   };
 }
 
+/**
+ * The event a live private link belongs to, or null. Reads two columns and records nothing: no first-use or expiry
+ * entry, so it can run before a route's own checks (#159).
+ */
+export async function peekRegistrationAccessEventId(token: string, now = new Date()) {
+  if (!isRegistrationAccessToken(token)) return null;
+  const access = await getPrisma().registrationAccessToken.findUnique({
+    where: { tokenHash: hashOpaqueToken(token) },
+    select: { purpose: true, expiresAt: true, revokedAt: true, registration: { select: { eventId: true } } },
+  });
+  if (!access || access.purpose !== "MANAGE_REGISTRATION" || access.revokedAt || access.expiresAt.getTime() <= now.getTime()) return null;
+  return access.registration.eventId;
+}
+
 async function updateRegistrationContactWithClient(
   client: Prisma.TransactionClient,
   token: string,

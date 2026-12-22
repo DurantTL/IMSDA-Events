@@ -364,6 +364,12 @@ async function main() {
   const token = tokenOf(first.confirmation);
   const before = await group.getGroupRegistrationWorkspace(token, october);
   assert(before && before.event.edit.open, "the registration can be reopened while registration is open");
+  // An archived event (#159) still shows the group, with nothing to change.
+  await prisma.event.update({ where: { id: eventId }, data: { archivedAt: october } });
+  const archivedView = await group.getGroupRegistrationWorkspace(token, october);
+  await prisma.event.update({ where: { id: eventId }, data: { archivedAt: null } });
+  assert(archivedView && !archivedView.event.edit.open && archivedView.experience === null, "an archived event shows the group read-only");
+  assert(archivedView.registration.attendees.length === before.registration.attendees.length && !archivedView.classes?.open, "an archived event keeps the people and closes class choices");
   const keep = (index: number, age?: number) => {
     const person = before.registration.attendees[index];
     return { attendeeId: person.attendeeId, responses: { ...person.responses, ...(age === undefined ? {} : { attendee_age: age }) } };

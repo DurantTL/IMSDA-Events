@@ -150,6 +150,8 @@ export function CheckInStationScreen({
   /** Shown when the event is archived (#159): the server refuses anything that would save. */
   readOnlyNotice?: string;
 }) {
+  // An archived event (#159): lookups work; everything that would save is off.
+  const saveOff = Boolean(readOnlyNotice);
   const [mode, setMode] = useState<StationMode>("check-in");
   // The code box takes focus on first load only; coming back to the Check-in tab by keyboard keeps focus on the tab.
   const [switchedTabs, setSwitchedTabs] = useState(false);
@@ -739,7 +741,7 @@ export function CheckInStationScreen({
       {gateOn && <StationModeSwitch mode={mode} onChange={(next) => { setSwitchedTabs(true); setMode(next); }} />}
       {inGate && (
         <div role="tabpanel" id={stationModePanel("gate").id} aria-labelledby={stationModePanel("gate").tabId} tabIndex={0}>
-          <CheckInStationGate offline={offline} send={send} onStopped={markStopped} />
+          <CheckInStationGate offline={offline} send={send} onStopped={markStopped} saveOff={saveOff} />
         </div>
       )}
       {!inGate && <div className={styles.cisLayout} {...(gateOn ? { role: "tabpanel", id: stationModePanel("check-in").id, "aria-labelledby": stationModePanel("check-in").tabId, tabIndex: 0 } : {})}>
@@ -793,6 +795,7 @@ export function CheckInStationScreen({
             key={family.registrationId}
             family={family}
             canRecordPayments={canRecordPayments}
+            saveOff={saveOff}
             offline={offline}
             send={send}
             onPayment={({ payment, paymentHistory }) => setFamily((current) => (current
@@ -873,7 +876,7 @@ export function CheckInStationScreen({
                 ref={checkInButton}
                 type="button"
                 className={`primary-button ${styles.large}`}
-                disabled={busy !== "" || tickedCount === 0 || (reasonMissing && selectable.length > 0)}
+                disabled={saveOff || busy !== "" || tickedCount === 0 || (reasonMissing && selectable.length > 0)}
                 onClick={confirmCheckIn}
               >
                 {busy === "confirm" ? "Checking in..." : `Check in${tickedCount ? ` (${tickedCount})` : ""}`}
@@ -954,7 +957,7 @@ export function CheckInStationScreen({
                   type="button"
                   className={`secondary-button ${styles.large}`}
                   aria-label={`Undo check-in for ${row.name}`}
-                  disabled={undoing !== "" || offline}
+                  disabled={saveOff || undoing !== "" || offline}
                   onClick={() => undoCheckIn(row)}
                 >
                   {undoing === row.attendeeId ? "Undoing..." : "Undo"}
@@ -987,6 +990,7 @@ export function CheckInStationScreen({
 function PaymentPanel({
   family,
   canRecordPayments,
+  saveOff,
   offline,
   send: post,
   onPayment,
@@ -996,6 +1000,8 @@ function PaymentPanel({
 }: {
   family: StationFamily;
   canRecordPayments: boolean;
+  /** Nothing can be recorded on an archived event (#159). */
+  saveOff: boolean;
   offline: boolean;
   send: Send;
   onPayment: (update: MoneyUpdate) => void;
@@ -1213,7 +1219,7 @@ function PaymentPanel({
                     />
                   </>
                 )}
-                <button type="submit" className={`primary-button ${styles.large}`} disabled={busy || amountOver || offline}>
+                <button type="submit" className={`primary-button ${styles.large}`} disabled={saveOff || busy || amountOver || offline}>
                   {busy ? "Saving..." : method === "CASH" ? "Record cash received" : "Record check received"}
                 </button>
               </fieldset>
@@ -1221,7 +1227,7 @@ function PaymentPanel({
           )}
 
           {!squareOpen ? (
-            <button type="button" className={`secondary-button ${styles.large}`} onClick={openSquare} disabled={offline}>
+            <button type="button" className={`secondary-button ${styles.large}`} onClick={openSquare} disabled={saveOff || offline}>
               <Square aria-hidden="true" size={16} /> Paid by card in Square app
             </button>
           ) : (
