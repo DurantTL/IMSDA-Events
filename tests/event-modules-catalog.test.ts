@@ -38,6 +38,8 @@ const cardKeys: Record<EventModuleKey, string> = {
   "constituency-session": "constituency-session",
   "wallet-passes": "wallet-passes",
   "camp-store": "camp-store",
+  "exhibitor-leads": "exhibitors",
+  networking: "networking",
   "online-sessions": "online-sessions",
 };
 

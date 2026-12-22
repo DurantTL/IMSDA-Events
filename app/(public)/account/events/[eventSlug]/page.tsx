@@ -39,6 +39,7 @@ import {
   getAttendeeCommunity,
   getStaffCommunity,
 } from "@/modules/community/repository";
+import { hubNetworking } from "@/modules/networking/account-repository";
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
 import { formatInConferenceTime, formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
@@ -108,6 +109,7 @@ export default async function AttendeeEventHubPage({
   let hub: AttendeeEventHub;
   let staffPreviewEventId: string | null = null;
   let attendeeCommunity: NonNullable<Awaited<ReturnType<typeof getAttendeeCommunity>>> | null = null;
+  let networking: Awaited<ReturnType<typeof hubNetworking>> = null;
   let staffCommunity: NonNullable<Awaited<ReturnType<typeof getStaffCommunity>>> | null = null;
   if (staffPreview && staffSession.user) {
     const preview = await getStaffEventHubPreview(staffSession.user, eventSlug);
@@ -126,6 +128,7 @@ export default async function AttendeeEventHubPage({
     if (!attendeeHub) notFound();
     hub = attendeeHub;
     attendeeCommunity = await getAttendeeCommunity(attendeeSession.account, eventSlug);
+    networking = await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
   }
   // Event photos (#314): for the attendee's own session on a published event with the module on.
   const photosEventId = !staffPreview && attendeeSession.via === "attendee" ? await eventPhotosEventId(hub.event.slug) : null;
@@ -297,6 +300,25 @@ export default async function AttendeeEventHubPage({
               </section>
               <PhotoPermissionPanel endpoint={`/api/attendee/events/${encodeURIComponent(photosEventId)}/photo-permission`} />
             </>
+          )}
+
+          {networking && (
+            <section className="public-manage-card">
+              <div className="public-manage-card-heading">
+                <p className="public-registration-eyebrow">Networking</p>
+                <h2>Your meetings</h2>
+              </div>
+              {networking.meetings.length > 0 ? (
+                <ul>
+                  {networking.meetings.map((meeting) => (
+                    <li key={meeting.id}><span translate="no">{meeting.withName}</span>: {meeting.when} · {meeting.spot}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="public-manage-empty">{networking.joined ? "Accepted meetings appear here." : "Adults can join to find each other and ask to meet."}</p>
+              )}
+              <Link className="secondary-button" href={`/account/networking/${encodeURIComponent(networking.eventId)}`}>{networking.joined ? "Open networking" : "Join networking"}</Link>
+            </section>
           )}
 
           {attendeeCommunity && (
