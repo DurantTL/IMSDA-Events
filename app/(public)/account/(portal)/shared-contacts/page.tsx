@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { AccountPageBanner } from "@/components/account-page-banner";
+import { EmptyState } from "@/components/empty-state";
+import { SharedContactsList } from "@/components/shared-contacts-list";
+import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
+import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
+import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
+import { listOwnShares } from "@/modules/exhibitor-leads/account-repository";
+
+export const metadata: Metadata = { title: "Shared contacts", robots: { index: false, follow: false, nocache: true } };
+export const dynamic = "force-dynamic";
+
+/** What this person has shared with exhibitors, and the way to take it back (#87). Events with the tool off are not listed. */
+export default async function SharedContactsPage() {
+  const { account } = await getCurrentAttendee();
+  if (!account) redirect(await attendeeSignInRedirectPath());
+  await requireAttendeeSignInStep();
+  const shares = await listOwnShares(account);
+  return (
+    <>
+      <AccountPageBanner title="Shared contacts" />
+      <div className="account-page-body">
+        <section className="public-manage-card">
+          <h2>Exhibitors who can see your card</h2>
+          {shares.length === 0
+            ? <EmptyState action={{ label: "Back to Overview", href: "/account" }} actionClass="secondary-button" announce={false} canCreate title="You aren't sharing your card with anyone">Scan an exhibitor&apos;s booth code at an event to share it.</EmptyState>
+            : <SharedContactsList shares={shares} />}
+        </section>
+      </div>
+    </>
+  );
+}

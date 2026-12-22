@@ -13,6 +13,7 @@ import { AttendeeAuthReturn } from "@/components/attendee-sign-in-form";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { accountSignOutMode, otherWorkspaceContextsForAttendee } from "@/modules/access/workspace-contexts";
 import { isStaffSessionTimedOutForLinkedAttendee } from "@/modules/account-merge/staff-timeout";
+import { exhibitorNavFlags } from "@/modules/exhibitor-leads/account-repository";
 import { listInvitesForAccount } from "@/modules/club-imports/invites";
 import { listAccountBannerAnnouncements } from "@/modules/communications/account-banner";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -90,6 +91,10 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     : [[], false, [], false];
 
   const openClubInvite = await openClubInvitePromise;
+  // Exhibitor tabs (#87): only for someone listed on a booth, or who has shared their card. A failed lookup hides them.
+  const exhibitorTabs = chromeAccount
+    ? await exhibitorNavFlags(chromeAccount).catch(() => ({ boothLeads: false, sharedContacts: false }))
+    : { boothLeads: false, sharedContacts: false };
 
   const items = accountPortalNavItems({
     hasAccount: Boolean(chromeAccount),
@@ -97,6 +102,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     openClubInvite,
     areaCoordinator,
     actingRole: acting?.role ?? null,
+    ...exhibitorTabs,
     leaderDirectory: canViewLeaderDirectory({ enabled: leaderDirectorySwitch, directedRoles: clubs.map((club) => club.role), areaCoordinator }),
   });
   const workspaceMenuItems = workspaceMenuNavItems(items, acting?.role ?? null);

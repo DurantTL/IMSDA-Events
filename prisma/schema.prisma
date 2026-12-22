@@ -1328,6 +1328,7 @@ model AttendeeProfileChange {
  */
 model AttendeeAccount {
   id                 String                @id @default(cuid())
+  exhibitorLeads ExhibitorLead[]
   healthPrivacyAcknowledgments HealthPrivacyAcknowledgment[]
   profileChanges AttendeeProfileChange[] @relation("AttendeeProfileChangeAccount")
   profileChangesMade AttendeeProfileChange[] @relation("AttendeeProfileChangeActorAccount")
@@ -2165,6 +2166,8 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  exhibitors     Exhibitor[]
+  exhibitorLeads ExhibitorLead[]
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
@@ -3258,6 +3261,7 @@ model EventMembership {
 
 model Person {
   id              String   @id @default(cuid())
+  exhibitorLeads  ExhibitorLead[]
   tltProfile      TltProfile?
   masterGuideCandidates MasterGuideCandidate[]
   firstName       String
@@ -14426,4 +14430,73 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// An exhibitor at one event (#87). The booth link token lets a signed-in adult choose to share their own contact card; it grants nothing else.
+model Exhibitor {
+  id         String   @id @default(cuid())
+  eventId    String
+  name       String
+  /// Random, unguessable; staff print it as a QR code and can replace it.
+  boothToken String   @unique
+  linkActive Boolean  @default(true)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  event    Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  contacts ExhibitorContact[]
+  leads    ExhibitorLead[]
+
+  @@index([eventId])
+}
+
+/// A verified account email that may see this exhibitor's leads.
+model ExhibitorContact {
+  id          String   @id @default(cuid())
+  exhibitorId String
+  /// Lower-cased.
+  email       String
+  createdAt   DateTime @default(now())
+
+  exhibitor Exhibitor @relation(fields: [exhibitorId], references: [id], onDelete: Cascade)
+
+  @@unique([exhibitorId, email])
+  @@index([email])
+}
+
+enum ExhibitorFollowUpStatus {
+  NEW
+  CONTACTED
+  DONE
+}
+
+/// One person's choice to share their contact card with one exhibitor. Withdrawing clears every shared value and the exhibitor's note.
+model ExhibitorLead {
+  id                String                  @id @default(cuid())
+  exhibitorId       String
+  eventId           String
+  attendeeAccountId String
+  /// The registered person who was checked as an adult when sharing.
+  personId          String
+  sharedName        String?
+  sharedEmail       String?
+  sharedPhone       String?
+  sharedChurch      String?
+  consentedAt       DateTime
+  withdrawnAt       DateTime?
+  followUpStatus    ExhibitorFollowUpStatus @default(NEW)
+  followUpNote      String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  exhibitor       Exhibitor       @relation(fields: [exhibitorId], references: [id], onDelete: Cascade)
+  event           Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  attendeeAccount AttendeeAccount @relation(fields: [attendeeAccountId], references: [id], onDelete: Cascade)
+  person          Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([exhibitorId, attendeeAccountId])
+  @@index([attendeeAccountId])
+  @@index([personId])
+  @@index([eventId])
 }

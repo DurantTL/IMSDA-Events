@@ -1193,6 +1193,27 @@ export async function checkYouthMessagesRateLimit(
  * (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry, and the limits
  * only stop scripted hammering.
  */
+/**
+ * Exhibitor booth links and leads (#87): opening a booth link is held per client and per link; sharing, withdrawing,
+ * follow-up edits and downloads per client and per signed-in account.
+ */
+const exhibitorBudgets = { read: 60, share: 30, followUp: 300, export: 20 } as const;
+
+export async function checkExhibitorRateLimit(
+  request: Request,
+  subject: string,
+  operation: keyof typeof exhibitorBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier("exhibitor-leads-subject", subject, configuration);
+  const limit = exhibitorBudgets[operation];
+  return evaluate([
+    { policy: `exhibitor-leads.${operation}.client`, limit: limit * 2, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `exhibitor-leads.${operation}.subject`, limit, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
 export async function checkClubLettersRateLimit(
   request: Request,
   actorKey: string,

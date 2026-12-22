@@ -1,0 +1,98 @@
+.stack {
+  display: grid;
+  gap: 16px;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+  max-width: 34rem;
+}
+
+.form label {
+  display: grid;
+  gap: 4px;
+}
+
+.form input[type="text"],
+.form input[type="tel"],
+.form input[type="email"],
+.form select,
+.form textarea {
+  min-height: 44px;
+  width: 100%;
+}
+
+.help {
+  margin: 4px 0 0;
+}
+
+.form label.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.form label.check input {
+  width: 20px;
+  height: 20px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions > * {
+  min-height: 44px;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.item h2,
+.item h3 {
+  margin: 0;
+  font-size: max(var(--type-staff-floor, 0px), 1rem);
+}
+
+.item p {
+  margin: 0;
+}
+
+.sign {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.qr {
+  width: min(100%, 280px);
+  height: auto;
+}
+
+.address {
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  .noPrint {
+    display: none;
+  }
+}

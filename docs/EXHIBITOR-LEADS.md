@@ -1,0 +1,41 @@
+# Exhibitor lead capture (#87)
+
+An optional event module, "Exhibitor lead capture". It is off until a system administrator turns it on for an event.
+While it is off, its pages and routes are unavailable.
+
+## How it works
+
+1. An event administrator or system administrator adds exhibitors under **Exhibitors**, lists the account emails that
+   may see each exhibitor's leads, and prints the booth sign (a QR code holding a private link).
+2. An attendee scans it, signs in, sees exactly what would be shared, and chooses. Nobody scans attendees.
+3. An exhibitor contact signs in to their attendee account and opens **Booth leads**.
+
+## What is shared
+
+- Always: name and email, from the attendee account.
+- Only if the person ticks them: a phone number and a church name, as typed on that screen.
+- Nothing else from the registration.
+
+## Who sees it
+
+- The exhibitor's listed contacts see that exhibitor's cards, their own follow-up status and note, and a CSV.
+- Staff see how many people shared with each exhibitor, not who. An event administrator does choose the contact
+  emails, so whoever they list can see the cards.
+
+## Who may share
+
+Adults only, checked on the server when sharing. The account must match an attendee on a submitted, confirmed or
+waitlisted registration for the event: the person the account is linked to, or a person whose own email is the
+account's verified email. Being the family's registration contact is not enough. At least one of the birth date,
+stated age or attendee type must show 18 or older at the event's start and none may show younger; unknown is refused.
+The rule is `modules/event-adults/`, shared with later networking work.
+
+## Taking it back
+
+The attendee can stop sharing at any time (booth page or **Shared contacts**). The exhibitor no longer sees the card,
+and the stored values and the exhibitor's note are cleared. Anonymizing a person does the same and removes their email from exhibitor contacts. A CSV already
+downloaded cannot be recalled.
+
+## Retention
+
+How long cards are kept has not been decided.

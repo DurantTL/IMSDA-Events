@@ -26,6 +26,7 @@ export const eventModuleKeys = [
   "baptism-follow-up",
   "recognitions",
   "constituency-session",
+  "exhibitor-leads",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -269,6 +270,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/constituency-session"],
     features: ["constituency-delegate-list"],
+  },
+  {
+    key: "exhibitor-leads",
+    cardKey: "exhibitors",
+    title: "Exhibitor lead capture",
+    description: "Give each exhibitor a booth QR code. A signed-in adult attendee scans it and chooses to share their contact card. Nobody scans attendees. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/exhibitors", "/account/booth", "/account/booth-leads", "/account/shared-contacts"],
+    features: ["exhibitor-booth-links"],
   },
 ];
 

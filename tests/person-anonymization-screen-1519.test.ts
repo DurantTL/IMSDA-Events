@@ -30,8 +30,10 @@ import { ANONYMIZATION_CONFIRMATION_WORD as FORM_WORD, ANONYMIZATION_REASON_MIN 
 const person = { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() };
 const user = { findUnique: vi.fn() };
 const personMatchCandidate = { updateMany: vi.fn() };
+const exhibitorLead = { updateMany: vi.fn() };
+const exhibitorContact = { deleteMany: vi.fn() };
 const personAnonymization = { create: vi.fn() };
-const tx = { $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization };
+const tx = { $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead };
 
 const post = (body: unknown, personId = "person-1") =>
   (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
@@ -109,7 +111,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row is written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["person", "user", "personMatchCandidate", "personAnonymization"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });
