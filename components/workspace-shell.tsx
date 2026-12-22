@@ -10,6 +10,7 @@ import { eventPermissions } from "@/modules/access/permissions";
 import { findSwitchableAttendeeAccountForStaff } from "@/modules/attendee-accounts/current-attendee";
 import { disabledModuleCardKeys } from "@/modules/event-modules/catalog";
 import { moduleStatesByEvent } from "@/modules/event-modules/service";
+import { eventsWithOpenReports } from "@/modules/networking/staff-repository";
 import { staffClubFormsAccess } from "@/modules/club-forms/access";
 import { countWaitingNewClubApplications } from "@/modules/club-applications/repository";
 import { eventsNeedingModuleState } from "@/modules/event-modules/shell-scope";
@@ -47,6 +48,8 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
   // other event `hiddenCardKeys` is left out and the launcher lists the universal
   // tools only, with the link to the Event modules page for the rest.
   const modulesByEvent = await moduleStatesByEvent(eventsNeedingModuleState(events, defaultEventId));
+  // A networking report keeps its page in the menus after the module is turned off (#87).
+  const openReportEvents = await eventsWithOpenReports([...modulesByEvent.keys()]).catch(() => new Set<string>());
   // Club forms (#610): one answer per user, from the same helper `resolveStaffViewer`
   // uses (system admin, or EVENT_ADMIN of any event that has not ended).
   // The admin role switcher (#1225): the roles held (read from the database now, so a revoke applies at once) and what is
@@ -88,7 +91,9 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
     archived: event.archivedAt !== null,
     permissions: permissionsByEvent.get(event.id) ?? [],
     clubEvent: event.audience === "CLUB",
-    hiddenCardKeys: modulesByEvent.has(event.id) ? [...disabledModuleCardKeys(modulesByEvent.get(event.id)!.effective)] : undefined,
+    hiddenCardKeys: modulesByEvent.has(event.id)
+      ? [...disabledModuleCardKeys(modulesByEvent.get(event.id)!.effective)].filter((key) => key !== "networking" || !openReportEvents.has(event.id))
+      : undefined,
     dataPresentModules: modulesByEvent.has(event.id) ? [...(modulesByEvent.get(event.id)!.dataPresent ?? [])] : undefined,
     removableModules: isSystemAdmin && modulesByEvent.has(event.id) ? removableModuleKeys(modulesByEvent.get(event.id)!) : undefined,
     clubFormsAccess,
