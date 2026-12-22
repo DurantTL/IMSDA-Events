@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { BackgroundCheckBadge } from "@/components/background-check-flags";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
+import { NameLabelLink } from "@/components/name-label-link";
 import { SterlingCheckInOverride } from "@/components/sterling-check-in-override";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 import { formatPersonName } from "@/lib/person-name";
@@ -159,6 +160,7 @@ export function CheckInSelectedPanel({
             Issue keys and items
           </Link>
         )}
+        <NameLabelLink attendeeId={arrival.id} eventId={eventId} name={name} />
       </section>
       <button className={`secondary-button ${styles.panelNext}`} onClick={onNextPerson} type="button">Next person</button>
       <p className={styles.panelNote}>A scanned form, roster, session or meal code never checks anyone in.</p>

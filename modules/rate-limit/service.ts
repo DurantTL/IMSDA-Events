@@ -575,6 +575,8 @@ export const publicManageBudgets = {
   read: { client: 600, token: 120, clientToken: 60 },
   update: { client: 30, token: 20, clientToken: 10 },
   pass: { client: 3000, token: 600, clientToken: 300 },
+  // Joining an online session (#86): a whole crowd may press Join at the same minute, often from one campus address.
+  join: { client: 3000, token: 600, clientToken: 300 },
   // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB.
   upload: { client: 30, token: 20, clientToken: 15 },
 } as const;
@@ -1189,6 +1191,52 @@ export async function checkYouthMessagesRateLimit(
 }
 
 /**
+ * Attendee event tools (#87). A whole crowd at one event can share one network address, so the per-client budget is
+ * crowd-sized and the tight limit is the one per signed-in account. Taking something back has its own budget, so other
+ * activity never uses it up.
+ */
+const exhibitorBudgets = {
+  read: { client: 3000, account: 60 },
+  share: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  followup: { client: 3000, account: 300 },
+  export: { client: 200, account: 20 },
+} as const;
+
+/** Meeting requests and reports are held tightest. */
+const networkingBudgets = {
+  request: { client: 600, account: 20 },
+  respond: { client: 3000, account: 100 },
+  profile: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  safety: { client: 600, account: 20 },
+} as const;
+
+async function checkAttendeeToolRateLimit(
+  request: Request,
+  accountId: string,
+  tool: "exhibitor-leads" | "networking",
+  operation: string,
+  budget: { client: number; account: number },
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier(`${tool}-subject`, accountId, configuration);
+  return evaluate([
+    { policy: `${tool}.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `${tool}.${operation}.subject`, limit: budget.account, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
+export async function checkExhibitorRateLimit(request: Request, accountId: string, operation: keyof typeof exhibitorBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "exhibitor-leads", operation, exhibitorBudgets[operation]);
+}
+
+export async function checkNetworkingRateLimit(request: Request, accountId: string, operation: keyof typeof networkingBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "networking", operation, networkingBudgets[operation]);
+}
+
+/**
  * A club leader adding, changing or deleting a fill-in letter or certificate (#1708): per client, per signed-in leader
  * (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry, and the limits
  * only stop scripted hammering.
@@ -1231,6 +1279,26 @@ export async function checkClubUnitsRateLimit(
 }
 
 /**
+ * A club leader adding, changing or deleting a unit scoring item, or saving a meeting's unit scores (#494): per client, per
+ * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry.
+ */
+export async function checkClubUnitScoringRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-unit-scoring-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-unit-scoring-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-unit-scoring.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-unit-scoring.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-unit-scoring.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
  * A club leader adding, changing or deleting an equipment item, lending it or taking it back (#1699): per client, per
  * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry,
  * and the limits only stop scripted hammering.
@@ -1248,6 +1316,27 @@ export async function checkClubEquipmentRateLimit(
     { policy: "club-equipment.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "club-equipment.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-equipment.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * A club leader uploading or deleting a club document (#1708): per client, per signed-in leader (an attendee account, or a
+ * staff user acting as director), and per club. Smaller than data entry elsewhere: each upload is up to 10 MB, and the limits
+ * only stop scripted hammering.
+ */
+export async function checkClubDocumentsRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-documents-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-documents-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-documents.write.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-documents.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-documents.write.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
   ], configuration);
 }
 
@@ -1739,6 +1828,39 @@ export async function checkVisitingClubLinkRateLimit(request: Request, token: st
   ], configuration);
 }
 
+/**
+ * A request through an event's shared visiting club link (#2292). Many directors use one link, some from one network,
+ * so the tight limit is per account and the per-client one leaves room for a rush.
+ */
+export async function checkVisitingClubSharedSubmitRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-submit.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-submit.account",
+      limit: 10,
+      windowSeconds: oneHour,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
+/** Opening the shared link (#2292). No per-link limit: every director opens the same one. */
+export async function checkVisitingClubSharedLinkRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-link.client", limit: 600, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-link.account",
+      limit: 60,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
 /** An administrator's "Send verification email": a few per account per hour, and a ceiling per administrator. */
 export async function checkAdminVerificationEmailRateLimit(actorUserId: string, accountId: string) {
   const configuration = getRateLimitConfiguration();
@@ -1952,4 +2074,62 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
     { policy: "club-made-form.csv.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
   ], configuration);
+}
+
+/** Requests one outside API key may make (#124). */
+export const externalApiKeyBudget = { limit: 120, windowSeconds: 60 } as const;
+
+export async function checkExternalApiKeyRateLimit(apiKeyId: string) {
+  const configuration = getRateLimitConfiguration();
+  const key = hashRateLimitIdentifier("external-api-key", apiKeyId, configuration);
+  return evaluate([{
+    policy: "external-api.key",
+    ...externalApiKeyBudget,
+    identifierHashes: [key],
+  }], configuration);
+}
+
+/**
+ * How often a refused API request is written to the audit log: per key and reason, with every unrecognised key counted
+ * together, so the number of buckets and entries stays small whatever is sent.
+ */
+export async function checkExternalApiFailureRecordRateLimit(apiKeyId: string | null, reason: string) {
+  const configuration = getRateLimitConfiguration();
+  const subject = hashRateLimitIdentifier("external-api-failure", `${apiKeyId ?? "unknown"}:${reason}`, configuration);
+  return evaluate([{
+    policy: "external-api.failure-record",
+    limit: 3,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [subject],
+  }], configuration);
+}
+
+/**
+ * How often a successful API read (once per key, event and resource) or a refused API check-in (a few per key) is
+ * written to the audit log (#238).
+ */
+export async function checkExternalApiAccessRecordRateLimit(apiKeyId: string, subject: string, limit: number) {
+  const configuration = getRateLimitConfiguration();
+  const hashed = hashRateLimitIdentifier("external-api-access", `${apiKeyId}:${subject}`, configuration);
+  return evaluate([{
+    policy: "external-api.access-record",
+    limit,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [hashed],
+  }], configuration);
+}
+
+/**
+ * Failed API authentications from one address (#238), found the same way as for other public routes. Only failures are
+ * counted, so a good key is never held back by someone else's bad ones.
+ */
+export async function checkExternalApiFailedAuthRateLimit(request: Request) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([{
+    policy: "external-api.failed-auth.client",
+    limit: 30,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [client],
+  }], configuration);
 }

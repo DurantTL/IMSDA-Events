@@ -97,6 +97,9 @@ export async function findPreviewEventAsset(eventId: string, assetId: string) {
       OR: [
         { links: { some: { section: { eventId } } } },
         { blockRefs: { some: { section: { eventId } } } },
+        // The logo and header photo of the published look, which the event website draws (#2288).
+        { themeLogoVersions: { some: { eventId, status: "PUBLISHED" } } },
+        { themeHeroVersions: { some: { eventId, status: "PUBLISHED" } } },
       ],
     },
     select: { displayName: true, contentType: true, storageKey: true },

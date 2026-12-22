@@ -1,0 +1,9 @@
+/* Event, session and room names wrap on a phone instead of pushing the page sideways. */
+ul.list li > a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+ul.list li > a > span {
+  min-width: 0;
+}

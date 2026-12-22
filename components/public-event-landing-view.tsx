@@ -9,6 +9,12 @@ import {
   Paperclip,
 } from "lucide-react";
 import { PublicSiteBar } from "@/components/public-site-bar";
+import { EventWebsiteHeader } from "@/components/event-website-header";
+import { RegistrationBannerStrip } from "@/components/registration-branding";
+import { resizedRegistrationBrandingImages } from "@/components/registration-branding-urls";
+import { RegistrationThemeScope } from "@/components/registration-theme-scope";
+import { eventWebsiteAnchorId, resolveEventWebsiteMenu } from "@/modules/events/website";
+import { registrationThemeStyle, resolveRegistrationBranding, resolveRegistrationTheme } from "@/modules/registration-themes/resolve";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
 import { calendarDateIn } from "@/modules/calendar/domain";
@@ -16,6 +22,7 @@ import { activeNotices, splitVerse } from "@/modules/site-content/hub-content-do
 import type { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import type { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import type { PublicEventLanding } from "@/modules/events/public-repository";
+import type { PublicOnlineSchedule } from "@/modules/online-sessions/attendee-view";
 import type { ReactNode } from "react";
 import { EventInfoCards } from "@/components/event-info-cards";
 import {
@@ -54,6 +61,7 @@ export function PublicEventLandingView({
   contact = null,
   preview = false,
   banner = null,
+  onlineSchedule = null,
 }: {
   landing: PublicEventLanding;
   hubContent: HubContent;
@@ -65,6 +73,8 @@ export function PublicEventLandingView({
   /** A preview counts no page view and offers no share link. */
   preview?: boolean;
   banner?: ReactNode;
+  /** Online sessions (#86): format, titles and times only. Never a link, provider, fallback or recording. */
+  onlineSchedule?: PublicOnlineSchedule | null;
 }) {
   const verse = hubContent.footer.verse ? splitVerse(hubContent.footer.verse) : null;
 
@@ -106,6 +116,22 @@ export function PublicEventLandingView({
   const soleHref = pathCount === 1
     ? (landing.forms[0]?.href ?? landing.generalLink?.href ?? landing.groupRegistration?.href ?? null)
     : null;
+  const helpShown = !hideSidebarHelp || Boolean(landing.links.detailsUrl);
+  // The event website (#2288): the event's own header, menu, colors, fonts, logo and header photo. Everything comes from
+  // the published registration look and a validated menu; with no website settings the page is the standard one.
+  const website = landing.website ?? null;
+  const themeStyle = website ? registrationThemeStyle(resolveRegistrationTheme(website.theme)) : undefined;
+  const branding = website ? resizedRegistrationBrandingImages(resolveRegistrationBranding(website.theme), assetUrl) : undefined;
+  const menu = website
+    ? resolveEventWebsiteMenu(website.menu, landing.contentSections, {
+      registerHref: showPaths ? "#registration-options" : "#event-status-title",
+      // A club event's own "Need help?" card carries the contact, so it wins.
+      helpHref: autoCards?.help ? "#auto-info-help-title" : helpShown ? "#public-event-help-title" : null,
+    })
+    : [];
+  const anchors = website !== null;
+  const anchorId = (sectionId: string) => (anchors ? eventWebsiteAnchorId(sectionId) : undefined);
+
   const cardCta = (href: string) => (
     pathCount > 1 ? (
       <Link className="public-event-form-cta" href={href}>
@@ -184,6 +210,7 @@ export function PublicEventLandingView({
             <section
               className="public-event-prose"
               aria-labelledby={`public-event-information-${sectionIndex}`}
+              id={anchorId(section.id)}
               key={section.id}
             >
               <header className="public-event-content-heading">
@@ -226,7 +253,7 @@ export function PublicEventLandingView({
 
   // Help and contact: a quiet section at the end of the page (#1205). A club event's auto "Need help?" card already
   // carries the same contact, so the section drops it then (#1005).
-  const helpSection = (!hideSidebarHelp || landing.links.detailsUrl) ? (
+  const helpSection = helpShown ? (
     <section className="public-event-help-section" aria-labelledby="public-event-help-title">
       <h2 id="public-event-help-title">Need help?</h2>
       {!hideSidebarHelp && (
@@ -244,9 +271,11 @@ export function PublicEventLandingView({
     </section>
   ) : null;
 
-  return (
-    <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}`}>
-      <PublicSiteBar current="events" currentKind="location" />
+  const page = (
+    <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}${website ? ` ${styles.website}` : ""}`}>
+      {website
+        ? <EventWebsiteHeader eventName={landing.event.name} logo={branding?.logo} menu={menu} />
+        : <PublicSiteBar current="events" currentKind="location" />}
       {!preview && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
       <SiteNoticesView notices={activeNotices(hubContent, calendarDateIn(new Date()))} />
       <TranslateHint />
@@ -261,6 +290,8 @@ export function PublicEventLandingView({
           Full event details <ExternalLink size={15} aria-hidden="true" />
         </a>
       )}
+      {/* The look's header photo, unless the page has its own header banner block. */}
+      {branding?.hero && !bannerShown && <div className={styles.websitePhoto}><RegistrationBannerStrip /></div>}
       {/* The header banner (#816) comes first and owns the page's h1. With one, the event
           header below is a plain details row with no second title or hero (#1004); without
           a banner nothing changes. */}
@@ -295,6 +326,22 @@ export function PublicEventLandingView({
       )}
 
       {statusBlock}
+
+      {onlineSchedule && (
+        <section aria-labelledby="public-online-title" className={styles.online}>
+          <h2 id="public-online-title">Online sessions</h2>
+          <p>{onlineSchedule.formatLabel}. Registered attendees join from their registration page.</p>
+          {onlineSchedule.sessions.length === 0 ? (
+            <p>Session times haven&apos;t been added yet. Check back closer to the event.</p>
+          ) : (
+            <ul>
+              {onlineSchedule.sessions.map((session) => (
+                <li key={session.id}><strong>{session.title}</strong> <span>{session.whenLabel}</span></li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <ClubDirectorSignInNotice
         event={{
@@ -351,7 +398,7 @@ export function PublicEventLandingView({
         </section>
       )}
 
-      <EventInfoCards sections={landing.contentSections} eventSlug={landing.event.slug} assetHref={assetUrl} placement="page" />
+      <EventInfoCards sections={landing.contentSections} eventSlug={landing.event.slug} assetHref={assetUrl} placement="page" anchors={anchors} />
 
       {resourceSections.map((section, sectionIndex) => {
         const headingId = `public-event-resources-${sectionIndex}`;
@@ -359,6 +406,7 @@ export function PublicEventLandingView({
           <section
             className="public-event-resources"
             aria-labelledby={headingId}
+            id={anchorId(section.id)}
             key={section.id}
           >
             <header className="public-event-content-heading">
@@ -406,6 +454,7 @@ export function PublicEventLandingView({
         event={landing.event}
         nowMs={landing.renderedAtMs}
         sanitizedHtml={sanitizedHtmlBySection(landing.contentSections)}
+        anchors={anchors}
       />
       {/* The frames' Content-Security-Policy applies only to a full page load. */}
       {landing.contentSections.some((section) => section.kind === "EMBED" && section.placement !== "REGISTRATION_FORM") && (
@@ -424,5 +473,11 @@ export function PublicEventLandingView({
       </footer>
       </div>
     </main>
+  );
+  // With no look to apply (or no website) the scope adds nothing to the page.
+  return (
+    <RegistrationThemeScope style={themeStyle} images={branding?.hero && website ? { hero: branding.hero } : null}>
+      {page}
+    </RegistrationThemeScope>
   );
 }

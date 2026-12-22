@@ -1,7 +1,7 @@
 import { makeSearchMatcher } from "@/lib/search-match";
 import { isCalendarDate } from "@/modules/calendar/domain";
 import { clubYearMonths } from "@/modules/club-reports/domain";
-import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { anyClassLabel } from "@/modules/club-rosters/domain";
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
@@ -233,7 +233,7 @@ export const CLUB_HONORS_CSV_HEADERS = ["Last name", "First name", "Honor", "Sta
 export function clubHonorsCsv(rows: readonly ClubHonorsRow[]) {
   const out: Array<Array<string | number>> = [[...CLUB_HONORS_CSV_HEADERS]];
   for (const row of rows) {
-    const className = row.classLevel ? (clubClassLevelLabels[row.classLevel as keyof typeof clubClassLevelLabels] ?? row.classLevel) : "";
+    const className = anyClassLabel(row.classLevel);
     if (row.honors.length === 0) {
       out.push([row.lastName, row.firstName, "", "", "", className]);
       continue;

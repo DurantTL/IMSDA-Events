@@ -28,12 +28,15 @@ export function clubPortalNavItems({
   role,
   capabilities,
   clubTools = false,
+  teaching = false,
 }: {
   base: string;
   role: string;
   capabilities: ClubCapabilities;
   /** The club has an optional feature on that this role can open (#2104). The tab is a link only; each page still checks. */
   clubTools?: boolean;
+  /** The signed-in person teaches a class or has a teaching invite waiting (`hasTeachingAssignment`): adds a "Teaching" pill under Events. */
+  teaching?: boolean;
 }): AccountNavItem[] {
   // Honors, Orders (with supplies on hand) and Class tracking all open on the roster's own gate (#486, #531, #487, #497, #532).
   const roster = capabilities.roster;
@@ -52,7 +55,12 @@ export function clubPortalNavItems({
   return [
     { href: base, label: "Home" },
     ...tabWithPills({ label: "Roster", group: "People", hideGroupLabel: true }, rosterPills),
-    { href: `${base}/events`, label: "Events", matchChildren: true, group: "Events", hideGroupLabel: true },
+    // "Teaching" is the person's own classes, not the club's, so it opens the instructor pages outside the club.
+    // A pill under Events, so the menu keeps its seven tabs (rule L15).
+    ...tabWithPills({ label: "Events", group: "Events", hideGroupLabel: true }, [
+      { href: `${base}/events`, label: "Events", matchChildren: true },
+      ...(teaching ? [{ href: "/account/instructor", label: "Teaching" }] : []),
+    ]),
     ...tabWithPills({ label: "Records", group: "Records", hideGroupLabel: true }, recordsPills),
     // Supplies on hand live inside Orders (#654), so there is no separate Supplies entry.
     ...(roster ? [{ href: `${base}/orders`, label: "Orders", matchChildren: true, group: "Orders", hideGroupLabel: true }] : []),
@@ -71,8 +79,8 @@ export function flattenNavItems(items: readonly AccountNavItem[]): AccountNavIte
   return items.flatMap((item) => item.pills ?? [item]).filter((item) => !seen.has(item.href) && seen.add(item.href));
 }
 
-/** The pages of the club's Home "Jump to" card: Roster, Honors, Class tracking, Monthly Records, Forms and Health, each only when the menu has it. */
-export const CLUB_JUMP_LABELS = ["Roster", "Honors", "Class tracking", "Monthly Records", "Forms", "Health"] as const;
+/** The pages of the club's Home "Jump to" card: Roster, Honors, Class tracking, Monthly Records, Forms, Health and Teaching, each only when the menu has it. */
+export const CLUB_JUMP_LABELS = ["Roster", "Honors", "Class tracking", "Monthly Records", "Forms", "Health", "Teaching"] as const;
 export function clubJumpLinks(items: readonly AccountNavItem[], base = "", years: string[] = []): { href: string; label: string }[] {
   const pages = flattenNavItems(items);
   // A read-only `?year=` rides on the Roster link like the tab strip's (clubNavLinks); every other link stays as given.

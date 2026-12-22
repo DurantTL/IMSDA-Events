@@ -193,7 +193,8 @@ To test card checkout, copy Sandbox-only values into `.env` for
 `SQUARE_APPLICATION_ID`, `SQUARE_ACCESS_TOKEN`, `SQUARE_LOCATION_ID`, and
 `SQUARE_WEBHOOK_SIGNATURE_KEY`. Configure Square's notification URL to exactly
 match `SQUARE_WEBHOOK_NOTIFICATION_URL`, then subscribe to `payment.created`,
-`payment.updated`, `refund.created`, and `refund.updated`.
+`payment.updated`, `refund.created`, and `refund.updated`. Add `dispute.created`
+and `dispute.state.updated` so card disputes are recorded.
 
 The Web Payments SDK appears on a private registration management page only
 when the immutable submission selected card, or a promoted waitlist registrant

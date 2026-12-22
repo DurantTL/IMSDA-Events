@@ -82,12 +82,14 @@ export async function sendStaffDraft(
  * The clubs a sender may choose from, by id and name only (no person): the conference clubs that have Club messages on
  * (all of them for staff, the area's for a coordinator). The send re-checks the chosen club; this list is only a convenience.
  */
-export async function listStaffSendClubs(sender: StaffSendSender): Promise<{ id: string; name: string }[]> {
-  const clubs = await getPrisma().organization.findMany({
+export async function listStaffSendClubs(sender: StaffSendSender): Promise<{ id: string; name: string; clubKind?: "ADVENTURER" }[]> {
+  const rows = await getPrisma().organization.findMany({
     where: { ...conferenceClubWhere(), clubOptionalFeatures: { some: { featureKey: CLUB_MESSAGES_FEATURE_KEY } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    select: { id: true, name: true },
+    select: { id: true, name: true, clubKind: true },
   });
+  // Only an Adventurer club is marked: the screen offers its own classes (#841).
+  const clubs = rows.map((club) => ({ id: club.id, name: club.name, ...(club.clubKind === "ADVENTURER" ? { clubKind: "ADVENTURER" as const } : {}) }));
   if (sender.kind === "STAFF") return clubs;
   if (sender.viewer.kind !== "ATTENDEE") return [];
   const allowed = new Set(await areaCoordinatorVisibleClubIds(sender.viewer, clubs.map((club) => club.id)));

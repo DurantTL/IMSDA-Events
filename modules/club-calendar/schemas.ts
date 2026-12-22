@@ -10,6 +10,7 @@ import {
   isClubCalendarTime,
   timeRangeProblem,
 } from "@/modules/club-calendar/domain";
+import { CLUB_SERIES_FREQUENCIES, CLUB_SERIES_SCOPES, seriesProblem } from "@/modules/club-calendar/series";
 
 const noControl = (label: string) => (value: string) => !/[\u0000-\u001f\u007f]/.test(value) || `${label} can't hold line breaks.`;
 
@@ -31,7 +32,7 @@ const optionalNotes = z.preprocess(
   z.string().trim().max(CLUB_CALENDAR_NOTES_MAX, `Notes can be at most ${CLUB_CALENDAR_NOTES_MAX} characters.`).refine((value) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value), "Notes can't hold control characters.").optional(),
 );
 
-export const clubCalendarItemSchema = z.object({
+const itemShape = {
   kind: z.enum(CLUB_CALENDAR_KINDS, { error: "Choose Meeting, Outing or Deadline." }),
   title: z.string().trim()
     .min(1, "Enter a title.")
@@ -42,10 +43,51 @@ export const clubCalendarItemSchema = z.object({
   endTime: optionalTime("the end time"),
   location: optionalLine("The location", CLUB_CALENDAR_LOCATION_MAX),
   notes: optionalNotes,
-}).strict().superRefine((value, ctx) => {
+};
+
+type TimeFields = { startTime?: string; endTime?: string };
+
+function checkTimes(value: TimeFields, ctx: z.RefinementCtx) {
   const problem = timeRangeProblem(value.startTime ?? null, value.endTime ?? null);
   if (problem) ctx.addIssue({ code: "custom", path: [value.endTime && !value.startTime ? "startTime" : "endTime"], message: problem });
+}
+
+export const clubCalendarItemSchema = z.object(itemShape).strict().superRefine(checkTimes);
+
+/**
+ * A change to one item. `scope` matters only for an item that belongs to a repeating series: "this" (the default) changes
+ * that one item, "following" also changes every later item of its series. The date is always that one item's own.
+ */
+export const clubCalendarItemUpdateSchema = z.object({
+  ...itemShape,
+  scope: z.enum(CLUB_SERIES_SCOPES, { error: "Choose this meeting or the rest of the series." }).optional(),
+}).strict().superRefine(checkTimes);
+
+export type ClubCalendarItemUpdateInput = z.infer<typeof clubCalendarItemUpdateSchema>;
+
+/** The scope on a delete, from `?scope=`. Anything else is "this". */
+export const clubCalendarScopeSchema = z.enum(CLUB_SERIES_SCOPES).catch("this");
+
+/** A new item, which a meeting may make repeat: every week, every other week or every month until an end date. */
+export const clubCalendarCreateSchema = z.object({
+  ...itemShape,
+  repeat: z.object({
+    frequency: z.enum(CLUB_SERIES_FREQUENCIES, { error: "Choose how often the meeting repeats." }),
+    until: z.string().trim().refine(isClubCalendarDate, "Enter the date the meetings end."),
+  }).strict().optional(),
+}).strict().superRefine((value, ctx) => {
+  checkTimes(value, ctx);
+  if (!value.repeat) return;
+  if (value.kind !== "MEETING") {
+    ctx.addIssue({ code: "custom", path: ["repeat"], message: "Only a meeting can repeat." });
+    return;
+  }
+  if (!isClubCalendarDate(value.date)) return;
+  const problem = seriesProblem(value.date, value.repeat.frequency, value.repeat.until);
+  if (problem) ctx.addIssue({ code: "custom", path: ["repeat", "until"], message: problem });
 });
+
+export type ClubCalendarCreateInput = z.infer<typeof clubCalendarCreateSchema>;
 
 export type ClubCalendarItemInput = z.infer<typeof clubCalendarItemSchema>;
 
@@ -57,6 +99,8 @@ export const clubCalendarReminderSettingSchema = z.object({
     .max(REMINDER_DAYS_MAX, `Reminders go out ${REMINDER_DAYS_MIN} to ${REMINDER_DAYS_MAX} days before.`),
   /** Also remind the club's registrars and reporters. Left out, the saved choice stays as it is. */
   includeRegistrarsAndReporters: z.boolean({ error: "Choose on or off." }).optional(),
+  /** Also remind the club's parents and guardians (#1999). Off unless chosen. Left out, the saved choice stays as it is. */
+  includeFamilies: z.boolean({ error: "Choose on or off." }).optional(),
 }).strict();
 
 export type ClubCalendarReminderSettingInput = z.infer<typeof clubCalendarReminderSettingSchema>;

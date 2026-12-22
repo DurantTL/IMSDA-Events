@@ -27,6 +27,10 @@ export const eventModuleKeys = [
   "recognitions",
   "constituency-session",
   "wallet-passes",
+  "camp-store",
+  "exhibitor-leads",
+  "networking",
+  "online-sessions",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -283,6 +287,54 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     routes: ["/more/wallet-passes"],
     features: ["wallet-pass-buttons"],
   },
+  {
+    key: "camp-store",
+    cardKey: "camp-store",
+    title: "Camp store",
+    description: "List what the camp store sells with its price, and keep count of the stock: what arrived, count corrections and damaged or lost items. No sales or money are recorded. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "content-sales",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/camp-store"],
+    features: ["camp-store-stock"],
+  },
+  {
+    key: "exhibitor-leads",
+    cardKey: "exhibitors",
+    title: "Exhibitor lead capture",
+    description: "Give each exhibitor a booth QR code. A signed-in adult attendee scans it and chooses to share their contact card. Nobody scans attendees. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/exhibitors", "/account/booth", "/account/booth-leads", "/account/shared-contacts"],
+    features: ["exhibitor-booth-links"],
+  },
+  {
+    key: "networking",
+    cardKey: "networking",
+    title: "Attendee networking",
+    description: "Adults registered for the event may opt in to be found by each other and ask to meet at spots you list. No messaging and no suggestions. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/networking", "/account/networking"],
+    features: ["attendee-meeting-requests"],
+  },
+  {
+    key: "online-sessions",
+    cardKey: "online-sessions",
+    title: "Online sessions",
+    description: "List the event's online sessions and add their join links, so registered attendees can join from their registration page. Links are never shown publicly. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "setup",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/online-sessions"],
+    features: ["online-join"],
+  },
 ];
 
 /**
@@ -423,3 +475,6 @@ export const dataDrivenReasons: Readonly<Partial<Record<EventModuleKey, string>>
 
 /** The modules that are on for every event with no stored row. */
 export const alwaysOnModuleKeys: readonly EventModuleKey[] = eventModuleCatalog.filter((definition) => definition.alwaysOn).map((definition) => definition.key);
+
+/** Tools that collect attendees' own sharing choices: a copied event starts with them off, to be turned on afresh (#87). */
+export const MODULE_KEYS_NOT_CLONED: ReadonlySet<string> = new Set(["exhibitor-leads", "networking"]);
