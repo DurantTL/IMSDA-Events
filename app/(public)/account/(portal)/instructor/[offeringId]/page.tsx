@@ -9,7 +9,7 @@ import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-se
 import { HonorInstructorError, getInstructorClassInfo, getInstructorRoster } from "@/modules/honors/instructor-repository";
 import { AccountPageBanner } from "@/components/account-page-banner";
 
-export const metadata: Metadata = { title: "Class roster", robots: { index: false, follow: false, nocache: true } };
+export const metadata: Metadata = { title: "Your class", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
 /**
@@ -53,7 +53,7 @@ export default async function InstructorRosterPage({ params }: { params: Promise
       <div className="account-page-body">
         <p><Link href="/account/instructor">Back to your classes</Link></p>
         {view.sterlingWarning && <div className="inline-notice error" role="status"><ShieldAlert size={17} aria-hidden="true" /> {view.sterlingWarning}</div>}
-        <InstructorClassFacts info={info} enrolled={view.rows.length} />
+        <InstructorClassFacts info={info} />
         <InstructorRoster
           editable={view.header.editable}
           editDeadline={view.header.editDeadline}

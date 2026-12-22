@@ -3,15 +3,15 @@ import { RequirementList } from "@/components/honor-requirements";
 import type { InstructorClassInfo } from "@/modules/honors/instructor-repository";
 
 /** The class's own limits, above the roster on an instructor's class page. */
-export function InstructorClassFacts({ info, enrolled }: { info: InstructorClassInfo; enrolled: number }) {
+export function InstructorClassFacts({ info }: { info: InstructorClassInfo }) {
   return (
     <section className="public-manage-card" aria-labelledby="class-facts-heading">
       <h2 id="class-facts-heading">About this class</h2>
       <ul>
-        <li>{enrolled} in this class, room for {info.capacity}</li>
+        <li>Places for youth: {info.capacity}</li>
         {info.minimumAge !== null && <li>Ages {info.minimumAge} and up</li>}
         {info.minimumClassLevel && <li>Class level {info.minimumClassLevel} or higher</li>}
-        {info.prerequisites.length > 0 && <li>Completed first: <span translate="no">{info.prerequisites.join(", ")}</span></li>}
+        {info.prerequisites.length > 0 && <li>Must have completed: <span translate="no">{info.prerequisites.join(", ")}</span></li>}
         {info.requirementNote && <li>{info.requirementNote}</li>}
       </ul>
     </section>
