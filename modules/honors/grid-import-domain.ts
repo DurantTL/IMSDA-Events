@@ -168,8 +168,8 @@ function chooseLayout(across: Candidate, down: Candidate, rosterKeys: ReadonlySe
   const namesAcross = rosterNamesIn(across, rosterKeys);
   const namesDown = rosterNamesIn(down, rosterKeys);
   if (namesAcross !== namesDown) return namesAcross > namesDown ? across : down;
-  if (headerHas(down, HONOR_HEADERS)) return down;
   if (across.score !== down.score) return across.score > down.score ? across : down;
+  if (headerHas(down, HONOR_HEADERS)) return down;
   throw new HonorsGridError("It isn't clear which way this sheet runs. Put the word Name above the names, or Honor above the honor names, and upload it again.");
 }
 

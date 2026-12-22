@@ -130,7 +130,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
 
           {unmatchedHonors.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-honors">
-              <h2 id="honors-grid-honors">Honors to match ({unmatchedHonors.length})</h2>
+              <h2 id="honors-grid-honors">{`Honors to match (${unmatchedHonors.length})`}</h2>
               <p>Pick the honor each column means, or leave it blank to leave it out. Tap a likely choice or search all honors.</p>
               <ul className={styles.list}>
                 {unmatchedHonors.map((honor) => (
@@ -168,7 +168,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
 
           {unmatchedPeople.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-people">
-              <h2 id="honors-grid-people">Names to match ({unmatchedPeople.length})</h2>
+              <h2 id="honors-grid-people">{`Names to match (${unmatchedPeople.length})`}</h2>
               <p>Only people already on this year&apos;s roster can be chosen. Nobody is added from a spreadsheet.</p>
               <ul className={styles.list}>
                 {unmatchedPeople.map((person) => (
@@ -180,7 +180,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
                       <span className={styles.note} translate="no">{person.honorKeys.map((key) => honorLabels.get(key)).join(", ")}</span>
                     </span>
                     <select
-                      aria-label={person.repeated ? `Roster member for ${person.label}, row ${rowNumber(person)} of ${sameName(person).length}` : `Roster member for ${person.label}`}
+                      aria-label={person.repeated && sameName(person).length > 1 ? `Roster member for ${person.label}, row ${rowNumber(person)} of ${sameName(person).length}` : `Roster member for ${person.label}`}
                       onChange={(event) => setPersonChoices((previous) => ({ ...previous, [person.key]: event.target.value }))}
                       value={personChoices[person.key] ?? ""}
                     >

@@ -103,6 +103,11 @@ describe("honors spreadsheet preview", () => {
     expect(result.people.map((person) => person.memberId)).toEqual(["m1", "m3"]);
   });
 
+  it("reads across the top under an Honors banner with first names only", () => {
+    const result = preview([["", "Honors", "", ""], ["", "Birds", "Knot Tying", "Camping Skills I"], ["Sam", "X", "", ""], ["Jordan", "", "X", ""]]);
+    expect(result.people.map((person) => person.label)).toEqual(["Sam", "Jordan"]);
+  });
+
   it("counts an unmarked row toward a repeated name", () => {
     const result = preview([["Name", "Birds"], ["Sam Sample", ""], ["Sam Sample", "X"]]);
     expect(result.people.map((person) => [person.memberId, person.repeated])).toEqual([[null, true]]);
@@ -192,6 +197,12 @@ describe("reading an honors spreadsheet file", () => {
     expect(() => readHonorsGridFile(zip(sheet(`<row r="1">${cell("KP1", "far")}</row>`)))).toThrow(/too big/);
     const blank = Array.from({ length: 3_000 }, (_, index) => `<row r="${index + 2}"><c r="KP${index + 2}" s="1"/></row>`).join("");
     expect(readHonorsGridFile(zip(sheet(`<row r="1">${cell("A1", "Name")}</row>${blank}`)))[0]!.matrix).toEqual([["Name"]]);
+  });
+
+  it("keeps a mark in its column when cells carry no reference and some are blank", () => {
+    const bare = (text: string) => `<c t="inlineStr"><is><t>${text}</t></is></c>`;
+    const files = { "xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row>${bare("Name")}${bare("Birds")}${bare("Knot Tying")}</row><row>${bare("Sam Sample")}<c/>${bare("X")}</row></sheetData></worksheet>` };
+    expect(readHonorsGridFile(zip(files))[0]!.matrix[1]).toEqual(["Sam Sample", "", "X"]);
   });
 
   it("refuses a workbook with too many tabs", () => {

@@ -225,6 +225,8 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits):
       if (cells > MAX_CELLS_PER_ROW) throw new XlsxSizeError("A sheet has too many columns to read.");
       const reference = attribute(cell.attributes, "r");
       const index = reference ? columnIndex(reference) : next;
+      // The position moves on even for a cell that is skipped below: a cell without a reference takes the next column.
+      next = index + 1;
       // The health import drops cells past the last column; a caller with its own limit is told instead.
       if (index < 0 || (index >= MAX_CELLS_PER_ROW && limits.maxColumns === Number.MAX_SAFE_INTEGER)) continue;
       const type = attribute(cell.attributes, "t") ?? "n";
@@ -246,7 +248,6 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits):
       if (value === "" && limits.maxColumns !== Number.MAX_SAFE_INTEGER) continue;
       while (row.length < index) row.push("");
       row[index] = value.length > maxLength ? value.slice(0, maxLength) : value;
-      next = index + 1;
     }
     if (limits.maxRows !== Number.MAX_SAFE_INTEGER) {
       // Only rows that say something are kept and counted, so blank formatted rows cost nothing.
