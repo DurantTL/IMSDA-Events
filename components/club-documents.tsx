@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Download, Trash2, Upload } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ExportLink } from "@/components/export-link";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
@@ -67,9 +68,9 @@ function DocumentItem({ base, document, onDeleted }: { base: string; document: C
       <h4 className={styles.cardTitle}>{document.displayName}</h4>
       <p className={styles.meta}>{`${document.typeLabel}, ${document.sizeLabel}. Added ${document.addedLabel}.`}</p>
       <div className={styles.actions}>
-        <a className="secondary-button" download href={url} rel="noopener">
+        <ExportLink className="secondary-button" href={url}>
           <Download aria-hidden="true" size={16} /> Download<span className="sr-only">{` ${document.displayName}`}</span>
-        </a>
+        </ExportLink>
         <button className="secondary-button" disabled={busy} onClick={() => { setError(""); setConfirming(true); }} type="button">
           <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${document.displayName}`}</span>
         </button>
