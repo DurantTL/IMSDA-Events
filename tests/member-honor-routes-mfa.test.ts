@@ -65,9 +65,15 @@ vi.mock("@/modules/honors/member-honor-repository", async () => {
 import { GET as CLUB_HONORS_GET, POST as CLUB_HONORS_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/route";
 import { GET as CSV_GET } from "@/app/api/attendee/clubs/[organizationId]/honors/csv/route";
 import { GET as MEMBER_GET, POST as MEMBER_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/route";
+import { POST as PREVIEW_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/import-preview/route";
 import { DELETE as REMOVE_DELETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/route";
 import { POST as VOID_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/void/route";
 
+const upload = (content = "Name,Knot Tying\nTest Member,X\n") => {
+  const body = new FormData();
+  body.set("file", new File([content], "grid.csv", { type: "text/csv" }));
+  return new Request("https://events.imsda.test/api/attendee/x", { method: "POST", headers: { origin: "https://events.imsda.test" }, body });
+};
 const club = { organizationId: "club-1", name: "Test Pathfinders", role: "DIRECTOR", sponsoringChurch: null };
 const account = { id: "director-1", verifiedEmail: "director@example.test", displayName: "Test Director" };
 const ctx = () => ({ params: Promise.resolve({ organizationId: "club-1" }) });
@@ -86,6 +92,7 @@ const calls = [
   ["GET club honors", () => CLUB_HONORS_GET(getRequest(), ctx())],
   ["POST bulk entry", () => CLUB_HONORS_POST(postRequest({ ...entry, memberIds: ["member-1"] }), ctx())],
   ["GET CSV export", () => CSV_GET(getRequest(), ctx())],
+  ["POST spreadsheet preview", () => PREVIEW_POST(upload(), ctx())],
   ["GET member history", () => MEMBER_GET(getRequest(), memberCtx())],
   ["POST member entry", () => MEMBER_POST(postRequest(entry), memberCtx())],
   ["POST void entry", () => VOID_POST(postRequest({ reason: "Wrong person" }), voidCtx())],
@@ -249,5 +256,48 @@ describe("void route permissions (#591)", () => {
     expect(await twice.json()).toMatchObject({ error: "ENTRY_ALREADY_VOIDED" });
     mocks.voidMemberHonorEntry.mockRejectedValueOnce(new MemberHonorError("VOID_NOT_ALLOWED", "Only the club that recorded this entry can void it."));
     expect((await voidCall()).status).toBe(403);
+  });
+});
+
+describe("honors spreadsheet preview route", () => {
+  beforeEach(() => {
+    mocks.listClubHonorsPage.mockResolvedValue([{ memberId: "member-1", firstName: "Test", lastName: "Member", classLevel: "FRIEND", honors: [] }]);
+    mocks.listActiveHonorOptions.mockResolvedValue([{ id: "honor-1", code: "K", name: "Knot Tying" }]);
+  });
+  const expectNoWrites = () => {
+    expect(mocks.recordMemberHonorEntries).not.toHaveBeenCalled();
+    expect(mocks.voidMemberHonorEntry).not.toHaveBeenCalled();
+    expect(mocks.removeMemberHonorEntry).not.toHaveBeenCalled();
+  };
+
+  it("previews for a registrar of the club, uncached and writing nothing", async () => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role: "REGISTRAR" }]);
+    const response = await PREVIEW_POST(upload(), ctx());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ preview: { people: [{ memberId: "member-1" }], honors: [{ honorId: "honor-1" }] } });
+    expectNoWrites();
+  });
+
+  it("refuses a reporter, another club's director, an Area Coordinator and a signed-out visitor", async () => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role: "REPORTER" }]);
+    expect((await PREVIEW_POST(upload(), ctx())).status).toBe(403);
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, organizationId: "club-2" }]);
+    expect((await PREVIEW_POST(upload(), ctx())).status).toBe(404);
+    mocks.listDirectedClubs.mockResolvedValue([]);
+    mocks.findAreaGrant.mockResolvedValue({ revokedAt: null, expiresAt: null });
+    expect((await PREVIEW_POST(upload(), ctx())).status).toBe(404);
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
+    expect((await PREVIEW_POST(upload(), ctx())).status).toBe(401);
+    expect(mocks.listClubHonorsPage).not.toHaveBeenCalled();
+    expectNoWrites();
+  });
+
+  it("refuses a file over the size limit and a file with no grid", async () => {
+    expect((await PREVIEW_POST(upload("x".repeat(2_200_000)), ctx())).status).toBe(413);
+    const noGrid = await PREVIEW_POST(upload("Name,Phone\nTest Member,none\n"), ctx());
+    expect(noGrid.status).toBe(400);
+    expect(await noGrid.json()).toMatchObject({ error: "INVALID_HONORS_GRID" });
+    expectNoWrites();
   });
 });
