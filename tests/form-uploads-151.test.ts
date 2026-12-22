@@ -17,12 +17,22 @@ const db = vi.hoisted(() => ({
   failCreate: false,
   registration: null as Row | null,
   registrations: [] as Row[],
+  operations: [] as Row[],
+  moves: [] as Row[],
+  formerPeople: [] as Row[],
   /** Runs just before a row is locked for deletion, to stand in for something happening during a run. */
   beforeLock: null as ((id: string) => void) | null,
 }));
 
 /** Applies a Prisma-style where to a plain object, so a wrong query shows up as a wrong result. */
 function matches(row: unknown, where: unknown): boolean {
+  // A Prisma JSON filter: a path into the value, then `equals` or `array_contains` (objects, matched by their keys).
+  if (where && typeof where === "object" && "path" in where) {
+    const filter = where as { path: string[]; equals?: unknown; array_contains?: Row[] };
+    const value = filter.path.reduce<unknown>((current, key) => (current as Row | undefined)?.[key], row);
+    if (filter.array_contains) return Array.isArray(value) && filter.array_contains.every((part) => value.some((item) => Object.entries(part).every(([key, expected]) => (item as Row)[key] === expected)));
+    return value === filter.equals;
+  }
   if (where === null || typeof where !== "object" || where instanceof Date) return row === where;
   return Object.entries(where as Row).every(([key, expected]) => {
     if (key === "AND") return (expected as unknown[]).every((part) => matches(row, part));
@@ -54,11 +64,20 @@ function fakeClient() {
     },
     registration: {
       findFirst: async ({ where }: { where: Row }) => (db.registration && db.registration.id === where.id && db.registration.eventId === where.eventId ? db.registration : null),
-      findMany: async ({ where }: { where: Row }) => db.registrations.filter((row) => matches(row, where)),
+      findMany: async ({ where }: { where: Row }) => db.registrations.filter((row) => matches(row, where))
+        .map((row) => ({ ...row, eventId: "event_1", confirmationCode: String(row.id).toUpperCase(), event: { name: "Synthetic Retreat" } })),
     },
     registrationFormVersion: {
       findFirst: async ({ where }: { where: { status: string } }) => db.versions.find((version) => version.status === where.status) ?? null,
       findMany: async ({ where }: { where: { status: { in: string[] } } }) => db.versions.filter((version) => where.status.in.includes(version.status as string)),
+    },
+    registrationOperation: { findMany: async ({ where }: { where: Row }) => db.operations.filter((row) => matches(row, where)) },
+    memberTransferRegistrationMove: { findMany: async ({ where }: { where: Row }) => db.moves.filter((row) => matches(row, where)) },
+    person: {
+      findMany: async ({ where }: { where: Row }) => db.registrations
+        .flatMap((row) => [row.accountHolderPerson as Row, ...(row.attendees as Row[]).map((item) => item.person as Row)])
+        .concat(db.formerPeople)
+        .filter((person) => matches(person, where)),
     },
     formUploadFieldSetting: {
       findMany: async ({ where }: { where: Row }) => db.settings.filter((row) => row.eventId === where.eventId && (where.enabled === undefined || row.enabled === where.enabled)),
@@ -175,6 +194,9 @@ beforeEach(() => {
   db.uploads.length = 0;
   db.audits.length = 0;
   db.registrations.length = 0;
+  db.operations.length = 0;
+  db.moves.length = 0;
+  db.formerPeople.length = 0;
   db.beforeLock = null;
   db.versions.length = 0;
   db.versions.push(...formVersions());
@@ -660,6 +682,9 @@ describe("files of an anonymized person", () => {
     const other = who("person_2");
     const gone = who("person_3", true);
     db.registrations.length = 0;
+    db.operations.length = 0;
+    db.moves.length = 0;
+    db.formerPeople.length = 0;
     db.registrations.push(
       registration("reg_held_with_other", person, person, other),
       registration("reg_only", person, person),
@@ -670,12 +695,56 @@ describe("files of an anonymized person", () => {
     );
   }
   const left = () => db.uploads.map((row) => row.registrationId);
+  /** A recorded operation: who was on the registration before and after it, as [attendee id, person id, first name]. */
+  const operation = (registrationId: string, before: string[][], after: string[][], holders?: [string, string]) => {
+    const snapshot = (rows: string[][], holder?: string) => ({
+      registration: holder ? { accountHolder: { personId: holder } } : {},
+      attendees: rows.map(([id, personId, firstName = "Avery"]) => ({ id, personId, profileSnapshot: { firstName, lastName: "Sample" } })),
+    });
+    db.operations.push({ registrationId, beforeSnapshot: snapshot(before, holders?.[0]), afterSnapshot: snapshot(after, holders?.[1]) });
+  };
+
+  it.each([
+    ["someone substituted out", () => operation("reg_only", [["a1", "person_2"]], [["a1", "person_1"]])],
+    ["someone removed by an amendment", () => operation("reg_only", [["a1", "person_1"], ["a2", "person_2"]], [["a1", "person_1"]])],
+    ["a transfer from another contact", () => operation("reg_only", [["a1", "person_1"]], [["a1", "person_1"]], ["person_2", "person_1"])],
+    ["an attendee row recorded under two names", () => operation("reg_only", [["a1", "person_1", "Avery"]], [["a1", "person_1", "Jordan"]])],
+    ["a snapshot that cannot be read", () => db.operations.push({ registrationId: "reg_only", beforeSnapshot: {}, afterSnapshot: {} })],
+    ["a member moved away by a club transfer", () => db.moves.push({ status: "APPROVED", fromRegistrationId: "reg_only", transfer: { personId: "person_2" } })],
+  ])("deletes nothing automatically on a registration with %s", async (_label, history) => {
+    seed(true);
+    db.formerPeople.push(who("person_2"));
+    history();
+    await uploadsOn("reg_only");
+    expect(await countFormUploadsForPerson("person_1")).toMatchObject({ toDelete: 0, onSharedRegistrations: 1, registrationsToCheck: [{ registrationId: "reg_only" }] });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toMatchObject({ deleted: 0, onSharedRegistrations: 1 });
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
+    expect(db.uploads).toHaveLength(1);
+  });
+
+  it("still deletes where the history shows only this person and anonymized people", async () => {
+    seed(true);
+    db.formerPeople.push(who("person_3", true));
+    operation("reg_only", [["a1", "person_1"], ["a2", "person_3"]], [["a1", "person_1"]]);
+    await uploadsOn("reg_only");
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toMatchObject({ deleted: 1, onSharedRegistrations: 0 });
+  });
+
+  it("lists a registration the person was substituted out of, to check by hand", async () => {
+    seed(true);
+    operation("reg_other", [["a1", "person_1"]], [["a1", "person_2"]]);
+    await uploadsOn("reg_other");
+    expect(await countFormUploadsForPerson("person_1")).toMatchObject({
+      toDelete: 0, onSharedRegistrations: 1, registrationsToCheck: [{ registrationId: "reg_other" }],
+    });
+    expect(await countFormUploadsOnRegistrationsOf(["person_1"])).toBe(1);
+  });
 
   it("deletes only where nobody else is on the registration, counts the shared and held ones, and audits ids and counts", async () => {
     seed(true);
     await uploadsOn("reg_held_with_other", "reg_only", "reg_no_attendees", "reg_others_anonymized", "reg_attends_for_other", "reg_other", "reg_only");
     db.uploads[6]!.heldAt = new Date("2027-05-02T00:00:00Z");
-    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 3, keptOnHold: 1, onSharedRegistrations: 2 });
+    expect(await countFormUploadsForPerson("person_1")).toMatchObject({ toDelete: 3, keptOnHold: 1, onSharedRegistrations: 2 });
     expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 3, keptOnHold: 1, failed: 0, onSharedRegistrations: 2 });
     expect(left()).toEqual(["reg_held_with_other", "reg_attends_for_other", "reg_other", "reg_only"]);
     expect(db.audits.filter((row) => row.action === "FORM_UPLOAD_ANONYMIZED_DELETED")).toHaveLength(3);
@@ -696,7 +765,7 @@ describe("files of an anonymized person", () => {
   it("counts the preview before the person is anonymized as it will be afterwards", async () => {
     seed(false);
     await uploadsOn("reg_only", "reg_held_with_other");
-    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 1, keptOnHold: 0, onSharedRegistrations: 1 });
+    expect(await countFormUploadsForPerson("person_1")).toMatchObject({ toDelete: 1, keptOnHold: 0, onSharedRegistrations: 1 });
   });
 
   it("treats a second record of the same human as someone else until it is anonymized too", async () => {
@@ -707,6 +776,9 @@ describe("files of an anonymized person", () => {
     expect(await countFormUploadsOnRegistrationsOf(["person_merged"])).toBe(2);
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
     db.registrations.length = 0;
+    db.operations.length = 0;
+    db.moves.length = 0;
+    db.formerPeople.length = 0;
     db.registrations.push(registration("reg_two_records", record, who("person_merged", true)));
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 1, remaining: 0 });
     expect(left()).toEqual(["reg_merged_only"]);

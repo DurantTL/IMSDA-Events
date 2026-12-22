@@ -61,7 +61,7 @@ beforeEach(() => {
   mocks.getPrisma.mockReturnValue({ person, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
-  mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4 });
+  mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] });
   mocks.removeFormUploadsForPerson.mockResolvedValue({ deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 });
   mocks.countFormUploadsOnRegistrationsOf.mockResolvedValue(0);
   mocks.listMergedRecordIds.mockResolvedValue(["person-1"]);
@@ -197,7 +197,7 @@ describe("finding and opening a person (#1519)", () => {
     });
     const preview = await openPersonForAnonymization("usr-admin", "person-1");
     expect(preview).toEqual({
-      personId: "person-1", anonymized: false, registrationCount: 3, formFiles: { toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4 },
+      personId: "person-1", anonymized: false, registrationCount: 3, formFiles: { toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] },
       mergedRecords: { count: 0, formFiles: 0 },
       current: { name: "Avery Sample", email: "avery@example.test", phone: "(515) 555-0100" },
     });
@@ -267,6 +267,16 @@ describe("the screen (#1519)", () => {
     expect(read("app/(workspace)/people/anonymize/page.tsx")).toMatch(/isDisclosureAllowed\("ANONYMIZATION_RECORD", staffIdentityAudience\(user\), "EDIT"\)\) redirect\("\/no-access"\)/);
     expect(read("app/api/people/[personId]/anonymize/route.ts")).toContain("requirePersonAnonymizationPermission()");
     expect(read("app/(workspace)/people/page.tsx")).toMatch(/canReviewPeopleMatches && <li><a href="\/people\/anonymize"/);
+  });
+
+  it("lists the registrations to check by hand, linked, also for an anonymized person", () => {
+    const page = read("app/(workspace)/people/anonymize/page.tsx");
+    expect(page).toContain("Registrations to check by hand");
+    expect(page).toContain("/people?event=${encodeURIComponent(item.eventId)}&registration=${encodeURIComponent(item.registrationId)}");
+    // Outside the panels that are hidden once the person is anonymized.
+    expect(page).toMatch(/\) : null\}\s*<PersonAnonymizationForm/);
+    expect(page.indexOf("Registrations to check by hand")).toBeGreaterThan(page.indexOf("Uploaded form files"));
+    expect(page).toMatch(/\)\}\s*\{preview\.formFiles\.registrationsToCheck\.length > 0/);
   });
 
   it("says what is replaced, what stays and that it cannot be undone", () => {

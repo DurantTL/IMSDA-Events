@@ -3,7 +3,7 @@ import "server-only";
 import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
-import { countFormUploadsForPerson, countFormUploadsOnRegistrationsOf } from "@/modules/form-uploads/repository";
+import { countFormUploadsForPerson, countFormUploadsOnRegistrationsOf, type RegistrationToCheck } from "@/modules/form-uploads/repository";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
 import { listMergedRecordIds } from "@/modules/people/person-merge-repository";
@@ -28,7 +28,7 @@ export type AnonymizationPreview = {
   /** Registrations attached to this person; they stay. */
   registrationCount: number;
   /** Uploaded form files that will be deleted, those a retention hold keeps, and those on shared registrations. */
-  formFiles: { toDelete: number; keptOnHold: number; onSharedRegistrations: number };
+  formFiles: { toDelete: number; keptOnHold: number; onSharedRegistrations: number; registrationsToCheck: RegistrationToCheck[] };
   /** Records merged with this one that are not anonymized yet; nothing of theirs is changed here. */
   mergedRecords: MergedRecords;
 };

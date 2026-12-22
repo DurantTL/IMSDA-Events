@@ -398,14 +398,15 @@ export async function readFormUpload(input: { eventId: string; uploadId: string;
 
 type UploadToDelete = { id: string; eventId: string; fieldKey: string; storageKey: string };
 
-/** Registrations this person is on, as account holder or attendee. */
+/** Registrations this person is on now, as account holder or attendee. */
 function registrationsInvolving(person: Prisma.PersonWhereInput): Prisma.RegistrationWhereInput {
   return { OR: [{ accountHolderPerson: person }, { attendees: { some: { person } } }] };
 }
 
 /**
- * Registrations where every person, holder and attendees alike, matches. `FormUpload` has no person of its own, so files
- * are only deleted automatically when nobody else is on the registration (or everyone else is anonymized too).
+ * Registrations where every person on them now, holder and attendees alike, matches. `FormUpload` has no person of its own,
+ * so files are only deleted automatically when nobody else is on the registration (or everyone else is anonymized too).
+ * Who was on it before is checked separately (`sharedByHistory`).
  */
 function registrationsOnlyOf(person: Prisma.PersonWhereInput): Prisma.RegistrationWhereInput {
   return { accountHolderPerson: person, attendees: { every: { person } } };
@@ -415,17 +416,107 @@ async function registrationIds(where: Prisma.RegistrationWhereInput) {
   return (await getPrisma().registration.findMany({ where, select: { id: true } })).map((row) => row.id);
 }
 
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
 /**
- * The registrations one person is on, split into those where their files may be deleted automatically and those shared
- * with someone who is not anonymized. A record merged with this person counts as someone else until it is anonymized.
+ * Registrations a person was on before: named in a transfer, substitution or amendment snapshot, or moved off it by a club
+ * transfer. A person substituted out or removed has left no current row, but their files may still be there.
+ */
+async function pastRegistrationIds(personId: string) {
+  const client = getPrisma();
+  const attendee = { path: ["attendees"], array_contains: [{ personId }] };
+  const holder = { path: ["registration", "accountHolder", "personId"], equals: personId };
+  const [operations, moves] = await Promise.all([
+    client.registrationOperation.findMany({
+      where: { OR: [{ beforeSnapshot: attendee }, { afterSnapshot: attendee }, { beforeSnapshot: holder }, { afterSnapshot: holder }] },
+      select: { registrationId: true },
+    }),
+    client.memberTransferRegistrationMove.findMany({
+      where: { status: "APPROVED", transfer: { personId } },
+      select: { fromRegistrationId: true },
+    }),
+  ]);
+  return [
+    ...operations.map((row) => row.registrationId),
+    ...moves.flatMap((row) => (row.fromRegistrationId ? [row.fromRegistrationId] : [])),
+  ];
+}
+
+/**
+ * Of these registrations, the ones whose recorded history shows someone else: another person in a transfer, substitution or
+ * amendment snapshot or a club transfer who is not `personId` or anonymized. There is no record that says an edit to an
+ * attendee's name was a spelling fix rather than a different person, so an attendee row recorded under two names also
+ * counts, as does a snapshot that cannot be read. Such files are left for staff, because deleting cannot be undone.
+ */
+async function sharedByHistory(ids: string[], personId?: string) {
+  const shared = new Set<string>();
+  if (ids.length === 0) return shared;
+  const client = getPrisma();
+  const [operations, moves] = await Promise.all([
+    client.registrationOperation.findMany({
+      where: { registrationId: { in: ids } },
+      select: { registrationId: true, beforeSnapshot: true, afterSnapshot: true },
+    }),
+    client.memberTransferRegistrationMove.findMany({
+      where: { status: "APPROVED", fromRegistrationId: { in: ids } },
+      select: { fromRegistrationId: true, transfer: { select: { personId: true } } },
+    }),
+  ]);
+  const past = new Map<string, Set<string>>();
+  const names = new Map<string, string>();
+  const note = (registrationId: string, value: unknown) => {
+    if (typeof value !== "string" || value === "") shared.add(registrationId);
+    else past.set(registrationId, (past.get(registrationId) ?? new Set()).add(value));
+  };
+  for (const operation of operations) {
+    const id = operation.registrationId;
+    for (const snapshot of [record(operation.beforeSnapshot), record(operation.afterSnapshot)]) {
+      const holder = record(snapshot.registration).accountHolder;
+      if (holder !== undefined) note(id, record(holder).personId);
+      if (!Array.isArray(snapshot.attendees)) {
+        shared.add(id);
+        continue;
+      }
+      for (const entry of snapshot.attendees) {
+        const attendee = record(entry);
+        note(id, attendee.personId);
+        const profile = record(attendee.profileSnapshot);
+        const name = [profile.firstName, profile.lastName].map((part) => (typeof part === "string" ? part.trim().toLowerCase() : "")).join("|");
+        if (name === "|") continue;
+        const key = `${id}:${String(attendee.id)}`;
+        if ((names.get(key) ?? name) !== name) shared.add(id);
+        names.set(key, name);
+      }
+    }
+  }
+  for (const move of moves) note(move.fromRegistrationId!, move.transfer.personId);
+  const others = [...new Set([...past.values()].flatMap((people) => [...people]))].filter((id) => id !== personId);
+  const anonymized = new Set(others.length === 0 ? [] : (await client.person.findMany({
+    where: { id: { in: others }, anonymizedAt: { not: null } },
+    select: { id: true },
+  })).map((row) => row.id));
+  for (const [registrationId, people] of past) {
+    if ([...people].some((id) => id !== personId && !anonymized.has(id))) shared.add(registrationId);
+  }
+  return shared;
+}
+
+/**
+ * The registrations one person is or was on, split into those where their files may be deleted automatically and those
+ * shared with someone who is not anonymized, now or in the past. A record merged with this person counts as someone else
+ * until it is anonymized.
  */
 async function registrationsOfPerson(personId: string) {
-  const involved = await registrationIds(registrationsInvolving({ id: personId }));
+  const current = await registrationIds(registrationsInvolving({ id: personId }));
+  const involved = [...new Set([...current, ...await pastRegistrationIds(personId)])];
   if (involved.length === 0) return { involved, own: new Set<string>() };
-  const own = await registrationIds({
+  const onlyNow = await registrationIds({
     AND: [{ id: { in: involved } }, registrationsOnlyOf({ OR: [{ id: personId }, { anonymizedAt: { not: null } }] })],
   });
-  return { involved, own: new Set(own) };
+  const shared = await sharedByHistory(onlyNow, personId);
+  return { involved, own: new Set(onlyNow.filter((id) => !shared.has(id))) };
 }
 
 /**
@@ -456,13 +547,16 @@ async function deleteUpload(upload: UploadToDelete, audit: { actorUserId?: strin
 const uploadToDeleteSelect = { id: true, eventId: true, fieldKey: true, storageKey: true } as const;
 const anonymizedDeletionAudit = { action: "FORM_UPLOAD_ANONYMIZED_DELETED", summary: "A form file was deleted because the person it belongs to was anonymized." };
 
+/** A registration whose files anonymizing leaves alone, for staff to open. */
+export type RegistrationToCheck = { registrationId: string; eventId: string; eventName: string; confirmationCode: string };
+
 /**
  * What anonymizing one person does with their files: deleted, kept by a retention hold, or left alone because the
- * registration has someone else on it (held or not; staff check those by hand). Counts only.
+ * registration has or had someone else on it (held or not; staff check those by hand). Counts, and which registrations to check.
  */
 export async function countFormUploadsForPerson(personId: string) {
   const { involved, own } = await registrationsOfPerson(personId);
-  const counts = { toDelete: 0, keptOnHold: 0, onSharedRegistrations: 0 };
+  const counts = { toDelete: 0, keptOnHold: 0, onSharedRegistrations: 0, registrationsToCheck: [] as RegistrationToCheck[] };
   if (involved.length === 0) return counts;
   const uploads = await getPrisma().formUpload.findMany({
     where: { registrationId: { in: involved } },
@@ -473,12 +567,25 @@ export async function countFormUploadsForPerson(personId: string) {
     else if (upload.heldAt !== null) counts.keptOnHold += 1;
     else counts.toDelete += 1;
   }
+  const toCheck = [...new Set(uploads.flatMap((upload) => (own.has(upload.registrationId!) ? [] : [upload.registrationId!])))];
+  if (toCheck.length > 0) {
+    const rows = await getPrisma().registration.findMany({
+      where: { id: { in: toCheck } },
+      orderBy: [{ confirmationCode: "asc" }, { id: "asc" }],
+      select: { id: true, eventId: true, confirmationCode: true, event: { select: { name: true } } },
+    });
+    counts.registrationsToCheck = rows.map((row) => ({
+      registrationId: row.id, eventId: row.eventId, eventName: row.event.name, confirmationCode: row.confirmationCode,
+    }));
+  }
   return counts;
 }
 
 /** How many files are on any registration these people are on, for records that still have to be anonymized. Counts only. */
 export async function countFormUploadsOnRegistrationsOf(personIds: string[]) {
-  const involved = await registrationIds(registrationsInvolving({ id: { in: personIds } }));
+  const current = await registrationIds(registrationsInvolving({ id: { in: personIds } }));
+  const past = await Promise.all(personIds.map((id) => pastRegistrationIds(id)));
+  const involved = [...new Set([...current, ...past.flat()])];
   return involved.length === 0 ? 0 : getPrisma().formUpload.count({ where: { registrationId: { in: involved } } });
 }
 
@@ -530,9 +637,11 @@ export async function removeFormUploadsForPerson(personId: string, actorUserId: 
   }
 }
 
-/** The sweep's retry: files still here, not on a hold, on registrations where everyone is anonymized. */
+/** The sweep's retry: files still here, not on a hold, on registrations where everyone, now and in the recorded history, is anonymized. */
 async function findAnonymizedPeopleUploads(limit: number): Promise<UploadToDelete[]> {
-  const ids = await registrationIds(registrationsOnlyOf({ anonymizedAt: { not: null } }));
+  const onlyNow = await registrationIds(registrationsOnlyOf({ anonymizedAt: { not: null } }));
+  const shared = await sharedByHistory(onlyNow);
+  const ids = onlyNow.filter((id) => !shared.has(id));
   if (ids.length === 0) return [];
   return getPrisma().formUpload.findMany({
     where: { heldAt: null, registrationId: { in: ids } },
