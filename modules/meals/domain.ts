@@ -508,8 +508,10 @@ export function scannerTicketCsvRows(tickets: readonly ScannerTicket[]): string[
     || a.number - b.number);
   return sorted.map((ticket) => [
     mealTicketId(ticket.number),
-    ticket.confirmationCode,
-    ticket.guestName,
+    // The scanner matches reg_id in uppercase (the same text as the Camp Meeting wristband QR code, #683), and drops a
+    // row with no guest_name, so a registration with no contact name still keeps its meals under its code.
+    ticket.confirmationCode.trim().toUpperCase(),
+    ticket.guestName.trim() ? ticket.guestName : ticket.confirmationCode.trim().toUpperCase(),
     ticket.mealType.toLowerCase(),
     scannerMealDay(ticket.serviceDate),
     ticket.serviceDate,

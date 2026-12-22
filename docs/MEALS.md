@@ -156,6 +156,12 @@ scanner's format exactly, one row per ticket (a selection of quantity 3 is three
   `meal_date` is `YYYY-MM-DD`, both from the service date, which is already in the event's time zone; `ticket_type` is
   `adult` or `child`; `price` is the per-ticket price in whole dollars (`7.50` when cents remain; `0` when the conference
   pays); `redeemed` is `no` and `redeemed_at`, `redeemed_by` and `notes` are empty.
+- `reg_id` is the registration's confirmation code in uppercase, the same text the Camp Meeting wristband QR code carries
+  (#683), so a scan of a child's wristband finds the family's tickets. Meals are bought per registration by quantity, so
+  a ticket bought on the form carries the registration contact's name as `guest_name` (the scanner keeps one name per
+  `reg_id`); a conference-paid staff ticket carries its attendee's name; a row with no name at all carries the
+  confirmation code instead, because the scanner drops a row with no `guest_name`. No birth date, medical or contact
+  data is in the file. Each download writes an audit entry (`MEAL_TICKETS_CSV_EXPORTED`) with a row count and no names.
 - Only active selections of a submitted or confirmed registration, in an active ticketed service (or good for any
   service). Cancelled selections, donation-only services, walk-up orders, snacks and other non-scanner meal types are left
   out. Sorted by meal date, meal, registration, then guest. A ticket bought on the registration form is good for any

@@ -1,0 +1,13 @@
+/* Opens the single name label page in a new tab (#894). Inside a review row
+   (a three-column grid) it sits under the name; elsewhere the grid rule is inert. */
+.link {
+  display: inline-flex;
+  grid-column: 2 / -1;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: var(--touch-target, 44px);
+  color: var(--imsda-navy);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  text-decoration: underline;
+}

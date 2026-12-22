@@ -1,0 +1,80 @@
+/* One DK-1202 name label, 62 mm x 100 mm (#894). The box is a hair shorter
+   than the page so rounding never pushes a blank second label out of the
+   printer. Everything is dark on white: the printer is black and white. */
+.label {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  box-sizing: border-box;
+  width: 62mm;
+  height: 99mm;
+  overflow: hidden;
+  border: 1px dashed var(--line);
+  background: var(--card);
+  color: var(--imsda-navy-deep);
+  padding: 5mm;
+  text-align: center;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  break-inside: avoid;
+}
+
+.event {
+  overflow: hidden;
+  font-size: max(var(--type-staff-floor, 0px), 12pt);
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.names {
+  display: grid;
+  align-content: center;
+  gap: 2mm;
+  min-width: 0;
+}
+
+/* The name shrinks to the 52 mm inside the padding (about 147 pt, cqi of the
+   label) instead of being cut off; 0.6em is a generous bold character width. */
+.first,
+.last {
+  display: block;
+  overflow: hidden;
+  font-weight: 800;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.first {
+  font-size: max(var(--type-staff-floor, 0px), 16pt, min(40pt, calc(147pt / (var(--name-chars) * 0.6))));
+}
+
+.last {
+  font-size: max(var(--type-staff-floor, 0px), 14pt, min(28pt, calc(147pt / (var(--name-chars) * 0.6))));
+}
+
+.type {
+  font-size: max(var(--type-staff-floor, 0px), 14pt);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.notes {
+  display: grid;
+  max-width: 62ch;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.notes li {
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  line-height: 1.5;
+}
+
+@media print {
+  .label {
+    border: 0;
+  }
+}
