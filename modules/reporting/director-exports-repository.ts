@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { clubClassLevelLabels, rosterTltCell } from "@/modules/club-rosters/domain";
+import { anyClubClassLevelLabels, rosterTltCell } from "@/modules/club-rosters/domain";
 import { originOf } from "@/modules/earned-awards/domain";
 import { loadMasterAwardProgress } from "@/modules/earned-awards/order-source";
 import { honorCategoryLabels } from "@/modules/honors/domain";
@@ -41,7 +41,7 @@ async function rosterMembers(organizationId: string, clubYear: string, memberId?
     personId: member.person.id,
     firstName: member.person.firstName,
     lastName: member.person.lastName,
-    className: member.classLevel ? clubClassLevelLabels[member.classLevel] : "",
+    className: member.classLevel ? anyClubClassLevelLabels[member.classLevel] : "",
     tlt: rosterTltCell(member),
   }] : []));
 }

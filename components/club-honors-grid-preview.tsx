@@ -6,7 +6,7 @@ import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { SubmitButton } from "@/components/submit-button";
 import { formatPersonName } from "@/lib/person-name";
-import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { anyClassLabel } from "@/modules/club-rosters/domain";
 import { summarizeHonorsGrid, type GridPreview, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 
 type Result = { preview: GridPreview; members: GridRosterMember[] };
@@ -36,7 +36,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   const memberNames = useMemo(() => {
     // Two roster members with one name are told apart by class, then by number.
     const labels = members.map((member) => {
-      const level = member.classLevel ? clubClassLevelLabels[member.classLevel as keyof typeof clubClassLevelLabels] : "";
+      const level = anyClassLabel(member.classLevel);
       return { id: member.memberId, label: level ? `${formatPersonName(member)} (${level})` : formatPersonName(member) };
     });
     const seen = new Map<string, number>();

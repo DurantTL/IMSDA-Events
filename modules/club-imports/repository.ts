@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { refreshBackgroundCheckMatchesSafely } from "@/modules/background-checks/refresh-after-write";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { rosterIsTltFor } from "@/modules/club-rosters/domain";
+import { rosterClassProblem, rosterIsTltFor } from "@/modules/club-rosters/domain";
 import {
   churchStem,
   clubMatchNames,
@@ -332,6 +332,15 @@ async function importOne(item: ClubImportItem, actorUserId: string, now: Date): 
           lastVerifiedAt: now,
         },
       });
+
+      // This form lists Pathfinder classes; a club whose kind is Adventurer takes only its own (#841).
+      const clubKind = item.people.some((person) => person.classLevel || person.isTlt)
+        ? (await tx.organization.findUnique({ where: { id: club.id }, select: { clubKind: true } }))?.clubKind
+        : undefined;
+      const classProblems = item.people.filter((person) => rosterClassProblem(clubKind, person)).length;
+      if (classProblems > 0) {
+        throw new ImportRefused(`This club is an Adventurer club, and ${classProblems} ${classProblems === 1 ? "person has" : "people have"} a Pathfinder class or TLT in the preview. Set them to None and import again.`);
+      }
 
       const existing = await tx.clubRosterMember.findMany({
         where: { organizationId: club.id, clubYear: item.clubYear, status: { not: "REMOVED" } },

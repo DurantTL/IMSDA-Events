@@ -22,6 +22,11 @@ must never inherit.
    switched into an attendee view cannot).
 3. From then on they see **Your classes**: only the classes they were assigned.
 
+A club leader who is also an instructor, and whose club pages are open to them (roster access, second step done), gets a
+**Teaching** pill under **Events** and a link on Home's Jump to card (from the invite until the roster closes). Both open
+**Your classes**; anyone else reaches it from their account Overview. Use the same email as their club sign-in when inviting them. Staff switched into the
+account never see it.
+
 Staff can change an instructor's classes or remove them at any time; access
 follows immediately. Past marks stay. Removing an instructor also removes their
 class assignments. Inviting a removed instructor again starts over: exactly the
@@ -47,6 +52,9 @@ loads a registration's answers, and `toInstructorRosterRow` builds each row from
 an allowlist. A group registration shows as "Group registration", never a
 person's name. `tests/honor-instructor-routes.test.ts` and
 `npm run test:honor-instructors` / `test:honor-instructors-http` prove it.
+
+The class page also shows the class's limits (places, age, class level, prerequisites), the roster, and each honor's
+requirement text with its credit line (`getInstructorClassInfo`; catalog facts only, nothing about a person).
 
 ## Authorization
 
