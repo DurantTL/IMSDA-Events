@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/modules/people/person-merge-repository", () => ({ listMergedRecordIds: mocks.listMergedRecordIds }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));

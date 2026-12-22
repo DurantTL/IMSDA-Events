@@ -944,6 +944,8 @@ enum ProgramUnassignedReason {
 }
 
 model User {
+  eventPhotoDecisions EventPhoto[] @relation("EventPhotoDecidedBy")
+  eventPhotoTakedownResolutions EventPhotoTakedown[] @relation("EventPhotoTakedownResolvedBy")
   id            String            @id @default(cuid())
   messageDraftsCreated MessageDraft[] @relation("MessageDraftCreatedBy")
   messageDraftsUpdated MessageDraft[] @relation("MessageDraftUpdatedBy")
@@ -1343,6 +1345,8 @@ model AttendeeProfileChange {
  * normalised and is only load-bearing once `emailVerifiedAt` is set.
  */
 model AttendeeAccount {
+  eventPhotos EventPhoto[]
+  eventPhotoTakedowns EventPhotoTakedown[]
   id                 String                @id @default(cuid())
   exhibitorLeads ExhibitorLead[]
   networkingProfiles NetworkingProfile[]
@@ -2239,6 +2243,9 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  eventPhotos EventPhoto[]
+  eventPhotoTakedowns EventPhotoTakedown[]
+  eventPhotoConsents EventPhotoConsent[]
   website              EventWebsite?
   exhibitors     Exhibitor[]
   exhibitorLeads ExhibitorLead[]
@@ -14794,6 +14801,116 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// Who is in an attendee's event photo (#314), as the uploader says it.
+enum EventPhotoChildren {
+  NONE
+  OWN_ONLY
+  OTHERS
+}
+
+enum EventPhotoStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EventPhotoTakedownReason {
+  CHILD
+  PRIVACY
+  COPYRIGHT
+  OTHER
+}
+
+enum EventPhotoTakedownStatus {
+  OPEN
+  DISMISSED
+}
+
+/// An attendee's photo for one event (#314, docs/decisions/0023). Shown to other attendees only while APPROVED, with no
+/// open takedown request and no re-check waiting. The two files live on the private upload volume; a rejected photo
+/// keeps its row (so the uploader is told) and loses its files.
+model EventPhoto {
+  id                       String             @id @default(cuid())
+  eventId                  String
+  uploaderAccountId        String?
+  /// The uploader's registrations for this event when they uploaded, for re-checks after a permission is withdrawn.
+  uploaderRegistrationIds  String[]
+  childrenShown            EventPhotoChildren
+  caption                  String             @default("")
+  status                   EventPhotoStatus   @default(PENDING)
+  storageKey               String?
+  thumbStorageKey          String?
+  byteSize                 Int
+  width                    Int
+  height                   Int
+  adultConfirmedAt         DateTime
+  /// The version of the upload permission wording the uploader ticked (own children only).
+  permissionWordingVersion Int?
+  decidedByUserId          String?
+  decidedAt                DateTime?
+  /// Set when staff confirmed every child shown has permission.
+  childrenConfirmedAt      DateTime?
+  /// Set when a parent withdraws a permission; the photo is hidden until staff approve it again.
+  recheckRequiredAt        DateTime?
+  /// Set when the uploader is anonymized; the photo is hidden and its files and row are deleted, retried by the sweep.
+  removalRequiredAt        DateTime?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploader  AttendeeAccount?     @relation(fields: [uploaderAccountId], references: [id], onDelete: SetNull)
+  decidedBy User?                @relation("EventPhotoDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
+  takedowns EventPhotoTakedown[]
+
+  @@index([eventId, status, createdAt])
+  @@index([uploaderAccountId, eventId])
+}
+
+/// A request to take an event photo down. While one is OPEN the photo is hidden from other attendees.
+model EventPhotoTakedown {
+  id                String                   @id @default(cuid())
+  eventId           String
+  photoId           String
+  reporterAccountId String?
+  reason            EventPhotoTakedownReason
+  detail            String?
+  status            EventPhotoTakedownStatus @default(OPEN)
+  resolvedByUserId  String?
+  resolvedAt        DateTime?
+  createdAt         DateTime                 @default(now())
+
+  event      Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  photo      EventPhoto       @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  reporter   AttendeeAccount? @relation(fields: [reporterAccountId], references: [id], onDelete: SetNull)
+  resolvedBy User?            @relation("EventPhotoTakedownResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([photoId, reporterAccountId])
+  @@index([eventId, status, createdAt])
+}
+
+/// A parent's answer to "may photos with my child be shown" (#314). Append-only: the latest row for an attendee is the
+/// answer, and a database trigger refuses updates. The registration, attendee and person are kept as plain ids so the
+/// history outlives a roster change.
+model EventPhotoConsent {
+  id                  String   @id @default(cuid())
+  eventId             String
+  registrationId      String
+  attendeeId          String
+  personId            String
+  granted             Boolean
+  wordingVersion      Int
+  /// Set when a signed-in attendee answered; null when answered from the registration's private link.
+  answeredByAccountId String?
+  /// True when the app recorded a No because the registration was cancelled or the seat went to someone else.
+  registrationEnded   Boolean  @default(false)
+  answeredAt          DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, attendeeId, answeredAt])
+  @@index([registrationId])
 }
 
 /// One thing a club scores its units on at a meeting (#494, optional feature `club-unit-scoring`): a name and the most points a

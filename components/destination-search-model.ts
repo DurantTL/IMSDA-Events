@@ -318,7 +318,9 @@ export function buildSearchDestinations(context: DestinationSearchContext): Sear
       // A missing module state is fail-closed: only the always-on modules count as on.
       hiddenCardKeys: context.hiddenCardKeys ?? disabledModuleCardKeys(new Set(alwaysOnModuleKeys)),
     }).filter((card) => card.allowed);
-    const cardByPath = new Map(cards.map((card) => [pathOf(card.href), card]));
+    // Two cards can open one page (Event photos is part of the community moderation page, #314): the first one listed wins.
+    const cardByPath = new Map<string, (typeof cards)[number]>();
+    for (const card of cards) if (!cardByPath.has(pathOf(card.href))) cardByPath.set(pathOf(card.href), card);
 
     for (const item of [...sidebarItems, ...otherItems]) {
       // The Dashboard page itself needs the event view; the sidebar is looser, and a result must be one the viewer can open.
@@ -327,7 +329,7 @@ export function buildSearchDestinations(context: DestinationSearchContext): Sear
       addEvent(item.href, item.label, card?.description ?? eventDescriptionFor(item), withCurrentEvent(item.href, eventId));
     }
     // Cards that are not nav items (Honors, Lodging, Meals, ...). The nav label wins for the ones that are.
-    for (const card of cards) {
+    for (const card of cardByPath.values()) {
       const path = pathOf(card.href);
       const navItem = [eventFeaturesItem, ...navigation].find((item) => item.href === path);
       addEvent(path, navItem?.label ?? card.title, card.description, card.href);
