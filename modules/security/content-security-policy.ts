@@ -63,8 +63,8 @@ function pathPolicy(pathname: string, embedAllowedOrigins: string): PathPolicy {
     policy.frameAncestors = embedAllowedOrigins;
   } else if (/^\/clubs\/?$/.test(pathname) || /^\/calendar\/?$/.test(pathname) || /^\/admin\/organizations\/[^/]+\/location\/?$/.test(pathname)) {
     policy.imageOrigins.push(mapTileOrigin);
-  } else if (/^\/events\/[^/]+\/?$/.test(pathname)) {
-    // Exactly the public event page: registration subpaths stay locked.
+  } else if (/^\/(events|event-preview)\/[^/]+(\/pages\/[^/]+)?\/?$/.test(pathname)) {
+    // The event page, its extra pages (#2312) and their private previews only: registration and form subpaths stay locked.
     policy.frameOrigins.push(embedFrameOrigins);
   }
 

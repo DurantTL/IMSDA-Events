@@ -8,6 +8,7 @@ import { ClubDirectorSignInNotice } from "@/components/club-director-sign-in-not
 import { EventInfoCards } from "@/components/event-info-cards";
 import { EventContentBlocks, publicEventAssetUrl } from "@/components/event-content-blocks";
 import { PublicRegistrationForm } from "@/components/public-registration-form";
+import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
 import { listPublishedRegistrationInfoCards } from "@/modules/events/content-repository";
 import { passkeyOfferForPage } from "@/modules/attendee-accounts/passkey-offer-eligibility";
@@ -131,6 +132,7 @@ export default async function PublicRegistrationPage({
     <PublicRegistrationForm
       formsHelpContact={formsHelpContact}
       topBarSlots={publicTopBarSlots()}
+      askPhotoPermission={(await eventPhotosEventId(eventSlug)) !== null}
       event={{
         ...experience.event,
         startsAt: serializeDate(experience.event.startsAt),

@@ -134,7 +134,7 @@ export default async function PrintableNameBadgesPage({
     : paginateBadgeLabels(labels, templateId, startingPosition);
   const sheetCount = isWristband ? wristbandSheets.length : sheets.length;
   const printableCount = wristbands ? wristbands.labels.length : labels.length;
-  const showPrintButton = printableCount > 0 && (!wristbands || wristbands.cafeConfigured);
+  const showPrintButton = printableCount > 0;
   const collectsShirtSizes = eventCollectsShirtSizes(event);
   const missingShirtSizes = collectsShirtSizes
     ? labels.filter((label) => !label.shirtSize).length
@@ -151,7 +151,10 @@ export default async function PrintableNameBadgesPage({
             <p>
               Wristband labels for {event.name} go on Avery Presta 94203, one
               for each registered attendee under 12 on the event&rsquo;s first
-              day. Use “start at label” when part of the first sheet was
+              day. Each QR code is the registration&rsquo;s confirmation code,
+              which is the café scanner&rsquo;s registration ID. The scanner currently
+              only takes meals tied to a day, so meals bought on the registration
+              form do not import into it yet. Use “start at label” when part of the first sheet was
               already used.
             </p>
           ) : (
@@ -188,14 +191,6 @@ export default async function PrintableNameBadgesPage({
         </p>
       </div>
 
-      {wristbands && !wristbands.cafeConfigured && (
-        <div className="inline-notice error" role="alert">
-          <strong>Staff only: the café value is not set up yet.</strong>
-          {" "}These wristband QR codes are a placeholder and will not work at the café. Do
-          not print these for campers. Printing is turned off until the café account or ID
-          format is configured. Ask a system administrator to set it up.
-        </div>
-      )}
       {wristbands && wristbands.unknownAgeCount > 0 && (
         <div className="inline-notice" role="status">
           {wristbands.unknownAgeCount} {wristbands.unknownAgeCount === 1 ? "attendee has" : "attendees have"} no
@@ -308,7 +303,6 @@ export default async function PrintableNameBadgesPage({
         </>
       ) : isWristband ? (
         <WristbandSheets
-          final={Boolean(wristbands?.cafeConfigured)}
           qrSources={wristbandQrSources}
           sheets={wristbandSheets}
         />

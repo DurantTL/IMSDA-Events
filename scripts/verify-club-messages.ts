@@ -28,12 +28,13 @@ function assert(condition: unknown, message: string): asserts condition {
 
 async function cleanup() {
   const calendarOutbox = await prisma.messageOutbox.findMany({ where: { templateKey: "CLUB_CALENDAR_REMINDER", metadata: { path: ["organizationId"], string_starts_with: P } }, select: { id: true } });
-  await prisma.auditLog.deleteMany({ where: { OR: [{ action: "CLUB_CALENDAR_REMINDER_SENT", metadata: { path: ["organizationId"], string_starts_with: P } }, { entityType: "MessageOutbox", entityId: { in: calendarOutbox.map((row) => row.id) } }] } });
+  await prisma.auditLog.deleteMany({ where: { OR: [{ action: { in: ["CLUB_CALENDAR_REMINDER_SENT", "CLUB_CALENDAR_FAMILY_REMINDER_SENT"] }, metadata: { path: ["organizationId"], string_starts_with: P } }, { entityType: "MessageOutbox", entityId: { in: calendarOutbox.map((row) => row.id) } }] } });
   await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.messageOutbox.deleteMany({ where: { metadata: { path: ["organizationId"], string_starts_with: P } } });
   await prisma.auditLog.deleteMany({ where: { entityType: "ClubMessage", metadata: { path: ["organizationId"], string_starts_with: P } } });
   await prisma.clubMessage.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: P } } });
+  await prisma.person.deleteMany({ where: { id: { startsWith: `${P}_person_` } } });
   await prisma.clubOptionalFeature.deleteMany({ where: { organizationId: { startsWith: P } } });
   await prisma.emailUnsubscribeToken.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
   await prisma.emailAnnouncementOptOut.deleteMany({ where: { normalizedEmail: { startsWith: `${P}-` } } });
@@ -292,6 +293,35 @@ async function main() {
   await prisma.messageOutbox.deleteMany({ where: { id: { in: staffQueued.map((row) => row.id) } } });
   await prisma.clubCalendarItem.delete({ where: { id: secondItem.id } });
   console.log("ok  registrar and reporter reminders follow the switch at the sweep and at delivery");
+
+  // Family reminders (#1999): off by default, never retroactive, parents only, and nobody twice. Club C's roster has a parent who
+  // is a plain parent, one who is also a director (already reminded as one), one who stopped the club's calendar reminders and
+  // one whose child's person record was anonymized.
+  const familyRows = () => prisma.messageOutbox.findMany({ where: { templateKey: "CLUB_CALENDAR_REMINDER", metadata: { path: ["organizationId"], equals: clubC }, AND: [{ metadata: { path: ["familyRecipient"], equals: true } }] }, select: { recipientEmail: true } });
+  const rosterSpecs = [["famplain", false], ["famdirector", false], ["famoptout", false], ["famanon", true]] as const;
+  for (const [name, anonymized] of rosterSpecs) {
+    const personId = `${P}_person_${name}`;
+    await prisma.person.create({ data: { id: personId, firstName: "Synthetic", lastName: name, ...(anonymized ? { anonymizedAt: new Date() } : {}) } });
+    const child = await prisma.clubRosterMember.create({ data: { organizationId: clubC, clubYear, personId, attendeeType: "YOUTH", classLevel: "RANGER", source: "DIRECTOR", status: "ACTIVE" } });
+    await prisma.clubRosterParent.create({ data: { rosterMemberId: child.id, position: 1, name: `Parent ${name}`, email: name === "famdirector" ? email("cal3") : email(name) } });
+  }
+  await recordAnnouncementOptOut({ email: email("famoptout"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });
+  await sendDueClubCalendarReminders({ now: sweepNow });
+  assert((await familyRows()).length === 0, "families are not reminded while the family switch is off");
+  // Switched on now: the item's reminder time (two days before, 8 a.m.) has passed, so nothing is sent for it.
+  await prisma.clubCalendarReminderSetting.update({ where: { organizationId: clubC }, data: { includeFamilies: true, familiesActiveSince: new Date() } });
+  await sendDueClubCalendarReminders({ now: sweepNow });
+  assert((await familyRows()).length === 0, "switching family reminders on sends nothing for an item that was already due");
+  await prisma.clubCalendarReminderSetting.update({ where: { organizationId: clubC }, data: { familiesActiveSince: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) } });
+  const familySweep = await sendDueClubCalendarReminders({ now: sweepNow });
+  const familyTo = (await familyRows()).map((row) => row.recipientEmail);
+  assert(familyTo.length === 1 && familyTo[0] === email("famplain"), `only the plain parent is reminded: not the director who already had one, the opted-out parent or the anonymized person's parent (got ${familyTo.join(", ")}; ${JSON.stringify(familySweep)})`);
+  await sendDueClubCalendarReminders({ now: sweepNow });
+  assert((await familyRows()).length === 1, "a second run queues nothing more");
+  await prisma.messageOutbox.deleteMany({ where: { templateKey: "CLUB_CALENDAR_REMINDER", metadata: { path: ["familyRecipient"], equals: true } } });
+  await prisma.auditLog.deleteMany({ where: { action: "CLUB_CALENDAR_FAMILY_REMINDER_SENT", metadata: { path: ["organizationId"], equals: clubC } } });
+  await prisma.clubCalendarReminderSetting.update({ where: { organizationId: clubC }, data: { includeFamilies: false, familiesActiveSince: null } });
+  console.log("ok  family reminders are off by default, not retroactive, parents only, and nobody gets two");
 
   // Delivery re-checks: cal2 now stops the club's calendar reminders after its row was queued.
   await recordAnnouncementOptOut({ email: email("cal2"), eventId: "", organizationId: clubC, scope: "CLUB_CALENDAR", source: "ONE_CLICK" });

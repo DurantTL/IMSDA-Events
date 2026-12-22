@@ -36,7 +36,7 @@ export async function listEventCardImages(slugs: readonly string[]): Promise<Map
   const images = new Map<string, { assetId: string }>();
   if (slugs.length === 0) return images;
   const sections = await getPrisma().eventContentSection.findMany({
-    where: { kind: "HERO", isPublished: true, event: { slug: { in: [...slugs] }, isPublished: true, archivedAt: null } },
+    where: { kind: "HERO", pageId: null, isPublished: true, event: { slug: { in: [...slugs] }, isPublished: true, archivedAt: null } },
     select: { data: true, event: { select: { slug: true } } },
   });
   for (const section of sections) {

@@ -1,0 +1,85 @@
+/* One DK-1202 name label, 62 mm x 100 mm (#894). The box is a hair shorter
+   than the page so rounding never pushes a blank second label out of the
+   printer. Everything is dark on white: the printer is black and white. */
+.label {
+  display: grid;
+  grid-template-rows: max-content minmax(0, 1fr) max-content;
+  box-sizing: border-box;
+  width: 62mm;
+  height: 99mm;
+  overflow: hidden;
+  outline: 1px dashed var(--line);
+  background: var(--card);
+  color: var(--imsda-navy-deep);
+  padding: 5mm;
+  text-align: center;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  break-inside: avoid;
+}
+
+.event {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  font-size: max(var(--type-staff-floor, 0px), 12pt);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.names {
+  display: grid;
+  align-content: center;
+  gap: 1mm;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* A name wraps only at a space or a hyphen. The size below is the first guess
+   from the character count; fitNameLabel then measures the text and shrinks it
+   until it fits. The line height leaves room for descenders (g, y, p). */
+.first,
+.last {
+  min-width: 0;
+  font-weight: 800;
+  line-height: 1.35;
+  overflow-wrap: normal;
+  text-wrap: balance;
+}
+
+.first {
+  font-size: max(var(--type-staff-floor, 0px), 11pt, min(40pt, calc(147pt / (var(--name-chars) * 0.7))));
+}
+
+.last {
+  font-size: max(var(--type-staff-floor, 0px), 11pt, min(28pt, calc(147pt / (var(--name-chars) * 0.7))));
+}
+
+.type {
+  font-size: max(var(--type-staff-floor, 0px), 14pt);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.notes {
+  display: grid;
+  max-width: 62ch;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.notes li {
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  line-height: 1.5;
+}
+
+@media print {
+  .label {
+    outline: 0;
+  }
+}

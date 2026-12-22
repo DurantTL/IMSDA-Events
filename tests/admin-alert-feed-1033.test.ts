@@ -327,6 +327,7 @@ describe("what each alert writes (#1033)", () => {
       "modules/registration-form-notifications/queue.ts",
       "modules/honors/class-change-emails.ts",
       "modules/honors/watch-emails.ts",
+      "modules/parent-signups/held-notice.ts",
     ];
     const text = files.map((file) => readFileSync(file, "utf8")).join("\n");
     for (const entry of notificationCatalog.filter((alert) => alert.built)) {

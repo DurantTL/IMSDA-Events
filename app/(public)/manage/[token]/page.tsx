@@ -15,6 +15,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
+import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
@@ -327,6 +328,8 @@ export default async function PublicManagePage({
           {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} />}
 
           {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} />}
+
+          <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} />
 
           {view.answerEditing.fields.length > 0 && (
             <section className="public-manage-card">

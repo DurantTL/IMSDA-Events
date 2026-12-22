@@ -22,6 +22,7 @@ import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEna
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
+import { sendDueHeldSignupNotices } from "@/modules/parent-signups/held-notice";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
 import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
@@ -41,6 +42,7 @@ import {
   MONTHLY_RECORD_REMINDERS_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
+  PARENT_SIGNUP_NOTICES_JOB,
   CLUB_PAYMENT_PLAN_EMAILS_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
@@ -49,6 +51,7 @@ import {
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
 import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
+import { deleteExpiredEventPhotos } from "@/modules/event-photos/repository";
 import { applyAttendeeToolRetention } from "@/modules/attendee-event-retention/sweep";
 import { sweepMessageFiles } from "@/modules/communications/message-file-sweep";
 import { messageFileSweepDeletes } from "@/modules/communications/message-file-config";
@@ -126,6 +129,12 @@ async function postHandler(request: Request) {
       logError("The form upload retention sweep failed after a successful outbox sweep", error);
       return null;
     });
+    // Attendee event photos (#314): rows and files are deleted 90 days after the event ends. Counts only. Its failure must
+    // not make a successful outbox sweep look failed, but it does count against the retention clean-up row below.
+    const eventPhotoRetention = await deleteExpiredEventPhotos().catch((error) => {
+      logError("The event photo retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
     // Attendee event tools (#87): shared cards, networking profiles and meetings, and safety reports past their keep
     // time are deleted, whether or not the modules are on. Counts only. Its failure counts against the row below.
     const eventToolRetention = await applyAttendeeToolRetention().catch((error) => {
@@ -139,14 +148,16 @@ async function postHandler(request: Request) {
       alertFeedRetention !== null &&
       publicMetricsRetention !== null &&
       formUploadRetention !== null &&
-      eventToolRetention !== null &&
-      formUploadRetention.remaining === 0;
+      formUploadRetention.remaining === 0 &&
+      eventPhotoRetention !== null &&
+      eventPhotoRetention.remaining === 0 &&
+      eventToolRetention !== null;
     await recordStep(
       RETENTION_CLEANUP_JOB,
       "retention clean-up",
       retentionSucceeded,
       retentionSucceeded
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, ...eventToolRetention }
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention }
         : undefined,
     );
     // The daily location waitlist digest to Area Coordinators and event staff
@@ -488,6 +499,18 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Parent sign-ups never approved (#485): after an event ends the system administrators are told once, counts only.
+    // Safe on every sweep. Its failure must not make a successful sweep look failed.
+    const heldSignupNotices = await sendDueHeldSignupNotices().catch((error) => {
+      logError("The held parent sign-up notice step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      PARENT_SIGNUP_NOTICES_JOB,
+      "held parent sign-up notice",
+      heldSignupNotices !== null && heldSignupNotices.failed === 0,
+      heldSignupNotices ? { events: heldSignupNotices.events, queued: heldSignupNotices.queued, failed: heldSignupNotices.failed } : undefined,
+    );
     return Response.json({
       sweptEventCount: result.sweptEventIds.length,
       sweptAccountMessages: result.sweptAccountMessages,
@@ -503,6 +526,7 @@ async function postHandler(request: Request) {
       communityRetention,
       alertFeedRetention,
       publicMetricsRetention,
+      eventPhotoRetention,
       eventToolRetention,
       calendarFeeds,
       deadlineReminders,
@@ -516,6 +540,7 @@ async function postHandler(request: Request) {
       clubCalendarReminders,
       clubPaymentPlanEmails,
       healthSnapshots,
+      heldSignupNotices,
       healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,

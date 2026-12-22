@@ -6,6 +6,7 @@
  */
 
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { conferenceLocalToUtc } from "@/modules/club-calendar/local-time";
 import { addDays, escapeIcsText, foldIcsLine, icsStamp, type CalendarBranding } from "@/modules/calendar/domain";
 import { clubCalendarKindLabels, type ClubCalendarKind } from "@/modules/club-calendar/domain";
 
@@ -19,33 +20,7 @@ export type ClubFeedItem = {
   location: string | null;
 };
 
-const zoneParts = new Intl.DateTimeFormat("en-US", {
-  timeZone: CONFERENCE_TIME_ZONE,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "numeric",
-  second: "numeric",
-});
-
-/** Milliseconds the conference zone is ahead of UTC at an instant (negative in Chicago). */
-function zoneOffsetMs(instant: number) {
-  const parts = Object.fromEntries(zoneParts.formatToParts(new Date(instant)).map((part) => [part.type, Number(part.value)]));
-  return Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour! % 24, parts.minute!, parts.second!) - instant;
-}
-
-/** The exact moment for a conference-local date (YYYY-MM-DD) and time (HH:MM). */
-export function conferenceLocalToUtc(date: string, time: string): Date {
-  const [year, month, day] = date.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const wall = Date.UTC(year!, month! - 1, day!, hour!, minute!);
-  // Two passes settle the offset across a daylight saving change.
-  let instant = wall - zoneOffsetMs(wall);
-  instant = wall - zoneOffsetMs(instant);
-  return new Date(instant);
-}
+export { conferenceLocalToUtc };
 
 /** The feed address path for a token. */
 export const clubCalendarFeedPath = (token: string) => `/club-calendar/${encodeURIComponent(token)}/feed.ics`;

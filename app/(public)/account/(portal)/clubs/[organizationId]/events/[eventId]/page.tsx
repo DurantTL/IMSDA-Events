@@ -25,6 +25,8 @@ import { getAttendeeProfile } from "@/modules/attendee-accounts/profile-service"
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { directorContactPrefill } from "@/modules/club-registrations/contact-prefill";
 import { loadDirectorClubAssignment } from "@/modules/club-registrations/director-assignment";
+import { ParentSignupDirectorCard } from "@/components/parent-signup-director-card";
+import { loadParentSignupCard } from "@/modules/parent-signups/card";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { noCostPrice } from "@/modules/club-registrations/per-person-price";
 import { isChurchBilledStatus, notBilledLabel } from "@/modules/club-registrations/church-owed";
@@ -140,6 +142,8 @@ export default async function ClubEventRegistrationPage({
     // Published Camporee scoring results (#1676): this club's own rows only, and only while the tool is on and results are published.
     showingTeam && !workspace.problem ? loadDirectorEventScoringResultsOrNull(organizationId, eventId) : Promise.resolve(null),
   ]);
+  // Parent sign-up (#485) is the director's alone, not a deputy's or registrar's.
+  const parentSignup = access.club.role === "DIRECTOR" && !(multipleTeams && showingTeam) ? await loadParentSignupCard(organizationId, eventId) : null;
   // A registered club is not "complete" until every person has a class for each session they can take (#799 G3).
   const classReadiness = classes && classes.open && !classes.locationRequired && classes.offerings.length > 0
     ? classChoiceReadiness({ attendees: classes.attendees, sessions: classes.sessions, offerings: classes.offerings, selections: classes.selections, saved: classes.selections })
@@ -411,6 +415,7 @@ export default async function ClubEventRegistrationPage({
             )}
         </section>
       )}
+      {parentSignup && <ParentSignupDirectorCard eventId={eventId} initialIntake={parentSignup.intake} organizationId={organizationId} waiting={parentSignup.waiting} />}
       {teacherStep && <ClubTeachersCard canEdit={access.capabilities.registerForEvents} eventId={eventId} initialStep={teacherStep} organizationId={organizationId} />}
       {scoringResults && <EventScoringDirectorCard results={scoringResults} />}
       {classes && <ClubClassPicker setupBase={`/account/clubs/${organizationId}`} canOverrideRequirements={access.actor.kind === "STAFF_ACTING"} eventId={eventId} initialWorkspace={classes} organizationId={organizationId} />}
