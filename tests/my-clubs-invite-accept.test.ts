@@ -25,7 +25,9 @@ vi.mock("@/modules/organizations/area-coordinators", () => ({ isAreaCoordinator:
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/club-imports/invites", () => ({ acceptOpenInvitesForAccount: mocks.accept }));
 
+import ChooseClubPage from "@/app/(public)/account/(portal)/clubs/choose/page";
 import MyClubsPage from "@/app/(public)/account/(portal)/clubs/page";
+import { accountPortalNavItems } from "@/components/account-portal-nav";
 
 const open = () => MyClubsPage({ searchParams: Promise.resolve({}) });
 
@@ -62,5 +64,17 @@ describe("My club with an open invite", () => {
     mocks.listDirectedClubs.mockResolvedValue([{ organizationId: "club-1", name: "Sample Club", role: "DIRECTOR" }]);
     await expect(open()).rejects.toThrow("REDIRECT /account/clubs/club-1");
     expect(mocks.accept).not.toHaveBeenCalled();
+  });
+
+  it("accepts on the club chooser too, keeping the form asked for", async () => {
+    mocks.accept.mockResolvedValue(["invite-1"]);
+    const to = "orders";
+    await expect(ChooseClubPage({ searchParams: Promise.resolve({ to }) })).rejects.toThrow(`REDIRECT /account/clubs/choose?to=${to}`);
+  });
+
+  it("shows the My club tab while the invite is open", () => {
+    const base = { hasAccount: true, directedClubCount: 0, areaCoordinator: false, actingRole: null };
+    expect(accountPortalNavItems({ ...base, openClubInvite: true }).map((item) => item.label)).toContain("My club");
+    expect(accountPortalNavItems(base).map((item) => item.label)).not.toContain("My club");
   });
 });

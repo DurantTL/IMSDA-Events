@@ -6,6 +6,7 @@ import { ArrowRight, UsersRound } from "lucide-react";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { attendeeSecondStepPending } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath, twoStepRedirectPath } from "@/modules/attendee-accounts/return-redirect";
+import { acceptInvitesOnArrival } from "@/modules/club-imports/accept-on-arrival";
 import { clubChooseDestination, isClubChooseKey } from "@/modules/club-forms/public-index-domain";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
@@ -31,7 +32,7 @@ export default async function ChooseClubPage({ searchParams }: { searchParams: P
   const to = firstParam(rawTo);
   if (!isClubChooseKey(to)) notFound();
 
-  const { account } = await getCurrentAttendee();
+  const { account, via } = await getCurrentAttendee();
   const acting = await currentStaffActingContext();
   if (!account && !acting) redirect(await attendeeSignInRedirectPath());
 
@@ -42,6 +43,10 @@ export default async function ChooseClubPage({ searchParams }: { searchParams: P
   const secondStepPending = account ? await attendeeSecondStepPending() : false;
   if (secondStepPending && !acting) redirect(await twoStepRedirectPath());
   const clubs = account && !secondStepPending ? await listDirectedClubs(account.id) : [];
+  // An invited leader who has no club yet: accept here, then load again with the same form. Never for staff.
+  if (!acting && account && via === "attendee" && !secondStepPending && clubs.length === 0 && await acceptInvitesOnArrival(account)) {
+    redirect(`/account/clubs/choose?to=${encodeURIComponent(to)}`);
+  }
   if (clubs.length === 1) redirect(clubChooseDestination(clubs[0].organizationId, to)!);
 
   return (
