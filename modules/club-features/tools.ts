@@ -12,6 +12,7 @@ import { canManageClubLetters } from "@/modules/club-letters/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
 import { canSeeRosterCharts } from "@/modules/club-roster-charts/domain";
 import { canManageClubUnits } from "@/modules/club-units/domain";
+import { canManageClubUnitScoring } from "@/modules/club-unit-scoring/domain";
 import { CLUB_OPTIONAL_FEATURE_KEYS, canSeeRosterHealth, canSwitchClubFeatures, type ClubOptionalFeatureKey } from "@/modules/club-features/domain";
 import { canManageMasterGuide } from "@/modules/master-guide/domain";
 import { canManageStaffTraining } from "@/modules/staff-training/domain";
@@ -36,6 +37,7 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   // Requirement tracking has no page of its own: it works from a member's in-progress honors on the Honors page.
   "requirement-tracking": "honors",
   "club-equipment": "equipment",
+  "club-unit-scoring": "unit-scoring",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -53,6 +55,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Club money",
   "requirement-tracking": "Requirement tracking",
   "club-equipment": "Equipment and loans",
+  "club-unit-scoring": "Unit scoring",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -81,6 +84,7 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     // The same roles as the Honors page and its edit routes: the roster roles (director, deputy, registrar).
     case "requirement-tracking": return capabilities.roster;
     case "club-equipment": return canManageClubEquipment(capabilities);
+    case "club-unit-scoring": return canManageClubUnitScoring(capabilities);
   }
 }
 
@@ -128,4 +132,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one, from the Honors page.",
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
+  "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
 };

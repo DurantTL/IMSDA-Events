@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   noteCreate: vi.fn(),
   noteUpdate: vi.fn(),
   noteDelete: vi.fn(),
+  scoreCount: vi.fn(),
   getCurrentAttendee: vi.fn(),
   listDirectedClubs: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
@@ -22,6 +23,7 @@ const client = {
     update: mocks.noteUpdate,
     delete: mocks.noteDelete,
   },
+  clubUnitScore: { count: mocks.scoreCount },
 };
 
 const secondStep = vi.hoisted(() => ({ accountNeedsSecondStep: vi.fn(async () => "OK") }));
@@ -77,6 +79,7 @@ beforeEach(() => {
   mocks.noteCreate.mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve(storedNote(data)));
   mocks.noteUpdate.mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve(storedNote(data)));
   mocks.noteDelete.mockResolvedValue(undefined);
+  mocks.scoreCount.mockResolvedValue(0);
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
   mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "account-1", verifiedEmail: "r@example.test", displayName: "R" }, via: "attendee", sessionId: "s-1" });
 });
@@ -163,6 +166,16 @@ describe("saving a meeting note", () => {
     await deleteClubMeetingNote("club-1", "note-1", { accountId: "account-1" });
     expect(mocks.noteDelete).toHaveBeenCalledWith({ where: { id: "note-1" } });
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "CLUB_MEETING_NOTE_DELETED" }));
+  });
+
+  it("counts the unit scores (#494) that go with a deleted note in the audit, and says nothing of them when there are none", async () => {
+    mocks.scoreCount.mockResolvedValue(6);
+    await deleteClubMeetingNote("club-1", "note-1", { accountId: "account-1" });
+    expect(mocks.scoreCount).toHaveBeenCalledWith({ where: { meetingNoteId: "note-1" } });
+    expect(mocks.writeAuditLog).toHaveBeenLastCalledWith(expect.objectContaining({ action: "CLUB_MEETING_NOTE_DELETED", metadata: expect.objectContaining({ scoresDeleted: 6 }) }));
+    mocks.scoreCount.mockResolvedValue(0);
+    await deleteClubMeetingNote("club-1", "note-1", { accountId: "account-1" });
+    expect(mocks.writeAuditLog.mock.lastCall![0].metadata).not.toHaveProperty("scoresDeleted");
   });
 
   it("refuses a note id that belongs to another club", async () => {

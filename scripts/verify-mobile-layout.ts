@@ -353,6 +353,8 @@ const pages: PageSpec[] = [
   { ...club("units", "/units"), expectText: /Units/ },
   // Optional equipment and loans (#1699): switched on for the club by this script's seed.
   { ...club("equipment", "/equipment"), expectText: /Equipment/ },
+  // Optional unit scoring (#494): switched on for the club by this script's seed.
+  { ...club("unit-scoring", "/unit-scoring"), expectText: /Unit scoring/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -1930,6 +1932,8 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubScoringItem.deleteMany({ where: orgs });
+  await prisma.clubMeetingNote.deleteMany({ where: { id: `${P}_scoring_meeting` } });
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
@@ -2254,6 +2258,32 @@ async function seedSynthetic(prisma: PrismaClient) {
     create: { id: `${P}_unit`, organizationId: clubA, clubYear, name: "Blue Hawks", captainMemberId: unitPeople[0]?.id ?? null },
   });
   await prisma.clubRosterMember.updateMany({ where: { id: { in: unitPeople.map((member) => member.id) } }, data: { unitId: unit.id } });
+  // #494: unit scoring is switched on for the audit club with two scoring items and one scored meeting for the synthetic unit (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-unit-scoring" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-unit-scoring" },
+  });
+  const scoringAttendance = await prisma.clubScoringItem.upsert({
+    where: { id: `${P}_scoring_attendance` },
+    update: {},
+    create: { id: `${P}_scoring_attendance`, organizationId: clubA, name: "Attendance", points: 5, position: 0 },
+  });
+  await prisma.clubScoringItem.upsert({
+    where: { id: `${P}_scoring_bible` },
+    update: {},
+    create: { id: `${P}_scoring_bible`, organizationId: clubA, name: "Brought Bible", points: 5, position: 1 },
+  });
+  const scoringMeeting = await prisma.clubMeetingNote.upsert({
+    where: { id: `${P}_scoring_meeting` },
+    update: {},
+    create: { id: `${P}_scoring_meeting`, organizationId: clubA, meetingDate: new Date().toISOString().slice(0, 10), notes: "Synthetic unit scoring meeting" },
+  });
+  await prisma.clubUnitScore.upsert({
+    where: { meetingNoteId_unitId_itemId: { meetingNoteId: scoringMeeting.id, unitId: unit.id, itemId: scoringAttendance.id } },
+    update: {},
+    create: { organizationId: clubA, meetingNoteId: scoringMeeting.id, unitId: unit.id, itemId: scoringAttendance.id, points: 4 },
+  });
   // #1699: equipment is switched on for the audit club with one synthetic item lent to a rostered person, overdue (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-equipment" } },
