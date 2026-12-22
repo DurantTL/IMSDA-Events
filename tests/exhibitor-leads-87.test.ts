@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   event: { findUnique: vi.fn() },
-  attendeeAccount: { findUnique: vi.fn() },
-  attendeeAccountPersonLink: { findUnique: vi.fn() },
+  attendeeAccount: { findUnique: vi.fn(), findMany: vi.fn() },
+  attendeeAccountPersonLink: { findMany: vi.fn() },
+  person: { findMany: vi.fn() },
   personMerge: { findMany: vi.fn() },
   registrationAttendee: { findMany: vi.fn() },
   exhibitor: { findFirst: vi.fn(), findMany: vi.fn() },
@@ -33,7 +34,9 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (run: (tx: typeof db) => unknown) => run(db));
   db.event.findUnique.mockResolvedValue({ startsAt: new Date("2027-06-01T15:00:00Z"), timezone: "America/Chicago", ageOfMajority: 18 });
   db.attendeeAccount.findUnique.mockResolvedValue({ firstName: "Avery", lastName: "Sample", phone: null });
-  db.attendeeAccountPersonLink.findUnique.mockResolvedValue(null);
+  db.attendeeAccountPersonLink.findMany.mockResolvedValue([]);
+  db.attendeeAccount.findMany.mockResolvedValue([{ id: "acct-1", firstName: "Avery", lastName: "Sample", displayName: "Avery Sample" }]);
+  db.person.findMany.mockResolvedValue([{ id: "person-1", firstName: "Avery", lastName: "Sample", normalizedEmail: "avery@example.org" }]);
   db.personMerge.findMany.mockResolvedValue([]);
   db.registrationAttendee.findMany.mockResolvedValue([attendee()]);
   db.exhibitor.findFirst.mockResolvedValue(booth);
@@ -54,24 +57,63 @@ describe("adult at the event", () => {
     expect(decideAdultAtEvent([row("ADULT"), row("MINOR")])).toBe(false);
   });
 
-  it("matches only the linked person or a person with the verified email, on a live registration of this event", async () => {
-    db.attendeeAccountPersonLink.findUnique.mockResolvedValue({ personId: "linked-1" });
+  const matchedIds = () => db.registrationAttendee.findMany.mock.calls.at(-1)![0].where.personId.in as string[];
+
+  it("uses only the linked person and its merges for a linked account, never the email", async () => {
+    db.attendeeAccountPersonLink.findMany.mockResolvedValue([{ accountId: "acct-1", personId: "linked-old" }]);
+    db.personMerge.findMany.mockImplementation(async ({ where }: { where: { secondaryPersonId?: { in: string[] }; primaryPersonId?: { in: string[] } } }) => {
+      const merge = { primaryPersonId: "linked-root", secondaryPersonId: "linked-old" };
+      if (where.secondaryPersonId) return where.secondaryPersonId.in.includes(merge.secondaryPersonId) ? [merge] : [];
+      return where.primaryPersonId!.in.includes(merge.primaryPersonId) ? [merge] : [];
+    });
     await findAdultSelfAtEvent(db as never, account, "event-1");
-    expect(db.registrationAttendee.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: {
-        eventId: "event-1",
-        registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] } },
-        person: { anonymizedAt: null },
-        OR: [{ personId: { in: ["linked-1"] } }, { person: { normalizedEmail: "avery@example.org" } }],
-      },
-    }));
+    expect(matchedIds().sort()).toEqual(["linked-old", "linked-root"]);
+    expect(db.person.findMany).not.toHaveBeenCalled();
+    expect(db.registrationAttendee.findMany.mock.calls[0]![0].where).toEqual({
+      eventId: "event-1",
+      registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] } },
+      person: { anonymizedAt: null },
+      personId: { in: expect.any(Array) },
+    });
+  });
+
+  it("needs both the verified email and the account's name for an account with no link", async () => {
+    db.person.findMany.mockResolvedValue([
+      { id: "person-1", firstName: " AVERY ", lastName: "sample", normalizedEmail: "avery@example.org" },
+      { id: "relative", firstName: "Riley", lastName: "Sample", normalizedEmail: "avery@example.org" },
+      { id: "namesake", firstName: "Avery", lastName: "Sample", normalizedEmail: "other@example.org" },
+    ]);
+    await findAdultSelfAtEvent(db as never, account, "event-1");
+    expect(matchedIds()).toEqual(["person-1"]);
+    db.person.findMany.mockResolvedValue([{ id: "relative", firstName: "Riley", lastName: "Sample", normalizedEmail: "avery@example.org" }]);
+    db.registrationAttendee.findMany.mockResolvedValue([]);
+    await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
+  });
+
+  it("reads no age from a row staff substituted to another person", async () => {
+    db.registrationAttendee.findMany.mockResolvedValue([attendee({
+      profileSnapshot: { identityUpdatedBy: "STAFF_ATTENDEE_SUBSTITUTION", ageOnEventDate: 40 },
+      attendeeTypeDefinition: { minimumAge: 18, maximumAge: null },
+    })]);
+    await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
   });
 
   it("treats 18 at the event's start as adult and the day before as not", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-06-01T15:00:00Z"));
     db.registrationAttendee.findMany.mockResolvedValue([attendee({ formResponses: { birth_date: "2009-06-01" } })]);
     await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toEqual({ personId: "person-1" });
     db.registrationAttendee.findMany.mockResolvedValue([attendee({ formResponses: { birth_date: "2009-06-02" } })]);
     await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("also needs a known birth date to be an adult's today", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-01T15:00:00Z"));
+    db.registrationAttendee.findMany.mockResolvedValue([attendee({ formResponses: { birth_date: "2009-05-01" } })]);
+    await expect(findAdultSelfAtEvent(db as never, account, "event-1")).resolves.toBeNull();
+    vi.useRealTimers();
   });
 });
 
@@ -93,6 +135,20 @@ describe("sharing", () => {
     await shareContactCard(account, input);
     expect(db.exhibitorLead.upsert.mock.calls[0]![0].create).toMatchObject({ sharedName: "Avery Sample", sharedEmail: "Avery@example.org", sharedPhone: null, sharedChurch: null, personId: "person-1" });
     expect(JSON.stringify(audit.mock.calls)).not.toMatch(/Avery|example\.org/);
+  });
+
+  it("moves the consent time only when what is shared changes", async () => {
+    const stored = { withdrawnAt: null, sharedName: "Avery Sample", sharedEmail: "Avery@example.org", sharedPhone: null, sharedChurch: null };
+    db.exhibitorLead.findUnique.mockResolvedValue(stored);
+    await shareContactCard(account, input);
+    expect(db.exhibitorLead.upsert.mock.calls[0]![0].update).not.toHaveProperty("consentedAt");
+    await shareContactCard(account, { ...input, church: "Sample Church" });
+    expect(db.exhibitorLead.upsert.mock.calls[1]![0].update).toMatchObject({ consentedAt: expect.any(Date), sharedChurch: "Sample Church" });
+  });
+
+  it("shows the stored values for a live share", async () => {
+    db.exhibitorLead.findUnique.mockResolvedValue({ id: "lead-1", withdrawnAt: null, sharedName: "Avery Earlier", sharedEmail: "earlier@example.org", sharedPhone: null, sharedChurch: null });
+    await expect(loadBooth(account, token)).resolves.toMatchObject({ shared: { name: "Avery Earlier", email: "earlier@example.org" }, card: { name: "Avery Sample" } });
   });
 
   it("is unavailable when the module is off or the booth is off, because the lookup asks for both", async () => {

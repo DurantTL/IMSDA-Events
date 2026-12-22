@@ -1189,49 +1189,56 @@ export async function checkYouthMessagesRateLimit(
 }
 
 /**
+ * Attendee event tools (#87). A whole crowd at one event can share one network address, so the per-client budget is
+ * crowd-sized and the tight limit is the one per signed-in account. Taking something back has its own budget, so other
+ * activity never uses it up.
+ */
+const exhibitorBudgets = {
+  read: { client: 3000, account: 60 },
+  share: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  followUp: { client: 3000, account: 300 },
+  export: { client: 200, account: 20 },
+} as const;
+
+/** Meeting requests and reports are held tightest. */
+const networkingBudgets = {
+  request: { client: 600, account: 20 },
+  respond: { client: 3000, account: 100 },
+  profile: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  safety: { client: 600, account: 20 },
+} as const;
+
+async function checkAttendeeToolRateLimit(
+  request: Request,
+  accountId: string,
+  tool: "exhibitor-leads" | "networking",
+  operation: string,
+  budget: { client: number; account: number },
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier(`${tool}-subject`, accountId, configuration);
+  return evaluate([
+    { policy: `${tool}.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `${tool}.${operation}.subject`, limit: budget.account, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
+export async function checkExhibitorRateLimit(request: Request, accountId: string, operation: keyof typeof exhibitorBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "exhibitor-leads", operation, exhibitorBudgets[operation]);
+}
+
+export async function checkNetworkingRateLimit(request: Request, accountId: string, operation: keyof typeof networkingBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "networking", operation, networkingBudgets[operation]);
+}
+
+/**
  * A club leader adding, changing or deleting a fill-in letter or certificate (#1708): per client, per signed-in leader
  * (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry, and the limits
  * only stop scripted hammering.
  */
-/**
- * Exhibitor booth links and leads (#87): opening a booth link is held per client and per link; sharing, withdrawing,
- * follow-up edits and downloads per client and per signed-in account.
- */
-const exhibitorBudgets = { read: 60, share: 30, followUp: 300, export: 20 } as const;
-
-export async function checkExhibitorRateLimit(
-  request: Request,
-  subject: string,
-  operation: keyof typeof exhibitorBudgets,
-) {
-  const configuration = getRateLimitConfiguration();
-  const { client } = requestIdentities(request, configuration);
-  const subjectHash = hashRateLimitIdentifier("exhibitor-leads-subject", subject, configuration);
-  const limit = exhibitorBudgets[operation];
-  return evaluate([
-    { policy: `exhibitor-leads.${operation}.client`, limit: limit * 2, windowSeconds: fifteenMinutes, identifierHashes: [client] },
-    { policy: `exhibitor-leads.${operation}.subject`, limit, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
-  ], configuration);
-}
-
-/** Attendee networking writes (#87), per client and per signed-in account. Meeting requests and reports are held tightest. */
-const networkingBudgets = { request: 20, respond: 100, profile: 30, safety: 20 } as const;
-
-export async function checkNetworkingRateLimit(
-  request: Request,
-  subject: string,
-  operation: keyof typeof networkingBudgets,
-) {
-  const configuration = getRateLimitConfiguration();
-  const { client } = requestIdentities(request, configuration);
-  const subjectHash = hashRateLimitIdentifier("networking-subject", subject, configuration);
-  const limit = networkingBudgets[operation];
-  return evaluate([
-    { policy: `networking.${operation}.client`, limit: limit * 2, windowSeconds: fifteenMinutes, identifierHashes: [client] },
-    { policy: `networking.${operation}.subject`, limit, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
-  ], configuration);
-}
-
 export async function checkClubLettersRateLimit(
   request: Request,
   actorKey: string,

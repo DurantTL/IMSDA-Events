@@ -7,7 +7,8 @@ account), which removes their profile.
 ## Who may take part
 
 Adults only, decided by `modules/event-adults/` (the same rule as exhibitor lead capture, `EXHIBITOR-LEADS.md`): the
-signed-in person is themselves registered for the event and shows as 18 or older, with nothing showing younger. It is
+signed-in person is themselves registered for the event and shows as 18 or older, with nothing showing younger (the
+matching and age details are in that document). It is
 checked on every read and write and for every person listed, so a corrected age or a cancelled registration takes them
 out of view. They must also have opted in.
 

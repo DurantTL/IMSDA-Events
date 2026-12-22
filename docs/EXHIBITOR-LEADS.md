@@ -26,10 +26,24 @@ own shared cards (**Shared contacts**).
 ## Who may share
 
 Adults only, checked on the server when sharing. The account must match an attendee on a submitted, confirmed or
-waitlisted registration for the event: the person the account is linked to, or a person whose own email is the
-account's verified email. Being the family's registration contact is not enough. At least one of the birth date,
-stated age or attendee type must show 18 or older at the event's start and none may show younger; unknown is refused.
-The rule is `modules/event-adults/`, shared with later networking work.
+waitlisted registration for the event:
+
+- an account linked to a person matches only that person (and records merged with it);
+- an account with no link matches a person with the account's verified email **and** the account's first and last name.
+
+Being the family's registration contact is not enough. At least one of the birth date, stated age or attendee type must
+show 18 or older at the event's start and none may show younger; a known birth date must also be 18 today. Unknown is
+refused. An attendee place that staff substituted to another person counts as unknown age. The rule is
+`modules/event-adults/`, shared with networking.
+
+## Changing an exhibitor
+
+An exhibitor's name can't change once someone's card is shared with it. Contact changes are audited by record, without
+addresses, and note when staff added their own.
+
+## Copied events
+
+A copy of an event starts with this tool (and networking) off.
 
 ## Taking it back
 

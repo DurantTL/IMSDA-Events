@@ -886,7 +886,7 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
           registrationEvents: true,
           externalIdentities: true,
           notes: true,
-          attendeeAccountLinks: true,
+          attendeeAccountLinks: true, exhibitorLeads: true, networkingProfiles: true,
           userLinks: true,
           matchCandidatesAsA: true,
           matchCandidatesAsB: true,
@@ -924,6 +924,7 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
   ]);
   if (rejected > 0 || remembered > 0 || imported > 0) return false;
   if (registrationEvents !== 1) return false;
+  if (await tx.networkingReport.count({ where: { reportedPersonId: personId } }) > 0) return false;
   const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true } });
   return holder?.id === attendeeId;
 }

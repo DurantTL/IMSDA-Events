@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   attendeeAccountPersonLink: { findMany: vi.fn(), findUnique: vi.fn() },
   personMerge: { findMany: vi.fn() },
   registrationAttendee: { findMany: vi.fn() },
+  person: { findMany: vi.fn() },
   networkingProfile: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), delete: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   networkingSpot: { findFirst: vi.fn(), findMany: vi.fn() },
   networkingMeeting: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
@@ -43,7 +44,8 @@ beforeEach(() => {
   db.$transaction.mockImplementation(async (run: (tx: typeof db) => unknown) => run(db));
   db.event.findFirst.mockResolvedValue(event);
   db.event.findUnique.mockResolvedValue(event);
-  db.attendeeAccount.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, email: emails[id] })));
+  db.attendeeAccount.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, email: emails[id], firstName: emails[id]!.split("@")[0], lastName: "Sample", displayName: "" })));
+  db.person.findMany.mockImplementation(async () => Object.keys(ages).map((email) => ({ id: `person-${email[0]}`, firstName: email.split("@")[0], lastName: "Sample", normalizedEmail: email })));
   db.attendeeAccountPersonLink.findMany.mockResolvedValue([]);
   db.personMerge.findMany.mockResolvedValue([]);
   db.registrationAttendee.findMany.mockImplementation(async () => Object.entries(ages).map(([email, birth]) => ({

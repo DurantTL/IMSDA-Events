@@ -48,7 +48,7 @@ export async function loadBooth(account: Account, token: string) {
     accountCard(account.id, account.verifiedEmail, account.displayName),
     getPrisma().exhibitorLead.findUnique({
       where: { exhibitorId_attendeeAccountId: { exhibitorId: booth.id, attendeeAccountId: account.id } },
-      select: { id: true, withdrawnAt: true, sharedPhone: true, sharedChurch: true },
+      select: { id: true, withdrawnAt: true, sharedName: true, sharedEmail: true, sharedPhone: true, sharedChurch: true },
     }),
   ]);
   return {
@@ -56,7 +56,7 @@ export async function loadBooth(account: Account, token: string) {
     eventName: booth.event.name,
     canShare: self !== null,
     card,
-    shared: lead && !lead.withdrawnAt ? { leadId: lead.id, phone: lead.sharedPhone ?? "", church: lead.sharedChurch ?? "" } : null,
+    shared: lead && !lead.withdrawnAt ? { leadId: lead.id, name: lead.sharedName ?? "", email: lead.sharedEmail ?? "", phone: lead.sharedPhone ?? "", church: lead.sharedChurch ?? "" } : null,
   };
 }
 
@@ -78,12 +78,14 @@ export async function shareContactCard(account: Account, raw: unknown) {
       sharedChurch: input.church || null,
     };
     const where = { exhibitorId_attendeeAccountId: { exhibitorId: booth.id, attendeeAccountId: account.id } };
-    const existing = await tx.exhibitorLead.findUnique({ where, select: { withdrawnAt: true } });
+    const existing = await tx.exhibitorLead.findUnique({ where, select: { withdrawnAt: true, sharedName: true, sharedEmail: true, sharedPhone: true, sharedChurch: true } });
+    const changed = !existing || existing.withdrawnAt !== null
+      || (["sharedName", "sharedEmail", "sharedPhone", "sharedChurch"] as const).some((field) => existing[field] !== values[field]);
     const lead = await tx.exhibitorLead.upsert({
       where,
       create: { exhibitorId: booth.id, eventId: booth.eventId, attendeeAccountId: account.id, consentedAt: new Date(), ...values },
-      // A share made again after a withdrawal starts fresh; changing a live share keeps the exhibitor's follow-up.
-      update: { ...values, ...(existing?.withdrawnAt ? { consentedAt: new Date(), withdrawnAt: null } : {}) },
+      // The consent time is when what is shared last changed. Changing a live share keeps the exhibitor's follow-up.
+      update: { ...values, ...(changed ? { consentedAt: new Date(), withdrawnAt: null } : {}) },
       select: { id: true },
     });
     await writeAuditLog({

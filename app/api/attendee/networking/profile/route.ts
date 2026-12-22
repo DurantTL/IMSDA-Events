@@ -17,4 +17,4 @@ async function handle(request: Request, operation: Parameters<typeof requireNetw
 }
 
 export const POST = withRequestContext(async (request: Request) => handle(request, "profile", saveProfile));
-export const DELETE = withRequestContext(async (request: Request) => handle(request, "profile", withdrawProfile));
+export const DELETE = withRequestContext(async (request: Request) => handle(request, "withdraw", withdrawProfile));

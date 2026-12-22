@@ -8,7 +8,7 @@ import { ExhibitorError } from "@/modules/exhibitor-leads/errors";
 const noStore = { "Cache-Control": "private, no-store, max-age=0" };
 export const jsonNoStore = (body: unknown, status = 200) => Response.json(body, { status, headers: noStore });
 
-const statuses = { UNAVAILABLE: 404, NOT_FOUND: 404, NOT_ELIGIBLE: 403, INVALID: 400 } as const;
+const statuses = { UNAVAILABLE: 404, NOT_FOUND: 404, NOT_ELIGIBLE: 403, INVALID: 400, CONFLICT: 409 } as const;
 
 export function exhibitorApiError(error: unknown) {
   if (error instanceof z.ZodError) return jsonNoStore({ error: "INVALID_REQUEST", message: error.issues[0]?.message ?? "Review what you entered.", issues: error.issues.map((issue) => ({ field: String(issue.path[0] ?? ""), message: issue.message })) }, 400);

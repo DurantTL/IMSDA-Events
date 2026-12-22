@@ -13,7 +13,8 @@ function transactionFor(person: { id: string; anonymizedAt: Date | null } | null
   const tx = {
     $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },
-    person: { findUnique: vi.fn(async () => person), updateMany: vi.fn(async () => ({ count: 1 })) },
+    personMerge: { findMany: vi.fn(async () => []) },
+    person: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => person), updateMany: vi.fn(async () => ({ count: 1 })) },
     personMatchCandidate: { updateMany: vi.fn() },
     exhibitorLead: { updateMany: vi.fn() },
     exhibitorContact: { deleteMany: vi.fn() },

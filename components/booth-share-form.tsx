@@ -12,7 +12,7 @@ import { submitJson } from "@/lib/submit-json";
 import { LEAD_CHURCH_MAX } from "@/modules/exhibitor-leads/domain";
 
 type Card = { name: string; email: string; phone: string };
-type Shared = { leadId: string; phone: string; church: string } | null;
+type Shared = { leadId: string; name: string; email: string; phone: string; church: string } | null;
 
 /** The card exactly as it will be shared (#87): name and email, plus phone and church only when the person ticks them. */
 export function BoothShareForm({ token, exhibitorName, card, shared }: { token: string; exhibitorName: string; card: Card; shared: Shared }) {
@@ -73,8 +73,11 @@ export function BoothShareForm({ token, exhibitorName, card, shared }: { token: 
     <form className={styles.form} noValidate onSubmit={(event) => { void share(event); }}>
       {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} action="sharing" />}
       <div>
-        <p><strong>Name:</strong> <span translate="no">{card.name}</span></p>
-        <p><strong>Email:</strong> <span translate="no">{card.email}</span></p>
+        <p><strong>Name:</strong> <span translate="no">{shared ? shared.name : card.name}</span></p>
+        <p><strong>Email:</strong> <span translate="no">{shared ? shared.email : card.email}</span></p>
+        {shared && (shared.name !== card.name || shared.email !== card.email) && (
+          <p className={`field-help ${styles.help}`}>If you update, they get your current details: <span translate="no">{card.name}, {card.email}</span></p>
+        )}
       </div>
       <label className={styles.check}>
         <input checked={sharePhone} onChange={(event) => { setSharePhone(event.target.checked); setDirty(true); }} type="checkbox" />

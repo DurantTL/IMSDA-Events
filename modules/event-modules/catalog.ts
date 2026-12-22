@@ -436,3 +436,6 @@ export const dataDrivenReasons: Readonly<Partial<Record<EventModuleKey, string>>
 
 /** The modules that are on for every event with no stored row. */
 export const alwaysOnModuleKeys: readonly EventModuleKey[] = eventModuleCatalog.filter((definition) => definition.alwaysOn).map((definition) => definition.key);
+
+/** Tools that collect attendees' own sharing choices: a copied event starts with them off, to be turned on afresh (#87). */
+export const MODULE_KEYS_NOT_CLONED: ReadonlySet<string> = new Set(["exhibitor-leads", "networking"]);

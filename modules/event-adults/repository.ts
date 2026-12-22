@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { classifyAttendeeType } from "@/modules/attendee-types/domain";
 import { decideAdultAtEvent, type AttendeeAgeSignals } from "@/modules/event-adults/domain";
 import { eventStartDate, minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
-import { resolveCanonicalPersonId, resolveCanonicalPersonIds } from "@/modules/people/person-merge-repository";
+import { loadPersonTrees } from "@/modules/people/person-tree";
 
 /** Only an attendee row on a live registration of this event, for a person who hasn't been anonymized. */
 const liveAttendeeAt = (eventId: string) => ({
@@ -22,68 +22,55 @@ const rowSelect = {
 
 type AgeRow = { formResponses: unknown; profileSnapshot: unknown; attendeeTypeDefinition: { minimumAge: number | null; maximumAge: number | null } | null };
 
+const record = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
+
+/** The row now names someone other than the person its age answers and attendee type were given for. */
+const substituted = (row: AgeRow) => record(row.profileSnapshot).identityUpdatedBy === "STAFF_ATTENDEE_SUBSTITUTION";
+
 function ageSignalsFor(event: { startsAt: Date; timezone: string; ageOfMajority: number }) {
   const startDate = eventStartDate(event.startsAt, event.timezone);
+  const today = eventStartDate(new Date(), event.timezone);
   // Never below 18, whatever the event's own age of majority says.
   const majority = Math.max(18, event.ageOfMajority);
-  const record = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {});
   return (row: AgeRow): AttendeeAgeSignals => {
+    if (substituted(row)) return { birthDate: "UNKNOWN", statedAge: "UNKNOWN", type: "UNKNOWN" };
     const age = personAgeFromAnswers(record(row.formResponses), record(row.profileSnapshot));
+    // A known birth date must be an adult's both when the event starts and today.
+    const byBirthDate = [startDate, today].map((date) => minorStatusAt({ birthDate: age.birthDate, statedAge: null }, date, majority).status);
     return {
-      birthDate: minorStatusAt({ birthDate: age.birthDate, statedAge: null }, startDate, majority).status,
+      birthDate: byBirthDate.includes("MINOR") ? "MINOR" : byBirthDate[0]!,
       statedAge: minorStatusAt({ birthDate: null, statedAge: age.statedAge }, startDate, majority).status,
       type: row.attendeeTypeDefinition ? classifyAttendeeType(row.attendeeTypeDefinition) : "UNKNOWN",
     };
   };
 }
 
+const nameKey = (...parts: Array<string | null | undefined>) => parts.join(" ").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+
 /**
- * "Is this signed-in person an adult at this event?" (#87). Shared by exhibitor lead capture and, later, attendee
- * networking, so the two can never disagree.
+ * "Is this signed-in person an adult at this event?" (#87). Shared by exhibitor lead capture and attendee networking,
+ * so the two can never disagree.
  *
- * WHO counts as them: only an attendee row on a submitted, confirmed or waitlisted registration of this event whose
- * person is either (a) the person the account is linked to (including people merged into that person), or (b) a person
- * whose own email is the account's verified email. Registering a family, or being its contact, is not enough: a family
- * member has a different person and is never matched by surname, household or the registration's contact address.
- * AGE: decided by `decideAdultAtEvent` from every matched row; any minor signal wins and unknown is refused.
+ * WHO counts as them: only an attendee row on a submitted, confirmed or waitlisted registration of this event.
+ * - An account linked to a person: that person and the records merged with it, nothing else.
+ * - An account with no link: a person whose email is the account's verified email AND whose first and last name are
+ *   the account's name, with the records merged with that person.
+ * Registering a family, or being its contact, is not enough.
+ * AGE: decided by `decideAdultAtEvent` from every matched row; any minor signal wins and unknown is refused. A row
+ * staff substituted to another person says nothing about age.
  */
 export async function findAdultSelfAtEvent(
   client: Prisma.TransactionClient,
   account: { id: string; verifiedEmail: string },
   eventId: string,
 ): Promise<{ personId: string } | null> {
-  const event = await client.event.findUnique({ where: { id: eventId }, select: { startsAt: true, timezone: true, ageOfMajority: true } });
-  if (!event) return null;
-
-  const email = account.verifiedEmail.trim().toLowerCase();
-  const personIds = new Set<string>();
-  const link = await client.attendeeAccountPersonLink.findUnique({ where: { accountId: account.id }, select: { personId: true } });
-  if (link) {
-    let frontier = [await resolveCanonicalPersonId(link.personId, client)];
-    for (let hop = 0; frontier.length > 0 && hop < 10; hop += 1) {
-      for (const id of frontier) personIds.add(id);
-      const children = await client.personMerge.findMany({ where: { primaryPersonId: { in: frontier }, state: "ACTIVE" }, select: { secondaryPersonId: true } });
-      frontier = children.map((row) => row.secondaryPersonId).filter((id) => !personIds.has(id));
-    }
-    personIds.add(link.personId);
-  }
-
-  const rows = await client.registrationAttendee.findMany({
-    where: {
-      ...liveAttendeeAt(eventId),
-      OR: [{ personId: { in: [...personIds] } }, { person: { normalizedEmail: email } }],
-    },
-    orderBy: rowOrder,
-    select: rowSelect,
-  });
-
-  return decideAdultAtEvent(rows.map(ageSignalsFor(event))) ? { personId: rows[0]!.personId } : null;
+  const self = (await findAdultSelvesAtEvent(client, [account], eventId)).get(account.id);
+  return self ? { personId: self.personId } : null;
 }
 
 /**
  * The same rule for many accounts of one event at once (networking lists, #87), in a fixed number of queries. Returns
- * only the accounts that are adults registered for the event, with every person id that stands for them (for checks
- * that must survive a person merge).
+ * only the accounts that are adults registered for the event, with every person id that stands for them.
  */
 export async function findAdultSelvesAtEvent(
   client: Prisma.TransactionClient,
@@ -96,41 +83,46 @@ export async function findAdultSelvesAtEvent(
   if (!event) return result;
 
   const links = await client.attendeeAccountPersonLink.findMany({ where: { accountId: { in: accounts.map((account) => account.id) } }, select: { accountId: true, personId: true } });
-  const roots = links.length > 0 ? await resolveCanonicalPersonIds(links.map((link) => link.personId), client) : new Map<string, string>();
-  // Every person merged under each root, the root included.
-  const members = new Map<string, Set<string>>([...roots.values()].map((root) => [root, new Set([root])]));
-  let frontier = new Map<string, string>([...members.keys()].map((root) => [root, root]));
-  for (let hop = 0; frontier.size > 0 && hop < 10; hop += 1) {
-    const children = await client.personMerge.findMany({ where: { primaryPersonId: { in: [...frontier.keys()] }, state: "ACTIVE" }, select: { primaryPersonId: true, secondaryPersonId: true } });
-    const next = new Map<string, string>();
-    for (const child of children) {
-      const root = frontier.get(child.primaryPersonId)!;
-      if (members.get(root)!.has(child.secondaryPersonId)) continue;
-      members.get(root)!.add(child.secondaryPersonId);
-      next.set(child.secondaryPersonId, root);
+  const linked = new Map(links.map((link) => [link.accountId, link.personId]));
+
+  // Accounts with no link: matched on the verified email and the name together.
+  const unlinked = accounts.filter((account) => !linked.has(account.id));
+  const seeds = new Map<string, string[]>(links.map((link) => [link.accountId, [link.personId]]));
+  if (unlinked.length > 0) {
+    const names = await client.attendeeAccount.findMany({
+      where: { id: { in: unlinked.map((account) => account.id) } },
+      select: { id: true, firstName: true, lastName: true, displayName: true },
+    });
+    const people = await client.person.findMany({
+      where: { normalizedEmail: { in: unlinked.map((account) => account.verifiedEmail.trim().toLowerCase()) }, anonymizedAt: null },
+      select: { id: true, firstName: true, lastName: true, normalizedEmail: true },
+    });
+    for (const account of unlinked) {
+      const own = names.find((item) => item.id === account.id);
+      if (!own) continue;
+      const name = nameKey(own.firstName, own.lastName) || nameKey(own.displayName);
+      const email = account.verifiedEmail.trim().toLowerCase();
+      if (!name) continue;
+      seeds.set(account.id, people.filter((person) => person.normalizedEmail === email && nameKey(person.firstName, person.lastName) === name).map((person) => person.id));
     }
-    frontier = next;
   }
 
-  const wanted = accounts.map((account) => {
-    const link = links.find((item) => item.accountId === account.id);
-    const personIds = link ? new Set([...members.get(roots.get(link.personId)!)!, link.personId]) : new Set<string>();
-    return { account, personIds, email: account.verifiedEmail.trim().toLowerCase() };
-  });
+  const trees = await loadPersonTrees(client, [...new Set([...seeds.values()].flat())]);
+  const wanted = accounts.map((account) => ({
+    account,
+    personIds: new Set((seeds.get(account.id) ?? []).flatMap((id) => [...trees.get(id)!])),
+  }));
   const rows = await client.registrationAttendee.findMany({
-    where: {
-      ...liveAttendeeAt(eventId),
-      OR: [{ personId: { in: wanted.flatMap((item) => [...item.personIds]) } }, { person: { normalizedEmail: { in: wanted.map((item) => item.email) } } }],
-    },
+    where: { ...liveAttendeeAt(eventId), personId: { in: wanted.flatMap((item) => [...item.personIds]) } },
     orderBy: rowOrder,
-    select: { ...rowSelect, person: { select: { normalizedEmail: true } } },
+    select: rowSelect,
   });
 
   const signalsFor = ageSignalsFor(event);
   for (const item of wanted) {
-    const own = rows.filter((row) => item.personIds.has(row.personId) || row.person?.normalizedEmail === item.email);
+    const own = rows.filter((row) => item.personIds.has(row.personId));
     if (decideAdultAtEvent(own.map(signalsFor))) {
-      result.set(item.account.id, { personId: own[0]!.personId, personIds: [...new Set([...item.personIds, ...own.map((row) => row.personId)])] });
+      result.set(item.account.id, { personId: own[0]!.personId, personIds: [...item.personIds] });
     }
   }
   return result;

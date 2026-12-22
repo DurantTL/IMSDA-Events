@@ -34,10 +34,11 @@ const exhibitorLead = { updateMany: vi.fn() };
 const exhibitorContact = { deleteMany: vi.fn() };
 const personAnonymization = { create: vi.fn() };
 const attendeeAccount = { findMany: vi.fn(async () => []) };
+const personMerge = { findMany: vi.fn(async () => []) };
 const networkingProfile = { findMany: vi.fn(async () => []), deleteMany: vi.fn() };
 const networkingMeeting = { updateMany: vi.fn() };
 const networkingReport = { updateMany: vi.fn() };
-const tx = { $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport };
+const tx = { $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge };
 
 const post = (body: unknown, personId = "person-1") =>
   (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
@@ -53,6 +54,7 @@ const valid = { reason: "Request 2026-14", confirmation: "ANONYMIZE" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  person.findMany.mockResolvedValue([]);
   mocks.getPrisma.mockReturnValue({ person, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
@@ -115,7 +117,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row is written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });

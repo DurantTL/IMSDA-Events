@@ -787,7 +787,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         }
         await tx.registration.update({ where: { id: registration.id }, data: { status: data.status, totalAmount: data.totalAmountCents / 100, submittedAt: data.submittedAt ? new Date(data.submittedAt) : null } });
         if (!data.attendees && registration.attendees[0]) {
-          await tx.registrationAttendee.update({ where: { id: registration.attendees[0].id }, data: { attendeeType: data.attendeeType, profileSnapshot: { firstName: data.firstName, lastName: data.lastName, email: data.email || null, phone: data.phone || null, sourceId: data.sourceId } } });
+          const { identityUpdatedBy, identityOperationId } = jsonObject(registration.attendees[0].profileSnapshot);
+          await tx.registrationAttendee.update({ where: { id: registration.attendees[0].id }, data: { attendeeType: data.attendeeType, profileSnapshot: { ...(identityUpdatedBy ? { identityUpdatedBy, identityOperationId } : {}), firstName: data.firstName, lastName: data.lastName, email: data.email || null, phone: data.phone || null, sourceId: data.sourceId } } });
         }
         finalStatus = ImportRecordStatus.UPDATED;
         updated += 1;

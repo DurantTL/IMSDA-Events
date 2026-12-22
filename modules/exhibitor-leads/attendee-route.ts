@@ -14,7 +14,7 @@ type Gate =
   | { response: Response; account: null }
   | { response: null; account: { id: string; verifiedEmail: string; displayName: string } };
 
-export async function requireExhibitorAccount(request: Request, operation: "share" | "followUp" | "export"): Promise<Gate> {
+export async function requireExhibitorAccount(request: Request, operation: "share" | "withdraw" | "followUp" | "export"): Promise<Gate> {
   const current = await getCurrentAttendee();
   if (!current.account) return { account: null, response: jsonNoStore({ message: "Sign in first." }, 401) };
   if (await attendeeSignInStepPending()) {
