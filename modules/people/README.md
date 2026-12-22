@@ -128,9 +128,14 @@ not import and nothing merge-related can call. There is no route or screen for
 it yet. Not covered: personal data copied into registration contact and
 attendee profile snapshots, which belongs to a retention decision.
 
-After the commit, the person's uploaded form files (#151) are deleted too, on
-registrations they hold or are the only person attending. A file on a retention
-hold is kept. A file that could not be deleted is retried by the retention sweep.
+After the commit, the person's uploaded form files (#151) are deleted too, but
+only on registrations where every other holder or attendee is also anonymized
+(or there is none). Files on shared registrations are counted for staff to check
+by hand. A record merged with the person counts as someone else until it is
+anonymized; the screen warns about such records. A file on a retention hold is
+kept. A file that could not be deleted is retried by the retention sweep. Files
+with no registration are not tied to a person, so anonymizing does not reach
+them; only the retention year removes them.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 

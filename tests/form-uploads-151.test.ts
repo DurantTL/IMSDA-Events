@@ -92,7 +92,6 @@ function fakeClient() {
         return rows.slice(start, take === undefined ? undefined : start + take)
           .map((row) => ({ createdAt: new Date("2027-05-01T00:00:00Z"), ...row, event: { endsAt: db.event.endsAt, timezone: db.event.timezone } }));
       },
-      update: async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(db.uploads.find((row) => row.id === where.id)!, data),
       updateMany: async ({ where, data }: { where: Row; data: Row }) => {
         const rows = uploadRows(where);
         rows.forEach((row) => Object.assign(db.uploads.find((stored) => stored.id === row.id)!, data));
@@ -129,6 +128,7 @@ import {
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
 import {
   countFormUploadsForPerson,
+  countFormUploadsOnRegistrationsOf,
   deleteExpiredFormUploads,
   issueFormUploadAccess,
   placeFormUploadHold,
@@ -648,42 +648,90 @@ describe("files of an anonymized person", () => {
 
   async function uploadsOn(...registrationIds: string[]) {
     await enabledField();
-    for (const registrationId of registrationIds) {
+    for (const [index, registrationId] of registrationIds.entries()) {
       await submit();
-      db.uploads.at(-1)!.registrationId = registrationId;
+      db.uploads[index]!.registrationId = registrationId;
     }
   }
 
+  /** person_1 is the one being anonymized; person_2 is someone else; person_3 is already anonymized. */
   function seed(anonymized: boolean) {
     const person = who("person_1", anonymized);
     const other = who("person_2");
+    const gone = who("person_3", true);
+    db.registrations.length = 0;
     db.registrations.push(
-      registration("reg_held", person, person, other),
-      registration("reg_only", other, person),
-      registration("reg_shared", other, person, other),
+      registration("reg_held_with_other", person, person, other),
+      registration("reg_only", person, person),
+      registration("reg_no_attendees", person),
+      registration("reg_others_anonymized", gone, person, gone),
+      registration("reg_attends_for_other", other, person),
       registration("reg_other", other, other),
     );
   }
+  const left = () => db.uploads.map((row) => row.registrationId);
 
-  it("deletes files on registrations they hold or solely attend, keeps held ones, and audits ids and counts", async () => {
+  it("deletes only where nobody else is on the registration, counts the shared and held ones, and audits ids and counts", async () => {
     seed(true);
-    await uploadsOn("reg_held", "reg_only", "reg_shared", "reg_other", "reg_held");
-    db.uploads[4]!.heldAt = new Date("2027-05-02T00:00:00Z");
-    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 2, keptOnHold: 1 });
-    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 2, keptOnHold: 1, failed: 0 });
-    expect(db.uploads.map((row) => row.registrationId)).toEqual(["reg_shared", "reg_other", "reg_held"]);
-    expect(db.audits.filter((row) => row.action === "FORM_UPLOAD_ANONYMIZED_DELETED")).toHaveLength(2);
+    await uploadsOn("reg_held_with_other", "reg_only", "reg_no_attendees", "reg_others_anonymized", "reg_attends_for_other", "reg_other", "reg_only");
+    db.uploads[6]!.heldAt = new Date("2027-05-02T00:00:00Z");
+    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 3, keptOnHold: 1, onSharedRegistrations: 2 });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 3, keptOnHold: 1, failed: 0, onSharedRegistrations: 2 });
+    expect(left()).toEqual(["reg_held_with_other", "reg_attends_for_other", "reg_other", "reg_only"]);
+    expect(db.audits.filter((row) => row.action === "FORM_UPLOAD_ANONYMIZED_DELETED")).toHaveLength(3);
     expect(db.audits.at(-1)).toMatchObject({
       action: "PERSON_ANONYMIZED_FILES_REMOVED",
       actorUserId: "user_admin",
-      metadata: { personId: "person_1", deleted: 2, keptOnHold: 1, failed: 0 },
+      metadata: { personId: "person_1", deleted: 3, keptOnHold: 1, failed: 0, onSharedRegistrations: 2 },
     });
+    expect(String(db.audits.at(-1)!.summary)).toContain("2 on shared registrations, check by hand");
     expect(JSON.stringify(db.audits.at(-1))).not.toContain("passwd");
+    // The sweep keeps leaving the shared ones alone, including files added later.
+    await submit();
+    db.uploads.at(-1)!.registrationId = "reg_held_with_other";
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
+    expect(db.uploads).toHaveLength(5);
+  });
+
+  it("counts the preview before the person is anonymized as it will be afterwards", async () => {
+    seed(false);
+    await uploadsOn("reg_only", "reg_held_with_other");
+    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 1, keptOnHold: 0, onSharedRegistrations: 1 });
+  });
+
+  it("treats a second record of the same human as someone else until it is anonymized too", async () => {
+    const record = who("person_1", true);
+    db.registrations.push(registration("reg_two_records", record, who("person_merged")), registration("reg_merged_only", who("person_merged")));
+    await uploadsOn("reg_two_records", "reg_merged_only");
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 0, onSharedRegistrations: 1 });
+    expect(await countFormUploadsOnRegistrationsOf(["person_merged"])).toBe(2);
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
+    db.registrations.length = 0;
+    db.registrations.push(registration("reg_two_records", record, who("person_merged", true)));
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 1, remaining: 0 });
+    expect(left()).toEqual(["reg_merged_only"]);
+  });
+
+  it("keeps a file whose hold is placed while the run is going", async () => {
+    seed(true);
+    await uploadsOn("reg_only", "reg_only");
+    db.beforeLock = (id) => {
+      if (id === "upload_2") db.uploads.find((row) => row.id === id)!.heldAt = new Date("2027-05-02T00:00:00Z");
+    };
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 1, keptOnHold: 1, failed: 0, onSharedRegistrations: 0 });
+    expect(db.uploads.map((row) => row.id)).toEqual(["upload_2"]);
+    expect(storedFiles()).toHaveLength(1);
+  });
+
+  it("gives the anonymized pass and the retention pass a limit each", async () => {
+    seed(true);
+    await uploadsOn("reg_only", "reg_only", "reg_other", "reg_other");
+    expect(await deleteExpiredFormUploads(new Date("2029-01-01T00:00:00Z"), 1)).toEqual({ deleted: 2, remaining: 0 });
   });
 
   it("writes no counts entry for a person with no files", async () => {
     seed(true);
-    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 0 });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 0, onSharedRegistrations: 0 });
     expect(db.audits).toHaveLength(0);
   });
 
@@ -692,7 +740,7 @@ describe("files of an anonymized person", () => {
     await uploadsOn("reg_only");
     const storageKey = db.uploads[0]!.storageKey;
     db.uploads[0]!.storageKey = "form-uploads/event_1";
-    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 1 });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 1, onSharedRegistrations: 0 });
     expect(db.uploads).toHaveLength(1);
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 1 });
     db.uploads[0]!.storageKey = storageKey;
@@ -705,7 +753,6 @@ describe("files of an anonymized person", () => {
     seed(false);
     await uploadsOn("reg_only");
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
-    db.registrations.length = 0;
     seed(true);
     db.uploads[0]!.heldAt = new Date("2027-05-02T00:00:00Z");
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });

@@ -58,8 +58,9 @@ export type AnonymizePersonInput = {
  * and one audit entry; it never reads or changes payments, the ledger,
  * consent or acknowledgment evidence, registrations or audit rows.
  *
- * After the commit it also deletes the person's photos and uploaded form files (files on a retention hold are kept);
- * `formFiles` in the result counts them, and is null when they could not be looked up (the retention sweep retries).
+ * After the commit it also deletes the person's photos, and uploaded form files on registrations with nobody else on them
+ * (files on a retention hold, and on shared registrations, are kept); `formFiles` in the result counts them, and is null
+ * when they could not be looked up (the retention sweep retries).
  */
 export async function anonymizePerson(input: AnonymizePersonInput) {
   const approvalReference = input.approvalReference.trim();

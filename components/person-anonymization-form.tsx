@@ -4,13 +4,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { notSavedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { mergedRecordsText } from "@/components/person-anonymization-text";
 import styles from "@/components/person-anonymization.module.css";
 
 /** Kept in step with `modules/people/anonymization-staff.ts` (a test compares them). */
 export const ANONYMIZATION_CONFIRMATION_WORD = "ANONYMIZE";
 export const ANONYMIZATION_REASON_MIN = 5;
 
-type FormFileCounts = { deleted: number; keptOnHold: number; failed: number };
+type FormFileCounts = { deleted: number; keptOnHold: number; failed: number; onSharedRegistrations: number };
+type MergedRecords = { count: number; formFiles: number };
 
 /** What happened to the person's uploaded form files, in plain words. Null means they could not be checked. */
 export function formFileResultText(counts: FormFileCounts | null) {
@@ -20,6 +22,7 @@ export function formFileResultText(counts: FormFileCounts | null) {
     `Deleted ${files(counts.deleted)}.`,
     counts.keptOnHold > 0 ? `Kept ${files(counts.keptOnHold)} on a retention hold.` : "",
     counts.failed > 0 ? `${files(counts.failed)} could not be deleted yet. The scheduled clean-up will try again.` : "",
+    counts.onSharedRegistrations > 0 ? `Not deleted: ${files(counts.onSharedRegistrations)} on shared registrations, check by hand.` : "",
   ].filter(Boolean).join(" ");
 }
 
@@ -27,7 +30,7 @@ export function formFileResultText(counts: FormFileCounts | null) {
  * The confirm step (#1519): a reason and the typed word. The button stays off until both are right, and the server checks
  * them again. A finished anonymization cannot be undone from this screen.
  */
-export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { personId: string; alreadyAnonymized: boolean }) {
+export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRecords }: { personId: string; alreadyAnonymized: boolean; mergedRecords: MergedRecords }) {
   const id = useId();
   const router = useRouter();
   const [reason, setReason] = useState("");
@@ -36,6 +39,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>({ tone: "success", text: "" });
   const [done, setDone] = useState(false);
   const [formFiles, setFormFiles] = useState<FormFileCounts | null>(null);
+  const [merged, setMerged] = useState<MergedRecords | null>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   useUnsavedChangesGuard(reason !== "" || typed !== "");
   const ready = reason.trim().length >= ANONYMIZATION_REASON_MIN && typed.trim() === ANONYMIZATION_CONFIRMATION_WORD;
@@ -57,7 +61,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reason, confirmation: typed }),
       });
-      const body = await response.json().catch(() => ({})) as { message?: string; formFiles?: FormFileCounts | null };
+      const body = await response.json().catch(() => ({})) as { message?: string; formFiles?: FormFileCounts | null; mergedRecords?: MergedRecords | null };
       if (!response.ok) {
         setMessage({ tone: "error", text: notSavedMessage(body.message ?? "The person was not anonymized.") });
         return;
@@ -67,6 +71,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
       setTyped("");
       setMessage({ tone: "success", text: "Anonymized." });
       setFormFiles(body.formFiles ?? null);
+      setMerged(body.mergedRecords ?? null);
       setDone(true);
       router.refresh();
     } catch {
@@ -77,6 +82,8 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
   }
 
   const finished = done || alreadyAnonymized;
+  // Before confirming, the preview's figures; afterwards, the ones the request returned.
+  const shownMerged = done ? merged : mergedRecords;
   const classes = message.text ? `inline-notice ${message.tone === "error" ? "error" : "success"}` : "sr-only";
   return (
     <>
@@ -84,6 +91,8 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
         <p className={styles.warning} role="status">This person has already been anonymized. Nothing more can be changed here.</p>
       ) : null}
       {done ? <p className={styles.text}>Done. The name, email and phone were replaced. {formFileResultText(formFiles)} Nothing more can be changed here.</p> : null}
+      {done && !merged ? <p className={styles.warning}>Merged records could not be checked. Look in the Merged people list.</p> : null}
+      {shownMerged && shownMerged.count > 0 ? <p className={styles.warning}>{mergedRecordsText(shownMerged)}</p> : null}
       {finished ? null : (
         <form className={styles.form} noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
           <p className={styles.warning}>This cannot be undone from this screen. Make sure the deletion request is approved first.</p>
