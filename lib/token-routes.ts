@@ -41,4 +41,7 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   // A private preview of an event page's unpublished changes (#1514).
   ["event-preview"],
   ["api", "public", "event-preview"],
+  // An expiring private link to a document sent by email (#178).
+  ["documents"],
+  ["api", "public", "documents"],
 ];

@@ -7,8 +7,10 @@ import { logError } from "@/lib/logger";
 import { deleteAsset, readAsset, writeStoredFileAt } from "@/modules/events/asset-storage";
 import {
   attachmentSetIssue,
+  DOCUMENT_LINK_EXPIRY_DAYS,
   inlineImageSetIssue,
   isMessageImageType,
+  isProtectedDocumentName,
   MAX_INLINE_IMAGE_BYTES,
   MAX_MESSAGE_FILE_BYTES,
   formatFileSize,
@@ -38,6 +40,7 @@ export class MessageFileError extends Error {
       | "FILE_EMPTY"
       | "FILE_TOO_LARGE"
       | "FILE_TYPE_NOT_ALLOWED"
+      | "FILE_PROTECTED"
       | "FILE_NOT_FOUND"
       | "FILE_LIMIT_REACHED"
       | "FILE_QUOTA_REACHED"
@@ -61,6 +64,8 @@ const fileSelect = {
   sha256: true,
   storageKey: true,
   isInlineImage: true,
+  linkExpiryDays: true,
+  versionNumber: true,
   createdAt: true,
 } as const;
 
@@ -73,16 +78,20 @@ type FileRow = {
   sha256: string;
   storageKey: string;
   isInlineImage: boolean;
+  linkExpiryDays: number | null;
+  versionNumber: number;
   createdAt: Date;
 };
 
-export function toMessageFileRecord(row: Pick<FileRow, "id" | "eventId" | "filename" | "contentType" | "sizeBytes" | "isInlineImage" | "createdAt">): MessageFileRecord {
+export function toMessageFileRecord(row: Pick<FileRow, "id" | "eventId" | "filename" | "contentType" | "sizeBytes" | "isInlineImage" | "createdAt"> & Partial<Pick<FileRow, "linkExpiryDays" | "versionNumber">>): MessageFileRecord {
   return {
     id: row.id,
     filename: row.filename,
     contentType: row.contentType,
     sizeBytes: row.sizeBytes,
     isInlineImage: row.isInlineImage,
+    linkExpiryDays: row.linkExpiryDays ?? null,
+    versionNumber: row.versionNumber ?? 1,
     createdAt: row.createdAt.toISOString(),
     url: messageFileUrl(row.eventId, row.id, row.isInlineImage ? "inline" : "attachment"),
   };
@@ -104,6 +113,7 @@ export async function createMessageFile(
   actorUserId: string,
   purpose: "attachment" | "inline-image",
   client: PrismaClient = getPrisma(),
+  options: { linkExpiryDays?: number | null } = {},
 ): Promise<MessageFileRecord> {
   const limit = purpose === "inline-image" ? MAX_INLINE_IMAGE_BYTES : MAX_MESSAGE_FILE_BYTES;
   if (file.size === 0) {
@@ -132,6 +142,9 @@ export async function createMessageFile(
   if (sizeBytes === 0 || sizeBytes > limit) {
     throw new MessageFileError("FILE_TOO_LARGE", "That file is not the size it claimed to be.");
   }
+  const filename = safeMessageFileName(file.name, type);
+  await assertNotProtectedDocument(client, filename, bytes);
+  const linkExpiryDays = purpose === "attachment" ? options.linkExpiryDays ?? null : null;
   const storageKey = `message-files/${eventId}/${randomUUID()}.${MESSAGE_FILE_TYPES[type].extension}`;
 
   await reserveUpload(client, eventId, storageKey, sizeBytes);
@@ -146,10 +159,16 @@ export async function createMessageFile(
       if (released.count !== 1) {
         throw new MessageFileError("UPLOAD_EXPIRED", "That upload took too long and was cancelled. Upload the file again.");
       }
+      // The next version of this name in this event, counted under the lock. Earlier messages keep their own file.
+      const previous = purpose === "attachment"
+        ? await tx.messageFile.aggregate({ where: { eventId, filename, isInlineImage: false }, _max: { versionNumber: true } })
+        : null;
       const created = await tx.messageFile.create({
         data: {
           eventId,
-          filename: safeMessageFileName(file.name, type),
+          filename,
+          linkExpiryDays,
+          versionNumber: (previous?._max?.versionNumber ?? 0) + 1,
           contentType: type,
           sizeBytes: stored.byteSize,
           sha256: stored.checksum,
@@ -178,6 +197,20 @@ export async function createMessageFile(
   } catch (error) {
     await abandonUpload(client, eventId, storageKey);
     throw error;
+  }
+}
+
+/**
+ * Refuses a protected document before anything is stored (#178): one whose name says it is a protected record, or one
+ * with exactly the bytes of a file a registrant submitted through a form (a signed consent or medical upload).
+ */
+async function assertNotProtectedDocument(client: PrismaClient, filename: string, bytes: Uint8Array) {
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  if (isProtectedDocumentName(filename) || (await client.formUpload.findFirst({ where: { checksum }, select: { id: true } }))) {
+    throw new MessageFileError(
+      "FILE_PROTECTED",
+      "That file looks like a protected record, such as a medical, consent, Sterling Volunteers or incident document, so it cannot be sent by email.",
+    );
   }
 }
 
@@ -465,6 +498,12 @@ export async function describeFilesForAudit(client: FileClient, fileIds: readonl
   return rows.map((row) => ({ filename: row.filename, sizeBytes: row.sizeBytes }));
 }
 
+/** A new link's id and end, counted from when the message may first be sent. */
+function newDocumentLink(days: number, availableAt?: Date | null) {
+  const from = Math.max(Date.now(), availableAt?.getTime() ?? 0);
+  return { linkId: randomUUID().replaceAll("-", ""), linkExpiresAt: new Date(from + days * 24 * 60 * 60 * 1000) };
+}
+
 /**
  * Writes the durable references from queued outbox rows to the files they send: the attachments of their template
  * version, any `extraAttachmentFileIds` (an announcement's own), and every uploaded image their rendered HTML embeds.
@@ -484,7 +523,7 @@ export async function linkQueuedMessageFiles(
   if (input.messageIds.length === 0) return;
   const messages = await tx.messageOutbox.findMany({
     where: { id: { in: [...input.messageIds] }, eventId: input.eventId },
-    select: { id: true, templateVersionId: true, bodyHtmlSnapshot: true },
+    select: { id: true, templateVersionId: true, bodyHtmlSnapshot: true, availableAt: true },
   });
   const versionIds = [...new Set(messages.flatMap((message) => message.templateVersionId ? [message.templateVersionId] : []))];
   const versionFiles = versionIds.length > 0
@@ -522,12 +561,13 @@ export async function linkQueuedMessageFiles(
   const imageSize = new Map(imageRows.map((row) => [row.id, row.sizeBytes]));
   const allAttachmentIds = [...new Set([...(input.extraAttachmentFileIds ?? []), ...versionFiles.map((row) => row.fileId)])];
   const attachmentRows = allAttachmentIds.length > 0
-    ? await tx.messageFile.findMany({ where: { id: { in: allAttachmentIds }, eventId: input.eventId }, select: { id: true, sizeBytes: true } })
+    ? await tx.messageFile.findMany({ where: { id: { in: allAttachmentIds }, eventId: input.eventId }, select: { id: true, sizeBytes: true, linkExpiryDays: true } })
     : [];
   if (attachmentRows.length !== allAttachmentIds.length) {
     throw new MessageFileError("FILE_SET_INVALID", "A file attached to this message is no longer available, so the message was not queued.");
   }
   const attachmentSize = new Map(attachmentRows.map((row) => [row.id, row.sizeBytes]));
+  const linkDays = new Map(attachmentRows.map((row) => [row.id, row.linkExpiryDays]));
 
   const data: Prisma.MessageOutboxFileCreateManyInput[] = [];
   for (const message of messages) {
@@ -543,7 +583,13 @@ export async function linkQueuedMessageFiles(
     const imageIssue = inlineImageSetIssue(messageImages.map((id) => ({ sizeBytes: imageSize.get(id) ?? 0 })));
     if (imageIssue) throw new MessageFileError("FILE_SET_INVALID", imageIssue.message);
     attachmentIds.forEach((fileId, position) => {
-      data.push({ messageOutboxId: message.id, fileId, disposition: "ATTACHMENT", position });
+      const days = linkDays.get(fileId);
+      data.push({
+        messageOutboxId: message.id,
+        fileId,
+        position,
+        ...(days ? { disposition: "LINK" as const, ...newDocumentLink(days, message.availableAt) } : { disposition: "ATTACHMENT" as const }),
+      });
     });
     messageImages.forEach((fileId, position) => {
       data.push({ messageOutboxId: message.id, fileId, disposition: "INLINE", position });
@@ -566,11 +612,16 @@ export async function announcementAttachmentIds(client: FileClient, announcement
 export async function copyOutboxFiles(tx: FileClient, fromMessageId: string, toMessageId: string) {
   const rows = await tx.messageOutboxFile.findMany({
     where: { messageOutboxId: fromMessageId },
-    select: { fileId: true, disposition: true, position: true },
+    select: { fileId: true, disposition: true, position: true, file: { select: { linkExpiryDays: true } } },
   });
   if (rows.length === 0) return;
   await tx.messageOutboxFile.createMany({
-    data: rows.map((row) => ({ ...row, messageOutboxId: toMessageId })),
+    // A resend is a new message: the same file versions, but its own link and its own expiry.
+    data: rows.map(({ file, ...row }) => ({
+      ...row,
+      messageOutboxId: toMessageId,
+      ...(row.disposition === "LINK" ? newDocumentLink(file?.linkExpiryDays ?? DOCUMENT_LINK_EXPIRY_DAYS[0]) : {}),
+    })),
     skipDuplicates: true,
   });
 }

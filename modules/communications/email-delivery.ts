@@ -21,6 +21,7 @@ import {
   type EmailProviderName,
 } from "@/integrations/email/types";
 import { UNREPLACED_SENTINEL } from "@/modules/communications/designed-email";
+import { documentLinkSection, withDocumentLinks } from "@/modules/communications/document-links";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import {
@@ -1218,6 +1219,8 @@ async function claimNextMessage(
             orderBy: [{ disposition: "asc" }, { position: "asc" }],
             select: {
               disposition: true,
+              linkId: true,
+              linkExpiresAt: true,
               file: { select: { id: true, filename: true, contentType: true, sizeBytes: true, sha256: true, storageKey: true } },
             },
           },
@@ -1707,6 +1710,8 @@ async function runDeliveryLoop(
         // Not an error (the QR's remote address still works), but worth seeing if it becomes common.
         logWarn("Check-in QR images were left as remote links.", { messageId: message.id, count: parts.unembeddedImageCount });
       }
+      // Files sent as private links (#178): the links are made here, from the row, and never stored.
+      const documentLinks = documentLinkSection(message.files ?? [], getServerEnv().APP_BASE_URL, now());
       // Checked again immediately before the provider call, so a revision that committed while the body was prepared cannot slip one out.
       if (await cancelIfInvoiceReplaced(prisma, message)) continue;
       if (await cancelIfLodgingStale(prisma, message, now())) continue;
@@ -1755,9 +1760,9 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        (parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && !DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && !isBlockEmailRow(message) ? markdownToPlainText : (text: string) => text)(unsubscribe
-          ? `${preparedBody.bodyText}\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
-          : preparedBody.bodyText),
+        withDocumentLinks((parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && !DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && !isBlockEmailRow(message) ? markdownToPlainText : (text: string) => text)(preparedBody.bodyText), documentLinks?.text) + (unsubscribe
+          ? `\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
+          : ""),
         layout,
         { separator: !unsubscribe },
       );
@@ -1777,11 +1782,11 @@ async function runDeliveryLoop(
         // own addresses become links or buttons.
         bodyHtml: renderEmailLayoutDocument({
           title: message.subjectSnapshot,
-          bodyHtml: parts.bodyHtml ?? plainTextToEmailBodyHtml(preparedBody.bodyText, {
+          bodyHtml: (parts.bodyHtml ?? plainTextToEmailBodyHtml(preparedBody.bodyText, {
             codeBox: preparedBody.codeBox,
             buttonOrigins: siteOrigins(),
             productName: layout.productName,
-          }),
+          })) + (documentLinks?.html ?? ""),
           preheader: message.preheaderSnapshot,
           headerName: layout.headerName,
           organizationName: layout.organizationName,

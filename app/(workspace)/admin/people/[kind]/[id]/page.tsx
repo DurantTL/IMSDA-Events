@@ -1,3 +1,4 @@
+import { parseTimelineFilters } from "@/modules/communications/timeline-domain";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
@@ -24,7 +25,7 @@ export default async function PersonAccessPage({
   searchParams,
 }: {
   params: Promise<{ kind: string; id: string }>;
-  searchParams: Promise<{ from?: string | string[]; grant?: string | string[]; communications?: string | string[] }>;
+  searchParams: Promise<{ from?: string | string[]; grant?: string | string[]; communications?: string | string[]; type?: string | string[]; delivery?: string | string[]; since?: string | string[]; until?: string | string[] }>;
 }) {
   const viewer = await resolvePeopleViewer();
   if (!viewer.user) redirect(await staffLoginRedirectPath());
@@ -57,8 +58,9 @@ export default async function PersonAccessPage({
   // A system administrator can remove an inappropriate staff photo (#1640); nobody else sees it here.
   const photo = full && person.staffId ? await getProfilePhotoState(person.staffId) : null;
   // Cross-event history (#179): a system administrator only, loaded (and audited) only when asked for with ?communications=1.
+  const filters = parseTimelineFilters((name) => (typeof query[name] === "string" ? query[name] : ""));
   const communications = full && query.communications === "1"
-    ? await loadPersonCommunications({ userId: viewer.user.id, scope: viewer.scope, globalRole: viewer.user.globalRole === "SYSTEM_ADMIN" ? "SYSTEM_ADMIN" : null }, { kind, id, staffId: person.staffId, accountId: person.accountId })
+    ? await loadPersonCommunications({ userId: viewer.user.id, scope: viewer.scope, globalRole: viewer.user.globalRole === "SYSTEM_ADMIN" ? "SYSTEM_ADMIN" : null }, { kind, id, staffId: person.staffId, accountId: person.accountId }, { filters })
     : null;
   const cleanHref = `/admin/people/${kind}/${encodeURIComponent(id)}${from ? `?from=${encodeURIComponent(from)}` : ""}`;
   return (
@@ -105,6 +107,10 @@ export default async function PersonAccessPage({
             <PersonCommunicationsSection
               closeHref={cleanHref}
               communications={communications}
+              exportPath={`/api/admin/people/${kind}/${encodeURIComponent(id)}/communications/export`}
+              filters={filters}
+              from={from}
+              path={`/admin/people/${kind}/${encodeURIComponent(id)}`}
               openHref={`${cleanHref}${cleanHref.includes("?") ? "&" : "?"}communications=1#person-communications-heading`}
             />
           </div>

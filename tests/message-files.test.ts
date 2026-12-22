@@ -84,6 +84,7 @@ function fakeClient(options: { eventExists?: boolean; existingFiles?: number; us
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     auditLog: { create: vi.fn<(args: unknown) => Promise<object>>(async () => ({})) },
+    formUpload: { findFirst: vi.fn<() => Promise<{ id: string } | null>>(async () => null) },
   };
   return { client, rows, reservations };
 }

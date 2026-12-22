@@ -477,6 +477,7 @@ describe("createMessageFile quota and reservations (#845)", () => {
       }),
       $executeRaw: vi.fn(async () => 1),
       event: { findUnique: vi.fn(async () => ({ id: "event-1" })) },
+      formUpload: { findFirst: vi.fn(async () => null) },
       messageFile: {
         aggregate: vi.fn(async () => ({ _count: { _all: options.files ?? 0 }, _sum: { sizeBytes: options.usedBytes ?? null } })),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { const row = { id: "file-1", createdAt: NOW, ...data }; created.push(row); return row; }),

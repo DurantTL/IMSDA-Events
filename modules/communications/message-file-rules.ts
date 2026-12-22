@@ -69,12 +69,29 @@ export function safeMessageFileName(rawName: string, type: MessageFileType) {
   return `${stem || "attachment"}.${extension}`;
 }
 
+/** The expiry choices for a file sent as a private link (#178). */
+export const DOCUMENT_LINK_EXPIRY_DAYS = [7, 30, 90] as const;
+
+/**
+ * A file name that says it is a protected record (#178): medical or health records, consent evidence, Sterling Volunteers results,
+ * incident reports and restricted notes are never sent by email. Names only: a file's contents are not read. A blank
+ * form staff hand out ("Medical release form") is not one of these.
+ */
+const PROTECTED_DOCUMENT_NAME = /\b(?:(?:medical|health|immunization) (?:record|history|report)|signed (?:medical )?consent|consent (?:evidence|record)|background ?check|sterling volunteers (?:report|result)|incident report|restricted note)s?\b/;
+
+export function isProtectedDocumentName(name: string) {
+  return PROTECTED_DOCUMENT_NAME.test(name.toLowerCase().replace(/[^a-z0-9]+/g, " "));
+}
+
 export type MessageFileRecord = {
   id: string;
   filename: string;
   contentType: string;
   sizeBytes: number;
   isInlineImage: boolean;
+  /** Null or absent when the file is attached; otherwise it is sent as a private link that lasts this many days. */
+  linkExpiryDays?: number | null;
+  versionNumber?: number;
   createdAt: string;
   /** The staff-only route that serves the file. */
   url: string;

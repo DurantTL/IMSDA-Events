@@ -9,3 +9,6 @@
 @media (max-width: 480px) {
   .facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+.tools { display: grid; gap: 8px; padding: 10px 14px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.document { display: block; }

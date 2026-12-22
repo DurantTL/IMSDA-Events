@@ -1,10 +1,14 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 import {
+  NO_TIMELINE_FILTERS,
   PERSON_COMMUNICATIONS_LIMIT,
+  timelineFilterWhere,
+  type TimelineFilters,
   WITHHELD_SUBJECT,
   contentVisibility,
   messageDeliverySummary,
@@ -38,6 +42,7 @@ export type PersonCommunications = {
   rows: PersonCommunicationRow[];
   limit: number;
   hasMore: boolean;
+  types: { key: string; label: string }[];
 };
 
 export type PersonCommunicationsViewer = { userId: string; scope: "full" | "clubs" | null; globalRole?: "SYSTEM_ADMIN" | null };
@@ -52,6 +57,7 @@ export type PersonCommunicationsTarget = { kind: "staff" | "account"; id: string
 export async function loadPersonCommunications(
   viewer: PersonCommunicationsViewer,
   target: PersonCommunicationsTarget,
+  options: { filters?: TimelineFilters; limit?: number; surface?: "PERSON_COMMUNICATIONS" | "PERSON_COMMUNICATIONS_EXPORT" } = {},
 ): Promise<PersonCommunications | null> {
   if (viewer.scope !== "full") return null;
   if (!isDisclosureAllowed("EMAIL", staffIdentityAudience({ globalRole: viewer.globalRole }), "READ")) return null;
@@ -65,19 +71,23 @@ export async function loadPersonCommunications(
     ...(target.accountId ? [{ attendeeAccountLinks: { some: { accountId: target.accountId } } }] : []),
     ...(target.staffId ? [{ userLinks: { some: { userId: target.staffId } } }] : []),
   ];
-  const where = {
+  const limit = options.limit ?? PERSON_COMMUNICATIONS_LIMIT;
+  const scope = {
     recipientKind: { not: "TEST" as const },
     OR: [
       ...ownerClauses,
       ...(personClauses.length > 0 ? [{ registration: { accountHolderPerson: { OR: personClauses } } }] : []),
     ],
   };
-  if (where.OR.length === 0) return { rows: [], limit: PERSON_COMMUNICATIONS_LIMIT, hasMore: false };
+  if (scope.OR.length === 0) return { rows: [], limit, hasMore: false, types: [] };
+  // Across events, dates are read as conference days.
+  const conditions = timelineFilterWhere(options.filters ?? NO_TIMELINE_FILTERS, CONFERENCE_TIME_ZONE);
+  const where = conditions.length > 0 ? { ...scope, AND: conditions } : scope;
 
   const found = await prisma.messageOutbox.findMany({
     where,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: PERSON_COMMUNICATIONS_LIMIT + 1,
+    take: limit + 1,
     // No body column is selected: this page never shows message text.
     select: {
       id: true,
@@ -97,7 +107,8 @@ export async function loadPersonCommunications(
       createdAt: true,
     },
   });
-  const shown = found.slice(0, PERSON_COMMUNICATIONS_LIMIT);
+  const shown = found.slice(0, limit);
+  const types = await prisma.messageOutbox.findMany({ where: scope, distinct: ["templateKey"], select: { templateKey: true } });
 
   const rows = shown.map((row): PersonCommunicationRow => {
     // No event permissions are passed: across events, a health-related subject is always withheld.
@@ -131,7 +142,7 @@ export async function loadPersonCommunications(
   const eventIds = [...new Set(shown.flatMap((row) => (row.eventId ? [row.eventId] : [])))].sort();
   await auditCrossEventIdentityRead({
     actorUserId: viewer.userId,
-    surface: "PERSON_COMMUNICATIONS",
+    surface: options.surface ?? "PERSON_COMMUNICATIONS",
     entityId: target.id,
     resultIds: shown.map((row) => row.id),
     extra: {
@@ -140,9 +151,14 @@ export async function loadPersonCommunications(
       ...(target.accountId ? { accountId: target.accountId } : {}),
       eventIds,
       // At most the shown ids are passed, so the helper's `truncated` stays false; `moreExist` says whether older messages exist.
-      moreExist: found.length > PERSON_COMMUNICATIONS_LIMIT ? 1 : 0,
+      moreExist: found.length > limit ? 1 : 0,
     },
   });
 
-  return { rows, limit: PERSON_COMMUNICATIONS_LIMIT, hasMore: found.length > PERSON_COMMUNICATIONS_LIMIT };
+  return {
+    rows,
+    limit,
+    hasMore: found.length > limit,
+    types: (types ?? []).map((type) => ({ key: type.templateKey, label: messageTypeLabel(type.templateKey) })).sort((a, b) => a.label.localeCompare(b.label)),
+  };
 }

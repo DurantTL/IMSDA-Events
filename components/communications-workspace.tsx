@@ -2393,7 +2393,7 @@ export function CommunicationsWorkspace({
                         <ul>
                           {selectedMessage.files.map((file) => (
                             <li key={file.id}>
-                              {file.filename} <small>({formatFileSize(file.sizeBytes)}{file.disposition === "INLINE" ? ", embedded picture" : ", attachment"})</small>
+                              {file.filename} <small>({formatFileSize(file.sizeBytes)}{file.disposition === "INLINE" ? ", embedded picture" : file.disposition === "LINK" ? ", private link" : ", attachment"})</small>
                             </li>
                           ))}
                         </ul>
