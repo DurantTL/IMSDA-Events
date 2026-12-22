@@ -50,14 +50,14 @@ export function InvoiceSendView({ preview, viewerName, settlement = null }: { pr
         <section className="panel billing-settings" role="status" aria-label="Contact changed">
           <p>
             <strong>The billing contact changed since this invoice was finalized.</strong>{" "}
-            The PDF still shows {snapshotContact?.name ?? "the contact it was finalized with"}, as finalized. This email goes to{" "}
+            {snapshotContact ? `The PDF still shows ${snapshotContact.name}, as finalized.` : "The PDF names no contact, as finalized."} This email goes to{" "}
             {currentContact ? `the current billing contact, ${currentContact.name}` : "nobody at the billing contact: the church has no active billing contact now, so only directors can be ticked"}.
           </p>
         </section>
       )}
       {!currentContact && !preview.contactChanged && (
         <section className="panel billing-settings" role="status" aria-label="No billing contact">
-          <p><strong>This church has no active billing contact.</strong> Add one under Billing responsibility to include them.</p>
+          <p><strong>This church has no active billing contact.</strong> A system administrator can add one, to include them.</p>
         </section>
       )}
 

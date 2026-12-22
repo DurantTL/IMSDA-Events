@@ -8142,15 +8142,37 @@ model MasterGuideCandidate {
   conferenceApprovedByUserId   String?
   createdByAccountId      String?
   createdByUserId         String?
+  /// The requirement card edition this candidate is recording against (`modules/master-guide/requirements.ts`).
+  requirementEdition      String    @default("nad-2024")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  person       Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  organization       Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person             Person                         @relation(fields: [personId], references: [id], onDelete: Cascade)
+  requirementRecords MasterGuideRequirementRecord[]
 
   @@unique([organizationId, personId])
   @@index([status])
   @@index([conferenceApprovedAt])
+}
+
+/// One initialled and dated line of the Master Guide requirement card (#1698). `itemKey` is the stable key in the
+/// edition's data; the wording is not stored. Exactly one of the two recorder columns is set.
+model MasterGuideRequirementRecord {
+  id                  String   @id @default(cuid())
+  candidateId         String
+  edition             String
+  itemKey             String
+  completedOn         DateTime @db.Date
+  initials            String
+  recordedByAccountId String?
+  recordedByUserId    String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  candidate MasterGuideCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, edition, itemKey])
 }
 
 /// What a ClubLetterTemplate is: a letter, or a certificate (a centered, larger layout).
