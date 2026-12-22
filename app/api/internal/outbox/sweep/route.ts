@@ -533,6 +533,7 @@ async function postHandler(request: Request) {
       healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,
+      dayPassRetention,
       messageFiles,
       locationWaitlistDigest: locationWaitlistDigest && {
         status: locationWaitlistDigest.status,

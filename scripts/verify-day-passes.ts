@@ -338,8 +338,21 @@ async function main() {
   const outside = new Date(window.endsAt.getTime() + 91 * 86_400_000);
   await deleteExpiredDayPassBuyerDetails(inside);
   assert((await prisma.dayPassOrder.count({ where: { eventId: retained.eventId, buyerEmail: null } })) === 0, "89 days after the event ends nothing is deleted yet");
+  // An event with no end time is stored at noon UTC on its last day: that whole 90th calendar day is still inside.
+  await prisma.event.update({ where: { id: retained.eventId }, data: { endsAt: new Date(`${todayInZone(window.endsAt, "America/Chicago")}T12:00:00.000Z`) } });
+  const lastInsideDay = new Date(`${todayInZone(window.endsAt, "America/Chicago")}T23:00:00.000Z`);
+  lastInsideDay.setUTCDate(lastInsideDay.getUTCDate() + 90);
+  await deleteExpiredDayPassBuyerDetails(lastInsideDay);
+  assert((await prisma.dayPassOrder.count({ where: { eventId: retained.eventId, buyerEmail: null } })) === 0, "on the 90th calendar day after the last day nothing is deleted");
+  // An order with a pass dated on or after the cutoff day is left, even though the event's end is past it.
+  const lateLine = await prisma.dayPassOrderLine.findFirstOrThrow({ where: { orderId: retainedPending } });
+  await prisma.dayPassOrderLine.update({ where: { id: lateLine.id }, data: { validOnSnapshot: new Date(outside.getTime() - 30 * 86_400_000) } });
+  const partial = await deleteExpiredDayPassBuyerDetails(outside);
+  assert((await prisma.dayPassOrder.findUniqueOrThrow({ where: { id: retainedPending } })).buyerEmail !== null, "an order with a recent pass date keeps its details");
+  assert(partial.deleted >= 2, "the other orders are still deleted");
+  await prisma.dayPassOrderLine.update({ where: { id: lateLine.id }, data: { validOnSnapshot: lateLine.validOnSnapshot } });
   const swept = await deleteExpiredDayPassBuyerDetails(outside);
-  assert(swept.deleted >= 3 && swept.events >= 1, "91 days after, orders are deleted");
+  assert(swept.deleted >= 1 && swept.events >= 1, "91 days after, orders are deleted");
   const rowsAfter = await prisma.dayPassOrder.findMany({ where: { eventId: retained.eventId }, orderBy: { id: "asc" } });
   for (const [index, row] of rowsAfter.entries()) {
     const was = rowsBefore[index]!;
@@ -350,10 +363,11 @@ async function main() {
   const afterMoney = await getDayPassMoneySummary(retained.eventId);
   assert(JSON.stringify(afterMoney) === JSON.stringify(beforeMoney), "the money summary is the same after deletion");
   const retentionAudit = await prisma.auditLog.findMany({ where: { eventId: retained.eventId, action: "DAY_PASS_BUYER_DETAILS_EXPIRED" } });
-  assert(retentionAudit.length === 1 && JSON.stringify(retentionAudit[0]!.metadata) === JSON.stringify({ count: 3 }) && !JSON.stringify(retentionAudit[0]).includes("example.test"), "one audit entry with a count only");
+  const auditCounts = retentionAudit.map((entry) => (entry.metadata as { count: number }).count).sort();
+  assert(JSON.stringify(auditCounts) === JSON.stringify([1, 2]) && !JSON.stringify(retentionAudit).includes("example.test"), "one audit entry per batch, with a count only");
   const concurrent = await Promise.all([deleteExpiredDayPassBuyerDetails(outside), deleteExpiredDayPassBuyerDetails(outside)]);
   assert(concurrent.every((entry) => entry.deleted === 0), "runs after the first find nothing left");
-  assert((await prisma.auditLog.count({ where: { eventId: retained.eventId, action: "DAY_PASS_BUYER_DETAILS_EXPIRED" } })) === 1, "and add no audit entries");
+  assert((await prisma.auditLog.count({ where: { eventId: retained.eventId, action: "DAY_PASS_BUYER_DETAILS_EXPIRED" } })) === 2, "and add no audit entries");
   assert(isCode(await caught(act(retained.eventId, retainedPending, { action: "MARK_PAID", method: "CASH" })), "ORDER_NOT_ACTIONABLE"), "a deleted order can't be changed by staff");
 
   console.log("Day passes verification passed.");

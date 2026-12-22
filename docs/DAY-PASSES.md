@@ -75,14 +75,15 @@ amounts and status changes, never the buyer's details or the typed reason.
 ## How long buyer details are kept
 
 Buyer name and email are deleted from every day pass order, paid ones included, **90 days after the event ends** (owner decision,
-December 22). The scheduled outbox sweep runs `deleteExpiredDayPassBuyerDetails` on every pass (job `day-pass-buyer-retention`,
+December 22). The days are calendar days in the event's time zone, and an order with a pass dated within the last 90 days is
+left until that date is past too. The scheduled outbox sweep runs `deleteExpiredDayPassBuyerDetails` on every pass (job `day-pass-buyer-retention`,
 shown with the other sweep jobs). It removes the name, the email, a typed cancel reason and the stored retry fingerprint, and
 stamps the order as cleared. It is idempotent (only orders still holding details are touched, so two runs never double count)
-and works in batches of 500. Each event gets one audit entry with a count only, never a name, email or order id.
+and works in batches of 500. Each batch writes one audit entry per event in it, with a count only, never a name, email or order id.
 
 What stays: the order, its pass lines, amounts, payment method and reference, status and confirmation code. Money reporting reads
 only those, so the money report, the closeout note and the day pass totals do not change. Status is not touched either: an unpaid
-order whose hold ended stays as it was, and a cleared order can no longer be changed by staff.
+order whose hold ended stays as it was, and a cleared order can no longer be changed by staff (the list shows no actions for it).
 
 The same removal is what **Clear buyer details** does for a never-paid order before the 90 days are up (it also closes a lapsed
 hold). The public order form states the 90-day rule next to the email field.

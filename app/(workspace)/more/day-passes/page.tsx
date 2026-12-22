@@ -124,7 +124,7 @@ export default async function DayPassesPage({ searchParams }: { searchParams: Pr
                         <td {...cardCell("Passes")}><ul className={styles.lines}>{order.lines.map((line) => <li key={line.id}>{line.quantity} × {line.name}, {formatDayPassDate(line.validOn)}</li>)}</ul></td>
                         <td {...cardCell("Total")}>{formatDayPassMoney(order.totalCents)}{order.paymentLine && <small className={styles.note}><br />{order.paymentLine}</small>}</td>
                         <td {...cardCell("Status")}><span className={`status-chip ${dayPassStatusTone[order.displayStatus]}`}>{dayPassStatusWords[order.displayStatus]}</span>{order.cancelReason && <small className={styles.note}><br />{order.cancelReason}</small>}</td>
-                        <td {...cardCell("Actions")}><DayPassOrderActions canClearBuyer={order.canClearBuyer} code={order.confirmationCode} eventId={event.id} orderId={order.id} status={order.status} totalCents={order.totalCents} /></td>
+                        <td {...cardCell("Actions")}><DayPassOrderActions buyerCleared={order.buyerCleared} canClearBuyer={order.canClearBuyer} code={order.confirmationCode} eventId={event.id} orderId={order.id} status={order.status} totalCents={order.totalCents} /></td>
                       </tr>
                     ))}
                   </tbody>

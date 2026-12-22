@@ -259,7 +259,7 @@ function confirmation(
 export type StaffDayPassType = { id: string; name: string; validOn: string; priceCents: number; quantityLimit: number; unpaidHoldLimit: number; isActive: boolean; paid: number; heldUnpaid: number; remaining: number; hasOrders: boolean };
 export type StaffDayPassOrder = {
   id: string; createdAt: string; confirmationCode: string; buyerName: string | null; buyerEmail: string | null; status: DayPassOrderStatusValue; displayStatus: DayPassDisplayStatus;
-  totalCents: number; holdExpiresAt: string; paymentLine: string | null; paidAt: string | null; cancelReason: string | null; canClearBuyer: boolean;
+  totalCents: number; holdExpiresAt: string; paymentLine: string | null; paidAt: string | null; cancelReason: string | null; canClearBuyer: boolean; buyerCleared: boolean;
   lines: Array<{ id: string; name: string; validOn: string; quantity: number; unitPriceCents: number; lineTotalCents: number }>;
 };
 export type DayPassOrderSort = { key: "date" | "code" | "purchaser" | "total" | "status"; dir: "asc" | "desc" };
@@ -314,7 +314,7 @@ export async function getDayPassDashboard(eventId: string, options: { page?: num
         id: order.id, createdAt: order.createdAt.toISOString(), confirmationCode: order.confirmationCode, buyerName: order.buyerName, buyerEmail: order.buyerEmail,
         status: order.status, displayStatus: displayStatus(order, now), totalCents: order.totalCents, holdExpiresAt: order.holdExpiresAt.toISOString(),
         paymentLine: dayPassPaymentLine({ status: order.status, method: order.paymentMethod, reference: order.paymentReference }),
-        paidAt: order.paidAt?.toISOString() ?? null, cancelReason: order.cancelReason, canClearBuyer: canClearBuyer(order, now),
+        paidAt: order.paidAt?.toISOString() ?? null, cancelReason: order.cancelReason, canClearBuyer: canClearBuyer(order, now), buyerCleared: order.buyerClearedAt !== null,
         lines: order.lines.map((line) => ({ id: line.id, name: line.nameSnapshot, validOn: dayString(line.validOnSnapshot), quantity: line.quantity, unitPriceCents: line.unitPriceCentsSnapshot, lineTotalCents: line.lineTotalCents })),
       })),
     },

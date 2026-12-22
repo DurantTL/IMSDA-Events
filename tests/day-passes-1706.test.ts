@@ -33,6 +33,7 @@ import {
   canClearBuyer,
   DAY_PASS_BUYER_RETENTION_DAYS,
   dayPassRetentionCutoff,
+  dayPassRetentionCutoffDay,
   dayPassOrderActionSchema,
   dayPassStatusTone,
   dayWithinEvent,
@@ -236,6 +237,12 @@ describe("day pass rules", () => {
   it("makes buyer details due for deletion 90 days after the event ends", () => {
     expect(DAY_PASS_BUYER_RETENTION_DAYS).toBe(90);
     expect(dayPassRetentionCutoff(new Date("2027-09-10T12:00:00Z")).toISOString()).toBe("2027-06-12T12:00:00.000Z");
+  });
+
+  it("counts the 90 days as calendar dates in the event's time zone", () => {
+    // 3:00 UTC on September 11 is still September 10 in Chicago.
+    expect(dayPassRetentionCutoffDay(new Date("2027-09-11T03:00:00Z"), "America/Chicago")).toBe("2027-06-12");
+    expect(dayPassRetentionCutoffDay(new Date("2027-09-11T12:00:00Z"), "America/Chicago")).toBe("2027-06-13");
   });
 
   it("gives every displayed status a chip colour", () => {

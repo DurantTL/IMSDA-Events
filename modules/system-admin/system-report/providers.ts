@@ -26,6 +26,7 @@ import {
   EMAIL_REACHABILITY_JOB,
   GENERAL_LINK_EXPIRY_JOB,
   VISITING_CLUB_ACCESS_END_JOB,
+  DAY_PASS_RETENTION_JOB,
   GOOGLE_KEYS_REACHABILITY_JOB,
   HEALTH_SNAPSHOT_SWEEP_JOB,
   HONOR_WATCH_SUMMARIES_JOB,
@@ -72,6 +73,7 @@ import {
   dockerCleanupFields,
   generalLinkExpiryFields,
   visitingClubAccessEndFields,
+  dayPassRetentionFields,
   healthSnapshotFields,
   honorWatchSummaryFields,
   instructorClassEmailFields,
@@ -721,6 +723,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
     m("registrations-received", "Registrations received", "Public registration submissions in the last 24 hours for open events. A count only.", "/people", "Open registrations"),
     m("general-link-expiry", "Pending-team expiry", "The last sweep's expiry of general-link teams still waiting 30 days after their event ended.", "/admin/events", "Open events"),
     m("visiting-club-access-end", "Visiting club access end", "The last sweep's ending of visiting club roles, and marking the clubs inactive, 30 days after their event ended.", "/admin/events", "Open events"),
+    m("day-pass-buyer-retention", "Day pass buyer details deletion", "The last sweep's deletion of day pass buyer names and emails, 90 days after their event ended.", "/admin/events", "Open events"),
   ], async (ctx) => {
     let pricing: Awaited<ReturnType<Reader>>[number];
     try {
@@ -772,7 +775,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
         : registrationsReceivedFields("registrations-received", { count: count.value, openCount: opened.value.length, readAt: iso(count.readAt) });
     }
 
-    return [pricing, holds, noForm, received, await jobRow(ctx, GENERAL_LINK_EXPIRY_JOB, "general-link-expiry", generalLinkExpiryFields), await jobRow(ctx, VISITING_CLUB_ACCESS_END_JOB, "visiting-club-access-end", visitingClubAccessEndFields)];
+    return [pricing, holds, noForm, received, await jobRow(ctx, GENERAL_LINK_EXPIRY_JOB, "general-link-expiry", generalLinkExpiryFields), await jobRow(ctx, VISITING_CLUB_ACCESS_END_JOB, "visiting-club-access-end", visitingClubAccessEndFields), await jobRow(ctx, DAY_PASS_RETENTION_JOB, "day-pass-buyer-retention", dayPassRetentionFields)];
   }),
   ...buildMoneyProviders({ defineProvider, reportEvents, perEvent, tried, iso, m, jobRow, couldNotReadNote, eventHref }),
   ...buildCommunicationsProviders({ defineProvider, tried, iso, m }),

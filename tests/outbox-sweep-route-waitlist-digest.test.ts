@@ -273,7 +273,8 @@ describe("the sweep records its steps for the System report (#1357)", () => {
 
   it("records the day pass buyer details deletion with counts only, as FAILED when it throws, and never fails the sweep (#1706)", async () => {
     mocks.deleteExpiredDayPassBuyerDetails.mockResolvedValueOnce({ deleted: 7, events: 2 });
-    await POST(request());
+    const succeeded = await POST(request());
+    expect((await succeeded.json()).dayPassRetention).toEqual({ deleted: 7, events: 2 });
     expect(mocks.recordJobRun).toHaveBeenCalledWith("day-pass-buyer-retention", "SUCCEEDED", { deleted: 7, events: 2 });
 
     mocks.recordJobRun.mockClear();

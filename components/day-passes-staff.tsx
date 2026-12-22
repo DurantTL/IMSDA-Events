@@ -256,7 +256,7 @@ const titles: Record<OrderAction, string> = { MARK_PAID: "Mark paid", CANCEL: "C
 const buttonLabels: Record<OrderAction, string> = { MARK_PAID: "Mark paid", CANCEL: "Cancel order", CLEAR_BUYER: "Clear buyer details" };
 
 /** Mark paid (a payment already received), cancel an unpaid order, or clear the buyer's details from one never paid. Never charges anyone. */
-export function DayPassOrderActions({ eventId, orderId, code, status, totalCents, canClearBuyer }: { eventId: string; orderId: string; code: string; status: "PENDING" | "PAID" | "CANCELLED"; totalCents: number; canClearBuyer: boolean }) {
+export function DayPassOrderActions({ eventId, orderId, code, status, totalCents, canClearBuyer, buyerCleared }: { eventId: string; orderId: string; code: string; status: "PENDING" | "PAID" | "CANCELLED"; totalCents: number; canClearBuyer: boolean; buyerCleared: boolean }) {
   const router = useRouter();
   const ids = useId();
   const [open, setOpen] = useState<OrderAction | null>(null);
@@ -271,7 +271,8 @@ export function DayPassOrderActions({ eventId, orderId, code, status, totalCents
   const fp = (key: keyof FieldErrors) => ({ id: `${ids}-${key}`, ...fieldErrorProps(`${ids}-${key}-error`, errors[key]) });
   // One id per opened form, kept for a retry so a second tap cannot apply the action twice.
   const requestId = useRef("");
-  const actions: OrderAction[] = [...(status === "PENDING" ? (["MARK_PAID", "CANCEL"] as const) : []), ...(canClearBuyer ? (["CLEAR_BUYER"] as const) : [])];
+  // An order whose buyer details were deleted can no longer be changed, so it offers nothing.
+  const actions: OrderAction[] = buyerCleared ? [] : [...(status === "PENDING" ? (["MARK_PAID", "CANCEL"] as const) : []), ...(canClearBuyer ? (["CLEAR_BUYER"] as const) : [])];
 
   function openForm(action: OrderAction) {
     requestId.current = crypto.randomUUID();
@@ -333,7 +334,8 @@ export function DayPassOrderActions({ eventId, orderId, code, status, totalCents
                 </label>
                 {method !== "CASH" && (
                   <label>{method === "CHECK" ? "Check number" : "Square receipt or transaction reference"}
-                    <input autoComplete="off" maxLength={60} name="reference" required {...fp("reference")} />
+                    <input autoComplete="off" maxLength={60} name="reference" required {...fp("reference")} aria-describedby={errors.reference ? `${ids}-reference-help ${ids}-reference-error` : `${ids}-reference-help`} />
+                    <span className="field-help" id={`${ids}-reference-help`}>Number only, no names.</span>
                     <FieldError id={`${ids}-reference-error`}>{errors.reference}</FieldError>
                   </label>
                 )}

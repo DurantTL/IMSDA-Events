@@ -198,7 +198,18 @@ export const dayPassStatusTone: Record<DayPassDisplayStatus, "green" | "gold" | 
 /** Buyer name and email are deleted from every order this many days after the event ends (owner decision, December 22). */
 export const DAY_PASS_BUYER_RETENTION_DAYS = 90;
 
-/** Orders for events that ended before this moment are due for buyer details to be deleted. */
+/** A coarse database filter: nothing that ended after this moment can be due. The exact test is `dayPassRetentionCutoffDay`. */
 export function dayPassRetentionCutoff(now: Date) {
   return new Date(now.getTime() - DAY_PASS_BUYER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * The calendar date (YYYY-MM-DD, event time zone) `DAY_PASS_BUYER_RETENTION_DAYS` days before today. Buyer details are due
+ * only when the event's last day AND every pass date on the order are before it. Dates, not moments, because an event with
+ * no end time is stored at noon UTC on its last day.
+ */
+export function dayPassRetentionCutoffDay(now: Date, timeZone: string) {
+  const day = new Date(`${todayInZone(now, timeZone)}T00:00:00.000Z`);
+  day.setUTCDate(day.getUTCDate() - DAY_PASS_BUYER_RETENTION_DAYS);
+  return day.toISOString().slice(0, 10);
 }
