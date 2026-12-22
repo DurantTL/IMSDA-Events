@@ -107,7 +107,7 @@ top and bottom, no row gap, 0.04 in inner padding. The QR code is on the left an
 prints. The QR code holds the registration's confirmation code in uppercase and nothing else; it is the `reg_id` of the
 café scanner's meal tickets CSV (`/api/events/:id/exports/meal-tickets`). The automated checks cover the grid arithmetic
 and the first, 80th and 81st label positions. Before camp, print one test sheet at Scale 100, check the labels sit on
-the die-cuts, and scan a printed code with the café's device and confirm it finds the family's meals.
+the die-cuts, and scan a printed code with the café's device and confirm it reads as the registration's code (the scanner takes only meals tied to a day for now).
 
 ## Single name label (#894)
 

@@ -19,31 +19,40 @@
 }
 
 .event {
+  display: -webkit-box;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   font-size: max(var(--type-staff-floor, 0px), 12pt);
   font-weight: 700;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
 }
 
 .names {
   display: grid;
   align-content: center;
-  gap: 2mm;
+  gap: 1mm;
   min-width: 0;
 }
 
-/* The name shrinks to the 52 mm inside the padding (about 147 pt, cqi of the
-   label) instead of being cut off; 0.6em is a generous bold character width. */
+/* A name is fitted to the 52 mm inside the padding (about 147 pt): one line
+   when short, otherwise two (see nameLabelFitChars). It wraps at a space or a
+   hyphen, or anywhere as a last resort, and only a third line is cut with an
+   ellipsis. 0.6em is a generous bold character width. The line height leaves
+   room for descenders (g, y, p) so the box never clips them. */
 .first,
 .last {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   font-weight: 800;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .first {
@@ -57,7 +66,7 @@
 .type {
   font-size: max(var(--type-staff-floor, 0px), 14pt);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.35;
 }
 
 .notes {

@@ -150,18 +150,22 @@ scanner's format exactly, one row per ticket (a selection of quantity 3 is three
 
 - The file is written like the scanner's own: unquoted header and rows (a cell is quoted only when it holds a comma, a
   double quote or a line break; a cell starting with `=`, `+`, `-`, `@`, tab or CR still gets the formula-safe `'`
-  prefix), CRLF line endings, no byte-order mark. Other exports keep quoting every cell.
+  prefix), CRLF line endings. The download starts with a byte-order mark. Other exports keep quoting every cell.
 - `ticket_id` is `MT-` and the stored number (at least five digits), unique within the event; `reg_id` is the confirmation
   code; `meal_type` is `breakfast`, `lunch` or `supper`; `meal_day` is `tue` to `sat` (three-letter lowercase) and
   `meal_date` is `YYYY-MM-DD`, both from the service date, which is already in the event's time zone; `ticket_type` is
   `adult` or `child`; `price` is the per-ticket price in whole dollars (`7.50` when cents remain; `0` when the conference
   pays); `redeemed` is `no` and `redeemed_at`, `redeemed_by` and `notes` are empty.
 - `reg_id` is the registration's confirmation code in uppercase, the same text the Camp Meeting wristband QR code carries
-  (#683), so a scan of a child's wristband finds the family's tickets. Meals are bought per registration by quantity, so
-  a ticket bought on the form carries the registration contact's name as `guest_name` (the scanner keeps one name per
-  `reg_id`); a conference-paid staff ticket carries its attendee's name; a row with no name at all carries the
-  confirmation code instead, because the scanner drops a row with no `guest_name`. No birth date, medical or contact
-  data is in the file. Each download writes an audit entry (`MEAL_TICKETS_CSV_EXPORTED`) with a row count and no names.
+  (#683). Meals are bought per registration by quantity, so a ticket bought on the form carries the registration
+  contact's name as `guest_name`; a conference-paid staff ticket carries its attendee's name. The scanner keeps one name
+  per `reg_id` on its Person record, but each ticket keeps its own name. A row with no name at all carries the
+  confirmation code instead (`scannerGuestName`, shared with the transactions.csv return import so a ticket matches
+  itself on the way back), because the scanner drops a row with no `guest_name`. No birth date, medical or contact data is
+  in the file. Each download writes an audit entry (`MEAL_TICKETS_CSV_EXPORTED`) with a row count and no names.
+- **Known gap:** the café scanner currently imports only meals tied to a day. It skips a row whose `meal_day` is blank, and
+  a ticket bought on the registration form is good for any day, so it has a blank `meal_day`. Those meals do not import
+  into the scanner yet. The owner is deciding how to solve this; no meal data is changed.
 - Only active selections of a submitted or confirmed registration, in an active ticketed service (or good for any
   service). Cancelled selections, donation-only services, walk-up orders, snacks and other non-scanner meal types are left
   out. Sorted by meal date, meal, registration, then guest. A ticket bought on the registration form is good for any

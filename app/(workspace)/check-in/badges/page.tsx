@@ -152,7 +152,9 @@ export default async function PrintableNameBadgesPage({
               Wristband labels for {event.name} go on Avery Presta 94203, one
               for each registered attendee under 12 on the event&rsquo;s first
               day. Each QR code is the registration&rsquo;s confirmation code,
-              which the café scanner matches to the family&rsquo;s meal tickets. Use “start at label” when part of the first sheet was
+              which is the café scanner&rsquo;s registration ID. The scanner currently
+              only takes meals tied to a day, so meals bought on the registration
+              form do not import into it yet. Use “start at label” when part of the first sheet was
               already used.
             </p>
           ) : (

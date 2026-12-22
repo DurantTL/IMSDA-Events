@@ -478,6 +478,15 @@ export function mealTicketId(number: number): string {
   return `MT-${String(number).padStart(5, "0")}`;
 }
 
+/**
+ * The guest_name the café scanner file carries, and the name its transactions.csv hands back for the same ticket. The
+ * scanner drops a row with no guest_name, so a blank name becomes the uppercase confirmation code. The export and the
+ * return import both use this, so a ticket matches itself on the way back.
+ */
+export function scannerGuestName(guestName: string, confirmationCode: string): string {
+  return guestName.trim() ? guestName : confirmationCode.trim().toUpperCase();
+}
+
 const dayCodes = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
 /**
@@ -511,7 +520,7 @@ export function scannerTicketCsvRows(tickets: readonly ScannerTicket[]): string[
     // The scanner matches reg_id in uppercase (the same text as the Camp Meeting wristband QR code, #683), and drops a
     // row with no guest_name, so a registration with no contact name still keeps its meals under its code.
     ticket.confirmationCode.trim().toUpperCase(),
-    ticket.guestName.trim() ? ticket.guestName : ticket.confirmationCode.trim().toUpperCase(),
+    scannerGuestName(ticket.guestName, ticket.confirmationCode),
     ticket.mealType.toLowerCase(),
     scannerMealDay(ticket.serviceDate),
     ticket.serviceDate,

@@ -17,7 +17,7 @@ vi.mock("@/modules/checkin/name-label-repository", () => ({ findAttendeeRegistra
 import NameLabelPage from "@/app/(workspace)/check-in/name-label/page";
 import { NameLabelLink } from "@/components/name-label-link";
 import { buildBadgeLabels } from "@/modules/checkin/badge-labels";
-import { buildNameLabel, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
+import { buildNameLabel, nameLabelFitChars, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
 
 const registration = {
   id: "registration_1",
@@ -109,6 +109,16 @@ describe("single name label page (#894)", () => {
       eventName: "Event",
     });
     expect(buildNameLabel(labels, "someone_else", "Event")).toBeNull();
+  });
+
+  it("fits a short name to one line and a long one to two, so it wraps instead of shrinking to the floor", () => {
+    expect(nameLabelFitChars("Sample")).toBe(6);
+    expect(nameLabelFitChars("")).toBe(1);
+    expect(nameLabelFitChars("Maximiliana-Guadalupe")).toBe(13);
+    expect(nameLabelFitChars("Featherstonehaugh-Montgomery Wellington")).toBe(24);
+    const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/name-label/name-label.module.css"), "utf8");
+    expect(css).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(css).toMatch(/line-height:\s*1\.35/);
   });
 
   it("keeps the 14 pt text floor and a box shorter than the page", () => {

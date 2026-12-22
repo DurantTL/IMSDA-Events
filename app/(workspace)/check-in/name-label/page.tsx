@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PrintReportButton } from "@/components/print-report-button";
 import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { buildBadgeLabels } from "@/modules/checkin/badge-labels";
-import { buildNameLabel, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
+import { buildNameLabel, nameLabelFitChars, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
 import { findAttendeeRegistrationId } from "@/modules/checkin/name-label-repository";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -89,14 +89,14 @@ export default async function NameLabelPage({
               <div className={styles.names}>
                 <strong
                   className={styles.first}
-                  style={{ "--name-chars": Math.max(1, Array.from(label.firstName).length) } as CSSProperties}
+                  style={{ "--name-chars": nameLabelFitChars(label.firstName) } as CSSProperties}
                   translate="no"
                 >
                   {label.firstName}
                 </strong>
                 <strong
                   className={styles.last}
-                  style={{ "--name-chars": Math.max(1, Array.from(label.lastName).length) } as CSSProperties}
+                  style={{ "--name-chars": nameLabelFitChars(label.lastName) } as CSSProperties}
                   translate="no"
                 >
                   {label.lastName}

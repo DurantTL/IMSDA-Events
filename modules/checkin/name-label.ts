@@ -36,3 +36,16 @@ export function buildNameLabel(
     eventName,
   };
 }
+
+/** A name longer than this wraps to a second line (at a space, a hyphen or, last, anywhere). */
+export const nameLabelOneLineChars = 14;
+
+/**
+ * The character count the label's font size is fitted to. A short name is fitted
+ * to one line. A longer one is fitted to two lines, with a fifth to spare for
+ * the break, so it wraps at a larger size instead of shrinking to the floor.
+ */
+export function nameLabelFitChars(name: string) {
+  const length = Math.max(1, Array.from(name).length);
+  return length <= nameLabelOneLineChars ? length : Math.ceil((length / 2) * 1.2);
+}
