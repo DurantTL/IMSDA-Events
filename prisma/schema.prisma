@@ -12179,6 +12179,7 @@ model HonorInstructor {
   person          Person           @relation(fields: [personId], references: [id], onDelete: Restrict)
   attendeeAccount AttendeeAccount? @relation(fields: [attendeeAccountId], references: [id], onDelete: SetNull)
   classes         HonorInstructorClass[]
+  tracks          HonorInstructorTrack[]
   marks           HonorEnrollmentMark[]
 
   @@unique([eventId, email])
@@ -12198,6 +12199,21 @@ model HonorInstructorClass {
 
   @@unique([instructorId, offeringId])
   @@index([offeringId])
+}
+
+/// One training track an instructor teaches (Leadership Weekend): a choice of a per-attendee question on the event's
+/// registration form (`fieldKey` is `training_track`). It holds no attendee data; the roster is read from the
+/// registrations' answers. The same instructor invite as `HonorInstructorClass`.
+model HonorInstructorTrack {
+  id           String   @id @default(cuid())
+  instructorId String
+  fieldKey     String
+  choice       String
+  createdAt    DateTime @default(now())
+
+  instructor HonorInstructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@unique([instructorId, fieldKey, choice])
 }
 
 /// One youth joining or leaving a class (#1098), written in the same transaction as the enrollment change. It is the
