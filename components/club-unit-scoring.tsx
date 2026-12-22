@@ -263,7 +263,7 @@ function ScoreGrid({ base, page, meetingId }: { base: string; page: ClubUnitScor
                     id={id}
                     {...fieldErrorProps(`${id}-error`, errors[key])}
                     inputMode="numeric"
-                    onChange={(event) => { setValues((current) => ({ ...current, [key]: event.target.value })); setErrors((current) => ({ ...current, [key]: "" })); clearSummaryField(id); }}
+                    onChange={(event) => { setValues((current) => ({ ...current, [key]: event.target.value })); setSaved(""); setErrors((current) => ({ ...current, [key]: "" })); clearSummaryField(id); }}
                     value={values[key] ?? ""}
                   />
                   <FieldError id={`${id}-error`}>{errors[key]}</FieldError>
