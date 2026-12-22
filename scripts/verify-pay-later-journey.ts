@@ -309,7 +309,7 @@ async function runChecks(stub: Awaited<ReturnType<typeof startProviderStub>>) {
   await expectQuote(tokens.embedded, { balance: 10_000, surcharge: 330 }, "pay later on an archived version");
   await expectQuote(tokens.check, { balance: 5_000, surcharge: 181 }, "the fee is on the outstanding balance after a check");
   await expectQuote(tokens.absorbed, { balance: 10_000, surcharge: 0 }, "an event that absorbs the fee");
-  await expectQuote(tokens.deposit, { balance: 10_000, surcharge: 330 }, "the reminder link opens the whole balance");
+  await expectQuote(tokens.deposit, { balance: 10_000, surcharge: 330 }, "the balance payment quotes the whole balance");
   const unprompted = await quote(tokens.deposit);
   assert(unprompted.paymentKind === "DEPOSIT" && unprompted.amountCents === 4_151, `without ?pay=balance a deposit chooser is quoted the deposit: ${JSON.stringify(unprompted)}`);
 

@@ -18,6 +18,10 @@ evidence index, not permission to send production email or to change event confi
   messaging-route, attendee-email, and registration-message resend tests introduced through
   #316, #331, #332, and #333.
 
+- [x] `npm run test:pay-later-journey` follows a Pay later registration from the balance reminder
+  to payment, including a republished form. It calls the payment routes directly and does not render
+  the private registration page.
+
 ## Required human evidence — not inferred from code
 
 Record the date, deployed release SHA/build ID, event, result, and a non-sensitive evidence
