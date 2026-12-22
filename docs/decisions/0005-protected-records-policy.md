@@ -601,8 +601,10 @@ human can accept, change or reject them before any real record is stored.
    reached without a staff session, a request that only waits on setting up,
    passing or repeating the second sign-in step or on acknowledging the notice,
    a switched-off feature, or a private-link request. A row names who, which club and member by id when the request
-   names them, the event id when it came through an event, and, on a save, a
-   field count and the club year.
+   names them (a refused link withdrawal names the link instead of the member),
+   the event id when it came through an event, and, on a completed save or link
+   submission, a field count and the club year (a confirmation, the club year
+   only).
    It never holds a health value, an address, a phone number or an email.
    The view is audited before any value is decrypted.
 6. **Parent link.** Single-use and expiring (14 days by default, 30 at most).
