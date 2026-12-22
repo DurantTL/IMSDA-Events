@@ -32,7 +32,7 @@ export type RosterTableCell = {
   calculated: ReactNode;
 };
 
-export type RosterTablePasteReport = Pick<RosterPasteResult<RosterTableAttendee>, "added" | "skipped" | "rowsLeftOut" | "valuesLeftOut" | "replaced" | "removed"> & {
+export type RosterTablePasteReport = Pick<RosterPasteResult<RosterTableAttendee>, "added" | "skipped" | "rowsLeftOut" | "valuesLeftOut" | "replaced" | "removed" | "typeAdvice"> & {
   /** New for every paste, so the message is drawn afresh (a translated page never keeps old words). */
   id: number;
   /** Why nothing was pasted: the rows could not be told apart, or a column with a blank line ran past the list. */
@@ -54,6 +54,7 @@ function pasteSummary(report: RosterTablePasteReport) {
     report.removed > 0 ? `${count(report.removed, "answer", "answers")} removed because the question no longer applies.` : "",
     report.rowsLeftOut > 0 ? `${count(report.rowsLeftOut, "row was", "rows were")} not added because the list is full.` : "",
     report.valuesLeftOut > 0 ? `${count(report.valuesLeftOut, "value was", "values were")} past the last column and not used.` : "",
+    report.typeAdvice,
     report.skipped.length > 0 ? `${count(report.skipped.length, "cell was", "cells were")} skipped. Please fill in by hand:` : "",
   ].filter(Boolean).join(" ");
 }
@@ -78,8 +79,8 @@ function moveVertically(from: HTMLElement, step: 1 | -1) {
  * is, so the grid never scrolls sideways; below the one-line width each person wraps instead (see the stylesheet).
  */
 const COLUMN_SHARES: Readonly<Record<string, number>> = {
-  first_name: 7, last_name: 7, sponsor_title: 4.5, shirt_size: 4.5, sponsor_shirt_size: 4.5,
-  gender: 5.5, grade: 3.25, voice_part: 7, instrument: 6.25, instrument_years: 3.25, teacher_rating: 6.5,
+  first_name: 8.75, last_name: 9.25, sponsor_title: 4.5, shirt_size: 4.5, sponsor_shirt_size: 4.5,
+  gender: 5.5, grade: 3.25, voice_part: 7, instrument: 8, instrument_years: 3.25, teacher_rating: 6.5,
 };
 
 function columnShare(field: RegistrationFormField) {
@@ -87,7 +88,7 @@ function columnShare(field: RegistrationFormField) {
   if (COLUMN_SHARES[field.key]) return COLUMN_SHARES[field.key]!;
   if (field.type === "CALCULATED") return 4.25;
   if (field.type === "NUMBER" || field.type === "CHECKBOX") return 2.75;
-  return field.type === "LONG_TEXT" ? 6.5 : 6;
+  return 6;
 }
 
 /**
@@ -135,7 +136,16 @@ export function RosterTable({
 }) {
   const help = fields.filter((field) => field.helpText);
   const columns = rosterTableColumns(fields);
-  const template = ["2rem", ...columns.map((column) => `minmax(0, ${columnShare(column.fields[0]!)}fr)`), "2.75rem"].join(" ");
+  // Long answers at the end of the row get a full line of their own under it. Only trailing ones, so that reading left to
+  // right and then down is still the order a paste fills.
+  const secondLine = new Set<string>();
+  for (const column of [...columns].reverse()) {
+    const type = column.fields[0]!.type;
+    if (type === "LONG_TEXT") secondLine.add(column.key);
+    else if (type !== "CALCULATED") break;
+  }
+  const firstLine = columns.filter((column) => !secondLine.has(column.key));
+  const template = ["2rem", ...firstLine.map((column) => `minmax(0, ${columnShare(column.fields[0]!)}fr)`), "2.75rem"].join(" ");
   const heading = (members: readonly RegistrationFormField[]) => (
     <>
       {rosterShortHeading(members[0]!)}
@@ -279,7 +289,7 @@ export function RosterTable({
       <div className={styles.grid} role="group" aria-label={caption} style={{ "--roster-columns": template } as CSSProperties}>
         <div className={styles.headings} aria-hidden="true">
           <span>#</span>
-          {columns.map((column) => <span key={column.key}>{heading(column.fields)}</span>)}
+          {firstLine.map((column) => <span key={column.key}>{heading(column.fields)}</span>)}
           <span />
         </div>
         <div className={styles.rows}>
@@ -292,7 +302,7 @@ export function RosterTable({
                 const field = column.fields.find((candidate) => cell(rowIndex, candidate).applies) ?? column.fields[0]!;
                 const data = cell(rowIndex, field);
                 return (
-                  <div className={styles.cell} key={column.key} data-column={column.key} data-type={field.type}>
+                  <div className={styles.cell} key={column.key} data-column={column.key} data-type={field.type} data-line={secondLine.has(column.key) ? "second" : undefined}>
                     <span className={styles.cellLabel} aria-hidden="true">{heading(column.fields)}</span>
                     {!data.applies ? (
                       <span className={styles.notApplicable}><span aria-hidden="true">—</span><span className="sr-only">{`${labels.get(field.key) ?? field.label}, row ${rowIndex + 1}: not applicable`}</span></span>

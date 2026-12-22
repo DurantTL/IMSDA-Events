@@ -245,7 +245,31 @@ export type RosterPasteResult<Attendee extends RosterTableAttendee> = {
   removed: number;
   /** A single column with a blank line that runs past the last row: nothing was pasted. */
   blankPastEnd: boolean;
+  /**
+   * Set when values were dropped because the first pasted row's attendee type (copied to new rows) is not asked those
+   * questions, and the paste held no type column of its own: the advice to show.
+   */
+  typeAdvice: string;
 };
+
+/** Advice when pasted answers were dropped because this row's attendee type is left out of those questions. */
+function adviceForType(
+  fields: readonly RegistrationFormField[],
+  responses: Record<string, RosterTableValue>,
+  pasted: readonly RegistrationFormField[],
+  row: number,
+) {
+  const type = fields.find((field) => field.optionSource === "ATTENDEE_TYPES");
+  const value = type ? responses[type.key] : undefined;
+  if (!type || typeof value !== "string" || !value) return "";
+  const leftOut = pasted.some((field) => visibilityConditions(field).some((condition) => (
+    condition.fieldKey === type.key && condition.operator === "NOT_EQUALS" && condition.value === value
+  )));
+  if (!leftOut) return "";
+  const label = (option: string) => type.optionLabels?.[option] ?? option;
+  const wanted = type.options.some((option) => option !== value && /student/i.test(label(option))) ? "a student type" : "another type";
+  return `Row ${row} is ${label(value)}. Undo this paste, choose ${wanted} in row ${row}, then paste again.`;
+}
 
 /**
  * Fills rightwards and downwards from one cell, adding rows up to the maximum. Values go into the columns on screen when
@@ -285,7 +309,8 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
   let replaced = 0;
   let removed = 0;
   let blankPastEnd = false;
-  const result = () => ({ attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut, replaced, removed, blankPastEnd });
+  let typeAdvice = "";
+  const result = () => ({ attendees, changedIds, added, skipped, rowsLeftOut, valuesLeftOut, replaced, removed, blankPastEnd, typeAdvice });
   if (startColumn < 0) return result();
   const isBlank = (cells: string[]) => !cells.some((cell) => cell.trim());
   const rows = parseClipboardTable(input.text);
@@ -367,6 +392,9 @@ export function applyRosterPaste<Attendee extends RosterTableAttendee>(input: {
       if (before === "" || before === false) continue;
       if (!(key in responses)) removed += 1;
       else if (JSON.stringify(responses[key]) !== JSON.stringify(before)) replaced += 1;
+    }
+    if (rowIndex === startRow && !columns.slice(startColumn, startColumn + cells.length).flat().some((field) => field.optionSource === "ATTENDEE_TYPES")) {
+      typeAdvice = adviceForType(fields, responses, pasted.map((item) => item.field), rowIndex + 1);
     }
     attendees[rowIndex] = { ...attendee, responses };
     changedIds.push(attendee.clientId);

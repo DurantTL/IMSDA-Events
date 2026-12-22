@@ -292,3 +292,17 @@ describe("paste into the shared shirt column", () => {
     expect(paste([start], "sponsor_shirt_size", "XL", 0, 50, columns).attendees[0]!.responses.sponsor_shirt_size).toBe("Adult XL");
   });
 });
+
+describe("advice when the first row's type drops pasted answers", () => {
+  const teacher: RosterTableAttendee = { clientId: "t", responses: { participant_type: "TEACHER_SPONSOR" } };
+
+  it("says to choose a student type", () => {
+    const result = paste([teacher], "first_name", "Ana\tLee\t12\nBo\tRay\t13");
+    expect(result.typeAdvice).toContain("choose a student type in row 1, then paste again");
+  });
+
+  it("says nothing for a student row or a paste that brings its own types", () => {
+    expect(paste([{ clientId: "a", responses: { participant_type: "STUDENT_DAY" } }], "first_name", "Ana\tLee\t12").typeAdvice).toBe("");
+    expect(paste([teacher], "participant_type", "Teacher / sponsor\t\tAna\tLee\t12").typeAdvice).toBe("");
+  });
+});

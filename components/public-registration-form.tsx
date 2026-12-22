@@ -1755,7 +1755,7 @@ export function PublicRegistrationForm({
     pasteCountRef.current += 1;
     setPasteReport({
       id: pasteCountRef.current, refused, added: 0, skipped: [], rowsLeftOut: 0, valuesLeftOut: 0,
-      replaced: 0, removed: 0, before: attendees, after: [],
+      replaced: 0, removed: 0, typeAdvice: "", before: attendees, after: [],
     });
   }
 
