@@ -13,6 +13,7 @@ import { publishDueEventPageSections } from "@/modules/events/page-schedule-swee
 import { sweepClassWaitlists } from "@/modules/honors/waitlist-repository";
 import { sendDueClassChangeEmails } from "@/modules/honors/class-change-emails";
 import { sendDueHonorWatchSummaries } from "@/modules/honors/watch-emails";
+import { sendDueSubmissionSummary } from "@/modules/club-reports/submission-notices";
 import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-reminders";
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
@@ -42,6 +43,7 @@ import {
   LOCATION_WAITLIST_DIGEST_JOB,
   MESSAGE_FILE_CLEANUP_JOB,
   MONTHLY_RECORD_REMINDERS_JOB,
+  MONTHLY_REPORT_SUBMITTED_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
   PARENT_SIGNUP_NOTICES_JOB,
@@ -333,6 +335,20 @@ async function postHandler(request: Request) {
             summaries: monthlyRecordReminders.summaries,
             delivered: monthlyRecordReminders.delivered,
           }
+        : undefined,
+    );
+    // The office's morning list of Monthly Records clubs submitted: only to typed addresses, only when something came in.
+    // Its failure must not make a successful sweep look failed.
+    const submittedSummary = await sendDueSubmissionSummary().catch((error) => {
+      logError("The Monthly Record submission summary step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      MONTHLY_REPORT_SUBMITTED_JOB,
+      "Monthly Record submission summary",
+      submittedSummary !== null,
+      submittedSummary
+        ? { status: submittedSummary.status, records: submittedSummary.records, queued: submittedSummary.queued, delivered: submittedSummary.delivered }
         : undefined,
     );
     // Club registration reminders (#164): for events whose staff turned them on (off until then), a director and deputy whose

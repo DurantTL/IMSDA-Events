@@ -112,8 +112,9 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
-| `/account/instructor` | Honors instructors | "Your other roles" on Overview, or "Teaching" under Events in the club menu | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
+| `/account/instructor` | Instructors (honor classes or training tracks) | "Your other roles" on Overview, or "Teaching" under Events in the club menu | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
 | `/account/instructor/[offeringId]` | The class's instructor | A class on the instructor's list | One class roster |
+| `/account/instructor/tracks/[trackId]` | The track's instructor | A training track on the instructor's list | One training track roster (name and club) |
 | `/account/visiting-club/[token]` | The account a private link was emailed to, or any signed-in account with an event's shared sign-up link (when staff turned it on) | Link in a visiting club email, or a link staff share | Bring a visiting club (`docs/VISITING-CLUBS.md`) |
 
 ## Club portal (club directors and club leaders)

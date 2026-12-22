@@ -246,6 +246,18 @@ export function monthlyRecordReminderFields(key: string, run: JobRun, readAt: Da
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A club that failed is tried again on the next sweep.` : text);
 }
 
+export function monthlyReportSubmittedFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the Monthly Record submission summary");
+  if (problem) return problem;
+  const status = run.summary?.status;
+  if (status === "NO_RECIPIENTS") return ranFields(key, run, "info", "Off: no addresses are set on the Review monthly records page.");
+  if (status === "NOT_DUE") return ranFields(key, run, "ok", "Not due yet. The summary goes out from 6:00 AM Central.");
+  if (status === "EMAIL_NOT_CONFIGURED") return { ...ranFields(key, run, "attention", "Email isn't set up, so the summary can't go out. Ask a system administrator."), needsSetup: true };
+  const c = counts(run, ["records", "queued", "delivered"]);
+  if (status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  return ranFields(key, run, "ok", `${c.records} records listed, ${c.queued} emails queued, ${c.delivered} delivered.`);
+}
+
 export function clubDraftReminderFields(key: string, run: JobRun, readAt: Date): Fields {
   const problem = runProblem(key, run, readAt, "the club registration reminders");
   if (problem) return problem;

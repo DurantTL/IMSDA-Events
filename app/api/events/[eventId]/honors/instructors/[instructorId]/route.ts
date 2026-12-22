@@ -14,7 +14,7 @@ async function patchHandler(request: Request, context: Context) {
     const { eventId, instructorId } = await context.params;
     const access = await requireHonorPermission(eventId);
     const input = instructorClassesSchema.parse(await request.json());
-    await setHonorInstructorClasses(eventId, instructorId, input.offeringIds, access.user.id);
+    await setHonorInstructorClasses(eventId, instructorId, input.offeringIds, access.user.id, input.tracks);
     return Response.json({ ok: true });
   } catch (error) {
     return instructorApiError(error, "Changing an instructor's classes");

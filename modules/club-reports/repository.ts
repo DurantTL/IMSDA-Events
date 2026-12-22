@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
+import { noteRecordSubmitted } from "@/modules/club-reports/submission-notices";
 import { cancelPendingReturnNotices, notifyResubmitted, takeReturnedBeforeResubmit, type ReturnedBeforeResubmit } from "@/modules/club-reports/area-review-notices";
 import {
   clubReportClosedMessage,
@@ -14,14 +15,14 @@ import {
   isLockedForClub,
   onTimePoints,
   pickedTotal,
-  reportProblems,
+  reportClassProblem, reportProblems,
   type PickedPoints,
   type ReportHonor,
 } from "@/modules/club-reports/domain";
 import { lockedChanges, lockedChangesMessage, mayChangeAfterReturn } from "@/modules/club-reports/area-review-domain";
 import type { ClubReportInput } from "@/modules/club-reports/schemas";
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { clubYearFor, rosterIsTltFor, type ClubClassLevel } from "@/modules/club-rosters/domain";
+import { clubYearFor, rosterIsTltFor, type AnyClubClassLevel } from "@/modules/club-rosters/domain";
 import { loadClubEventPoints, noEventPoints } from "@/modules/event-points/awards";
 import { loadBranding } from "@/modules/system-admin/branding";
 
@@ -83,7 +84,7 @@ type StoredReport = Prisma.ClubMonthlyReportGetPayload<{ select: typeof reportSe
 function serializeReport(report: StoredReport) {
   return {
     ...report,
-    classLevels: report.classLevels as ClubClassLevel[],
+    classLevels: report.classLevels as AnyClubClassLevel[],
     points: (report.points ?? {}) as PickedPoints,
     honors: (Array.isArray(report.honors) ? report.honors : []) as ReportHonor[],
     submittedAt: report.submittedAt ? report.submittedAt.toISOString() : null,
@@ -186,6 +187,8 @@ export async function saveClubReport(
         investitureDate: true, classLevels: true, points: true, honors: true,
       },
     });
+    const classProblem = reportClassProblem(club.clubKind, input.classLevels, (existing?.classLevels ?? []) as AnyClubClassLevel[]);
+    if (classProblem) throw new ClubReportError("CLUB_REPORT_INVALID_POINTS", classProblem);
     // A staff "act as" director (#442) gets exactly the club's rules — never
     // the conference office's power to change a report after its due date.
     const isClub = "accountId" in actor || Boolean(actor.actAsId);
@@ -244,6 +247,10 @@ export async function saveClubReport(
     const saved = existing
       ? await tx.clubMonthlyReport.update({ where: { id: existing.id }, data, select: reportSelect })
       : await tx.clubMonthlyReport.create({ data: { ...data, organizationId, reportMonth }, select: reportSelect });
+    // The office's morning summary lists what clubs submit, not what staff change themselves.
+    if (input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
+      await noteRecordSubmitted(tx, { reportId: saved.id, resubmitted: !becomingSubmittedNow, now });
+    }
     // A save that leaves the record SUBMITTED needs a fresh look from the coordinator (#1701).
     // The coordinators who returned items are told after a club's own resubmission (#1701); read before superseding.
     if (existing && input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
