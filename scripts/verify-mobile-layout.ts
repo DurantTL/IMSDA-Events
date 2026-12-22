@@ -353,6 +353,11 @@ const pages: PageSpec[] = [
   { ...club("units", "/units"), expectText: /Units/ },
   // Optional equipment and loans (#1699): switched on for the club by this script's seed.
   { ...club("equipment", "/equipment"), expectText: /Equipment/ },
+  // Optional club quizzes (#1702): switched on for the club, with one synthetic quiz, by this script's seed.
+  { ...club("quizzes", "/quizzes"), expectText: /Quizzes/ },
+  { ...club("quiz-new", "/quizzes/new"), expectText: /New quiz/ },
+  { ...club("quiz-edit", `/quizzes/${P}_quiz`), expectText: /Edit quiz/ },
+  { ...club("quiz-practice", `/quizzes/${P}_quiz/practice`), expectText: /Practice/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -1867,6 +1872,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubUnit.deleteMany({ where: orgs });
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
+  await prisma.clubQuiz.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
@@ -2201,6 +2207,23 @@ async function seedSynthetic(prisma: PrismaClient) {
     where: { id: `${P}_equipment_loan` },
     update: {},
     create: { id: `${P}_equipment_loan`, organizationId: clubA, itemId: equipmentItem.id, borrowerMemberId: unitPeople[0]?.id ?? null, borrowerName: "Synthetic Borrower", quantity: 1, dueDate: "2020-01-15" },
+  });
+  // #1702: quizzes are switched on for the audit club with one synthetic quiz of two made-up questions (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-quizzes" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-quizzes" },
+  });
+  await prisma.clubQuiz.upsert({
+    where: { id: `${P}_quiz` },
+    update: {},
+    create: {
+      id: `${P}_quiz`, organizationId: clubA, title: "Synthetic practice quiz", timeLimitMinutes: 10,
+      questions: { create: [
+        { id: `${P}_quiz_q1`, position: 0, prompt: "Synthetic question one: which colour is the sky on a clear day?", choices: ["Blue", "Green", "Red"], correctIndex: 0 },
+        { id: `${P}_quiz_q2`, position: 1, prompt: "Synthetic question two: how many days are in a week?", choices: ["Five", "Seven", "Nine", "Eleven"], correctIndex: 1 },
+      ] },
+    },
   });
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({

@@ -3589,6 +3589,7 @@ model Organization {
   clubUnits            ClubUnit[]
   clubEquipmentItems   ClubEquipmentItem[]
   clubEquipmentLoans   ClubEquipmentLoan[]
+  clubQuizzes          ClubQuiz[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -14499,4 +14500,37 @@ model WalletProviderSetting {
   requestedAt       DateTime?
   updatedByUserId   String?
   updatedAt         DateTime  @updatedAt
+}
+
+/// A multiple-choice quiz a club wrote (#1702, optional feature `club-quizzes`): a title and an optional time limit in
+/// minutes. Exactly one creator column is set: the attendee account of a director or deputy, or the staff user acting as the
+/// club's director (#442). Practice runs are scored and shown, never stored: nothing here records a taker, a score or an answer.
+model ClubQuiz {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  title              String
+  timeLimitMinutes   Int?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  questions    ClubQuizQuestion[]
+
+  @@index([organizationId])
+}
+
+/// One question of a club quiz, in order: the question, its choices (a JSON list of 2 to 6 strings) and the index of the right one.
+model ClubQuizQuestion {
+  id           String @id @default(cuid())
+  quizId       String
+  position     Int
+  prompt       String
+  choices      Json
+  correctIndex Int
+
+  quiz ClubQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, position])
 }

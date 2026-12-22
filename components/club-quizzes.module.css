@@ -1,0 +1,44 @@
+/* Club quizzes (#1702): quiz cards, the editor and the practice run, built to read at 390px. */
+.section { display: grid; gap: 10px; margin-top: 18px; }
+.sectionTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.05rem); }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
+.card { display: grid; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); align-content: start; }
+.cardTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions > :is(button, a) { min-height: 44px; }
+.form { display: grid; gap: 14px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field label { font-weight: 600; }
+.field input:not([type="checkbox"]):not([type="radio"]), .field textarea { width: 100%; box-sizing: border-box; padding: 0 10px; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field textarea { padding: 8px 10px; min-height: 88px; }
+.field :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+.grow { flex: 1 1 14rem; }
+.timeLimit { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.check { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.minutes { width: 8rem; }
+.question { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.questionTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.choices { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.choices legend { padding: 0; margin-bottom: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.pick { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.choice .field { flex: 1 1 12rem; }
+.answerList { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.answerList legend { padding: 0; margin-bottom: 6px; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
+.answer { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--card); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); overflow-wrap: anywhere; }
+.answer input { flex: none; }
+.timer { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.05rem); font-weight: 700; color: var(--imsda-navy); }
+.score { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.25rem); font-weight: 700; }
+.review { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.reviewItem { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); overflow-wrap: anywhere; }
+.reviewPrompt { margin: 0; font-weight: 600; white-space: pre-line; }
+.reviewLine { margin: 0; }
+.prompt { white-space: pre-line; }
+
+@media print {
+  .noPrint { display: none !important; }
+  .list { display: block; }
+  .card, .reviewItem { margin-bottom: 12px; border-color: var(--ink); break-inside: avoid; }
+}

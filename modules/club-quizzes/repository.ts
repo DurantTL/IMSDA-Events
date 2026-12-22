@@ -1,0 +1,205 @@
+import "server-only";
+
+import { Prisma } from "@prisma/client";
+
+import { getPrisma } from "@/lib/prisma";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import {
+  CLUB_QUIZZES_FEATURE_KEY,
+  QUIZZES_PER_CLUB_MAX,
+  canManageClubQuizzes,
+  scoreQuiz,
+  type QuizAnswer,
+  type QuizScore,
+} from "@/modules/club-quizzes/domain";
+import type { ClubQuizSaveInput } from "@/modules/club-quizzes/schemas";
+import { isClubFeatureEnabled } from "@/modules/club-features/repository";
+import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
+
+/**
+ * Optional club quizzes (#1702): the quizzes a club's director or deputy wrote, and practice scoring. The callers (the
+ * pages, the route handlers) have already checked the club role; every write here also needs the feature switched on and
+ * only touches this club's rows. A practice run reads the quiz and scores the answers it is given; it writes nothing. Every
+ * change is audited with ids and counts, never a title, a question or a choice.
+ */
+
+/** Who did it: the attendee account of a director or deputy, or a staff user acting as the club's director (#442). */
+export type ClubQuizActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
+
+export type ClubQuizErrorCode = "FEATURE_OFF" | "QUIZ_NOT_FOUND" | "LIMIT_REACHED" | "ANSWERS_MISMATCH";
+
+export class ClubQuizError extends Error {
+  constructor(public readonly code: ClubQuizErrorCode, message: string) {
+    super(message);
+    this.name = "ClubQuizError";
+  }
+}
+
+export type ClubQuizSummary = { id: string; title: string; timeLimitMinutes: number | null; questionCount: number };
+export type ClubQuizList = { quizzes: ClubQuizSummary[] };
+
+export type ClubQuizQuestionEdit = { prompt: string; choices: string[]; correctIndex: number };
+/** A quiz as the editor needs it, answers included: only the director and deputy who may change it see this. */
+export type ClubQuizEdit = { id: string; title: string; timeLimitMinutes: number | null; questions: ClubQuizQuestionEdit[] };
+/** A quiz as a practice run needs it: no answers. They are scored on the server. */
+export type ClubQuizPractice = { id: string; title: string; timeLimitMinutes: number | null; questions: Array<{ prompt: string; choices: string[] }> };
+export type ClubQuizPracticeResult = QuizScore & { results: Array<QuizScore["results"][number]> };
+
+/** Whether this viewer and club may manage quizzes: the one check the pages and the route handlers share. */
+export async function clubQuizzesAvailable(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<boolean> {
+  if (!canManageClubQuizzes(capabilities)) return false;
+  return isClubFeatureEnabled(organizationId, CLUB_QUIZZES_FEATURE_KEY);
+}
+
+function parseChoices(value: Prisma.JsonValue): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+}
+
+/** The club's quizzes, or null when this viewer or club may not manage them. */
+export async function loadClubQuizzes(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizList | null> {
+  if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
+  const rows = await getPrisma().clubQuiz.findMany({
+    where: { organizationId },
+    select: { id: true, title: true, timeLimitMinutes: true, _count: { select: { questions: true } } },
+  });
+  const quizzes = rows
+    .map((row) => ({ id: row.id, title: row.title, timeLimitMinutes: row.timeLimitMinutes, questionCount: row._count.questions }))
+    .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+  return { quizzes };
+}
+
+/** One quiz for the editor, or null when this viewer or club may not manage quizzes, or the quiz is not this club's. */
+export async function loadClubQuizForEdit(organizationId: string, quizId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizEdit | null> {
+  if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
+  const quiz = await getPrisma().clubQuiz.findFirst({
+    where: { id: quizId, organizationId },
+    select: { id: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true, correctIndex: true } } },
+  });
+  if (!quiz) return null;
+  return {
+    id: quiz.id,
+    title: quiz.title,
+    timeLimitMinutes: quiz.timeLimitMinutes,
+    questions: quiz.questions.map((entry) => ({ prompt: entry.prompt, choices: parseChoices(entry.choices), correctIndex: entry.correctIndex })),
+  };
+}
+
+/** One quiz for a practice run, without its answers, or null when this viewer or club may not, or it is not this club's. */
+export async function loadClubQuizForPractice(organizationId: string, quizId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizPractice | null> {
+  if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
+  const quiz = await getPrisma().clubQuiz.findFirst({
+    where: { id: quizId, organizationId },
+    select: { id: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true } } },
+  });
+  if (!quiz || quiz.questions.length === 0) return null;
+  return {
+    id: quiz.id,
+    title: quiz.title,
+    timeLimitMinutes: quiz.timeLimitMinutes,
+    questions: quiz.questions.map((entry) => ({ prompt: entry.prompt, choices: parseChoices(entry.choices) })),
+  };
+}
+
+/** The count the Club tools tile shows. Read only for a role that can open the page. */
+export async function clubQuizzesStatus(organizationId: string): Promise<{ quizzes: number }> {
+  return { quizzes: await getPrisma().clubQuiz.count({ where: { organizationId } }) };
+}
+
+function actorFields(actor: ClubQuizActor) {
+  return "accountId" in actor ? { createdByAccountId: actor.accountId } : { createdByUserId: actor.userId };
+}
+
+function auditActor(actor: ClubQuizActor) {
+  return "accountId" in actor
+    ? { metadata: { actorAttendeeAccountId: actor.accountId } }
+    : {
+      actorUserId: actor.userId,
+      metadata: { ...(actor.actAsId ? { actAsId: actor.actAsId } : {}), ...(actor.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {}) },
+    };
+}
+
+type Tx = Prisma.TransactionClient;
+
+async function requireFeature(tx: Tx, organizationId: string) {
+  const on = await tx.clubOptionalFeature.findUnique({
+    where: { organizationId_featureKey: { organizationId, featureKey: CLUB_QUIZZES_FEATURE_KEY } },
+    select: { id: true },
+  });
+  if (!on) throw new ClubQuizError("FEATURE_OFF", "That page could not be found.");
+}
+
+async function recordAudit(tx: Tx, actor: ClubQuizActor, action: string, quizId: string, summary: string, metadata: Record<string, Prisma.InputJsonValue>) {
+  const who = auditActor(actor);
+  await writeAuditLog({
+    ...("actorUserId" in who ? { actorUserId: who.actorUserId } : {}),
+    action,
+    entityType: "ClubQuiz",
+    entityId: quizId,
+    summary,
+    metadata: { ...metadata, ...who.metadata },
+  }, tx);
+}
+
+const quizNotFound = () => new ClubQuizError("QUIZ_NOT_FOUND", "That quiz could not be found.");
+
+function questionRows(quizId: string, input: ClubQuizSaveInput) {
+  return input.questions.map((entry, position) => ({ quizId, position, prompt: entry.prompt, choices: entry.choices, correctIndex: entry.correctIndex }));
+}
+
+/** Adds a quiz to the club. Needs the feature on and room under the limit. */
+export async function createClubQuiz(organizationId: string, input: ClubQuizSaveInput, actor: ClubQuizActor): Promise<{ id: string }> {
+  return getPrisma().$transaction(async (tx) => {
+    await requireFeature(tx, organizationId);
+    if ((await tx.clubQuiz.count({ where: { organizationId } })) >= QUIZZES_PER_CLUB_MAX) {
+      throw new ClubQuizError("LIMIT_REACHED", `A club can keep at most ${QUIZZES_PER_CLUB_MAX} quizzes. Delete one first.`);
+    }
+    const created = await tx.clubQuiz.create({
+      data: { organizationId, title: input.title, timeLimitMinutes: input.timeLimitMinutes, ...actorFields(actor) },
+      select: { id: true },
+    });
+    await tx.clubQuizQuestion.createMany({ data: questionRows(created.id, input) });
+    await recordAudit(tx, actor, "CLUB_QUIZ_CREATED", created.id, "Wrote a club quiz.", { organizationId, questionCount: input.questions.length, timeLimited: input.timeLimitMinutes !== null });
+    return created;
+  });
+}
+
+/** Replaces a quiz's title, time limit and questions in one go. */
+export async function replaceClubQuiz(organizationId: string, quizId: string, input: ClubQuizSaveInput, actor: ClubQuizActor): Promise<void> {
+  await getPrisma().$transaction(async (tx) => {
+    await requireFeature(tx, organizationId);
+    // Updating the row first holds it for the rest of the transaction, so two saves at once cannot interleave their questions.
+    const locked = await tx.clubQuiz.updateMany({ where: { id: quizId, organizationId }, data: { title: input.title, timeLimitMinutes: input.timeLimitMinutes } });
+    if (locked.count === 0) throw quizNotFound();
+    await tx.clubQuizQuestion.deleteMany({ where: { quizId } });
+    await tx.clubQuizQuestion.createMany({ data: questionRows(quizId, input) });
+    await recordAudit(tx, actor, "CLUB_QUIZ_UPDATED", quizId, "Changed a club quiz.", { organizationId, questionCount: input.questions.length, timeLimited: input.timeLimitMinutes !== null });
+  });
+}
+
+/** Deletes a quiz and its questions. */
+export async function deleteClubQuiz(organizationId: string, quizId: string, actor: ClubQuizActor): Promise<void> {
+  await getPrisma().$transaction(async (tx) => {
+    await requireFeature(tx, organizationId);
+    const questions = await tx.clubQuizQuestion.count({ where: { quiz: { id: quizId, organizationId } } });
+    const removed = await tx.clubQuiz.deleteMany({ where: { id: quizId, organizationId } });
+    if (removed.count === 0) throw quizNotFound();
+    await recordAudit(tx, actor, "CLUB_QUIZ_DELETED", quizId, "Deleted a club quiz.", { organizationId, questionsDeleted: questions });
+  });
+}
+
+/**
+ * Scores a practice run on the server and returns the result for the end screen. Nothing is written: no score, no answers
+ * and no taker are stored, and nothing counts toward any result. A made-up id, another club's quiz and a feature that is
+ * off all give the same "not found"; answers that don't match the quiz are refused.
+ */
+export async function scoreClubQuizPractice(organizationId: string, quizId: string, answers: readonly QuizAnswer[], capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizPracticeResult> {
+  if (!(await clubQuizzesAvailable(organizationId, capabilities))) throw new ClubQuizError("FEATURE_OFF", "That page could not be found.");
+  const quiz = await getPrisma().clubQuiz.findFirst({
+    where: { id: quizId, organizationId },
+    select: { questions: { orderBy: { position: "asc" }, select: { choices: true, correctIndex: true } } },
+  });
+  if (!quiz) throw quizNotFound();
+  const score = scoreQuiz(quiz.questions.map((entry) => ({ choiceCount: parseChoices(entry.choices).length, correctIndex: entry.correctIndex })), answers);
+  if (!score) throw new ClubQuizError("ANSWERS_MISMATCH", "Those answers don't match this quiz. Reload the page and try again.");
+  return score;
+}
