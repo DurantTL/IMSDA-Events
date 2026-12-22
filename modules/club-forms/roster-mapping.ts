@@ -4,8 +4,8 @@ import {
   clubBaptizedLabels,
   clubChurchMemberLabels,
   clubChurchMembers,
-  clubClassLevelLabels,
-  clubClassLevels,
+  anyClubClassLevelLabels,
+  anyClubClassLevels,
   clubSchoolTypeLabels,
   clubSchoolTypes,
   DIRECT_CONTACT_FIELD_KEY,
@@ -15,7 +15,7 @@ import {
   type ClubBaptized,
   type ClubChurchMember,
   type ClubDirectContact,
-  type ClubClassLevel,
+  type AnyClubClassLevel,
   type RosterClassLevel,
   type ClubSchoolGrade,
   type ClubSchoolType,
@@ -343,11 +343,11 @@ function rosterClassFrom(value: string): { classLevel: RosterClassLevel | null; 
   return level === "TLT" ? { classLevel: null, isTlt: true } : { classLevel: level, isTlt: false };
 }
 
-function classLevelFrom(value: string): ClubClassLevel | null {
+function classLevelFrom(value: string): AnyClubClassLevel | null {
   const wanted = value.toLowerCase().replace(/[^a-z]/g, "");
   if (!wanted) return null;
-  return clubClassLevels.find((level) => level.toLowerCase().replace(/_/g, "") === wanted
-    || clubClassLevelLabels[level].toLowerCase().replace(/[^a-z]/g, "") === wanted) ?? null;
+  return anyClubClassLevels.find((level) => level.toLowerCase().replace(/_/g, "") === wanted
+    || anyClubClassLevelLabels[level].toLowerCase().replace(/[^a-z]/g, "") === wanted) ?? null;
 }
 
 function schoolTypeFrom(value: string): ClubSchoolType | null {

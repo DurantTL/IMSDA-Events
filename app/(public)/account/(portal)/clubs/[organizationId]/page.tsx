@@ -35,6 +35,7 @@ import {
   type ClubHomeFormDrafts,
   type Loaded,
 } from "@/modules/club-rosters/home-view";
+import { showsTeachingLink } from "@/modules/honors/club-teaching";
 import { clubJumpLinks, clubPortalNavItems } from "@/modules/club-rosters/portal-nav";
 import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import { listRoster } from "@/modules/club-rosters/repository";
@@ -248,6 +249,8 @@ export default async function ClubHomePage({
     />
   );
 
+  const teaching = await showsTeachingLink(access.actor?.kind);
+
   return (
     <>
       {clubsLink}
@@ -261,7 +264,7 @@ export default async function ClubHomePage({
       )}
       {tasksFirst && tasksCard}
       <ClubHomeJumpTo links={[
-        ...clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities }), base, query.year === undefined ? [] : [query.year].flat()),
+        ...clubJumpLinks(clubPortalNavItems({ base, role: access.club.role, capabilities: access.capabilities, teaching }), base, query.year === undefined ? [] : [query.year].flat()),
         // The club's own numbers (#1560): the director and deputy only. The page checks the role again on the server.
         ...(isClubFormsRole(access.club.role) && !access.club.guestEventId ? [{ href: `${base}/numbers`, label: "Club numbers" }] : []),
       ]} />
