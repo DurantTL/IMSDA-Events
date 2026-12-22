@@ -7,7 +7,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
-import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
@@ -72,6 +72,8 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
   const [removing, setRemoving] = useState<string | null>(null);
   // Where focus goes once the next render has removed or added a row; only read after a change to the draft.
   const focusRef = useRef<string | null>(null);
+  // Where focus returns once a save has ended and the fields are enabled again (read in an effect, after that render).
+  const returnFocusRef = useRef<string | null>(null);
   const setFocusId = (id: string) => { focusRef.current = id; };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -86,6 +88,12 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
     focusRef.current = null;
     document.getElementById(target)?.focus();
   }, [draft]);
+  useEffect(() => {
+    if (busy || !returnFocusRef.current) return;
+    const target = returnFocusRef.current;
+    returnFocusRef.current = null;
+    restoreFocusAfterSave(target);
+  }, [busy]);
   const apiBase = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const listHref = `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
 
@@ -180,6 +188,9 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
       questions: draft.questions.map((question) => ({ prompt: question.prompt, choices: question.choices.map((choice) => choice.text), correctIndex: question.correct })),
       ...(quiz ? { version } : {}),
     };
+    // Focus is lost when the fields lock: Enter in a field returns there, the Save button returns to the button.
+    const active = document.activeElement;
+    const returnTo = (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && active.id ? active.id : "quiz-save";
     setBusy(true);
     try {
       const response = await fetch(quiz ? `${apiBase}/${encodeURIComponent(quiz.id)}` : apiBase, {
@@ -203,6 +214,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
       setError(notSavedMessage(friendlyRequestError(caught, "That could not be saved.")));
     } finally {
       setBusy(false);
+      returnFocusRef.current = returnTo;
     }
   }
 
@@ -305,7 +317,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
 
       </fieldset>
       <div className={styles.actions}>
-        <SubmitButton label={quiz ? "Save quiz" : "Create quiz"} submitting={busy} submittingLabel="Saving…" />
+        <SubmitButton id="quiz-save" label={quiz ? "Save quiz" : "Create quiz"} submitting={busy} submittingLabel="Saving…" />
         <Link className="secondary-button" href={listHref}>Back to quizzes</Link>
       </div>
       <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />

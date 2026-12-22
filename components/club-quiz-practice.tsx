@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { formatClock, friendlyRequestError, quizPlural, secondsLeft, timeLimitLabel, type QuizAnswer, type QuizScore } from "@/modules/club-quizzes/domain";
@@ -28,10 +28,14 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
   const [locked, setLocked] = useState(false);
   const [confirmingBlank, setConfirmingBlank] = useState(false);
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
   const [announce, setAnnounce] = useState("");
   const startedAt = useRef(0);
   const timeUpSent = useRef(false);
+  const sending = useRef(false);
+  const returnFocus = useRef<string | null>(null);
+  const focusOrigin = useRef("quiz-finish");
   const warned = useRef(false);
   const answersRef = useRef(answers);
   const resultRef = useRef<HTMLHeadingElement>(null);
@@ -43,21 +47,45 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
   const blanks = answers.filter((answer) => answer === null).length;
 
   const finish = useCallback(async () => {
+    // One send at a time: time running out while a manual send is in flight must not send a second copy.
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError("");
+    let failed = false;
+    let changed = false;
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: answersRef.current, version: quiz.version }) });
       const result = await response.json().catch(() => ({})) as { message?: string; result?: QuizScore };
+      if (response.status === 409) {
+        changed = true;
+        setStale(true);
+        throw new Error(result.message ?? "This quiz changed. Reload the page and start again.");
+      }
       if (!response.ok || !result.result) throw new Error(result.message ?? "That could not be scored.");
       setScore(result.result);
       setPhase("done");
       setAnnounce("");
     } catch (caught) {
-      setError(notSavedMessage(`${friendlyRequestError(caught, "That could not be scored.")} Your answers are still here.`));
+      failed = true;
+      const reason = friendlyRequestError(caught, "That could not be scored.");
+      setError(notSavedMessage(changed ? reason : `${reason} Your answers are still here.`));
+      setAnnounce("");
     } finally {
+      sending.current = false;
       setBusy(false);
+      // The button or radio that was focused is disabled while sending; put focus back where the person was.
+      returnFocus.current = failed ? focusOrigin.current : null;
     }
   }, [endpoint, quiz.version]);
+
+  // After a failed send the controls are enabled again in the next render; only then can focus go back.
+  useEffect(() => {
+    if (busy || !returnFocus.current) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    restoreFocusAfterSave(target);
+  }, [busy]);
 
   const timeLimit = quiz.timeLimitMinutes;
   useEffect(() => {
@@ -73,6 +101,8 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
         // Once per run: the answers are locked, and a failed send is retried by hand, never by the clock.
         timeUpSent.current = true;
         setLocked(true);
+        setConfirmingBlank(false);
+        focusOrigin.current = "quiz-finish";
         setAnnounce("Time is up. Scoring your answers.");
         void finish();
       }
@@ -96,6 +126,8 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
     setError("");
     setAnnounce("");
     setLocked(false);
+    setStale(false);
+    setConfirmingBlank(false);
     setRemaining(timeLimit === null ? null : timeLimit * 60);
     setPhase("running");
   }
@@ -149,6 +181,8 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        const active = document.activeElement;
+        focusOrigin.current = active instanceof HTMLInputElement && active.id.startsWith("answer-") && !locked ? active.id : "quiz-finish";
         // Finishing with blanks asks first; after time is up there is nothing left to decide, so it just sends again.
         if (blanks > 0 && !locked) setConfirmingBlank(true);
         else void finish();
@@ -164,6 +198,7 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
             <label className={styles.answer} key={choiceIndex}>
               <input
                 checked={answers[index] === choiceIndex}
+                id={`answer-${index}-${choiceIndex}`}
                 name={`answer-${index}`}
                 onChange={() => setAnswers((current) => current.map((entry, entryIndex) => (entryIndex === index ? choiceIndex : entry)))}
                 type="radio"
@@ -176,13 +211,15 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
       ))}
       <p className={styles.meta}>{`${quiz.questions.length - blanks} of ${quiz.questions.length} answered. A question left blank counts as not right.`}</p>
       <div className={styles.actions}>
-        <SubmitButton label={locked ? "Try scoring again" : "Finish and score"} submitting={busy} submittingLabel="Scoring…" />
+        {stale
+          ? <button className="primary-button" id="quiz-finish" onClick={() => window.location.reload()} type="button"><RotateCcw aria-hidden="true" size={16} /> Reload the page</button>
+          : <SubmitButton id="quiz-finish" label={locked ? "Try scoring again" : "Finish and score"} submitting={busy} submittingLabel="Scoring…" />}
       </div>
       <FormMessage alwaysMounted message={error} tone="error" />
       <ConfirmDialog
         confirmLabel="Finish and score"
         onCancel={() => setConfirmingBlank(false)}
-        onConfirm={() => { setConfirmingBlank(false); void finish(); }}
+        onConfirm={() => { setConfirmingBlank(false); focusOrigin.current = "quiz-finish"; void finish(); }}
         open={confirmingBlank}
         title="Finish with blank answers?"
       >

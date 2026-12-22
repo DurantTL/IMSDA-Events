@@ -83,6 +83,25 @@ describe("the quiz editor", () => {
     expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).not.toHaveProperty("version");
   });
 
+  it("puts focus back after a save, a stale save and a failed save, on the button or the field Enter was pressed in", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callback(0); return 0; });
+    mounted = await mount(createElement(ClubQuizEditor, { organizationId: "club-1", quiz: editable }));
+    const save = () => document.getElementById("quiz-save") as HTMLButtonElement;
+    for (const response of [json({ updated: true, version: V2 }), json({ message: "Someone else changed this quiz." }, 409)]) {
+      fetchMock.mockResolvedValue(response);
+      save().focus();
+      await submitForm(form());
+      await flush();
+      expect(document.activeElement).toBe(save());
+    }
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    input("quiz-title").focus();
+    await submitForm(form());
+    await flush();
+    expect(document.activeElement).toBe(input("quiz-title"));
+    vi.restoreAllMocks();
+  });
+
   it("locks every field while a save is in flight", async () => {
     mounted = await mount(createElement(ClubQuizEditor, { organizationId: "club-1", quiz: editable }));
     let release: (value: Response) => void = () => {};
@@ -254,6 +273,62 @@ describe("a practice run", () => {
     expect($("[role=status]").textContent).toBe("1 minute left.");
     await tick(10_000);
     expect($("[role=status]").textContent).toBe("1 minute left.");
+  });
+
+  it("puts focus back on the button after a failed send, and after time runs out", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { callback(0); return 0; });
+    mounted = await mount(run());
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await click(buttonByText(mounted.container, "Start practice"));
+    for (const radio of [...mounted.container.querySelectorAll<HTMLInputElement>("input[type=radio]")].filter((entry) => entry.value === "0")) await click(radio);
+    document.getElementById("quiz-finish")!.focus();
+    await submitForm(form());
+    await flush();
+    expect(document.activeElement?.id).toBe("quiz-finish");
+    await tick(120_000);
+    await flush();
+    expect(document.activeElement?.id).toBe("quiz-finish");
+    expect(mounted.container.querySelector("[role=status]")!.textContent).toBe("");
+    vi.restoreAllMocks();
+  });
+
+  it("closes the blank-answers question when a new run starts or time runs out", async () => {
+    mounted = await mount(run());
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await click(buttonByText(mounted.container, "Start practice"));
+    await submitForm(form());
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await tick(120_000);
+    await flush();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("offers a reload, not a retry, when the quiz changed", async () => {
+    mounted = await mount(run({ ...practiceQuiz, timeLimitMinutes: null }));
+    fetchMock.mockResolvedValue(json({ message: "This quiz changed. Reload the page and start again." }, 409));
+    await click(buttonByText(mounted.container, "Start practice"));
+    for (const radio of [...mounted.container.querySelectorAll<HTMLInputElement>("input[type=radio]")].filter((entry) => entry.value === "0")) await click(radio);
+    await submitForm(form());
+    await flush();
+    expect(mounted.container.textContent).toContain("Not saved: This quiz changed. Reload the page and start again.");
+    expect(mounted.container.textContent).not.toContain("Your answers are still here");
+    expect(buttonByText(mounted.container, "Reload the page")).toBeTruthy();
+    expect(mounted.container.textContent).not.toContain("Try scoring again");
+  });
+
+  it("does not send a second copy when time runs out during a send", async () => {
+    mounted = await mount(run());
+    let release: (value: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => { release = resolve; }));
+    await click(buttonByText(mounted.container, "Start practice"));
+    for (const radio of [...mounted.container.querySelectorAll<HTMLInputElement>("input[type=radio]")].filter((entry) => entry.value === "0")) await click(radio);
+    await submitForm(form());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await tick(120_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { release(json(scored)); });
+    await flush();
+    expect(mounted.container.textContent).toContain("You got 1 of 2 right");
   });
 
   it("keeps the timer in a sticky box", async () => {
