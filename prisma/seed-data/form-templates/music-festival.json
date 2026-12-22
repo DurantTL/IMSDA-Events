@@ -1,13 +1,13 @@
 {
   "key": "music_festival",
-  "version": 3,
+  "version": 4,
   "name": "Iowa-Missouri Music Festival",
-  "description": "School and contact, music copies, a roster of students and teachers or sponsors priced by attendee type, lodging and Saturday sack suppers. The school is billed after the event.",
+  "description": "Who is registering (Adventist school, or public or home school), music copies, a roster of students and teachers or sponsors, food and extra meal tickets. Lodging and prices apply to Adventist schools only. The Education Department sends an invoice after the event.",
   "audience": "School group",
   "definition": {
     "title": "Iowa-Missouri Music Festival registration",
-    "description": "Location: Sunnydale Academy. The school registers its students and teachers or sponsors, and is billed after the event.",
-    "confirmationMessage": "Your Iowa-Missouri Music Festival registration has been received. The school will be billed after the event.",
+    "description": "Location: Sunnydale Academy. Adventist schools and public or home school families register their students here. The Education Department sends an invoice after the event.",
+    "confirmationMessage": "Your Iowa-Missouri Music Festival registration has been received. The Education Department will send an invoice after the event.",
     "attendeeRoster": {
       "enabled": true,
       "minAttendees": 1,
@@ -20,22 +20,71 @@
       {
         "id": "mf_school",
         "title": "School & contact",
-        "description": "The school named here is billed after the festival.",
+        "description": "Choose who you are registering, then enter your school and contact details.",
         "fields": [
+          {
+            "id": "mf_group",
+            "key": "registrant_group",
+            "label": "Who are you registering?",
+            "helpText": "",
+            "type": "RADIO",
+            "scope": "REGISTRATION",
+            "required": true,
+            "options": [
+              "Adventist school",
+              "Public or home school"
+            ]
+          },
           {
             "id": "mf_school",
             "key": "responsible_organization",
             "label": "School name",
             "helpText": "",
+            "type": "SELECT",
+            "scope": "REGISTRATION",
+            "required": true,
+            "options": [],
+            "optionSource": "SCHOOLS_DIRECTORY",
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Adventist school"
+            }
+          },
+          {
+            "id": "mf_school_other",
+            "key": "responsible_organization_other",
+            "label": "School name (not listed)",
+            "helpText": "",
             "type": "TEXT",
             "scope": "REGISTRATION",
             "required": true,
-            "options": []
+            "options": [],
+            "conditional": {
+              "fieldKey": "responsible_organization",
+              "operator": "EQUALS",
+              "value": "Not listed"
+            }
+          },
+          {
+            "id": "mf_home_school",
+            "key": "home_school_name",
+            "label": "Home school or public school name",
+            "helpText": "",
+            "type": "TEXT",
+            "scope": "REGISTRATION",
+            "required": true,
+            "options": [],
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Public or home school"
+            }
           },
           {
             "id": "mf_contact",
             "key": "contact_name",
-            "label": "Registering teacher or contact name",
+            "label": "Teacher, sponsor or parent name",
             "helpText": "First and last name.",
             "type": "TEXT",
             "scope": "REGISTRATION",
@@ -61,23 +110,116 @@
             "scope": "REGISTRATION",
             "required": true,
             "options": []
+          },
+          {
+            "id": "mf_address",
+            "key": "mailing_address",
+            "label": "Sponsor or parent mailing address",
+            "helpText": "",
+            "type": "ADDRESS",
+            "scope": "REGISTRATION",
+            "required": true,
+            "options": [],
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Public or home school"
+            }
+          },
+          {
+            "id": "mf_lodging_note",
+            "key": "lodging_notice",
+            "label": "Lodging",
+            "helpText": "",
+            "type": "INFORMATION",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "information": {
+              "text": "Due to space limitations, you will need to make your own lodging arrangements off campus."
+            },
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Public or home school"
+            }
           }
         ]
       },
       {
         "id": "mf_music",
         "title": "Music",
-        "description": "",
+        "description": "Enter how many copies of each song you need.",
         "fields": [
           {
-            "id": "mf_choral",
-            "key": "choral_music_copies",
-            "label": "Number of copies of choral music",
+            "id": "mf_battle_hymn",
+            "key": "battle_hymn_copies",
+            "label": "Battle Hymn of the Republic",
             "helpText": "",
             "type": "NUMBER",
             "scope": "REGISTRATION",
             "required": false,
-            "options": []
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_bright",
+            "key": "all_things_bright_copies",
+            "label": "All Things Bright and Beautiful",
+            "helpText": "Rutter",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_hope",
+            "key": "inscription_of_hope_copies",
+            "label": "Inscription of Hope",
+            "helpText": "",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_dies_irae",
+            "key": "dies_irae_copies",
+            "label": "NEW Dies Irae",
+            "helpText": "Ryan Main, SAB",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_riverside",
+            "key": "down_by_the_riverside_copies",
+            "label": "NEW Down by the Riverside",
+            "helpText": "Robert T. Gibson",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
           },
           {
             "id": "mf_band",
@@ -87,7 +229,11 @@
             "type": "NUMBER",
             "scope": "REGISTRATION",
             "required": false,
-            "options": []
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
           }
         ]
       },
@@ -105,7 +251,12 @@
             "scope": "ATTENDEE",
             "required": true,
             "options": [],
-            "optionSource": "ATTENDEE_TYPES"
+            "optionSource": "ATTENDEE_TYPES",
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Adventist school"
+            }
           },
           {
             "id": "mf_title",
@@ -344,6 +495,11 @@
               "STUDENT_DORM": 5000,
               "STUDENT_DAY": 4000,
               "TEACHER_SPONSOR": 0
+            },
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Adventist school"
             }
           }
         ]
@@ -361,7 +517,12 @@
             "type": "LONG_TEXT",
             "scope": "REGISTRATION",
             "required": false,
-            "options": []
+            "options": [],
+            "conditional": {
+              "fieldKey": "registrant_group",
+              "operator": "EQUALS",
+              "value": "Adventist school"
+            }
           },
           {
             "id": "mf_sack",
@@ -371,7 +532,53 @@
             "type": "NUMBER",
             "scope": "REGISTRATION",
             "required": false,
-            "options": []
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_extra_breakfast",
+            "key": "extra_breakfast_tickets",
+            "label": "Extra breakfast tickets: how many?",
+            "helpText": "",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_extra_lunch",
+            "key": "extra_lunch_tickets",
+            "label": "Extra lunch tickets: how many?",
+            "helpText": "",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
+          },
+          {
+            "id": "mf_extra_supper",
+            "key": "extra_supper_tickets",
+            "label": "Extra supper tickets: how many?",
+            "helpText": "",
+            "type": "NUMBER",
+            "scope": "REGISTRATION",
+            "required": false,
+            "options": [],
+            "ageBounds": {
+              "minimumAge": 0,
+              "maximumAge": null
+            }
           },
           {
             "id": "mf_diet",
@@ -387,6 +594,7 @@
           }
         ]
       }
-    ]
+    ],
+    "billingNote": "The Education Department will send an invoice after the event. No payment is due online."
   }
 }

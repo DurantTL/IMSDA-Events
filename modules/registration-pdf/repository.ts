@@ -9,6 +9,7 @@ import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { formatMessageDateRange } from "@/modules/communications/templates";
 import { NO_TEAM_KEY } from "@/modules/club-teams/domain";
 import { currentPricingSnapshot, perPersonPriceFromSnapshot } from "@/modules/club-registrations/per-person-price";
+import { billingNoteOf, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import { getAttendeeRosterConfig, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
   CARD_PROCESSING_LABEL,
@@ -92,13 +93,15 @@ function feesFor(input: {
   totalCents: number;
   paidCents: number;
   churchBilled: boolean;
+  billingNote?: string | null;
   rosterEnabled: boolean;
   attendeeNames: string[];
   /** The latest payment choice's fee, which wins over the snapshot's. */
   choiceFeeCents?: number;
 }): RegistrationPdfFees {
   if (input.churchBilled) {
-    return churchBilledFees(perPersonPriceFromSnapshot(input.snapshot, input.rosterEnabled, input.attendeeNames));
+    const price = perPersonPriceFromSnapshot(input.snapshot, input.rosterEnabled, input.attendeeNames);
+    return churchBilledFees(input.billingNote ? priceWithBillingNote(price, input.billingNote) : price);
   }
   const items = Array.isArray(input.snapshot.lineItems) ? input.snapshot.lineItems : [];
   const lines: Array<{ label: string; amountCents: number }> = [];
@@ -174,6 +177,7 @@ export async function loadRegistrationPdfSource(
       totalCents,
       paidCents,
       churchBilled,
+      billingNote: billingNoteOf(definition),
       rosterEnabled: getAttendeeRosterConfig(definition).enabled,
       attendeeNames: attendees.map((attendee) => attendee.name),
       ...(typeof registration.paymentChoiceOperations[0]?.processingFeeCents === "number" ? { choiceFeeCents: registration.paymentChoiceOperations[0].processingFeeCents } : {}),

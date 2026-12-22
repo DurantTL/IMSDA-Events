@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withAttendeeTypeOptions } from "@/modules/attendee-types/form-options";
+import { withDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import { eventTemplatePayloadSchema } from "@/modules/event-templates/domain";
 import { starterDescription, starterEventTemplates, starterPayload } from "@/modules/event-templates/starters";
 import { unpricedFeeFieldLabels } from "@/modules/events/readiness";
@@ -27,9 +28,12 @@ const field = (fieldKey: string) => {
   if (!found) throw new Error(`no ${fieldKey} field`);
   return found;
 };
-const hydrated = withAttendeeTypeOptions(definition, starter.attendeeTypes!.map((type) => ({ ...type, id: type.code })) as never);
+const hydrated = withDirectoryOptions(
+  withAttendeeTypeOptions(definition, starter.attendeeTypes!.map((type) => ({ ...type, id: type.code })) as never),
+  { clubs: [], churches: [], schools: ["Sample Academy"] } as never,
+);
 
-const registration = { responsible_organization: "Sample Academy", contact_name: "Pat Teacher", email: "school@example.test", phone: "(515) 555-0100" };
+const registration = { registrant_group: "Adventist school", responsible_organization: "Sample Academy", contact_name: "Pat Teacher", email: "school@example.test", phone: "(515) 555-0100" };
 const studentAnswers = { voice_part: "1st part Soprano", shirt_size: "Adult M", first_name: "Robin", last_name: "Sample" };
 const dorm = { clientId: "a1", responses: { participant_type: "STUDENT_DORM", ...studentAnswers } };
 const day = { clientId: "a2", responses: { participant_type: "STUDENT_DAY", ...studentAnswers, first_name: "Lee" } };
@@ -42,7 +46,7 @@ function submit(attendees: Array<{ clientId: string; responses: Record<string, u
 describe("Iowa-Missouri Music Festival form template (#2031)", () => {
   it("is a seeded, versioned School group template in the built-in list and parses", () => {
     const seed = bundledSeededFormTemplates.find((entry) => entry.key === key)!;
-    expect(seed).toMatchObject({ version: 3, name: "Iowa-Missouri Music Festival", audience: "School group" });
+    expect(seed).toMatchObject({ version: 4, name: "Iowa-Missouri Music Festival", audience: "School group" });
     expect(registrationFormDefinitionSchema.safeParse(seed.definition).success).toBe(true);
     expect(formTemplates.some((template) => template.key === key)).toBe(true);
     expect(definition.description).toContain("Sunnydale Academy");
@@ -50,10 +54,10 @@ describe("Iowa-Missouri Music Festival form template (#2031)", () => {
   });
 
   it("asks the school-level questions once, with the sensitive dietary answer kept private", () => {
-    for (const name of ["responsible_organization", "contact_name", "email", "phone", "choral_music_copies", "band_music_copies", "lodging_request", "sack_suppers_saturday", "dietary_needs"]) {
+    for (const name of ["registrant_group", "responsible_organization", "contact_name", "email", "phone", "band_music_copies", "lodging_request", "sack_suppers_saturday", "dietary_needs"]) {
       expect(field(name).scope, name).toBe("REGISTRATION");
     }
-    expect(field("responsible_organization")).toMatchObject({ type: "TEXT", required: true });
+    expect(field("responsible_organization")).toMatchObject({ type: "SELECT", required: true, optionSource: "SCHOOLS_DIRECTORY" });
     expect(field("sack_suppers_saturday")).toMatchObject({ type: "NUMBER" });
     expect(field("sack_suppers_saturday").priceCents).toBeUndefined();
     expect(field("dietary_needs")).toMatchObject({ type: "LONG_TEXT", sensitive: true, filterable: false });
@@ -88,7 +92,7 @@ describe("Iowa-Missouri Music Festival form template (#2031)", () => {
     expect(isFieldVisible(field("sponsor_shirt_size"), { participant_type: "TEACHER_SPONSOR" })).toBe(true);
     // Every conditional field comes after the selector.
     const order = fields.map((entry) => entry.key);
-    for (const entry of fields.filter((candidate) => candidate.conditional)) expect(order.indexOf(entry.key)).toBeGreaterThan(order.indexOf("participant_type"));
+    for (const entry of fields.filter((candidate) => candidate.conditional && candidate.scope === "ATTENDEE" && candidate.conditional.fieldKey === "participant_type")) expect(order.indexOf(entry.key)).toBeGreaterThan(order.indexOf("participant_type"));
   });
 
   it("accepts a roster of one of each type without the other group's required answers, and names every person", () => {

@@ -11,17 +11,15 @@ vi.mock("server-only", () => ({}));
 
 const raw = structuredClone(template.definition);
 const sections = raw.sections as Array<{ fields: Array<Record<string, unknown>> }>;
-const field = (key: string) => sections.flatMap((section) => section.fields).find((entry) => entry.key === key)!;
-const schoolOnly = { fieldKey: "registrant_group", operator: "EQUALS", value: "Adventist school" };
-sections[0]!.fields.unshift({ id: "mf_group", key: "registrant_group", label: "Who are you registering?", type: "RADIO", scope: "REGISTRATION", required: true, options: ["Adventist school", "Public or home school"] });
-field("participant_type").conditional = schoolOnly;
-field("lodging_request").conditional = schoolOnly;
-field("registration_fee").priceCents = 4000;
+const fee = sections.flatMap((section) => section.fields).find((entry) => entry.key === "registration_fee")!;
+// The template hides the fee on the public path too; a flat price shown to everyone proves the base price still applies.
+delete fee.conditional;
+fee.priceCents = 4000;
 
 const types = ["STUDENT_DORM", "STUDENT_DAY", "TEACHER_SPONSOR"].map((code, index) => ({ id: `type-${code}`, code, label: code, description: "", sortOrder: index, isActive: true }));
 const definition = withAttendeeTypeOptions(registrationFormDefinitionSchema.parse(raw), types as never);
 const student = { first_name: "Robin", last_name: "Sample", shirt_size: "Adult M" };
-const answers = { responsible_organization: "Home school", contact_name: "Pat Parent", email: "family@example.test", phone: "(515) 555-0100", registrant_group: "Public or home school" };
+const answers = { home_school_name: "Sample Home School", contact_name: "Pat Parent", email: "family@example.test", phone: "(515) 555-0100", registrant_group: "Public or home school", mailing_address: { line1: "1 Sample Street", locality: "Sampleton", region: "IA", postalCode: "50001", country: "US" } };
 
 describe("a type question hidden by a show-when rule", () => {
   it("is not required, and the person pays the fee's base price", () => {

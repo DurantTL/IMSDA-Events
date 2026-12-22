@@ -13,13 +13,47 @@ import { formatPerPersonAmount, NO_COST_NOTICE, type PerPersonPrice } from "@/mo
  * `resolveResponsibleOrganization`), and a school-billed form labels that
  * question as a school. Display only: prices, the billing mode and the invoice
  * recipient are unchanged.
+ *
+ * A form may also set its own `billingNote` (who sends the invoice, and when).
+ * That text then stands in for every built-in "The church/school is billed"
+ * sentence, and no price that is zero is ever called free.
  */
 
 export type BilledOrganization =
   | { kind: "CHURCH" }
-  | { kind: "SCHOOL"; eventNoun: "festival" | "event" };
+  | { kind: "SCHOOL"; eventNoun: "festival" | "event" }
+  | { kind: "NOTE"; note: string };
 
 export const CHURCH_BILLED_ORGANIZATION: BilledOrganization = { kind: "CHURCH" };
+
+/**
+ * The form's own billing wording, or null. Takes the stored definition as it is, so a caller that only needs the
+ * wording does not have to parse the whole form. Only meaningful on an event billed after it ends.
+ */
+export function billingNoteOf(definition: unknown): string | null {
+  if (!definition || typeof definition !== "object" || Array.isArray(definition)) return null;
+  const note = (definition as { billingNote?: unknown }).billingNote;
+  return typeof note === "string" && note.trim() ? note.trim() : null;
+}
+
+/** Whether any amount above zero would be shown with this price. */
+export function hasShownAmount(price: PerPersonPrice) {
+  return (price.uniformAmountCents ?? 0) > 0
+    || price.attendeeLines.some((line) => line.amountCents !== 0)
+    || price.registrationLines.some((line) => line.amountCents !== 0);
+}
+
+/**
+ * The price under a form's own billing wording: the note replaces the "billed" sentence, real amounts stay, and a
+ * roster that owes nothing shows the note alone, never "$0" or "No cost". A free team's "No cost." is left alone.
+ */
+export function priceWithBillingNote(price: PerPersonPrice, note: string): PerPersonPrice {
+  if (price.notice === NO_COST_NOTICE) return price;
+  const shown = { ...price, registrationLines: price.registrationLines.filter((line) => line.amountCents !== 0) };
+  if (shown.attendeeLines.length > 0) return { ...shown, notice: `Prices are per person. ${note}` };
+  if ((shown.uniformAmountCents ?? 0) > 0) return { ...shown, notice: `${formatPerPersonAmount(shown.uniformAmountCents as number)} per person. ${note}` };
+  return { ...shown, notice: note };
+}
 
 /** "The school will be billed after the festival. No payment is due online." */
 export function schoolBilledSentence(billed: Extract<BilledOrganization, { kind: "SCHOOL" }>) {
@@ -37,9 +71,11 @@ export function schoolInvoiceTiming(billed: Extract<BilledOrganization, { kind: 
  * Everything else, including a GENERAL bill-later event, stays CHURCH.
  */
 export function billedOrganization(
-  definition: Pick<RegistrationFormDefinition, "title" | "sections">,
+  definition: Pick<RegistrationFormDefinition, "title" | "sections" | "billingNote">,
   options: { eventName?: string | null } = {},
 ): BilledOrganization {
+  const note = billingNoteOf(definition);
+  if (note) return { kind: "NOTE", note };
   const recipientField = definition.sections
     .flatMap((section) => section.fields)
     .find((field) => field.key === "responsible_organization" && field.scope === "REGISTRATION");
@@ -57,6 +93,7 @@ export function billedOrganization(
  * attendee type is not chosen yet is priced at $0 before they are.
  */
 export function priceForBilledOrganization(price: PerPersonPrice, billed: BilledOrganization): PerPersonPrice {
+  if (billed.kind === "NOTE") return priceWithBillingNote(price, billed.note);
   if (billed.kind === "CHURCH" || price.notice === NO_COST_NOTICE) return price;
   const sentence = schoolBilledSentence(billed);
   if (!price.roster) return { ...price, notice: sentence };
