@@ -128,6 +128,8 @@ describe("LodgingMapFind (#779)", () => {
   it("returns focus to the box when Escape closes the list from a result", () => {
     const { container, input } = mount();
     act(() => input.focus());
+    // The placed guests sort onto the second page.
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent?.startsWith("Show more"))!.click());
     const row = container.querySelector<HTMLElement>("li button")!;
     act(() => row.focus());
     act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
