@@ -1,6 +1,6 @@
 import { listEventBackgroundFlags, type BackgroundFlag } from "@/modules/background-checks/repository";
 
-export type DirectorSterlingPerson = Pick<BackgroundFlag, "attendeeId" | "firstName" | "lastName" | "attendeeType" | "state">;
+export type DirectorSterlingPerson = Pick<BackgroundFlag, "attendeeId" | "firstName" | "lastName" | "attendeeType" | "rosterAttendeeType" | "state">;
 
 /**
  * A director's Sterling Volunteers follow-up for their own club at one event (#874). Only for a director or
@@ -17,5 +17,5 @@ export async function loadDirectorSterlingFollowUp(input: {
   if (!input.registered || !input.capabilities.seeBirthDates) return null;
   const flags = await listEventBackgroundFlags(input.eventId, { organizationId: input.organizationId });
   if (!flags) return null;
-  return flags.people.map(({ attendeeId, firstName, lastName, attendeeType, state }) => ({ attendeeId, firstName, lastName, attendeeType, state }));
+  return flags.people.map(({ attendeeId, firstName, lastName, attendeeType, rosterAttendeeType, state }) => ({ attendeeId, firstName, lastName, attendeeType, rosterAttendeeType, state }));
 }

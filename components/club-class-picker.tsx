@@ -192,7 +192,7 @@ export function ClubClassPicker({
         <p className="field-help">Classes at <strong translate="no">{workspace.location.name}</strong>.</p>
       )}
       <p ref={introRef}>
-        Pick one class per session, or one class that fills every session. Seats go to the first
+        Pick one class per session, or one class that fills every session. Seats go to the first{" "}
         {noun === "club" ? "clubs" : "registrations"} to save{noun === "club" ? "; a full class has a waitlist below" : ""}. Only youth use a seat; {noun === "club" ? "staff, adults, and underage children join" : "adults join"} without one.
         {workspace.registrationClosesOn ? ` You can change classes until ${formatCalendarDate(workspace.registrationClosesOn)}.` : ""}
       </p>

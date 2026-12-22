@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { formatPersonName } from "@/lib/person-name";
 import { useTableSort, type ColumnSpec } from "@/components/use-table-sort";
-import { backgroundFlagLabels } from "@/modules/background-checks/display";
+import { attendeeTypeWord, backgroundFlagLabels } from "@/modules/background-checks/display";
 import type { BackgroundFlag } from "@/modules/background-checks/repository";
 
 const badgeTitles = {
@@ -73,7 +73,7 @@ export function BackgroundCheckList({
             <tr key={person.attendeeId}>
               <th scope="row">
                 <ExactValue>{person.lastName}, {person.firstName}</ExactValue>
-                <small className="quiet-copy"> · {person.attendeeType}</small>
+                <small className="quiet-copy"> · {attendeeTypeWord(person)}</small>
               </th>
               {showClub && <td translate="no">{person.clubName ?? "—"}</td>}
               {hasContact && <td translate="no">{person.contactEmail ?? "—"}</td>}

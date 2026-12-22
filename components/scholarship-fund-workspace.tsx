@@ -15,6 +15,7 @@ import {
   type ContributionMethod,
 } from "@/modules/scholarship-funds/domain";
 import type { FundView, SponsorDirectoryEntry } from "@/modules/scholarship-funds/repository";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 
 /**
  * The event's scholarship fund (#398): the balance, contributions received against awards made per sponsor or
@@ -166,7 +167,7 @@ export function ScholarshipFundWorkspace({
             {(pickedOrganization !== "" || typedSponsor.trim() !== "") && <small className="quiet-copy">{pickedOrganization !== "" ? "A directory church is chosen, so the name box is off." : "A name is typed, so the directory choice is off."}</small>}
           </label>
           <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required /></label>
-          <label>Date received<input name="receivedOn" type="date" required defaultValue={new Date().toISOString().slice(0, 10)} /></label>
+          <label>Date received<input name="receivedOn" type="date" required defaultValue={calendarDateInEventTimeZone(new Date(), "America/Chicago")} /></label>
           <label>Method
             <select name="method" defaultValue="CHECK">
               {CONTRIBUTION_METHODS.map((method) => <option key={method} value={method}>{contributionMethodLabels[method]}</option>)}

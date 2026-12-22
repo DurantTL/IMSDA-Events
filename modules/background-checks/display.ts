@@ -5,6 +5,8 @@
  * read a check live in `domain.ts`, which re-exports everything here.
  */
 
+import { clubRosterAttendeeTypeLabels } from "@/modules/club-rosters/domain";
+
 export type BackgroundCheckState = "CURRENT" | "EXPIRED" | "MISSING" | "NOT_COMPLIANT";
 
 export type ClubComplianceState = "CLEAR" | "FLAGGED" | "NOT_COMPLIANT" | "NO_RECORD";
@@ -33,3 +35,10 @@ export const backgroundFlagLabels = {
   EXPIRED: "Expired",
   NOT_COMPLIANT: "Not in compliance",
 } as const satisfies Record<Exclude<BackgroundCheckState, "CURRENT">, string>;
+
+/** The person's type in words for a follow-up list: the club roster's type when known, never the raw code. */
+export function attendeeTypeWord(person: { attendeeType: string; rosterAttendeeType?: string | null }) {
+  const code = person.rosterAttendeeType || person.attendeeType;
+  return clubRosterAttendeeTypeLabels[code as keyof typeof clubRosterAttendeeTypeLabels]
+    ?? `${code.charAt(0)}${code.slice(1).toLowerCase().replaceAll("_", " ")}`;
+}

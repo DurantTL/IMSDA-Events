@@ -7,6 +7,7 @@ import { classRequirementGaps, unavailableReason } from "@/modules/honors/class-
 import type { ClassSelectionWorkspace } from "@/modules/honors/enrollment-repository";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
+import styles from "./class-waitlist-panel.module.css";
 
 type Workspace = ClassSelectionWorkspace;
 type Offering = Workspace["offerings"][number];
@@ -194,7 +195,7 @@ export function ClassWaitlistPanel({
         </ul>
       )}
       {canJoin && (
-        <fieldset className="class-waitlist-join" disabled={busy}>
+        <fieldset className={`class-waitlist-join ${styles.join}`} disabled={busy}>
           <legend>Join a full class&apos;s waitlist</legend>
           <p className="field-help">
             When a seat opens, the next youth in line is offered it and you have {waitlist.offerHours} hour{waitlist.offerHours === 1 ? "" : "s"} to accept. A place on the waitlist uses no seat and doesn&apos;t count toward your club&apos;s limit.

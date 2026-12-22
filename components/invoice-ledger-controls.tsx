@@ -6,6 +6,7 @@ import type { RecipientCandidate } from "@/modules/invoices/delivery-domain";
 import { savedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import styles from "@/components/invoice-ledger-controls.module.css";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 
 /**
  * Staff controls for sending an invoice, marking it posted to AR, and recording payments (#168). Each posts to an
@@ -46,7 +47,7 @@ function useLedgerAction(eventId: string) {
   return { busy, error, notice, run };
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => calendarDateInEventTimeZone(new Date(), "America/Chicago");
 
 export function PostToArForm({ eventId, versionId, posted }: { eventId: string; versionId: string; posted: { postedOn: string; reference: string | null } | null }) {
   const [date, setDate] = useState(posted?.postedOn ?? today());
