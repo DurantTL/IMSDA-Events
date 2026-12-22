@@ -28,7 +28,7 @@ async function postHandler(request: Request, context: { params: Promise<{ person
     if (body === undefined) return json({ error: "INVALID_REQUEST", message: "Review the request and try again." }, { status: 400 });
     const input = inputSchema.parse(body);
     const result = await anonymizePersonFromScreen({ actorUserId: actor.id, personId, ...input });
-    return json({ personId: result.personId, alreadyAnonymized: result.alreadyAnonymized });
+    return json({ personId: result.personId, alreadyAnonymized: result.alreadyAnonymized, formFiles: result.formFiles, mergedRecords: result.mergedRecords });
   } catch (error) {
     if (error instanceof AccessDeniedError) return json({ error: error.code, message: error.message }, { status: error.status });
     if (error instanceof z.ZodError) {
