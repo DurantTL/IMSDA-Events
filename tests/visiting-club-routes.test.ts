@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   decide: vi.fn(),
   list: vi.fn(),
   submit: vi.fn(),
+  sharedLimit: vi.fn(),
+  setShared: vi.fn(),
   submitLimit: vi.fn(),
   linkLimit: vi.fn(),
 }));
@@ -33,6 +35,8 @@ vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown)
 vi.mock("@/modules/rate-limit/service", () => ({
   checkVisitingClubSubmitRateLimit: mocks.submitLimit,
   checkVisitingClubLinkRateLimit: mocks.linkLimit,
+  checkVisitingClubSharedSubmitRateLimit: mocks.sharedLimit,
+  checkVisitingClubSharedLinkRateLimit: vi.fn(),
 }));
 vi.mock("@/modules/visiting-clubs/repository", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -41,6 +45,8 @@ vi.mock("@/modules/visiting-clubs/repository", async (importOriginal) => ({
   decideVisitingClubRequest: mocks.decide,
   listVisitingClubInvites: mocks.list,
   submitVisitingClubRequest: mocks.submit,
+  setVisitingSharedLink: mocks.setShared,
+  listVisitingSharedLinks: async () => [],
 }));
 // The repository's own imports reach the database and outbox; the routes never call them here.
 vi.mock("@/lib/prisma", () => ({ getPrisma: vi.fn() }));
@@ -54,6 +60,7 @@ import { POST as sendInvite } from "@/app/api/admin/visiting-clubs/invites/route
 import { DELETE as cancelInvite } from "@/app/api/admin/visiting-clubs/invites/[inviteId]/route";
 import { POST as decide } from "@/app/api/admin/visiting-clubs/requests/[requestId]/decision/route";
 import { POST as submit } from "@/app/api/attendee/visiting-clubs/request/route";
+import { POST as sharedRoute } from "@/app/api/admin/visiting-clubs/shared-link/route";
 
 const origin = { origin: "https://events.imsda.test", "content-type": "application/json" };
 const allowed = { allowed: true, decisions: [] };
@@ -82,6 +89,7 @@ beforeEach(() => {
   mocks.list.mockResolvedValue([]);
   mocks.submitLimit.mockResolvedValue(allowed);
   mocks.linkLimit.mockResolvedValue(allowed);
+  mocks.sharedLimit.mockResolvedValue(allowed);
   mocks.submit.mockResolvedValue({ id: "req-1" });
   mocks.decide.mockResolvedValue({ status: "APPROVED", organizationId: "org-1" });
 });
@@ -166,5 +174,31 @@ describe("the director's route", () => {
     expect((await call({ ...answers, screeningConfirmed: false })).status).toBe(400);
     mocks.submit.mockRejectedValue(new VisitingClubError("EMAIL_MISMATCH", "This link was sent to a different email address."));
     expect((await call()).status).toBe(403);
+  });
+
+  it("uses the shared link's own limit for a shared link, and no per-link limit (#2292)", async () => {
+    signedIn();
+    const token = `sharedlink1.${"a".repeat(43)}`;
+    expect((await call({ ...answers, token })).status).toBe(201);
+    expect(mocks.sharedLimit).toHaveBeenCalledWith(expect.anything(), "acct-1");
+    expect(mocks.submitLimit).not.toHaveBeenCalled();
+    expect(mocks.linkLimit).not.toHaveBeenCalled();
+    mocks.sharedLimit.mockResolvedValue({ allowed: false, decisions: [] });
+    expect((await call({ ...answers, token })).status).toBe(429);
+  });
+});
+
+describe("the shared link's staff route (#2292)", () => {
+  const change = (headers: Record<string, string> = origin) => sharedRoute(new Request("https://events.imsda.test/api/admin/visiting-clubs/shared-link", json({ eventId: "event-1", action: "on" }, headers)));
+
+  it("is for system administrators and Clubs Administrators, same-origin only", async () => {
+    expect((await change()).status).toBe(401);
+    staff(null);
+    expect((await change()).status).toBe(403);
+    staff("SYSTEM_ADMIN");
+    expect((await change({ origin: "https://evil.test", "content-type": "application/json" })).status).toBe(403);
+    expect(mocks.setShared).not.toHaveBeenCalled();
+    expect((await change()).status).toBe(200);
+    expect(mocks.setShared).toHaveBeenCalledWith(expect.objectContaining({ id: "user-1" }), { eventId: "event-1", action: "on" });
   });
 });

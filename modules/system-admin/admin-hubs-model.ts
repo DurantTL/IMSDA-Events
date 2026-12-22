@@ -398,7 +398,7 @@ const hubDefs: Record<HubKey, HubDef> = {
           clubCards.sterling,
         ],
       },
-      { title: "Settings", cards: [{ href: "/admin/settings", gate: hubGates.system }] },
+      { title: "Settings", cards: [{ href: "/admin/settings", gate: hubGates.system }, { href: "/admin/api-keys", gate: hubGates.system }] },
     ],
   },
 };

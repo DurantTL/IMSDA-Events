@@ -16,6 +16,8 @@ import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { groupFormDefinition, groupFormProblem } from "@/modules/group-registrations/domain";
 import { pickClubPortalForm } from "@/modules/club-registrations/portal-form";
 import { logWarn } from "@/lib/logger";
+import { parseEventWebsiteMenu } from "@/modules/events/website";
+import { getPublishedThemeRow } from "@/modules/registration-themes/repository";
 import { publicFormDifferentiators } from "@/modules/forms/duplicate-public-forms";
 import { clubRegistrationEntryPath } from "@/modules/club-registrations/entry-path";
 import { generalLinkFormProblem, generalLinkPath, GENERAL_LINK_LABEL } from "@/modules/general-link-registrations/domain";
@@ -64,6 +66,7 @@ async function loadLanding(
       billingMode: true,
       teamSettings: { select: { eventId: true } },
       generalRegistrationLinkEnabled: true,
+      website: { select: { isEnabled: true, menu: true } },
       announcements: {
         where: {
           status: "PUBLISHED",
@@ -185,7 +188,18 @@ async function loadLanding(
     ? { href: generalLinkPath(event.slug), title: GENERAL_LINK_LABEL }
     : null;
 
+  // The event website look (#2288). The public page uses it only when it is on; a preview shows it once staff have saved
+  // its settings, so it can be checked before it is turned on. The theme is read only then.
+  const website = event.website && (event.website.isEnabled || target.kind === "preview")
+    ? {
+      isEnabled: event.website.isEnabled,
+      menu: parseEventWebsiteMenu(event.website.menu),
+      theme: await getPublishedThemeRow(event.id),
+    }
+    : null;
+
   return {
+    website,
     generalLink,
     groupRegistration: groupForm
       ? { href: `/register/${event.slug}/group`, title: "Register as a group or individual", label: "Group" }

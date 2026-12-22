@@ -75,6 +75,8 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     acknowledgmentEvidence,
     acknowledgmentWithdrawals,
     signatureEvidence,
+    visitingClubRequests,
+    visitingClubInvites,
   ] = await Promise.all([
     db.registration.count({ where: inEvent }),
     db.registrationAttendee.count({ where: inEvent }),
@@ -124,6 +126,9 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     // Append-only typed signatures (#1265): counted, never opened. Any row blocks the deletion.
     // Information form signatures (a form that belongs to this event) are held to the same rule.
     Promise.all([db.signatureEvidence.count({ where: inEvent }), db.informationFormSignatureEvidence.count({ where: { form: inEvent } })]).then(([registration, form]) => registration + form),
+    // Visiting clubs (#835, #2292): who asked to come, and who was sent a link. Counted, never opened.
+    db.visitingClubRequest.count({ where: inEvent }),
+    db.visitingClubInvite.count({ where: inEvent }),
   ]);
   const counts: EventDeletionCounts = {
     registrations,
@@ -151,6 +156,8 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     acknowledgmentEvidence,
     acknowledgmentWithdrawals,
     signatureEvidence,
+    visitingClubRequests,
+    visitingClubInvites,
   };
   return { event, facts: { isPublished: event.isPublished, counts } satisfies EventDeletionFacts };
 }
@@ -456,6 +463,10 @@ export async function removeEventOwnedRows(tx: Db, eventId: string) {
   await tx.eventConsentPolicyApplicability.deleteMany({ where: inEvent });
   await tx.consentPolicyVersion.deleteMany({ where: { policy: { eventId } } });
   await tx.consentPolicy.deleteMany({ where: inEvent });
+
+  // 10c. The shared visiting club sign-up link (#2292) is setup only and RESTRICTs the event. Requests and one-person
+  //      links block the deletion before this point, so none refers to it.
+  await tx.visitingClubSharedLink.deleteMany({ where: inEvent });
 
   // 11. Configuration that registrations pointed at.
   await tx.registrationForm.deleteMany({ where: inEvent });

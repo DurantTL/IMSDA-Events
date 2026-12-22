@@ -43,7 +43,7 @@ describe("the copyable application link (#1229)", () => {
   it("shows the address as text beside the button, so it can be copied by hand", () => {
     const html = renderToStaticMarkup(createElement(CopyApplicationLink, { url: "https://events.imsda.test/clubs/forms/apply/club_tlt_application" }));
     expect(html).toContain("Copy application link");
-    expect(html).toContain("<code>https://events.imsda.test/clubs/forms/apply/club_tlt_application</code>");
+    expect(html).toContain("<code translate=\"no\">https://events.imsda.test/clubs/forms/apply/club_tlt_application</code>");
   });
 });
 
@@ -64,6 +64,6 @@ describe("Who fills it in, in Admin (#1229)", () => {
   it("shows no address or close control for the other two", () => {
     const html = renderToStaticMarkup(createElement(ClubFormFillMode, { ...props, fillMode: "CLUB", closed: false }));
     expect(html).not.toContain("Close for");
-    expect(html).not.toContain("<code>");
+    expect(html).not.toContain("<code");
   });
 });

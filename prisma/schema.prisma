@@ -762,6 +762,10 @@ enum MessageTemplateKey {
   CLUB_CHARGE_LINK
   /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
   CLUB_CHARGE_RECEIPT
+  /// The pay link for one part of a club payment plan (#2289), sent from the morning of its due date. No event.
+  CLUB_CHARGE_PLAN_DUE
+  /// The one reminder (#2289), 7 days after the due email, for a part still unpaid. No event.
+  CLUB_CHARGE_PLAN_REMINDER
 }
 
 enum MessageTemplateStatus {
@@ -969,6 +973,8 @@ model User {
   attendeeAccount   AttendeeAccount? @relation("UserAttendeeLink", fields: [attendeeAccountId], references: [id], onDelete: SetNull)
 
   staffHomeLayout           StaffHomeLayout?
+  apiKeysCreated            ApiKey[]          @relation("ApiKeyCreatedBy")
+  apiKeysRevoked            ApiKey[]          @relation("ApiKeyRevokedBy")
   memberships               EventMembership[]
   eventStaffingAssignments  EventStaffingAssignment[]
   clubsAdministratorGrant   ClubsAdministratorGrant?
@@ -1685,6 +1691,42 @@ model BackupRun {
   @@index([kind, finishedAt])
 }
 
+/// An outside partner's API key (#124). Only a hash of the key is stored; `prefix` is the non-secret first part.
+model ApiKey {
+  id              String    @id @default(cuid())
+  partnerName     String
+  prefix          String    @unique
+  secretHash      String
+  /// Values from `modules/external-api/capabilities.ts`.
+  capabilities    String[]
+  expiresAt       DateTime
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdByUserId String?
+  revokedByUserId String?
+  /// The key this one replaced by rotation; unique, so a key is rotated once.
+  replacesKeyId   String?   @unique
+  createdAt       DateTime  @default(now())
+
+  createdBy  User?         @relation("ApiKeyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  revokedBy  User?         @relation("ApiKeyRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  replaces   ApiKey?       @relation("ApiKeyRotation", fields: [replacesKeyId], references: [id], onDelete: SetNull)
+  replacedBy ApiKey?       @relation("ApiKeyRotation")
+  events     ApiKeyEvent[]
+}
+
+/// The events one API key may reach. A key with no rows can reach nothing.
+model ApiKeyEvent {
+  apiKeyId String
+  eventId  String
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, eventId])
+  @@index([eventId])
+}
+
 model RateLimitBucket {
   id              String   @id @default(cuid())
   policy          String
@@ -1745,6 +1787,20 @@ model EventContentSection {
   @@index([eventId, position])
   @@index([eventId, isPublished])
   @@index([isPublished, scheduledPublishAt])
+}
+
+/// An event's own website look on its public page (#2288). One row per event, made when staff first save the settings.
+/// `menu` is `[{ "label": string, "type": "REGISTER" | "HELP" | "SECTION" | "URL", "value": string }]`, checked by
+/// modules/events/website.ts on save and again on read. Colors, fonts, logo and header photo are the event's
+/// published registration look; nothing here holds markup or styles.
+model EventWebsite {
+  eventId   String   @id
+  isEnabled Boolean  @default(false)
+  menu      Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 }
 
 /// A private link to an event page's unpublished changes (#1514). Only the hash of the token is stored. At most one
@@ -2172,6 +2228,7 @@ model Event {
   eventPhotos EventPhoto[]
   eventPhotoTakedowns EventPhotoTakedown[]
   eventPhotoConsents EventPhotoConsent[]
+  website              EventWebsite?
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
@@ -2382,6 +2439,7 @@ model Event {
   honorInstructors                    HonorInstructor[]
   guestClubs                          Organization[]        @relation("OrganizationGuestEvent")
   visitingClubInvites                 VisitingClubInvite[]
+  visitingClubSharedLink              VisitingClubSharedLink?
   visitingClubRequests                VisitingClubRequest[]
   clubRegistrations                   ClubEventRegistration[]
   teamSettings                        EventTeamSettings?
@@ -2436,6 +2494,7 @@ model Event {
   merchandiseProducts                 MerchandiseProduct[]
   merchandiseCatalog                   MerchandiseCatalog?
   merchandiseOrders                   MerchandiseOrder[]
+  campStoreItems                      CampStoreItem[]
   merchandiseOrderLines               MerchandiseOrderLine[]
   merchandiseOrderStatusChanges       MerchandiseOrderStatusChange[]
   attendeeTypes                       EventAttendeeType[]
@@ -2492,6 +2551,7 @@ model Event {
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
   paymentAllocations          PaymentAllocation[]
+  apiKeys                     ApiKeyEvent[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -3582,6 +3642,7 @@ model Organization {
   clubPaymentConnections ClubPaymentConnection[]
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCharges ClubCharge[]
+  clubPaymentPlans ClubPaymentPlan[]
   clubCardPaymentAttempts ClubCardPaymentAttempt[]
   clubChargeRefunds ClubChargeRefund[]
   clubCalendarItems ClubCalendarItem[]
@@ -5283,9 +5344,69 @@ model MerchandiseProductVariant {
   product      MerchandiseProduct                @relation(fields: [productId], references: [id], onDelete: Cascade)
   availability MerchandiseVariantAvailability[]
   orderLines   MerchandiseOrderLine[]
+  campStoreItems CampStoreItem[]
 
   @@unique([productId, label])
   @@index([productId, isEnabled, position])
+}
+
+/// SALE and RETURN are reserved for camp store sales (#94 slice 2); nothing writes them yet.
+enum CampStoreMovementType {
+  RECEIVED
+  COUNT_CORRECTION
+  DAMAGED_LOST
+  ADJUSTMENT
+  SALE
+  RETURN
+}
+
+/// Something the camp store stocks for one event (#94 slice 1). Archived, never
+/// deleted by the application. `onHand` is a cache of the movement ledger,
+/// written only in the same transaction as the movement that explains it. The
+/// merchandise link is where the name and price were copied from; merchandise
+/// inventory and orders are never touched.
+model CampStoreItem {
+  id                   String   @id @default(cuid())
+  eventId              String
+  name                 String
+  category             String
+  priceCents           Int
+  /// Recorded only: no tax is worked out anywhere.
+  taxable              Boolean  @default(false)
+  sku                  String?
+  lowStockLevel        Int?
+  isArchived           Boolean  @default(false)
+  onHand               Int      @default(0)
+  merchandiseVariantId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  event              Event                      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  merchandiseVariant MerchandiseProductVariant? @relation(fields: [merchandiseVariantId], references: [id], onDelete: SetNull)
+  movements          CampStoreStockMovement[]
+
+  @@unique([eventId, merchandiseVariantId])
+  @@index([eventId, isArchived, name])
+}
+
+/// Append-only stock ledger: rows are never updated or deleted by the
+/// application. `clientRequestId` makes a double submit record once.
+model CampStoreStockMovement {
+  id              String                @id @default(cuid())
+  eventId         String
+  itemId          String
+  type            CampStoreMovementType
+  quantityDelta   Int
+  balanceAfter    Int
+  reason          String?
+  clientRequestId String
+  createdByUserId String
+  createdAt       DateTime              @default(now())
+
+  item CampStoreItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, clientRequestId])
+  @@index([itemId, createdAt])
 }
 
 /// The price/tax/fee/inventory terms a variant sells under. A row is never
@@ -7498,6 +7619,7 @@ model ClubRosterMember {
   healthRecord        HealthRecord?
   healthRecordLinks   HealthRecordLink[]
   clubCharges         ClubCharge[]
+  clubPaymentPlans    ClubPaymentPlan[]
   organizationId       String
   clubYear             String
   personId             String?
@@ -7803,6 +7925,16 @@ model ClubCharge {
   lastRefundedAt     DateTime?
   cancelledAt        DateTime?
   payTokenHash       String?              @unique
+  /// Set only on a part of a payment plan (#2289): the plan, this part's number (from 1) and its due date (YYYY-MM-DD, Central).
+  planId             String?
+  planSequence       Int?
+  dueDate            String?              @db.VarChar(10)
+  /// When the part's pay link was emailed on or after its due date, and when the one late reminder was (#2289).
+  dueEmailSentAt     DateTime?
+  lateReminderSentAt DateTime?
+  /// The outbox messages of those two emails, so the director sees whether each was sent. No foreign key.
+  dueEmailMessageId     String?
+  lateReminderMessageId String?
   createdByAccountId String?
   createdByUserId    String?
   updatedByAccountId String?
@@ -7815,8 +7947,36 @@ model ClubCharge {
   formReply    ClubMadeFormReply?       @relation(fields: [formReplyId], references: [id], onDelete: SetNull)
   cardAttempts ClubCardPaymentAttempt[]
   refunds      ClubChargeRefund[]
+  plan         ClubPaymentPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
 
+  @@unique([planId, planSequence])
   @@index([organizationId, status, createdAt])
+  @@index([rosterMemberId])
+  @@index([status, dueDate])
+}
+
+/// A charge split into dated payments (#2289). Every part is an ordinary `ClubCharge`, paid through its own private link.
+/// `payerEmail` is where the parts' links are sent; it is cleared once no part is waiting to be paid.
+model ClubPaymentPlan {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String?
+  description        String    @db.VarChar(200)
+  totalCents         Int
+  payerPaysCardFee   Boolean   @default(true)
+  payerEmail         String?   @db.VarChar(254)
+  partCount          Int
+  cancelledAt        DateTime?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+  charges      ClubCharge[]
+
+  @@index([organizationId, createdAt])
   @@index([rosterMemberId])
 }
 
@@ -14063,12 +14223,28 @@ model VisitingClubInvite {
   @@index([email])
 }
 
+/// The one shared sign-up link for a club event (#2292), off until staff turn it on. The link is derived from `id` and
+/// `version` and never stored; turning it on again or replacing it raises `version`, so earlier copies stop working.
+model VisitingClubSharedLink {
+  id        String   @id @default(cuid())
+  eventId   String   @unique
+  version   Int      @default(0)
+  enabled   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  requests VisitingClubRequest[]
+}
+
 /// A visiting director's request to register a guest club for one event (#835). Approving creates a guest
 /// `Organization` (`guestEventId` set) and the director's grant, once, in one transaction.
 model VisitingClubRequest {
   id                    String                    @id @default(cuid())
   eventId               String
-  inviteId              String                    @unique
+  /// Exactly one of `inviteId` (a one-person link) and `sharedLinkId` (the event's shared link, #2292) is set.
+  inviteId              String?                   @unique
+  sharedLinkId          String?
   submittedByAccountId  String
   status                VisitingClubRequestStatus @default(PENDING)
   clubName              String
@@ -14091,7 +14267,8 @@ model VisitingClubRequest {
   updatedAt             DateTime                  @updatedAt
 
   event               Event               @relation(fields: [eventId], references: [id], onDelete: Restrict)
-  invite              VisitingClubInvite  @relation(fields: [inviteId], references: [id], onDelete: Restrict)
+  invite              VisitingClubInvite?     @relation(fields: [inviteId], references: [id], onDelete: Restrict)
+  sharedLink          VisitingClubSharedLink? @relation(fields: [sharedLinkId], references: [id], onDelete: Restrict)
   submittedBy         AttendeeAccount     @relation(fields: [submittedByAccountId], references: [id], onDelete: Restrict)
   decidedBy           User?               @relation("VisitingClubRequestDecider", fields: [decidedByUserId], references: [id], onDelete: SetNull)
   createdOrganization Organization?       @relation("VisitingClubRequestCreatedClub", fields: [createdOrganizationId], references: [id], onDelete: SetNull)

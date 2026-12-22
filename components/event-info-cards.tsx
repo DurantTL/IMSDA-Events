@@ -18,6 +18,7 @@ import {
   safeNoticeHref,
   type EventContentTone,
 } from "@/modules/events/content-schemas";
+import { eventWebsiteAnchorId } from "@/modules/events/website";
 
 /** Shown as text beside the icon, so a tone never depends on colour alone. */
 export const eventContentToneLabels: Record<EventContentTone, string> = {
@@ -54,7 +55,10 @@ export function EventInfoCards({
   placement,
   preview = false,
   assetHref,
+  anchors = false,
 }: {
+  /** Give each card the id the event website menu links to (#2288). */
+  anchors?: boolean;
   /** Where an uploaded file is served from, when not the public address (a private preview, #1514). */
   assetHref?: (assetId: string) => string;
   /** Staff preview: an uploaded file has no public address yet, so show its label as text. */
@@ -82,6 +86,7 @@ export function EventInfoCards({
             <section
               className={`event-info-card is-${tone.toLowerCase()}`}
               aria-labelledby={headingId}
+              id={anchors ? eventWebsiteAnchorId(card.id) : undefined}
               key={card.id}
             >
               <header className="event-info-card-heading">
@@ -151,6 +156,7 @@ export function EventInfoCards({
           <section
             className={`event-info-card ${isSteps ? "is-steps" : "is-checklist"}`}
             aria-labelledby={headingId}
+            id={anchors ? eventWebsiteAnchorId(card.id) : undefined}
             key={card.id}
           >
             <header className="event-info-card-heading">
