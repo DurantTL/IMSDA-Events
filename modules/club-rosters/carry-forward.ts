@@ -16,7 +16,7 @@ import {
   carryForwardYears,
   type CarryForwardInput,
 } from "@/modules/club-rosters/carry-forward-domain";
-import { ageOn, calendarDateOf } from "@/modules/club-rosters/domain";
+import { ageOn, calendarDateOf, rosterClassProblem } from "@/modules/club-rosters/domain";
 import { RosterOperationError } from "@/modules/club-rosters/repository";
 
 /**
@@ -235,6 +235,9 @@ export async function carryRosterForward(organizationId: string, input: CarryFor
     for (const source of sources) {
       if (!source.personId || present.has(source.personId)) continue;
       const choice = choices.get(source.id)!;
+      // A class the director chose must be one the club's kind offers (#841); an untouched one carries as it was.
+      const classProblem = rosterClassProblem(clubKind, choice, source);
+      if (classProblem) throw new RosterOperationError("CLASS_NOT_ALLOWED", classProblem);
       if (choice.attendeeType !== source.attendeeType) typeChanged += 1;
       if (choice.attendeeType === "YOUTH" && choice.schoolGrade !== undefined && choice.schoolGrade !== source.schoolGrade) gradesChanged += 1;
       sourceByPerson.set(source.personId, source.id);

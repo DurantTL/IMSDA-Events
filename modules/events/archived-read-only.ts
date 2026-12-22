@@ -28,6 +28,7 @@ const READ_ONLY_POSTS: readonly RegExp[] = [
   /^content\/html-preview$/, // runs the sanitizer over typed text, writes nothing
   /^club-reports\/columns$/, // builds a club report (preview, print, CSV); saving a layout is refused in the handler
   /^attendee-passes\/resolve$/, // looks a pass or confirmation code up, writes nothing
+  /^online-sessions\/[^/]+\/link$/, // shows a saved session link (and audits that it did), changes nothing
   /^forms\/[^/]+\/field-answer-counts$/, // counts submitted answers, writes nothing
   /^general-link\/teams\/[^/]+\/similar-clubs$/, // lists directory clubs a typed name could be, writes nothing
 ];

@@ -9,7 +9,7 @@
  */
 
 import { z } from "zod";
-import { ageOn, clubBaptizedLabels, clubClassLevelLabels, clubRosterAttendeeTypeLabels, clubRosterGenderLabels, clubSchoolGradeLabels, rosterTltCell } from "@/modules/club-rosters/domain";
+import { ageOn, clubBaptizedLabels, anyClubClassLevelLabels, clubRosterAttendeeTypeLabels, clubRosterGenderLabels, clubSchoolGradeLabels, rosterTltCell } from "@/modules/club-rosters/domain";
 import { AGE_BANDS, MONTH_NAMES, canSeeRosterBirthdays, canSeeRosterCharts } from "@/modules/club-roster-charts/domain";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
@@ -55,7 +55,7 @@ export type RosterReportMember = {
   firstName: string;
   lastName: string;
   attendeeType: string;
-  classLevel: keyof typeof clubClassLevelLabels | null;
+  classLevel: keyof typeof anyClubClassLevelLabels | null;
   schoolGrade: keyof typeof clubSchoolGradeLabels | null;
   gender: keyof typeof clubRosterGenderLabels | null;
   role: string | null;
@@ -84,7 +84,7 @@ function cell(member: RosterReportMember, key: RosterReportColumnKey, today: str
     case "firstName": return member.firstName;
     case "lastName": return member.lastName;
     case "memberType": return (clubRosterAttendeeTypeLabels as Record<string, string>)[member.attendeeType] ?? member.attendeeType;
-    case "classLevel": return member.classLevel ? clubClassLevelLabels[member.classLevel] : "";
+    case "classLevel": return member.classLevel ? anyClubClassLevelLabels[member.classLevel] : "";
     case "schoolGrade": return member.schoolGrade ? clubSchoolGradeLabels[member.schoolGrade] : "";
     case "gender": return member.gender ? clubRosterGenderLabels[member.gender] : "";
     case "role": return member.role ?? "";

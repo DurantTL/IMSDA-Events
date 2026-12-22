@@ -119,7 +119,7 @@ export const SYSTEM_SETUP_STEPS: Record<SystemSetupId, SetupHelp> = {
     steps: [
       "In the Square Developer Dashboard, open the application, then Webhooks, then Subscriptions, and add an endpoint (switch to the matching Sandbox or Production view first).",
       "For the notification URL use the site's address followed by /api/webhooks/square. It must match the app's own address exactly.",
-      "Subscribe to these events: payment.created, payment.updated, refund.created and refund.updated.",
+      "Subscribe to these events: payment.created, payment.updated, refund.created and refund.updated. Also subscribe to dispute.created and dispute.state.updated so card disputes are recorded.",
       "Copy the endpoint's Signature key. " + NEVER_SHARE,
       `${ADD_IN_XCLOUD} the signature key setting listed below. SQUARE_WEBHOOK_NOTIFICATION_URL is only needed if it differs from the address built from APP_BASE_URL.`,
       REDEPLOY,

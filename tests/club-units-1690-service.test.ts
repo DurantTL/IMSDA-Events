@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
     clubOptionalFeature: { findUnique: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
     clubUnit: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), updateMany: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
+    clubUnitScore: { count: vi.fn(), groupBy: vi.fn() },
   };
   return { prisma, writeAuditLog: vi.fn() };
 });
@@ -48,6 +49,8 @@ beforeEach(() => {
   mocks.prisma.clubUnit.deleteMany.mockResolvedValue({ count: 1 });
   mocks.prisma.clubRosterMember.findFirst.mockResolvedValue({ id: "m1", unitId: null });
   mocks.prisma.clubRosterMember.count.mockResolvedValue(3);
+  mocks.prisma.clubUnitScore.count.mockResolvedValue(0);
+  mocks.prisma.clubUnitScore.groupBy.mockResolvedValue([]);
 });
 
 describe("switching units on and off", () => {
@@ -90,7 +93,9 @@ describe("reading units", () => {
       { id: "m3", attendeeType: "ADULT", status: "ACTIVE", unitId: null, person: { firstName: "Dana", lastName: "Sample" } },
       { id: "m4", attendeeType: "YOUTH", status: "INACTIVE", unitId: "u1", person: { firstName: "Old", lastName: "Member" } },
     ]);
+    mocks.prisma.clubUnitScore.groupBy.mockResolvedValue([{ unitId: "u1", _count: { _all: 4 } }]);
     const result = (await loadClubUnits("club-1", director, now))!;
+    expect(Object.fromEntries(result.units.map((unit) => [unit.id, unit.scoreCount]))).toEqual({ u1: 4, u2: 0 });
     expect(mocks.prisma.clubUnit.findMany.mock.calls[0]![0].where).toEqual({ organizationId: "club-1", clubYear: "2026-27" });
     expect(mocks.prisma.clubRosterMember.findMany.mock.calls[0]![0].where).toEqual({ organizationId: "club-1", clubYear: "2026-27", status: { not: "REMOVED" } });
     expect(result.units.map((unit) => unit.name)).toEqual(["Blue Hawks", "Red Hawks"]);
@@ -184,6 +189,15 @@ describe("deleting a unit", () => {
     expect(mocks.prisma.clubRosterMember.delete).not.toHaveBeenCalled();
     expect(mocks.prisma.clubRosterMember.deleteMany).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_UNIT_DELETED", metadata: { membersUnassigned: 3 } });
+    // A club that never scored has no scoresDeleted in its audit entry.
+    expect(mocks.writeAuditLog.mock.calls[0]![0].metadata).not.toHaveProperty("scoresDeleted");
+  });
+
+  it("counts the unit scores (#494) that go with the unit in the audit", async () => {
+    mocks.prisma.clubUnitScore.count.mockResolvedValue(9);
+    await deleteClubUnit("club-1", "unit-1", actor, now);
+    expect(mocks.prisma.clubUnitScore.count).toHaveBeenCalledWith({ where: { unitId: "unit-1" } });
+    expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ metadata: { membersUnassigned: 3, scoresDeleted: 9 } });
   });
 
   it("refuses another club's unit and a switched-off feature", async () => {

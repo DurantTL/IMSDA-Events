@@ -16,6 +16,11 @@ export function noonUtc(calendarDate: string): Date {
   return new Date(`${calendarDate}T12:00:00.000Z`);
 }
 
+/** Whether a stored instant is the noon UTC that stands for "no time chosen". */
+export function isNoTimeChosen(instant: Date): boolean {
+  return instant.getUTCHours() === 12 && instant.getUTCMinutes() === 0 && instant.getUTCSeconds() === 0 && instant.getUTCMilliseconds() === 0;
+}
+
 /** The instant for a calendar day at a wall-clock time in a time zone; noon UTC when no (valid) time is given. */
 export function eventInstant(calendarDate: string, time: string | null | undefined, timeZone: string): Date {
   if (!time || !timeOfDayPattern.test(time)) return noonUtc(calendarDate);
@@ -38,7 +43,7 @@ export function localClockTime(date: Date, timeZone: string): string {
  * "no time chosen" value and stays noon UTC, so saving an older event does not shift it.
  */
 export function keepClockTime(existing: Date, existingTimeZone: string, newCalendarDate: string, newTimeZone: string): Date {
-  if (existing.getUTCHours() === 12 && existing.getUTCMinutes() === 0 && existing.getUTCSeconds() === 0 && existing.getUTCMilliseconds() === 0) {
+  if (isNoTimeChosen(existing)) {
     return noonUtc(newCalendarDate);
   }
   return eventInstant(newCalendarDate, localClockTime(existing, existingTimeZone), newTimeZone);

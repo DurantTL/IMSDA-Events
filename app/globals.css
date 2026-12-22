@@ -7316,7 +7316,7 @@ body:has(> [data-shared-top-bar] + .auth-page) > [data-shared-top-bar] {
 .attendee-hub-registration-card li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; border-radius: 9px; background: #f7fafb; padding: 9px 11px; font-size: max(var(--type-body-floor, 0px), 0.7rem); }
 .attendee-hub-registration-card li small { display: flex; gap: 4px; align-items: center; color: var(--muted); font-size: max(var(--type-floor, 0px), 0.58rem); }
 .attendee-hub-pass-details { border-top: 1px solid #edf2f4; padding-top: 9px; }
-.attendee-hub-pass-details > summary { display: flex; gap: 7px; align-items: center; width: fit-content; cursor: pointer; color: var(--imsda-purple); font-size: max(var(--type-body-floor, 0px), 0.66rem); font-weight: 750; }
+.attendee-hub-pass-details > summary { display: flex; gap: 7px; align-items: center; min-height: 44px; width: fit-content; cursor: pointer; color: var(--imsda-purple); font-size: max(var(--type-body-floor, 0px), 0.66rem); font-weight: 750; }
 .attendee-hub-pass-details .public-attendee-pass-grid { margin-top: 12px; }
 .attendee-hub-pass-details .public-attendee-pass { padding: 10px; }
 .attendee-hub-pass-details .public-attendee-pass img { width: min(100%, 220px); height: auto; }
@@ -12534,6 +12534,9 @@ details.honor-seat-override > summary { cursor: pointer; font-weight: 700; displ
 @media (min-width: 801px) {
   .account-header-identity { max-width: 34ch; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
 }
+/* The attendee event page's header (#86): its back link drops to its own line on a phone instead of scrolling the page. */
+.attendee-event-hub .public-registration-header-inner { flex-wrap: wrap; row-gap: 4px; }
+.attendee-event-hub .public-registration-header-inner > .text-button { margin-left: auto; }
 /* The IMAdventist descriptor is a second line of text; on a phone it crowds header back links (#1549). The link keeps its aria-label.
    (The account shell's bar is the shared top bar, which keeps the section name under the logo on a phone: shared-top-bar.module.css.) */
 @media (max-width: 420px) {

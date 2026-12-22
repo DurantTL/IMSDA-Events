@@ -296,7 +296,10 @@ export function retentionCleanupFields(key: string, run: JobRun, readAt: Date): 
   // Uploaded form files (#151) were added to this row later, so an older run without the count still reads as before.
   const formUploads = num(run.summary, "formUploads");
   const files = formUploads === null ? "" : ` ${formUploads} uploaded form files past their retention year were deleted.`;
-  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}`);
+  // The attendee event tools (#87) were added later still.
+  const tools = counts(run, ["sharedCards", "meetings", "profiles", "reports"]);
+  const events = tools ? ` ${tools.sharedCards} shared cards, ${tools.meetings} meeting requests, ${tools.profiles} networking profiles and ${tools.reports} safety reports were deleted.` : "";
+  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}${events}`);
 }
 
 /** Under 10% free is attention, under 20% is watch. Only a percentage and a size are ever shown, never the path. */

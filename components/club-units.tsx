@@ -223,6 +223,7 @@ function UnitCard({ organizationId, unit, people, unplaced, onDeleted }: { organ
         title={`Delete ${unit.name}?`}
       >
         <p>{`This deletes the unit. Its ${unit.members.length === 1 ? "1 member is" : `${unit.members.length} members are`} not deleted: they stay on your roster and become unplaced. The change is recorded.`}</p>
+        {unit.scoreCount > 0 && <p>{`It also deletes the ${unit.scoreCount === 1 ? "1 score" : `${unit.scoreCount} scores`} this unit has earned at meetings, and the unit rankings change to match.`}</p>}
       </ConfirmDialog>
     </li>
   );
