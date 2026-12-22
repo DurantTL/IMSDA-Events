@@ -1,5 +1,6 @@
 ALTER TYPE "MessageTemplateKey" ADD VALUE 'PARENT_SIGNUP_RECEIVED';
 ALTER TYPE "MessageTemplateKey" ADD VALUE 'PARENT_SIGNUP_DECLINED';
+ALTER TYPE "MessageTemplateKey" ADD VALUE 'PARENT_SIGNUPS_HELD';
 
 -- Parent sign-up for a club on an event, with director approval (#485).
 CREATE TYPE "ClubParentSubmissionStatus" AS ENUM ('PENDING', 'APPROVED', 'DECLINED');

@@ -59,8 +59,10 @@ export default async function ClubAssignmentsPage({
       />
       {parentSignups.items.length > 0 && (
         <section aria-labelledby="parent-signups-heading" className="public-manage-card">
-          <h2 id="parent-signups-heading">Parent sign-ups</h2>
-          <p className="field-help">Directors decide these. You can override a decision; the reason is recorded.</p>
+          <div className="public-manage-card-heading">
+            <h2 id="parent-signups-heading">Parent sign-ups</h2>
+            <p>Directors decide these. You can override a decision; the reason is recorded.</p>
+          </div>
           <ParentSignupQueue eventId={event.id} items={parentSignups.items} mode="staff" multipleTeams={parentSignups.multipleTeams} teamsByClub={parentSignups.teamsByClub} />
         </section>
       )}

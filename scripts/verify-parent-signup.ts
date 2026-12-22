@@ -59,6 +59,9 @@ async function cleanup() {
     prisma.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" ENABLE TRIGGER "RegistrationOperation_immutable"'),
   ]);
   await prisma.auditLog.deleteMany({ where: { OR: [{ eventId: { in: eventIds } }, { actorUserId: staffUserId }] } });
+  const heldKeys = eventIds.map((id) => `parent-signup-held:${id}`);
+  await prisma.messageOutbox.deleteMany({ where: { OR: heldKeys.map((key) => ({ idempotencyKey: { startsWith: `${key}:` } })) } });
+  await prisma.adminAlertFeedItem.deleteMany({ where: { occurrenceKey: { in: heldKeys } } });
   await prisma.clubRegistrationDraft.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.clubEventRegistration.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.registration.deleteMany({ where: { eventId: { in: eventIds } } });
@@ -372,6 +375,30 @@ async function main() {
   const afterFilled = (await review.getDirectorQueue(registeredClub, eventId)).items.find((item) => item.id === filled.id)!;
   await review.decideSubmission({ eventId }, afterFilled.id, { decision: "DECLINE", revision: afterFilled.revision, reason: "Synthetic override reason" }, conference, now);
   assert(await seated() === seatedBefore, "declining answers never removes a child the director put on");
+
+  // Held sign-ups: once an event has ended the system administrators are told once, with counts only.
+  const notice = await import("../modules/parent-signups/held-notice");
+  const held = async (status: "DECLINED" | "PENDING") => prisma.clubParentSubmission.count({ where: { eventId, status } });
+  const [declined, pending] = [await held("DECLINED"), await held("PENDING")];
+  assert(declined + pending > 0, "the event holds sign-ups");
+  await notice.sendDueHeldSignupNotices(now);
+  const told = () => prisma.messageOutbox.findMany({ where: { idempotencyKey: { startsWith: `parent-signup-held:${eventId}:` } } });
+  assert((await told()).length === 0, "nothing while the event has not ended");
+  const afterEnd = new Date("2026-12-08T15:00:00Z");
+  await Promise.all([notice.sendDueHeldSignupNotices(afterEnd), notice.sendDueHeldSignupNotices(afterEnd)]);
+  const admins = await prisma.user.count({ where: { globalRole: "SYSTEM_ADMIN", accountStatus: "ACTIVE", NOT: { credential: { is: { disabledAt: { not: null } } } } } });
+  const messages = await told();
+  assert(messages.length === admins && messages.some((message) => message.accountUserId === staffUserId), "one for each active system administrator, even with two sweeps at once");
+  for (const message of messages) {
+    assert(message.bodyTextSnapshot.includes(`Declined: ${declined}`) && message.bodyTextSnapshot.includes(`Still waiting for a director: ${pending}`), "the two counts");
+    assert(message.bodyTextSnapshot.includes(notice.heldSignupsPath(eventId)), "a link to where they can be seen");
+    for (const hidden of ["Psumember", "Existing", "Psu Guardian", "Psu Parent", `${P}-guardian`, `${P}-parent`, registeredClub, draftClub]) {
+      assert(!message.bodyTextSnapshot.includes(hidden) && !message.subjectSnapshot.includes(hidden), `the notice must not carry ${hidden}`);
+    }
+  }
+  await notice.sendDueHeldSignupNotices(afterEnd);
+  assert((await told()).length === admins, "never a second notice for an event");
+  console.log("ok  held sign-ups: system administrators told once after the event, counts only");
 
   // Turning sign-up off stops invitations; taking the child off the roster erases them.
   const beforeOff = await invite(registeredClub, member.id);

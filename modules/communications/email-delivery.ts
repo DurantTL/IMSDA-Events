@@ -2015,8 +2015,8 @@ async function prepareAccountEmailBody(
   if (input.templateKey === "CLUB_MADE_FORM_REPLY") {
     return { bodyText: input.bodyText };
   }
-  // Parent sign-up not approved (#485): no sentinel; never rewrite anything in it.
-  if (input.templateKey === "PARENT_SIGNUP_DECLINED") {
+  // Parent sign-up not approved, and the held sign-ups notice (#485): no sentinel; never rewrite anything in it.
+  if (input.templateKey === "PARENT_SIGNUP_DECLINED" || input.templateKey === "PARENT_SIGNUPS_HELD") {
     return { bodyText: input.bodyText };
   }
   // Baptism follow-up notice (#1680): names, the club, the event and its dates only, no sentinel; never rewrite anything in it.

@@ -766,6 +766,7 @@ enum MessageTemplateKey {
   PARENT_SIGNUP_RECEIVED
   /// A parent's sign-up was declined (#485).
   PARENT_SIGNUP_DECLINED
+  PARENT_SIGNUPS_HELD
 }
 
 enum MessageTemplateStatus {

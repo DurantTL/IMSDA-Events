@@ -21,6 +21,7 @@ import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEna
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
+import { sendDueHeldSignupNotices } from "@/modules/parent-signups/held-notice";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
 import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
@@ -457,6 +458,12 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Parent sign-ups never approved (#485): after an event ends the system administrators are told once, counts only.
+    // Safe on every sweep. Its failure must not make a successful sweep look failed.
+    const heldSignupNotices = await sendDueHeldSignupNotices().catch((error) => {
+      logError("The held parent sign-up notice step failed after a successful outbox sweep", error);
+      return null;
+    });
     return Response.json({
       sweptEventCount: result.sweptEventIds.length,
       sweptAccountMessages: result.sweptAccountMessages,
@@ -483,6 +490,7 @@ async function postHandler(request: Request) {
       clubDraftReminders,
       clubCalendarReminders,
       healthSnapshots,
+      heldSignupNotices,
       healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,
