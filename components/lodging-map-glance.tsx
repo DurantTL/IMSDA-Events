@@ -43,12 +43,15 @@ export function RoomMarksKey({ ground }: { ground: boolean }) {
   );
 }
 
-/** A building's rooms at a glance: one bar split by state. The counts are in words beside it, so colour is not the only signal. */
+/** A building's rooms at a glance: one bar split by state, with the counts in words under it, so colour is not the only signal. */
 export function RoomsBar({ units }: { units: ReadonlyArray<Pick<UnitCard, "status">> }) {
   const parts = glance(units);
   return (
-    <span className={styles.bar} aria-hidden="true">
-      {parts.map((part) => <span key={part.kind} data-kind={part.kind} style={{ flexGrow: part.count }} />)}
+    <span className={styles.glance}>
+      <span className={styles.bar} aria-hidden="true">
+        {parts.map((part) => <span key={part.kind} data-kind={part.kind} style={{ flexGrow: part.count }} />)}
+      </span>
+      <span className={styles.words}>{glanceText(parts)}</span>
     </span>
   );
 }
@@ -59,7 +62,6 @@ export function PinPreview({ id, name, units }: { id: string; name: string; unit
     <span id={id} role="tooltip" className={styles.preview}>
       <strong>{name}</strong>
       <RoomsBar units={units} />
-      <span>{glanceText(glance(units))}</span>
     </span>
   );
 }

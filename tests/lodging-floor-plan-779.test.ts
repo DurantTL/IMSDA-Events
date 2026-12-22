@@ -206,6 +206,8 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(document.activeElement).toBe(cell);
     expect(container.querySelector('section[aria-label="Selected room"]')!.textContent).toContain("Found: Pat Sample");
     expect(container.querySelector('figure button[data-found="true"]')!.textContent).toContain("Boys Dorm");
+    expect(container.querySelector('[role="search"]')!.textContent).toContain("Pat Sample is in Boys Dorm, 101");
+    expect(cell.textContent).toContain("the guest you searched for is here");
     // Choosing another room by hand drops the mark.
     await click(byText(container, "102Held"));
     expect(container.querySelector("[data-found]")).toBeNull();
@@ -220,7 +222,8 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(tip.textContent).toContain("1 partly filled");
     expect(tip.textContent).toContain("1 held");
     expect(pin.getAttribute("aria-describedby")).toBe(tip.id);
-    await act(async () => { pin.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    // Escape works wherever focus is, as when the card was opened by hovering.
+    await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(container.querySelector('[role="tooltip"]')).toBeNull();
   });
 

@@ -1118,8 +1118,10 @@ Both Map views have the same extras, built from what the Assignments view alread
 - **Find a guest.** The box opens the whole list on focus and narrows by name, confirmation code or room as you type.
   "Show" opens that building and floor, moves focus to the room and marks the guest.
 - **Pin preview.** Hovering or focusing a pin shows the building's rooms by state as a bar and in words; Escape closes it.
+  The card lets the pointer through so neighbouring pins stay reachable; the same counts are in the building list.
 - **Room icons** on the floor plan (people placed, needs ground floor, held, unavailable, over capacity, special use) with
   a key. The ground-floor icon follows the same sensitive-information permission as Assignments.
-- A bar of rooms by state under each building in the list and on each floor plan tab.
+- A bar of rooms by state, with the counts in words, under each building in the list and on each floor plan tab.
+- The guest mark and its "is in" line go away once the guest is moved out of that room.
 
 Helpers are in `modules/lodging/map-find.ts`.

@@ -2,9 +2,10 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { RoomMarksKey } from "@/components/lodging-map-glance";
 import { LodgingMapFind } from "@/components/lodging-map-find";
 import type { OccupantCard, PersonCard, UnitCard } from "@/modules/lodging/assignment-view";
-import { buildFindEntries, filterFindEntries, glance, glanceText, roomMarks } from "@/modules/lodging/map-find";
+import { buildFindEntries, filterFindEntries, foundLine, glance, glanceText, roomMarks, stillThere } from "@/modules/lodging/map-find";
 
 // Find a guest, room icons and the rooms-at-a-glance counts on the staff Map views (#779).
 
@@ -56,8 +57,27 @@ describe("room icons and the rooms at a glance (#779)", () => {
   });
   it("counts rooms by state and leaves out rooms that never take guests", () => {
     const parts = glance([{ status: "AVAILABLE" }, { status: "AVAILABLE" }, { status: "OVER" }, { status: "HELD" }, { status: "NOT_ASSIGNABLE" }]);
-    expect(glanceText(parts)).toBe("2 open, 1 full, 1 held");
+    expect(glanceText(parts)).toBe("2 open, 1 over capacity, 1 held");
     expect(glanceText(glance([{ status: "NOT_ASSIGNABLE" }]))).toBe("No rooms take guests");
+  });
+});
+
+describe("the found mark (#779)", () => {
+  it("stays only while the guest is still in that room", () => {
+    const sought = { occupantKey: "p1", unitId: "u1" };
+    expect(stillThere(groups, sought)).toEqual(sought);
+    expect(foundLine(groups, sought)).toBe("Pat Sample is in Boys Dorm, 101");
+    const moved = [{ key: "boys", name: "Boys Dorm", units: [unit("u1", "101"), unit("u2", "102", { occupants: [occupant()] })] }];
+    expect(stillThere(moved, sought)).toBeNull();
+    expect(foundLine(moved, stillThere(moved, sought))).toBeNull();
+  });
+  it("leaves the ground-floor icon out of the key for staff who may not see the flag", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => root.render(createElement(RoomMarksKey, { ground: false })));
+    expect(container.textContent).toContain("People placed");
+    expect(container.textContent).not.toContain("ground floor");
+    act(() => root.unmount());
   });
 });
 
@@ -86,6 +106,24 @@ describe("LodgingMapFind (#779)", () => {
     expect(container.querySelectorAll("li")).toHaveLength(14);
     act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(container.querySelector("ul")).toBeNull();
+  });
+  it("moves focus to the first new guest after Show more, and closes on a click elsewhere but not inside", () => {
+    const { container, input } = mount();
+    act(() => input.focus());
+    act(() => [...container.querySelectorAll("button")].find((button) => button.textContent?.startsWith("Show more"))!.click());
+    expect(document.activeElement).toBe(container.querySelectorAll("li")[8]);
+    act(() => (container.querySelector("li span") as HTMLElement).click());
+    expect(container.querySelector("ul")).not.toBeNull();
+    act(() => document.body.click());
+    expect(container.querySelector("ul")).toBeNull();
+  });
+  it("says why the list is empty when nobody has asked for lodging", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root!.render(createElement(LodgingMapFind, { entries: [], onFind: vi.fn() })));
+    act(() => container.querySelector("input")!.focus());
+    expect(container.textContent).toContain("No one has asked for lodging yet");
   });
   it("hands the chosen room to the map and closes the list", () => {
     const { container, input, onFind } = mount();

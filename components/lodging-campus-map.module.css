@@ -29,7 +29,8 @@
 /* The pin's spot on the picture: the pin is centred on the point, and its preview card hangs above or below it. */
 .pinSpot { position: absolute; transform: translate(-50%, -50%); display: flex; }
 .pinSpot[data-preview="true"] { z-index: 2; }
-.previewSlot { position: absolute; }
+/* The preview lets the pointer through, so a neighbouring pin under it can still be hovered and clicked. */
+.previewSlot { position: absolute; pointer-events: none; }
 .pinSpot[data-drop="down"] .previewSlot { top: 100%; padding-top: 4px; }
 .pinSpot[data-drop="up"] .previewSlot { bottom: 100%; padding-bottom: 4px; }
 .pinSpot[data-side="middle"] .previewSlot { left: 50%; transform: translateX(-50%); }
@@ -45,7 +46,7 @@
 }
 .pin:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 /* The building holding the guest that was searched for. */
-.pin[data-found] { outline: 4px solid var(--imsda-navy); outline-offset: 3px; }
+.pin[data-found] { box-shadow: 0 0 0 4px var(--imsda-navy); }
 .pinName { font-weight: 700; text-align: center; }
 .pinMark { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 

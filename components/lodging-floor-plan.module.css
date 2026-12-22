@@ -46,7 +46,7 @@
 .cell[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
 .cellName { font-weight: 700; }
 /* The room holding the guest that was searched for. */
-.cell[data-found] { outline: 4px solid var(--imsda-navy); outline-offset: 2px; }
+.cell[data-found] { box-shadow: 0 0 0 4px var(--imsda-navy); }
 .tabBar { display: flex; align-self: stretch; min-width: 8rem; }
 .cellStatus { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 

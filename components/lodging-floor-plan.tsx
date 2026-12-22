@@ -8,7 +8,7 @@ import { LodgingMapFind } from "@/components/lodging-map-find";
 import { RoomMarks, RoomMarksKey, RoomsBar } from "@/components/lodging-map-glance";
 import { MapPin } from "@/components/lodging-map-pin";
 import { Room, RoomMessage, unitLabel, useRoomTools } from "@/components/lodging-map-room-panel";
-import { buildFindEntries, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
+import { buildFindEntries, foundLine, stillThere, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
 import type { UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 import { buildFloorPlanView, buildingStatusLabels, buildingStatusMarks, unitStatusLabels, type FloorPlanBody, type FloorPlanTab, type FloorPlanView } from "@/modules/lodging/map-model";
 
@@ -34,6 +34,7 @@ function Cells({ units, label, selectedId, foundId, onChoose }: { units: UnitCar
             <span className={styles.cellName}>{unit.name}</span>
             <span className={styles.cellStatus}>{unitStatusLabels[unit.status]}</span>
             <RoomMarks unit={unit} />
+            {foundId === unit.eventUnitId ? <span className="sr-only">, the guest you searched for is here</span> : null}
           </button>
         </li>
       ))}
@@ -128,7 +129,9 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
     setTabKey(entry.key);
     window.setTimeout(() => main.current?.scrollIntoView?.({ block: "nearest" }), 0);
   };
-  const [found, setFound] = useState<{ occupantKey: string; unitId: string } | null>(null);
+  const [sought, setFound] = useState<{ occupantKey: string; unitId: string } | null>(null);
+  // The mark follows the current view: once the guest is moved out of that room it goes.
+  const found = stillThere(plan.groups, sought);
   const find = (entry: FindEntry, place: FindPlace) => {
     const target = plan.tabs.find((candidate) => candidate.units.some((unit) => unit.eventUnitId === place.unitId));
     if (!target) return;
@@ -164,7 +167,7 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
         {statusOrder.map((status) => <li key={status}><span className={styles.swatch} data-status={status} aria-hidden="true" />{unitStatusLabels[status]}: {plan.statusCounts[status]}</li>)}
       </ul>
       <RoomMarksKey ground={plan.canSeeSensitive} />
-      <LodgingMapFind entries={buildFindEntries(plan.groups, plan.people)} onFind={find} />
+      <LodgingMapFind entries={buildFindEntries(plan.groups, plan.people)} found={foundLine(plan.groups, found)} onFind={find} />
       <div className={shared.layout}>
         <div className={styles.plan}>
           <div className={picture ? styles.withPicture : undefined}>

@@ -59,6 +59,25 @@ export function filterFindEntries(entries: readonly FindEntry[], term: string): 
   });
 }
 
+type Sought = { occupantKey: string; unitId: string };
+
+/** The searched-for guest, only while the current view still has them in that room. */
+export function stillThere(groups: readonly Group[], sought: Sought | null): Sought | null {
+  if (!sought) return null;
+  const unit = groups.flatMap((group) => group.units).find((candidate) => candidate.eventUnitId === sought.unitId);
+  return unit?.occupants.some((occupant) => occupant.occupantKey === sought.occupantKey) ? sought : null;
+}
+
+/** "Pat Sample is in Boys Dorm, 101", or null. */
+export function foundLine(groups: readonly Group[], found: Sought | null): string | null {
+  for (const group of found ? groups : []) {
+    const unit = group.units.find((candidate) => candidate.eventUnitId === found!.unitId);
+    const occupant = unit?.occupants.find((candidate) => candidate.occupantKey === found!.occupantKey);
+    if (unit && occupant) return `${occupant.name} is in ${group.name}, ${unit.name}`;
+  }
+  return null;
+}
+
 export type RoomMarkKind = "PEOPLE" | "GROUND" | "HELD" | "UNAVAILABLE" | "OVER" | "SPECIAL";
 
 export const roomMarkLabels: Record<RoomMarkKind, string> = {
@@ -84,17 +103,18 @@ export function roomMarks(unit: UnitCard): { people: number; marks: RoomMarkKind
   return { people, marks };
 }
 
-export type GlanceKind = "open" | "partly" | "full" | "held" | "off";
+export type GlanceKind = "open" | "partly" | "full" | "over" | "held" | "off";
 
-export const glanceLabels: Record<GlanceKind, string> = { open: "open", partly: "partly filled", full: "full", held: "held", off: "unavailable" };
+export const glanceLabels: Record<GlanceKind, string> = { open: "open", partly: "partly filled", full: "full", over: "over capacity", held: "held", off: "unavailable" };
 
 /** How many of a building's rooms are in each state, leaving out rooms that never take guests. */
 export function glance(units: ReadonlyArray<Pick<UnitCard, "status">>): Array<{ kind: GlanceKind; count: number }> {
-  const counts: Record<GlanceKind, number> = { open: 0, partly: 0, full: 0, held: 0, off: 0 };
+  const counts: Record<GlanceKind, number> = { open: 0, partly: 0, full: 0, over: 0, held: 0, off: 0 };
   for (const unit of units) {
     if (unit.status === "AVAILABLE") counts.open += 1;
     else if (unit.status === "PARTIAL") counts.partly += 1;
-    else if (unit.status === "FULL" || unit.status === "OVER") counts.full += 1;
+    else if (unit.status === "FULL") counts.full += 1;
+    else if (unit.status === "OVER") counts.over += 1;
     else if (unit.status === "HELD") counts.held += 1;
     else if (unit.status === "UNAVAILABLE") counts.off += 1;
   }

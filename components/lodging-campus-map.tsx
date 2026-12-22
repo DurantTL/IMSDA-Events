@@ -7,7 +7,7 @@ import { LodgingMapFind } from "@/components/lodging-map-find";
 import { RoomsBar } from "@/components/lodging-map-glance";
 import { MapPin } from "@/components/lodging-map-pin";
 import { Room, RoomMessage, useRoomTools } from "@/components/lodging-map-room-panel";
-import { buildFindEntries, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
+import { buildFindEntries, foundLine, stillThere, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
 import { buildCampusMapView, buildingStatusLabels, buildingStatusMarks, type BuildingMapStatus, type CampusMapView, type MapBuilding } from "@/modules/lodging/map-model";
 
 /**
@@ -31,12 +31,14 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
   const selected = map.buildings.find((building) => building.key === selectedKey) ?? null;
   const placed = map.buildings.filter((building) => building.point);
   const countOf = (status: BuildingMapStatus) => map.buildings.filter((building) => building.status === status).length;
-  const [found, setFound] = useState<{ occupantKey: string; buildingKey: string; unitId: string } | null>(null);
+  const [sought, setFound] = useState<{ occupantKey: string; unitId: string } | null>(null);
   const panel = useRef<HTMLElement | null>(null);
+  // The mark follows the current view: once the guest is moved out of that room it goes.
+  const found = stillThere(map.buildings, sought);
   const choose = (key: string) => { setFound(null); setSelectedKey((current) => (current === key ? null : key)); };
   const find = (entry: FindEntry, place: FindPlace) => {
     setSelectedKey(place.buildingKey);
-    setFound({ occupantKey: entry.occupantKey, buildingKey: place.buildingKey, unitId: place.unitId });
+    setFound({ occupantKey: entry.occupantKey, unitId: place.unitId });
     // The building's panel has to be drawn before its room can take focus.
     window.setTimeout(() => {
       const heading = panel.current?.querySelector<HTMLElement>(`[data-unit="${place.unitId}"] h3`);
@@ -55,7 +57,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
       <ul className={styles.legend} aria-label="Building status key">
         {statusOrder.map((status) => <li key={status}><span className={styles.swatch} data-status={status} aria-hidden="true" />{buildingStatusLabels[status]}: {countOf(status)}</li>)}
       </ul>
-      <LodgingMapFind entries={buildFindEntries(map.buildings, map.people)} onFind={find} />
+      <LodgingMapFind entries={buildFindEntries(map.buildings, map.people)} found={foundLine(map.buildings, found)} onFind={find} />
       <div className={styles.layout}>
         <div className={styles.mapColumn}>
           <figure className={`${styles.figure} ${styles.mapOnly}`}>
@@ -68,7 +70,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
                 label={`${building.name} ${buildingStatusMarks[building.status]}: ${buildingSummary(building)}`}
                 point={building.point!}
                 pressed={selectedKey === building.key}
-                found={found?.buildingKey === building.key}
+                found={building.units.some((unit) => unit.eventUnitId === found?.unitId)}
                 units={building.units}
                 onClick={() => choose(building.key)}
               />

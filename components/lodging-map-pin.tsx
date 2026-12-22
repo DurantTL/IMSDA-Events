@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import styles from "@/components/lodging-campus-map.module.css";
 import { PinPreview } from "@/components/lodging-map-glance";
 import type { UnitCard } from "@/modules/lodging/assignment-view";
@@ -8,8 +8,8 @@ import { buildingStatusMarks, type BuildingMapStatus } from "@/modules/lodging/m
 import type { MapPoint } from "@/modules/lodging/map-layout";
 
 /**
- * A building's pin on a campus picture (#779). Hovering or focusing it shows its rooms at a glance; the card stays while
- * the pointer is over it and Escape closes it. It opens away from the nearest edges so it stays inside the picture.
+ * A building's pin on a campus picture (#779). Hovering or focusing it shows its rooms at a glance; Escape closes the card.
+ * The card opens away from the nearest edges so it stays inside the picture, and the same counts are in the building list.
  */
 export function MapPin({ name, status, label, point, pressed, found, units, onClick }: {
   name: string;
@@ -24,6 +24,13 @@ export function MapPin({ name, status, label, point, pressed, found, units, onCl
 }) {
   const [preview, setPreview] = useState(false);
   const id = useId();
+  // Escape closes the preview wherever focus is, including when it was opened by hovering.
+  useEffect(() => {
+    if (!preview) return undefined;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setPreview(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [preview]);
   return (
     <div
       className={styles.pinSpot}
@@ -33,7 +40,6 @@ export function MapPin({ name, status, label, point, pressed, found, units, onCl
       data-drop={point.y < 45 ? "down" : "up"}
       onMouseEnter={() => setPreview(true)}
       onMouseLeave={() => setPreview(false)}
-      onKeyDown={(event) => { if (event.key === "Escape") setPreview(false); }}
     >
       <button
         type="button"
