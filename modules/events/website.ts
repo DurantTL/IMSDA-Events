@@ -17,7 +17,7 @@ import {
 export const EVENT_WEBSITE_MENU_LIMIT = 6;
 export const EVENT_WEBSITE_LABEL_MAX = 30;
 
-export const eventWebsiteMenuTypes = ["REGISTER", "HELP", "SECTION", "URL"] as const;
+export const eventWebsiteMenuTypes = ["REGISTER", "HELP", "SECTION", "PAGE", "URL"] as const;
 export type EventWebsiteMenuType = (typeof eventWebsiteMenuTypes)[number];
 
 export const eventWebsiteMenuItemSchema = z.object({
@@ -25,11 +25,14 @@ export const eventWebsiteMenuItemSchema = z.object({
     .min(1, "Give the menu item a label.")
     .max(EVENT_WEBSITE_LABEL_MAX, `Keep the label to ${EVENT_WEBSITE_LABEL_MAX} characters or fewer.`),
   type: z.enum(eventWebsiteMenuTypes),
-  /** The section heading for SECTION, the web address for URL, otherwise empty. */
+  /** The section heading for SECTION, the page id for PAGE, the web address for URL, otherwise empty. */
   value: z.string().trim().max(500).default(""),
 }).strict().superRefine((item, context) => {
   if (item.type === "SECTION" && !item.value) {
     context.addIssue({ code: "custom", path: ["value"], message: "Choose a section on the page." });
+  }
+  if (item.type === "PAGE" && !item.value) {
+    context.addIssue({ code: "custom", path: ["value"], message: "Choose a page." });
   }
   if (item.type === "URL" && !externalUrlSchema.safeParse(item.value).success) {
     context.addIssue({ code: "custom", path: ["value"], message: "Enter a complete http:// or https:// web address." });
@@ -94,22 +97,43 @@ export function menuSectionNote(title: string, sections: Array<EventWebsiteSecti
     : "Won't appear until the section is published.";
 }
 
-export type EventWebsiteLink = { label: string; href: string; external: boolean };
+/** Why a page item will not show on the public website, for the staff editor; null when it will. */
+export function menuPageNote(pageId: string, pages: ReadonlyArray<{ id: string; isPublished: boolean }>) {
+  const page = pages.find((entry) => entry.id === pageId);
+  if (!page) return "That page was removed, so this item won't appear. Choose another page or remove the item.";
+  return page.isPublished ? null : "Won't appear until the page is published.";
+}
+
+export type EventWebsiteLink = { label: string; href: string; external: boolean; current?: "page" };
 
 /**
  * The menu as links for one page. `targets` holds where Registration and Help are on this page (null when the page has
- * no such part). An item whose section is not on the page is left out.
+ * no such part). An item whose section is not on the page is left out, and so is an item for a page that is not in
+ * `pages.list` (the caller passes only the pages that can be opened). `base` is the event page's address when the menu is
+ * drawn somewhere else, so its in-page links still lead there.
  */
 export function resolveEventWebsiteMenu(
   menu: EventWebsiteMenuItem[],
   sections: Array<EventWebsiteSection & { id: string }>,
   targets: { registerHref: string; helpHref: string | null },
+  pages: {
+    list?: ReadonlyArray<{ id: string; slug: string }>;
+    hrefFor?: (pageSlug: string) => string;
+    currentPageId?: string;
+    base?: string;
+  } = {},
 ): EventWebsiteLink[] {
+  const base = pages.base ?? "";
   return menu.flatMap((item): EventWebsiteLink[] => {
     if (item.type === "URL") return [{ label: item.label, href: item.value, external: true }];
-    if (item.type === "REGISTER") return [{ label: item.label, href: targets.registerHref, external: false }];
-    if (item.type === "HELP") return targets.helpHref ? [{ label: item.label, href: targets.helpHref, external: false }] : [];
+    if (item.type === "PAGE") {
+      const page = pages.list?.find((entry) => entry.id === item.value);
+      if (!page || !pages.hrefFor) return [];
+      return [{ label: item.label, href: pages.hrefFor(page.slug), external: false, ...(page.id === pages.currentPageId ? { current: "page" as const } : {}) }];
+    }
+    if (item.type === "REGISTER") return [{ label: item.label, href: `${base}${targets.registerHref}`, external: false }];
+    if (item.type === "HELP") return targets.helpHref ? [{ label: item.label, href: `${base}${targets.helpHref}`, external: false }] : [];
     const section = sections.find((entry) => entry.title === item.value && isMenuSectionDrawn(entry));
-    return section ? [{ label: item.label, href: `#${eventWebsiteAnchorId(section.id)}`, external: false }] : [];
+    return section ? [{ label: item.label, href: `${base}#${eventWebsiteAnchorId(section.id)}`, external: false }] : [];
   });
 }

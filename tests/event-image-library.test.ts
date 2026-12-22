@@ -297,7 +297,7 @@ describe("keeping header images", () => {
     db.client.eventContentSection.findMany.mockResolvedValue([{ data: { assetId: asset, alt: "Pines" } }] as never);
     await keepPublishedHeaderImagesForEvent("event_a");
     expect(db.client.eventContentSection.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { eventId: "event_a", kind: "HERO", isPublished: true },
+      where: { eventId: "event_a", pageId: null, kind: "HERO", isPublished: true },
     }));
     expect(db.library).toHaveLength(1);
   });
@@ -321,7 +321,7 @@ describe("keeping header images", () => {
     expect(await syncHeaderImagesToLibrary()).toEqual({ added: 2, alreadyThere: 0, skipped: 1 });
     // Only published banners of published, unarchived events are read.
     expect(db.client.eventContentSection.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { kind: "HERO", isPublished: true, event: { isPublished: true, archivedAt: null } },
+      where: { kind: "HERO", pageId: null, isPublished: true, event: { isPublished: true, archivedAt: null } },
     }));
     expect(await syncHeaderImagesToLibrary()).toEqual({ added: 0, alreadyThere: 2, skipped: 1 });
     expect(db.library).toHaveLength(2);
