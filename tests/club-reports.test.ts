@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   reportFindUnique: vi.fn(),
   reportCreate: vi.fn(),
   reportUpdate: vi.fn(),
+  noticeSetting: vi.fn(),
+  noticeCreate: vi.fn(),
   getCurrentAttendee: vi.fn(),
   listDirectedClubs: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
@@ -31,6 +33,9 @@ const client = {
   monthlyRecordAreaReviewSetting: { findUnique: async () => null, findFirst: async () => null },
   clubMonthlyReportItemReview: { updateMany: async () => ({ count: 0 }), count: async () => 0 },
   clubEventPointAward: { findMany: async () => [] },
+  // The morning summary of submitted records is off: no addresses.
+  monthlyReportNoticeSetting: { findUnique: mocks.noticeSetting },
+  monthlyReportNotice: { updateMany: async () => ({ count: 0 }), create: mocks.noticeCreate },
   // The club help address a closed-report message names (#2026): the seeded site's, set explicitly.
   platformSettings: { findUnique: async () => ({ clubHelpEmail: "youth@imsda.org" }) },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
@@ -448,5 +453,30 @@ describe("a staff \"act as\" director gets exactly the club's rules (#442)", () 
     expect(await response.json()).toMatchObject({ error: "CLUB_REPORT_LOCKED" });
     expect(mocks.reportUpdate).not.toHaveBeenCalled();
     expect(mocks.getCurrentAttendee).not.toHaveBeenCalled();
+  });
+});
+
+describe("which saves reach the office's morning summary", () => {
+  const now = new Date("2026-11-05T15:00:00Z");
+  const club = { accountId: "account-1" };
+  beforeEach(() => { mocks.noticeSetting.mockResolvedValue({ recipients: ["office@example.test"] }); });
+
+  it("notes a club's first submit as new and a later one as resubmitted", async () => {
+    await saveClubReport("club-1", "2026-10", input(), club, now);
+    expect(mocks.noticeCreate.mock.calls[0]![0].data).toMatchObject({ reportId: "report-1", resubmitted: false });
+    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "SUBMITTED", firstSubmittedAt: now, submittedAt: now, totalPoints: 0, onTimePoints: 0 });
+    await saveClubReport("club-1", "2026-10", input(), club, now);
+    expect(mocks.noticeCreate.mock.calls[1]![0].data).toMatchObject({ resubmitted: true });
+  });
+
+  it("notes nothing for a draft or a staff save", async () => {
+    await saveClubReport("club-1", "2026-10", { ...input(), status: "DRAFT" }, club, now);
+    await saveClubReport("club-1", "2026-10", input(), { userId: "admin-1" }, now);
+    expect(mocks.noticeCreate).not.toHaveBeenCalled();
+  });
+
+  it("notes a save by staff acting as the director", async () => {
+    await saveClubReport("club-1", "2026-10", input(), { userId: "admin-1", actAsId: "act-1" }, now);
+    expect(mocks.noticeCreate).toHaveBeenCalledTimes(1);
   });
 });

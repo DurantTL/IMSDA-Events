@@ -65,6 +65,7 @@ vi.mock("@/modules/honors/waitlist-repository", () => ({ sweepClassWaitlists: mo
 vi.mock("@/modules/honors/class-change-emails", () => ({ sendDueClassChangeEmails: mocks.sendDueClassChangeEmails }));
 vi.mock("@/modules/honors/watch-emails", () => ({ sendDueHonorWatchSummaries: mocks.sendDueHonorWatchSummaries }));
 vi.mock("@/modules/club-reports/monthly-reminders", () => ({ sendDueMonthlyRecordReminders: mocks.sendDueMonthlyRecordReminders }));
+vi.mock("@/modules/club-reports/submission-notices", () => ({ sendDueSubmissionSummary: async () => ({ status: "RAN", records: 2, queued: 1, delivered: 1 }) }));
 vi.mock("@/modules/club-registrations/draft-reminders", () => ({ sendDueClubDraftReminders: mocks.sendDueClubDraftReminders }));
 vi.mock("@/modules/club-ledger/receipts", () => ({ deleteExpiredClubLedgerReceipts: mocks.deleteExpiredClubLedgerReceipts }));
 vi.mock("@/modules/club-payments/plan-emails", () => ({ sendDueClubPaymentPlanEmails: mocks.sendDueClubPaymentPlanEmails }));
@@ -369,6 +370,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(recorded()).toContainEqual(["instructor-class-emails", "SUCCEEDED", { status: "RAN", queued: 4, failed: 1, delivered: 3 }]);
     expect(recorded()).toContainEqual(["honor-watch-summaries", "SUCCEEDED", { status: "RAN", watches: 4, queued: 3, failed: 0, delivered: 3 }]);
     expect(recorded()).toContainEqual(["monthly-record-reminders", "SUCCEEDED", { status: "RAN", reminded: 3, noRecipient: 1, failed: 0, summaries: 2, delivered: 8 }]);
+    expect(recorded()).toContainEqual(["monthly-report-submitted-summary", "SUCCEEDED", { status: "RAN", records: 2, queued: 1, delivered: 1 }]);
     expect(recorded()).toContainEqual(["club-draft-reminders", "SUCCEEDED", { status: "RAN", events: 2, reminded: 4, noRecipient: 1, skippedEmailOff: 1, failed: 0, delivered: 7 }]);
     expect(recorded()).toContainEqual(["club-calendar-reminders", "SUCCEEDED", { status: "RAN", clubs: 2, reminded: 3, noRecipient: 1, failed: 0, delivered: 9 }]);
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "SUCCEEDED", { enabled: true, taken: 6, sealFailed: 1, deleted: 4, heldSkipped: 2 }]);

@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
+import { noteRecordSubmitted } from "@/modules/club-reports/submission-notices";
 import { cancelPendingReturnNotices, notifyResubmitted, takeReturnedBeforeResubmit, type ReturnedBeforeResubmit } from "@/modules/club-reports/area-review-notices";
 import {
   clubReportClosedMessage,
@@ -244,6 +245,10 @@ export async function saveClubReport(
     const saved = existing
       ? await tx.clubMonthlyReport.update({ where: { id: existing.id }, data, select: reportSelect })
       : await tx.clubMonthlyReport.create({ data: { ...data, organizationId, reportMonth }, select: reportSelect });
+    // The office's morning summary lists what clubs submit, not what staff change themselves.
+    if (input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
+      await noteRecordSubmitted(tx, { reportId: saved.id, resubmitted: !becomingSubmittedNow, now });
+    }
     // A save that leaves the record SUBMITTED needs a fresh look from the coordinator (#1701).
     // The coordinators who returned items are told after a club's own resubmission (#1701); read before superseding.
     if (existing && input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
