@@ -9,7 +9,7 @@
 .heading { font-size: var(--type-public-label); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
 /* Plain flowing text, so an outside link's icon stays after the last word when it wraps. */
 .inner a { display: inline-block; min-width: 44px; min-height: 44px; padding-block: 10px; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.inner a svg { margin-left: 2px; vertical-align: -2px; }
+.inner a svg { display: inline; margin-left: 2px; vertical-align: -2px; }
 .inner a:focus-visible { outline: 3px solid var(--imsda-gold); outline-offset: 2px; }
 .support { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; overflow-wrap: anywhere; }
 .fine { display: grid; gap: 4px; margin-top: 28px; border-top: 1px solid var(--imsda-gold); padding-top: 16px; }

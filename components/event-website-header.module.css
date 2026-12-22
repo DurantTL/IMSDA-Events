@@ -24,7 +24,7 @@
 .moreItem { position: relative; }
 .moreMenu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; display: grid; min-width: 260px; max-width: min(340px, 80vw); margin: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); box-shadow: var(--shadow); padding: 6px; list-style: none; }
 .moreMenu a { display: block; width: 100%; border-bottom: 0; border-left: 3px solid transparent; padding: 10px 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
-.moreMenu a svg { vertical-align: -2px; }
+.moreMenu a svg { display: inline; vertical-align: -2px; }
 .moreMenu a:hover, .moreMenu a[aria-current] { border-left-color: var(--imsda-gold); background: var(--imsda-navy-soft); }
 
 .help { display: flex; flex: 0 0 auto; align-items: center; margin-left: auto; }
@@ -60,7 +60,7 @@
   .panelNav { display: block; }
   .panelNav ul { display: grid; margin: 0; padding: 0; list-style: none; }
   .panelNav a { display: block; width: 100%; border-bottom: 0; border-left: 3px solid transparent; border-radius: var(--radius-sm); padding: 10px 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
-  .panelNav a svg { vertical-align: -2px; }
+  .panelNav a svg { display: inline; vertical-align: -2px; }
   .panelNav a:hover, .panelNav a[aria-current] { border-left-color: var(--imsda-gold); background: var(--imsda-navy-soft); }
   .account { border-top: 1px solid var(--line); padding-top: 4px; }
   .account a { padding: 0 12px; }
