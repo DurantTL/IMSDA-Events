@@ -24,7 +24,7 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many tries. Try again later." }, { status: 429 }), rateLimit);
     }
     const input = clubQuizPracticeSchema.parse(await readRosterJson(request));
-    const result = await scoreClubQuizPractice(organizationId, quizId, input.answers, access.capabilities);
+    const result = await scoreClubQuizPractice(organizationId, quizId, input.answers, input.version, access.capabilities);
     const response = applyRateLimitHeaders(Response.json({ result }), rateLimit);
     response.headers.set("Cache-Control", "no-store");
     return response;

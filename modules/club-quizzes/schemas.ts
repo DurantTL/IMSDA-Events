@@ -34,18 +34,28 @@ const question = z.object({
   correctIndex: z.number({ error: "Mark the right answer." }).int("Mark the right answer.").min(0, "Mark the right answer."),
 }).strict().refine((value) => value.correctIndex < value.choices.length, { message: "Mark the right answer.", path: ["correctIndex"] });
 
-/** A whole quiz, saved in one go: a new one, or the replacement for an existing one. */
-export const clubQuizSaveSchema = z.object({
+const quizShape = {
   title,
   timeLimitMinutes: z.number({ error: "Enter a whole number of minutes." }).int("Enter a whole number of minutes.")
     .min(QUIZ_TIME_LIMIT_MIN, `Enter at least ${QUIZ_TIME_LIMIT_MIN} minute.`).max(QUIZ_TIME_LIMIT_MAX, `Enter at most ${QUIZ_TIME_LIMIT_MAX} minutes.`).nullable(),
   questions: z.array(question).min(QUIZ_QUESTIONS_MIN, "Add at least one question.").max(QUIZ_QUESTIONS_MAX, `A quiz can have at most ${QUIZ_QUESTIONS_MAX} questions.`),
-}).strict();
+};
 
-/** A practice run's answers: one per question, in order, each a choice index or null for left blank. */
+/** The version a page was loaded at (the quiz's last-changed time), so a stale save or practice run is caught. */
+const version = z.string().max(40).refine((value) => !Number.isNaN(new Date(value).getTime()), "Reload the page and try again.");
+
+/** A new quiz, saved in one go. */
+export const clubQuizSaveSchema = z.object(quizShape).strict();
+
+/** The replacement for an existing quiz: the same, plus the version the editor loaded. */
+export const clubQuizReplaceSchema = z.object({ ...quizShape, version }).strict();
+
+/** A practice run's answers: one per question, in order, each a choice index or null for left blank, and the version the run started on. */
 export const clubQuizPracticeSchema = z.object({
   answers: z.array(z.number().int().min(0).max(QUIZ_CHOICES_MAX - 1).nullable()).min(QUIZ_QUESTIONS_MIN).max(QUIZ_QUESTIONS_MAX),
+  version,
 }).strict();
 
 export type ClubQuizSaveInput = z.infer<typeof clubQuizSaveSchema>;
+export type ClubQuizReplaceInput = z.infer<typeof clubQuizReplaceSchema>;
 export type ClubQuizPracticeInput = z.infer<typeof clubQuizPracticeSchema>;

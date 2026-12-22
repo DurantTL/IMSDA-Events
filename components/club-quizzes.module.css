@@ -8,6 +8,7 @@
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .actions > :is(button, a) { min-height: 44px; }
 .form { display: grid; gap: 14px; }
+.lock { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .field label { font-weight: 600; }
@@ -29,7 +30,8 @@
 .answerList legend { padding: 0; margin-bottom: 6px; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 600; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
 .answer { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-element); background: var(--card); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); overflow-wrap: anywhere; }
 .answer input { flex: none; }
-.timer { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.05rem); font-weight: 700; color: var(--imsda-navy); }
+.timer { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 0; background: var(--card); font-size: max(var(--type-staff-floor, 0px), 1.05rem); font-weight: 700; color: var(--imsda-navy); }
+.runHeading { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.05rem); }
 .score { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.25rem); font-weight: 700; }
 .review { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .reviewItem { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); font-size: max(var(--type-staff-floor, 0px), 0.9375rem); overflow-wrap: anywhere; }

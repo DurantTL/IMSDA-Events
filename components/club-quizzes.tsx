@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ListChecks, PencilLine, Play, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { notSavedMessage, FormMessage } from "@/components/form-message";
-import { QUIZZES_PER_CLUB_MAX, quizPlural, timeLimitLabel } from "@/modules/club-quizzes/domain";
+import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { QUIZZES_PER_CLUB_MAX, friendlyRequestError, quizPlural, timeLimitLabel } from "@/modules/club-quizzes/domain";
 import type { ClubQuizList, ClubQuizSummary } from "@/modules/club-quizzes/repository";
 import styles from "./club-quizzes.module.css";
 
@@ -29,8 +29,10 @@ function QuizCard({ base, page, quiz }: { base: string; page: string; quiz: Club
       if (!response.ok) throw new Error(result.message ?? "That could not be deleted.");
       setConfirming(false);
       router.refresh();
+      // The card is going away, so focus moves to the list's heading, which stays.
+      window.setTimeout(() => document.getElementById("quizzes-list-heading")?.focus(), 150);
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be deleted."));
+      setError(notSavedMessage(friendlyRequestError(caught, "That could not be deleted.")));
     } finally {
       setBusy(false);
     }
@@ -84,7 +86,7 @@ export function ClubQuizzes({ organizationId, list }: { organizationId: string; 
         )}
       </section>
       <section aria-labelledby="quizzes-list-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="quizzes-list-heading">{`Quizzes (${list.quizzes.length})`}</h3>
+        <h3 className={styles.sectionTitle} id="quizzes-list-heading" tabIndex={-1}>{`Quizzes (${list.quizzes.length})`}</h3>
         {list.quizzes.length === 0
           ? <p className="inline-notice"><ListChecks aria-hidden="true" size={16} /> No quizzes yet. Choose New quiz above to write your first one.</p>
           : <ul className={styles.list}>{list.quizzes.map((quiz) => <QuizCard base={base} key={quiz.id} page={page} quiz={quiz} />)}</ul>}

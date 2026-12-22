@@ -12,7 +12,7 @@ import {
   type QuizAnswer,
   type QuizScore,
 } from "@/modules/club-quizzes/domain";
-import type { ClubQuizSaveInput } from "@/modules/club-quizzes/schemas";
+import type { ClubQuizReplaceInput, ClubQuizSaveInput } from "@/modules/club-quizzes/schemas";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
@@ -26,7 +26,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 /** Who did it: the attendee account of a director or deputy, or a staff user acting as the club's director (#442). */
 export type ClubQuizActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
-export type ClubQuizErrorCode = "FEATURE_OFF" | "QUIZ_NOT_FOUND" | "LIMIT_REACHED" | "ANSWERS_MISMATCH";
+export type ClubQuizErrorCode = "FEATURE_OFF" | "QUIZ_NOT_FOUND" | "LIMIT_REACHED" | "ANSWERS_MISMATCH" | "CONFLICT";
 
 export class ClubQuizError extends Error {
   constructor(public readonly code: ClubQuizErrorCode, message: string) {
@@ -40,9 +40,9 @@ export type ClubQuizList = { quizzes: ClubQuizSummary[] };
 
 export type ClubQuizQuestionEdit = { prompt: string; choices: string[]; correctIndex: number };
 /** A quiz as the editor needs it, answers included: only the director and deputy who may change it see this. */
-export type ClubQuizEdit = { id: string; title: string; timeLimitMinutes: number | null; questions: ClubQuizQuestionEdit[] };
+export type ClubQuizEdit = { id: string; version: string; title: string; timeLimitMinutes: number | null; questions: ClubQuizQuestionEdit[] };
 /** A quiz as a practice run needs it: no answers. They are scored on the server. */
-export type ClubQuizPractice = { id: string; title: string; timeLimitMinutes: number | null; questions: Array<{ prompt: string; choices: string[] }> };
+export type ClubQuizPractice = { id: string; version: string; title: string; timeLimitMinutes: number | null; questions: Array<{ prompt: string; choices: string[] }> };
 export type ClubQuizPracticeResult = QuizScore & { results: Array<QuizScore["results"][number]> };
 
 /** Whether this viewer and club may manage quizzes: the one check the pages and the route handlers share. */
@@ -73,11 +73,12 @@ export async function loadClubQuizForEdit(organizationId: string, quizId: string
   if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
   const quiz = await getPrisma().clubQuiz.findFirst({
     where: { id: quizId, organizationId },
-    select: { id: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true, correctIndex: true } } },
+    select: { id: true, updatedAt: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true, correctIndex: true } } },
   });
   if (!quiz) return null;
   return {
     id: quiz.id,
+    version: quiz.updatedAt.toISOString(),
     title: quiz.title,
     timeLimitMinutes: quiz.timeLimitMinutes,
     questions: quiz.questions.map((entry) => ({ prompt: entry.prompt, choices: parseChoices(entry.choices), correctIndex: entry.correctIndex })),
@@ -89,11 +90,12 @@ export async function loadClubQuizForPractice(organizationId: string, quizId: st
   if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
   const quiz = await getPrisma().clubQuiz.findFirst({
     where: { id: quizId, organizationId },
-    select: { id: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true } } },
+    select: { id: true, updatedAt: true, title: true, timeLimitMinutes: true, questions: { orderBy: { position: "asc" }, select: { prompt: true, choices: true } } },
   });
   if (!quiz || quiz.questions.length === 0) return null;
   return {
     id: quiz.id,
+    version: quiz.updatedAt.toISOString(),
     title: quiz.title,
     timeLimitMinutes: quiz.timeLimitMinutes,
     questions: quiz.questions.map((entry) => ({ prompt: entry.prompt, choices: parseChoices(entry.choices) })),
@@ -142,7 +144,7 @@ async function recordAudit(tx: Tx, actor: ClubQuizActor, action: string, quizId:
 
 const quizNotFound = () => new ClubQuizError("QUIZ_NOT_FOUND", "That quiz could not be found.");
 
-function questionRows(quizId: string, input: ClubQuizSaveInput) {
+function questionRows(quizId: string, input: Pick<ClubQuizSaveInput, "questions">) {
   return input.questions.map((entry, position) => ({ quizId, position, prompt: entry.prompt, choices: entry.choices, correctIndex: entry.correctIndex }));
 }
 
@@ -163,16 +165,30 @@ export async function createClubQuiz(organizationId: string, input: ClubQuizSave
   });
 }
 
-/** Replaces a quiz's title, time limit and questions in one go. */
-export async function replaceClubQuiz(organizationId: string, quizId: string, input: ClubQuizSaveInput, actor: ClubQuizActor): Promise<void> {
-  await getPrisma().$transaction(async (tx) => {
+/**
+ * Replaces a quiz's title, time limit and questions in one go, but only if it is still the version the editor loaded: a save
+ * made from an older copy answers CONFLICT and changes nothing, so it can't overwrite another leader's changes. Returns the
+ * new version.
+ */
+export async function replaceClubQuiz(organizationId: string, quizId: string, input: ClubQuizReplaceInput, actor: ClubQuizActor): Promise<{ version: string }> {
+  const { version, ...fields } = input;
+  return getPrisma().$transaction(async (tx) => {
     await requireFeature(tx, organizationId);
-    // Updating the row first holds it for the rest of the transaction, so two saves at once cannot interleave their questions.
-    const locked = await tx.clubQuiz.updateMany({ where: { id: quizId, organizationId }, data: { title: input.title, timeLimitMinutes: input.timeLimitMinutes } });
-    if (locked.count === 0) throw quizNotFound();
+    // Updating the row first (only when its version still matches) holds it for the rest of the transaction.
+    const locked = await tx.clubQuiz.updateMany({
+      where: { id: quizId, organizationId, updatedAt: new Date(version) },
+      data: { title: fields.title, timeLimitMinutes: fields.timeLimitMinutes },
+    });
+    if (locked.count === 0) {
+      const exists = await tx.clubQuiz.findFirst({ where: { id: quizId, organizationId }, select: { id: true } });
+      if (!exists) throw quizNotFound();
+      throw new ClubQuizError("CONFLICT", "Someone else changed this quiz. Reload the page to see their changes, then make yours again.");
+    }
     await tx.clubQuizQuestion.deleteMany({ where: { quizId } });
-    await tx.clubQuizQuestion.createMany({ data: questionRows(quizId, input) });
-    await recordAudit(tx, actor, "CLUB_QUIZ_UPDATED", quizId, "Changed a club quiz.", { organizationId, questionCount: input.questions.length, timeLimited: input.timeLimitMinutes !== null });
+    await tx.clubQuizQuestion.createMany({ data: questionRows(quizId, fields) });
+    await recordAudit(tx, actor, "CLUB_QUIZ_UPDATED", quizId, "Changed a club quiz.", { organizationId, questionCount: fields.questions.length, timeLimited: fields.timeLimitMinutes !== null });
+    const row = await tx.clubQuiz.findFirst({ where: { id: quizId, organizationId }, select: { updatedAt: true } });
+    return { version: (row?.updatedAt ?? new Date()).toISOString() };
   });
 }
 
@@ -189,16 +205,18 @@ export async function deleteClubQuiz(organizationId: string, quizId: string, act
 
 /**
  * Scores a practice run on the server and returns the result for the end screen. Nothing is written: no score, no answers
- * and no taker are stored, and nothing counts toward any result. A made-up id, another club's quiz and a feature that is
+ * and no taker are stored, and nothing counts toward any result. A run started on an older version of the quiz is refused
+ * (CONFLICT), so it can never be scored against different questions. A made-up id, another club's quiz and a feature that is
  * off all give the same "not found"; answers that don't match the quiz are refused.
  */
-export async function scoreClubQuizPractice(organizationId: string, quizId: string, answers: readonly QuizAnswer[], capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizPracticeResult> {
+export async function scoreClubQuizPractice(organizationId: string, quizId: string, answers: readonly QuizAnswer[], version: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizPracticeResult> {
   if (!(await clubQuizzesAvailable(organizationId, capabilities))) throw new ClubQuizError("FEATURE_OFF", "That page could not be found.");
   const quiz = await getPrisma().clubQuiz.findFirst({
     where: { id: quizId, organizationId },
-    select: { questions: { orderBy: { position: "asc" }, select: { choices: true, correctIndex: true } } },
+    select: { updatedAt: true, questions: { orderBy: { position: "asc" }, select: { choices: true, correctIndex: true } } },
   });
   if (!quiz) throw quizNotFound();
+  if (quiz.updatedAt.toISOString() !== new Date(version).toISOString()) throw new ClubQuizError("CONFLICT", "This quiz changed. Reload the page and start again.");
   const score = scoreQuiz(quiz.questions.map((entry) => ({ choiceCount: parseChoices(entry.choices).length, correctIndex: entry.correctIndex })), answers);
   if (!score) throw new ClubQuizError("ANSWERS_MISMATCH", "Those answers don't match this quiz. Reload the page and try again.");
   return score;

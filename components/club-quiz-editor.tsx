@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -19,6 +20,7 @@ import {
   QUIZ_TIME_LIMIT_MIN,
   QUIZ_TITLE_MAX,
   normalizeQuizText,
+  friendlyRequestError,
 } from "@/modules/club-quizzes/domain";
 import type { ClubQuizEdit } from "@/modules/club-quizzes/repository";
 import styles from "./club-quizzes.module.css";
@@ -66,6 +68,11 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
     }
     : { title: "", limited: false, minutes: "", questions: [blankQuestion("q0")] });
   const [baseline, setBaseline] = useState(() => snapshot(draft));
+  const [version, setVersion] = useState(quiz?.version ?? "");
+  const [removing, setRemoving] = useState<string | null>(null);
+  // Where focus goes once the next render has removed or added a row; only read after a change to the draft.
+  const focusRef = useRef<string | null>(null);
+  const setFocusId = (id: string) => { focusRef.current = id; };
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,6 +80,12 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   const dirty = snapshot(draft) !== baseline;
   const allowNavigation = useUnsavedChangesGuard(dirty, "You have unsaved changes to this quiz. Leave this page and discard them?");
+  useEffect(() => {
+    const target = focusRef.current;
+    if (!target) return;
+    focusRef.current = null;
+    document.getElementById(target)?.focus();
+  }, [draft]);
   const apiBase = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const listHref = `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
 
@@ -91,6 +104,35 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
   }
   const editQuestion = (key: string, change: (question: QuestionDraft) => QuestionDraft, clearedId?: string) =>
     edit((current) => ({ ...current, questions: current.questions.map((question) => (question.key === key ? change(question) : question)) }), clearedId);
+
+  /** After a row is removed the numbers in every message are out of date, so the messages are cleared; Save finds them again. */
+  function clearMessages() {
+    setErrors({});
+    clearSummary();
+  }
+
+  function removeChoice(question: QuestionDraft, choiceIndex: number) {
+    const neighbor = question.choices[choiceIndex + 1] ?? question.choices[choiceIndex - 1];
+    editQuestion(question.key, (current) => ({
+      ...current,
+      choices: current.choices.filter((_, index) => index !== choiceIndex),
+      // The right answer follows its choice; removing it unmarks the answer.
+      correct: current.correct === null ? null : current.correct === choiceIndex ? null : current.correct > choiceIndex ? current.correct - 1 : current.correct,
+    }));
+    clearMessages();
+    setFocusId(neighbor ? `q-${question.key}-choice-${neighbor.key}` : `q-${question.key}-prompt`);
+  }
+
+  function removeQuestion(key: string) {
+    const index = draft.questions.findIndex((entry) => entry.key === key);
+    const neighbor = draft.questions[index + 1] ?? draft.questions[index - 1];
+    edit((current) => ({ ...current, questions: current.questions.filter((entry) => entry.key !== key) }));
+    clearMessages();
+    setFocusId(neighbor ? `q-${neighbor.key}-prompt` : "quiz-add-question");
+  }
+
+  const hasContent = (question: QuestionDraft) => question.prompt.trim() !== "" || question.choices.some((choice) => choice.text.trim() !== "");
+  const removingNumber = removing === null ? 0 : draft.questions.findIndex((entry) => entry.key === removing) + 1;
 
   function validate(): Record<string, string> {
     const found: Record<string, string> = {};
@@ -136,6 +178,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
       title: draft.title,
       timeLimitMinutes: draft.limited ? parseMinutes(draft.minutes) : null,
       questions: draft.questions.map((question) => ({ prompt: question.prompt, choices: question.choices.map((choice) => choice.text), correctIndex: question.correct })),
+      ...(quiz ? { version } : {}),
     };
     setBusy(true);
     try {
@@ -144,18 +187,20 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const result = await response.json().catch(() => ({})) as { message?: string };
+      const result = await response.json().catch(() => ({})) as { message?: string; version?: string };
       if (!response.ok) throw new Error(result.message ?? "That could not be saved.");
       setBaseline(snapshot(draft));
-      allowNavigation();
       if (quiz) {
+        if (result.version) setVersion(result.version);
         setSaved(savedMessage());
         router.refresh();
       } else {
+        // Only a new quiz leaves the page after saving, so only then is leaving allowed without asking.
+        allowNavigation();
         router.push(listHref);
       }
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
+      setError(notSavedMessage(friendlyRequestError(caught, "That could not be saved.")));
     } finally {
       setBusy(false);
     }
@@ -164,6 +209,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
   return (
     <form className={styles.form} noValidate onSubmit={(event) => void submit(event)}>
       {summaryItems.length > 0 ? <FormErrorSummary items={summaryItems} ref={summaryRef} /> : null}
+      <fieldset className={styles.lock} disabled={busy}>
       <div className={styles.field}>
         <label htmlFor="quiz-title">Quiz title</label>
         <input id="quiz-title" {...fieldErrorProps("quiz-title-error", errors["quiz-title"])} maxLength={QUIZ_TITLE_MAX} onChange={(event) => edit((current) => ({ ...current, title: event.target.value }), "quiz-title")} value={draft.title} />
@@ -194,7 +240,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
             <div className={styles.question} key={question.key}>
               <h4 className={styles.questionTitle}>{`Question ${number}`}</h4>
               <div className={styles.field}>
-                <label htmlFor={promptId}>{`Question ${number}`}</label>
+                <label htmlFor={promptId}>Question text<span className="sr-only">{` for question ${number}`}</span></label>
                 <textarea id={promptId} {...fieldErrorProps(`${promptId}-error`, errors[promptId])} maxLength={QUIZ_PROMPT_MAX} onChange={(event) => editQuestion(question.key, (current) => ({ ...current, prompt: event.target.value }), promptId)} value={question.prompt} />
                 <FieldError id={`${promptId}-error`}>{errors[promptId]}</FieldError>
               </div>
@@ -222,12 +268,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
                       {question.choices.length > QUIZ_CHOICES_MIN ? (
                         <button
                           className="secondary-button"
-                          onClick={() => editQuestion(question.key, (current) => ({
-                            ...current,
-                            choices: current.choices.filter((entry) => entry.key !== choice.key),
-                            // The right answer follows its choice; removing it unmarks the answer.
-                            correct: current.correct === null ? null : current.correct === choiceIndex ? null : current.correct > choiceIndex ? current.correct - 1 : current.correct,
-                          }))}
+                          onClick={() => removeChoice(question, choiceIndex)}
                           type="button"
                         >
                           <Trash2 aria-hidden="true" size={16} /> Remove<span className="sr-only">{` choice ${choiceIndex + 1} of question ${number}`}</span>
@@ -245,7 +286,7 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
                   </button>
                 ) : null}
                 {draft.questions.length > 1 ? (
-                  <button className="secondary-button" onClick={() => edit((current) => ({ ...current, questions: current.questions.filter((entry) => entry.key !== question.key) }))} type="button">
+                  <button className="secondary-button" onClick={() => (hasContent(question) ? setRemoving(question.key) : removeQuestion(question.key))} type="button">
                     <Trash2 aria-hidden="true" size={16} /> Remove question<span className="sr-only">{` ${number}`}</span>
                   </button>
                 ) : null}
@@ -255,18 +296,29 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
         })}
         {draft.questions.length < QUIZ_QUESTIONS_MAX ? (
           <div className={styles.actions}>
-            <button className="secondary-button" onClick={() => edit((current) => ({ ...current, questions: [...current.questions, blankQuestion(nextKey())] }))} type="button">
+            <button className="secondary-button" id="quiz-add-question" onClick={() => { const added = blankQuestion(nextKey()); edit((current) => ({ ...current, questions: [...current.questions, added] })); setFocusId(`q-${added.key}-prompt`); }} type="button">
               <Plus aria-hidden="true" size={16} /> Add a question
             </button>
           </div>
         ) : <p className={styles.meta}>{`A quiz can have at most ${QUIZ_QUESTIONS_MAX} questions.`}</p>}
       </section>
 
+      </fieldset>
       <div className={styles.actions}>
         <SubmitButton label={quiz ? "Save quiz" : "Create quiz"} submitting={busy} submittingLabel="Saving…" />
         <Link className="secondary-button" href={listHref}>Back to quizzes</Link>
       </div>
       <FormMessage alwaysMounted message={error || saved} tone={error ? "error" : "success"} />
+      <ConfirmDialog
+        confirmLabel="Remove question"
+        destructive
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => { if (removing) removeQuestion(removing); setRemoving(null); }}
+        open={removing !== null}
+        title={`Remove question ${removingNumber}?`}
+      >
+        <p>The question and its choices are taken out of this quiz. Nothing changes for good until you save.</p>
+      </ConfirmDialog>
     </form>
   );
 }

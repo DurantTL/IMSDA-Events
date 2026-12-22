@@ -83,3 +83,9 @@ export function formatClock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
+
+/** Words for a request that could not be made at all (offline, server unreachable), instead of the browser's own "Failed to fetch". */
+export function friendlyRequestError(caught: unknown, fallback: string): string {
+  if (caught instanceof TypeError) return "Couldn't reach the server. Check your connection and try again.";
+  return caught instanceof Error ? caught.message : fallback;
+}

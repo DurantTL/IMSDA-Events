@@ -132,5 +132,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one, from the Honors page.",
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
-  "club-quizzes": "Write multiple-choice quizzes and practice them. Nothing is saved or scored for anyone.",
+  "club-quizzes": "Write multiple-choice quizzes and practice them. Practice scores aren't saved.",
 };

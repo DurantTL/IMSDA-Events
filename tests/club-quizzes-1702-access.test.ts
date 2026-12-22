@@ -77,11 +77,12 @@ const json = (method: string, path: string, body?: unknown) => new Request(`${ur
   headers: { origin: "https://events.imsda.test", "content-type": "application/json" },
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
+const V = "2026-11-12T12:00:00.000Z";
 const quiz = { title: "Synthetic quiz", timeLimitMinutes: 10, questions: [{ prompt: "Synthetic question?", choices: ["A", "B", "C"], correctIndex: 1 }] };
 const scored = { correct: 1, total: 1, percent: 100, results: [{ chosenIndex: 1, correctIndex: 1, correct: true }] };
 const list = { quizzes: [{ id: "quiz-1", title: "Synthetic quiz", timeLimitMinutes: 10, questionCount: 1 }] };
-const editable = { id: "quiz-1", ...quiz };
-const practicable = { id: "quiz-1", title: "Synthetic quiz", timeLimitMinutes: 10, questions: [{ prompt: "Synthetic question?", choices: ["A", "B", "C"] }] };
+const editable = { id: "quiz-1", version: V, ...quiz };
+const practicable = { id: "quiz-1", version: V, title: "Synthetic quiz", timeLimitMinutes: 10, questions: [{ prompt: "Synthetic question?", choices: ["A", "B", "C"] }] };
 
 function signedInAs(role: Role | null, clubId = "club-1") {
   mocks.currentStaffActingContext.mockResolvedValue(null);
@@ -112,7 +113,7 @@ beforeEach(() => {
   mocks.passkeysConfigured.mockResolvedValue(false);
   mocks.isClubFeatureEnabled.mockResolvedValue(true);
   mocks.createClubQuiz.mockResolvedValue({ id: "quiz-1" });
-  mocks.replaceClubQuiz.mockResolvedValue(undefined);
+  mocks.replaceClubQuiz.mockResolvedValue({ version: V });
   mocks.deleteClubQuiz.mockResolvedValue(undefined);
   mocks.scoreClubQuizPractice.mockResolvedValue(scored);
   const gate = (value: unknown) => async (...args: unknown[]) => ((args[args.length - 1] as { editProfile: boolean }).editProfile ? value : null);
@@ -124,9 +125,9 @@ beforeEach(() => {
 /** Every route, as [name, call, the mock that must stay untouched when refused]. */
 const routes = [
   ["create", () => POST(json("POST", "", quiz), params), () => mocks.createClubQuiz],
-  ["save", () => PUT(json("PUT", "/quiz-1", quiz), quizParams), () => mocks.replaceClubQuiz],
+  ["save", () => PUT(json("PUT", "/quiz-1", { ...quiz, version: V }), quizParams), () => mocks.replaceClubQuiz],
   ["delete", () => DELETE(json("DELETE", "/quiz-1"), quizParams), () => mocks.deleteClubQuiz],
-  ["practice", () => PRACTICE(json("POST", "/quiz-1/practice", { answers: [1] }), quizParams), () => mocks.scoreClubQuizPractice],
+  ["practice", () => PRACTICE(json("POST", "/quiz-1/practice", { answers: [1], version: V }), quizParams), () => mocks.scoreClubQuizPractice],
 ] as const;
 
 describe.each(routes)("the %s route", (_name, call, repo) => {
@@ -212,9 +213,18 @@ describe("what the routes accept", () => {
   ])("answers 400 to saving a quiz with %s", async (_label, body) => {
     signedInAs("DIRECTOR");
     expect((await POST(json("POST", "", body), params)).status).toBe(400);
-    expect((await PUT(json("PUT", "/quiz-1", body), quizParams)).status).toBe(400);
+    expect((await PUT(json("PUT", "/quiz-1", { ...body, version: V }), quizParams)).status).toBe(400);
     expect(mocks.createClubQuiz).not.toHaveBeenCalled();
     expect(mocks.replaceClubQuiz).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 to saving a change with no version, and returns the new version otherwise", async () => {
+    signedInAs("DIRECTOR");
+    expect((await PUT(json("PUT", "/quiz-1", quiz), quizParams)).status).toBe(400);
+    expect(mocks.replaceClubQuiz).not.toHaveBeenCalled();
+    const response = await PUT(json("PUT", "/quiz-1", { ...quiz, version: V }), quizParams);
+    expect(await response.json()).toEqual({ updated: true, version: V });
+    expect(mocks.replaceClubQuiz.mock.calls[0]![2].version).toBe(V);
   });
 
   it("passes trimmed text through", async () => {
@@ -227,7 +237,8 @@ describe("what the routes accept", () => {
     ["no answers", {}],
     ["an empty list", { answers: [] }],
     ["a text answer", { answers: ["1"] }],
-    ["a name or a score", { answers: [1], name: "Someone", score: 100 }],
+    ["no version", { answers: [1] }],
+    ["a name or a score", { answers: [1], version: V, name: "Someone", score: 100 }],
   ])("answers 400 to a practice run with %s", async (_label, body) => {
     signedInAs("DIRECTOR");
     expect((await PRACTICE(json("POST", "/quiz-1/practice", body), quizParams)).status).toBe(400);
@@ -236,7 +247,7 @@ describe("what the routes accept", () => {
 
   it("returns the server's score for a practice run, never cached", async () => {
     signedInAs("DIRECTOR");
-    const response = await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1] }), quizParams);
+    const response = await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1], version: V }), quizParams);
     expect(await response.json()).toEqual({ result: scored });
     expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
@@ -245,13 +256,17 @@ describe("what the routes accept", () => {
     signedInAs("DIRECTOR");
     const { ClubQuizError } = await import("@/modules/club-quizzes/repository");
     mocks.scoreClubQuizPractice.mockRejectedValueOnce(new ClubQuizError("ANSWERS_MISMATCH", "no"));
-    expect((await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1] }), quizParams)).status).toBe(400);
+    expect((await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1], version: V }), quizParams)).status).toBe(400);
     mocks.scoreClubQuizPractice.mockRejectedValueOnce(new ClubQuizError("QUIZ_NOT_FOUND", "no"));
-    expect((await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1] }), quizParams)).status).toBe(404);
+    expect((await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1], version: V }), quizParams)).status).toBe(404);
     mocks.replaceClubQuiz.mockRejectedValueOnce(new ClubQuizError("QUIZ_NOT_FOUND", "no"));
-    expect((await PUT(json("PUT", "/quiz-1", quiz), quizParams)).status).toBe(404);
+    expect((await PUT(json("PUT", "/quiz-1", { ...quiz, version: V }), quizParams)).status).toBe(404);
     mocks.deleteClubQuiz.mockRejectedValueOnce(new ClubQuizError("QUIZ_NOT_FOUND", "no"));
     expect((await DELETE(json("DELETE", "/quiz-1"), quizParams)).status).toBe(404);
+    mocks.replaceClubQuiz.mockRejectedValueOnce(new ClubQuizError("CONFLICT", "changed"));
+    expect((await PUT(json("PUT", "/quiz-1", { ...quiz, version: V }), quizParams)).status).toBe(409);
+    mocks.scoreClubQuizPractice.mockRejectedValueOnce(new ClubQuizError("CONFLICT", "changed"));
+    expect((await PRACTICE(json("POST", "/quiz-1/practice", { answers: [1], version: V }), quizParams)).status).toBe(409);
     mocks.createClubQuiz.mockRejectedValueOnce(new ClubQuizError("LIMIT_REACHED", "full"));
     expect((await POST(json("POST", "", quiz), params)).status).toBe(409);
   });

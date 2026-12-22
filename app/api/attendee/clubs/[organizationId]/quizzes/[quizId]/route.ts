@@ -3,7 +3,7 @@ import { readRosterJson } from "@/modules/club-rosters/api-errors";
 import { clubQuizRateLimitKey, requireClubQuizAccess } from "@/modules/club-quizzes/access";
 import { clubQuizApiError } from "@/modules/club-quizzes/api-errors";
 import { deleteClubQuiz, replaceClubQuiz } from "@/modules/club-quizzes/repository";
-import { clubQuizSaveSchema } from "@/modules/club-quizzes/schemas";
+import { clubQuizReplaceSchema } from "@/modules/club-quizzes/schemas";
 import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
 import { checkClubQuizRateLimit } from "@/modules/rate-limit/service";
 import { withRequestContext } from "@/lib/request-context";
@@ -21,9 +21,9 @@ async function putHandler(request: Request, context: RouteContext) {
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many changes. Try again later." }, { status: 429 }), rateLimit);
     }
-    const input = clubQuizSaveSchema.parse(await readRosterJson(request));
-    await replaceClubQuiz(organizationId, quizId, input, actor);
-    return applyRateLimitHeaders(Response.json({ updated: true }), rateLimit);
+    const input = clubQuizReplaceSchema.parse(await readRosterJson(request));
+    const saved = await replaceClubQuiz(organizationId, quizId, input, actor);
+    return applyRateLimitHeaders(Response.json({ updated: true, version: saved.version }), rateLimit);
   } catch (error) {
     return clubQuizApiError(error, "Changing a club quiz");
   }

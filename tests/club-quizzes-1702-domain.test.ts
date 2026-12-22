@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canManageClubQuizzes,
+  friendlyRequestError,
   formatClock,
   normalizeQuizPrompt,
   normalizeQuizText,
@@ -8,7 +9,7 @@ import {
   secondsLeft,
   timeLimitLabel,
 } from "@/modules/club-quizzes/domain";
-import { clubQuizPracticeSchema, clubQuizSaveSchema } from "@/modules/club-quizzes/schemas";
+import { clubQuizPracticeSchema, clubQuizReplaceSchema, clubQuizSaveSchema } from "@/modules/club-quizzes/schemas";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 /** Club quizzes (#1702), pure rules: who manages, scoring, the time limit and what a saved quiz may hold. Synthetic data only. */
@@ -83,6 +84,7 @@ describe("text cleanup", () => {
   });
 });
 
+const V = "2026-11-12T12:00:00.000Z";
 const valid = {
   title: "  Synthetic   quiz ",
   timeLimitMinutes: 10,
@@ -129,16 +131,33 @@ describe("what a saved quiz may hold", () => {
 
 describe("what a practice run sends", () => {
   it("accepts picks and blanks", () => {
-    expect(clubQuizPracticeSchema.parse({ answers: [0, null, 5] }).answers).toEqual([0, null, 5]);
+    expect(clubQuizPracticeSchema.parse({ answers: [0, null, 5], version: V }).answers).toEqual([0, null, 5]);
   });
 
   it.each([
-    ["no answers", { answers: [] }],
-    ["a pick of 6", { answers: [6] }],
-    ["a text pick", { answers: ["1"] }],
-    ["a name", { answers: [0], name: "Someone" }],
-    ["a score from the browser", { answers: [0], score: 100 }],
+    ["no answers", { answers: [], version: V }],
+    ["no version", { answers: [0] }],
+    ["a pick of 6", { answers: [6], version: V }],
+    ["a text pick", { answers: ["1"], version: V }],
+    ["a name", { answers: [0], version: V, name: "Someone" }],
+    ["a score from the browser", { answers: [0], version: V, score: 100 }],
   ])("refuses %s", (_label, body) => {
     expect(clubQuizPracticeSchema.safeParse(body).success).toBe(false);
+  });
+});
+
+describe("replacing a quiz needs its version", () => {
+  it("accepts the quiz with a version and refuses one without or with a bad one", () => {
+    expect(clubQuizReplaceSchema.safeParse({ ...valid, version: V }).success).toBe(true);
+    expect(clubQuizReplaceSchema.safeParse(valid).success).toBe(false);
+    expect(clubQuizReplaceSchema.safeParse({ ...valid, version: "yesterday" }).success).toBe(false);
+  });
+});
+
+describe("request errors in plain words", () => {
+  it("never shows the browser's own text for an unreachable server", () => {
+    expect(friendlyRequestError(new TypeError("Failed to fetch"), "x")).toBe("Couldn't reach the server. Check your connection and try again.");
+    expect(friendlyRequestError(new Error("Someone else changed this quiz."), "x")).toBe("Someone else changed this quiz.");
+    expect(friendlyRequestError("odd", "fallback")).toBe("fallback");
   });
 });
