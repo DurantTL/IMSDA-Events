@@ -5,6 +5,7 @@
  * server. A tab or tile is a link, nothing more.
  */
 
+import { canManageClubDocuments } from "@/modules/club-documents/domain";
 import { canManageClubCertificates } from "@/modules/club-certificates/domain";
 import { canManageClubEquipment } from "@/modules/club-equipment/domain";
 import { canUseClubLedger } from "@/modules/club-ledger/domain";
@@ -36,6 +37,7 @@ export const clubToolPaths: Record<ClubOptionalFeatureKey, string> = {
   // Requirement tracking has no page of its own: it works from a member's in-progress honors on the Honors page.
   "requirement-tracking": "honors",
   "club-equipment": "equipment",
+  "club-documents": "documents",
 };
 
 /** The word the search box and the tile heading use for a feature's page. */
@@ -53,6 +55,7 @@ export const clubToolLabels: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Club money",
   "requirement-tracking": "Requirement tracking",
   "club-equipment": "Equipment and loans",
+  "club-documents": "Club documents",
 };
 
 /** The capabilities these rules read: a subset of what a club role has. */
@@ -81,6 +84,7 @@ export function clubToolRoleAllows(key: ClubOptionalFeatureKey, capabilities: Cl
     // The same roles as the Honors page and its edit routes: the roster roles (director, deputy, registrar).
     case "requirement-tracking": return capabilities.roster;
     case "club-equipment": return canManageClubEquipment(capabilities);
+    case "club-documents": return canManageClubDocuments(capabilities);
   }
 }
 
@@ -128,4 +132,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one, from the Honors page.",
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
+  "club-documents": "Your club's bylaws, budgets and plans, kept as files.",
 };

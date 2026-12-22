@@ -3589,6 +3589,7 @@ model Organization {
   clubUnits            ClubUnit[]
   clubEquipmentItems   ClubEquipmentItem[]
   clubEquipmentLoans   ClubEquipmentLoan[]
+  clubDocuments        ClubDocument[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -14499,4 +14500,25 @@ model WalletProviderSetting {
   requestedAt       DateTime?
   updatedByUserId   String?
   updatedAt         DateTime  @updatedAt
+}
+
+/// A file a club keeps in its own document store (#1708, optional feature `club-documents`): bylaws, budgets, plans. The file is in
+/// the shared asset storage under `club-documents/<organizationId>/`; the stored name is generated and `displayName` is only a
+/// sanitized label. Kept until the club deletes it. Exactly one uploader column is set: the attendee account of a director or deputy,
+/// or the staff user acting as the club's director (#442). Deleting the club deletes the rows.
+model ClubDocument {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  displayName         String
+  contentType         String   @db.VarChar(64)
+  byteSize            Int
+  checksum            String
+  storageKey          String   @unique
+  uploadedByAccountId String?
+  uploadedByUserId    String?
+  createdAt           DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
 }

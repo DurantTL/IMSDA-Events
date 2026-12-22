@@ -353,6 +353,8 @@ const pages: PageSpec[] = [
   { ...club("units", "/units"), expectText: /Units/ },
   // Optional equipment and loans (#1699): switched on for the club by this script's seed.
   { ...club("equipment", "/equipment"), expectText: /Equipment/ },
+  // Optional club documents (#1708): switched on for the club by this script's seed.
+  { ...club("documents", "/documents"), expectText: /Club documents/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -1865,6 +1867,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubDocument.deleteMany({ where: orgs });
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
@@ -2201,6 +2204,17 @@ async function seedSynthetic(prisma: PrismaClient) {
     where: { id: `${P}_equipment_loan` },
     update: {},
     create: { id: `${P}_equipment_loan`, organizationId: clubA, itemId: equipmentItem.id, borrowerMemberId: unitPeople[0]?.id ?? null, borrowerName: "Synthetic Borrower", quantity: 1, dueDate: "2020-01-15" },
+  });
+  // #1708: club documents are switched on for the audit club, with one synthetic row (no stored file) (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-documents" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-documents" },
+  });
+  await prisma.clubDocument.upsert({
+    where: { id: `${P}_club_document` },
+    update: {},
+    create: { id: `${P}_club_document`, organizationId: clubA, displayName: "Synthetic club bylaws.pdf", contentType: "application/pdf", byteSize: 123456, checksum: "0".repeat(64), storageKey: `club-documents/${clubA}/${P}-synthetic.pdf` },
   });
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({

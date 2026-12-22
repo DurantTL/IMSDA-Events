@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-documents"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
@@ -27,6 +27,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one for each member.",
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
+  "club-documents": "Keep your club's bylaws, budgets and plans as files.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -77,6 +78,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-equipment": {
     title: "Equipment and loans",
     description: "Lets your director and deputy keep a list of what the club owns (tents, stoves, first aid kits) with how many, the condition and where it is kept, lend an item to a member or staff person with a due date, and take it back with the condition it came back in. It shows what is overdue. It is a record only: nothing is emailed, and no photos are stored. It adds an Equipment page to your club.",
+  },
+  "club-documents": {
+    title: "Club documents",
+    description: "Lets your director and deputy upload, download and delete your club's own files (bylaws, budgets, plans) as PDF, PNG, JPEG or WebP, up to 10 MB each and 100 MB in all. Files are kept until you delete them. Only your director and deputy, or conference staff acting as your director, can see them: no other club, registrar, reporter or Area Coordinator can. Every upload, download and delete is recorded, without the file's contents. Don't upload medical or children's records. It adds a Documents page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
