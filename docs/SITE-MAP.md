@@ -97,6 +97,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/profile` | Signed-in attendee | Account tabs: Profile | Profile, two-step and passkey settings |
 | `/account/security` | Signed-in attendee | Old address; goes to Profile | - |
 | `/account/events/[eventSlug]` | Signed-in attendee registered for the event; staff can preview | An upcoming event on Overview, account banners; staff preview links | The attendee's event page |
+| `/account/events/[eventSlug]/photos` | Signed-in attendee registered for the event (or who uploaded a photo there), when Event photos is on | Open event photos on the attendee's event page | Share and see the event's attendee photos, delete your own, ask for one to be removed |
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |

@@ -54,6 +54,7 @@ export function PublicEventLandingView({
   contact = null,
   preview = false,
   banner = null,
+  photoTakedownText = null,
 }: {
   landing: PublicEventLanding;
   hubContent: HubContent;
@@ -65,6 +66,8 @@ export function PublicEventLandingView({
   /** A preview counts no page view and offers no share link. */
   preview?: boolean;
   banner?: ReactNode;
+  /** Where to ask for an event photo to be removed (#314); null when the event has no photos. */
+  photoTakedownText?: string | null;
 }) {
   const verse = hubContent.footer.verse ? splitVerse(hubContent.footer.verse) : null;
 
@@ -226,7 +229,7 @@ export function PublicEventLandingView({
 
   // Help and contact: a quiet section at the end of the page (#1205). A club event's auto "Need help?" card already
   // carries the same contact, so the section drops it then (#1005).
-  const helpSection = (!hideSidebarHelp || landing.links.detailsUrl) ? (
+  const helpSection = (!hideSidebarHelp || landing.links.detailsUrl || photoTakedownText) ? (
     <section className="public-event-help-section" aria-labelledby="public-event-help-title">
       <h2 id="public-event-help-title">Need help?</h2>
       {!hideSidebarHelp && (
@@ -241,6 +244,7 @@ export function PublicEventLandingView({
       {landing.links.detailsUrl && (
         <a href={landing.links.detailsUrl}>Schedule, speakers, and full details on {websiteHost(landing.links.detailsUrl) ?? "the conference website"} <ExternalLink size={15} aria-hidden="true" /></a>
       )}
+      {photoTakedownText && <p>Event photos: {photoTakedownText}</p>}
     </section>
   ) : null;
 

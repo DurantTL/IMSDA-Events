@@ -47,6 +47,7 @@ import {
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
 import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
+import { deleteExpiredEventPhotos } from "@/modules/event-photos/repository";
 import { sweepMessageFiles } from "@/modules/communications/message-file-sweep";
 import { messageFileSweepDeletes } from "@/modules/communications/message-file-config";
 
@@ -123,20 +124,28 @@ async function postHandler(request: Request) {
       logError("The form upload retention sweep failed after a successful outbox sweep", error);
       return null;
     });
-    // One row for the four clean-ups: succeeded only when all four did (and every due upload was deleted), with each
+    // Attendee event photos (#314): rows and files are deleted 90 days after the event ends. Counts only. Its failure must
+    // not make a successful outbox sweep look failed, but it does count against the retention clean-up row below.
+    const eventPhotoRetention = await deleteExpiredEventPhotos().catch((error) => {
+      logError("The event photo retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    // One row for the five clean-ups: succeeded only when all five did (and every due upload was deleted), with each
     // one's deleted count (nothing for a run where one failed).
     const retentionSucceeded =
       communityRetention !== null &&
       alertFeedRetention !== null &&
       publicMetricsRetention !== null &&
       formUploadRetention !== null &&
-      formUploadRetention.remaining === 0;
+      formUploadRetention.remaining === 0 &&
+      eventPhotoRetention !== null &&
+      eventPhotoRetention.remaining === 0;
     await recordStep(
       RETENTION_CLEANUP_JOB,
       "retention clean-up",
       retentionSucceeded,
       retentionSucceeded
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted }
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, eventPhotos: eventPhotoRetention.deleted }
         : undefined,
     );
     // The daily location waitlist digest to Area Coordinators and event staff
@@ -472,6 +481,7 @@ async function postHandler(request: Request) {
       communityRetention,
       alertFeedRetention,
       publicMetricsRetention,
+      eventPhotoRetention,
       calendarFeeds,
       deadlineReminders,
       hostedLinks,

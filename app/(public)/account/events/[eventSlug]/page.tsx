@@ -18,6 +18,8 @@ import {
 import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import { AttendeePassGrid } from "@/components/attendee-pass-grid";
 import { BrandLink } from "@/components/brand-link";
+import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
+import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { attendeeSignInStepPending, requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
@@ -122,6 +124,8 @@ export default async function AttendeeEventHubPage({
     hub = attendeeHub;
     attendeeCommunity = await getAttendeeCommunity(attendeeSession.account, eventSlug);
   }
+  // Event photos (#314): for the attendee's own session on a published event with the module on.
+  const photosEventId = !staffPreview && attendeeSession.via === "attendee" ? await eventPhotosEventId(hub.event.slug) : null;
   const hubCopy = resolveEventHubCopy(hub.event);
   const textSections = hub.contentSections.filter((section) => section.kind === "RICH_TEXT");
   const resourceSections = hub.contentSections.filter((section) => section.kind === "RESOURCE_LINKS");
@@ -257,6 +261,21 @@ export default async function AttendeeEventHubPage({
               <p className="public-manage-empty">Session assignments will appear here after the event team publishes the reviewed assignment runs.</p>
             )}
           </section>
+
+          {photosEventId && (
+            <>
+              <section className="public-manage-card">
+                <div className="public-manage-card-heading">
+                  <h2>Event photos</h2>
+                  <p>See and share photos with people registered for this event.</p>
+                </div>
+                <Link className="secondary-button" href={`/account/events/${encodeURIComponent(hub.event.slug)}/photos`}>
+                  Open event photos
+                </Link>
+              </section>
+              <PhotoPermissionPanel endpoint={`/api/attendee/events/${encodeURIComponent(photosEventId)}/photo-permission`} />
+            </>
+          )}
 
           {attendeeCommunity && (
             <AttendeeCommunityBoard

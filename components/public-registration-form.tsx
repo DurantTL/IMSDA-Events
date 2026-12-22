@@ -90,6 +90,7 @@ import { signatureFields } from "@/modules/signatures/fields";
 import { TranslateHint } from "@/components/translate-hint";
 import { planAttendeeRemoval, withoutAttendee } from "@/modules/forms/attendee-removal";
 import { RegistrationPasskeyOffer } from "@/components/registration-passkey-offer";
+import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { confirmationEmailHeadline } from "@/modules/forms/confirmation-email-status";
 import { confirmationDetailRows, isTeamConfirmation } from "@/modules/forms/confirmation-details";
 import { hasAddressValue, isPlainAddressObject, type AddressValue } from "@/modules/forms/address";
@@ -348,6 +349,8 @@ export type PublicRegistrationFormProps = {
   disableDrafts?: boolean;
   /** Server decision: offer a passkey on the confirmation (#219). */
   passkeyOffer?: boolean;
+  /** Server decision (#314): the event has Event photos on, so the confirmation may ask the optional parent question. */
+  askPhotoPermission?: boolean;
   /** True when the visitor is signed in as an attendee: the confirmation may offer a reviewed profile update (#1512). */
   attendeeSignedIn?: boolean;
   /**
@@ -581,6 +584,7 @@ export function PublicRegistrationForm({
   topContent,
   disableDrafts = false,
   passkeyOffer = false,
+  askPhotoPermission = false,
   attendeeSignedIn = false,
   club,
   group,
@@ -3675,6 +3679,8 @@ export function PublicRegistrationForm({
                 <p>{merchandiseNotChargedNotice}</p>
               </section>
             )}
+            {/* The optional event photo question (#314): nothing shows unless the event has Event photos on. */}
+            {askPhotoPermission && confirmation.managePath && !staffSubmit && <PhotoPermissionPanel endpoint={`/api/public${confirmation.managePath}/photo-permission`} />}
             {confirmation.managePath && !staffSubmit && (
               <div className="public-registration-manage-link">
                 <a {...eventsSiteNavigation} href={confirmation.managePath}>

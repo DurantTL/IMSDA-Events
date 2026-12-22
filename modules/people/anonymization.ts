@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
+import { eventPhotoAccountIdsForPerson, removeEventPhotosForAccounts } from "@/modules/event-photos/erasure";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -63,6 +64,8 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     throw new PersonAnonymizationError("INVALID_REFERENCE", "An approval reference of at least five characters is required.");
   }
 
+  // Found while the person still has an email address (#314).
+  const photoAccountIds = await eventPhotoAccountIdsForPerson(input.personId);
   const result = await getPrisma().$transaction(async (tx) => {
     // The same lock merge and unmerge take (kept as a literal so this file stays free of merge imports), so an
     // anonymization cannot commit between a merge's anonymized check and the merge's own commit.
@@ -112,5 +115,6 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   // it also runs on a repeat call so a failed cleanup can be retried, and never throws, so a file problem cannot undo or fail the anonymization.
   await removeProfilePhotosForPerson(result.personId);
   await removeMemberPhotosForPerson(result.personId);
+  await removeEventPhotosForAccounts(photoAccountIds);
   return result;
 }

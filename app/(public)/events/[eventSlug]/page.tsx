@@ -6,6 +6,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
 import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
+import { publicPhotoTakedownText } from "@/modules/event-photos/access";
 import { getPublicEventLanding, isArchivedPublicEventSlug } from "@/modules/events/public-repository";
 
 export const dynamic = "force-dynamic";
@@ -62,12 +63,14 @@ export default async function PublicEventPage({
   const autoCards = landing.event.audience === "CLUB"
     ? await getAutoEventInfoCards(eventSlug)
     : null;
+  const photoTakedownText = await publicPhotoTakedownText(eventSlug);
   return (
     <PublicEventLandingView
       landing={landing}
       hubContent={hubContent}
       autoCards={autoCards}
       contact={contact}
+      photoTakedownText={photoTakedownText}
       assetUrl={(assetId) => publicEventAssetUrl(landing.event.slug, assetId)}
     />
   );
