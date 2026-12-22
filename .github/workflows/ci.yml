@@ -184,6 +184,10 @@ jobs:
       # same request id returns the first result and queues nothing more, another club and the next day are not limited, an
       # opted-out and a suppressed address are left out, and the audit entry holds ids and counts only.
       - run: npm run test:club-messages
+      # Real-database check of parent sign-up with director approval (#485): off by default, the link and key work for one club
+      # and event only, waiting sign-ups take no seat and bill nothing, approval into a draft or a submitted registration,
+      # parent changes, and a conference override with a reason.
+      - run: npm run test:parent-signup
       # Real-database check of honor watches (#1099): a watch matches by honor (including the second honor of a class that
       # teaches two) and by class, a join and a leave net out, nothing is sent on a quiet day, each summary is sent once
       # however many sweeps run at once, the staff switch and paused events stop or suppress it, retention never takes a row
@@ -257,12 +261,15 @@ jobs:
       - run: npm run test:announcement-attachments
       # Real-database check of the message file sweep and per-event quota (#845): a dry run that reports and deletes nothing, apply deleting rows then bytes, the grace period and its 24 hour floor, and files kept when a link, an archived template version, a template, announcement, scheduled batch or outbox body names them; a save holding its files and the sweep serialising either way; a disk failure leaving a retryable cleanup record that counts toward the quota; expired reservations reconciled; and concurrent uploads at the edge of the quota.
       - run: npm run test:message-file-sweep
+      # Real-database check of attendee event photos (#314): off by default, metadata stripped, staff approval before anyone else sees a photo, takedown hiding at once, the parent permission history and its withdrawal, and file deletion on anonymization, after 90 days and with the event.
+      - run: npm run test:event-photos
       # Real-database check of scheduled email batches (#177), through a local stand-in for the email provider: a schedule sends nothing until a person approves it with the review they were shown; event-time projection including the spring-forward gap; every approved recipient re-evaluated when due and again right before the send (payment, cancellation, transfer, bounce, a payment-filtered audience); three concurrent workers and a crashed worker cannot duplicate a message; pause only before a send begins and cancel after partial delivery keeping sent rows; youth addresses never written to unless an adult also uses them; edits, a changed time zone, a republished template, a lost approver, lateness and cross-event access all stopped.
       - run: npm run test:scheduled-emails
       # Real-database check of "Retry failed" after a provider quota (#860), through a local stand-in for the email provider: a 429 daily quota recorded as PROVIDER_QUOTA with a staff-readable reason and a backoff in hours, a bulk send where some guests were sent and some failed, a preview naming every skip, one new copy for each failed guest and none for anyone who was sent the email, nothing sent inside the request, a re-post and a double click adding no second copy, exactly one email per guest once the worker has run, and an audit row with ids and counts only.
       - run: npm run test:retry-failed
       # Real-database check of module requests: one pending per event and module under concurrent submits, approve enables in one transaction, decline needs a reason, audit holds ids only, and free text cannot become an email placeholder (#741).
       - run: npm run test:module-requests
+      - run: npm run test:exhibitor-leads-and-networking
       # Real-database check of the optional Online sessions module (#86): links are sealed, join and recording open only for the holder of an active registration inside the window, youth events refuse recordings, and sessions go with their event.
       - run: npm run test:online-sessions
       # Real-database check of the optional Club teachers tool (#1681): who may switch it, on with no rule changes nothing for clubs, a warning that never blocks unless "require" is on, adults and staff of the club only, off keeps the teachers, and an event without the tool is untouched.

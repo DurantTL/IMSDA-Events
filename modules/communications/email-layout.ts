@@ -85,6 +85,9 @@ export const EMAIL_HEADER_RULES: Record<MessageTemplateKey, EmailHeaderRule> = {
   CLUB_FORM_LINK: "club",
   CLUB_MADE_FORM_LINK: "club",
   CLUB_MADE_FORM_REPLY: "club",
+  PARENT_SIGNUP_RECEIVED: "club",
+  PARENT_SIGNUP_DECLINED: "club",
+  PARENT_SIGNUPS_HELD: "general",
   STAFF_REGISTRATION_DRAFT_LINK: "general",
   HEALTH_RECORD_LINK: "club",
   MODULE_REQUEST_SUBMITTED: "general",
@@ -237,6 +240,9 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CLUB_FORM_LINK: "You got this because a club asked you to fill in a form.",
   CLUB_MADE_FORM_LINK: "You got this because a club asked you to fill in a form.",
   CLUB_MADE_FORM_REPLY: "You got this because the director of a club listed your address to hear when a family answers one of its forms.",
+  PARENT_SIGNUP_RECEIVED: "You got this because someone used your address to sign a child up with a club.",
+  PARENT_SIGNUP_DECLINED: "You got this because you signed a child up with a club.",
+  PARENT_SIGNUPS_HELD: "You got this because you are a system administrator.",
   STAFF_REGISTRATION_DRAFT_LINK: "You got this because event staff started a registration for you.",
   HEALTH_RECORD_LINK: "You got this because a club asked you to fill in a health record.",
   MODULE_REQUEST_SUBMITTED: "You got this because you are on the list for event module requests.",
@@ -285,6 +291,9 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
 
 /** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
 export const CLUB_CALENDAR_STAFF_WHY_LINE = "You got this because your club's director or deputy turned on calendar reminders for registrars and reporters, and something on its calendar is coming up. You can stop them from the link in this email.";
+
+/** The why line for a club calendar reminder sent to a parent or guardian (#1999). */
+export const CLUB_CALENDAR_FAMILY_WHY_LINE = "You got this because you are a parent or guardian on a club's roster, and the club's director or deputy turned on calendar reminders for families. You can stop them from the link in this email.";
 
 const GENERIC_WHY = "You got this because of something you did on {product}.";
 const PRODUCT = "{product}";

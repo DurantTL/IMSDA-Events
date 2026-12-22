@@ -12,14 +12,10 @@ import {
 import {
   buildWristbandLabels,
   wristbandDisplayName,
+  wristbandQrPayload,
   WRISTBAND_NAME_MAX_CHARS,
   type WristbandLabel,
 } from "@/modules/checkin/wristband-labels";
-import {
-  CAFE_PLACEHOLDER_PAYLOAD,
-  CAFE_REFERENCE_CONFIGURED,
-  cafeReferenceFor,
-} from "@/modules/checkin/wristband-cafe-reference";
 import type { RegistrationRecord } from "@/modules/registrations/repository";
 
 const EVENT_DATE = "2026-07-20";
@@ -114,35 +110,33 @@ describe("wristband output carries no birth date (#683)", () => {
   it("returns only a name and a QR payload for each label", () => {
     const set = buildWristbandLabels([registration([
       { id: "secret-attendee-id", first: "Quinn", last: "Sample", responses: { birth_date: "2016-05-06", attendee_age: "10" } },
-    ], "REG-SECRET")], EVENT_DATE, ageStatus);
+    ], "REG-ABC123")], EVENT_DATE, ageStatus);
     expect(Object.keys(set.labels[0]).sort()).toEqual(["name", "qrPayload"]);
     const json = JSON.stringify(set);
     expect(json).not.toContain("2016");
     expect(json).not.toContain("secret-attendee-id");
-    expect(json).not.toContain("REG-SECRET");
   });
 });
 
-describe("cafe QR payload placeholder (#683)", () => {
-  it("is one clearly named setting that is not configured, and identifies no one", () => {
-    expect(CAFE_REFERENCE_CONFIGURED).toBe(false);
-    const first = cafeReferenceFor({ attendeeId: "a" });
-    const second = cafeReferenceFor({ attendeeId: "b" });
-    expect(first).toEqual({ payload: CAFE_PLACEHOLDER_PAYLOAD, configured: false });
-    expect(second.payload).toBe(first.payload);
+describe("wristband QR payload is the uppercase confirmation code and nothing else (#683)", () => {
+  it("uppercases and trims the code", () => {
+    expect(wristbandQrPayload("REG-1A2B3C4D")).toBe("REG-1A2B3C4D");
+    expect(wristbandQrPayload("  reg-1a2b3c4d ")).toBe("REG-1A2B3C4D");
   });
 
-  it("is not an attendee check-in pass or redemption token", () => {
-    expect(CAFE_PLACEHOLDER_PAYLOAD).toMatch(/NOT-CONFIGURED/);
-    expect(CAFE_PLACEHOLDER_PAYLOAD).not.toMatch(/^(pass|imsda|tok)/i);
-  });
-
-  it("marks the whole set as not configured so the sheet cannot be final", () => {
-    const set = buildWristbandLabels([registration([
-      { id: "e1", first: "Kid", last: "One", responses: { birth_date: "2018-01-01" } },
-    ])], EVENT_DATE, ageStatus);
-    expect(set.cafeConfigured).toBe(false);
-    expect(set.labels[0].qrPayload).toBe(CAFE_PLACEHOLDER_PAYLOAD);
+  it("gives every child of a registration that registration's code, and another registration its own", () => {
+    const set = buildWristbandLabels([
+      registration([
+        { id: "p1", first: "Ann", last: "Sample", responses: { birth_date: "2018-01-01" } },
+        { id: "p2", first: "Ben", last: "Sample", responses: { birth_date: "2019-01-01" } },
+      ], "reg-aaaa1111"),
+      registration([{ id: "p3", first: "Cy", last: "Other", responses: { birth_date: "2018-01-01" } }], "REG-BBBB2222"),
+    ], EVENT_DATE, ageStatus);
+    expect(set.labels.map((label) => [label.name, label.qrPayload])).toEqual([
+      ["Cy Other", "REG-BBBB2222"],
+      ["Ann Sample", "REG-AAAA1111"],
+      ["Ben Sample", "REG-AAAA1111"],
+    ]);
   });
 });
 
@@ -168,7 +162,7 @@ describe("Avery Presta 94203 template and pagination (#683)", () => {
 
   const labels = (count: number): WristbandLabel[] => Array.from({ length: count }, (_, index) => ({
     name: `Kid ${index + 1}`,
-    qrPayload: CAFE_PLACEHOLDER_PAYLOAD,
+    qrPayload: "REG-AAAA1111",
   }));
 
   it("accepts start positions 1 to 80 and falls back to 1 otherwise", () => {

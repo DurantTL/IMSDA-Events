@@ -44,7 +44,7 @@ export function stableJson(value: unknown): string {
 /** The event's published sections, in page order, as they would be saved. Read inside the caller's transaction. */
 export async function snapshotPublishedSections(tx: Prisma.TransactionClient, eventId: string): Promise<PageVersionSection[]> {
   const rows = await tx.eventContentSection.findMany({
-    where: { eventId, isPublished: true },
+    where: { eventId, pageId: null, isPublished: true },
     orderBy: { position: "asc" },
     select: {
       kind: true,

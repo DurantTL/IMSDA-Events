@@ -6,6 +6,7 @@ import { BrandContactLink } from "@/components/brand-contact-link";
 import { EventContentBlocks, publicEventAssetUrl } from "@/components/event-content-blocks";
 import { EventInfoCards } from "@/components/event-info-cards";
 import { PublicRegistrationForm, type FormResponses } from "@/components/public-registration-form";
+import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { listPublishedRegistrationInfoCards } from "@/modules/events/content-repository";
 import { getPublicRegistrationExperience } from "@/modules/forms/public-repository";
 import { passkeyOfferForPage } from "@/modules/attendee-accounts/passkey-offer-eligibility";
@@ -79,6 +80,7 @@ export default async function FinishStaffRegistrationPage({ params }: { params: 
     <PublicRegistrationForm
       formsHelpContact={await getFormsHelpContact()}
       topBarSlots={publicTopBarSlots()}
+      askPhotoPermission={(await eventPhotosEventId(link.eventSlug)) !== null}
       event={{
         ...experience.event,
         startsAt: serializeDate(experience.event.startsAt),

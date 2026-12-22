@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ removePhotos: vi.fn(), transaction: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/modules/form-uploads/repository", () => ({ removeFormUploadsForPerson: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: mocks.transaction }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
@@ -14,8 +15,15 @@ function transactionFor(person: { id: string; anonymizedAt: Date | null } | null
   const tx = {
     $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },
-    person: { findUnique: vi.fn(async () => person), updateMany: vi.fn(async () => ({ count: 1 })) },
+    personMerge: { findMany: vi.fn(async () => []) },
+    person: { findMany: vi.fn(async () => []), findUnique: vi.fn(async () => person), updateMany: vi.fn(async () => ({ count: 1 })) },
     personMatchCandidate: { updateMany: vi.fn() },
+    exhibitorLead: { updateMany: vi.fn() },
+    exhibitorContact: { deleteMany: vi.fn() },
+    attendeeAccount: { findMany: vi.fn(async () => []) },
+    networkingProfile: { findMany: vi.fn(async () => []), deleteMany: vi.fn() },
+    networkingMeeting: { updateMany: vi.fn() },
+    networkingReport: { updateMany: vi.fn() },
     personAnonymization: { create: vi.fn() },
   };
   mocks.transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) => callback(tx));

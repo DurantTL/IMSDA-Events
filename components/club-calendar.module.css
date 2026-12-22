@@ -6,6 +6,7 @@
 .entry { display: grid; gap: 6px; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius-card); background: var(--card); }
 .club { border-left-color: var(--imsda-purple); }
 .conference { border-left-color: var(--imsda-navy); }
+.registered { border-left-color: var(--imsda-gold); }
 .label { justify-self: start; margin: 0; padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius-element); color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .title { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
 .meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
@@ -26,3 +27,5 @@
 .check { display: flex; gap: 8px; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .check input { width: 24px; height: 24px; }
 .removeButton { min-height: 44px; }
+.fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.fieldset legend { padding: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }

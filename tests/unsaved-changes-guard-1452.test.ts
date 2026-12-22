@@ -38,6 +38,7 @@ const allowlist: Record<string, string> = {
   "components/desk-location-select.tsx": "saves instantly / autosave",
   "components/event-website-panel.tsx": "reports its unsaved state to EventContentWorkspace, whose guard covers both",
   "components/forms-create/forms-create-section.tsx": "navigation only: picks an event, nothing is saved",
+  "components/event-website-pages-panel.tsx": "guarded by its parent: reports typed input to event-content-workspace, which mounts the guard",
   "components/health-import-workspace.tsx": "one field",
   "components/health-privacy-acknowledgment.tsx": "action button only, no typed fields",
   "components/health-record-actions.tsx": "action button only, no typed fields",

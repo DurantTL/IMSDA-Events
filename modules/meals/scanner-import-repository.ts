@@ -5,7 +5,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { mealTicketId, scannerMealTypes } from "@/modules/meals/domain";
+import { mealTicketId, scannerGuestName, scannerMealTypes } from "@/modules/meals/domain";
 import { MealError } from "@/modules/meals/errors";
 import {
   SCANNER_IMPORT_MAX_BYTES, SCANNER_PREVIEW_ROWS_SHOWN, eventLocalDateTime, parseScannerFile, planScannerImport, reviewReasonLabels, sha256Hex, sheetTicketNumbers,
@@ -53,7 +53,7 @@ async function loadActiveTickets(db: Db, eventId: string): Promise<ImportTicket[
     const first = typeof profile.firstName === "string" ? profile.firstName : row.attendee?.person.firstName ?? (typeof contact.firstName === "string" ? contact.firstName : "");
     const last = typeof profile.lastName === "string" ? profile.lastName : row.attendee?.person.lastName ?? (typeof contact.lastName === "string" ? contact.lastName : "");
     return {
-      id, number, confirmationCode: row.registration?.confirmationCode ?? "", guestName: formatPersonName({ firstName: first, lastName: last }), mealType: row.mealType,
+      id, number, confirmationCode: row.registration?.confirmationCode ?? "", guestName: scannerGuestName(formatPersonName({ firstName: first, lastName: last }), row.registration?.confirmationCode ?? ""), mealType: row.mealType,
       serviceDate: row.service?.serviceDate ?? "", payer: row.payer, ageGroup: row.ageGroup,
     } satisfies ImportTicket;
   });

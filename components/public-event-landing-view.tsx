@@ -2,23 +2,28 @@ import { AddToCalendarLink } from "@/components/add-to-calendar-link";
 import Link from "next/link";
 import {
   ArrowRight,
-  BookOpenText,
   ExternalLink,
-  FileDown,
   Megaphone,
-  Paperclip,
 } from "lucide-react";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { EventWebsiteHeader } from "@/components/event-website-header";
 import { RegistrationBannerStrip } from "@/components/registration-branding";
 import { resizedRegistrationBrandingImages } from "@/components/registration-branding-urls";
 import { RegistrationThemeScope } from "@/components/registration-theme-scope";
-import { eventWebsiteAnchorId, resolveEventWebsiteMenu } from "@/modules/events/website";
+import { eventWebsiteAnchorId } from "@/modules/events/website";
+import { eventWebsitePagePath } from "@/modules/events/website-pages";
+import {
+  EventPageFooter,
+  EventProseSection,
+  EventResourcesSection,
+  eventPageShape,
+  eventWebsiteMenuLinks,
+} from "@/components/event-page-parts";
 import { registrationThemeStyle, resolveRegistrationBranding, resolveRegistrationTheme } from "@/modules/registration-themes/resolve";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
-import { HubLink, SiteNoticesView } from "@/components/site-notices-view";
+import { SiteNoticesView } from "@/components/site-notices-view";
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { activeNotices, splitVerse } from "@/modules/site-content/hub-content-domain";
+import { activeNotices } from "@/modules/site-content/hub-content-domain";
 import type { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import type { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import type { PublicEventLanding } from "@/modules/events/public-repository";
@@ -38,7 +43,7 @@ import { eventViewTransitionName } from "@/modules/events/view-transition";
 import { EventWhenWhere } from "@/components/event-when-where";
 import { TranslateHint } from "@/components/translate-hint";
 import { AutoEventHeader, AutoEventInfoCards } from "@/components/auto-event-info-cards";
-import { contentBlocks, parseBlockData } from "@/modules/events/content-schemas";
+import { parseBlockData } from "@/modules/events/content-schemas";
 import { getServerEnv } from "@/lib/env";
 import { directionsTargets } from "@/modules/events/directions";
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
@@ -61,6 +66,8 @@ export function PublicEventLandingView({
   contact = null,
   preview = false,
   banner = null,
+  pageHref = (pageSlug) => eventWebsitePagePath(landing.event.slug, pageSlug),
+  photoTakedownText = null,
   onlineSchedule = null,
 }: {
   landing: PublicEventLanding;
@@ -73,11 +80,13 @@ export function PublicEventLandingView({
   /** A preview counts no page view and offers no share link. */
   preview?: boolean;
   banner?: ReactNode;
+  /** Where an extra page of the event website is (#2312); the preview gives its own addresses. */
+  pageHref?: (pageSlug: string) => string;
+  /** Where to ask for an event photo to be removed (#314); null when the event has no photos. */
+  photoTakedownText?: string | null;
   /** Online sessions (#86): format, titles and times only. Never a link, provider, fallback or recording. */
   onlineSchedule?: PublicOnlineSchedule | null;
 }) {
-  const verse = hubContent.footer.verse ? splitVerse(hubContent.footer.verse) : null;
-
   // Directions come from the typed place only (#1213). The share link is the canonical address built from the saved
   // slug, never the route param or the visitor's own URL, and only for an event others can open (#1214).
   const directions = directionsTargets({ location: landing.event.location, sites: landing.event.sites });
@@ -101,34 +110,20 @@ export function PublicEventLandingView({
   // The card on the homepage and calendar morphs into exactly one header element: the banner, else the header below (#1208).
   const cardTransitionName = eventViewTransitionName(landing.event.slug);
 
-  // A club event's auto "Need help?" card has only an email. The sidebar card stays unless it would add nothing: no support
-  // contact of its own (or the same one as the auto card) (#1005).
-  const supportContact = landing.event.supportContact?.trim() ?? "";
-  const hideSidebarHelp = Boolean(autoCards?.help)
-    && (supportContact === "" || supportContact.toLowerCase() === autoCards!.help!.email.trim().toLowerCase());
   const { lifecycle } = landing;
-  // Registration paths (forms, the club general link, the group form) are listed only when one of them can be used now;
-  // before opening, when full or closed the status block says so, once (#1205).
-  const pathCount = landing.forms.length + (landing.generalLink ? 1 : 0) + (landing.groupRegistration ? 1 : 0);
-  const showPaths = lifecycle.action === "REGISTER" && pathCount > 0;
+  const { hideSidebarHelp, pathCount, showPaths, helpShown: helpForForms } = eventPageShape(landing, autoCards);
   // One path: the status block's button goes straight to it and its card has no second button. Several: the button
   // jumps to the list and each card has its own, because choosing the right one is the point.
   const soleHref = pathCount === 1
     ? (landing.forms[0]?.href ?? landing.generalLink?.href ?? landing.groupRegistration?.href ?? null)
     : null;
-  const helpShown = !hideSidebarHelp || Boolean(landing.links.detailsUrl);
+  const helpShown = helpForForms || Boolean(photoTakedownText);
   // The event website (#2288): the event's own header, menu, colors, fonts, logo and header photo. Everything comes from
   // the published registration look and a validated menu; with no website settings the page is the standard one.
   const website = landing.website ?? null;
   const themeStyle = website ? registrationThemeStyle(resolveRegistrationTheme(website.theme)) : undefined;
   const branding = website ? resizedRegistrationBrandingImages(resolveRegistrationBranding(website.theme), assetUrl) : undefined;
-  const menu = website
-    ? resolveEventWebsiteMenu(website.menu, landing.contentSections, {
-      registerHref: showPaths ? "#registration-options" : "#event-status-title",
-      // A club event's own "Need help?" card carries the contact, so it wins.
-      helpHref: autoCards?.help ? "#auto-info-help-title" : helpShown ? "#public-event-help-title" : null,
-    })
-    : [];
+  const menu = website ? eventWebsiteMenuLinks(landing, autoCards, { pageHref }) : [];
   const anchors = website !== null;
   const anchorId = (sectionId: string) => (anchors ? eventWebsiteAnchorId(sectionId) : undefined);
 
@@ -207,45 +202,12 @@ export function PublicEventLandingView({
           <EventRefundPolicy policy={landing.event.refundPolicy} />
 
           {proseSections.map((section, sectionIndex) => (
-            <section
-              className="public-event-prose"
-              aria-labelledby={`public-event-information-${sectionIndex}`}
-              id={anchorId(section.id)}
+            <EventProseSection
+              section={section}
+              headingId={`public-event-information-${sectionIndex}`}
+              anchorId={anchorId(section.id)}
               key={section.id}
-            >
-              <header className="public-event-content-heading">
-                <span aria-hidden="true"><BookOpenText size={20} /></span>
-                <div>
-                  <p className="public-registration-eyebrow">Event information</p>
-                  <h2 id={`public-event-information-${sectionIndex}`}>{section.title}</h2>
-                </div>
-              </header>
-              {/* Blocks contain plain text, never markup. React escapes every
-                  item, so authored event content cannot become an injection. */}
-              <div className="public-event-prose-body">
-                {contentBlocks(section.body).map((block, blockIndex) => {
-                  if (block.kind === "UNORDERED_LIST") {
-                    return (
-                      <ul key={blockIndex}>
-                        {block.items.map((item, itemIndex) => (
-                          <li key={itemIndex}>{item}</li>
-                        ))}
-                      </ul>
-                    );
-                  }
-                  if (block.kind === "ORDERED_LIST") {
-                    return (
-                      <ol key={blockIndex}>
-                        {block.items.map((item, itemIndex) => (
-                          <li value={item.value} key={itemIndex}>{item.text}</li>
-                        ))}
-                      </ol>
-                    );
-                  }
-                  return <p key={blockIndex}>{block.text}</p>;
-                })}
-              </div>
-            </section>
+            />
           ))}
         </section>
       </div>
@@ -268,6 +230,7 @@ export function PublicEventLandingView({
       {landing.links.detailsUrl && (
         <a href={landing.links.detailsUrl}>Schedule, speakers, and full details on {websiteHost(landing.links.detailsUrl) ?? "the conference website"} <ExternalLink size={15} aria-hidden="true" /></a>
       )}
+      {photoTakedownText && <p>Event photos: {photoTakedownText}</p>}
     </section>
   ) : null;
 
@@ -400,48 +363,15 @@ export function PublicEventLandingView({
 
       <EventInfoCards sections={landing.contentSections} eventSlug={landing.event.slug} assetHref={assetUrl} placement="page" anchors={anchors} />
 
-      {resourceSections.map((section, sectionIndex) => {
-        const headingId = `public-event-resources-${sectionIndex}`;
-        return (
-          <section
-            className="public-event-resources"
-            aria-labelledby={headingId}
-            id={anchorId(section.id)}
-            key={section.id}
-          >
-            <header className="public-event-content-heading">
-              <span aria-hidden="true"><Paperclip size={20} /></span>
-              <div>
-                <p className="public-registration-eyebrow">Event resources</p>
-                <h2 id={headingId}>{section.title}</h2>
-              </div>
-            </header>
-            <ul>
-              {section.links.map((link, linkIndex) => (
-                <li key={`${section.id}:${linkIndex}`}>
-                  {/* An uploaded file is served from here; anything else is
-                      off-site, so it gets the usual untrusted-target guards. */}
-                  <a
-                    href={link.assetId
-                      ? assetUrl(link.assetId)
-                      : link.url ?? "#"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <span className="public-event-resource-icon" aria-hidden="true">
-                      {link.assetId ? <FileDown size={19} /> : <ExternalLink size={18} />}
-                    </span>
-                    <span>
-                      <strong>{link.label}</strong>
-                      {link.description && <small>{link.description}</small>}
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {resourceSections.map((section, sectionIndex) => (
+        <EventResourcesSection
+          section={section}
+          headingId={`public-event-resources-${sectionIndex}`}
+          anchorId={anchorId(section.id)}
+          assetUrl={assetUrl}
+          key={section.id}
+        />
+      ))}
 
       {autoCards && <AutoEventInfoCards cards={autoCards} />}
 
@@ -464,13 +394,7 @@ export function PublicEventLandingView({
       {!autoCards && optionsLayout}
 
       {helpSection}
-      <footer className="home-footer">
-        {verse && <p className="home-footer-verse">{verse.text}{verse.cite && <> <cite>{verse.cite}</cite></>}</p>}
-        {hubContent.footer.contactLines.map((line, index) => <p className={homeStyles.homeFooterContact} key={`${index}-${line}`}>{line}</p>)}
-        {hubContent.footer.links.length > 0 && <nav aria-label="Footer links" className={homeStyles.homeFooterLinks}><ul>
-          {hubContent.footer.links.map((link, index) => <li key={`${link.href}-${index}`}><HubLink href={link.href}>{link.label}</HubLink></li>)}
-        </ul></nav>}
-      </footer>
+      <EventPageFooter hubContent={hubContent} />
       </div>
     </main>
   );

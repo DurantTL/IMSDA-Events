@@ -36,6 +36,7 @@ page that replaced them.
 | `/` | Anyone | Header: Home | The public front page |
 | `/events` | Anyone | Header: Events | Events open for registration |
 | `/events/[eventSlug]` | Anyone (published events) | An event card on Events | An event's public page |
+| `/events/[eventSlug]/pages/[pageSlug]` | Anyone, while the event website is on and the page is published | The event website's header menu, or a link staff share | An extra page of an event website |
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
 | `/clubs` | Anyone | Header: Club ministry | The club ministry page |
@@ -45,6 +46,9 @@ page that replaced them.
 | `/clubs/register/[token]` | The person the invitation was emailed to | Link in an invitation email | New club application from an invitation |
 | `/club-forms/[token]` | The person given the private link | Private link from the club | Fill in a club form |
 | `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
+| `/parent-signup/[token]` | A parent given the link and key | Link from the club's director | Sign a child up with a club for one event |
+| `/parent-signup/status/[token]` | The parent who signed up | Private link in the email | See or change that sign-up |
+| `/parent-signup/invite/[token]` | A parent the director invited | Private link from the club's director | Finish one child's sign-up for one event |
 | `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
@@ -54,6 +58,7 @@ page that replaced them.
 | `/register/[eventSlug]/group` | Anyone, while registration is open | The event's group registration link | Register a group |
 | `/register/finish/[token]` | The registrant staff started a registration for | Private link in an email from staff | Finish a registration staff started (the public form, prefilled) |
 | `/event-preview/[token]` | The person given the private link, until it expires or is turned off | Preview link made on the event page editor | Preview of an event page with its unpublished changes |
+| `/event-preview/[token]/pages/[pageSlug]` | The person given the private link, until it expires or is turned off | The preview banner and header menu of an event preview | Preview of an extra event website page, published or not |
 | `/manage/[token]` | The person given the registration's private link | Link in registration emails | Manage one registration |
 | `/recover-registration` | Anyone | "Find a registration made with another email" | Find a registration or get its link again |
 | `/pay/club/[token]` | The person given the private link | Private link from the club | Pay a club charge by card into the club's own account, with no sign-in |
@@ -95,8 +100,14 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account` | Signed-in attendee | Account tabs: Overview | Account home: upcoming events and other roles |
 | `/account/registrations` | Signed-in attendee | Account tabs: My registrations | The account's own registrations |
 | `/account/profile` | Signed-in attendee | Account tabs: Profile | Profile, two-step and passkey settings |
+| `/account/booth/[token]` | Signed-in attendee who scans an exhibitor's booth code | The booth QR code (printed from Exhibitors) | See what would be shared and choose to share a contact card (`docs/EXHIBITOR-LEADS.md`) |
+| `/account/booth-leads` | Exhibitor contacts (account email listed on an exhibitor) | Account tabs: Booth leads | The contact's own exhibitor's shared cards, follow-up and CSV |
+| `/account/networking` | Attendee with a networking profile, or an adult registered for an event that offers it | Account tabs: Networking | The events they can use networking at; leave it, even after it is off (`docs/NETWORKING.md`) |
+| `/account/networking/[eventId]` | Adult registered for the event (leaving: anyone with a profile) | Networking; the event page | Opt-in profile, meetings, search for people, block and report |
+| `/account/shared-contacts` | Signed-in attendee who has shared a card | Account tabs: Shared contacts | What they shared with exhibitors, and stop sharing |
 | `/account/security` | Signed-in attendee | Old address; goes to Profile | - |
 | `/account/events/[eventSlug]` | Signed-in attendee registered for the event; staff can preview | An upcoming event on Overview, account banners; staff preview links | The attendee's event page |
+| `/account/events/[eventSlug]/photos` | Signed-in attendee registered for the event (or who uploaded a photo there), when Event photos is on | Open event photos on the attendee's event page | Share and see the event's attendee photos, delete your own, ask for one to be removed |
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
@@ -134,6 +145,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Events | One event: registration, team list, actions |
 | `/account/clubs/[organizationId]/events/[eventId]/packet` | The club's leaders | The event's page | Club packet for the event |
 | `/account/clubs/[organizationId]/events/[eventId]/schedule` | The club's leaders | The event's page (print view) | Printable class schedule |
+| `/account/clubs/[organizationId]/events/[eventId]/parent-signups` | The club's director | The event's page | Approve or decline parent sign-ups |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form` | The club's leaders | The event's page | The club's team form |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form/blank` | The club's leaders | The event's page (print view) | Blank team form |
 | `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Records, Forms pill | Club forms, filled forms and private links |

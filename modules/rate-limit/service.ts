@@ -746,6 +746,26 @@ export async function checkAttendeeCommunityPostRateLimit(
   }], configuration);
 }
 
+/** Event photo uploads and takedown requests (#314), per account and event. */
+export async function checkAttendeeEventPhotoRateLimit(
+  request: Request,
+  accountId: string,
+  eventId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const accountEvent = hashRateLimitIdentifier(
+    "attendee-event-photo-account-event",
+    `${accountId}\u0000${eventId}`,
+    configuration,
+  );
+  return evaluate([{
+    policy: "attendee.event-photo.account",
+    limit: 40,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [accountEvent],
+  }], configuration);
+}
+
 /**
  * Entering an authenticator code to open club rosters (#356). Tight on the
  * account because a six-digit code is guessable given enough tries.
@@ -1188,6 +1208,52 @@ export async function checkYouthMessagesRateLimit(
     { policy: "youth-messages.send.actor", limit: 10, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "youth-messages.send.all", limit: 20, windowSeconds: oneDay, identifierHashes: [everyone] },
   ], configuration);
+}
+
+/**
+ * Attendee event tools (#87). A whole crowd at one event can share one network address, so the per-client budget is
+ * crowd-sized and the tight limit is the one per signed-in account. Taking something back has its own budget, so other
+ * activity never uses it up.
+ */
+const exhibitorBudgets = {
+  read: { client: 3000, account: 60 },
+  share: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  followup: { client: 3000, account: 300 },
+  export: { client: 200, account: 20 },
+} as const;
+
+/** Meeting requests and reports are held tightest. */
+const networkingBudgets = {
+  request: { client: 600, account: 20 },
+  respond: { client: 3000, account: 100 },
+  profile: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  safety: { client: 600, account: 20 },
+} as const;
+
+async function checkAttendeeToolRateLimit(
+  request: Request,
+  accountId: string,
+  tool: "exhibitor-leads" | "networking",
+  operation: string,
+  budget: { client: number; account: number },
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier(`${tool}-subject`, accountId, configuration);
+  return evaluate([
+    { policy: `${tool}.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `${tool}.${operation}.subject`, limit: budget.account, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
+export async function checkExhibitorRateLimit(request: Request, accountId: string, operation: keyof typeof exhibitorBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "exhibitor-leads", operation, exhibitorBudgets[operation]);
+}
+
+export async function checkNetworkingRateLimit(request: Request, accountId: string, operation: keyof typeof networkingBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "networking", operation, networkingBudgets[operation]);
 }
 
 /**
@@ -1985,6 +2051,28 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
     { policy: "club-made-form.csv.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "club-made-form.csv.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
+  ], configuration);
+}
+
+/** A parent sign-up link (#485): guessing the registration key is bounded by the per-link budget. */
+export const parentSignupBudgets = {
+  read: { client: 120, token: 600, clientToken: 60 },
+  submit: { client: 20, token: 60, clientToken: 12 },
+} as const;
+
+export async function checkParentSignupRateLimit(
+  request: Request,
+  token: string,
+  operation: keyof typeof parentSignupBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("parent-signup-token", token, configuration);
+  const budget = parentSignupBudgets[operation];
+  return evaluate([
+    { policy: `parent-signup.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `parent-signup.${operation}.token`, limit: budget.token, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+    { policy: `parent-signup.${operation}.client-token`, limit: budget.clientToken, windowSeconds: fifteenMinutes, identifierHashes: [client, tokenHash] },
   ], configuration);
 }
 

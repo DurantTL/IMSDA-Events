@@ -214,28 +214,24 @@ describe("wristband labels on the badge page (#683)", () => {
     expect(markup).toContain("<strong>1</strong> wristbands (under 12)");
   });
 
-  it("shows the staff-only warning, stamps SAMPLE, and offers no print button while the cafe value is not set", async () => {
+  it("offers the print button, with no sample stamp or not-set-up warning, and counts the unknown-age attendee", async () => {
     const markup = await render({ template: "avery-presta-94203" });
-    expect(markup).toContain("Staff only: the café value is not set up yet.");
-    expect(markup).toContain("SAMPLE");
-    expect(markup).toContain("Sample · not final");
-    expect(markup).not.toContain("Print wristband labels");
+    expect(markup).toContain("Print wristband labels");
+    expect(markup).not.toContain("SAMPLE");
+    expect(markup).not.toContain("Sample · not final");
+    expect(markup).not.toContain("café value");
     expect(markup).not.toContain("badge-labels-csv");
     expect(markup).toContain("1 attendee has");
-    expect(markup).toContain("Ask a system administrator");
     expect(markup).toContain('href="/people/attendees?event=event_1"');
+    expect(markup).toContain("data:image/svg+xml");
+    // Only active registrations are listed, so a cancelled one never gets a wristband.
+    expect(dependencies.listRegistrations).toHaveBeenCalledWith("event_1", expect.objectContaining({ statuses: expect.not.arrayContaining(["CANCELLED"]) }));
   });
 
-  it("says Not printable on paper and hides the sheets in print while the cafe value is not set", async () => {
-    const markup = await render({ template: "avery-presta-94203" });
-    expect(markup).toContain("Not printable: café value not set up");
-    expect(markup).toMatch(/class="[^"]*draft[^"]*"/);
+  it("keeps the 7pt text floor and no print-hiding of the sheets", () => {
     const css = readFileSync(join(process.cwd(), "app/(workspace)/check-in/badges/wristband-sheet.module.css"), "utf8");
-    const printBlock = css.slice(css.indexOf("@media print"));
-    expect(printBlock).toMatch(/\.draft\s*\{\s*display:\s*none/);
-    expect(printBlock).toMatch(/\.printBlocked\s*\{[^}]*display:\s*block/);
-    expect(css).toMatch(/\.printBlocked\s*\{\s*display:\s*none/);
     expect(css).toMatch(/max\(var\(--type-staff-floor, 0px\), 7pt,/);
+    expect(css).not.toMatch(/display:\s*none/);
   });
 
   it("uses wristband wording, not name-badge artwork wording, in wristband mode", async () => {
