@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { MasterGuideChecklistSummary } from "@/components/master-guide-checklist";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -15,6 +16,7 @@ import {
   type MasterGuideWindow,
 } from "@/modules/master-guide/domain";
 import type { AreaApprovalRow, MasterGuideList, MasterGuideRow } from "@/modules/master-guide/repository";
+import { checklistProgress } from "@/modules/master-guide/requirements";
 import styles from "./master-guide.module.css";
 
 /**
@@ -104,6 +106,7 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         {row.conferenceApprovedOn && <div><dt>Conference approved</dt><dd>{formatMasterGuideDate(row.conferenceApprovedOn)}</dd></div>}
       </dl>
       <PastWindow window={row.window} />
+      <ChecklistLink organizationId={organizationId} row={row} />
       {row.status === "IN_PROGRESS" && (
         <>
           {row.approvalProblem && (
@@ -149,6 +152,23 @@ function CandidateCard({ organizationId, row, onRemoved }: { organizationId: str
         <p>They come off this list. Their roster entry is not changed. You can add them again later.</p>
       </ConfirmDialog>
     </li>
+  );
+}
+
+function ChecklistLink({ organizationId, row }: { organizationId: string; row: MasterGuideRow }) {
+  const progress = checklistProgress(row.checklist.edition, row.checklist.records.map((record) => record.itemKey));
+  return (
+    <>
+      <p className={styles.statusText}>Requirement checklist: {progress.done} of {progress.total} done</p>
+      {row.status === "IN_PROGRESS" && progress.done < progress.total && !row.approvalProblem && (
+        <p className={styles.note}>Some requirements are not recorded yet. You can still approve.</p>
+      )}
+      <div>
+        <Link aria-label={`Open checklist for ${row.name}`} className="secondary-button" href={`/account/clubs/${organizationId}/master-guide/${encodeURIComponent(row.id)}`}>
+          Open checklist
+        </Link>
+      </div>
+    </>
   );
 }
 
@@ -259,6 +279,7 @@ function AreaCard({ row }: { row: AreaApprovalRow }) {
         {row.clubApprovedOn && <div><dt>Club approved</dt><dd>{formatMasterGuideDate(row.clubApprovedOn)}</dd></div>}
       </dl>
       <PastWindow window={row.window} />
+      <MasterGuideChecklistSummary checklist={row.checklist} name={row.name} />
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} onClick={() => void approve()} type="button">
           {busy ? "Approving…" : `Approve ${row.name}`}

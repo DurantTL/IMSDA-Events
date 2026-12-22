@@ -1,0 +1,26 @@
+/* Master Guide requirement checklist (#1698): one column, so it reads at 390px and inside an approval card. */
+.checklist { display: grid; gap: 16px; min-width: 0; }
+.source, .open, .done, .missingTitle { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.open, .source { color: var(--muted); }
+.done, .missingTitle { color: var(--imsda-navy); font-weight: 600; }
+.sourceLink { display: inline-flex; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.progress { display: grid; gap: 6px; }
+.progressLabel { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.progressLabel progress { width: 100%; height: 10px; accent-color: var(--imsda-purple); }
+.sectionCounts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.section { display: grid; gap: 8px; min-width: 0; }
+.heading { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
+.requirements, .options { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.requirement { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.group, .line { display: grid; gap: 6px; min-width: 0; }
+.options { padding-left: 12px; border-left: 2px solid var(--line); }
+.text { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.number { font-weight: 700; color: var(--imsda-navy); }
+.lineStatus { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); align-items: end; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field input { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; grid-column: 1 / -1; }
+.information { display: grid; gap: 6px; margin: 0; padding-left: 20px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.summary { min-width: 0; }
+.summary > summary { min-height: 44px; padding: 11px 0; box-sizing: border-box; cursor: pointer; color: var(--imsda-purple); font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }

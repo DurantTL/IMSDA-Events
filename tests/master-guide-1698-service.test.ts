@@ -350,7 +350,7 @@ describe("the Area Coordinator's approval", () => {
   it("lists only candidates the club approved, in active conference clubs of the coordinator's ministries with the feature on", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([{
       id: "cand-1", organizationId: "club-1", startedOn: new Date("2025-11-01T00:00:00.000Z"), mentorName: null, clubApprovedAt: new Date("2026-11-01T12:00:00.000Z"),
-      person: { firstName: "Casey", lastName: "Sample" }, organization: { name: "Test Pathfinders", clubKind: "PATHFINDER" },
+      person: { firstName: "Casey", lastName: "Sample" }, organization: { name: "Test Pathfinders", clubKind: "PATHFINDER" }, requirementEdition: "nad-2024", requirementRecords: [],
     }]);
     const rows = await listAreaApprovalQueue(["PATHFINDER"], now);
     expect(mocks.prisma.masterGuideCandidate.findMany.mock.calls[0]![0].where).toEqual({
@@ -367,7 +367,7 @@ describe("the club's list", () => {
   it("shows candidates with their window and lists who can be added: 16 or older with a birth date, and who needs one", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([{
       id: "cand-1", personId: "person-1", startedOn: new Date("2025-11-01T00:00:00.000Z"), mentorName: "Sam Sample", status: "IN_PROGRESS", clubApprovedAt: null, areaApprovedAt: null,
-      person: { firstName: "Casey", lastName: "Sample" },
+      person: { firstName: "Casey", lastName: "Sample" }, requirementEdition: "nad-2024", requirementRecords: [],
     }]);
     const member = (personId: string, firstName: string, birth: string | null, clubYear = "2026-27") => ({
       personId, clubYear, sealedBirthDate: birth ? `sealed:${birth}` : null, person: { firstName, lastName: "Roster" },
