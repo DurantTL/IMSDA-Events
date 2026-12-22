@@ -731,27 +731,20 @@ async function cancelIfClubCalendarReminderObsolete(
 }
 
 /**
- * A payment plan email (#2289) is checked again immediately before it goes out, so a part paid or cancelled while the
- * email waited for a retry is not asked for. Such a message ends CANCELLED with a plain note. When the check itself fails
- * the attempt is retried after the usual backoff.
+ * A payment plan email (#2289) is checked again immediately before it goes out, so a replaced link or a part that cannot be
+ * paid right now is not sent. Such a message ends CANCELLED with a plain note. When the check itself fails the attempt is
+ * retried after the usual backoff.
  */
 async function cancelIfClubPlanEmailObsolete(prisma: DeliveryPrisma, message: ClaimedMessage, at: Date) {
   if (message.templateKey !== CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY && message.templateKey !== CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY) return false;
-  let note: string | null;
   try {
-    const { clubPlanEmailObsoleteNote } = await import("@/modules/club-payments/plan-emails");
-    note = await clubPlanEmailObsoleteNote(message.metadata);
+    const { cancelClubPlanEmailIfObsolete } = await import("@/modules/club-payments/plan-emails");
+    return await cancelClubPlanEmailIfObsolete(message);
   } catch (error) {
     logError("Unable to check whether a payment plan email was still wanted; it will be retried.", error);
     await finalizeFailedAttempt(prisma, message, { code: "CLUB_PLAN_EMAIL_CHECK_FAILED", message: "Could not confirm the payment was still waiting, so the email was not sent.", retryable: true }, at, true);
     return true;
   }
-  if (!note) return false;
-  await prisma.messageOutbox.updateMany({
-    where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
-    data: { status: "CANCELLED", lockedAt: null, lockToken: null, lastError: note },
-  });
-  return true;
 }
 
 /**

@@ -21,6 +21,7 @@ import {
   type PayBlockReason,
   type PayClubChargeInput,
 } from "@/modules/club-payments/charge-domain";
+import { planPartPaidCents } from "@/modules/club-payments/plan-domain";
 import { applyLookedUpPayment, reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubProviderIdempotencyKey } from "@/modules/club-payments/charge-keys";
 import { ClubChargeError } from "@/modules/club-payments/charge-repository";
@@ -160,9 +161,10 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
 async function loadPlanProgress(planId: string, organizationId: string, sequence: number, dueDate: string | null): Promise<PublicChargeView["plan"]> {
   const plan = await getPrisma().clubPaymentPlan.findFirst({ where: { id: planId, organizationId }, select: { partCount: true } });
   if (!plan) return null;
-  const parts = await getPrisma().clubCharge.findMany({ where: { planId, organizationId }, select: { status: true, amountCents: true } });
-  const total = (status: ClubChargeStatusKey) => parts.reduce((sum, part) => sum + (part.status === status ? part.amountCents : 0), 0);
-  return { sequence, partCount: plan.partCount, dueDate, paidCents: total("PAID"), leftCents: total("OPEN") };
+  const parts = await getPrisma().clubCharge.findMany({ where: { planId, organizationId }, select: { status: true, amountCents: true, refundedCents: true } });
+  const paidCents = parts.reduce((sum, part) => sum + planPartPaidCents(part), 0);
+  const leftCents = parts.reduce((sum, part) => sum + (part.status === "OPEN" ? part.amountCents : 0), 0);
+  return { sequence, partCount: plan.partCount, dueDate, paidCents, leftCents };
 }
 
 /** The provider of the club's live connection for a pay link, or null for an unknown link or no connection. */

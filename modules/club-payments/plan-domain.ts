@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isCalendarDate } from "@/modules/calendar/domain";
-import { CLUB_CHARGE_AMOUNT_MAX_CENTS, createClubChargeSchema } from "@/modules/club-payments/charge-domain";
+import { CLUB_CHARGE_AMOUNT_MAX_CENTS, CLUB_CHARGE_DESCRIPTION_MAX, createClubChargeSchema, type ClubChargeStatusKey } from "@/modules/club-payments/charge-domain";
 
 /**
  * Club payment plans (#2289), pure: a club charge split into 2 to 6 dated parts. The server splits the total with
@@ -15,6 +15,16 @@ export const PLAN_REMINDER_AFTER_DAYS = 7;
 /** At most this many emails in one sweep; the rest go on the next. */
 export const PLAN_EMAIL_RUN_CAP = 100;
 
+/** The latest a due date may be, in days from today. */
+export const PLAN_DUE_DAYS_MAX = 365;
+/** At most this many stuck card payments are looked up in one sweep. */
+export const PLAN_RECONCILE_CAP = 20;
+
+/** What a part has really paid toward its price: nothing unless paid, less whatever was refunded. */
+export function planPartPaidCents(part: { status: ClubChargeStatusKey; amountCents: number; refundedCents: number }): number {
+  return part.status === "PAID" ? Math.max(0, part.amountCents - part.refundedCents) : 0;
+}
+
 /** Equal parts, with the leftover cents on the first. */
 export function splitPlanTotal(totalCents: number, partCount: number): number[] {
   const each = Math.floor(totalCents / partCount);
@@ -24,7 +34,10 @@ export function splitPlanTotal(totalCents: number, partCount: number): number[] 
 }
 
 export const createClubPaymentPlanSchema = z.object({
-  description: createClubChargeSchema.shape.description,
+  description: z.string().trim()
+    .min(1, "Enter what the plan is for.")
+    .max(CLUB_CHARGE_DESCRIPTION_MAX, `What the plan is for can be at most ${CLUB_CHARGE_DESCRIPTION_MAX} characters.`)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "What the plan is for can't hold line breaks."),
   totalCents: z.number({ error: "Enter an amount like 100.00." })
     .int("Enter an amount like 100.00.")
     .max(CLUB_CHARGE_AMOUNT_MAX_CENTS, "That amount is too large. Check the decimal point."),

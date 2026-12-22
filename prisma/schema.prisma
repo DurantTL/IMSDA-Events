@@ -7786,6 +7786,9 @@ model ClubCharge {
   /// When the part's pay link was emailed on or after its due date, and when the one late reminder was (#2289).
   dueEmailSentAt     DateTime?
   lateReminderSentAt DateTime?
+  /// The outbox messages of those two emails, so the director sees whether each was sent. No foreign key.
+  dueEmailMessageId     String?
+  lateReminderMessageId String?
   createdByAccountId String?
   createdByUserId    String?
   updatedByAccountId String?

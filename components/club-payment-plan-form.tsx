@@ -10,10 +10,10 @@ import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { Money } from "@/components/exact-value";
-import { formatLongDate } from "@/modules/calendar/domain";
+import { addDays, formatLongDate } from "@/modules/calendar/domain";
 import { dollarsToCents } from "@/modules/club-ledger/domain";
 import { CLUB_CHARGE_DESCRIPTION_MAX } from "@/modules/club-payments/charge-domain";
-import { createClubPaymentPlanSchema, PLAN_PART_MIN_CENTS, PLAN_PARTS_MAX, PLAN_PARTS_MIN, splitPlanTotal } from "@/modules/club-payments/plan-domain";
+import { createClubPaymentPlanSchema, PLAN_DUE_DAYS_MAX, PLAN_PART_MIN_CENTS, PLAN_PARTS_MAX, PLAN_PARTS_MIN, splitPlanTotal } from "@/modules/club-payments/plan-domain";
 import styles from "./club-charges.module.css";
 
 /**
@@ -46,11 +46,17 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
   useUnsavedChangesGuard(description !== "" || total !== "" || email !== "" || rosterMemberId !== "" || dates.some(Boolean), "You have an unsaved payment plan. Leave this page and discard it?");
 
   const cents = dollarsToCents(total);
+  const latest = addDays(today, PLAN_DUE_DAYS_MAX);
   const preview = cents !== null && cents >= PLAN_PART_MIN_CENTS * count ? splitPlanTotal(cents, count) : null;
 
   function changed(key: string) {
     setErrors((current) => ({ ...current, [key]: undefined }));
     clearField(fieldId(key));
+  }
+
+  /** Clears the due dates from `first` on: a date's error can depend on the dates before it. */
+  function datesChanged(first: number) {
+    for (let index = first; index < PLAN_PARTS_MAX; index += 1) changed(`dueDates.${index}`);
   }
 
   function report(found: Errors) {
@@ -75,6 +81,9 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
     const found: Errors = {};
     for (const issue of checked.success ? [] : checked.error.issues) found[issue.path.join(".")] ??= issue.message;
     if (body.dueDates[0] && body.dueDates[0] < today) found["dueDates.0"] ??= "The first due date can't be in the past.";
+    body.dueDates.forEach((date, index) => {
+      if (date > latest) found[`dueDates.${index}`] ??= "Due dates must be within one year from today.";
+    });
     if (Object.keys(found).length > 0) {
       report(found);
       return;
@@ -113,12 +122,12 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
         <div className={styles.field}>
           <label htmlFor={fieldId("totalCents")}>Total</label>
           <input id={fieldId("totalCents")} inputMode="decimal" onChange={(event) => { setTotal(event.target.value); changed("totalCents"); }} type="text" value={total} {...fieldErrorProps(`${fieldId("totalCents")}-error`, errors.totalCents, `${fieldId("totalCents")}-help`)} />
-          <small id={`${fieldId("totalCents")}-help`}>Each payment must be at least $10.00.</small>
+          <small className={styles.help} id={`${fieldId("totalCents")}-help`}>Each payment must be at least $10.00.</small>
           <FieldError id={`${fieldId("totalCents")}-error`}>{errors.totalCents}</FieldError>
         </div>
         <div className={styles.field}>
           <label htmlFor="club-plan-count">Number of payments</label>
-          <select id="club-plan-count" onChange={(event) => setCount(Number(event.target.value))} value={count}>
+          <select id="club-plan-count" onChange={(event) => { setCount(Number(event.target.value)); changed("totalCents"); datesChanged(0); }} value={count}>
             {PART_COUNTS.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </div>
@@ -128,8 +137,8 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
           const key = `dueDates.${index}`;
           return (
             <div className={styles.field} key={key}>
-              <label htmlFor={fieldId(key)}>Due date, payment {index + 1}</label>
-              <input id={fieldId(key)} min={index === 0 ? today : dates[index - 1] || today} onChange={(event) => { setDates((current) => { const next = [...current]; next[index] = event.target.value; return next; }); changed(key); }} type="date" value={dates[index] ?? ""} {...fieldErrorProps(`${fieldId(key)}-error`, errors[key])} />
+              <label htmlFor={fieldId(key)}>{`Due date, payment ${index + 1}`}</label>
+              <input id={fieldId(key)} max={latest} min={index === 0 ? today : dates[index - 1] || today} onChange={(event) => { setDates((current) => { const next = [...current]; next[index] = event.target.value; return next; }); datesChanged(index); }} type="date" value={dates[index] ?? ""} {...fieldErrorProps(`${fieldId(key)}-error`, errors[key])} />
               <FieldError id={`${fieldId(key)}-error`}>{errors[key]}</FieldError>
             </div>
           );
@@ -155,7 +164,7 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
       {preview && (
         <ol aria-label="The payments" className={styles.parts}>
           {preview.map((amount, index) => (
-            <li key={index}>Payment {index + 1} of {count}: <Money cents={amount} />{dates[index] ? `, due ${formatLongDate(dates[index]!)}` : ""}</li>
+            <li key={index}><span>{`Payment ${index + 1} of ${count}: `}</span><Money cents={amount} /><span>{dates[index] ? `, due ${formatLongDate(dates[index]!)}` : ""}</span></li>
           ))}
         </ol>
       )}

@@ -214,7 +214,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       <p className={styles.what}>{view.description}</p>
       {view.plan && (
         <dl className={styles.amounts}>
-          <div className={styles.amountRow}><dt>Payment</dt><dd>{view.plan.sequence} of {view.plan.partCount}{view.plan.dueDate ? `, due ${formatLongDate(view.plan.dueDate)}` : ""}</dd></div>
+          <div className={styles.amountRow}><dt>Payment</dt><dd>{`${view.plan.sequence} of ${view.plan.partCount}${view.plan.dueDate ? `, due ${formatLongDate(view.plan.dueDate)}` : ""}`}</dd></div>
           <div className={styles.amountRow}><dt>Paid so far</dt><dd><Money cents={view.plan.paidCents} /></dd></div>
           <div className={styles.amountRow}><dt>Left to pay</dt><dd><Money cents={view.plan.leftCents} /></dd></div>
         </dl>

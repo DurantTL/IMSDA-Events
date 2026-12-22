@@ -18,10 +18,12 @@ const db = vi.hoisted(() => ({
   audit: [] as Record<string, any>[], // eslint-disable-line @typescript-eslint/no-explicit-any
   emailConfigured: true,
   seq: 0,
+  reconciled: [] as string[],
 }));
 
 /** Related rows, by the relation name a filter or select uses. */
 function related(row: Row, key: string): unknown {
+  if (key === "charge") return db.charges.find((charge) => charge.id === row.chargeId) ?? null;
   if (key === "plan") return db.plans.find((plan) => plan.id === row.planId) ?? null;
   if (key === "charges") return db.charges.filter((charge) => charge.planId === row.id);
   if (key === "cardAttempts") return db.attempts.filter((attempt) => attempt.chargeId === row.id);
@@ -41,12 +43,13 @@ function matches(row: Row, where: Row): boolean {
     if ("in" in condition) return condition.in.includes(value);
     if ("not" in condition) return condition.not === null ? value !== null && value !== undefined : value !== condition.not;
     if ("lte" in condition) return value !== null && value !== undefined && (value as never) <= condition.lte;
+    if ("lt" in condition) return value !== null && value !== undefined && (value as never) < condition.lt;
     return value !== null && matches(value as Row, condition);
   });
 }
 
-/** Rows come back with their `plan` attached, which is all the selects here ask for by relation. */
-const view = (row: Row) => ({ ...row, plan: related(row, "plan") });
+/** Rows come back with their `plan` and its active `cardAttempts` attached, which is all the selects here ask for by relation. */
+const view = (row: Row) => ({ ...row, plan: related(row, "plan"), cardAttempts: db.attempts.filter((attempt) => attempt.chargeId === row.id && attempt.activeChargeKey != null) });
 
 function model(rows: () => Row[], prefix: string) {
   return {
@@ -112,11 +115,11 @@ vi.mock("@/modules/communications/account-email", () => ({
 }));
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: async ({ messageIds }: { messageIds: string[] }) => ({ sentIds: messageIds }) }));
 vi.mock("@/modules/club-payments/provider-readiness", () => ({ clubProviderPayReady: () => true }));
-vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: async () => 0 }));
+vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: async ({ chargeId }: { chargeId: string }) => { db.reconciled.push(chargeId); return 0; } }));
 
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import { createClubPaymentPlanSchema, splitPlanTotal } from "@/modules/club-payments/plan-domain";
-import { clubPlanEmailObsoleteNote, sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
+import { createClubPaymentPlanSchema, planPartPaidCents, splitPlanTotal } from "@/modules/club-payments/plan-domain";
+import { cancelClubPlanEmailIfObsolete, sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
 import { cancelUnpaidPlanParts, createClubPaymentPlan } from "@/modules/club-payments/plan-repository";
 
 const ACTOR = { accountId: "account-a" };
@@ -130,7 +133,7 @@ const make = (over: Row = {}, club = "club-a") => createClubPaymentPlan(club, in
 const send = (now = DUE_DAY) => sendDueClubPaymentPlanEmails({ now });
 
 beforeEach(() => {
-  for (const list of [db.orgs, db.connections, db.plans, db.charges, db.attempts, db.outbox, db.audit]) list.length = 0;
+  for (const list of [db.orgs, db.connections, db.plans, db.charges, db.attempts, db.outbox, db.audit, db.reconciled]) list.length = 0;
   db.emailConfigured = true;
   db.seq = 0;
   for (const letter of ["a", "b"]) {
@@ -271,12 +274,90 @@ describe("the due email and the reminder", () => {
     await send();
     expect(db.plans[0]!.payerEmail).toBeNull();
   });
+});
 
-  it("will not deliver a queued email for a part that was paid meanwhile", async () => {
+describe("a queued email checked as it goes out", () => {
+  /** What the delivery worker holds when it asks: the message claimed with a lock. */
+  const claim = (index = 0) => Object.assign(db.outbox[index]!, { status: "PROCESSING", lockToken: "lock" }) as unknown as { id: string; lockToken: string; metadata: unknown; status: string };
+
+  it("goes while the link is current and the part can be paid", async () => {
     await make();
     await send();
-    expect(await clubPlanEmailObsoleteNote(db.outbox[0]!.metadata)).toBeNull();
+    expect(await cancelClubPlanEmailIfObsolete(claim())).toBe(false);
+  });
+
+  it("is dropped for good when the part was paid", async () => {
+    await make();
+    await send();
     db.charges[0]!.status = "PAID";
-    expect(await clubPlanEmailObsoleteNote(db.outbox[0]!.metadata)).toContain("not sent");
+    expect(await cancelClubPlanEmailIfObsolete(claim())).toBe(true);
+    expect(db.outbox[0]!.status).toBe("CANCELLED");
+    expect(db.charges[0]!.dueEmailSentAt).not.toBeNull();
+  });
+
+  const holds: [string, () => void, () => void][] = [
+    ["a replaced link", () => { db.charges[0]!.payTokenHash = "replaced"; }, () => {}],
+    ["a payment being confirmed", () => { db.attempts.push({ id: "x", chargeId: db.charges[0]!.id, activeChargeKey: db.charges[0]!.id }); }, () => { db.attempts.length = 0; }],
+    ["a paused connection", () => { db.connections[0]!.status = "PAUSED"; }, () => { db.connections[0]!.status = "APPROVED"; }],
+    ["a disconnected club", () => { db.connections[0]!.status = "DISCONNECTED"; }, () => { db.connections[0]!.status = "APPROVED"; }],
+    ["an inactive club", () => { db.orgs[0]!.isActive = false; }, () => { db.orgs[0]!.isActive = true; }],
+    ["the feature off", () => { db.orgs[0]!.features = []; }, () => { db.orgs[0]!.features = [CARD_PAYMENTS_FEATURE_KEY]; }],
+  ];
+  it.each(holds)("is cancelled for %s and sent again later with a new link", async (_name, hold, clear) => {
+    await make();
+    await send();
+    const firstLink = /pay\/club\/\S+/.exec(db.outbox[0]!.bodyTextSnapshot)![0];
+    hold();
+    expect(await cancelClubPlanEmailIfObsolete(claim())).toBe(true);
+    expect(db.outbox[0]!.status).toBe("CANCELLED");
+    expect(db.charges[0]!.dueEmailSentAt).toBeNull();
+    clear();
+    expect(await send(days(1))).toMatchObject({ dueSent: 1 });
+    expect(db.outbox).toHaveLength(2);
+    expect(db.outbox[1]!.idempotencyKey).not.toBe(db.outbox[0]!.idempotencyKey);
+    expect(db.outbox[1]!.bodyTextSnapshot).not.toContain(firstLink);
+  });
+});
+
+describe("a part held by an abandoned card payment", () => {
+  const attempt = (over: Row) => db.attempts.push({ id: "stuck", chargeId: db.charges[0]!.id, activeChargeKey: db.charges[0]!.id, status: "PROCESSING", providerPaymentId: null, createdAt: days(-1), lastRequestedAt: days(-1), ...over });
+
+  it("is looked up at the provider when the attempt has a payment id", async () => {
+    await make();
+    attempt({ provider: "SQUARE", providerPaymentId: "pay-1" });
+    await send();
+    expect(db.reconciled).toEqual([db.charges[0]!.id]);
+  });
+
+  it.each(["STRIPE", "PAYPAL"])("is freed and emailed when a %s checkout never came back an hour ago", async (provider) => {
+    await make();
+    attempt({ provider });
+    expect(await send()).toMatchObject({ dueSent: 1 });
+    expect(db.attempts[0]).toMatchObject({ status: "FAILED", activeChargeKey: null, failureCode: "NO_RESPONSE" });
+  });
+
+  it("is never freed for a Square send that may have charged, or for a recent one", async () => {
+    await make();
+    attempt({ provider: "SQUARE" });
+    expect(await send()).toMatchObject({ dueSent: 0 });
+    expect(db.attempts[0]!.activeChargeKey).not.toBeNull();
+    db.attempts.length = 0;
+    attempt({ provider: "STRIPE", createdAt: days(0), lastRequestedAt: days(0) });
+    expect(await send()).toMatchObject({ dueSent: 0 });
+    expect(db.attempts[0]!.activeChargeKey).not.toBeNull();
+  });
+});
+
+describe("refunds and far dates", () => {
+  it("takes refunds off what a part has paid", () => {
+    expect(planPartPaidCents({ status: "PAID", amountCents: 2000, refundedCents: 0 })).toBe(2000);
+    expect(planPartPaidCents({ status: "PAID", amountCents: 2000, refundedCents: 500 })).toBe(1500);
+    expect(planPartPaidCents({ status: "PAID", amountCents: 2000, refundedCents: 2100 })).toBe(0);
+    expect(planPartPaidCents({ status: "OPEN", amountCents: 2000, refundedCents: 0 })).toBe(0);
+  });
+
+  it("refuses a due date more than a year ahead", async () => {
+    await expect(make({ dueDates: ["2027-01-05", "2027-12-22"] })).resolves.toBeDefined();
+    await expect(make({ dueDates: ["2027-01-05", "2027-12-23"] })).rejects.toMatchObject({ code: "DATE_TOO_FAR" });
   });
 });

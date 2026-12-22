@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { calendarDateIn } from "@/modules/calendar/domain";
+import { planPartPaidCents } from "@/modules/club-payments/plan-domain";
 import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { formatPersonName } from "@/lib/person-name";
@@ -49,7 +50,8 @@ export type ClubChargeErrorCode =
   | "PAYMENT_IN_PROGRESS"
   | "PAYMENT_FAILED"
   | "PAYMENT_UNCERTAIN"
-  | "DATE_IN_PAST";
+  | "DATE_IN_PAST"
+  | "DATE_TOO_FAR";
 
 export class ClubChargeError extends Error {
   constructor(public readonly code: ClubChargeErrorCode, message: string) {
@@ -93,7 +95,10 @@ export type ClubChargeRow = {
   quote: ClubChargeQuote;
 };
 
-export type ClubPaymentPlanPart = ClubChargeRow & { sequence: number; dueDate: string; emailedAt: string | null; remindedAt: string | null };
+/** Where one plan email stands: still waiting to go, sent, or not deliverable. */
+export type PlanEmailStatus = { state: "QUEUED" | "SENT" | "UNDELIVERED"; at: string };
+
+export type ClubPaymentPlanPart = ClubChargeRow & { sequence: number; dueDate: string; dueEmail: PlanEmailStatus | null; reminderEmail: PlanEmailStatus | null };
 
 export type ClubPaymentPlanRow = {
   id: string;
@@ -105,8 +110,9 @@ export type ClubPaymentPlanRow = {
   memberName: string | null;
   createdAt: string;
   cancelledAt: string | null;
-  /** The price of the parts paid, and of the parts still waiting; cancelled parts are in neither. */
+  /** The price paid (less refunds), what was refunded, and the price still waiting; cancelled parts are in none. */
   paidCents: number;
+  refundedCents: number;
   leftCents: number;
   parts: ClubPaymentPlanPart[];
 };
@@ -164,7 +170,7 @@ export async function loadClubChargesPage(
         charges: {
           where: { organizationId },
           orderBy: { planSequence: "asc" },
-          select: { ...chargeRowSelect, planSequence: true, dueDate: true, dueEmailSentAt: true, lateReminderSentAt: true },
+          select: { ...chargeRowSelect, planSequence: true, dueDate: true, dueEmailSentAt: true, lateReminderSentAt: true, dueEmailMessageId: true, lateReminderMessageId: true },
         },
       },
     }),
@@ -173,13 +179,17 @@ export async function loadClubChargesPage(
       select: { id: true, person: { select: { firstName: true, lastName: true } } },
     }),
   ]);
+  const messageIds = planRows.flatMap((plan) => plan.charges.flatMap((part) => [part.dueEmailMessageId, part.lateReminderMessageId])).filter((id): id is string => Boolean(id));
+  const messages = messageIds.length === 0 ? [] : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
+  const messageById = new Map(messages.map((message) => [message.id, message]));
+  const emailStatus = (messageId: string | null, at: Date | null) => planEmailStatus(messageId ? messageById.get(messageId) ?? null : null, at);
   return {
     state: cardStateFor(connection?.status ?? null),
     provider: connection?.provider ?? null,
     canCreate: connection?.status === "APPROVED",
     charges: rows.map(toChargeRow),
     plans: planRows.map((plan) => {
-      const total = (status: ClubChargeStatusKey) => plan.charges.reduce((sum, part) => sum + (part.status === status ? part.amountCents : 0), 0);
+      const sum = (amount: (part: (typeof plan.charges)[number]) => number) => plan.charges.reduce((total, part) => total + amount(part), 0);
       return {
         id: plan.id,
         description: plan.description,
@@ -190,14 +200,15 @@ export async function loadClubChargesPage(
         memberName: plan.rosterMember?.person ? formatPersonName(plan.rosterMember.person) : null,
         createdAt: plan.createdAt.toISOString(),
         cancelledAt: plan.cancelledAt ? plan.cancelledAt.toISOString() : null,
-        paidCents: total("PAID"),
-        leftCents: total("OPEN"),
+        paidCents: sum(planPartPaidCents),
+        refundedCents: sum((part) => (part.status === "PAID" ? part.amountCents - planPartPaidCents(part) : 0)),
+        leftCents: sum((part) => (part.status === "OPEN" ? part.amountCents : 0)),
         parts: plan.charges.map((part) => ({
           ...toChargeRow(part),
           sequence: part.planSequence ?? 0,
           dueDate: part.dueDate ?? "",
-          emailedAt: part.dueEmailSentAt ? part.dueEmailSentAt.toISOString() : null,
-          remindedAt: part.lateReminderSentAt ? part.lateReminderSentAt.toISOString() : null,
+          dueEmail: emailStatus(part.dueEmailMessageId, part.dueEmailSentAt),
+          reminderEmail: emailStatus(part.lateReminderMessageId, part.lateReminderSentAt),
         })),
       };
     }),
@@ -206,6 +217,15 @@ export async function loadClubChargesPage(
       .flatMap((member) => (member.person ? [{ id: member.id, name: formatPersonName(member.person) }] : []))
       .sort((left, right) => left.name.localeCompare(right.name, "en-US")),
   };
+}
+
+const UNDELIVERED_REPORTS = new Set(["BOUNCED", "FAILED", "COMPLAINED", "SUPPRESSED"]);
+
+function planEmailStatus(message: { status: string; providerDeliveryStatus: string | null } | null, at: Date | null): PlanEmailStatus | null {
+  // A cancelled message (paid, or replaced and to be sent again) says nothing about the address.
+  if (!message || !at || message.status === "CANCELLED") return null;
+  const undelivered = message.status === "FAILED" || message.status === "SUPPRESSED" || UNDELIVERED_REPORTS.has(message.providerDeliveryStatus ?? "");
+  return { state: undelivered ? "UNDELIVERED" : message.status === "PENDING" || message.status === "PROCESSING" ? "QUEUED" : "SENT", at: at.toISOString() };
 }
 
 const chargeRowSelect = {

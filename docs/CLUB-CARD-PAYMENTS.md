@@ -99,6 +99,11 @@ is saved and nothing is charged automatically.
   pay link once its due date comes, and one reminder 7 days after that first email if it is still unpaid. Each email makes a
   new link, which replaces any earlier one. A part is held, and tried again later, while a payment is being confirmed, the
   club cannot take card payments, or email is not set up.
+- A queued email whose link was replaced, or that would go while the part cannot be paid, is cancelled and sent again later.
+  Before sending, the sweep looks up payments stuck for over an hour (at most 20 a run). A Square send that never returned a
+  payment id is not freed by the sweep; it is closed when the payer next tries to pay.
+- Refunds are taken off what a plan shows as paid.
+- Due dates may be at most a year ahead.
 - **Cancel unpaid payments** cancels every open part that has no payment being confirmed. Paid parts stay paid.
 - The payer's email address is cleared once no part is waiting to be paid.
 

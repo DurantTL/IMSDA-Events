@@ -2,9 +2,9 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { calendarDateIn } from "@/modules/calendar/domain";
+import { addDays, calendarDateIn } from "@/modules/calendar/domain";
 import { assertCanMakeCharges, auditFields, ClubChargeError, whoColumns } from "@/modules/club-payments/charge-repository";
-import { splitPlanTotal, type CreateClubPaymentPlanInput } from "@/modules/club-payments/plan-domain";
+import { PLAN_DUE_DAYS_MAX, splitPlanTotal, type CreateClubPaymentPlanInput } from "@/modules/club-payments/plan-domain";
 import type { ClubPaymentActor } from "@/modules/club-payments/repository";
 
 /**
@@ -21,6 +21,7 @@ export async function createClubPaymentPlan(
 ): Promise<{ id: string }> {
   // Dates are checked to be in ascending order by the schema, so the first is the earliest.
   if (input.dueDates[0]! < calendarDateIn(now)) throw new ClubChargeError("DATE_IN_PAST", "The first due date can't be in the past.");
+  if (input.dueDates[input.dueDates.length - 1]! > addDays(calendarDateIn(now), PLAN_DUE_DAYS_MAX)) throw new ClubChargeError("DATE_TOO_FAR", "Due dates must be within one year from today.");
   const who = whoColumns(actor);
   const amounts = splitPlanTotal(input.totalCents, input.dueDates.length);
   const id = await getPrisma().$transaction(async (tx) => {

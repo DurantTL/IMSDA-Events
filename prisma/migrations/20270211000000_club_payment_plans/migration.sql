@@ -1,4 +1,4 @@
--- Club payment plans (#2289). Additive: one table, five nullable columns on "ClubCharge" and two new message kinds.
+-- Club payment plans (#2289). Additive: one table, seven nullable columns on "ClubCharge" and two new message kinds.
 -- Existing charges are unchanged (no plan). Applying it in production is a human step.
 
 -- AlterEnum
@@ -10,7 +10,9 @@ ALTER TABLE "ClubCharge" ADD COLUMN "planId" TEXT,
 ADD COLUMN "planSequence" INTEGER,
 ADD COLUMN "dueDate" VARCHAR(10),
 ADD COLUMN "dueEmailSentAt" TIMESTAMP(3),
-ADD COLUMN "lateReminderSentAt" TIMESTAMP(3);
+ADD COLUMN "lateReminderSentAt" TIMESTAMP(3),
+ADD COLUMN "dueEmailMessageId" TEXT,
+ADD COLUMN "lateReminderMessageId" TEXT;
 
 -- CreateTable
 CREATE TABLE "ClubPaymentPlan" (

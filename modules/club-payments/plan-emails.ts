@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
+import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { calendarDateIn, formatLongDate } from "@/modules/calendar/domain";
 import { conferenceHour } from "@/modules/club-calendar/domain";
@@ -14,8 +15,10 @@ import {
   clubChargePlanEmail,
 } from "@/modules/club-payments/charge-email";
 import { payUrlFor } from "@/modules/club-payments/charge-repository";
+import { STALE_ATTEMPT_MS } from "@/modules/club-payments/charge-domain";
+import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { CARD_PAYMENTS_FEATURE_KEY } from "@/modules/club-payments/domain";
-import { PLAN_EMAIL_RUN_CAP, PLAN_REMINDER_AFTER_DAYS } from "@/modules/club-payments/plan-domain";
+import { PLAN_EMAIL_RUN_CAP, PLAN_RECONCILE_CAP, PLAN_REMINDER_AFTER_DAYS } from "@/modules/club-payments/plan-domain";
 import { clubProviderPayReady } from "@/modules/club-payments/provider-readiness";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
@@ -28,6 +31,9 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *
  * Nothing is sent, and nothing is used up, while the part is paid or cancelled, a payment is being confirmed, or the club
  * cannot take card payments (inactive, feature off, connection not approved or not set up); a later sweep tries again.
+ *
+ * A queued email is checked again as it goes out (`cancelClubPlanEmailIfObsolete`): one that would carry a replaced link,
+ * or go while the part cannot be paid, is cancelled and its claim given back so a later sweep sends a fresh one.
  *
  * Why it cannot send twice: the claim is the `dueEmailSentAt` or `lateReminderSentAt` column, set only while still empty, in
  * the transaction that queues the email, under the same row lock the pay route takes. A link is kept only as a hash, so each
@@ -63,7 +69,7 @@ async function clubsThatCanBePaid(organizationIds: string[]): Promise<Map<string
   const prisma = getPrisma();
   const [clubs, connections] = await Promise.all([
     prisma.organization.findMany({
-      where: { id: { in: organizationIds }, type: "CLUB", isActive: true, clubOptionalFeatures: { some: { featureKey: CARD_PAYMENTS_FEATURE_KEY } } },
+      where: { ...conferenceClubWhere(), id: { in: organizationIds }, clubOptionalFeatures: { some: { featureKey: CARD_PAYMENTS_FEATURE_KEY } } },
       select: { id: true, name: true },
     }),
     prisma.clubPaymentConnection.findMany({
@@ -75,6 +81,39 @@ async function clubsThatCanBePaid(organizationIds: string[]): Promise<Map<string
   return new Map(clubs.filter((club) => ready.has(club.id)).map((club) => [club.id, club.name]));
 }
 
+/**
+ * Frees due parts held by an abandoned card payment, so they can be emailed again. A payment with a provider id is looked
+ * up at the provider (`reconcileStaleClubAttempts`). One without an id is closed, by the pay route's own staleness rule,
+ * only for Stripe and PayPal: their payer pays on a page whose address we never received, so nothing can have been
+ * charged. A Square send without an id may have gone through, so it is left alone here.
+ */
+async function settleStuckPayments(now: Date): Promise<void> {
+  const prisma = getPrisma();
+  const before = new Date(now.getTime() - STALE_ATTEMPT_MS);
+  const stuck = await prisma.clubCardPaymentAttempt.findMany({
+    where: {
+      status: "PROCESSING",
+      activeChargeKey: { not: null },
+      createdAt: { lt: before },
+      charge: { planId: { not: null }, status: "OPEN", dueDate: { lte: calendarDateIn(now) }, plan: { cancelledAt: null } },
+      OR: [{ providerPaymentId: { not: null } }, { provider: { in: ["STRIPE", "PAYPAL"] } }],
+    },
+    orderBy: { createdAt: "asc" },
+    take: PLAN_RECONCILE_CAP,
+    select: { id: true, chargeId: true, providerPaymentId: true },
+  });
+  for (const attempt of stuck) {
+    if (attempt.providerPaymentId) {
+      await reconcileStaleClubAttempts({ chargeId: attempt.chargeId }, { now });
+      continue;
+    }
+    await prisma.clubCardPaymentAttempt.updateMany({
+      where: { id: attempt.id, status: "PROCESSING", providerPaymentId: null, lastRequestedAt: { lt: before } },
+      data: { status: "FAILED", activeChargeKey: null, failureCode: "NO_RESPONSE", failureMessage: "The provider never answered, so the attempt was closed.", completedAt: now, payerEmail: null },
+    });
+  }
+}
+
 export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {}): Promise<ClubPlanEmailResult> {
   const now = options.now ?? new Date();
   const result: ClubPlanEmailResult = { status: "RAN", dueSent: 0, reminded: 0, failed: 0, delivered: 0 };
@@ -83,6 +122,13 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
   await prisma.clubPaymentPlan.updateMany({ where: { payerEmail: { not: null }, charges: { none: { status: "OPEN" } } }, data: { payerEmail: null } });
   if (conferenceHour(now) < PLAN_EMAIL_START_HOUR) return { ...result, status: "NOT_DUE" };
   if (!isAccountEmailConfigured()) return { ...result, status: "EMAIL_NOT_CONFIGURED" };
+
+  try {
+    await settleStuckPayments(now);
+  } catch (error) {
+    // The parts stay held; the emails for the others still go.
+    logError("Stuck card payments on payment plans could not be looked up", error);
+  }
 
   const waiting = await prisma.clubCharge.findMany({ where: wantedParts(now), distinct: ["organizationId"], select: { organizationId: true } });
   if (waiting.length === 0) return result;
@@ -121,9 +167,10 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
         const kind = charge.dueEmailSentAt ? "REMINDER" as const : "DUE" as const;
         const column = kind === "DUE" ? "dueEmailSentAt" : "lateReminderSentAt";
         const token = createOpaqueToken();
+        const payTokenHash = hashOpaqueToken(token);
         const claimed = await tx.clubCharge.updateMany({
           where: { id: part.id, status: "OPEN", [column]: null },
-          data: { [column]: now, payTokenHash: hashOpaqueToken(token) },
+          data: { [column]: now, payTokenHash },
         });
         if (claimed.count === 0) return null;
         const templateKey = kind === "DUE" ? CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY : CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY;
@@ -150,13 +197,15 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
             replyToEmailSnapshot: sender.replyTo,
             subjectSnapshot: content.subject,
             bodyTextSnapshot: content.bodyText,
-            metadata: { trigger: templateKey, accountEmail: true, realDelivery: true, organizationId: charge.organizationId, clubChargeId: part.id, planId: charge.planId },
-            idempotencyKey: `club-plan-${kind.toLowerCase()}:${part.id}`,
+            metadata: { trigger: templateKey, accountEmail: true, realDelivery: true, organizationId: charge.organizationId, clubChargeId: part.id, planId: charge.planId, payTokenHash },
+            // A send given back after being cancelled is claimed again with a new link, so the link is part of the key.
+            idempotencyKey: `club-plan-${kind.toLowerCase()}:${part.id}:${payTokenHash.slice(0, 24)}`,
             correlationId: randomUUID(),
             status: "PENDING",
           },
           select: { id: true },
         });
+        await tx.clubCharge.update({ where: { id: part.id }, data: kind === "DUE" ? { dueEmailMessageId: message.id } : { lateReminderMessageId: message.id }, select: { id: true } });
         await writeAuditLog({
           action: kind === "DUE" ? "CLUB_PAYMENT_PLAN_DUE_EMAILED" : "CLUB_PAYMENT_PLAN_REMINDER_EMAILED",
           entityType: "ClubCharge",
@@ -188,13 +237,41 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
   return result;
 }
 
-/** Why a queued plan email must not go after all, or null when the part is still waiting to be paid. */
-export async function clubPlanEmailObsoleteNote(metadata: unknown): Promise<string | null> {
-  const chargeId = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? (metadata as Record<string, unknown>).clubChargeId : null;
-  const charge = typeof chargeId === "string"
-    ? await getPrisma().clubCharge.findUnique({ where: { id: chargeId }, select: { status: true, plan: { select: { cancelledAt: true } } } })
+/**
+ * Cancels a plan email that must not go after all, and says whether it did. A paid or cancelled part needs no other email.
+ * A replaced link, a payment being confirmed or a club that cannot take card payments only holds it back: the claim is
+ * given back in the same transaction, so a later sweep sends a fresh link.
+ */
+export async function cancelClubPlanEmailIfObsolete(message: { id: string; lockToken: string | null; metadata?: unknown }): Promise<boolean> {
+  const metadata = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? message.metadata as Record<string, unknown> : {};
+  const chargeId = typeof metadata.clubChargeId === "string" ? metadata.clubChargeId : null;
+  const prisma = getPrisma();
+  const charge = chargeId
+    ? await prisma.clubCharge.findUnique({
+      where: { id: chargeId },
+      select: { organizationId: true, status: true, payTokenHash: true, plan: { select: { cancelledAt: true } }, cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 } },
+    })
     : null;
-  return charge && charge.status === "OPEN" && !charge.plan?.cancelledAt
-    ? null
-    : "The payment was paid or cancelled before this email went out, so it was not sent.";
+  let note: string | null = null;
+  let sendAgain = false;
+  if (!charge || charge.status !== "OPEN" || charge.plan?.cancelledAt) {
+    note = "The payment was paid or cancelled before this email went out, so it was not sent.";
+  } else {
+    if (charge.payTokenHash !== metadata.payTokenHash) note = "A newer pay link replaced the one in this email, so it was not sent.";
+    else if (charge.cardAttempts.length > 0) note = "A card payment was being confirmed, so this email was not sent.";
+    else if (!(await clubsThatCanBePaid([charge.organizationId])).has(charge.organizationId)) note = "The club could not take card payments, so this email was not sent.";
+    sendAgain = note !== null;
+  }
+  if (!note) return false;
+  await prisma.$transaction(async (tx) => {
+    const cancelled = await tx.messageOutbox.updateMany({
+      where: { id: message.id, status: "PROCESSING", lockToken: message.lockToken },
+      data: { status: "CANCELLED", lockedAt: null, lockToken: null, lastError: note },
+    });
+    if (cancelled.count !== 1 || !sendAgain || !chargeId) return;
+    // Only the claim this very message holds is given back.
+    await tx.clubCharge.updateMany({ where: { id: chargeId, dueEmailMessageId: message.id }, data: { dueEmailSentAt: null, dueEmailMessageId: null } });
+    await tx.clubCharge.updateMany({ where: { id: chargeId, lateReminderMessageId: message.id }, data: { lateReminderSentAt: null, lateReminderMessageId: null } });
+  });
+  return true;
 }
