@@ -8,20 +8,27 @@ import { sortOrderText, type ServerSort } from "@/lib/list-sort";
 import { systemSetupFor } from "@/modules/setup-help/system-setup-steps";
 import type { PageSlice } from "@/lib/pagination";
 import { reportMonthLabel } from "@/modules/club-reports/domain";
-import { MONTHLY_RECORD_REMINDER_DAY_TEXT, type ReminderLogColumn } from "@/modules/club-reports/monthly-reminders-domain";
+import {
+  MONTHLY_RECORD_DUE_DAY_TEXT,
+  MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT,
+  MONTHLY_RECORD_REMINDER_DAY_TEXT,
+  REMINDER_KIND_LABELS,
+  type ReminderLogColumn,
+} from "@/modules/club-reports/monthly-reminders-domain";
 import type { MonthlyRecordReminderLogRow } from "@/modules/club-reports/monthly-reminders";
 import styles from "./monthly-record-reminders.module.css";
 
 const sortLabels: Record<ReminderLogColumn, { label: string; kind: "text" | "date" | "number" }> = {
   month: { label: "month", kind: "date" },
   club: { label: "club", kind: "text" },
+  kind: { label: "reminder", kind: "text" },
   recipients: { label: "recipients", kind: "number" },
   sent: { label: "time sent", kind: "date" },
 };
 
 /**
- * The automatic Monthly Record reminder (#1895), for Clubs Administrators and system administrators: the switch for the
- * current club year and the log of what went out (month, club, how many recipients, when). No address or name is shown.
+ * The automatic Monthly Record reminders (#1895), for Clubs Administrators and system administrators: the switch for the
+ * current club year and the log of what went out (month, club, which reminder, how many recipients, when). No address or name is shown.
  * A server component, so the sortable headers and pager get plain links; the switch is the one client part. The page and
  * the route check access again; this only draws what they hand it.
  */
@@ -56,7 +63,7 @@ export function MonthlyRecordReminders({
     <section aria-labelledby="monthly-reminders-heading" className={styles.card} data-testid="monthly-record-reminders" id="monthly-record-reminders">
       <h2 className={styles.heading} id="monthly-reminders-heading">Monthly Record reminders</h2>
       <p className={styles.note}>
-        {`On the ${MONTHLY_RECORD_REMINDER_DAY_TEXT} of each month, the director and deputy of each club that has not submitted last month's record get one email with a link to the record. Area Coordinators get a summary of counts only.`}
+        {`The director and deputy of each club that has not submitted last month's record get a friendly email on the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}, before it is due on the ${MONTHLY_RECORD_DUE_DAY_TEXT}, and another on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT} if it is still not submitted. Each has a link to the record. Area Coordinators get a summary of counts only, on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT}.`}
       </p>
       {!emailConfigured && (isSystemAdmin ? (
         <div role="status">
@@ -79,6 +86,7 @@ export function MonthlyRecordReminders({
                 <tr role="row">
                   <ColumnHeader column="month" label="Month" sorting={sorting} />
                   <ColumnHeader column="club" label="Club" sorting={sorting} />
+                  <ColumnHeader column="kind" label="Reminder" sorting={sorting} />
                   <ColumnHeader column="recipients" label="Recipients" sorting={sorting} />
                   <ColumnHeader column="sent" label="Sent" sorting={sorting} />
                 </tr>
@@ -88,6 +96,7 @@ export function MonthlyRecordReminders({
                   <tr key={row.id} role="row">
                     <td {...cardCell("Month")}>{reportMonthLabel(row.reportMonth)}</td>
                     <th role="rowheader" scope="row" translate="no">{row.clubName}</th>
+                    <td {...cardCell("Reminder")}>{REMINDER_KIND_LABELS[row.kind]}</td>
                     <td {...cardCell("Recipients")}>{row.recipients}</td>
                     <td {...cardCell("Sent")}>{sentAtLabels[row.id]}</td>
                   </tr>

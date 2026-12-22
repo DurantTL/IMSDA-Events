@@ -22,6 +22,7 @@ import {
   summaryEmail,
   summaryIdempotencyKey,
   type ReminderClub,
+  type ReminderKind,
   type ReminderLogColumn,
   type ReminderGrant,
   type ReminderWindow,
@@ -35,15 +36,15 @@ import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clampPage, pageCountFor, type PageSlice } from "@/lib/pagination";
 
 /**
- * The automatic Monthly Record reminder (#1895), run by the scheduled outbox sweep. From the 11th of the month
- * (conference time), each active club whose record for the previous month is not submitted gets one email to its
- * director and deputy; Area Coordinators get one counts-only summary. Caleb approved this reminder as automatic on
- * November 11, 2026; everything else that sends email in bulk still waits for a person.
+ * The automatic Monthly Record reminders (#1895), run by the scheduled outbox sweep. Each active club whose record for
+ * the previous month is not submitted gets one friendly email to its director and deputy from the 7th through the 10th
+ * (conference time), and one more from the 11th; Area Coordinators get one counts-only summary with the second only.
+ * Caleb approved the reminder as automatic on November 11, 2026, and later the early one; everything else that sends email in bulk still waits for a person.
  *
- * Why it cannot send twice: the claim is a row in `MonthlyRecordReminderLog`, unique on (club, month), written in the
+ * Why neither can send twice: the claim is a row in `MonthlyRecordReminderLog`, unique on (club, month, kind), written in the
  * same transaction that queues the club's emails. A second or concurrent run finds the row (or loses the unique write)
  * and queues nothing; a failed run rolls both back, so the next sweep retries. The outbox keys are also unique per
- * club, month and address. Only the previous month is ever reminded, from the 11th on, so a late first run still
+ * kind, club, month and address. Only the previous month is ever reminded, from the 7th on, so a late first run still
  * sends and an older month is never caught up.
  *
  * Delivery goes through the account email adapter, which already skips suppressed (bounced or complained) addresses.
@@ -111,7 +112,7 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
   const clubIds = orgs.map((club) => club.id);
   const [reports, logged] = await Promise.all([
     prisma.clubMonthlyReport.findMany({ where: { reportMonth: window.reportMonth, organizationId: { in: clubIds } }, select: { organizationId: true, status: true, firstSubmittedAt: true } }),
-    prisma.monthlyRecordReminderLog.findMany({ where: { reportMonth: window.reportMonth }, select: { organizationId: true } }),
+    prisma.monthlyRecordReminderLog.findMany({ where: { reportMonth: window.reportMonth, kind: window.kind }, select: { organizationId: true } }),
   ]);
   const reportByClub = new Map(reports.map((report) => [report.organizationId, report]));
   const clubs: ReminderClub[] = orgs.map((club) => {
@@ -159,7 +160,7 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
         if (current?.status === "SUBMITTED" || current?.firstSubmittedAt) return [];
         // The claim. A second run (or a concurrent one that lost the unique write) writes nothing and queues nothing.
         const claimed = await tx.monthlyRecordReminderLog.createMany({
-          data: [{ organizationId: entry.clubId, reportMonth: window.reportMonth, clubYear: window.reportClubYear, recipients: entry.recipients.length, sentAt: now }],
+          data: [{ organizationId: entry.clubId, reportMonth: window.reportMonth, kind: window.kind, clubYear: window.reportClubYear, recipients: entry.recipients.length, sentAt: now }],
           skipDuplicates: true,
         });
         if (claimed.count === 0) return [];
@@ -167,6 +168,7 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
         const created: string[] = [];
         for (const recipient of entry.recipients) {
           const content = reminderEmail({
+            kind: window.kind,
             directorName: recipient.name,
             clubName: entry.clubName,
             reportMonth: window.reportMonth,
@@ -184,8 +186,8 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
               replyToEmailSnapshot: sender.replyTo,
               subjectSnapshot: content.subject,
               bodyTextSnapshot: content.bodyText,
-              metadata: { trigger: "MONTHLY_RECORD_REMINDER", accountEmail: true, realDelivery: true, reportMonth: window.reportMonth },
-              idempotencyKey: reminderIdempotencyKey(entry.clubId, window.reportMonth, recipient.email),
+              metadata: { trigger: "MONTHLY_RECORD_REMINDER", accountEmail: true, realDelivery: true, reportMonth: window.reportMonth, reminderKind: window.kind },
+              idempotencyKey: reminderIdempotencyKey(window.kind, entry.clubId, window.reportMonth, recipient.email),
               correlationId,
               status: "PENDING",
             },
@@ -197,8 +199,8 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
           action: "MONTHLY_RECORD_REMINDER_SENT",
           entityType: "Organization",
           entityId: entry.clubId,
-          summary: `Sent the ${window.reportMonth} Monthly Record reminder to ${entry.recipients.length} ${entry.recipients.length === 1 ? "person" : "people"} for ${entry.clubName}.`,
-          metadata: { organizationId: entry.clubId, reportMonth: window.reportMonth, recipients: entry.recipients.length },
+          summary: `Sent the ${window.reportMonth} Monthly Record ${window.kind === "EARLY" ? "early reminder" : "reminder"} to ${entry.recipients.length} ${entry.recipients.length === 1 ? "person" : "people"} for ${entry.clubName}.`,
+          metadata: { organizationId: entry.clubId, reportMonth: window.reportMonth, reminderKind: window.kind, recipients: entry.recipients.length },
         }, tx);
         return created;
       }, { timeout: 30_000, maxWait: 10_000 });
@@ -212,8 +214,9 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
     }
   }
 
-  // The coordinator summary waits for a run with no failures, so its counts are final; one per coordinator per month.
-  if (result.failed === 0) {
+  // The coordinator summary goes with the overdue reminder only. It waits for a run with no failures, so its counts are
+  // final; one per coordinator per month.
+  if (window.kind === "OVERDUE" && result.failed === 0) {
     try {
       const summaryIds = await queueCoordinatorSummary({ window, clubs, now, sender });
       result.summaries = summaryIds.length;
@@ -247,7 +250,7 @@ async function queueCoordinatorSummary(input: {
   sender: ReturnType<typeof getAccountEmailSender>;
 }): Promise<string[]> {
   const prisma = getPrisma();
-  const reminded = await prisma.monthlyRecordReminderLog.count({ where: { reportMonth: input.window.reportMonth } });
+  const reminded = await prisma.monthlyRecordReminderLog.count({ where: { reportMonth: input.window.reportMonth, kind: "OVERDUE" } });
   if (reminded === 0) return [];
   const coordinators = await prisma.areaCoordinatorGrant.findMany({
     where: { revokedAt: null, expiresAt: null, attendeeAccount: { disabledAt: null, status: "ACTIVE" } },
@@ -298,18 +301,19 @@ async function queueCoordinatorSummary(input: {
 
 // --- The Clubs Administrator view ---------------------------------------------------------------------------------
 
-export type MonthlyRecordReminderLogRow = { id: string; reportMonth: string; clubId: string; clubName: string; recipients: number; sentAt: string };
+export type MonthlyRecordReminderLogRow = { id: string; reportMonth: string; kind: ReminderKind; clubId: string; clubName: string; recipients: number; sentAt: string };
 
 const LOG_ORDER = {
   month: (dir: "asc" | "desc") => ({ reportMonth: dir }),
   club: (dir: "asc" | "desc") => ({ organization: { name: dir } }),
+  kind: (dir: "asc" | "desc") => ({ kind: dir }),
   recipients: (dir: "asc" | "desc") => ({ recipients: dir }),
   sent: (dir: "asc" | "desc") => ({ sentAt: dir }),
 } as const;
 
 /**
- * What a Clubs Administrator sees: the switch for the current club year and one page of the log (month, club, recipient
- * count, time). No address or name. Sorted and paged in the database from a whitelisted column, with the real total.
+ * What a Clubs Administrator sees: the switch for the current club year and one page of the log (month, club, which
+ * reminder, recipient count, time). No address or name. Sorted and paged in the database from a whitelisted column, with the real total.
  */
 export async function getMonthlyRecordReminderOverview(
   now = new Date(),
@@ -328,11 +332,12 @@ export async function getMonthlyRecordReminderOverview(
       orderBy: [LOG_ORDER[key](dir), { id: "asc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
-      select: { id: true, reportMonth: true, organizationId: true, recipients: true, sentAt: true, organization: { select: { name: true } } },
+      select: { id: true, reportMonth: true, kind: true, organizationId: true, recipients: true, sentAt: true, organization: { select: { name: true } } },
     });
   const items: MonthlyRecordReminderLogRow[] = rows.map((row) => ({
     id: row.id,
     reportMonth: row.reportMonth,
+    kind: row.kind,
     clubId: row.organizationId,
     clubName: row.organization.name,
     recipients: row.recipients,

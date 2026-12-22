@@ -9132,21 +9132,28 @@ model ClubDraftReminderLog {
   @@index([eventId, sentAt])
 }
 
-/// One automatic Monthly Record reminder (#1895): one row per club per report month, claimed in the same transaction
-/// that queues its emails. The unique key is what makes the reminder go once however often the sweep runs. Holds a
+/// Which Monthly Record reminder a log row is: the friendly one before the due date, or the one after it.
+enum MonthlyRecordReminderKind {
+  EARLY
+  OVERDUE
+}
+
+/// One automatic Monthly Record reminder (#1895): one row per club per report month and kind, claimed in the same transaction
+/// that queues its emails. The unique key is what makes each reminder go once however often the sweep runs. Holds a
 /// count of recipients and no address or name (the outbox has those).
 model MonthlyRecordReminderLog {
   id             String   @id @default(cuid())
   organizationId String
   /// The month the record is for, "YYYY-MM" (the month before the one the reminder went out in).
   reportMonth    String
+  kind           MonthlyRecordReminderKind @default(OVERDUE)
   clubYear       String
   recipients     Int
   sentAt         DateTime @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  @@unique([organizationId, reportMonth])
+  @@unique([organizationId, reportMonth, kind])
   @@index([reportMonth])
   @@index([sentAt])
 }
