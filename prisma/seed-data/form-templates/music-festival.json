@@ -1,6 +1,6 @@
 {
   "key": "music_festival",
-  "version": 1,
+  "version": 2,
   "name": "Iowa-Missouri Music Festival",
   "description": "School and contact, music copies, a roster of students and teachers or sponsors priced by attendee type, lodging and Saturday sack suppers. The school is billed after the event.",
   "audience": "School group",
@@ -198,10 +198,10 @@
             "id": "mf_voice",
             "key": "voice_part",
             "label": "Voice part",
-            "helpText": "",
+            "helpText": "Leave blank for a student who only plays in the band.",
             "type": "RADIO",
             "scope": "ATTENDEE",
-            "required": true,
+            "required": false,
             "options": [
               "1st part Soprano",
               "2nd part Alto",
