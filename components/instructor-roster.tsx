@@ -71,7 +71,8 @@ export function InstructorRoster({
   const completed = rows.filter((row) => row.completed).length;
 
   return (
-    <section className="public-manage-card">
+    <section className="public-manage-card" aria-labelledby="class-roster-heading">
+      <h2 id="class-roster-heading">Roster</h2>
       {notOpenYet
         ? <div className="inline-notice error" role="status">Marks open when the event starts. You can already see your roster.</div>
         : editable

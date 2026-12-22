@@ -35,6 +35,7 @@ const unsortedTables: Record<string, string> = {
   "app/(workspace)/more/constituency-session/quorum/page.tsx": "set order: check-ins oldest period first, and churches by seats still to fill (#2047)",
   "app/(workspace)/more/constituency-session/churches/page.tsx": "set order: church name, so a church is found by search and the list never reshuffles while numbers are typed (#2047)",
   "app/(workspace)/more/constituency-session/submissions/page.tsx": "set order: the settled list is newest first, the most recent 100 (#2047)",
+  "components/club-unit-scoring.tsx": "set order: unit rankings, highest points first with ties sharing a rank; the order is the point of the table (#494)",
   "components/constituency-import.tsx": "set order: a preview of the uploaded file, problems first and then the file's own order (#2047)",
   "app/(workspace)/admin/club-forms/made-form-samples/page.tsx": "short fixed list: the conference sample forms for clubs, by name",
   "app/(public)/account/(portal)/clubs/[organizationId]/events/[eventId]/schedule/page.tsx": "set order: schedule",

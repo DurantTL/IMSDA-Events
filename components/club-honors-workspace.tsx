@@ -18,7 +18,7 @@ import { HonorRequirementProgress } from "@/components/honor-requirement-progres
 import { HonorsSummaryCell, MemberHonorsViewDialog } from "@/components/honors-summary";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 import { bulkScopeSummary } from "@/lib/confirmation-copy";
-import { clubClassLevelLabels, rosterClassLevelLabels } from "@/modules/club-rosters/domain";
+import { adventurerClassLevels, anyClassLabel, anyClubClassLevels, rosterClassLevelLabels } from "@/modules/club-rosters/domain";
 import { cardCell } from "@/components/table-card-labels";
 import {
   type ClubHonorsRow,
@@ -99,6 +99,10 @@ export function ClubHonorsWorkspace({
   const [honorFilter, setHonorFilter] = useState(initialHonorFilter);
   const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
   const [unitFilter, setUnitFilter] = useState("");
+  // A club with Adventurer classes on its rows (#841) filters by the classes it actually has; others as before.
+  const classFilterOptions: Array<[string, string]> = rows.some((row) => (adventurerClassLevels as string[]).includes(row.classLevel ?? ""))
+    ? anyClubClassLevels.filter((level) => rows.some((row) => row.classLevel === level)).map((level) => [level, anyClassLabel(level)])
+    : Object.entries(rosterClassLevelLabels);
   const nameSearchBox = useClientSearch();
   const nameSearch = nameSearchBox.term;
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -164,7 +168,7 @@ export function ClubHonorsWorkspace({
     }), nameSearch), honorsSort.key === "name" || honorsSort.key === null ? honorsSort.dir : "asc");
     if (honorsSort.key === null || honorsSort.key === "name") return byName;
     return sortRows(byName, honorsSort.key, honorsSort.dir, {
-      class: (row) => (row.classLevel ? clubClassLevelLabels[row.classLevel as keyof typeof clubClassLevelLabels] : null),
+      class: (row) => (anyClassLabel(row.classLevel) || null),
       honors: (row) => (honorsByMember.get(row.memberId) ?? row.honors).length,
     });
   }, [rows, honorFilter, statusFilter, unitFilter, nameSearch, honorsSort.key, honorsSort.dir, honorsByMember]);
@@ -442,7 +446,7 @@ export function ClubHonorsWorkspace({
             Current class
             <select onChange={(event) => setUnitFilter(event.target.value)} value={unitFilter}>
               <option value="">All classes</option>
-              {Object.entries(rosterClassLevelLabels).map(([value, label]) => (
+              {classFilterOptions.map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>
@@ -471,7 +475,7 @@ export function ClubHonorsWorkspace({
                 {visible.map((row) => (
                   <tr key={row.memberId} role="row">
                     <th role="rowheader" scope="row"><strong translate="no">{row.lastName}, {row.firstName}</strong></th>
-                    <td {...cardCell("Current class")}>{row.classLevel ? clubClassLevelLabels[row.classLevel as keyof typeof clubClassLevelLabels] : "—"}</td>
+                    <td {...cardCell("Current class")}>{anyClassLabel(row.classLevel) || "—"}</td>
                     <td {...cardCell("Honors")} className="honors-col-honors" data-label-long="">
                       <HonorsSummaryCell honorFilter={chosenHonor ? { id: chosenHonor.id, name: chosenHonor.name } : null} honors={fullHonors(row)} onView={() => setViewing(row.memberId)} person={`${row.firstName} ${row.lastName}`} statusFilter={(statusFilter || null) as "IN_PROGRESS" | "COMPLETED" | null} />
                     </td>
@@ -559,7 +563,7 @@ export function ClubHonorsWorkspace({
                         <input checked={selected.has(row.memberId)} onChange={() => toggle(row.memberId)} type="checkbox" />
                         <span>
                           <strong translate="no">{row.lastName}, {row.firstName}</strong>
-                          <small>{row.classLevel ? clubClassLevelLabels[row.classLevel as keyof typeof clubClassLevelLabels] : "No class"}</small>
+                          <small>{anyClassLabel(row.classLevel) || "No class"}</small>
                         </span>
                       </label>
                     </li>

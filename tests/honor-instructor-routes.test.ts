@@ -255,8 +255,8 @@ describe("instructor read path never loads sensitive fields (#833)", () => {
 
   it("starts every account read from the account's own assignment", () => {
     expect(source).toContain("attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null");
-    // Rosters and marks are only ever reached through `loadAssignment`.
-    expect(source.match(/await loadAssignment\(accountId, offeringId\)/g)?.length).toBe(2);
+    // Rosters, marks and class details are only ever reached through `loadAssignment`.
+    expect(source.match(/await loadAssignment\(accountId, offeringId\)/g)?.length).toBe(3);
   });
 });
 

@@ -15,7 +15,6 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { rosterFormFieldOrder, validateRosterForm, type RosterFormErrors, type RosterFormField } from "@/modules/club-rosters/form-validation";
 import {
   attendeeTypeAgeHint,
-  rosterClassLevelLabels,
   rosterTltLabel,
   clubRosterAttendeeTypeLabels,
   clubRosterGenderLabels,
@@ -28,6 +27,8 @@ import {
   clubSchoolGradeLabels,
   clubSchoolGrades,
   clubSchoolTypeLabels,
+  clubOffersTlt,
+  rosterClassOptions,
 } from "@/modules/club-rosters/domain";
 import {
   GUARDIAN_SLOTS,
@@ -226,15 +227,17 @@ export function ClubFormRosterAdd({ review, formHref, clubKind }: { review: Rost
             Current class
             <select defaultValue={prefill.classLevel ?? ""} name="classLevel">
               <option value="">None</option>
-              {Object.entries(rosterClassLevelLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {rosterClassOptions(clubKind, formType).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           {formType === "YOUTH" && (
             <>
-              <label className="checkbox-label">
-                <input defaultChecked={prefill.isTlt} name="isTlt" type="checkbox" />
-                {rosterTltLabel}
-              </label>
+              {clubOffersTlt(clubKind) && (
+                <label className="checkbox-label">
+                  <input defaultChecked={prefill.isTlt} name="isTlt" type="checkbox" />
+                  {rosterTltLabel}
+                </label>
+              )}
               <label>
                 Grade
                 <select defaultValue={prefill.schoolGrade ?? ""} name="schoolGrade">

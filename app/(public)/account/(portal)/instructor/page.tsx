@@ -9,6 +9,7 @@ import { STERLING_WARNING_MESSAGE } from "@/modules/honors/instructor-domain";
 import { listInstructorClasses, listInstructorEmailPreferences, listInstructorInvitesForAccount } from "@/modules/honors/instructor-repository";
 import { InstructorClassEmailChoice } from "@/components/instructor-class-email-choice";
 import { AccountPageBanner } from "@/components/account-page-banner";
+import styles from "./instructor.module.css";
 
 export const metadata: Metadata = { title: "Your classes", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -32,7 +33,7 @@ export default async function InstructorClassesPage() {
 
   return (
     <>
-      <AccountPageBanner title="Your classes" context="Honors Weekend" />
+      <AccountPageBanner title="Your classes" context="Teaching" />
       <div className="account-page-body">
         {invites.length > 0 && <InstructorInviteAccept invites={invites} />}
         <section className="public-manage-card">
@@ -41,7 +42,7 @@ export default async function InstructorClassesPage() {
           ) : (
             <>
               {sterlingCurrent === false && <div className="inline-notice error" role="status">{STERLING_WARNING_MESSAGE}</div>}
-              <ul className="public-manage-club-list">
+              <ul className={`public-manage-club-list ${styles.list}`}>
                 {classes.map((item) => (
                   <li key={item.offeringId}>
                     <Link href={`/account/instructor/${encodeURIComponent(item.offeringId)}`}>

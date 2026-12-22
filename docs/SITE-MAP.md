@@ -103,7 +103,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
-| `/account/instructor` | Honors instructors | "Your other roles" on Overview | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
+| `/account/instructor` | Honors instructors | "Your other roles" on Overview, or "Teaching" under Events in the club menu | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
 | `/account/instructor/[offeringId]` | The class's instructor | A class on the instructor's list | One class roster |
 | `/account/visiting-club/[token]` | The account a private link was emailed to, or any signed-in account with an event's shared sign-up link (when staff turned it on) | Link in a visiting club email, or a link staff share | Bring a visiting club (`docs/VISITING-CLUBS.md`) |
 
@@ -162,6 +162,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/letters/[templateId]/print` | Director, deputy, when turned on | "Open print view" on Letters | Printable letters |
 | `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | Open button on its tile on Club tools | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
 | `/account/clubs/[organizationId]/equipment` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's equipment list, what is lent out and to whom with due dates, taking items back with their condition, and what is overdue (#1699) |
+| `/account/clubs/[organizationId]/unit-scoring` | Director, deputy, when turned on | Open button on its tile on Club tools | What the club's units are scored on, each meeting's scores per unit, and unit totals and rankings for the club year, inside the club only (#494) |
 | `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | Open button on its tile on Club tools | Class and honor certificates, and the printed certificates with a Void button |
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Preview of the certificates (records nothing), then "Record and print" gives each a verification number and QR code |
 | `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club tools | Roster charts and birthdays; report download: director, deputy |
