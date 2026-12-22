@@ -19,8 +19,9 @@ stays blocked behind #269.
 - **System administrators issue keys**, per partner, per event and per action,
   expiring within a year. No organization-wide keys.
 - **After a check-in, the same record step as the desk.** An API check-in does
-  the after-check-in record step that a desk check-in does, for club members as
-  for anyone. Nothing health-related is sent to partners.
+  the after-check-in record step that a desk check-in does: it seals the same
+  internal health copy (#924), for club members as for anyone. Nothing
+  health-related is sent to partners.
 - **No partner is named yet.**
 
 Still open: webhooks (events, payloads, backfill), version deprecation notice
