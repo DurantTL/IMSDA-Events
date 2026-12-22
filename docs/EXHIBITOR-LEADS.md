@@ -1,7 +1,8 @@
 # Exhibitor lead capture (#87)
 
 An optional event module, "Exhibitor lead capture". It is off until a system administrator turns it on for an event.
-While it is off, its pages and routes are unavailable.
+While it is off, its pages and routes are unavailable, except that an attendee can still see and take back their
+own shared cards (**Shared contacts**).
 
 ## How it works
 

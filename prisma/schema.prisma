@@ -1329,6 +1329,13 @@ model AttendeeProfileChange {
 model AttendeeAccount {
   id                 String                @id @default(cuid())
   exhibitorLeads ExhibitorLead[]
+  networkingProfiles NetworkingProfile[]
+  networkingRequestsSent NetworkingMeeting[] @relation("NetworkingRequester")
+  networkingRequestsReceived NetworkingMeeting[] @relation("NetworkingInvitee")
+  networkingBlocksMade NetworkingBlock[] @relation("NetworkingBlocker")
+  networkingBlocksReceived NetworkingBlock[] @relation("NetworkingBlocked")
+  networkingReportsMade NetworkingReport[] @relation("NetworkingReporter")
+  networkingReportsReceived NetworkingReport[] @relation("NetworkingReported")
   healthPrivacyAcknowledgments HealthPrivacyAcknowledgment[]
   profileChanges AttendeeProfileChange[] @relation("AttendeeProfileChangeAccount")
   profileChangesMade AttendeeProfileChange[] @relation("AttendeeProfileChangeActorAccount")
@@ -2168,6 +2175,11 @@ model AdminAlertFeedReceipt {
 model Event {
   exhibitors     Exhibitor[]
   exhibitorLeads ExhibitorLead[]
+  networkingProfiles NetworkingProfile[]
+  networkingSpots    NetworkingSpot[]
+  networkingMeetings NetworkingMeeting[]
+  networkingBlocks   NetworkingBlock[]
+  networkingReports  NetworkingReport[]
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
@@ -3262,6 +3274,7 @@ model EventMembership {
 model Person {
   id              String   @id @default(cuid())
   exhibitorLeads  ExhibitorLead[]
+  networkingProfiles NetworkingProfile[]
   tltProfile      TltProfile?
   masterGuideCandidates MasterGuideCandidate[]
   firstName       String
@@ -14499,4 +14512,115 @@ model ExhibitorLead {
   @@index([attendeeAccountId])
   @@index([personId])
   @@index([eventId])
+}
+
+/// One adult's opt-in networking profile at one event (#87). Withdrawing deletes the row. A profile removed by staff
+/// keeps the row with its text cleared and `removedAt` set, so the person can't simply join again.
+model NetworkingProfile {
+  id                String    @id @default(cuid())
+  eventId           String
+  attendeeAccountId String
+  personId          String
+  displayName       String    @default("")
+  headline          String    @default("")
+  interests         String    @default("")
+  church            String    @default("")
+  removedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  event           Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  attendeeAccount AttendeeAccount @relation(fields: [attendeeAccountId], references: [id], onDelete: Cascade)
+  person          Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, attendeeAccountId])
+  @@index([attendeeAccountId])
+  @@index([personId])
+}
+
+/// A place staff allow people to meet (#87).
+model NetworkingSpot {
+  id        String   @id @default(cuid())
+  eventId   String
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event    Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  meetings NetworkingMeeting[]
+
+  @@index([eventId])
+}
+
+enum NetworkingMeetingStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+/// A request to meet between two adults at an event (#87). No free text travels with it.
+model NetworkingMeeting {
+  id                 String                  @id @default(cuid())
+  eventId            String
+  requesterAccountId String
+  inviteeAccountId   String
+  spotId             String
+  startsAt           DateTime
+  endsAt             DateTime
+  status             NetworkingMeetingStatus @default(PENDING)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  event     Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  requester AttendeeAccount @relation("NetworkingRequester", fields: [requesterAccountId], references: [id], onDelete: Cascade)
+  invitee   AttendeeAccount @relation("NetworkingInvitee", fields: [inviteeAccountId], references: [id], onDelete: Cascade)
+  spot      NetworkingSpot  @relation(fields: [spotId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, status])
+  @@index([requesterAccountId, status])
+  @@index([inviteeAccountId, status])
+  @@index([spotId])
+}
+
+/// One person hiding another (#87). Applies between the two accounts at every event.
+model NetworkingBlock {
+  id               String   @id @default(cuid())
+  eventId          String
+  blockerAccountId String
+  blockedAccountId String
+  createdAt        DateTime @default(now())
+
+  event   Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  blocker AttendeeAccount @relation("NetworkingBlocker", fields: [blockerAccountId], references: [id], onDelete: Cascade)
+  blocked AttendeeAccount @relation("NetworkingBlocked", fields: [blockedAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerAccountId, blockedAccountId])
+  @@index([blockedAccountId])
+  @@index([eventId])
+}
+
+/// A report to the event's administrators (#87). The two names are kept as they were when reported, so a withdrawal
+/// doesn't erase who the report is about.
+model NetworkingReport {
+  id                String    @id @default(cuid())
+  eventId           String
+  reporterAccountId String
+  reportedAccountId String
+  reportedPersonId  String
+  reporterName      String
+  reportedName      String
+  reason            String
+  resolvedAt        DateTime?
+  resolvedByUserId  String?
+  createdAt         DateTime  @default(now())
+
+  event    Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  reporter AttendeeAccount @relation("NetworkingReporter", fields: [reporterAccountId], references: [id], onDelete: Cascade)
+  reported AttendeeAccount @relation("NetworkingReported", fields: [reportedAccountId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, resolvedAt])
+  @@index([reporterAccountId])
+  @@index([reportedAccountId])
 }

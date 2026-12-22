@@ -1214,6 +1214,24 @@ export async function checkExhibitorRateLimit(
   ], configuration);
 }
 
+/** Attendee networking writes (#87), per client and per signed-in account. Meeting requests and reports are held tightest. */
+const networkingBudgets = { request: 20, respond: 100, profile: 30, safety: 20 } as const;
+
+export async function checkNetworkingRateLimit(
+  request: Request,
+  subject: string,
+  operation: keyof typeof networkingBudgets,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier("networking-subject", subject, configuration);
+  const limit = networkingBudgets[operation];
+  return evaluate([
+    { policy: `networking.${operation}.client`, limit: limit * 2, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `networking.${operation}.subject`, limit, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
 export async function checkClubLettersRateLimit(
   request: Request,
   actorKey: string,

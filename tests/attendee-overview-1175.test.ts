@@ -77,6 +77,8 @@ vi.mock("@/modules/organizations/area-coordinators", () => ({
 }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: async () => mocks.clubs }));
 vi.mock("@/modules/leader-directory/repository", () => ({ isLeaderDirectoryEnabled: async () => false }));
+vi.mock("@/modules/exhibitor-leads/account-repository", () => ({ exhibitorNavFlags: async () => ({ boothLeads: false, sharedContacts: false }) }));
+vi.mock("@/modules/networking/account-repository", () => ({ listNetworkingEvents: async () => [] }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => mocks.acting }));
 vi.mock("@/components/area-coordinator-card", () => ({
   AreaCoordinatorCardSection: () => null,

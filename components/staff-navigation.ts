@@ -44,6 +44,7 @@ import {
   CreditCard,
   Download,
   Store,
+  Handshake,
 } from "lucide-react";
 import { kitchenCountsPath, type EventPermission } from "@/modules/access/permissions";
 import { canManageClubAssignments } from "@/modules/club-registrations/assignments-access";
@@ -175,6 +176,7 @@ export const staffPageTitles = {
   baptismFollowUp: "Baptism follow-up",
   recognitions: "Recognitions",
   exhibitors: "Exhibitors",
+  networking: "Networking",
   constituencySession: "Constituency session",
   constituencyCheckIn: "Delegate check-in",
   constituencyQuorum: "Quorum dashboard",
@@ -270,6 +272,7 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
   ["/more/exhibitors", "prefix", staffPageTitles.exhibitors],
+  ["/more/networking", "prefix", staffPageTitles.networking],
   ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
   ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
   ["/more/constituency-session/churches", "exact", staffPageTitles.constituencyChurches],
@@ -853,6 +856,7 @@ export function buildMoreDirectoryCards({
     { key: "baptism-follow-up", group: "people-access", allowed: clubEvent && clubOversight, href: `/more/baptism-follow-up${eventQuery}`, icon: HeartHandshake, title: "Baptism follow-up", description: "Set who is emailed when a club names someone for baptism on its registration, and see which names were passed on.", cta: "Open baptism follow-up" },
     { key: "recognitions", group: "people-access", allowed: clubEvent && has("MANAGE_REGISTRATION"), href: `/more/recognitions${eventQuery}`, icon: Award, title: "Recognitions", description: "Mark who earned a pin, patch or star, undo a mark, and see totals and a hand-out list for each club.", cta: "Open recognitions" },
     { key: "exhibitors", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/exhibitors${eventQuery}`, icon: Store, title: "Exhibitors", description: "Add exhibitors, print their booth QR codes and see how many people chose to share their contact card.", cta: "Open exhibitors" },
+    { key: "networking", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/networking${eventQuery}`, icon: Handshake, title: "Networking", description: "Set meeting spots, handle reports from attendee networking and see counts.", cta: "Open networking" },
     // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
     { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
     { key: "event-budget", group: "reports", allowed: clubEvent && (clubOversight || has("MANAGE_FINANCE") || has("VIEW_REPORTS")), href: `/more/budget${eventQuery}`, icon: WalletCards, title: "Budget sheet", description: "A one-page planning budget: income and head counts fill in from registrations, add the costs, and compare with last year.", cta: "Open budget sheet" },

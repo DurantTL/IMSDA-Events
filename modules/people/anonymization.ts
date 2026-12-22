@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clearExhibitorLeadsForPerson } from "@/modules/exhibitor-leads/anonymize";
+import { clearNetworkingForPerson } from "@/modules/networking/anonymize";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
@@ -79,6 +80,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     const anonymizedAt = new Date();
     // Contact cards this person shared with exhibitors (#87), found before the email is cleared below.
     await clearExhibitorLeadsForPerson(tx, person.id);
+    await clearNetworkingForPerson(tx, person.id);
     // The guard on anonymizedAt makes two racing requests write once.
     const changed = await tx.person.updateMany({
       where: { id: person.id, anonymizedAt: null },

@@ -78,7 +78,7 @@ export function ExhibitorsAdmin({ eventId, eventQuery, exhibitors }: { eventId: 
       <section className="panel">
         <h2>{editing ? "Edit exhibitor" : "Add an exhibitor"}</h2>
         <form className={styles.form} noValidate onSubmit={(event) => { void save(event); }}>
-          <FormErrorSummary ref={summaryRef} items={summaryItems} />
+          {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} />}
           <label>
             Name
             <input id="exhibitor-name" maxLength={EXHIBITOR_NAME_MAX} onChange={(event) => setName(event.target.value)} type="text" value={name} />

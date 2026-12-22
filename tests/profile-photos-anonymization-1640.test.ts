@@ -17,6 +17,10 @@ function transactionFor(person: { id: string; anonymizedAt: Date | null } | null
     personMatchCandidate: { updateMany: vi.fn() },
     exhibitorLead: { updateMany: vi.fn() },
     exhibitorContact: { deleteMany: vi.fn() },
+    attendeeAccount: { findMany: vi.fn(async () => []) },
+    networkingProfile: { findMany: vi.fn(async () => []), deleteMany: vi.fn() },
+    networkingMeeting: { updateMany: vi.fn() },
+    networkingReport: { updateMany: vi.fn() },
     personAnonymization: { create: vi.fn() },
   };
   mocks.transaction.mockImplementation(async (callback: (client: typeof tx) => unknown) => callback(tx));

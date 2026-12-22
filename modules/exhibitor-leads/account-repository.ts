@@ -12,7 +12,8 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 /**
  * The attendee-account side of exhibitor lead capture (#87): the booth link, the person's own shares, and an
  * exhibitor contact's view. Every read and write is scoped by the signed-in account (its id, or its verified email
- * for an exhibitor), and every one requires the event's module to be on. No name, email or note is logged or audited.
+ * for an exhibitor), and every one requires the event's module to be on, except
+ * seeing and taking back one's own shared cards, which must work even after the module is turned off. No name, email or note is logged or audited.
  */
 
 type Account = { id: string; verifiedEmail: string; displayName: string };
@@ -101,7 +102,7 @@ export async function withdrawShare(account: Account, raw: unknown) {
   const { leadId } = withdrawInputSchema.parse(raw);
   await getPrisma().$transaction(async (tx) => {
     const lead = await tx.exhibitorLead.findFirst({
-      where: { id: leadId, attendeeAccountId: account.id, withdrawnAt: null, event: moduleOn },
+      where: { id: leadId, attendeeAccountId: account.id, withdrawnAt: null },
       select: { id: true, eventId: true, exhibitorId: true },
     });
     if (!lead) throw new ExhibitorError("NOT_FOUND", "That share was not found.");
@@ -119,7 +120,7 @@ export async function withdrawShare(account: Account, raw: unknown) {
 
 export async function listOwnShares(account: Account) {
   const rows = await getPrisma().exhibitorLead.findMany({
-    where: { attendeeAccountId: account.id, withdrawnAt: null, event: moduleOn },
+    where: { attendeeAccountId: account.id, withdrawnAt: null },
     orderBy: [{ consentedAt: "desc" }, { id: "asc" }],
     select: {
       id: true, consentedAt: true, sharedName: true, sharedEmail: true, sharedPhone: true, sharedChurch: true,
@@ -140,7 +141,7 @@ export async function listOwnShares(account: Account) {
 export async function exhibitorNavFlags(account: { id: string; verifiedEmail: string }) {
   const [booth, share] = await Promise.all([
     getPrisma().exhibitor.findFirst({ where: ownExhibitors(account.verifiedEmail), select: { id: true } }),
-    getPrisma().exhibitorLead.findFirst({ where: { attendeeAccountId: account.id, withdrawnAt: null, event: moduleOn }, select: { id: true } }),
+    getPrisma().exhibitorLead.findFirst({ where: { attendeeAccountId: account.id, withdrawnAt: null }, select: { id: true } }),
   ]);
   return { boothLeads: booth !== null, sharedContacts: share !== null };
 }

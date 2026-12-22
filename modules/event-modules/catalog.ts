@@ -27,6 +27,7 @@ export const eventModuleKeys = [
   "recognitions",
   "constituency-session",
   "exhibitor-leads",
+  "networking",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -282,6 +283,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/exhibitors", "/account/booth", "/account/booth-leads", "/account/shared-contacts"],
     features: ["exhibitor-booth-links"],
+  },
+  {
+    key: "networking",
+    cardKey: "networking",
+    title: "Attendee networking",
+    description: "Adults registered for the event may opt in to be found by each other and ask to meet at spots you list. No messaging and no suggestions. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/networking", "/account/networking"],
+    features: ["attendee-meeting-requests"],
   },
 ];
 

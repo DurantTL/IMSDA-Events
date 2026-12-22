@@ -9,7 +9,7 @@ const db = vi.hoisted(() => ({
   personMerge: { findMany: vi.fn() },
   registrationAttendee: { findMany: vi.fn() },
   exhibitor: { findFirst: vi.fn(), findMany: vi.fn() },
-  exhibitorLead: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  exhibitorLead: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(),
 }));
 const audit = vi.hoisted(() => vi.fn());
@@ -20,7 +20,7 @@ vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: audit }));
 
 import { decideAdultAtEvent } from "@/modules/event-adults/domain";
 import { findAdultSelfAtEvent } from "@/modules/event-adults/repository";
-import { exportExhibitorLeads, listExhibitorLeads, loadBooth, shareContactCard, updateFollowUp, withdrawShare } from "@/modules/exhibitor-leads/account-repository";
+import { exportExhibitorLeads, listExhibitorLeads, listOwnShares, loadBooth, shareContactCard, updateFollowUp, withdrawShare } from "@/modules/exhibitor-leads/account-repository";
 import { leadsCsv, SHARE_REFUSED_MESSAGE } from "@/modules/exhibitor-leads/domain";
 
 const account = { id: "acct-1", verifiedEmail: "Avery@example.org", displayName: "Avery Sample" };
@@ -100,6 +100,15 @@ describe("sharing", () => {
     await expect(shareContactCard(account, input)).rejects.toMatchObject({ code: "UNAVAILABLE" });
     await expect(loadBooth(account, token)).resolves.toBeNull();
     expect(db.exhibitor.findFirst.mock.calls[0]![0].where).toEqual({ boothToken: token, isActive: true, linkActive: true, event: { modules: { some: { moduleKey: "exhibitor-leads" } } } });
+  });
+
+  it("still lets the person see and take back their shares when the module is off", async () => {
+    db.exhibitorLead.findFirst.mockResolvedValue({ id: "lead-1", eventId: "event-1", exhibitorId: "exh-1" });
+    db.exhibitorLead.findMany.mockResolvedValue([]);
+    await withdrawShare(account, { leadId: "lead-1" });
+    await listOwnShares(account);
+    expect(db.exhibitorLead.findFirst.mock.calls[0]![0].where).toEqual({ id: "lead-1", attendeeAccountId: "acct-1", withdrawnAt: null });
+    expect(db.exhibitorLead.findMany.mock.calls[0]![0].where).toEqual({ attendeeAccountId: "acct-1", withdrawnAt: null });
   });
 
   it("clears every stored value on withdrawal, and only for the person's own share", async () => {

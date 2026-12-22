@@ -1,0 +1,56 @@
+.stack {
+  composes: stack from "./exhibitor-leads.module.css";
+}
+
+.form {
+  composes: form from "./exhibitor-leads.module.css";
+}
+
+.check {
+  composes: check from "./exhibitor-leads.module.css";
+}
+
+.help {
+  composes: help from "./exhibitor-leads.module.css";
+}
+
+.actions {
+  composes: actions from "./exhibitor-leads.module.css";
+}
+
+.list {
+  composes: list from "./exhibitor-leads.module.css";
+}
+
+.item {
+  composes: item from "./exhibitor-leads.module.css";
+}
+
+.more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.more[open] summary {
+  margin-bottom: 8px;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.counts div {
+  display: grid;
+}
+
+.counts dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}

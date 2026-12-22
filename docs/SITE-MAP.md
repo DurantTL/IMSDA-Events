@@ -97,6 +97,8 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/profile` | Signed-in attendee | Account tabs: Profile | Profile, two-step and passkey settings |
 | `/account/booth/[token]` | Signed-in attendee who scans an exhibitor's booth code | The booth QR code (printed from Exhibitors) | See what would be shared and choose to share a contact card (`docs/EXHIBITOR-LEADS.md`) |
 | `/account/booth-leads` | Exhibitor contacts (account email listed on an exhibitor) | Account tabs: Booth leads | The contact's own exhibitor's shared cards, follow-up and CSV |
+| `/account/networking` | Attendee with a networking profile, or an adult registered for an event that offers it | Account tabs: Networking | The events they can use networking at; leave it, even after it is off (`docs/NETWORKING.md`) |
+| `/account/networking/[eventId]` | Adult registered for the event (leaving: anyone with a profile) | Networking; the event page | Opt-in profile, meetings, search for people, block and report |
 | `/account/shared-contacts` | Signed-in attendee who has shared a card | Account tabs: Shared contacts | What they shared with exhibitors, and stop sharing |
 | `/account/security` | Signed-in attendee | Old address; goes to Profile | - |
 | `/account/events/[eventSlug]` | Signed-in attendee registered for the event; staff can preview | An upcoming event on Overview, account banners; staff preview links | The attendee's event page |

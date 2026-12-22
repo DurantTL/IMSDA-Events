@@ -1,0 +1,48 @@
+# Attendee networking and meeting requests (#87)
+
+An optional event module, "Attendee networking". It is off until a system administrator turns it on for an event.
+While it is off, its pages and routes are unavailable, except that a person can still leave (**Networking** in their
+account), which removes their profile.
+
+## Who may take part
+
+Adults only, decided by `modules/event-adults/` (the same rule as exhibitor lead capture, `EXHIBITOR-LEADS.md`): the
+signed-in person is themselves registered for the event and shows as 18 or older, with nothing showing younger. It is
+checked on every read and write and for every person listed, so a corrected age or a cancelled registration takes them
+out of view. They must also have opted in.
+
+## What others see
+
+Display name, short headline, interest words and church, as typed. Never email, phone, photo, room or registration.
+Only other opted-in adults at the same event see it. There are no suggestions and no messages.
+
+## Meetings
+
+- A request is a time during the event (event time zone), a length (15 to 60 minutes) and a meeting spot staff listed.
+- A time that overlaps an accepted meeting of either person, at any event, is refused; this is checked again on
+  accepting, under a database lock for both people.
+- One request may wait per pair; at most 10 waiting requests per person and 3 requests to the same person per event.
+- There are no personal agenda items with times elsewhere in the app (seminar assignments and honor sessions carry no
+  times), so only accepted meetings are checked. Accepted meetings show on the event page. No emails are sent.
+
+## Safety
+
+- **Block:** the two no longer see each other at any event and their meetings are cancelled. The other person is not
+  told why: anyone who drops out of view reads the same way. There is no unblock screen yet.
+- **Report:** goes to the event's administrators with both display names and the reporter's words. They can mark it
+  handled or remove the reported profile (text deleted, meetings cancelled, cannot rejoin that event).
+- **Leave:** deletes the profile and cancels meetings. A report keeps the two names as they were.
+- Anonymizing a person removes their profile, cancels their meetings and clears names and words on reports involving
+  them. Blocks stay.
+
+## Counts on the staff page
+
+| Count | Definition |
+| --- | --- |
+| Profiles | Profiles at this event now, not counting staff-removed ones. Someone whose eligibility has since changed still counts until they leave. |
+| Meeting requests | Every meeting request ever sent at this event, whatever happened to it. |
+| Accepted meetings | Requests whose status is now Accepted. A later cancellation takes it out. It does not say the meeting happened. |
+
+## Retention
+
+How long profiles, meetings and reports are kept has not been decided.

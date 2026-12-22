@@ -32,6 +32,8 @@ export type AccountPortalNavInput = {
   boothLeads?: boolean;
   /** This account has shared its contact card with an exhibitor and can still withdraw it (#87). */
   sharedContacts?: boolean;
+  /** This account has a networking profile, or may join networking at an upcoming event (#87). */
+  networking?: boolean;
 };
 
 export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavItem[] {
@@ -54,6 +56,7 @@ export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavI
     ...(input.hasAccount && input.leaderDirectory && !input.actingRole ? [{ href: "/account/leader-directory", label: "Leader directory" }] : []),
     ...(input.hasAccount && input.boothLeads && !input.actingRole ? [{ href: "/account/booth-leads", label: "Booth leads" }] : []),
     ...(input.hasAccount && input.sharedContacts && !input.actingRole ? [{ href: "/account/shared-contacts", label: "Shared contacts" }] : []),
+    ...(input.hasAccount && input.networking && !input.actingRole ? [{ href: "/account/networking", label: "Networking", matchChildren: true }] : []),
     // Portal help (#1259): last, for anyone using the portal. Which guides it lists is decided on its own pages.
     { href: "/account/help", label: "Help", matchChildren: true },
   ];

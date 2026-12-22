@@ -11,7 +11,7 @@ import { listOwnShares } from "@/modules/exhibitor-leads/account-repository";
 export const metadata: Metadata = { title: "Shared contacts", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
-/** What this person has shared with exhibitors, and the way to take it back (#87). Events with the tool off are not listed. */
+/** What this person has shared with exhibitors, and the way to take it back (#87). Listed even after the tool is turned off. */
 export default async function SharedContactsPage() {
   const { account } = await getCurrentAttendee();
   if (!account) redirect(await attendeeSignInRedirectPath());

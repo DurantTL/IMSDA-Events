@@ -71,7 +71,7 @@ export function BoothShareForm({ token, exhibitorName, card, shared }: { token: 
 
   return (
     <form className={styles.form} noValidate onSubmit={(event) => { void share(event); }}>
-      <FormErrorSummary ref={summaryRef} items={summaryItems} action="sharing" />
+      {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} action="sharing" />}
       <div>
         <p><strong>Name:</strong> <span translate="no">{card.name}</span></p>
         <p><strong>Email:</strong> <span translate="no">{card.email}</span></p>
