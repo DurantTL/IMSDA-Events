@@ -29,9 +29,9 @@ export type BlockBuilderProps = {
   /** What the screen says about sending to real people. */
   sendNote?: { text: string; href?: string; linkText?: string };
   /** Sending this draft to the club's people (#2190, step 5). Absent for the staff builder, which does not send to real people. */
-  clubSend?: { clubName: string; sentAt: string | null };
+  clubSend?: { clubName: string; clubKind?: string | null; sentAt: string | null };
   /** Sending a staff draft to chosen clubs (#2248): the clubs to choose from, whether several may be chosen at once (staff, #2190), and whether the draft was already sent. */
-  staffSend?: { clubs: { id: string; name: string }[]; multiple?: boolean; sentAt: string | null; /** Where the draft a copy makes opens. Defaults to the staff builder. */ copyOpenBase?: string };
+  staffSend?: { clubs: { id: string; name: string; clubKind?: string | null }[]; multiple?: boolean; sentAt: string | null; /** Where the draft a copy makes opens. Defaults to the staff builder. */ copyOpenBase?: string };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -316,7 +316,7 @@ export function BlockBuilder({
           {clubSend ? (
             <>
               <h2 className={styles.panelTitle} id="bb-send">Send to your club</h2>
-              <BlockDraftSend apiBase={apiBase} clubName={clubSend.clubName} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
+              <BlockDraftSend apiBase={apiBase} clubKind={clubSend.clubKind} clubName={clubSend.clubName} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />
             </>
           ) : staffSend ? (
             <>

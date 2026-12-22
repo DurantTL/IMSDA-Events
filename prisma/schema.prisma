@@ -117,6 +117,14 @@ enum ClubClassLevel {
   /// Basic Staff Training (#1851), a Master Guide prerequisite.
   BASIC_STAFF_TRAINING
   MASTER_GUIDE
+  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club only. They never appear in
+  /// class completions, honor minimum levels or monthly reports, and nothing advances one into a Pathfinder class.
+  LITTLE_LAMB
+  EAGER_BEAVER
+  BUSY_BEE
+  SUNBEAM
+  BUILDER
+  HELPING_HAND
 }
 
 enum ExternalSystem {
@@ -893,6 +901,8 @@ enum ClubRosterSource {
   IMPORT
   /// Created by the receiving club's director starting a club member transfer (#489).
   TRANSFER
+  /// Moved over from YMMS (#842). Not "IMPORT": moving a form 89 import to another year leaves these alone.
+  YMMS
 }
 
 /// A conference invite to become a club's director or deputy (#376). Created
@@ -2222,6 +2232,8 @@ model AdminAlertFeedReceipt {
 
 model Event {
   website              EventWebsite?
+  onlineSettings OnlineEventSettings?
+  onlineSessions OnlineSession[]
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
@@ -2544,6 +2556,8 @@ model Event {
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
   paymentAllocations          PaymentAllocation[]
+  refundAllocations           RefundAllocation[]
+  paymentDisputes             PaymentDispute[]
   apiKeys                     ApiKeyEvent[]
 
   @@index([badgeBackgroundAssetId])
@@ -3650,6 +3664,8 @@ model Organization {
   clubUnits            ClubUnit[]
   clubEquipmentItems   ClubEquipmentItem[]
   clubEquipmentLoans   ClubEquipmentLoan[]
+  clubScoringItems     ClubScoringItem[]
+  clubUnitScores       ClubUnitScore[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -4222,6 +4238,8 @@ model ClubMeetingNote {
   updatedByUser   User?        @relation("ClubMeetingNoteUpdatedByUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
   /// Optional per-member check-off (#653). Empty when a club only keeps head counts.
   attendance      ClubMeetingAttendance[]
+  /// Unit scores entered for this meeting (#494). Empty unless the club uses unit scoring.
+  unitScores      ClubUnitScore[]
 
   @@index([organizationId, meetingDate])
 }
@@ -4529,6 +4547,7 @@ model Registration {
   memberTransferMovesTo   MemberTransferRegistrationMove[] @relation("MemberTransferMoveTo")
   pdfDocuments            RegistrationPdfDocument[]
   paymentAllocations      PaymentAllocation[]
+  refundAllocations       RefundAllocation[]
 
   @@unique([eventId, confirmationCode])
   @@index([eventId, status])
@@ -4885,6 +4904,7 @@ model Payment {
   paymentAttempt PaymentAttempt?
   closedEventMoneyReview ClosedEventMoneyReview?
   allocations       PaymentAllocation[]
+  disputes          PaymentDispute[]
 
   @@index([eventId, status])
   @@index([registrationId])
@@ -4908,6 +4928,68 @@ model PaymentAllocation {
   @@index([paymentId])
   @@index([registrationId])
   @@index([eventId])
+}
+
+/// How much of one refund comes off one registration, in signed cents (#119). The refund side of `PaymentAllocation`:
+/// append-only, written by database triggers, shadow mode (`Refund` stays authoritative).
+model RefundAllocation {
+  id             String   @id @default(cuid())
+  eventId        String
+  refundId       String
+  registrationId String
+  amountCents    Int
+  createdAt      DateTime @default(now())
+
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  refund       Refund       @relation(fields: [refundId], references: [id], onDelete: Cascade)
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+
+  @@index([refundId])
+  @@index([registrationId])
+  @@index([eventId])
+}
+
+/// A card dispute (chargeback) a processor reported against one payment (#119). Recorded only: it is not a refund, moves
+/// no balance and answers nothing to the processor. `state` is the processor's own word, so a new one is never refused.
+model PaymentDispute {
+  id                String    @id @default(cuid())
+  eventId           String
+  paymentId         String
+  provider          String    @default("SQUARE")
+  environment       String
+  providerDisputeId String
+  amountCents       Int
+  currency          String    @default("USD")
+  reason            String?
+  state             String
+  dueAt             DateTime?
+  openedAt          DateTime
+  providerVersion   Int       @default(0)
+  stateChangedAt    DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  event   Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  payment Payment                     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  history PaymentDisputeStateChange[]
+
+  @@unique([provider, environment, providerDisputeId])
+  @@index([eventId])
+  @@index([paymentId])
+}
+
+/// Every state a dispute has been reported in, append-only.
+model PaymentDisputeStateChange {
+  id              String   @id @default(cuid())
+  disputeId       String
+  state           String
+  providerVersion Int      @default(0)
+  occurredAt      DateTime
+  createdAt       DateTime @default(now())
+
+  dispute PaymentDispute @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+
+  @@unique([disputeId, providerVersion, state])
 }
 
 model PaymentAttempt {
@@ -5285,6 +5367,7 @@ model Refund {
   event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   closedEventMoneyReview ClosedEventMoneyReview?
+  allocations RefundAllocation[]
 
   @@unique([paymentId, externalReference])
   @@unique([paymentId, idempotencyKey])
@@ -7718,6 +7801,7 @@ model ClubUnit {
   captain      ClubRosterMember?  @relation("ClubUnitCaptain", fields: [captainMemberId], references: [id], onDelete: SetNull)
   scribe       ClubRosterMember?  @relation("ClubUnitScribe", fields: [scribeMemberId], references: [id], onDelete: SetNull)
   members      ClubRosterMember[] @relation("ClubUnitMembers")
+  scores       ClubUnitScore[]
 
   @@unique([organizationId, clubYear, name])
   @@index([organizationId, clubYear])
@@ -14662,6 +14746,53 @@ model ClubEquipmentLoan {
   @@index([borrowerMemberId])
 }
 
+/// One thing a club scores its units on at a meeting (#494, optional feature `club-unit-scoring`): a name and the most points a
+/// unit can earn on it per meeting. Attendance, punctuality and brought a Bible are only suggestions the club may add. Exactly
+/// one creator column is set: the attendee account of a director or deputy, or the staff user acting as the club's director
+/// (#442). Deleting an item deletes the scores given for it.
+model ClubScoringItem {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  name               String
+  points             Int
+  position           Int      @default(0)
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scores       ClubUnitScore[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+/// The points one unit earned on one scoring item at one meeting (#494). A number only: no note and nothing about a child.
+/// Unit totals and rankings are summed from these inside the club; nothing is shared across clubs. Deleting the meeting note,
+/// the unit or the item deletes the score.
+model ClubUnitScore {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  meetingNoteId      String
+  unitId             String
+  itemId             String
+  points             Int
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  meetingNote  ClubMeetingNote @relation(fields: [meetingNoteId], references: [id], onDelete: Cascade)
+  unit         ClubUnit        @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  item         ClubScoringItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingNoteId, unitId, itemId])
+  @@index([organizationId, unitId])
+  @@index([itemId])
+}
+
 /// Apple and Google Wallet account settings (#267): one row per provider, `id` is "APPLE" or "GOOGLE". The credentials
 /// (certificate and private key, or service account) are sealed; the other columns are safe to show a system administrator.
 model WalletProviderSetting {
@@ -14676,4 +14807,45 @@ model WalletProviderSetting {
   requestedAt       DateTime?
   updatedByUserId   String?
   updatedAt         DateTime  @updatedAt
+}
+
+/// Online sessions (#86): how the event is delivered and what to tell attendees if the provider fails. No row means the defaults.
+enum OnlineEventFormat {
+  ONLINE
+  HYBRID
+}
+
+model OnlineEventSettings {
+  eventId              String            @id
+  format               OnlineEventFormat @default(HYBRID)
+  fallbackInstructions String?
+  updatedAt            DateTime          @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// One online session. The three links are sealed (`modules/online-sessions/links.ts`); a hint holds only the host name.
+model OnlineSession {
+  id                      String   @id @default(cuid())
+  eventId                 String
+  title                   String
+  description             String?
+  startsAt                DateTime
+  endsAt                  DateTime
+  opensMinutesBefore      Int      @default(30)
+  closesMinutesAfter      Int      @default(30)
+  sealedJoinUrl           String?
+  joinUrlHint             String?
+  sealedHostUrl           String?
+  hostUrlHint             String?
+  sealedRecordingUrl      String?
+  recordingUrlHint        String?
+  /// Last day (YYYY-MM-DD in the event's time zone, inclusive) the recording is offered.
+  recordingAvailableUntil String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, startsAt])
 }

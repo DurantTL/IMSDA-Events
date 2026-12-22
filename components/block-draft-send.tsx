@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
-import { CLUB_MESSAGE_CLASS_LEVELS, clubMessageClassLabels, type ClubMessageClassLevel } from "@/modules/club-messages/labels";
+import { clubMessageClassLevelsFor, clubMessageClassLabels, type ClubMessageClassLevel } from "@/modules/club-messages/labels";
 import type { BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
 import { FormMessage } from "@/components/form-message";
 import styles from "./block-builder.module.css";
@@ -23,8 +23,8 @@ const people = (count: number) => `${count} ${count === 1 ? "person" : "people"}
  * choice is sent with every call and checked again on the server, and a sent draft offers a copy to send it again. The
  * staff builder also passes `multipleClubs` (#2190): tick one or several clubs and send to all of them at once.
  */
-export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multipleClubs = false, copyOpenBase = "/admin/clubs/message-builder", dirty, save, sentAt, onSent, disabled }: {
-  apiBase: string; draftId: string; clubName: string; clubChoices?: { id: string; name: string }[]; multipleClubs?: boolean; copyOpenBase?: string; dirty: boolean; save: () => Promise<boolean>;
+export function BlockDraftSend({ apiBase, draftId, clubName, clubKind, clubChoices, multipleClubs = false, copyOpenBase = "/admin/clubs/message-builder", dirty, save, sentAt, onSent, disabled }: {
+  apiBase: string; draftId: string; clubName: string; clubKind?: string | null; clubChoices?: { id: string; name: string; clubKind?: string | null }[]; multipleClubs?: boolean; copyOpenBase?: string; dirty: boolean; save: () => Promise<boolean>;
   sentAt: string | null; onSent: (sentAtLabel: string) => void; disabled: boolean;
 }) {
   const router = useRouter();
@@ -52,7 +52,10 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
     if (dirty && (preview !== null || confirmed)) { setPreview(null); setConfirmed(false); }
   }
 
-  const audience = () => ({ parents, staff, classLevels: parents ? classLevels : [], staffTypes: [], unitIds: [] });
+  // The classes of the club, or of every chosen club when their kinds differ (#841).
+  const kinds = clubChoices ? (chosen.length > 0 ? chosen.map((club) => club.clubKind) : [null]) : [clubKind];
+  const classChoices = [...new Set(kinds.flatMap((kind) => clubMessageClassLevelsFor(kind)))];
+  const audience = () => ({ parents, staff, classLevels: parents ? classLevels.filter((level) => classChoices.includes(level)) : [], staffTypes: [], unitIds: [] });
   const changed = () => { setPreview(null); setConfirmed(false); setNotice(null); };
   // A different choice of clubs is a different send, so it gets its own request id.
   const chooseClubs = (ids: string[]) => { setOrganizationIds(ids); requestId.current = null; changed(); };
@@ -200,7 +203,7 @@ export function BlockDraftSend({ apiBase, draftId, clubName, clubChoices, multip
         <fieldset className={styles.group} disabled={busy !== null}>
           <legend className={styles.legend}>Only parents of these classes (optional)</legend>
           <div className={styles.checks}>
-            {CLUB_MESSAGE_CLASS_LEVELS.map((level) => (
+            {classChoices.map((level) => (
               <label className={styles.check} key={level}>
                 <input checked={classLevels.includes(level)} onChange={(event) => { setClassLevels((current) => event.target.checked ? [...current, level] : current.filter((item) => item !== level)); changed(); }} type="checkbox" />
                 {clubMessageClassLabels[level]}

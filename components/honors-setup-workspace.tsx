@@ -4,7 +4,7 @@ import { StaffPageHeader } from "@/components/staff-page-header";
 import { useConfirm } from "@/components/use-confirm";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Award, CalendarRange, Copy, Pencil, Plus, Power, Save, Trash2, TriangleAlert, X } from "lucide-react";
-import { clubClassLevelLabels, clubClassLevels } from "@/modules/club-rosters/domain";
+import { anyClassLabel, clubClassLevelLabels, clubClassLevels, pathfinderClassLevel } from "@/modules/club-rosters/domain";
 import { cardCell } from "@/components/table-card-labels";
 import { SortOrderNote, SortableHeader } from "@/components/list-sort";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
@@ -26,7 +26,7 @@ const CLASS_SORT = {
   honors: { label: "Honors", value: (offering) => offering.honors.map((honor) => honor.name).join(", ") },
   seats: { label: "Youth seats taken", kind: "number", noteLabel: "youth seats taken", value: (offering) => offering.seatsTaken },
   minimumAge: { label: "Min. age", kind: "number", noteLabel: "minimum age", value: (offering) => offering.minimumAge },
-  requires: { label: "Requires", value: (offering) => [offering.minimumClassLevel === null ? "" : clubClassLevelLabels[offering.minimumClassLevel], ...offering.prerequisiteHonors.map((honor) => honor.name)].filter(Boolean).join(", ") },
+  requires: { label: "Requires", value: (offering) => [anyClassLabel(offering.minimumClassLevel), ...offering.prerequisiteHonors.map((honor) => honor.name)].filter(Boolean).join(", ") },
   perClub: { label: "Per club", kind: "number", noteLabel: "per-club limit", value: (offering) => offering.perClubLimit },
   teacher: { label: "Teacher", value: (offering) => offering.teacherName },
   location: { label: "Location", value: (offering) => offering.location },
@@ -641,7 +641,7 @@ export function HonorsSetupWorkspace({
           </label>
           <label>
             Minimum class level (optional)
-            <select defaultValue={editing?.minimumClassLevel ?? ""} name="minimumClassLevel">
+            <select defaultValue={pathfinderClassLevel(editing?.minimumClassLevel) ?? ""} name="minimumClassLevel">
               <option value="">No minimum</option>
               {clubClassLevels.map((level) => (
                 <option key={level} value={level}>{clubClassLevelLabels[level]} and up</option>
@@ -733,7 +733,7 @@ export function HonorsSetupWorkspace({
                     <td {...cardCell("Requires")}>
                       {offering.minimumClassLevel === null && offering.prerequisiteHonors.length === 0 ? "—" : (
                         <>
-                          {offering.minimumClassLevel !== null && <div>{clubClassLevelLabels[offering.minimumClassLevel]} and up</div>}
+                          {offering.minimumClassLevel !== null && <div>{anyClassLabel(offering.minimumClassLevel)} and up</div>}
                           {offering.prerequisiteHonors.map((honor) => <div key={honor.id}><small>Needs <span translate="no">{honor.name}</span></small></div>)}
                         </>
                       )}

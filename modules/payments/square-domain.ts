@@ -361,6 +361,21 @@ const squareRefundObjectSchema = z.object({
   updated_at: z.string().datetime({ offset: true }).optional(),
 }).passthrough();
 
+// Loose on purpose: a dispute is only recorded, so a field Square adds, drops or renames must not reject the notice.
+const squareDisputeObjectSchema = z.object({
+  id: z.string().trim().min(1).max(255).optional(),
+  dispute_id: z.string().trim().min(1).max(255).optional(),
+  state: z.string().trim().min(1).max(60),
+  reason: z.string().max(120).nullish(),
+  amount_money: z.object({ amount: z.number().int().min(0).max(2_000_000_000), currency: z.string().max(10) }).passthrough(),
+  disputed_payment: z.object({ payment_id: z.string().trim().min(1).max(255).nullish() }).passthrough().nullish(),
+  location_id: z.string().trim().min(1).max(255).nullish(),
+  due_at: z.string().max(60).nullish(),
+  created_at: z.string().max(60).nullish(),
+  updated_at: z.string().max(60).nullish(),
+  version: z.number().int().min(0).nullish(),
+}).passthrough();
+
 const squareWebhookEnvelopeSchema = z.object({
   event_id: z.string().trim().min(1).max(255),
   type: z.string().trim().min(1).max(120),
@@ -376,9 +391,10 @@ export type ParsedSquareWebhookEvent = {
   providerEventId: string;
   eventType: string;
   occurredAt: Date;
-  kind: "PAYMENT" | "REFUND" | "UNSUPPORTED";
+  kind: "PAYMENT" | "REFUND" | "DISPUTE" | "UNSUPPORTED";
   payment?: z.infer<typeof squarePaymentObjectSchema>;
   refund?: z.infer<typeof squareRefundObjectSchema>;
+  dispute?: z.infer<typeof squareDisputeObjectSchema>;
 };
 
 export function parseSquareWebhookEvent(
@@ -414,6 +430,20 @@ export function parseSquareWebhookEvent(
       kind: "REFUND",
       refund: squareRefundObjectSchema.parse(
         record(envelope.data.object).refund,
+      ),
+    };
+  }
+  if (
+    envelope.type === "dispute.created"
+    || envelope.type === "dispute.state.updated"
+  ) {
+    return {
+      providerEventId: envelope.event_id,
+      eventType: envelope.type,
+      occurredAt,
+      kind: "DISPUTE",
+      dispute: squareDisputeObjectSchema.parse(
+        record(envelope.data.object).dispute,
       ),
     };
   }

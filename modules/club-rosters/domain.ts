@@ -1,4 +1,4 @@
-import { clubMemberNoun } from "@/modules/organizations/club-kind";
+import { clubMemberNoun, normalizeClubKind } from "@/modules/organizations/club-kind";
 
 /**
  * Club rosters (#356). Pure rules: club years, ages, and labels. Birth dates
@@ -75,17 +75,103 @@ export type ClubClassLevel = keyof typeof clubClassLevelLabels;
 export const clubClassLevels = Object.keys(clubClassLevelLabels) as ClubClassLevel[];
 
 /**
+ * Adventurer class levels (#841), youngest first. A roster member's current class only: class completions, honor
+ * minimum levels and monthly reports stay Pathfinder (`ClubClassLevel`) and ignore these.
+ */
+export const adventurerClassLevelLabels = {
+  LITTLE_LAMB: "Little Lamb",
+  EAGER_BEAVER: "Eager Beaver",
+  BUSY_BEE: "Busy Bee",
+  SUNBEAM: "Sunbeam",
+  BUILDER: "Builder",
+  HELPING_HAND: "Helping Hand",
+} as const;
+
+export type AdventurerClassLevel = keyof typeof adventurerClassLevelLabels;
+
+export const adventurerClassLevels = Object.keys(adventurerClassLevelLabels) as AdventurerClassLevel[];
+
+/** Every class level a stored row can hold, of either kind: what displays, sorts and exports use. */
+export type AnyClubClassLevel = ClubClassLevel | AdventurerClassLevel;
+
+export const anyClubClassLevelLabels: Record<AnyClubClassLevel, string> = { ...clubClassLevelLabels, ...adventurerClassLevelLabels };
+
+export const anyClubClassLevels = [...clubClassLevels, ...adventurerClassLevels] as AnyClubClassLevel[];
+
+/** The label of a stored class of either kind; blank when there is none. */
+export function anyClassLabel(level: string | null | undefined): string {
+  return level ? anyClubClassLevelLabels[level as AnyClubClassLevel] ?? "" : "";
+}
+
+/** The level when it is a Pathfinder one, else null: how Pathfinder-only rules ignore an Adventurer class (#841). */
+export function pathfinderClassLevel(level: AnyClubClassLevel | null | undefined): ClubClassLevel | null {
+  return level && level in clubClassLevelLabels ? (level as ClubClassLevel) : null;
+}
+
+/**
  * The classes a roster member's *current class* can be (#1851). TLT is not one of them: it is a yes/no on youth
  * members (`isTlt`). TLT stays in `clubClassLevelLabels` for class history, monthly report class lists and honor
  * minimum levels.
  */
-export type RosterClassLevel = Exclude<ClubClassLevel, "TLT">;
+export type RosterClassLevel = Exclude<ClubClassLevel, "TLT"> | AdventurerClassLevel;
 
-export const rosterClassLevels = clubClassLevels.filter((level): level is RosterClassLevel => level !== "TLT");
+/** A Pathfinder club's current classes. Use `rosterClassLevelsFor` wherever the club's kind is known. */
+export const rosterClassLevels = clubClassLevels.filter((level): level is Exclude<ClubClassLevel, "TLT"> => level !== "TLT");
 
 export const rosterClassLevelLabels = Object.fromEntries(
   rosterClassLevels.map((level) => [level, clubClassLevelLabels[level]]),
-) as Record<RosterClassLevel, string>;
+) as Record<Exclude<ClubClassLevel, "TLT">, string>;
+
+const isAdultType = (attendeeType: string | null | undefined) => attendeeType === "STAFF" || attendeeType === "ADULT";
+
+/**
+ * The current classes offered and accepted for a person, by the club's kind (#841). A Pathfinder club: the Pathfinder
+ * list for everyone, as before. An Adventurer club: the Adventurer classes for children, and the leadership classes
+ * (Basic Staff Training, Master Guide) for staff and adults.
+ */
+export function rosterClassLevelsFor(clubKind: string | null | undefined, attendeeType: string | null | undefined = "YOUTH"): RosterClassLevel[] {
+  if (normalizeClubKind(clubKind) !== "ADVENTURER") return [...rosterClassLevels];
+  return isAdultType(attendeeType) ? ["BASIC_STAFF_TRAINING", "MASTER_GUIDE"] : [...adventurerClassLevels];
+}
+
+/**
+ * The choices of a class box: the list above, plus the value already stored when it is not in it (a club whose kind
+ * changed, or an older row), so saving the form never erases it.
+ */
+export function rosterClassOptions(
+  clubKind: string | null | undefined,
+  attendeeType: string | null | undefined,
+  stored?: string | null,
+): Array<{ value: AnyClubClassLevel; label: string }> {
+  const levels: AnyClubClassLevel[] = rosterClassLevelsFor(clubKind, attendeeType);
+  if (stored && stored in anyClubClassLevelLabels && !levels.includes(stored as AnyClubClassLevel)) levels.push(stored as AnyClubClassLevel);
+  return levels.map((value) => ({ value, label: anyClubClassLevelLabels[value] }));
+}
+
+/** TLT is a Pathfinder class, so an Adventurer club is not offered the flag. */
+export function clubOffersTlt(clubKind: string | null | undefined) {
+  return normalizeClubKind(clubKind) !== "ADVENTURER";
+}
+
+/**
+ * Why a class or TLT choice can't be saved for this club, or null (#841). `stored` is what the row already holds: an
+ * unchanged value is always accepted, so a kind change never blocks an unrelated edit.
+ */
+export function rosterClassProblem(
+  clubKind: string | null | undefined,
+  next: { attendeeType: string; classLevel?: string | null; isTlt?: boolean | null },
+  stored: { classLevel?: string | null; isTlt?: boolean | null } = {},
+): string | null {
+  const adventurer = normalizeClubKind(clubKind) === "ADVENTURER";
+  if (next.classLevel && next.classLevel !== stored.classLevel
+    && !(rosterClassLevelsFor(clubKind, next.attendeeType) as string[]).includes(next.classLevel)) {
+    return `${anyClassLabel(next.classLevel) || "That class"} isn't ${adventurer ? "an Adventurer" : "a Pathfinder"} class for this person. Choose another class or none.`;
+  }
+  if (next.isTlt === true && stored.isTlt !== true && next.attendeeType === "YOUTH" && !clubOffersTlt(clubKind)) {
+    return "TLT is a Pathfinder class, so an Adventurer club's members can't be marked TLT.";
+  }
+  return null;
+}
 
 /** The label for the TLT yes/no on a roster member (#1851). */
 export const rosterTltLabel = "TLT (Teen Leadership Training)";
@@ -105,13 +191,15 @@ export function rosterIsTltFor(attendeeType: string | null | undefined, isTlt: b
  * A member's class for comparing against a minimum class (#1851): a youth flagged TLT has at least the TLT level even
  * when their current class is blank or lower; a higher class (Basic Staff Training, Master Guide) wins.
  */
-export function effectiveClassLevel(
-  member: { attendeeType?: string | null; classLevel?: ClubClassLevel | null; isTlt?: boolean | null },
-): ClubClassLevel | null {
+export function effectiveClassLevel<Level extends AnyClubClassLevel>(
+  member: { attendeeType?: string | null; classLevel?: Level | null; isTlt?: boolean | null },
+): Level | "TLT" | null {
   const current = member.classLevel ?? null;
   if (!rosterIsTltFor(member.attendeeType ?? "YOUTH", member.isTlt)) return current;
   if (current === null) return "TLT";
-  return clubClassLevels.indexOf(current) < clubClassLevels.indexOf("TLT") ? "TLT" : current;
+  // An Adventurer class is left as it is: TLT only raises a Pathfinder class (#841).
+  const level = pathfinderClassLevel(current);
+  return level !== null && clubClassLevels.indexOf(level) < clubClassLevels.indexOf("TLT") ? "TLT" : current;
 }
 
 /**
@@ -469,7 +557,7 @@ export type RosterYearSummary = {
   active: number;
   staff: number;
   members: number;
-  byClass: Array<{ classLevel: ClubClassLevel; label: string; count: number }>;
+  byClass: Array<{ classLevel: AnyClubClassLevel; label: string; count: number }>;
   /** Active youth marked TLT (#1851): shown beside the class counts, since TLT is no longer a class. */
   tlt: number;
 };
@@ -483,20 +571,20 @@ export type RosterYearSummary = {
  * carries a class level.
  */
 export function rosterYearSummary(
-  members: ReadonlyArray<{ status: string; attendeeType: keyof typeof clubRosterAttendeeTypeLabels; classLevel: ClubClassLevel | null; isTlt?: boolean }>,
+  members: ReadonlyArray<{ status: string; attendeeType: keyof typeof clubRosterAttendeeTypeLabels; classLevel: AnyClubClassLevel | null; isTlt?: boolean }>,
 ): RosterYearSummary {
   const active = members.filter((member) => member.status === "ACTIVE");
   const staff = active.filter((member) => rosterSectionOf(member.attendeeType) === "STAFF").length;
-  const counts = new Map<ClubClassLevel, number>();
+  const counts = new Map<AnyClubClassLevel, number>();
   for (const member of active) {
     // Class levels are a Pathfinder's own field (#375): staff never have one, but only the
     // MEMBERS section is tallied here, so a future staff class level (if one is ever added) can't leak in.
     if (rosterSectionOf(member.attendeeType) !== "MEMBERS" || !member.classLevel) continue;
     counts.set(member.classLevel, (counts.get(member.classLevel) ?? 0) + 1);
   }
-  const byClass = clubClassLevels
+  const byClass = anyClubClassLevels
     .filter((level) => counts.has(level))
-    .map((level) => ({ classLevel: level, label: clubClassLevelLabels[level], count: counts.get(level)! }));
+    .map((level) => ({ classLevel: level, label: anyClubClassLevelLabels[level], count: counts.get(level)! }));
   // TLT is a youth's own flag (#1851), counted from the MEMBERS section only.
   const tlt = active.filter((member) => rosterSectionOf(member.attendeeType) === "MEMBERS" && rosterIsTltFor(member.attendeeType, member.isTlt)).length;
   return { active: active.length, staff, members: active.length - staff, byClass, tlt };

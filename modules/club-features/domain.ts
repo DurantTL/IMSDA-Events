@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-unit-scoring"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
@@ -27,6 +27,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "club-ledger": "Money in and out, with a running balance.",
   "requirement-tracking": "Tick off an honor's requirements one by one for each member.",
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
+  "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -77,6 +78,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-equipment": {
     title: "Equipment and loans",
     description: "Lets your director and deputy keep a list of what the club owns (tents, stoves, first aid kits) with how many, the condition and where it is kept, lend an item to a member or staff person with a due date, and take it back with the condition it came back in. It shows what is overdue. It is a record only: nothing is emailed, and no photos are stored. It adds an Equipment page to your club.",
+  },
+  "club-unit-scoring": {
+    title: "Unit scoring",
+    description: "Lets your director and deputy score your units at each meeting. You choose what units are scored on (for example attendance, punctuality and brought a Bible) and the most points each is worth, enter each unit's points for a meeting, and see unit totals and rankings for the club year. It builds on Units and the meetings you record in Monthly Records, so turn on Units first. It is a number for each unit only: nothing about a child, and nothing is shown to other clubs or the conference. Counselors do not get a login; your director and deputy enter the scores. It adds a Unit scoring page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
