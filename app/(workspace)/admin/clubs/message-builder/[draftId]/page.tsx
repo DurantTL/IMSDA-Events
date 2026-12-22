@@ -47,7 +47,7 @@ export default async function MessageBuilderDraftPage({ params }: { params: Prom
         draftId={draft.id}
         initial={{ title: draft.title, subject: draft.subject, preheader: draft.preheader, document: draft.document, updatedAt: draft.updatedAt }}
         ownAddress={actor.email}
-        staffSend={{ clubs, sentAt: draft.sentAt }}
+        staffSend={{ clubs, multiple: true, sentAt: draft.sentAt }}
       />
     </>
   );

@@ -28,3 +28,6 @@ export async function requireClubMessageAccess(organizationId: string, now = new
 export function clubMessageRateLimitKey(actor: ClubMessageActor) {
   return "accountId" in actor ? `account:${actor.accountId}` : `user:${actor.userId}`;
 }
+
+/** The club part of the rate-limit key: the one club, or one shared key for a staff send that names several (#2190). */
+export const rateLimitClubKey = (organizationIds: string[]) => (organizationIds.length === 1 ? organizationIds[0] : "several-clubs");

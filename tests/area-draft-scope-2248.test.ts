@@ -32,7 +32,7 @@ import AreaMessageDraftPage from "@/app/(public)/account/(portal)/area-clubs/mes
 const scope = areaCoordinatorDraftScope("acct-ac");
 const author = { accountId: "acct-ac" };
 const document = { schemaVersion: 1 as const, blocks: [{ id: "message-1", type: "message" as const, markdown: "Hello" }] };
-const row = { id: "draft-1", title: "News", subject: "Hi", preheader: "", document, updatedAt: new Date("2026-12-01T10:00:00.000Z"), updatedBy: null, updatedByAccount: { displayName: "Synthetic Coordinator" }, send: null };
+const row = { id: "draft-1", title: "News", subject: "Hi", preheader: "", document, updatedAt: new Date("2026-12-01T10:00:00.000Z"), updatedBy: null, updatedByAccount: { displayName: "Synthetic Coordinator" }, sends: [] };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -55,7 +55,7 @@ describe("a coordinator's draft scope", () => {
     await getDraft(scope, "draft-1");
     expect(mocks.prisma.messageDraft.findFirst.mock.calls[0]![0].where).toEqual({ id: "draft-1", organizationId: null, createdByAccountId: "acct-ac" });
     await saveDraft(scope, author, "draft-1", { title: "News", subject: "Hi", preheader: "", document }, "2026-12-01T10:00:00.000Z");
-    expect(mocks.prisma.messageDraft.updateMany.mock.calls[0]![0].where).toMatchObject({ id: "draft-1", organizationId: null, createdByAccountId: "acct-ac", send: { is: null } });
+    expect(mocks.prisma.messageDraft.updateMany.mock.calls[0]![0].where).toMatchObject({ id: "draft-1", organizationId: null, createdByAccountId: "acct-ac", sends: { none: {} } });
     await deleteDraft(scope, author, "draft-1");
     expect(mocks.prisma.messageDraft.deleteMany.mock.calls[0]![0].where).toMatchObject({ id: "draft-1", organizationId: null, createdByAccountId: "acct-ac" });
     await duplicateDraft(scope, author, "draft-1");
@@ -104,7 +104,7 @@ describe("a coordinator's draft scope", () => {
 
   it("says to use Copy to a new draft when a sent staff draft is saved", async () => {
     mocks.prisma.messageDraft.updateMany.mockResolvedValue({ count: 0 });
-    mocks.prisma.messageDraft.findFirst.mockResolvedValue({ id: "draft-1", send: { id: "s1" } });
+    mocks.prisma.messageDraft.findFirst.mockResolvedValue({ id: "draft-1", sends: [{ id: "s1" }] });
     await expect(saveDraft(scope, author, "draft-1", { title: "x", subject: "", preheader: "", document }, "2026-12-01T10:00:00.000Z")).rejects.toThrow(/Copy to a new draft/);
   });
 });

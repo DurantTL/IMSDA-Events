@@ -20,8 +20,17 @@ export type ClubDraftSendInput = z.infer<typeof clubDraftSendSchema>;
 /** The club a staff send goes to. Validated again on the server against who the sender may email; never trusted as a scope. */
 const staffTargetClubId = z.string().trim().min(1, "Choose a club.").max(64, "Choose a club.");
 
-/** Staff send (#2248): the same preview and send as a club's own, for one chosen club. */
+/** An Area Coordinator's send (#2248): the same preview and send as a club's own, for one chosen club. */
 export const staffDraftSendPreviewSchema = clubDraftSendPreviewSchema.extend({ organizationId: staffTargetClubId }).strict();
 export const staffDraftSendSchema = clubDraftSendSchema.extend({ organizationId: staffTargetClubId }).strict();
 
 export type StaffDraftSendInput = z.infer<typeof staffDraftSendSchema>;
+
+/** The most clubs one staff send may name; comfortably above the number of clubs in the conference. */
+export const STAFF_SEND_CLUBS_MAX = 500;
+const staffTargetClubIds = z.array(staffTargetClubId).min(1, "Choose a club.").max(STAFF_SEND_CLUBS_MAX, "Choose fewer clubs.")
+  .transform((ids) => [...new Set(ids)]);
+
+/** A staff send (#2190): one or several chosen clubs at once. Each club is checked on the server. */
+export const staffClubsSendPreviewSchema = clubDraftSendPreviewSchema.extend({ organizationIds: staffTargetClubIds }).strict();
+export const staffClubsSendSchema = clubDraftSendSchema.extend({ organizationIds: staffTargetClubIds }).strict();
