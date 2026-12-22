@@ -17,6 +17,8 @@ export type AccountPortalNavInput = {
   hasAccount: boolean;
   /** How many clubs the account directs right now. */
   directedClubCount: number;
+  /** An open club invite for this person, who has no club yet: "My club" shows and accepts it when opened. */
+  openClubInvite?: boolean;
   /** A real Area Coordinator grant. */
   areaCoordinator: boolean;
   /** A staff member's act-as role, if any. */
@@ -39,8 +41,8 @@ export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavI
         { href: "/account/profile", label: "Profile" },
       ]
       : []),
-    ...(!actingAsAreaCoordinator && (input.directedClubCount > 0 || actingAsDirector)
-      ? [{ href: "/account/clubs", label: input.directedClubCount === 1 || actingAsDirector ? "My club" : "My clubs", matchChildren: true }]
+    ...(!actingAsAreaCoordinator && (input.directedClubCount > 0 || actingAsDirector || input.openClubInvite)
+      ? [{ href: "/account/clubs", label: input.directedClubCount <= 1 || actingAsDirector ? "My club" : "My clubs", matchChildren: true }]
       : []),
     ...(input.areaCoordinator || actingAsAreaCoordinator
       ? [{ href: "/account/area-clubs/overview", label: "Club coordination", alsoMatchPrefix: ["/account/area-clubs/", "/account/area/", "/account/area/health", "/account/waitlists"] }]
