@@ -23,6 +23,7 @@ import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEna
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
+import { sendDueHeldSignupNotices } from "@/modules/parent-signups/held-notice";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
 import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
@@ -43,6 +44,7 @@ import {
   MONTHLY_REPORT_SUBMITTED_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
+  PARENT_SIGNUP_NOTICES_JOB,
   CLUB_PAYMENT_PLAN_EMAILS_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
@@ -513,6 +515,18 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Parent sign-ups never approved (#485): after an event ends the system administrators are told once, counts only.
+    // Safe on every sweep. Its failure must not make a successful sweep look failed.
+    const heldSignupNotices = await sendDueHeldSignupNotices().catch((error) => {
+      logError("The held parent sign-up notice step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      PARENT_SIGNUP_NOTICES_JOB,
+      "held parent sign-up notice",
+      heldSignupNotices !== null && heldSignupNotices.failed === 0,
+      heldSignupNotices ? { events: heldSignupNotices.events, queued: heldSignupNotices.queued, failed: heldSignupNotices.failed } : undefined,
+    );
     return Response.json({
       sweptEventCount: result.sweptEventIds.length,
       sweptAccountMessages: result.sweptAccountMessages,
@@ -542,6 +556,7 @@ async function postHandler(request: Request) {
       clubCalendarReminders,
       clubPaymentPlanEmails,
       healthSnapshots,
+      heldSignupNotices,
       healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,

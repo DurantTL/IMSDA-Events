@@ -34,6 +34,7 @@ export const MONTHLY_RECORD_REMINDERS_JOB = "monthly-record-reminders";
 export const MONTHLY_REPORT_SUBMITTED_JOB = "monthly-report-submitted-summary";
 export const CLUB_DRAFT_REMINDERS_JOB = "club-draft-reminders";
 export const CLUB_CALENDAR_REMINDERS_JOB = "club-calendar-reminders";
+export const PARENT_SIGNUP_NOTICES_JOB = "parent-signup-notices";
 export const CLUB_PAYMENT_PLAN_EMAILS_JOB = "club-payment-plan-emails";
 export const HEALTH_SNAPSHOT_SWEEP_JOB = "health-snapshot-sweep";
 export const RETENTION_CLEANUP_JOB = "retention-cleanup";
